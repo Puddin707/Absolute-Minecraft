@@ -14,5 +14,10 @@ impl Game<'_> {
         items: &mut Vec<ItemStack>,
     ) {
         self.fire_build_creative_mode_tab_contents(tab, has_permissions, items);
+        if tab == "functional_blocks" || tab == "tools_and_utilities" || tab == "search" {
+            items.push(ItemStack::new("waystones:waystone", 1));
+            items.push(ItemStack::new("waystones:warp_scroll", 1));
+            items.push(ItemStack::new("waystones:warp_stone", 1));
+        }
     }
 }

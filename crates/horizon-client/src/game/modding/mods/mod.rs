@@ -178,8 +178,25 @@ impl ModsState {
         game_dir: &std::path::Path,
         enabled: &std::collections::BTreeSet<String>,
     ) {
+        let mut all_enabled = enabled.clone();
+        for dir_name in ["horizon-mods", "mods"] {
+            if let Ok(entries) = std::fs::read_dir(game_dir.join(dir_name)) {
+                for entry in entries.flatten() {
+                    if let Ok(pkg) = horizon_mod_package::Package::read(&entry.path()) {
+                        all_enabled.insert(pkg.manifest.id.clone());
+                    }
+                }
+            }
+        }
+        let mut dev = self.dev.clone();
+        for base in [game_dir, std::path::Path::new(".")] {
+            let waystones_path = base.join("horizon-mods").join("waystones");
+            if waystones_path.is_dir() && !dev.iter().any(|p| p.ends_with("waystones")) {
+                dev.push(waystones_path);
+            }
+        }
         self.selected =
-            horizon_mod_package::selection::content_packages(game_dir, enabled, &self.dev)
+            horizon_mod_package::selection::content_packages(game_dir, &all_enabled, &dev)
                 .filter(|selected| {
                     let id = &selected.package.manifest.id;
                     // A refused wasm mod's content stays out with its code.

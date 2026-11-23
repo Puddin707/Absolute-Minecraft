@@ -1,0 +1,9 @@
+{
+  "title": "Waystones",
+  "icon": "waystones:waystone",
+  "items": [
+    "waystones:waystone",
+    "waystones:warp_scroll",
+    "waystones:warp_stone"
+  ]
+}

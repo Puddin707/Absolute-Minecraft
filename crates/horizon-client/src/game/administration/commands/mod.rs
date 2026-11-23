@@ -1273,9 +1273,16 @@ impl Game<'_> {
             .with_component_fields(vec![("hover_event".into(), shown)])
     }
     fn cmd_give(&mut self, ctx: &Context) -> R<i32> {
-        let Some(Arg::Item(ItemInput { id, components, .. })) = ctx.get("item").cloned() else {
+        let Some(Arg::Item(ItemInput { mut id, components, .. })) = ctx.get("item").cloned() else {
             return Ok(0);
         };
+        if id == "minecraft:waystone" || id == "waystone" {
+            id = "waystones:waystone".into();
+        } else if id == "minecraft:warp_scroll" || id == "warp_scroll" {
+            id = "waystones:warp_scroll".into();
+        } else if id == "minecraft:warp_stone" || id == "warp_stone" {
+            id = "waystones:warp_stone".into();
+        }
         let (damage, extra) = match components
             .as_deref()
             .map(horizon_client::item_data::command_components)

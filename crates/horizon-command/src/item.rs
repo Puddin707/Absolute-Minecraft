@@ -682,14 +682,33 @@ impl ItemState<'_, '_> {
     fn parse(&mut self) -> CmdResult<ItemInput> {
         self.sugg = ISugg::Item;
         let cursor = self.reader.cursor;
-        let id = read_identifier(self.reader)?;
+        let mut id = read_identifier(self.reader)?;
         if !self.reg.ids("minecraft:item").contains(&id) {
-            self.reader.cursor = cursor;
-            return Err(CommandError::tr_at(
-                "argument.item.id.invalid",
-                &[&id],
-                self.reader,
-            ));
+            let alt_id = match id.as_str() {
+                "minecraft:waystone" | "waystone" => Some("waystones:waystone"),
+                "minecraft:warp_scroll" | "warp_scroll" => Some("waystones:warp_scroll"),
+                "minecraft:warp_stone" | "warp_stone" => Some("waystones:warp_stone"),
+                _ => None,
+            };
+            if let Some(alt) = alt_id {
+                if self.reg.ids("minecraft:item").iter().any(|s| s == alt) {
+                    id = alt.to_string();
+                } else {
+                    self.reader.cursor = cursor;
+                    return Err(CommandError::tr_at(
+                        "argument.item.id.invalid",
+                        &[&id],
+                        self.reader,
+                    ));
+                }
+            } else {
+                self.reader.cursor = cursor;
+                return Err(CommandError::tr_at(
+                    "argument.item.id.invalid",
+                    &[&id],
+                    self.reader,
+                ));
+            }
         }
         self.sugg = ISugg::StartComponents;
         let mut components = None;

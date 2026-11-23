@@ -170,10 +170,10 @@ impl Game<'_> {
 
         let is_scroll = custom.contains("Warp Scroll")
             || custom.contains("Cuộn Giấy Dịch Chuyển")
-            || item_id == "minecraft:warp_scroll";
+            || item_id.contains("warp_scroll");
         let is_stone = custom.contains("Warp Stone")
             || custom.contains("Đá Dịch Chuyển")
-            || item_id == "minecraft:warp_stone";
+            || item_id.contains("warp_stone");
 
         if !is_scroll && !is_stone {
             return Ok(false);

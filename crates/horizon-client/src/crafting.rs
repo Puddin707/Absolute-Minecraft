@@ -1928,8 +1928,24 @@ impl Recipes {
         let ep = Ingredient::of(vec!["minecraft:ender_pearl".to_string()]);
         let obs = Ingredient::of(vec!["minecraft:obsidian".to_string()]);
 
+        let ws_item = if items.items.contains_key("waystones:waystone") {
+            "waystones:waystone"
+        } else {
+            "minecraft:lodestone"
+        };
+        let scroll_item = if items.items.contains_key("waystones:warp_scroll") {
+            "waystones:warp_scroll"
+        } else {
+            "minecraft:paper"
+        };
+        let stone_item = if items.items.contains_key("waystones:warp_stone") {
+            "waystones:warp_stone"
+        } else {
+            "minecraft:ender_eye"
+        };
+
         crafting.push((
-            "minecraft:waystone".to_string(),
+            "waystones:waystone".to_string(),
             Recipe::Shaped {
                 width: 3,
                 height: 3,
@@ -1938,23 +1954,43 @@ impl Recipes {
                     Some(sb.clone()), Some(ep.clone()), Some(sb.clone()),
                     Some(obs.clone()), Some(obs.clone()), Some(obs),
                 ],
-                result: make_waystone_template("minecraft:lodestone", "§6Trụ Dịch Chuyển (Waystone)"),
+                result: if ws_item == "waystones:waystone" {
+                    Template {
+                        item: Some(std::sync::Arc::from(ws_item)),
+                        count: 1,
+                        damage: 0,
+                        extra: None,
+                        components: None,
+                    }
+                } else {
+                    make_waystone_template(ws_item, "§6Trụ Dịch Chuyển (Waystone)")
+                },
             },
         ));
 
         let paper = Ingredient::of(vec!["minecraft:paper".to_string()]);
         crafting.push((
-            "minecraft:warp_scroll".to_string(),
+            "waystones:warp_scroll".to_string(),
             Recipe::Shapeless {
                 ingredients: vec![paper, ep.clone()],
-                result: make_waystone_template("minecraft:paper", "§bCuộn Giấy Dịch Chuyển (Warp Scroll)"),
+                result: if scroll_item == "waystones:warp_scroll" {
+                    Template {
+                        item: Some(std::sync::Arc::from(scroll_item)),
+                        count: 1,
+                        damage: 0,
+                        extra: None,
+                        components: None,
+                    }
+                } else {
+                    make_waystone_template(scroll_item, "§bCuộn Giấy Dịch Chuyển (Warp Scroll)")
+                },
             },
         ));
 
         let amethyst = Ingredient::of(vec!["minecraft:amethyst_shard".to_string()]);
         let emerald = Ingredient::of(vec!["minecraft:emerald".to_string()]);
         crafting.push((
-            "minecraft:warp_stone".to_string(),
+            "waystones:warp_stone".to_string(),
             Recipe::Shaped {
                 width: 3,
                 height: 3,
@@ -1963,7 +1999,17 @@ impl Recipes {
                     Some(amethyst.clone()), Some(emerald),          Some(amethyst.clone()),
                     Some(ep.clone()),       Some(amethyst),         Some(ep),
                 ],
-                result: make_waystone_template("minecraft:ender_eye", "§dĐá Dịch Chuyển (Warp Stone)"),
+                result: if stone_item == "waystones:warp_stone" {
+                    Template {
+                        item: Some(std::sync::Arc::from(stone_item)),
+                        count: 1,
+                        damage: 0,
+                        extra: None,
+                        components: None,
+                    }
+                } else {
+                    make_waystone_template(stone_item, "§dĐá Dịch Chuyển (Warp Stone)")
+                },
             },
         ));
         let facts = items
