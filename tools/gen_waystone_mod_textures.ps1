@@ -10,23 +10,25 @@ function Generate-Texture($filePath, $art, $palette) {
     for ($y = 0; $y -lt 16; $y++) {
         $row = $art[$y]
         for ($x = 0; $x -lt 16; $x++) {
-            $ch = $row[$x]
+            $ch = $row[$x].ToString()
             $color = $palette[$ch]
             if ($null -eq $color) {
-                $color = [System.Drawing.Color]::FromArgb(0, 0, 0, 0)
+                Write-Host "Warning: unmapped character '$ch' at ($x, $y) in $filePath"
+                $color = [System.Drawing.Color]::FromArgb(255, 255, 0, 255)
             }
             $bmp.SetPixel($x, $y, $color)
         }
     }
     $bmp.Save($filePath, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
-    Write-Host "Generated: $filePath"
+    $len = (Get-Item $filePath).Length
+    Write-Host "Generated ($len bytes): $filePath"
 }
 
-# Palettes
+# Palettes with 100% solid, non-transparent colors
 # 1. Base palette: deep dark stone bricks with subtle moss & bevels
 $basePal = @{
-    '.' = [System.Drawing.Color]::FromArgb(0, 0, 0, 0)
+    '.' = [System.Drawing.Color]::FromArgb(255, 24, 25, 30)
     'B' = [System.Drawing.Color]::FromArgb(255, 24, 25, 30)
     'D' = [System.Drawing.Color]::FromArgb(255, 38, 40, 48)
     'M' = [System.Drawing.Color]::FromArgb(255, 54, 57, 68)
@@ -38,7 +40,7 @@ $basePal = @{
 
 # 2. Pillar palette: stone with engraved vertical channels & glowing cyan/purple runes
 $pillarPal = @{
-    '.' = [System.Drawing.Color]::FromArgb(0, 0, 0, 0)
+    '.' = [System.Drawing.Color]::FromArgb(255, 30, 32, 40)
     'B' = [System.Drawing.Color]::FromArgb(255, 20, 22, 28)
     'D' = [System.Drawing.Color]::FromArgb(255, 36, 38, 46)
     'M' = [System.Drawing.Color]::FromArgb(255, 52, 56, 66)
@@ -52,7 +54,7 @@ $pillarPal = @{
 
 # 3. Top palette: carved capstone with magical inlaid emblem
 $topPal = @{
-    '.' = [System.Drawing.Color]::FromArgb(0, 0, 0, 0)
+    '.' = [System.Drawing.Color]::FromArgb(255, 28, 30, 38)
     'B' = [System.Drawing.Color]::FromArgb(255, 20, 22, 28)
     'D' = [System.Drawing.Color]::FromArgb(255, 36, 38, 46)
     'M' = [System.Drawing.Color]::FromArgb(255, 52, 56, 66)
@@ -146,7 +148,8 @@ $topArt = @(
 )
 
 $runesArt = @(
-    "................",
+    "MMMMMMMMMMMMMMMM",
+    "MMMMMMMMMMMMMMMM",
     "....PPCCCCPP....",
     "...PCCWWWWCCP...",
     "..PCWWCCCCWWCP..",
@@ -156,12 +159,11 @@ $runesArt = @(
     ".PCWCP....PCWCP.",
     ".PCWCP....PCWCP.",
     ".PCWCP....PCWCP.",
-    ".PCWCP....PCWCP.",
     "..PCWCP..PCWCP..",
     "..PCWWCCCCWWCP..",
     "...PCCWWWWCCP...",
     "....PPCCCCPP....",
-    "................"
+    "MMMMMMMMMMMMMMMM"
 )
 
 $scrollArt = @(
@@ -215,7 +217,7 @@ Generate-Texture "$modTexItem/waystone.png" $stoneArt $stonePal
 Generate-Texture "$modTexItem/warp_scroll.png" $scrollArt $scrollPal
 Generate-Texture "$modTexItem/warp_stone.png" $stoneArt $stonePal
 
-# 2. Also inside prepared assets folder for direct asset resolution
+# 2. Also inside prepared assets folder (waystones namespace)
 $prepTexBlock = ".local/horizon-client/26.3/assets/waystones/textures/block"
 $prepTexItem = ".local/horizon-client/26.3/assets/waystones/textures/item"
 
@@ -226,5 +228,18 @@ Generate-Texture "$prepTexBlock/waystone_top.png" $topArt $topPal
 Generate-Texture "$prepTexItem/waystone.png" $stoneArt $stonePal
 Generate-Texture "$prepTexItem/warp_scroll.png" $scrollArt $scrollPal
 Generate-Texture "$prepTexItem/warp_stone.png" $stoneArt $stonePal
+
+# 3. Also inside prepared assets folder (minecraft namespace) as seamless fallback
+$mcTexBlock = ".local/horizon-client/26.3/assets/minecraft/textures/block"
+$mcTexItem = ".local/horizon-client/26.3/assets/minecraft/textures/item"
+
+Generate-Texture "$mcTexBlock/waystone_base.png" $baseArt $basePal
+Generate-Texture "$mcTexBlock/waystone_pillar.png" $pillarArt $pillarPal
+Generate-Texture "$mcTexBlock/waystone_runes.png" $runesArt $pillarPal
+Generate-Texture "$mcTexBlock/waystone_top.png" $topArt $topPal
+Generate-Texture "$mcTexBlock/waystone.png" $pillarArt $pillarPal
+Generate-Texture "$mcTexItem/waystone.png" $stoneArt $stonePal
+Generate-Texture "$mcTexItem/warp_scroll.png" $scrollArt $scrollPal
+Generate-Texture "$mcTexItem/warp_stone.png" $stoneArt $stonePal
 
 Write-Host "All authentic Waystone textures generated successfully!"
