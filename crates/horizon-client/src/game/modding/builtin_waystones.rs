@@ -93,12 +93,23 @@ impl Game<'_> {
         name.contains("lodestone") || name.contains("waystone")
     }
 
+    /// Resolves the waystone base block position (handles clicking the upper or lower part).
+    pub fn resolve_waystone_pos(&self, pos: [i32; 3]) -> Option<[i32; 3]> {
+        if self.is_waystone_block(pos) {
+            return Some(pos);
+        }
+        let below = [pos[0], pos[1] - 1, pos[2]];
+        if self.is_waystone_block(below) {
+            return Some(below);
+        }
+        None
+    }
+
     /// Handles right-clicking a block in the world. Returns true if handled as a Waystone interaction.
     pub fn try_interact_waystone(&mut self, hit: &Hit) -> horizon_client::Result<bool> {
-        let pos = hit.pos;
-        if !self.is_waystone_block(pos) {
+        let Some(pos) = self.resolve_waystone_pos(hit.pos) else {
             return Ok(false);
-        }
+        };
 
         self.ensure_waystones_loaded();
         let existing_idx = self
@@ -136,8 +147,9 @@ impl Game<'_> {
                 );
                 self.enderman_teleport_particles(pos, 0);
 
-                let msg = format!("§a✨ Đã kích hoạt {default_name}! Chuột phải lần nữa để mở menu.");
+                let msg = format!("§a✨ Đã kích hoạt {default_name}!");
                 self.send_overlay_message(Text::literal(msg));
+                self.open_waystone_ui(Some(pos), false);
                 self.swing_arm();
                 Ok(true)
             }
@@ -202,6 +214,9 @@ impl Game<'_> {
     /// Opens the Waystone travel UI.
     pub fn open_waystone_ui(&mut self, from_pos: Option<[i32; 3]>, from_item: bool) {
         self.ensure_waystones_loaded();
+        self.keys.clear();
+        self.right = false;
+        self.left = false;
         self.capture(false);
         self.waystone_ui = Some(WaystoneUi {
             from_pos,
@@ -812,6 +827,15 @@ impl Game<'_> {
             }
             self.close_waystone_ui();
             return true;
+        }
+
+        // 'E' key closes UI when not in renaming mode
+        if key == Some(KeyCode::KeyE) {
+            let is_renaming = self.waystone_ui.as_ref().map_or(false, |u| u.renaming.is_some());
+            if !is_renaming {
+                self.close_waystone_ui();
+                return true;
+            }
         }
 
         // If in renaming mode, handle typing into buffer

@@ -76,7 +76,7 @@ impl Game<'_> {
     /// lectern, a sign, a server dialog, the code of conduct, a link or
     /// server pack prompt (vanilla's `Minecraft.screen` is set for each).
     pub(super) fn screen_over_playing(&self) -> bool {
-        self.book.is_some() || self.sign_edit.is_some() || self.prompt_open()
+        self.book.is_some() || self.sign_edit.is_some() || self.prompt_open() || self.waystone_ui.is_some()
     }
     /// A prompt is up: over the world or over another open screen, it takes the input and is
     /// answered first, in the order of `handle_window_event`'s arms and of what draws on top.
@@ -165,7 +165,10 @@ impl Game<'_> {
             scripted_run: self.scripted_run(),
             keeps_pointer: self.server_packs.prompt.is_some()
                 || self.dialog_open()
-                || self.command_prompt.is_some(),
+                || self.command_prompt.is_some()
+                || self.sign_edit.is_some()
+                || self.book.is_some()
+                || self.waystone_ui.is_some(),
         }) {
             return;
         }
