@@ -1315,6 +1315,8 @@ struct Game<'a> {
     /// Native Waystones mod: global waystones state and active travel UI.
     pub(crate) waystone_state: builtin_waystones::WaystoneState,
     pub(crate) waystone_ui: Option<builtin_waystones::WaystoneUi>,
+    /// Native AppleSkin mod: flash animation state for held-food HUD preview.
+    pub(crate) apple_skin: builtin_apple_skin::AppleSkinState,
     /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
     use_duration: i32,
     /// What that use began with (`useItem`) and whether a mod set its ticks left
@@ -4933,11 +4935,12 @@ impl Game<'_> {
                 // that answers draws every row instead.
                 let mut native_health_hud = None;
                 self.native_health_hud(&inputs, wi, hi, &mut native_health_hud);
-                let draws = match native_health_hud {
+                let mut draws = match native_health_hud {
                     Some(draws) => draws,
                     None => self.health_hud.layout(&inputs, wi, hi),
                 };
                 self.keep_status_rows(&draws, wi, hi);
+                builtin_apple_skin::apply_hud_overlays(self, &inputs, wi, &mut draws);
                 // The rows draw in one pass here, so a mod's `player_health`
                 // layer stands for the armor, food and air rows too.
                 self.gui_layer("minecraft:player_health", &mut batch, |g, batch| {
@@ -10775,6 +10778,7 @@ impl<'a> Game<'a> {
             carry_sync_epoch: 0,
             waystone_state: builtin_waystones::WaystoneState::default(),
             waystone_ui: None,
+            apple_skin: builtin_apple_skin::AppleSkinState::default(),
             use_duration: 0,
             use_start: Default::default(),
             crossbow_sounds: [false; 2],

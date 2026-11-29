@@ -1807,7 +1807,7 @@ impl Game<'_> {
         }
         details.start("minecraft:stored_enchantments", lines.len());
         if display.shows("minecraft:stored_enchantments") {
-            for (text, curse) in e.tooltip(stack.stored_enchantments()) {
+            for (id, text, curse) in e.tooltip_entries(stack.stored_enchantments()) {
                 push(
                     &mut lines,
                     text,
@@ -1817,11 +1817,14 @@ impl Game<'_> {
                         rgba(170, 170, 170, 255)
                     },
                 );
+                if !nested {
+                    crate::game::builtin_ench_desc::push_description_lines(self, &mut lines, &id);
+                }
             }
         }
         details.start("minecraft:enchantments", lines.len());
         if display.shows("minecraft:enchantments") {
-            for (text, curse) in e.tooltip(stack.enchantments()) {
+            for (id, text, curse) in e.tooltip_entries(stack.enchantments()) {
                 push(
                     &mut lines,
                     text,
@@ -1831,6 +1834,9 @@ impl Game<'_> {
                         rgba(170, 170, 170, 255)
                     },
                 );
+                if !nested {
+                    crate::game::builtin_ench_desc::push_description_lines(self, &mut lines, &id);
+                }
             }
         }
         details.start("minecraft:dyed_color", lines.len());

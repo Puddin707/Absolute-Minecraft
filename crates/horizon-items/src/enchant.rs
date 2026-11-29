@@ -683,21 +683,32 @@ impl Enchantments {
         }
         (name, self.is_curse(id))
     }
-    /// Tooltip lines for a level list, in `#tooltip_order` then remaining order.
-    pub fn tooltip(&self, levels: &[(Arc<str>, u32)]) -> Vec<(String, bool)> {
+    /// Tooltip lines for a level list, in `#tooltip_order` then remaining order,
+    /// returning `(enchantment_id, display_name, is_curse)`.
+    pub fn tooltip_entries(&self, levels: &[(Arc<str>, u32)]) -> Vec<(Arc<str>, String, bool)> {
         let order = self.tag("minecraft:tooltip_order");
         let mut out = Vec::new();
         for id in order {
             if let Some((_, l)) = levels.iter().find(|(e, _)| e == id) {
-                out.push(self.full_name(id, *l));
+                let (name, curse) = self.full_name(id, *l);
+                out.push((id.clone(), name, curse));
             }
         }
         for (id, l) in levels {
             if !order.contains(id) {
-                out.push(self.full_name(id, *l));
+                let (name, curse) = self.full_name(id, *l);
+                out.push((id.clone(), name, curse));
             }
         }
         out
+    }
+
+    /// Tooltip lines for a level list, in `#tooltip_order` then remaining order.
+    pub fn tooltip(&self, levels: &[(Arc<str>, u32)]) -> Vec<(String, bool)> {
+        self.tooltip_entries(levels)
+            .into_iter()
+            .map(|(_, name, curse)| (name, curse))
+            .collect()
     }
 
     // ---- Enchanting table (EnchantmentHelper) ----

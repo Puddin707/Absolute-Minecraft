@@ -408,8 +408,18 @@ impl Game<'_> {
             && !mob.extra.swim.amount(alpha as f32).gt(&0.01)
             && !mob.extra.fall_flying
         {
-            let base = render::base_transform(mob, alpha as f32, camera);
-            let crouch_y = if mob.extra.crouching { -0.24 } else { 0.0 };
+            // World-space player frame at the player's feet: Y is UP (+Y) and -Z is forward.
+            // Using `render::base_transform` here would apply MC's Y-down entity model flip
+            // twice for `render_posed` (rendering carried mobs upside down) and invert carried blocks.
+            let body = horizon_client::mobs::anim::body_rot(mob, alpha as f32);
+            let p = glam::DVec3::new(
+                mob.previous.x + (mob.position.x - mob.previous.x) * alpha,
+                mob.previous.y + (mob.position.y - mob.previous.y) * alpha,
+                mob.previous.z + (mob.position.z - mob.previous.z) * alpha,
+            ) - camera;
+            let world_base = glam::Mat4::from_translation(p.as_vec3())
+                * glam::Mat4::from_rotation_y((180.0 - body).to_radians());
+            let crouch_y = if mob.extra.crouching { -0.25 } else { 0.0 };
             let mut owner = super::item_draw::owner_at(
                 [mob.position.x, mob.position.y, mob.position.z],
                 mob.body_yaw,
@@ -434,8 +444,8 @@ impl Game<'_> {
                     } else {
                         0.0
                     };
-                    let t = base
-                        * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.72 + crouch_y, -0.52))
+                    let t = world_base
+                        * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.88 + crouch_y, -0.52))
                         * glam::Mat4::from_rotation_y(rot_y)
                         * glam::Mat4::from_scale(glam::Vec3::splat(0.58));
                     let state = self.resolve_item_in_hand(
@@ -481,10 +491,10 @@ impl Game<'_> {
                     let mh = (cmob.kind.height as f32 * cmob.model_scale()).max(0.35);
                     let mult = (mw * mh).min(9.9);
                     let scale = ((10.0 - mult) * 0.075).clamp(0.28, 0.78);
-                    let origin = base
+                    let origin = world_base
                         * glam::Mat4::from_translation(glam::Vec3::new(
                             0.0,
-                            0.55 + crouch_y,
+                            0.62 + crouch_y,
                             -(mw * scale * 0.55 + 0.42),
                         ))
                         * glam::Mat4::from_rotation_y(std::f32::consts::PI)

@@ -126,6 +126,9 @@ impl Game<'_> {
             .map(|e| match e {
                 Element::Text(t, c) => t.try_into_api().map(|t| TooltipElement::Text(t, *c)),
                 Element::Image(i) => Ok(TooltipElement::Image(i.clone())),
+                Element::AppleSkinFood(_) => {
+                    Ok(TooltipElement::Text(mod_api::Text::literal(""), 0))
+                }
             })
             .collect::<Result<Vec<_>, _>>();
         let Ok(api_elements) = api_elements else {
@@ -135,11 +138,16 @@ impl Game<'_> {
         else {
             return;
         };
+        let mut elements = elements;
+        if let Some(food) = crate::game::builtin_apple_skin::food_tooltip(self, stack) {
+            elements.push(Element::AppleSkinFood(food));
+        }
         let sizes: Vec<_> = elements
             .iter()
             .map(|e| match e {
                 Element::Text(t, _) => [self.gui.atlas.font.width_text(t), 10.0],
                 Element::Image(i) => i.size,
+                Element::AppleSkinFood(f) => f.size,
             })
             .collect();
         let (size, offsets) = layout(&sizes, true);
@@ -157,6 +165,14 @@ impl Game<'_> {
                 }
                 (Element::Image(image), true) => {
                     self.draw_tooltip_image(batch, image, origin, size);
+                }
+                (Element::AppleSkinFood(food), true) => {
+                    crate::game::builtin_apple_skin::draw_food_tooltip(
+                        batch,
+                        &self.gui.atlas,
+                        food,
+                        origin,
+                    );
                 }
                 _ => {}
             },
@@ -290,6 +306,7 @@ impl Game<'_> {
 pub(super) enum Element {
     Text(horizon_client::text::Text, u32),
     Image(TooltipImage),
+    AppleSkinFood(crate::game::builtin_apple_skin::FoodTooltip),
 }
 
 fn passes<T>(
