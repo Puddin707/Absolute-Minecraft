@@ -1,18 +1,28 @@
 # Absolute Minecraft
 
-M?t t?a game sandbox voxel d?c l?p, du?c vi?t 100% b?ng ng�n ng? Rust v?i d? h?a hi?n d?i wgpu.
+Một tựa game sandbox voxel độc lập, được xây dựng bằng ngôn ngữ Rust và đồ họa hiện đại `wgpu` (trên nền tảng Horizon).
 
-## Gi?i thi?u
-Absolute Minecraft l� d? �n game d?c l?p ri�ng tu, t?i uu h�a hi?u nang t?i da (FPS cao, t?i th? gi?i da lu?ng mu?t m�), t�ch h?p s?n c�c t�nh nang gameplay m? r?ng:
-- **Waystones**: Tr? d?ch chuy?n th? gi?i v?i m� h�nh 3D, bi?n t�n ph�t s�ng tr�n kh�ng, giao di?n ch?n di?m d?n v� c�c v?t ph?m Cu?n gi?y d?ch chuy?n (Warp Scroll), �� d?ch chuy?n (Warp Stone).
-- **Carry On**: T�nh nang b� v�c kh?i v� d?ng v?t b?ng hai tay v?i ho?t ?nh n�ng kh?i ch�n th?c ? c? g�c nh�n th? nh?t (FPP) v� g�c nh�n th? ba (TPP), k�m co ch? th? l?c/s?c n?ng.
-- **H? th?ng Crafting & V?t ph?m m? r?ng**.
+## Tính năng nổi bật
 
-## C�ch choi ngay
-- Nh?p d�p v�o file \Play-AbsoluteMinecraft.bat\ ho?c ch?y tr?c ti?p \AbsoluteMinecraft.exe\.
+- **Waystones (tích hợp native bằng Rust):**
+  - Toàn bộ 10 biến thể Waystone (`Andesite`, `Mossy Andesite`, `Sandstone`, `Deepslate`, `Blackstone`, `End Stone`, `Red Nether Bricks`, `Purpur`, `Prismarine`, `Mud Bricks`), 8 màu **Sharestone**, **Portstone** (một chiều) và **Warp Plate** (cùng **Dormant / Attuned / Crumbling Shard**).
+  - Hỗ trợ **Blank Scroll**, **Bound Scroll**, **Return Scroll**, **Warp Scroll**, **Portal Scroll** và **Warp Stone** (có hồi chiêu).
+  - Sinh tên mặc định theo `MrPorkNameGenerator`, lưu/đồng bộ theo từng world & dimension, đổi tên bằng `Shift + Chuột phải`, và dịch chuyển ngầm trực tiếp không hiện lệnh `/tp` ra khung chat.
+- **Carry On (tích hợp native bằng Rust):**
+  - `Shift + Chuột phải` bằng hai tay trống để nhặt khối chức năng (Rương, Lò nung, Thùng gỗ, Phễu, Spawner, Shulker Box, v.v.) và bế các mob phù hợp, giữ nguyên dữ liệu bên trong.
+  - Đầy đủ hoạt ảnh hai tay bê vác cùng mô hình 3D thật của khối/mob ở cả **góc nhìn thứ nhất (FPP)** và **góc nhìn thứ ba (TPP)**, hỗ trợ xếp chồng mob, làm chậm di chuyển theo độ nặng, khóa đổi hotbar/ném/đánh khi đang bê, và tự đặt lại khối nếu nhân vật chết khi tắt `keepInventory`.
 
-## C�ch bi�n d?ch (d�nh cho ph�t tri?n)
-\\\sh
+## Cách chơi ngay
+
+- Nhấp đúp vào `Play-AbsoluteMinecraft.bat` hoặc chạy trực tiếp `AbsoluteMinecraft.exe` trong thư mục game (nếu có bản build sẵn).
+
+## Cách biên dịch (dành cho phát triển)
+
+1. Chuẩn bị tài nguyên vanilla vào `.local/` theo hướng dẫn của Horizon (`horizon-prepare`).
+2. Biên dịch bản tối ưu:
+
+```sh
 cargo build --profile fast -p horizon-game
-\\\
+```
 
+3. File chạy được tạo tại `target/fast/absolute-minecraft.exe` (có thể copy ra `AbsoluteMinecraft.exe` ở thư mục gốc để chạy).
