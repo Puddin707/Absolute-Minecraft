@@ -127,6 +127,34 @@ impl Game<'_> {
             && self.before_block(distance)
         {
             let id = self.mobs[i].id as i32;
+            let mob_id = self.mobs[i].id;
+            let hands_empty = self.stack_in(self.selected).is_none() && self.offhand.is_none();
+            if self.carried_object.is_none() && sneaking && hands_empty {
+                if self.try_carry_on_pick_up_mob(mob_id) {
+                    self.send(S::Interact(play::Interact {
+                        id,
+                        hand: hand_id(hand),
+                        location,
+                        secondary: sneaking,
+                    }));
+                    self.with_hand(hand, Game::swing_arm);
+                    return true;
+                }
+            } else if matches!(
+                self.carried_object,
+                Some(crate::game::builtin_carry_on::CarriedObject::Mob { .. })
+            ) {
+                if self.try_carry_on_stack_mob(mob_id) {
+                    self.send(S::Interact(play::Interact {
+                        id,
+                        hand: hand_id(hand),
+                        location,
+                        secondary: sneaking,
+                    }));
+                    self.with_hand(hand, Game::swing_arm);
+                    return true;
+                }
+            }
             self.send(S::Interact(play::Interact {
                 id,
                 hand: hand_id(hand),
@@ -176,6 +204,94 @@ impl Game<'_> {
             .as_ref()
             .is_some_and(|stack| &*stack.item == "minecraft:debug_stick");
         if let Some(hit) = self.pick() {
+            // Native Carry On: placing carried object always takes priority over block UI/interactions.
+            if self.carried_object.is_some() {
+                if hand == Hand::Main && self.try_carry_on_place(&hit) {
+                    let seq = self.next_sequence();
+                    let cursor = [
+                        (hit.point[0] - f64::from(hit.pos[0])) as f32,
+                        (hit.point[1] - f64::from(hit.pos[1])) as f32,
+                        (hit.point[2] - f64::from(hit.pos[2])) as f32,
+                    ];
+                    self.send(S::UseItemOn(play::UseItemOn {
+                        hand: hand_id(hand),
+                        pos: hit.pos,
+                        face: i32::from(face_direction(hit.face)),
+                        cursor,
+                        inside: hit.inside,
+                        world_border: false,
+                        sequence: seq,
+                    }));
+                }
+                return true;
+            }
+
+            // Native Carry On: Shift + Right-Click with empty hands picks up carryable blocks without opening GUI.
+            if hand == Hand::Main
+                && self.remote_shift_down()
+                && self.stack_in(self.selected).is_none()
+                && self.offhand.is_none()
+                && self.try_carry_on_pick_up_block(&hit)
+            {
+                let seq = self.next_sequence();
+                let cursor = [
+                    (hit.point[0] - f64::from(hit.pos[0])) as f32,
+                    (hit.point[1] - f64::from(hit.pos[1])) as f32,
+                    (hit.point[2] - f64::from(hit.pos[2])) as f32,
+                ];
+                self.send(S::UseItemOn(play::UseItemOn {
+                    hand: hand_id(hand),
+                    pos: hit.pos,
+                    face: i32::from(face_direction(hit.face)),
+                    cursor,
+                    inside: hit.inside,
+                    world_border: false,
+                    sequence: seq,
+                }));
+                self.with_hand(hand, Game::swing_arm);
+                return true;
+            }
+
+            // Native Waystones: Right-clicking directly on a Waystone / Sharestone / Portstone / Warp Plate first
+            if self.resolve_waystone_pos(hit.pos).is_some() {
+                if let Ok(true) = self.with_hand(hand, |g| g.try_interact_waystone(&hit)) {
+                    let seq = self.next_sequence();
+                    let cursor = [
+                        (hit.point[0] - f64::from(hit.pos[0])) as f32,
+                        (hit.point[1] - f64::from(hit.pos[1])) as f32,
+                        (hit.point[2] - f64::from(hit.pos[2])) as f32,
+                    ];
+                    self.send(S::UseItemOn(play::UseItemOn {
+                        hand: hand_id(hand),
+                        pos: hit.pos,
+                        face: i32::from(face_direction(hit.face)),
+                        cursor,
+                        inside: hit.inside,
+                        world_border: false,
+                        sequence: seq,
+                    }));
+                    self.with_hand(hand, Game::swing_arm);
+                    return true;
+                }
+            }
+
+            // Native Waystones: Bound Scroll / Return Scroll / Warp Scroll / Warp Stone check when hitting another block
+            if let Some(stack) = held.as_ref() {
+                if self.is_waystone_item(stack) {
+                    if let Ok(true) = self.with_hand(hand, |g| g.try_use_waystone_item(stack)) {
+                        let seq = self.next_sequence();
+                        self.send(S::UseItem(play::UseItem {
+                            hand: hand_id(hand),
+                            sequence: seq,
+                            yaw: self.yaw,
+                            pitch: self.pitch,
+                        }));
+                        self.with_hand(hand, Game::swing_arm);
+                        return true;
+                    }
+                }
+            }
+
             use mod_api::InteractionResult as Answer;
             use mod_api::TriState;
             let spectator = self.spectator();

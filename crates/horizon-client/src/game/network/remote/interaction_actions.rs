@@ -50,7 +50,7 @@ impl Game<'_> {
         self.with_interaction_swing_scope(|game| game.remote_use_inner(attempt));
     }
     fn remote_start_attack_inner(&mut self) -> bool {
-        if self.clicks.miss_time > 0 || self.hands_busy() {
+        if self.clicks.miss_time > 0 || self.hands_busy() || self.carried_object.is_some() {
             return false;
         }
         if self.spectator() {
@@ -176,6 +176,7 @@ impl Game<'_> {
         // A piercing weapon neither breaks blocks nor swings on its own.
         if self.clicks.miss_time > 0
             || self.using.is_some()
+            || self.carried_object.is_some()
             || self
                 .held()
                 .is_some_and(|s| horizon_client::spear::Kinetic::of(&s.item).is_some())

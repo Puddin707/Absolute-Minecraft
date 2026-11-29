@@ -224,6 +224,8 @@ enum Screen {
     /// Horizon Studio script screen (`studio_screen_open`): canvas draws
     /// itself, takes input through the screen hooks, does not draw chat.
     Studio,
+    /// Absolute Minecraft's Waystone teleport screen.
+    Waystone,
 }
 impl Screen {
     /// The id native mods see for this screen (`ScreenView.id`, the
@@ -255,6 +257,7 @@ impl Screen {
             Screen::Mod => "mod",
             Screen::HudEditor => "hud_editor",
             Screen::Studio => "studio",
+            Screen::Waystone => "waystone",
         }
     }
 }
@@ -1308,6 +1311,7 @@ struct Game<'a> {
     using: Option<(usize, u32)>,
     /// Native Carry On: carried tile entity or mob.
     pub(crate) carried_object: Option<builtin_carry_on::CarriedObject>,
+    pub(crate) carry_sync_epoch: u64,
     /// Native Waystones mod: global waystones state and active travel UI.
     pub(crate) waystone_state: builtin_waystones::WaystoneState,
     pub(crate) waystone_ui: Option<builtin_waystones::WaystoneUi>,
@@ -2439,14 +2443,14 @@ impl Game<'_> {
             return;
         };
         player.nudge = nudge;
-        player.mobility_restricted = blind || self.carried_object.is_some();
+        player.mobility_restricted = blind;
         player.yaw = self.yaw;
         player.pitch = self.pitch;
         player.auto_jump_enabled = self.settings.auto_jump;
-        player.item_use_speed = if self.carried_object.is_some() {
-            Some(0.65)
-        } else {
-            item_use_speed
+        let carry_speed = self.carried_object.as_ref().map(|c| c.speed_multiplier());
+        player.item_use_speed = match (item_use_speed, carry_speed) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         };
         player.item_use_slows_sprint = item_use_slows_sprint || self.carried_object.is_some();
         player.respiration = respiration;
@@ -4381,6 +4385,8 @@ impl Game<'_> {
         // A logical server has no window to lead and never follows another server.
         if !self.is_logical_server() {
             self.tick_client_lead()?;
+            self.waystone_state.warp_stone_cooldown =
+                self.waystone_state.warp_stone_cooldown.saturating_sub(1);
             if self.remote.is_some() {
                 return self.with_residency_tick(Self::tick_remote);
             }
@@ -4410,6 +4416,8 @@ impl Game<'_> {
         // server's players count theirs down in `tick_guests`).
         self.shield_cooldown = self.shield_cooldown.saturating_sub(1);
         self.cooldowns.tick();
+        self.waystone_state.warp_stone_cooldown =
+            self.waystone_state.warp_stone_cooldown.saturating_sub(1);
         horizon_client::spans::time("tick_using", || self.tick_using());
         if window {
             self.tick_bundle_hover();
@@ -4468,6 +4476,7 @@ impl Game<'_> {
             horizon_client::spans::time("tick_maps", || self.tick_maps());
             self.tick_lodestone_compasses();
             self.tick_waystones();
+            self.tick_carry_on();
             horizon_client::spans::time("tick_bolts", || self.tick_bolts());
             horizon_client::spans::time("tick_fishing", || self.tick_fishing());
             self.ordered_before(ordered_tick::Batch::Tridents)?;
@@ -5044,7 +5053,7 @@ impl Game<'_> {
         batch.blur_at = batch.vertices.len() as u32;
         // PackConfirmScreen takes the open screen's place (it comes back once
         // the prompt is answered): the screen under the prompt isn't drawn.
-        let screen = if self.server_packs.prompt.is_some() || self.book.is_some() || self.waystone_ui.is_some() {
+        let screen = if self.server_packs.prompt.is_some() || self.book.is_some() {
             Screen::Playing
         } else {
             self.screen
@@ -5123,6 +5132,7 @@ impl Game<'_> {
                 self.draw_pad_menu_guide(&mut batch, from);
             }
             Screen::Chat => self.draw_chat_screen(&mut batch),
+            Screen::Waystone => self.draw_waystone_screen(&mut batch),
             Screen::Playing | Screen::Options | Screen::Win => {}
         }
         // ScreenEvent.Render.Post: the open screen has drawn itself and its
@@ -5136,7 +5146,9 @@ impl Game<'_> {
             self.remote_hud(&mut batch);
             self.draw_sign_editor(&mut batch);
             self.draw_book(&mut batch);
-            self.draw_waystone_screen(&mut batch);
+            if self.waystone_ui.is_some() && self.screen != Screen::Waystone {
+                self.draw_waystone_screen(&mut batch);
+            }
         }
         self.draw_studio_bars(&mut batch);
         if show_hud {
@@ -9369,7 +9381,9 @@ impl Game<'_> {
                         }
                     }
                 }
-                WindowEvent::MouseWheel { delta, .. } if self.waystone_ui.is_some() => {
+                WindowEvent::MouseWheel { delta, .. }
+                    if self.screen == Screen::Waystone || self.waystone_ui.is_some() =>
+                {
                     self.waystone_scroll(delta);
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
@@ -9619,7 +9633,9 @@ impl Game<'_> {
                     }
                 }
                 WindowEvent::MouseInput { .. } if self.title_input_active() => {}
-                WindowEvent::MouseInput { state, button, .. } if self.waystone_ui.is_some() => {
+                WindowEvent::MouseInput { state, button, .. }
+                    if self.screen == Screen::Waystone || self.waystone_ui.is_some() =>
+                {
                     if state == ElementState::Pressed {
                         let size = self
                             .renderer
@@ -9880,7 +9896,9 @@ impl Game<'_> {
                 WindowEvent::KeyboardInput { event, .. } if self.sign_edit.is_some() => {
                     self.sign_edit_key(&event)
                 }
-                WindowEvent::KeyboardInput { event, .. } if self.waystone_ui.is_some() => {
+                WindowEvent::KeyboardInput { event, .. }
+                    if self.screen == Screen::Waystone || self.waystone_ui.is_some() =>
+                {
                     self.waystone_key(&event);
                 }
                 WindowEvent::KeyboardInput { event, .. } if self.book.is_some() => {
@@ -10754,6 +10772,7 @@ impl<'a> Game<'a> {
             },
             using: None,
             carried_object: None,
+            carry_sync_epoch: 0,
             waystone_state: builtin_waystones::WaystoneState::default(),
             waystone_ui: None,
             use_duration: 0,

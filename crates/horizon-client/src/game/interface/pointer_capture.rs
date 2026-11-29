@@ -168,7 +168,8 @@ impl Game<'_> {
                 || self.command_prompt.is_some()
                 || self.sign_edit.is_some()
                 || self.book.is_some()
-                || self.waystone_ui.is_some(),
+                || self.waystone_ui.is_some()
+                || self.screen == Screen::Waystone,
         }) {
             return;
         }

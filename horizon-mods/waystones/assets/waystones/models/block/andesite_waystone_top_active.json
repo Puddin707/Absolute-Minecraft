@@ -1,0 +1,8 @@
+{
+  "parent": "waystones:block/waystone_top_active",
+  "textures": {
+    "particle": "minecraft:block/stone_bricks",
+    "texture": "waystones:block/andesite_waystone",
+    "runes": "waystones:block/waystone_runes"
+  }
+}

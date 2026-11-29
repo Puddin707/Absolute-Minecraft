@@ -586,25 +586,6 @@ impl Game<'_> {
                 });
             }
         }
-        for ws in &self.waystone_state.waystones {
-            let at = glam::DVec3::new(
-                ws.pos[0] as f64 + 0.5,
-                ws.pos[1] as f64 + 1.65,
-                ws.pos[2] as f64 + 0.5,
-            );
-            if at.distance_squared(camera) <= 28.0 * 28.0 {
-                tags.push(NameTag {
-                    at,
-                    lines: vec![(
-                        Text::literal(format!("✦ {} ✦", ws.name)),
-                        0.0,
-                    )],
-                    light: 240,
-                    discrete: false,
-                    marks: Marks::default(),
-                });
-            }
-        }
         tags
     }
     /// `SubmitNodeCollection.submitNameTag`: a discrete name is drawn once,

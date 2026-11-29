@@ -1,25 +1,11 @@
 {
   "variants": {
-    "status=attuning": {
-      "model": "waystones:block/warp_plate"
-    },
-    "status=empty": {
-      "model": "waystones:block/warp_plate_empty"
-    },
-    "status=idle": {
-      "model": "waystones:block/warp_plate"
-    },
-    "status=locked": {
-      "model": "waystones:block/warp_plate_locked"
-    },
-    "status=redstone_disabled": {
-      "model": "waystones:block/warp_plate"
-    },
-    "status=warping": {
-      "model": "waystones:block/warp_plate"
-    },
-    "status=warping_invalid": {
-      "model": "waystones:block/warp_plate"
-    }
+    "status=attuning":          { "model": "waystones:block/warp_plate_attuning" },
+    "status=empty":             { "model": "waystones:block/warp_plate_empty" },
+    "status=idle":              { "model": "waystones:block/warp_plate_idle" },
+    "status=locked":            { "model": "waystones:block/warp_plate_locked" },
+    "status=redstone_disabled": { "model": "waystones:block/warp_plate_redstone" },
+    "status=warping":           { "model": "waystones:block/warp_plate_warping" },
+    "status=warping_invalid":   { "model": "waystones:block/warp_plate_redstone" }
   }
 }

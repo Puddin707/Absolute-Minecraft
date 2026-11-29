@@ -29,6 +29,7 @@ impl Game<'_> {
         if wrote {
             self.world.block_entities.remove(&(pos[0], pos[1], pos[2]));
             self.client_block_written(pos, state, air, true);
+            self.on_waystone_destroyed_state(pos, state);
         }
         self.mining = None;
     }

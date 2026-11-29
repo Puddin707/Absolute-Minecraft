@@ -17,6 +17,25 @@ impl Game<'_> {
     /// One hand's turn in `startUseItem`: `useItemOn` the block aimed at,
     /// then `useItem`. Whether the click ends here (it acted or failed).
     pub(in crate::game) fn use_hand(&mut self, block_hit: Option<&Hit>) -> Result<bool> {
+        // Native Waystones: right-clicking directly on a Waystone / Sharestone / Portstone / Warp Plate first
+        // (handles activation, opening UI, binding Blank Scroll, inserting/extracting Shards, Shift+rename).
+        if let Some(hit) = block_hit {
+            if self.try_interact_waystone(hit)? {
+                self.swing_arm();
+                return Ok(true);
+            }
+        }
+
+        // Native Waystones: right-clicking with a Bound/Return/Warp Scroll or Warp Stone in hand
+        if let Some(stack) = self.held().cloned() {
+            if self.is_waystone_item(&stack) {
+                if self.try_use_waystone_item(&stack)? {
+                    self.swing_arm();
+                    return Ok(true);
+                }
+            }
+        }
+
         if self.guest_use.is_none()
             && let Some(hit) = block_hit
         {
@@ -28,17 +47,23 @@ impl Game<'_> {
         let sneaking = self.keys.held(Mapping::Sneak);
         let hands_full = self.stack_in(self.selected).is_some() || self.offhand.is_some();
 
-        // Native Carry On: place carried block/mob on clicked face
+        // Native Carry On: place carried block/mob on clicked face (always intercepts block clicks)
         if self.carried_object.is_some() {
-            if let Some(hit) = block_hit {
-                if self.try_carry_on_place(hit) {
-                    return Ok(true);
-                }
+            if let Some(hit) = block_hit
+                && self.hand == Hand::Main
+                && self.try_carry_on_place(hit)
+            {
+                return Ok(true);
             }
+            return Ok(true);
         }
 
         // Native Carry On: pick up block with empty hands + sneak (Shift + Right-Click)
-        if self.carried_object.is_none() && sneaking && !hands_full {
+        if self.carried_object.is_none()
+            && self.hand == Hand::Main
+            && sneaking
+            && !hands_full
+        {
             if let Some(hit) = block_hit {
                 if self.try_carry_on_pick_up_block(hit) {
                     return Ok(true);
@@ -121,9 +146,6 @@ impl Game<'_> {
                 if let Some(stack) = self.held().cloned()
                     && self.ignite_tnt(&stack)?
                 {
-                    return Ok(true);
-                }
-                if self.try_interact_waystone(hit)? {
                     return Ok(true);
                 }
                 if self.use_on_cauldron(hit.pos)? {
@@ -666,6 +688,80 @@ impl Game<'_> {
             }
             return Ok(true);
         };
+
+        // Native Waystones: place companion top half for 2-block tall pillars, and register Sharestones/Warp Plates
+        let mut state = state;
+        if Self::is_two_block_waystone_item(&stack.item) {
+            let top_pos = BlockPos::new(pos.x, pos.y + 1, pos.z);
+            let top_state = self.world.block(pos.x, pos.y + 1, pos.z);
+            let can_place_top = self.res.facts().is_air(top_state)
+                || self.res.facts().get(top_state).replaceable;
+            if !can_place_top {
+                // Not enough room for 2-block tall pillar: remove base and cancel
+                let air = self.world.air;
+                self.with_level(|b, level, ticks| b.set_block(level, ticks, pos, air, 3));
+                self.set_block([pos.x, pos.y, pos.z], air.0 as i32, false);
+                let _ = self.process_level_events();
+                let msg = Self::tr_waystone(
+                    "chat.waystones.no_space",
+                    &[],
+                    "§cNot enough vertical space for Waystone (needs 2 blocks)!",
+                );
+                self.send_overlay_message(horizon_client::text::Text::literal(msg));
+                return Ok(true);
+            }
+            if &*stack.item == "waystones:waystone" {
+                let top_block_state = self
+                    .res
+                    .facts()
+                    .states
+                    .iter()
+                    .position(|f| &*f.name == "waystones:waystone_top")
+                    .map(|id| BlockStateId(id as u32))
+                    .unwrap_or(state);
+                self.with_level(|b, level, ticks| {
+                    b.set_block(level, ticks, top_pos, top_block_state, 3)
+                });
+                self.set_block(
+                    [top_pos.x, top_pos.y, top_pos.z],
+                    top_block_state.0 as i32,
+                    false,
+                );
+                let _ = self.process_level_events();
+            } else {
+                let facing = Self::waystone_placement_facing(self.yaw);
+                let lower_state = self
+                    .with_props(state, &[("facing", facing), ("half", "lower")])
+                    .unwrap_or(state);
+                let upper_state = self
+                    .with_props(state, &[("facing", facing), ("half", "upper")])
+                    .unwrap_or(state);
+                if lower_state != state {
+                    state = lower_state;
+                    self.with_level(|b, level, ticks| {
+                        b.set_block(level, ticks, pos, lower_state, 3)
+                    });
+                    self.set_block([pos.x, pos.y, pos.z], lower_state.0 as i32, false);
+                }
+                self.with_level(|b, level, ticks| b.set_block(level, ticks, top_pos, upper_state, 3));
+                self.set_block(
+                    [top_pos.x, top_pos.y, top_pos.z],
+                    upper_state.0 as i32,
+                    false,
+                );
+                let _ = self.process_level_events();
+                if let Some(kind @ crate::game::builtin_waystones::WaystoneKind::Sharestone { .. }) =
+                    Self::classify_waystone_block_name(&stack.item)
+                {
+                    self.ensure_special_waystone_registered([pos.x, pos.y, pos.z], &kind);
+                }
+            }
+        } else if &*stack.item == "waystones:warp_plate" {
+            self.ensure_special_waystone_registered(
+                [pos.x, pos.y, pos.z],
+                &crate::game::builtin_waystones::WaystoneKind::WarpPlate,
+            );
+        }
         let target = [pos.x, pos.y, pos.z];
         let game_master = self.can_use_game_master_blocks();
         let state = self.lectern_placed(target, state, &stack, game_master)?;

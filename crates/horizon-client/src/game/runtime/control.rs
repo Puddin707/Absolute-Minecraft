@@ -1503,6 +1503,7 @@ impl Game<'_> {
             Screen::HudEditor => "hud-editor",
             Screen::Studio => "studio",
             Screen::EmoteWheel => "emote-wheel",
+            Screen::Waystone => "waystone",
         }
     }
 

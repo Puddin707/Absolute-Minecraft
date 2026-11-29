@@ -715,6 +715,7 @@ impl Game<'_> {
             stacks.extend(self.equipment.take_all());
             stacks.retain(|s| s.enchantment_level("minecraft:vanishing_curse") == 0);
             self.apply_equipment();
+            self.place_carried_on_death(at);
         }
         let stacks = stacks.into_iter().map(|stack| (stack, at, 0)).collect();
         let mut random = random_source::entity();
@@ -858,18 +859,9 @@ impl Game<'_> {
             return false;
         }
 
-        // Native Carry On: pressing drop (Q) places/releases the carried object
+        // Native Carry On: cannot drop/throw while carrying an object
         if self.carried_object.is_some() {
-            if let Some((eye, dir)) = self.aim() {
-                let drop_pos = [
-                    (eye[0] + dir[0] * 1.5).floor() as i32,
-                    eye[1].floor() as i32,
-                    (eye[2] + dir[2] * 1.5).floor() as i32,
-                ];
-                if self.try_carry_on_place_at(drop_pos) {
-                    return true;
-                }
-            }
+            return false;
         }
         let spectator = self.spectator();
         if !spectator && self.native_dropped_by_player_event(all) {

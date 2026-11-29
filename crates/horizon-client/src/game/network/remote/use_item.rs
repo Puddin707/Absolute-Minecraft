@@ -11,6 +11,20 @@ impl Game<'_> {
         let Some(held) = self.with_hand(hand, |g| g.held().cloned()) else {
             return false;
         };
+        // Native Waystones: Right-clicking with Bound/Return/Warp Scroll or Warp Stone in hand
+        if self.is_waystone_item(&held) {
+            if let Ok(true) = self.with_hand(hand, |g| g.try_use_waystone_item(&held)) {
+                let seq = self.next_sequence();
+                self.send(S::UseItem(play::UseItem {
+                    hand: hand_id(hand),
+                    sequence: seq,
+                    yaw: self.yaw,
+                    pitch: self.pitch,
+                }));
+                self.with_hand(hand, Game::swing_arm);
+                return true;
+            }
+        }
         // Client-owned input items use mod_use_start instead of server item use.
         if self.native_input.claimant(&held.item).is_some() {
             return false;

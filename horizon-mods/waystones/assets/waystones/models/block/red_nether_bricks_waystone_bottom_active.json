@@ -1,0 +1,8 @@
+{
+  "parent": "waystones:block/waystone_bottom_active",
+  "textures": {
+    "particle": "minecraft:block/red_nether_bricks",
+    "texture": "waystones:block/red_nether_bricks_waystone",
+    "runes": "waystones:block/waystone_runes"
+  }
+}

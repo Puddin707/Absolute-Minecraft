@@ -580,6 +580,9 @@ impl Game<'_> {
         // carry the packs' ids past the built-in list, `set_registries`
         // names them through it), as the server thread's copy does.
         let world = std::env::current_dir()?.join("saves").join(folder);
+        self.world_root = world.clone();
+        self.waystone_state = Default::default();
+        self.waystone_ui = None;
         let enabled_features = horizon_client::save::Level::read(&world)
             .map(|l| l.enabled_features)
             .unwrap_or_default();
@@ -722,6 +725,9 @@ impl Game<'_> {
         }
         // IntegratedServer.getWorldScreenshotFile: the client grabs the frame
         // the Select World list shows, and needs the save folder for it.
+        self.world_root = std::env::current_dir()?.join("saves").join(&folder);
+        self.waystone_state = Default::default();
+        self.waystone_ui = None;
         self.world_icon = Some(WorldIcon {
             path: std::env::current_dir()?
                 .join("saves")

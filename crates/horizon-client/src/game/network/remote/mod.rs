@@ -1111,8 +1111,54 @@ impl Game<'_> {
     fn snap_player_to(&mut self, at: [f64; 3]) {
         self.snap_player_to_body(at)
     }
-    fn set_block(&mut self, pos: [i32; 3], state: i32, predicted: bool) {
+    pub(super) fn set_block(&mut self, pos: [i32; 3], state: i32, predicted: bool) {
         self.set_block_body(pos, state, predicted)
+    }
+    pub(in crate::game) fn remote_request_teleport_in_dim(
+        &mut self,
+        pos: [f64; 3],
+        dimension: &str,
+    ) {
+        if let Some(r) = self.remote.as_mut() {
+            r.position_sender.request_position_for_chunk_change(pos);
+        }
+        if let Some(server) = self.integrated.as_ref() {
+            let dim_str = dimension.to_owned();
+            server.post(move |g| {
+                let Some(owner) = g.serving.as_ref().map(|s| s.owner) else {
+                    return;
+                };
+                let Some((conn, guest_dim)) = g.lan.as_ref().and_then(|host| {
+                    host.hub
+                        .guests
+                        .iter()
+                        .find(|guest| guest.uuid == owner && guest.placed)
+                        .map(|guest| (guest.conn, guest.dimension.clone()))
+                }) else {
+                    return;
+                };
+                let (back, theirs) = (g.dim, crate::game::Dim::from_id(&guest_dim));
+                let entered = theirs == back || g.enter_level(theirs).is_ok();
+                if entered && let Some(swap) = g.enter_guest_in_dimension(conn, back) {
+                    let target = crate::game::commands::Target::Guest(conn);
+                    let dest_dim = if crate::game::Dim::exists(&dim_str) {
+                        crate::game::Dim::from_id(&dim_str)
+                    } else {
+                        theirs
+                    };
+                    if g.teleport_to_level(target, dest_dim, pos, None) {
+                        g.teleport_stops(target);
+                    }
+                    g.leave_guest(swap);
+                    g.run_level_teleports();
+                    if g.dim != back {
+                        let _ = g.enter_level(back);
+                    }
+                }
+            });
+        } else {
+            self.send_command(&format!("tp @s {:.2} {:.2} {:.2}", pos[0], pos[1], pos[2]));
+        }
     }
 
     // entities.rs
@@ -2071,6 +2117,9 @@ impl horizon_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
         self.0.remote_use(attempt);
     }
     fn pick(&mut self) {
+        if self.0.carried_object.is_some() {
+            return;
+        }
         // Minecraft.pickBlockOrEntity: an entity before the block is asked
         // for (`handlePickItemFromEntity`), else the block.
         if let Some(entity) = self.0.pick_entity_hit() {

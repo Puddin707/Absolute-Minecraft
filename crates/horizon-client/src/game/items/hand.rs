@@ -336,7 +336,11 @@ impl Game<'_> {
     }
     /// `handleKeybinds`' number keys (`keyHotbarSlots[i].consumeClick`).
     pub(super) fn select_queued_hotbar(&mut self) {
-        for slot in self.hotbar_presses.take_tick() {
+        let presses = self.hotbar_presses.take_tick();
+        if self.carried_object.is_some() {
+            return;
+        }
+        for slot in presses {
             self.selected = slot;
         }
     }

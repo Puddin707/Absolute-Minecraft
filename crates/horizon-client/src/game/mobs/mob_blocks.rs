@@ -399,23 +399,123 @@ impl Game<'_> {
         mut skin: Option<&mut super::creatures::Skinned>,
         out: &mut Vec<Vertex>,
     ) {
+        let is_local_player = self
+            .player_model
+            .as_ref()
+            .is_some_and(|p| p.id == mob.id && p.kind.id == mob.kind.id);
+        if is_local_player
+            && let Some(carried) = &self.carried_object
+            && !mob.extra.swim.amount(alpha as f32).gt(&0.01)
+            && !mob.extra.fall_flying
+        {
+            let base = render::base_transform(mob, alpha as f32, camera);
+            let crouch_y = if mob.extra.crouching { -0.24 } else { 0.0 };
+            let mut owner = super::item_draw::owner_at(
+                [mob.position.x, mob.position.y, mob.position.z],
+                mob.body_yaw,
+                &mob.kind.id,
+            );
+            owner.main_arm_left = mob.main_arm_left();
+            match carried {
+                crate::game::builtin_carry_on::CarriedObject::Block {
+                    state: block_state,
+                    block_name,
+                    ..
+                } => {
+                    let visual_id = match crate::game::builtin_carry_on::carry_on_model_override(
+                        block_name,
+                    ) {
+                        Some((_, id)) => id.to_owned(),
+                        None => block_name.clone(),
+                    };
+                    let render_stack = ItemStack::new(&visual_id, 1);
+                    let rot_y = if carried.is_chest() {
+                        std::f32::consts::PI
+                    } else {
+                        0.0
+                    };
+                    let t = base
+                        * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.72 + crouch_y, -0.52))
+                        * glam::Mat4::from_rotation_y(rot_y)
+                        * glam::Mat4::from_scale(glam::Vec3::splat(0.58));
+                    let state = self.resolve_item_in_hand(
+                        &render_stack,
+                        horizon_assets::item_model::DisplayContext::None,
+                        Some(&owner),
+                        mob.id as i32 + 2,
+                        horizon_client::cit::Hand::Main,
+                    );
+                    let before_len = out.len();
+                    if lit {
+                        self.submit_item_world(&state, t, light, out);
+                    } else {
+                        self.submit_item_unlit(&state, t, light, out);
+                    }
+                    if out.len() == before_len && lit {
+                        self.block_model_vertices(
+                            *block_state,
+                            42,
+                            t * glam::Mat4::from_translation(glam::Vec3::splat(-0.5)),
+                            light,
+                            true,
+                            out,
+                        );
+                    }
+                }
+                crate::game::builtin_carry_on::CarriedObject::Mob {
+                    mob: carried_mob, ..
+                } => {
+                    let mut cmob = (**carried_mob).clone();
+                    cmob.yaw = 0.0;
+                    cmob.previous_yaw = 0.0;
+                    cmob.body_yaw = 0.0;
+                    cmob.previous_body_yaw = 0.0;
+                    cmob.head_yaw = 0.0;
+                    cmob.previous_head_yaw = 0.0;
+                    cmob.head_pitch = 0.0;
+                    cmob.previous_head_pitch = 0.0;
+                    cmob.limb_speed = 0.0;
+                    cmob.previous_limb_speed = 0.0;
+                    cmob.hurt_time = 0;
+                    let mw = (cmob.kind.width as f32 * cmob.model_scale()).max(0.35);
+                    let mh = (cmob.kind.height as f32 * cmob.model_scale()).max(0.35);
+                    let mult = (mw * mh).min(9.9);
+                    let scale = ((10.0 - mult) * 0.075).clamp(0.28, 0.78);
+                    let origin = base
+                        * glam::Mat4::from_translation(glam::Vec3::new(
+                            0.0,
+                            0.55 + crouch_y,
+                            -(mw * scale * 0.55 + 0.42),
+                        ))
+                        * glam::Mat4::from_rotation_y(std::f32::consts::PI)
+                        * glam::Mat4::from_scale(glam::Vec3::splat(scale));
+                    let atlas_sprites = &self.gui.atlas.sprites;
+                    let lookup = |name: &str| {
+                        atlas_sprites
+                            .get(name)
+                            .map(|r| [r.u0, r.v0, r.u1, r.v1])
+                    };
+                    render::render_posed(
+                        &cmob,
+                        alpha as f32,
+                        origin,
+                        &lookup,
+                        light,
+                        self.res.mob_data(),
+                        &Default::default(),
+                        out,
+                    );
+                }
+            }
+            return;
+        }
         // ItemInHandLayer submits with OverlayTexture.NO_OVERLAY: no hurt tint.
         for (slot, off_hand) in [
             (horizon_items::equipment::MAINHAND, false),
             (horizon_items::equipment::OFFHAND, true),
         ] {
-            let local_player = self
-                .player_model
-                .as_ref()
-                .is_some_and(|p| p.id == mob.id && p.kind.id == mob.kind.id);
-            if local_player && off_hand && self.carried_object.is_some() {
-                continue;
-            }
-            let item_held = if local_player && !off_hand && let Some(carried) = &self.carried_object {
-                Some(std::sync::Arc::from(carried.visual_item()))
-            } else {
-                mob.extra.slot_stack(slot).map(|s| s.item.clone())
-            };
+            let local_player = is_local_player;
+            let item_held = mob.extra.slot_stack(slot).map(|s| s.item.clone());
             let Some(item) = &item_held else {
                 continue;
             };
@@ -427,19 +527,7 @@ impl Game<'_> {
                 && off_hand == mob.extra.using_off_hand
                 && mob.extra.using_item > 0
                 && horizon_client::mobs::anim::state(mob, alpha as f32).swing < 1.0e-5;
-            let t = if local_player && !off_hand && self.carried_object.is_some() {
-                let base = render::base_transform(mob, alpha as f32, camera);
-                let forward = glam::Vec3::new(
-                    -mob.body_yaw.to_radians().sin(),
-                    0.0,
-                    mob.body_yaw.to_radians().cos(),
-                );
-                Some(
-                    base * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.72, 0.0) + forward * 0.40)
-                        * glam::Mat4::from_scale(glam::Vec3::splat(0.65))
-                        * glam::Mat4::from_rotation_y(180.0f32.to_radians()),
-                )
-            } else if spyglass_to_eye {
+            let t = if spyglass_to_eye {
                 render::held_to_eye_matrix(mob, alpha as f32, camera, self.res.mob_data(), left)
             } else {
                 render::held_item_transform(mob, alpha as f32, camera, self.res.mob_data(), left)
@@ -453,15 +541,13 @@ impl Game<'_> {
                 horizon_client::mobs::gear::MAIN
             };
             let mut stack = if local_player {
-                let s = if !off_hand && let Some(carried) = &self.carried_object {
-                    Some(ItemStack::new(&carried.visual_item(), 1))
-                } else {
-                    self.stack_in(if off_hand {
+                let s = self
+                    .stack_in(if off_hand {
                         super::shield::OFFHAND_SLOT
                     } else {
                         self.selected
-                    }).cloned()
-                };
+                    })
+                    .cloned();
                 let Some(stack) = s else {
                     continue;
                 };

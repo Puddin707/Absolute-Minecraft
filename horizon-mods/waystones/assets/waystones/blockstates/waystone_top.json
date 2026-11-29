@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "waystones:block/waystone_top"
+    }
+  }
+}

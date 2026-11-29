@@ -68,7 +68,7 @@ impl Game<'_> {
         }
         let removed = self.remove_block_as_player(pos, creative, correct_tool);
         if removed {
-            self.on_waystone_destroyed(pos);
+            self.on_waystone_destroyed_state(pos, state);
         }
         (
             removed,

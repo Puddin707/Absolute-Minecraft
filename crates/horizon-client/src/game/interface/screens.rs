@@ -23,7 +23,11 @@ impl Screen {
     pub(super) fn takes_presses(self) -> bool {
         matches!(
             self,
-            Self::Social | Self::CommandBlock | Self::DebugOptions | Self::BlockEditor
+            Self::Social
+                | Self::CommandBlock
+                | Self::DebugOptions
+                | Self::BlockEditor
+                | Self::Waystone
         )
     }
 }
@@ -36,6 +40,9 @@ impl Game<'_> {
             Screen::CommandBlock => self.command_block_key(event),
             Screen::DebugOptions => self.debug_options_key(event),
             Screen::BlockEditor => self.block_editor_key(event),
+            Screen::Waystone => {
+                self.waystone_key(event);
+            }
             _ => {}
         }
     }
@@ -67,7 +74,7 @@ impl Screen {
             // No screen over the world, and Horizon's own screens that
             // draw over it (the emote wheel, a native mod's screen and
             // Studio) leave it running as they always have.
-            | Self::Playing | Self::EmoteWheel | Self::Mod | Self::Studio
+            | Self::Playing | Self::EmoteWheel | Self::Mod | Self::Studio | Self::Waystone
             // WinScreen.isPauseScreen is `!poem`: Game::win_screen_pauses.
             | Self::Win => false,
             // Every other screen, and the game-master block editors
@@ -121,7 +128,7 @@ impl Screen {
             | Self::Mod
             // The HUD editor shows the HUD it moves.
             | Self::HudEditor
-            | Self::Studio | Self::EmoteWheel => false,
+            | Self::Studio | Self::EmoteWheel | Self::Waystone => false,
             // WinScreen.extractBackground: the poem fills the screen with the End portal, the
             // credits alone blur. Game::menu_blur knows which one rolls.
             Self::Win => false,

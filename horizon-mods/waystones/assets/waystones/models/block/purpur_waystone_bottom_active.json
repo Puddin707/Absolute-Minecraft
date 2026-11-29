@@ -1,0 +1,8 @@
+{
+  "parent": "waystones:block/waystone_bottom_active",
+  "textures": {
+    "particle": "minecraft:block/purpur_block",
+    "texture": "waystones:block/purpur_waystone",
+    "runes": "waystones:block/waystone_runes"
+  }
+}

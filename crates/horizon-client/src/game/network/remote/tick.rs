@@ -84,6 +84,10 @@ impl Game<'_> {
         if running {
             self.border.tick();
         }
+        if running && !hold {
+            self.tick_waystones();
+            self.tick_carry_on();
+        }
         // ClientLevel.tick: the End's sky flash, frozen or not.
         self.tick_end_flash();
         self.player_border();

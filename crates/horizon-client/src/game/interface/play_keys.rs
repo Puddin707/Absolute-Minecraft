@@ -75,6 +75,9 @@ impl Game<'_> {
                     self.capture(true);
                 }
                 Screen::GameModeSwitcher => self.close_gamemode_switcher(false),
+                Screen::Waystone => {
+                    self.close_waystone_ui();
+                }
                 Screen::Dead => {
                     if self.ui.death_confirm.is_some() {
                         self.death_confirm_answer(false)?;
@@ -234,27 +237,35 @@ impl Game<'_> {
                     self.set_screen(Screen::Playing);
                     self.capture(true);
                 }
+                Screen::Waystone => {
+                    self.close_waystone_ui();
+                }
                 _ => {}
             },
             // key.swapOffhand: on a server, ServerboundPlayerActionPacket SWAP_ITEM_WITH_OFFHAND
             // (the server swaps the hands and sends both slots back; spectators can't).
             KeyCode::KeyF if self.screen == Screen::Playing && self.remote.is_some() => {
                 if !self.spectator()
+                    && self.carried_object.is_none()
                     && let Some(r) = self.remote.as_mut()
                 {
                     r.pending_keys.push(key);
                 }
             }
             KeyCode::KeyF if self.screen == Screen::Playing => {
-                // handleKeybinds: the number keys select before key.swapOffhand.
-                self.select_queued_hotbar();
-                self.own_swap_hands();
+                if self.carried_object.is_none() {
+                    // handleKeybinds: the number keys select before key.swapOffhand.
+                    self.select_queued_hotbar();
+                    self.own_swap_hands();
+                }
             }
             KeyCode::KeyQ if self.screen == Screen::Playing => {
-                // handleKeybinds: the number keys select before key.drop.
-                self.select_queued_hotbar();
-                let all = drop_whole_stack(self.modifiers) || self.input_takes_stack_drop();
-                self.drop_held(all);
+                if self.carried_object.is_none() {
+                    // handleKeybinds: the number keys select before key.drop.
+                    self.select_queued_hotbar();
+                    let all = drop_whole_stack(self.modifiers) || self.input_takes_stack_drop();
+                    self.drop_held(all);
+                }
             }
             KeyCode::Digit1
             | KeyCode::Digit2

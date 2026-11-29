@@ -185,19 +185,59 @@ impl Game<'_> {
             item: stack.item.to_string(),
             can_use_game_master_blocks: self.can_use_game_master_blocks(),
         };
-        self.with_level(|b, level, _| {
+        let yaw = self.yaw;
+        let top_waystone = if &*stack.item == "waystones:waystone" {
+            self.res
+                .facts()
+                .states
+                .iter()
+                .position(|f| &*f.name == "waystones:waystone_top")
+                .map(|id| BlockStateId(id as u32))
+        } else {
+            None
+        };
+        let is_two_block_ws = Self::is_two_block_waystone_item(&stack.item);
+        let placed = self.with_level(|b, level, _| {
             let mut level = DryLevel::new(level);
             match b.place_block(
                 &mut level,
                 &mut horizon_world::level::Ticks::default(),
                 &ctx,
             ) {
-                horizon_world::level::PlaceOutcome::Placed { pos, .. } => {
-                    Some((pos, level.changed.into_iter().collect()))
+                horizon_world::level::PlaceOutcome::Placed { pos, state } => {
+                    Some((pos, state, level.changed))
                 }
                 horizon_world::level::PlaceOutcome::Failed => None,
             }
-        })
+        });
+        let Some((pos, state, mut changed)) = placed else {
+            return None;
+        };
+        if is_two_block_ws {
+            let top_pos = horizon_core::position::BlockPos::new(pos.x, pos.y + 1, pos.z);
+            let top_state = self.world.block(pos.x, pos.y + 1, pos.z);
+            let can_place_top = self.res.facts().is_air(top_state)
+                || self.res.facts().get(top_state).replaceable;
+            if !can_place_top {
+                return None;
+            }
+            if &*stack.item == "waystones:waystone" {
+                if let Some(top_id) = top_waystone {
+                    changed.insert(top_pos, top_id);
+                }
+            } else {
+                let facing = Self::waystone_placement_facing(yaw);
+                let lower_state = self
+                    .with_props(state, &[("facing", facing), ("half", "lower")])
+                    .unwrap_or(state);
+                let upper_state = self
+                    .with_props(state, &[("facing", facing), ("half", "upper")])
+                    .unwrap_or(state);
+                changed.insert(pos, lower_state);
+                changed.insert(top_pos, upper_state);
+            }
+        }
+        Some((pos, changed.into_iter().collect()))
     }
 
     /// `MultiPlayerGameMode.useItem`'s local `ItemStack.use` for a bucket:

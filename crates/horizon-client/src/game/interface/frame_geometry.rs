@@ -317,6 +317,134 @@ impl Game<'_> {
             if hand == Hand::Off && legacy_block {
                 continue;
             }
+            if let Some(carried) = self.carried_object.clone() {
+                if hand == Hand::Off {
+                    continue;
+                }
+                let lift = (attack.sqrt() * std::f32::consts::PI).sin() * 0.12;
+                let dip = -inverse_height * 0.45;
+                if !self.own_invisible() {
+                    use horizon_client::first_person::{MapHold, map_arm_poses};
+                    runs.push((out.len() as u32, 0));
+                    let arm_pitch = (12.0 - lift * 30.0).clamp(-10.0, 25.0);
+                    for (arm, pose) in map_arm_poses(
+                        MapHold::TwoHanded,
+                        false,
+                        arm_pitch,
+                        inverse_height * 0.45,
+                        attack * 0.4,
+                    ) {
+                        let spread = if arm { -0.09 } else { 0.09 };
+                        let m = to_world
+                            * glam::Mat4::from_translation(glam::Vec3::new(spread, -0.04, -0.06))
+                            * pose;
+                        self.first_person_arm(arm, m, packed, a, &mut out);
+                    }
+                }
+                let light = self.world.light(
+                    eye[0].floor() as i32,
+                    eye[1].floor() as i32,
+                    eye[2].floor() as i32,
+                );
+                let carry_base = to_world
+                    * glam::Mat4::from_translation(glam::Vec3::new(
+                        0.0,
+                        -0.36 + dip + lift,
+                        -0.84,
+                    ))
+                    * glam::Mat4::from_rotation_x((8.0f32 + lift * 20.0).to_radians());
+                let is_chest = carried.is_chest();
+                match carried {
+                    crate::game::builtin_carry_on::CarriedObject::Block {
+                        state: block_state,
+                        block_name,
+                        ..
+                    } => {
+                        let visual_id = match crate::game::builtin_carry_on::carry_on_model_override(
+                            &block_name,
+                        ) {
+                            Some((_, id)) => id.to_owned(),
+                            None => block_name.clone(),
+                        };
+                        let render_stack = ItemStack::new(&visual_id, 1);
+                        let item_id = self.rendered_item_id(&render_stack.item);
+                        runs.push((out.len() as u32, item_id));
+                        let rot_y = if is_chest {
+                            std::f32::consts::PI
+                        } else {
+                            0.0
+                        };
+                        let center_pose = carry_base
+                            * glam::Mat4::from_rotation_y(rot_y)
+                            * glam::Mat4::from_scale(glam::Vec3::splat(0.56));
+                        let owner = self.player_owner(Some(&render_stack));
+                        let state = self.resolve_item_in_hand(
+                            &render_stack,
+                            horizon_assets::item_model::DisplayContext::None,
+                            Some(&owner),
+                            42,
+                            horizon_client::cit::Hand::Main,
+                        );
+                        let before_len = out.len();
+                        let vlight = block_entity_render::vertex_light(light);
+                        self.submit_item_world(&state, center_pose, vlight, &mut out);
+                        if out.len() == before_len {
+                            self.block_model_vertices(
+                                block_state,
+                                42,
+                                center_pose * glam::Mat4::from_translation(glam::Vec3::splat(-0.5)),
+                                vlight,
+                                true,
+                                &mut out,
+                            );
+                        }
+                    }
+                    crate::game::builtin_carry_on::CarriedObject::Mob { mob, .. } => {
+                        let mut render_mob = *mob;
+                        render_mob.yaw = 0.0;
+                        render_mob.previous_yaw = 0.0;
+                        render_mob.body_yaw = 0.0;
+                        render_mob.previous_body_yaw = 0.0;
+                        render_mob.head_yaw = 0.0;
+                        render_mob.previous_head_yaw = 0.0;
+                        render_mob.head_pitch = 0.0;
+                        render_mob.previous_head_pitch = 0.0;
+                        render_mob.limb_speed = 0.0;
+                        render_mob.previous_limb_speed = 0.0;
+                        render_mob.hurt_time = 0;
+                        let mw = (render_mob.kind.width as f32 * render_mob.model_scale()).max(0.4);
+                        let mh =
+                            (render_mob.kind.height as f32 * render_mob.model_scale()).max(0.4);
+                        let mob_scale = (0.62 / mw.max(mh)).clamp(0.28, 0.72);
+                        let mob_origin = to_world
+                            * glam::Mat4::from_translation(glam::Vec3::new(
+                                0.0,
+                                -mh * mob_scale * 0.62 - 0.14 + dip + lift,
+                                -(mw * mob_scale * 0.65 + 0.62),
+                            ))
+                            * glam::Mat4::from_rotation_y(std::f32::consts::PI)
+                            * glam::Mat4::from_scale(glam::Vec3::splat(mob_scale));
+                        runs.push((out.len() as u32, 0));
+                        let atlas_sprites = &self.gui.atlas.sprites;
+                        let lookup = |name: &str| {
+                            atlas_sprites
+                                .get(name)
+                                .map(|r| [r.u0, r.v0, r.u1, r.v1])
+                        };
+                        horizon_client::mobs::render::render_posed(
+                            &render_mob,
+                            a,
+                            mob_origin,
+                            &lookup,
+                            packed,
+                            self.res.mob_data(),
+                            &Default::default(),
+                            &mut out,
+                        );
+                    }
+                }
+                continue;
+            }
             let Some(stack) = item else {
                 // renderArmWithItem: only the main hand's empty arm shows,
                 // on the main arm (the left one with the main hand set to
@@ -332,47 +460,6 @@ impl Game<'_> {
                 continue;
             };
             let item_id = self.rendered_item_id(&stack.item);
-            if self.carried_object.is_some() {
-                use horizon_client::first_person::{MapHold, map_arm_poses, two_handed_map_base};
-                if !self.own_invisible() {
-                    runs.push((out.len() as u32, 0));
-                    for (arm, pose) in map_arm_poses(
-                        MapHold::TwoHanded,
-                        false,
-                        self.pitch,
-                        inverse_height,
-                        attack,
-                    ) {
-                        self.first_person_arm(arm, to_world * pose, packed, a, &mut out);
-                    }
-                }
-                runs.push((out.len() as u32, item_id));
-                let center_pose = to_world
-                    * two_handed_map_base(self.pitch, inverse_height, attack)
-                    * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.15, -0.40))
-                    * glam::Mat4::from_scale(glam::Vec3::splat(0.65))
-                    * glam::Mat4::from_rotation_y(180.0f32.to_radians());
-                let owner = self.player_owner(Some(&stack));
-                let state = self.resolve_item_in_hand(
-                    &stack,
-                    horizon_assets::item_model::DisplayContext::FirstPersonRightHand,
-                    Some(&owner),
-                    42,
-                    horizon_client::cit::Hand::Main,
-                );
-                let light = self.world.light(
-                    eye[0].floor() as i32,
-                    eye[1].floor() as i32,
-                    eye[2].floor() as i32,
-                );
-                self.submit_item_world(
-                    &state,
-                    center_pose,
-                    block_entity_render::vertex_light(light),
-                    &mut out,
-                );
-                continue;
-            }
             if let Some(id) = maps::map_id(&stack) {
                 use horizon_client::first_person::{MapHold, map_arm_poses, one_handed_map_pose};
                 let hold = MapHold::of(hand, off_hand_empty);

@@ -305,7 +305,7 @@ impl Game<'_> {
             .cloned()
     }
     /// The same block with other properties (`withProperty`).
-    pub(super) fn with_props(
+    pub(in crate::game) fn with_props(
         &self,
         state: BlockStateId,
         props: &[(&str, &str)],

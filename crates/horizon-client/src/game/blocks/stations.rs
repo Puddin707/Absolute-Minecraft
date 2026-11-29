@@ -965,7 +965,7 @@ impl Game<'_> {
         ];
         self.audio.play(sound, Some(at), volume, pitch);
     }
-    pub(super) fn give_or_drop(&mut self, stack: ItemStack) {
+    pub(in crate::game) fn give_or_drop(&mut self, stack: ItemStack) {
         if let Some(rest) = self.add_stack_to_inventory(stack)
             && let Some(eye) = self.eye_position()
         {

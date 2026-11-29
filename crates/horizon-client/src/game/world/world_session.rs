@@ -308,6 +308,10 @@ impl Game<'_> {
         self.clear_waypoints();
         self.post_effects.clear();
         self.spectated_post_effect = None;
+        self.world_root = std::path::PathBuf::new();
+        self.waystone_state = Default::default();
+        self.waystone_ui = None;
+        self.clear_carry_on_session();
         // Mod screens' living scenes go with the world their entities were copied from.
         self.live_scenes.get_mut().clear();
         if self.external_server() {

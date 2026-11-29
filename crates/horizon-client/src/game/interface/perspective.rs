@@ -2,7 +2,7 @@
 //! in front, cycled by F5), the detached camera (`Camera.setup` with
 //! `getMaxZoom`), and the local player drawn as a model: in third person
 //! and in the inventory (`InventoryScreen.extractEntityInInventoryFollowsMouse`).
-use super::{Game, ItemStack, Screen, native_mob_draw::PlayerRender, shoulders::shoulder_variants};
+use super::{Game, Screen, native_mob_draw::PlayerRender, shoulders::shoulder_variants};
 use horizon_client::{
     blocks::BlockFacts,
     camera::{CameraEntity, CameraType, LivingCamera},
@@ -634,9 +634,8 @@ impl Game<'_> {
         }
         m.anim.attack_anim_o = attack.0;
         m.anim.attack_anim = attack.1;
-        if let Some(carried) = &self.carried_object {
-            let item = carried.visual_item();
-            m.extra.set_main_hand_stack(Some(ItemStack::new(&item, 1)));
+        if self.carried_object.is_some() {
+            m.extra.set_main_hand_stack(None);
             m.extra.set_slot_id(horizon_items::equipment::OFFHAND, None);
         } else {
             m.extra.set_main_hand_stack(main);
@@ -692,14 +691,26 @@ impl Game<'_> {
         m.extra.swing_right_arm = swing_right_arm;
         m.extra.swing_stab = self.swing.current.is_some_and(|c| c.animation.kind == 2);
         m.hurt_time = hurt;
-        let poses = if self.carried_object.is_some() {
+        let poses = if let Some(carried) = &self.carried_object
+            && !visually_swimming
+            && !fall_flying
+        {
+            let is_mob = matches!(
+                carried,
+                crate::game::builtin_carry_on::CarriedObject::Mob { .. }
+            );
+            let x: f32 =
+                1.0 + if crouching { -0.2 } else { 0.0 } + if is_mob { 0.3 } else { 0.0 };
+            let z: f32 = 0.05;
+            let width = self.carried_render_width();
+            let offset = ((width - 1.0) / 1.5).min(0.2);
             let carry_pose = horizon_core::arm_pose::ArmPose::Custom {
                 slot: 0,
                 both: true,
                 offhand: true,
                 angles: [
-                    [(-1.25f32).to_bits(), (-0.35f32).to_bits(), 0.0f32.to_bits()],
-                    [(-1.25f32).to_bits(), (0.35f32).to_bits(), 0.0f32.to_bits()],
+                    [(-x).to_bits(), offset.to_bits(), (-z).to_bits()],
+                    [(-x).to_bits(), (-offset).to_bits(), z.to_bits()],
                 ],
             };
             [Some(carry_pose), Some(carry_pose)]

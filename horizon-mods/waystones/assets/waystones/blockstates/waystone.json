@@ -1,7 +1,7 @@
 {
   "variants": {
     "": {
-      "model": "waystones:block/waystone"
+      "model": "waystones:block/waystone_bottom"
     }
   }
 }

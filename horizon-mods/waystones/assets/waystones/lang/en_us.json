@@ -1,5 +1,7 @@
 {
   "itemGroup.waystones.waystones": "Waystones",
+  "block.waystones.waystone": "Waystone",
+  "item.waystones.waystone": "Waystone",
   "block.waystones.andesite_waystone": "Waystone",
   "block.waystones.mossy_andesite_waystone": "Mossy Waystone",
   "block.waystones.sandstone_waystone": "Sandy Waystone",

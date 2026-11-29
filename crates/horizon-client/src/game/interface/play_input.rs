@@ -391,7 +391,7 @@ impl Game<'_> {
                     vertical_steps,
                 );
             }
-        } else {
+        } else if !self.spectator() && self.carried_object.is_none() {
             self.selected = horizon_client::mouse::ScrollWheelHandler::next_selection(
                 f64::from(wheel),
                 self.selected as i32,

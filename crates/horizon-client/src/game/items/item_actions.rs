@@ -111,12 +111,21 @@ impl Game<'_> {
                 .level_entity(id)
                 .filter(|t| !matches!(t, commands::Target::Knot(_)))
         {
-            // Native Carry On: pick up mob with empty hands + sneak (Shift + Right-Click)
+            // Native Carry On: pick up mob with empty hands + sneak, or stack carried mob
             let sneaking = self.keys.held(Mapping::Sneak);
             let hands_full = self.stack_in(self.selected).is_some() || self.offhand.is_some();
             if self.carried_object.is_none() && sneaking && !hands_full {
                 if let commands::Target::Mob(mob_id) = entity {
                     if self.try_carry_on_pick_up_mob(mob_id) {
+                        return Ok(true);
+                    }
+                }
+            } else if matches!(
+                self.carried_object,
+                Some(crate::game::builtin_carry_on::CarriedObject::Mob { .. })
+            ) {
+                if let commands::Target::Mob(mob_id) = entity {
+                    if self.try_carry_on_stack_mob(mob_id) {
                         return Ok(true);
                     }
                 }
