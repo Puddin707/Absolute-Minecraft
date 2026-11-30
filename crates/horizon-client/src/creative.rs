@@ -129,6 +129,8 @@ pub struct Creative {
     pub scroll: f32,
     /// The scrollbar is held (scrolling): dragging moves it.
     pub scrolling: bool,
+    /// How many rows an item tab shows (vanilla's 5, or Bedrock Inventory's 6).
+    pub shown_rows: usize,
     /// CreativeModeInventoryScreen's search box: an unbordered `EditBox` of 50.
     pub search: EditBox,
     /// The search tab's stacks, in its display order.
@@ -280,10 +282,41 @@ impl Creative {
     /// How far a tab row reaches outside the window, above or below it.
     pub const TAB_ROW_DEPTH: f32 = 28.0;
     pub const TRASH_POSITION: (f32, f32) = (173.0, 112.0);
+    /// How far past an item tab's grid of items a stack put down still goes back to the tab.
+    pub const GRID_MARGIN: f32 = 4.0;
+
+    /// Whether `mouse`, relative to the screen origin, is on an item tab's grid of `rows` rows of
+    /// items or within [`Creative::GRID_MARGIN`] of it. The display slots' hover boxes leave no
+    /// gap between them (`isHovering` grows each by a pixel); the margin is Starling's.
+    pub fn on_item_grid(mouse: (f32, f32), rows: usize) -> bool {
+        let m = Self::GRID_MARGIN;
+        let (left, top) = (8.0 - m, 17.0 - m);
+        let (right, bottom) = (8.0 + 9.0 * 18.0 + m, 17.0 + rows as f32 * 18.0 + m);
+        mouse.0 >= left && mouse.0 < right && mouse.1 >= top && mouse.1 < bottom
+    }
+
+    /// Whether `mouse`, relative to the screen origin, is within `reach` of the middle of the
+    /// Survival Inventory tab's Destroy Item slot, as a finger means a slot a little past it.
+    pub fn near_trash(mouse: (f32, f32), reach: f32) -> bool {
+        let (x, y) = Self::TRASH_POSITION;
+        (mouse.0 - x - 8.0).abs() <= reach && (mouse.1 - y - 8.0).abs() <= reach
+    }
 
     /// Visible player slots in the creative inventory tab (game slot ids).
     pub fn inventory_slots() -> impl Iterator<Item = usize> {
         (0..36).chain(500..505)
+    }
+
+    /// Bedrock Inventory: the crafting grid and its result in the room at the player's right.
+    pub fn bedrock_craft_position(slot: usize) -> Option<(f32, f32)> {
+        match slot {
+            100 => Some((129.0, 5.0)),
+            101 => Some((147.0, 5.0)),
+            102 => Some((129.0, 23.0)),
+            103 => Some((147.0, 23.0)),
+            200 => Some((173.0, 14.0)),
+            _ => None,
+        }
     }
 
     /// CreativeModeInventoryScreen.selectTab positions its InventoryMenu wrappers.
@@ -314,11 +347,16 @@ impl Creative {
         (Self::DISPLAY..Self::DISPLAY + 45).chain(0..9)
     }
 
-    /// ItemPickerMenu's slot positions.
+    /// Bedrock Inventory's item window: six rows of items, the last right under the fifth.
+    pub fn six_row_slots() -> impl Iterator<Item = usize> {
+        Self::DISPLAY..Self::DISPLAY + 54
+    }
+
+    /// ItemPickerMenu's slot positions (a sixth row of items goes on after the fifth).
     pub fn tab_slot_position(slot: usize) -> Option<(f32, f32)> {
         match slot {
             0..9 => Some((9.0 + slot as f32 * 18.0, 112.0)),
-            _ if (Self::DISPLAY..Self::DISPLAY + 45).contains(&slot) => {
+            _ if (Self::DISPLAY..Self::DISPLAY + 54).contains(&slot) => {
                 let i = slot - Self::DISPLAY;
                 Some((9.0 + (i % 9) as f32 * 18.0, 18.0 + (i / 9) as f32 * 18.0))
             }
@@ -464,6 +502,7 @@ impl Creative {
             page: 0,
             scroll: 0.0,
             scrolling: false,
+            shown_rows: 5,
             search: {
                 let mut search = EditBox::new(0.0, 0.0, 80.0, 9.0);
                 search.bordered = false;
@@ -928,17 +967,17 @@ impl Creative {
     pub fn rows(&self, names: &Names) -> usize {
         self.items(names).len().div_ceil(9)
     }
-    /// ItemPickerMenu.calculateRowCount: rows beyond the five shown.
+    /// ItemPickerMenu.calculateRowCount: rows beyond the ones shown.
     fn hidden_rows(&self, names: &Names) -> i32 {
-        self.rows(names) as i32 - 5
+        self.rows(names) as i32 - self.shown_rows as i32
     }
     /// First visible grid row for the scroll position (getRowIndexForScroll).
     pub fn first_row(&self, names: &Names) -> usize {
         ((self.scroll * self.hidden_rows(names) as f32 + 0.5) as i32).max(0) as usize
     }
-    /// CreativeModeInventoryScreen.canScroll: more than five rows, on a tab with a scrollbar.
+    /// CreativeModeInventoryScreen.canScroll: more rows than shown, on a tab with a scrollbar.
     pub fn can_scroll(&self, names: &Names) -> bool {
-        !self.tab().inventory && self.items(names).len() > 45
+        !self.tab().inventory && self.items(names).len() > self.shown_rows * 9
     }
     /// insideScrollbar, for a point relative to the screen origin.
     pub fn inside_scrollbar(&self, x: f32, y: f32) -> bool {

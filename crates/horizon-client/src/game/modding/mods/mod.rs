@@ -113,6 +113,9 @@ pub(super) struct ModsState {
     /// The entries of the mods' datapack registries this world session has published, at the
     /// generation of the load or reload that built them; `None` when no mod declared one.
     pub(super) datapack_registries: Option<Arc<mod_api::DatapackRegistrySet>>,
+    /// Starling: what the content build tells the loading screen while it works, and `None`
+    /// once it is done. The menu's loader sets it.
+    pub(super) note: Option<Arc<dyn Fn(Option<String>) + Send + Sync>>,
 }
 
 impl ModsState {
@@ -189,10 +192,18 @@ impl ModsState {
             }
         }
         let mut dev = self.dev.clone();
-        for base in [game_dir, std::path::Path::new(".")] {
-            let waystones_path = base.join("horizon-mods").join("waystones");
-            if waystones_path.is_dir() && !dev.iter().any(|p| p.ends_with("waystones")) {
-                dev.push(waystones_path);
+        let mut bases = vec![game_dir.to_path_buf(), std::path::PathBuf::from(".")];
+        if let Ok(exe) = std::env::current_exe() {
+            for ancestor in exe.ancestors().skip(1).take(3) {
+                bases.push(ancestor.to_path_buf());
+            }
+        }
+        for base in bases {
+            for builtin_dir in ["waystones", "alexsmobs"] {
+                let path = base.join("horizon-mods").join(builtin_dir);
+                if path.is_dir() && !dev.iter().any(|p| p.ends_with(builtin_dir)) {
+                    dev.push(path);
+                }
             }
         }
         self.selected =
@@ -252,9 +263,16 @@ pub(super) fn install_registration_data(root: &Path) -> horizon_client::Result<(
         use std::os::windows::ffi::OsStrExt;
         mod_api::InstanceDirectory::Windows(directory.as_os_str().encode_wide().collect())
     };
+    let names = match builtin_registry_names(root) {
+        Ok(names) => names,
+        Err(_) if cfg!(target_os = "android") && !root.join("horizon-resources.json").is_file() => {
+            std::collections::BTreeMap::new()
+        }
+        Err(e) => return Err(e),
+    };
     (horizon_engine_slots::platform()?.install_registration_data)(
         mod_api::__private::RegistrationData::new(
-            builtin_registry_names(root)?,
+            names,
             horizon_world::native_load_context::capture_settings(
                 &Game::mod_data_root(),
                 packages.ids(),
@@ -827,10 +845,12 @@ pub(super) fn content_overlay(
         };
         match mod_content::accept_mod(&mut mods, candidate, known) {
             Ok(_) if source.content_only => {
-                content_mods.push(horizon_client::save::level_mods::ModRecord {
-                    id: m.id.clone(),
-                    version: m.version.clone(),
-                });
+                if !matches!(m.id.as_str(), "waystones" | "alexsmobs") {
+                    content_mods.push(horizon_client::save::level_mods::ModRecord {
+                        id: m.id.clone(),
+                        version: m.version.clone(),
+                    });
+                }
                 if announce {
                     announced.push(announced_entry(&m.id, &m.version, m.side));
                 }
@@ -1079,6 +1099,13 @@ pub(super) fn content_root(
     register_menu_types(&overlay.mods)?;
     register_iterated_registries(overlay.root.prepared())?;
     horizon_client::mod_content::set_fluid_looks(&overlay.mods);
+    super::world_content::set_running(
+        (overlay.mods.iter())
+            .filter(|m| !m.content.blocks.is_empty() || !m.content.items.is_empty())
+            .map(|m| m.id.clone())
+            .collect(),
+    );
+    super::world_content::set_loaded(overlay.mods.iter().map(|m| m.id.clone()).collect());
     Ok(overlay.root)
 }
 
@@ -1637,6 +1664,8 @@ impl Game<'_> {
         }
         // A mod with a native version built in says so instead, and isn't news.
         self.list_native_mods();
+        #[cfg(target_os = "android")]
+        self.list_native_builds_row();
         self.sync_native_switches();
         let built = self.mods.native.built();
         let built_mods = native_mods_detail(built);
@@ -1648,9 +1677,46 @@ impl Game<'_> {
         let unbuilt = not_built(&native_dir, built, &self.settings.mods.installed);
         self.settings.mods.installed.extend(unbuilt);
         self.mods.report_refusals(&mut self.settings.mods.installed);
+        #[cfg(target_os = "android")]
+        self.offer_compile();
         self.settings
             .mods
             .apply_dependency_notices(&self.mods.load_notices.lock().unwrap());
+    }
+    /// The Mods page opened on Android: list newly copied native mods.
+    #[cfg(target_os = "android")]
+    pub(super) fn list_copied_native_mods(&mut self) {
+        self.list_new_native_mods();
+    }
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn list_copied_native_mods(&mut self) {}
+
+    /// Installed mod `i` toggled: notify Android native build tracker.
+    #[cfg(target_os = "android")]
+    pub(super) fn mod_toggled(&mut self, i: usize) {
+        self.native_mod_toggled(i);
+    }
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn mod_toggled(&mut self, _i: usize) {}
+
+    /// A button of the Mods page's native-game section.
+    #[cfg(target_os = "android")]
+    pub(super) fn native_game_button(&mut self, act: mod_list::NativeGameAct) {
+        self.native_game_act(act);
+    }
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn native_game_button(&mut self, _act: mod_list::NativeGameAct) {}
+
+    /// A native mod added into native-mods/ gets a row with Compile.
+    #[cfg(target_os = "android")]
+    pub(super) fn list_new_native_mods(&mut self) {
+        let native_dir = Self::game_dir().join(mod_list::NATIVE_DIR);
+        let unbuilt = not_built(
+            &native_dir,
+            self.mods.native.built(),
+            &self.settings.mods.installed,
+        );
+        self.settings.mods.installed.extend(unbuilt);
     }
     /// The content mods the resources load with: the ones applied, which a
     /// switch that needs a restart doesn't change.

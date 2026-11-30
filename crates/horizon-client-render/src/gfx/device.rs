@@ -40,6 +40,12 @@ pub(crate) fn instance_descriptor(
     if dx12 {
         wgpu::hal::dx12::disk_cache::set_file(dx12_shader_cache(&crate::logging::game_home()));
     }
+    #[cfg(target_os = "android")]
+    if descriptor.backends.contains(wgpu::Backends::VULKAN) {
+        wgpu::hal::vulkan::disk_cache::set_file(vulkan_pipeline_cache(
+            &crate::logging::private_home(),
+        ));
+    }
     if !cfg!(debug_assertions) && !dx12 {
         descriptor
             .flags
@@ -57,6 +63,10 @@ pub(crate) fn instance_descriptor(
 /// Where DX12 keeps the shaders it compiled, inside a game folder.
 pub fn dx12_shader_cache(home: &std::path::Path) -> std::path::PathBuf {
     home.join("cache").join("dx12-shaders.bin")
+}
+/// Where Vulkan keeps the pipelines the driver compiled, inside `private_home`.
+pub fn vulkan_pipeline_cache(home: &std::path::Path) -> std::path::PathBuf {
+    home.join("cache").join("vulkan-pipelines.bin")
 }
 
 /// The window's display connection, so the OpenGL backend creates its EGL
@@ -271,6 +281,14 @@ pub(super) async fn open_device(
     api: GraphicsApi,
     needs: surface_setup::DeviceNeeds,
 ) -> Result<Opened> {
+    let mut api = api;
+    if let Some((id, _)) = crate::gpu_drivers::active() {
+        if api == GraphicsApi::OpenGl {
+            log::info!("Horizon renderer: OpenGL ES chosen: the custom GPU driver {id} stays off");
+        } else {
+            api = GraphicsApi::Vulkan;
+        }
+    }
     let wgpu_backend = std::env::var_os("WGPU_BACKEND").is_some();
     // A search that hangs does so inside the driver, where nothing in this process can
     // interrupt it: the search stays on this thread (a window's surface can only be made

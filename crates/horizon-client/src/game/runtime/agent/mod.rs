@@ -739,6 +739,7 @@ impl Game<'_> {
             }
             Mode::Onboarding(_) => json!({ "mode": "accessibility-onboarding" }),
             Mode::BanNotice(_) => json!({ "mode": "ban-notice" }),
+            Mode::Account(_) => json!({ "mode": "account" }),
         }
     }
 

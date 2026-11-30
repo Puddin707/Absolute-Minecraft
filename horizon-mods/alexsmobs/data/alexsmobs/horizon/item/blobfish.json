@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:cod",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 3,
+      "saturation": 0.4
+    },
+    "minecraft:consumable": {
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "minecraft:poison",
+              "duration": 120,
+              "amplifier": 0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

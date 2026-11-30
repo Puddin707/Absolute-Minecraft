@@ -1042,5 +1042,16 @@
   "horizon.options.impulse_triggers": "Cò bấm xung",
   "A tick when you break a block, as in Bedrock.": "Khi bạn phá một khối, nó rung, như trong Bedrock.",
   "A short buzz when you split a stack, as in Bedrock.": "Rung ngắn khi bạn tách một chồng vật phẩm, như trong Bedrock.",
-  "An Xbox One controller's triggers buzz with its handles.": "Cò bấm của tay cầm Xbox One rung cùng với tay nắm."
+  "An Xbox One controller's triggers buzz with its handles.": "Cò bấm của tay cầm Xbox One rung cùng với tay nắm.",
+  "16-bit frame: dark skies and shadows don't band. A bit more VRAM. Next start.": "Khung 16-bit: trời tối và bóng đổ không bị vệt. Tốn thêm một chút VRAM. Áp dụng lần khởi động sau.",
+  "BlueMap Radius": "Bán kính BlueMap",
+  "Coarse distant terrain. Integrated GPUs stop at 128 chunks, 256 at Mobile.": "Địa hình xa xôi trong thế giới địa phương. GPU tích hợp dừng ở 128 khối.",
+  "Find BlueMap": "Tìm BlueMap",
+  "HDR Lighting": "Chiếu sáng HDR",
+  "How far around you BlueMap tiles are downloaded. Next join.": "Khoảng cách xung quanh bạn các ô BlueMap được tải xuống. Tiếp theo tham gia.",
+  "Lava, fire and sunlight shine brighter than white. Needs an HDR display.": "Dung nham, lửa và ánh sáng mặt trời tỏa sáng hơn màu trắng. Cần màn hình HDR.",
+  "Light sources, the sun and sunlight shine past white. Off: just as SDR.": "Nguồn sáng, mặt trời và ánh nắng sáng hơn màu trắng. Tắt: giống SDR.",
+  "On servers, finds their BlueMap web map for far terrain. Next join.": "Trên máy chủ, tìm bản đồ web BlueMap của họ cho địa hình xa. Tiếp theo tham gia.",
+  "Smooth Gradients": "Chuyển sắc mượt",
+  "Smooths jagged edges. FXAA: softer. TAA: smoothest, moving things may trail.": "Làm mịn các cạnh lởm chởm. FXAA: nhẹ nhàng hơn. TAA: êm ái nhất, mọi thứ chuyển động có thể bị kéo theo."
 }

@@ -674,6 +674,12 @@ pub fn effect_modifier(effect: &str) -> Option<(&'static str, &'static str, f64,
             4.0,
             "add_value",
         )),
+        "alexsmobs:knockback_resistance" => Some((
+            "minecraft:knockback_resistance",
+            "alexsmobs:effect.knockback_resistance",
+            0.5,
+            "add_value",
+        )),
         "absorption" => Some((
             "minecraft:max_absorption",
             "minecraft:effect.absorption",

@@ -20,6 +20,11 @@ pub(super) struct SkinModels {
 impl SkinModels {
     const CAP: usize = 512;
 
+    pub(super) fn forget(&mut self, skin: &str) {
+        self.entries.remove(&(skin.to_owned(), false));
+        self.entries.remove(&(skin.to_owned(), true));
+    }
+
     pub(super) fn get(&mut self, key: &(String, bool)) -> Option<Arc<Part>> {
         self.clock += 1;
         let clock = self.clock;

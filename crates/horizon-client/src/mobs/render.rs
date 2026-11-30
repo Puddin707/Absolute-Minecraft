@@ -84,6 +84,7 @@ fn translucent_layer(m: &Mob, layer: &Layer) -> bool {
         || layer.model == "slime#outer"
         || matches!(m.species(), Species::SulfurCube)
         || layer.texture.starts_with("entity/horse/horse_markings")
+        || layer.texture == "alexsmobs:entity/grizzly_bear_honey"
 }
 
 /// Whether a layer is the eyes render type's (`RenderTypes.eyes`: full bright, no
@@ -223,6 +224,9 @@ pub fn body(m: &Mob) -> (Cow<'static, str>, Cow<'_, str>) {
             interned(format_args!("{s}"))
         }
     };
+    if let Some((model_key, tex)) = super::citadel::body(m) {
+        return (model_key.into(), tex.into());
+    }
     if avatar(m) {
         // AvatarRenderer: PlayerModel's slim layer for a slim skin.
         return (
@@ -552,6 +556,9 @@ pub fn body(m: &Mob) -> (Cow<'static, str>, Cow<'_, str>) {
 }
 /// LivingEntityRenderer.getModelTint (tropical fish base colour).
 pub fn body_color(m: &Mob, alpha: f32) -> u32 {
+    if m.kind.id.starts_with("alexsmobs:") {
+        return 0xFFFF_FFFF;
+    }
     match m.species() {
         Species::Wolf => super::tame::tint(m, alpha),
         Species::TropicalFish => abgr(dye(m.extra.variant2 as usize)),
@@ -568,6 +575,9 @@ pub fn body_color(m: &Mob, alpha: f32) -> u32 {
 pub fn layers(m: &Mob, age: f32, worn: &WornArmor) -> Vec<Layer> {
     use Species as S;
     let mut v = Vec::new();
+    if m.kind.id.starts_with("alexsmobs:") {
+        return super::citadel::layers(m);
+    }
     if avatar(m) {
         return v;
     }
@@ -1245,6 +1255,9 @@ pub fn red_overlay(m: &Mob) -> bool {
     m.hurt_time > 0 || (m.death_time > 0 && !super::creaking::tearing_down(m))
 }
 fn species_scale(m: &Mob, alpha: f32) -> glam::Mat4 {
+    if m.kind.id.starts_with("alexsmobs:") {
+        return glam::Mat4::IDENTITY;
+    }
     if avatar(m) {
         // AvatarRenderer.scale, shared by the inventory and world renderer.
         // The entity's own `scale` is `LivingEntityRenderer.submit`'s, applied
@@ -1792,6 +1805,24 @@ pub fn shoulder_parrot(
     light: u32,
     out: &mut Vec<Vertex>,
 ) {
+    if variant == 100
+        && let (Some(model), Some(uv)) = (
+            super::citadel::model("alexsmobs:crow"),
+            atlas("alexsmobs:entity/crow"),
+        )
+    {
+        let s = anim::State {
+            baby: false,
+            ..anim::state(avatar, alpha)
+        };
+        let mut poses = Poses::new(&model);
+        super::citadel::setup_shoulder_crow(avatar, &s, &mut poses);
+        let y = if avatar.extra.crouching { -1.25 } else { -1.45 };
+        let x = if left { 0.43 } else { -0.43 };
+        let base = base * glam::Mat4::from_translation(glam::Vec3::new(x, y, 0.0));
+        draw(&model, base, &poses, uv, 0xFFFF_FFFF, light, 0, out);
+        return;
+    }
     let Some(uv) = atlas(&shoulder_parrot_texture(variant)) else {
         return;
     };
@@ -1975,13 +2006,16 @@ fn posed_body(
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let custom = cem.layer(cem_key(&model_key));
-    let model = match custom {
-        Some(c) => c.model.clone(),
-        None => m
-            .kind
-            .layer(&model_key)
-            .cloned()
-            .unwrap_or_else(|| m.kind.model.clone()),
+    let model = match super::citadel::model(&m.kind.id) {
+        Some(citadel_model) => citadel_model,
+        None => match custom {
+            Some(c) => c.model.clone(),
+            None => m
+                .kind
+                .layer(&model_key)
+                .cloned()
+                .unwrap_or_else(|| m.kind.model.clone()),
+        },
     };
     let mut poses = Poses::new(&model);
     anim::setup(m, &s, &mut poses, &data.animations);
@@ -2075,6 +2109,9 @@ fn render_visible(
     out: &mut Vec<Vertex>,
     skin: Option<&mut super::skin::Skin>,
 ) {
+    if m.kind.id == "alexsmobs:grizzly_bear" && m.extra.variant == 5 {
+        return;
+    }
     // The armour is a layer: none for a spectator.
     let extra = if layers_shown(m) { extra } else { &[] };
     let overlay = u32::from(red_overlay(m));
@@ -2089,15 +2126,19 @@ fn render_visible(
     let cem_key = cem_key(&model_key);
     let custom_body = cem.layer(cem_key);
     let body_animation = custom_body.and_then(|c| c.animation.as_ref());
-    let model = match custom_body {
-        Some(custom) => custom.model.clone(),
-        // 3D skin layers: the player's own outer layer, one slab per painted
-        // texel (`mobs::skin_layers`), in place of the flat inflated box.
-        None => m
-            .skin_3d
-            .clone()
-            .or_else(|| m.kind.layer(&model_key).cloned())
-            .unwrap_or_else(|| m.kind.model.clone()),
+    let custom_citadel = super::citadel::model(&m.kind.id);
+    let model = match custom_citadel {
+        Some(citadel_model) => citadel_model,
+        None => match custom_body {
+            Some(custom) => custom.model.clone(),
+            // 3D skin layers: the player's own outer layer, one slab per painted
+            // texel (`mobs::skin_layers`), in place of the flat inflated box.
+            None => m
+                .skin_3d
+                .clone()
+                .or_else(|| m.kind.layer(&model_key).cloned())
+                .unwrap_or_else(|| m.kind.model.clone()),
+        },
     };
     let texture = cem_texture(custom_body, &texture, atlas);
     // OptiFine random textures and ETF blinking: the sprite a texture draws with instead, when
@@ -2170,7 +2211,8 @@ fn render_visible(
     let mut skin = skin;
     let posable = match skin.as_deref_mut() {
         Some(skin) => {
-            custom_body.is_none()
+            !m.kind.id.starts_with("alexsmobs:")
+                && custom_body.is_none()
                 && extra.is_empty()
                 && m.species() != Species::SulfurCube
                 && (!translucent_body(m)
@@ -2193,6 +2235,7 @@ fn render_visible(
     if !posable {
         skin = None;
     }
+    super::citadel::pose_extra_armor_parts(extra, &s, &mut poses);
     // The parts a mod's `render_player_pre` or `render_living_pre` hid this frame: the body and the
     // layers over its own model (`getParentModel`) draw without them, the armour and the other
     // layers below with every part.
@@ -2275,6 +2318,28 @@ fn render_visible(
         let light = if *glows { FULL_BRIGHT } else { light };
         draw(part, base, &poses, *uv, *color, light, *layer_overlay, out);
     }
+    // Alex's Mobs `LayerCockroachMaracas`: sombrero worn on the cockroach's head.
+    if m.kind.id == "alexsmobs:cockroach" {
+        let st = super::citadel::get_anim_progress(m);
+        if st.has_maracas
+            && !st.headless
+            && let Some(sombrero) = super::citadel::model("alexsmobs:sombrero")
+            && let Some(uv) = atlas("alexsmobs:entity/sombrero")
+            && let Some(head_mat) = part_matrix(&model, base, &poses, "head", 0.0)
+        {
+            let dance = super::citadel::pack1_models_sombrero_dance(m, s.partial);
+            let t = head_mat
+                * glam::Mat4::from_translation(glam::Vec3::new(
+                    0.0,
+                    -0.4 + dance * 0.045,
+                    -0.01 + dance * -0.09,
+                ))
+                * glam::Mat4::from_rotation_x((60.0 * dance * 0.2).to_radians())
+                * glam::Mat4::from_scale(glam::Vec3::splat(0.8));
+            let sombrero_poses = Poses::new(&sombrero);
+            draw(&sombrero, t, &sombrero_poses, uv, 0xFFFF_FFFF, light, overlay, out);
+        }
+    }
     // One Poses refilled for every layer (armour draws up to seven): it keeps
     // its maps' capacity.
     let mut layer_poses = Poses::pooled();
@@ -2292,6 +2357,10 @@ fn render_visible(
             Some(custom) => custom.model.clone(),
             None => match m.kind.layer(&layer.model) {
                 Some(part) => part.clone(),
+                None if layer.model.starts_with("alexsmobs:") => match super::citadel::model(&m.kind.id) {
+                    Some(part) => part,
+                    None => continue,
+                },
                 None => continue,
             },
         };
@@ -2734,6 +2803,62 @@ pub fn held_item_transform(
     data: &MobData,
     left: bool,
 ) -> Option<glam::Mat4> {
+    // Alex's Mobs `LayerCrowItem`: held item in the crow's beak (`root -> body -> head`).
+    if m.kind.id == "alexsmobs:crow" {
+        if left {
+            return None;
+        }
+        let base = base_transform(m, alpha, camera);
+        let (model, poses, _) = posed_body(m, alpha, data);
+        let head = part_matrix(&model, base, &poses, "head", 0.0)?;
+        return Some(
+            head * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.09, -0.125))
+                * glam::Mat4::from_rotation_y((-2.5_f32).to_radians())
+                * glam::Mat4::from_rotation_x((-90.0_f32).to_radians())
+                * glam::Mat4::from_scale(glam::Vec3::splat(0.75)),
+        );
+    }
+    // Alex's Mobs `LayerRaccoonItem`: in right hand while standing/begging/washing, else in mouth.
+    if m.kind.id == "alexsmobs:raccoon" {
+        if left {
+            return None;
+        }
+        let st = super::citadel::get_anim_progress(m);
+        let in_hand = st.beg > 0.0 || st.stand > 0.0 || st.wash > 0.0;
+        let base = base_transform(m, alpha, camera);
+        let (model, poses, _) = posed_body(m, alpha, data);
+        if in_hand {
+            let arm = part_matrix(&model, base, &poses, "arm_right", 0.0)?;
+            return Some(
+                arm * glam::Mat4::from_translation(glam::Vec3::new(0.2, 0.4, 0.0))
+                    * glam::Mat4::from_rotation_x((90.0 * st.wash * 0.2).to_radians())
+                    * glam::Mat4::from_rotation_y((-2.5_f32).to_radians())
+                    * glam::Mat4::from_rotation_x((-90.0_f32).to_radians()),
+            );
+        }
+        let head = part_matrix(&model, base, &poses, "head", 0.0)?;
+        return Some(
+            head * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.1, -0.35))
+                * glam::Mat4::from_rotation_y((-2.5_f32).to_radians())
+                * glam::Mat4::from_rotation_x((-90.0_f32).to_radians()),
+        );
+    }
+    // Alex's Mobs `LayerGrizzlyItem`: held food in the bear's right paw (`root -> body -> right_arm`).
+    if m.kind.id == "alexsmobs:grizzly_bear" {
+        if left {
+            return None;
+        }
+        let base = base_transform(m, alpha, camera);
+        let (model, poses, _) = posed_body(m, alpha, data);
+        let arm = part_matrix(&model, base, &poses, "right_arm", 0.0)?;
+        let baby_scale = if m.is_baby() { 2.8 } else { 1.0 };
+        return Some(
+            arm * glam::Mat4::from_translation(glam::Vec3::new(0.2, 0.7, -0.4))
+                * glam::Mat4::from_scale(glam::Vec3::splat(baby_scale))
+                * glam::Mat4::from_rotation_y(10.0_f32.to_radians())
+                * glam::Mat4::from_rotation_x(100.0_f32.to_radians()),
+        );
+    }
     // PandaHoldsItemLayer: the main hand's item in its mouth.
     if m.species() == Species::Panda {
         return super::panda::item_offset(m, alpha)

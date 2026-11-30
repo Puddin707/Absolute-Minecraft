@@ -534,6 +534,18 @@ impl Game<'_> {
         seed: i32,
         hand: CitHand,
     ) -> ItemRenderState {
+        let mut resolved_stack = stack.clone();
+        if &*resolved_stack.item == "alexsmobs:falconry_glove"
+            && !matches!(
+                display,
+                DisplayContext::Gui | DisplayContext::Ground | DisplayContext::Fixed | DisplayContext::None
+            )
+        {
+            resolved_stack.item = "alexsmobs:falconry_glove_hand".into();
+        } else if &*resolved_stack.item == "alexsmobs:blood_sprayer" && resolved_stack.damage >= 99 {
+            resolved_stack.item = "alexsmobs:blood_sprayer_empty".into();
+        }
+        let stack = &resolved_stack;
         let level = self.item_level();
         let renderer = &self.pack.item_renderer;
         let (rule, glint) = renderer.cit.as_ref().map_or((None, None), |cit| {

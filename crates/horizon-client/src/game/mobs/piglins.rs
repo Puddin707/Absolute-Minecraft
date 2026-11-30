@@ -298,7 +298,7 @@ impl Game<'_> {
         }
     }
     /// A clear line of sight between two points (blocks with collision stop it).
-    fn can_see(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+    pub(in crate::game) fn can_see(&self, from: [f64; 3], to: [f64; 3]) -> bool {
         let steps = 32;
         (1..steps).all(|i| {
             let f = f64::from(i) / f64::from(steps);

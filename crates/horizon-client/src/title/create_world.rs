@@ -19,14 +19,18 @@ const TABS: [&str; 3] = [
 /// Difficulty ids, in the cycle button's order.
 pub const DIFFICULTIES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
 
-/// WorldCreationUiState beyond the name and seed.
-#[derive(Clone, Debug, PartialEq)]
+/// WorldCreationUiState beyond the name and seed. Kept as JSON when the game starts again to
+/// create the world with other content mods (world_content.rs `request_create`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct WorldOptions {
     /// Selected data-pack preset; none selects `world_type`.
     pub custom_preset: Option<String>,
-    /// Committed editor output, saved as the world's dimension stems.
+    /// Committed editor output, saved as the world's dimension stems (not kept across a restart).
+    #[serde(skip)]
     pub preset_dimensions: Option<horizon_core::nbt::Tag>,
     /// Available enabled data-pack presets, refreshed when the pack selection changes.
+    #[serde(skip)]
     pub presets: std::collections::BTreeMap<String, horizon_core::nbt::Tag>,
     /// The enabled `minecraft:normal` world-preset tag's selection order.
     pub preset_order: Vec<String>,
@@ -48,13 +52,19 @@ pub struct WorldOptions {
     pub structures: bool,
     pub bonus_chest: bool,
     /// `getGameRules`: the Game Rules screen's values, saved with the world.
+    #[serde(with = "rules_text")]
     pub rules: crate::gamerules::GameRules,
     /// The Data Packs screen's selection, lowest priority first.
     pub data_packs: Vec<String>,
     /// The folder of packs for the new world (vanilla's `mcworld-`
     /// temporary folder), made when Data Packs first opens.
     pub pack_dir: Option<std::path::PathBuf>,
-    /// Additional repository sources retained for this creation configuration.
+    /// Starling: the content mods adding blocks or items the world plays with; none chosen, the
+    /// ones running now (world_content.rs).
+    pub mods: Option<std::collections::BTreeSet<String>>,
+    /// Additional repository sources retained for this creation configuration (not kept in the
+    /// JSON a restart reads back).
+    #[serde(skip)]
     pub additional_data_packs: std::sync::Arc<[std::sync::Arc<crate::datapack::DataPack>]>,
     /// Alt is held (`CycleButton.DEFAULT_ALT_LIST_SELECTOR`): the world type
     /// button cycles the extended list, with Debug Mode.
@@ -93,6 +103,34 @@ impl super::Title {
         }
     }
 }
+/// The rules by name as their text, set back through [`GameRules::set_string`].
+///
+/// [`GameRules::set_string`]: crate::gamerules::GameRules::set_string
+mod rules_text {
+    use crate::gamerules::GameRules;
+    use std::collections::BTreeMap;
+
+    pub fn serialize<S: serde::Serializer>(rules: &GameRules, s: S) -> Result<S::Ok, S::Error> {
+        let text: BTreeMap<String, String> = rules
+            .by_name()
+            .into_keys()
+            .filter_map(|name| {
+                let value = rules.get(&name)?.to_string();
+                Some((name, value))
+            })
+            .collect();
+        serde::Serialize::serialize(&text, s)
+    }
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<GameRules, D::Error> {
+        let text: BTreeMap<String, String> = serde::Deserialize::deserialize(d)?;
+        let mut rules = GameRules::default();
+        // A name this game doesn't know is left out (set_string says so).
+        for (name, value) in &text {
+            rules.set_string(name, value);
+        }
+        Ok(rules)
+    }
+}
 impl Default for WorldOptions {
     fn default() -> Self {
         Self {
@@ -115,6 +153,7 @@ impl Default for WorldOptions {
             rules: crate::gamerules::GameRules::default(),
             data_packs: vec!["vanilla".into()],
             pack_dir: None,
+            mods: None,
             additional_data_packs: std::sync::Arc::from([]),
             alt_down: false,
         }

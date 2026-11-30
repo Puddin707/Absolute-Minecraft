@@ -1,0 +1,20 @@
+{
+    "input":  {
+                  "potion_contents":  {
+                                          "potions":  "alexsmobs:strong_knockback_resistance"
+                                      },
+                  "item":  "minecraft:splash_potion"
+              },
+    "reagent":  {
+                    "item":  "minecraft:dragon_breath"
+                },
+    "type":  "minecraft:brewing",
+    "output":  {
+                   "id":  "minecraft:lingering_potion",
+                   "components":  {
+                                      "minecraft:potion_contents":  {
+                                                                        "potion":  "alexsmobs:strong_knockback_resistance"
+                                                                    }
+                                  }
+               }
+}

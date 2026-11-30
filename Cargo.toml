@@ -1,6 +1,7 @@
 [workspace]
-exclude = ["crates/horizon-telemetry-server", "launcher", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys", "tools/fixtures/paper-trace-mod"]
+exclude = ["crates/horizon-telemetry-server", "launcher", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys", "third_party/winit", "third_party/android-activity", "tools/fixtures/paper-trace-mod"]
 members = [
+    "crates/starling-catalog",
     "crates/horizon-guest-stack",
     "crates/horizon-mod-vocab",
     "crates/horizon-game-discovery",
@@ -24,6 +25,7 @@ members = [
     "crates/horizon-hdr",
     "crates/horizon-world",
     "crates/horizon-client",
+    "crates/horizon-android",
     "crates/horizon-engine-slots",
     "crates/horizon-mod-points",
     "crates/horizon-internals",
@@ -74,6 +76,7 @@ members = [
     "crates/horizon-polytone",
     "crates/horizon-shader-api",
     "crates/horizon-release-sign",
+    "crates/starling-account",
     "crates/horizon-mod-deps",
     "xtask",
 ]
@@ -108,6 +111,8 @@ large_enum_variant = "allow"
 # Drop this and the folder once a wgpu release has these fixes.
 [patch.crates-io]
 wgpu-hal = { path = "third_party/wgpu-hal" }
+winit = { path = "third_party/winit" }
+android-activity = { path = "third_party/android-activity" }
 # naga 30.0.1, with the fixes to its GLSL frontend that shader packs need (THIRD_PARTY_NOTICES.md).
 naga = { path = "third_party/naga" }
 # libmimalloc-sys 0.1.49 whose mimalloc v3 counts bits without POPCNT when MSVC builds it: the
@@ -166,3 +171,18 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# Android APK iteration builds (packaging/android/build_apk.py).
+[profile.quick]
+inherits = "fast"
+codegen-units = 256
+lto = "off"
+
+[profile.quick.package.horizon-client]
+opt-level = 1
+
+[profile.quick.package.horizon-android]
+opt-level = 1
+
+[profile.quick.package.horizon-client-lib]
+opt-level = 1

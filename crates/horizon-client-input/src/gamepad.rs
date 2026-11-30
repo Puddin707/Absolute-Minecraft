@@ -13,6 +13,8 @@ use std::{
 
 use crate::mouse::SmoothDouble;
 
+pub mod android;
+
 pub const FILE: &str = "horizon-controller.txt";
 
 /// A button by its position on the pad (gilrs' and SDL's layout): `South`
@@ -637,6 +639,41 @@ pub fn steam_keyboard(choice: TextKeyboard) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServerStick {
+    /// Its own speed and angle: for servers that do not check moves.
+    #[default]
+    Analog,
+    /// Any angle at full speed, by turning the rotation the server sees toward it.
+    Free,
+    /// The keys of its nearest of the eight directions, at full speed.
+    Keys,
+}
+impl ServerStick {
+    pub const ALL: [ServerStick; 3] = [ServerStick::Analog, ServerStick::Free, ServerStick::Keys];
+    pub fn name(self) -> &'static str {
+        match self {
+            ServerStick::Analog => "analog",
+            ServerStick::Free => "free",
+            ServerStick::Keys => "keys",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|m| m.name() == s.trim())
+            .unwrap_or_default()
+    }
+    /// The lang key of its name (`horizon.server_stick.*`).
+    pub fn lang_key(self) -> String {
+        format!("horizon.server_stick.{}", self.name())
+    }
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
 /// The controller settings (`horizon-controller.txt`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PadSettings {
@@ -663,6 +700,8 @@ pub struct PadSettings {
     /// The sneak button flips sneaking (Bedrock's default) instead of
     /// holding it, unless vanilla's toggle crouch is on already.
     pub toggle_sneak: bool,
+    pub server_stick: ServerStick,
+    pub stick_prompt: bool,
     /// LT + A on a recipe crafts on every server, not only in single player and on LAN worlds
     /// found in the server list. Off by default: a server's rules may count a repeated craft as a
     /// macro.
@@ -716,6 +755,8 @@ impl Default for PadSettings {
             look_deadzone: 0.12,
             trigger_threshold: 0.4,
             toggle_sneak: true,
+            server_stick: ServerStick::default(),
+            stick_prompt: true,
             craft_on_servers: false,
             glyphs: GlyphStyle::Auto,
             nintendo_letters: cfg!(target_os = "horizon"),
@@ -788,6 +829,8 @@ impl PadSettings {
                     s.trigger_threshold = unit(s.trigger_threshold).clamp(0.1, 0.9)
                 }
                 "toggleSneak" => s.toggle_sneak = flag(s.toggle_sneak),
+                "serverStick" => s.server_stick = ServerStick::parse(value),
+                "stickPrompt" => s.stick_prompt = flag(s.stick_prompt),
                 "craftOnServers" => s.craft_on_servers = flag(s.craft_on_servers),
                 "glyphs" => s.glyphs = GlyphStyle::parse(value),
                 "nintendoLetters" => s.nintendo_letters = flag(s.nintendo_letters),
@@ -912,6 +955,11 @@ impl PadSettings {
             bool_text(self.nintendo_letters),
             self.keyboard.name(),
         );
+        text.push_str(&format!(
+            "serverStick:{}\nstickPrompt:{}\n",
+            self.server_stick.name(),
+            bool_text(self.stick_prompt),
+        ));
         text.push_str(&format!(
             "craftOnServers:{}\ngameplayGuide:{}\npointerSpeed:{}\nscrollSpeed:{}\nrepeatDelay:{}\nrepeatInterval:{}\n",
             bool_text(self.craft_on_servers),

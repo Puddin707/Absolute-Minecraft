@@ -265,19 +265,46 @@ pub(super) fn run_loading(
     pack_error: Option<String>,
     started: Instant,
 ) -> Result<()> {
+    #[cfg(target_os = "android")]
+    let setup = if options.offscreen || options.world.is_some() {
+        setup::Setup::default()
+    } else {
+        setup::Setup::for_launch(&vanilla_root)
+    };
+    #[cfg(not(target_os = "android"))]
+    let setup = setup::Setup::default();
     let progress = Progress::new();
-    let (receiver, loader) = startup_menu::spawn_loader(
-        &options,
-        &settings,
-        mods::LoadRole::startup(options.execution_role),
-        &vanilla_root,
-        started,
-        &progress,
-    )?;
+    let waiting_for_choice = setup.onboarding_visible();
+    let (receiver, loader) = if waiting_for_choice {
+        // Setup finished on a previous run. Game starts its loader when chosen.
+        (std::sync::mpsc::channel().1, None)
+    } else {
+        let (receiver, loader) = startup_menu::spawn_loader(
+            &options,
+            &settings,
+            mods::LoadRole::startup(options.execution_role),
+            &vanilla_root,
+            started,
+            &progress,
+        )?;
+        (receiver, Some(loader))
+    };
     let menu = startup_menu::StartupMenu::new(&options, pack_error.as_deref())?;
+    let sound_registry = (!waiting_for_choice && options.dedicated.is_none()).then(|| {
+        let root = vanilla_root.clone();
+        std::thread::spawn(move || {
+            // Starling: a phone's setup before 0.1.6 left the sounds out.
+            horizon_client::preparer::complete_sounds(&root);
+            horizon_client::sound_events::SoundRegistry::load(
+                &horizon_assets::resource_source::ResourceSource::directory(root),
+            )
+        })
+    });
     let loading = Loading {
         window: None,
         renderer: None,
+        boot_renderer: None,
+        world_renderer: None,
         boot: horizon_client::hud::HudAtlas::boot(),
         gui: None,
         settings,
@@ -292,15 +319,22 @@ pub(super) fn run_loading(
         receiver,
         loaded: None,
         delivered: false,
-        handle: Some(loader),
+        handle: loader,
         shown: false,
         ui_at: None,
         title_drawn: false,
         menu,
         error: None,
+        failure: None,
+        setup,
+        touch_pointer: Default::default(),
+        imports: Default::default(),
+        audio: None,
+        sound_registry,
+        suspended: false,
     };
     let mut app = App::Loading(Box::new(loading));
-    let result = EventLoop::new()?.run_app(&mut app);
+    let result = event_loop()?.run_app(&mut app);
     narrator::stop();
     match &mut app {
         // Ready: splitscreen around P1's game.

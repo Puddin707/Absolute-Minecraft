@@ -45,129 +45,206 @@ pub fn main_with(
     mod_render::render::install();
     horizon_client::entry::start(
         native,
-        |native, launch| {
-            let mut wasm =
-                horizon_mod_wasm::load_installed(launch, &horizon_client::logging::player_dir());
-            let mut mods = mods;
-            mods.extend(std::mem::take(&mut wasm.mods));
-            // One installed dispatch order for both targets; ties retain bundle order.
-            let code_manifests: Vec<_> = native
-                .packages()
-                .iter()
-                .map(|p| &p.manifest)
-                .chain(wasm.manifests.iter())
-                .filter(|m| mods.iter().any(|entry| entry.fields().id == m.id))
-                .collect();
-            assert_eq!(
-                code_manifests.len(),
-                mods.len(),
-                "loaded code has checked manifests"
-            );
-            let side = launch.installation_side();
-            let declared: Vec<_> = code_manifests
-                .iter()
-                .map(|m| horizon_mod_package::dependencies::from_manifest(&m.dependencies, side))
-                .collect();
-            let inputs: Vec<_> = code_manifests
-                .iter()
-                .zip(&declared)
-                .map(|(m, dependencies)| horizon_mod_package::dependencies::Mod {
-                    id: &m.id,
-                    version: &m.version,
-                    has_api: true,
-                    code: true,
-                    dependencies,
-                })
-                .collect();
-            let code_ids: std::collections::HashSet<_> =
-                mods.iter().map(|entry| entry.fields().id).collect();
-            let settings = horizon_mod_package::mod_list::ModList::load(&launch.context.game_dir);
-            let content: Vec<_> = horizon_mod_package::selection::content_packages(
-                &launch.context.game_dir,
-                &settings.enabled,
-                &launch.context.dev_mods,
-            )
+        |native, launch| load_code(mods, &[], native, launch),
+        code_runtime(),
+        startup,
+    );
+}
+
+#[cfg(not(target_os = "android"))]
+pub type LoadedCode = horizon_mod_wasm::Loaded;
+#[cfg(target_os = "android")]
+pub type LoadedCode = ();
+
+#[cfg(target_os = "android")]
+static WASM_REFUSED: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+    std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+fn wasm_refused(id: &str) -> bool {
+    WASM_REFUSED.get().is_some_and(|ids| ids.contains(id))
+}
+
+/// Installed code in one dependency order, installed for dispatch.
+pub fn load_code(
+    mods: Vec<mod_api::ModEntry>,
+    _slots: &[crate::SlotListener],
+    native: &horizon_mod_package::runtime::Runtime,
+    launch: &horizon_mod_package::selection::LaunchArguments,
+) -> (Vec<&'static str>, LoadedCode) {
+    #[cfg(not(target_os = "android"))]
+    let mut wasm =
+        horizon_mod_wasm::load_installed(launch, &horizon_client::logging::player_dir());
+    #[cfg(not(target_os = "android"))]
+    let mut mods = mods;
+    #[cfg(not(target_os = "android"))]
+    mods.extend(std::mem::take(&mut wasm.mods));
+    // One installed dispatch order for both targets; ties retain bundle order.
+    #[cfg(not(target_os = "android"))]
+    let code_manifests: Vec<_> = native
+        .packages()
+        .iter()
+        .map(|p| &p.manifest)
+        .chain(wasm.manifests.iter())
+        .filter(|m| mods.iter().any(|entry| entry.fields().id == m.id))
+        .collect();
+    #[cfg(target_os = "android")]
+    let code_manifests: Vec<_> = native
+        .packages()
+        .iter()
+        .map(|p| &p.manifest)
+        .filter(|m| mods.iter().any(|entry| entry.fields().id == m.id))
+        .collect();
+    assert_eq!(
+        code_manifests.len(),
+        mods.len(),
+        "loaded code has checked manifests"
+    );
+    let side = launch.installation_side();
+    let declared: Vec<_> = code_manifests
+        .iter()
+        .map(|m| horizon_mod_package::dependencies::from_manifest(&m.dependencies, side))
+        .collect();
+    let inputs: Vec<_> = code_manifests
+        .iter()
+        .zip(&declared)
+        .map(|(m, dependencies)| horizon_mod_package::dependencies::Mod {
+            id: &m.id,
+            version: &m.version,
+            has_api: true,
+            code: true,
+            dependencies,
+        })
+        .collect();
+    let code_ids: std::collections::HashSet<_> =
+        mods.iter().map(|entry| entry.fields().id).collect();
+    let settings = horizon_mod_package::mod_list::ModList::load(&launch.context.game_dir);
+    let content: Vec<_> = horizon_mod_package::selection::content_packages(
+        &launch.context.game_dir,
+        &settings.enabled,
+        &launch.context.dev_mods,
+    )
+    .collect();
+    #[cfg(target_os = "android")]
+    {
+        let wasm: std::collections::BTreeSet<String> = content
+            .iter()
+            .map(|source| &source.package.manifest)
+            .filter(|manifest| manifest.wasm.is_some() && manifest.native.is_none())
+            .map(|manifest| manifest.id.clone())
             .collect();
-            let manifests: Vec<_> = code_manifests
+        for id in &wasm {
+            log::warn!("Horizon: {id} is a WebAssembly mod, which Android no longer runs; left out");
+        }
+        let _ = WASM_REFUSED.set(wasm);
+    }
+    let manifests: Vec<_> = code_manifests
+        .iter()
+        .copied()
+        .chain(
+            content
                 .iter()
-                .copied()
-                .chain(
-                    content
-                        .iter()
-                        .filter(|source| {
-                            let manifest = &source.package.manifest;
-                            let code = manifest.native.is_some() || manifest.wasm.is_some();
-                            !code || !code_ids.contains(manifest.id.as_str())
-                        })
-                        .map(|source| &source.package.manifest),
-                )
-                .collect();
-            let order = horizon_mod_package::dependencies::Overrides::read(
-                &launch
-                    .context
-                    .game_dir
-                    .join(horizon_mod_package::mod_list::DIR),
-            )
-            .and_then(|overrides| {
-                let resolution = horizon_mod_package::dependencies::resolve_manifests(
-                    &manifests, side, &overrides,
-                )
+                .filter(|source| {
+                    let manifest = &source.package.manifest;
+                    let code = manifest.native.is_some() || manifest.wasm.is_some();
+                    #[cfg(target_os = "android")]
+                    let allowed = !wasm_refused(&manifest.id);
+                    #[cfg(not(target_os = "android"))]
+                    let allowed = true;
+                    (!code || !code_ids.contains(manifest.id.as_str())) && allowed
+                })
+                .map(|source| &source.package.manifest),
+        )
+        .collect();
+    let order = horizon_mod_package::dependencies::Overrides::read(
+        &launch
+            .context
+            .game_dir
+            .join(horizon_mod_package::mod_list::DIR),
+    )
+    .and_then(|overrides| {
+        let resolution =
+            horizon_mod_package::dependencies::resolve_manifests(&manifests, side, &overrides)
                 .map_err(|error| error.to_string())?;
-                horizon_mod_package::dependencies::resolve_links(&inputs)
-                    .map_err(|error| format!("code link requirements refused: {error}"))?;
-                Ok(resolution)
+        horizon_mod_package::dependencies::resolve_links(&inputs)
+            .map_err(|error| format!("code link requirements refused: {error}"))?;
+        Ok(resolution)
+    })
+    .unwrap_or_else(|error| {
+        eprintln!("Horizon: mod load refused: {error}");
+        horizon_client::logging::flush();
+        std::process::exit(1);
+    });
+    for warning in &order.warnings {
+        log::warn!("Horizon: {warning}");
+    }
+    // What every level.dat this game saves records (`fml.LoadingModList`).
+    horizon_client::save::level_mods::set_loaded(Some(
+        order
+            .order
+            .iter()
+            .filter(|&&i| code_ids.contains(manifests[i].id.as_str()))
+            .map(|&i| horizon_client::save::level_mods::ModRecord {
+                id: manifests[i].id.clone(),
+                version: manifests[i].version.clone(),
             })
-            .unwrap_or_else(|error| {
-                eprintln!("Horizon: mod load refused: {error}");
-                horizon_client::logging::flush();
-                std::process::exit(1);
-            });
-            for warning in &order.warnings {
-                log::warn!("Horizon: {warning}");
-            }
-            // What every level.dat this game saves records (`fml.LoadingModList`).
-            horizon_client::save::level_mods::set_loaded(Some(
-                order
-                    .order
-                    .iter()
-                    .filter(|&&i| code_ids.contains(manifests[i].id.as_str()))
-                    .map(|&i| horizon_client::save::level_mods::ModRecord {
-                        id: manifests[i].id.clone(),
-                        version: manifests[i].version.clone(),
-                    })
-                    .collect(),
-            ));
-            let mut entries: std::collections::BTreeMap<_, _> = mods
-                .into_iter()
-                .map(|entry| (entry.fields().id, entry))
-                .collect();
-            let mods: Vec<_> = order
-                .order
-                .into_iter()
-                .filter(|&i| code_ids.contains(manifests[i].id.as_str()))
-                .map(|i| entries.remove(manifests[i].id.as_str()).unwrap())
-                .collect();
-            let ids: Vec<_> = mods.iter().map(|entry| entry.fields().id).collect();
-            mod_api::__private::install(mods.into());
-            (ids, wasm)
-        },
-        horizon_client::entry::CodeRuntime {
-            initialize: horizon_mod_wasm::initialize,
-            refusal: |id| {
-                horizon_mod_wasm::refusal(id).map(|reason| {
+            .collect(),
+    ));
+    let mut entries: std::collections::BTreeMap<_, _> = mods
+        .into_iter()
+        .map(|entry| (entry.fields().id, entry))
+        .collect();
+    let mods: Vec<_> = order
+        .order
+        .into_iter()
+        .filter(|&i| code_ids.contains(manifests[i].id.as_str()))
+        .map(|i| entries.remove(manifests[i].id.as_str()).unwrap())
+        .collect();
+    let ids: Vec<_> = mods.iter().map(|entry| entry.fields().id).collect();
+    mod_api::__private::install(mods.into());
+    #[cfg(not(target_os = "android"))]
+    {
+        (ids, wasm)
+    }
+    #[cfg(target_os = "android")]
+    {
+        (ids, ())
+    }
+}
+
+/// Code-runtime services supplied to `horizon_client::entry::start`.
+#[cfg(not(target_os = "android"))]
+pub fn code_runtime() -> horizon_client::entry::CodeRuntime {
+    horizon_client::entry::CodeRuntime {
+        initialize: horizon_mod_wasm::initialize,
+        refusal: |id| {
+            horizon_mod_wasm::refusal(id).map(|reason| {
                 use horizon_client::text::Text;
                 match reason {
                     horizon_mod_wasm::Refusal::CompileTimeout { member, budget } => {
                         let source = match budget.threads {
-                            Some(threads) => Text::translate_with_fallback("horizon.wasm.compile_default", "default for %s threads", &[Text::literal(threads.to_string())]),
-                            None => Text::translate_with_fallback("horizon.wasm.compile_setting", "setting %s", &[Text::literal(horizon_mod_wasm::compile_budget::SETTING)]),
+                            Some(threads) => Text::translate_with_fallback(
+                                "horizon.wasm.compile_default",
+                                "default for %s threads",
+                                &[Text::literal(threads.to_string())],
+                            ),
+                            None => Text::translate_with_fallback(
+                                "horizon.wasm.compile_setting",
+                                "setting %s",
+                                &[Text::literal(horizon_mod_wasm::compile_budget::SETTING)],
+                            ),
                         };
-                        Text::translate_with_fallback("horizon.wasm.compile_timeout", "%s: compilation exceeded %s seconds (%s). Increase %s to allow more compile time.", &[
-                            Text::literal(member),
-                            Text::literal(budget.limit.as_secs_f64().to_string()),
-                            source,
-                            Text::literal(horizon_mod_wasm::compile_budget::SETTING),
-                        ]).plain()
+                        Text::translate_with_fallback(
+                            "horizon.wasm.compile_timeout",
+                            "%s: compilation exceeded %s seconds (%s). Increase %s to allow more compile time.",
+                            &[
+                                Text::literal(member),
+                                Text::literal(budget.limit.as_secs_f64().to_string()),
+                                source,
+                                Text::literal(horizon_mod_wasm::compile_budget::SETTING),
+                            ],
+                        )
+                        .plain()
                     }
                     horizon_mod_wasm::Refusal::CompileSetting(error) => {
                         use horizon_mod_wasm::compile_budget::{SETTING, SettingError};
@@ -176,33 +253,63 @@ pub fn main_with(
                                 "horizon.wasm.compile_setting_invalid",
                                 "Invalid %s=%s: expected positive finite seconds.",
                                 &[Text::literal(SETTING), Text::literal(format!("{value:?}"))],
-                            ).plain(),
+                            )
+                            .plain(),
                             SettingError::File { path, why } => Text::translate_with_fallback(
                                 "horizon.wasm.compile_setting_file",
                                 "Cannot read %s from %s: %s",
-                                &[Text::literal(SETTING), Text::literal(path.display().to_string()), Text::literal(why)],
-                            ).plain(),
+                                &[
+                                    Text::literal(SETTING),
+                                    Text::literal(path.display().to_string()),
+                                    Text::literal(why),
+                                ],
+                            )
+                            .plain(),
                         }
                     }
-                    horizon_mod_wasm::Refusal::CompileUnavailable { member, budget, why } => {
-                        Text::translate_with_fallback(
-                            "horizon.wasm.compile_unavailable",
-                            "%s: cannot enforce the %s second compilation budget: %s. Restore a private writable .horizon-cache/wasm directory and a working compiler executable.",
-                            &[Text::literal(member), Text::literal(budget.limit.as_secs_f64().to_string()), Text::literal(why)],
-                        ).plain()
-                    }
+                    horizon_mod_wasm::Refusal::CompileUnavailable {
+                        member,
+                        budget,
+                        why,
+                    } => Text::translate_with_fallback(
+                        "horizon.wasm.compile_unavailable",
+                        "%s: cannot enforce the %s second compilation budget: %s. Restore a private writable .horizon-cache/wasm directory and a working compiler executable.",
+                        &[
+                            Text::literal(member),
+                            Text::literal(budget.limit.as_secs_f64().to_string()),
+                            Text::literal(why),
+                        ],
+                    )
+                    .plain(),
                     other => other.to_string(),
                 }
             })
-            },
-            startup_refused: |id| {
-                horizon_mod_wasm::refused()
-                    .iter()
-                    .any(|(owner, _)| owner == id)
-            },
         },
-        startup,
-    );
+        startup_refused: |id| {
+            horizon_mod_wasm::refused()
+                .iter()
+                .any(|(owner, _)| owner == id)
+        },
+    }
+}
+
+/// Code-runtime services supplied to `horizon_client::entry::start` on Android (no WebAssembly).
+#[cfg(target_os = "android")]
+pub fn code_runtime() -> horizon_client::entry::CodeRuntime {
+    horizon_client::entry::CodeRuntime {
+        initialize: |_| {},
+        refusal: |id| {
+            wasm_refused(id).then(|| {
+                horizon_client::text::Text::translate_with_fallback(
+                    "starling.mods.wasm_removed",
+                    "WebAssembly mods no longer run on Android: this one needs a native or content-only version.",
+                    &[],
+                )
+                .plain()
+            })
+        },
+        startup_refused: wasm_refused,
+    }
 }
 
 /// A mod's profiler scope is the game's span, boxed only while something would see it: with

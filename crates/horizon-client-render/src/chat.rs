@@ -1630,6 +1630,35 @@ impl ChatScreen {
             }
         }
     }
+    /// The whole input at once, as the on-screen keyboard's editor holds it (Android): the text
+    /// without the characters typing refuses, cut to the maximum length, with the cursor and the
+    /// selection's other end (in characters of `text`).
+    pub fn set_text(
+        &mut self,
+        m: &Measure,
+        c: &Commands,
+        text: &str,
+        cursor: usize,
+        anchor: usize,
+    ) {
+        let allowed = |ch: char| ch >= ' ' && ch != '\u{7f}' && ch != '§';
+        // Positions in the text kept.
+        let kept = |pos: usize| text.chars().take(pos).filter(|&ch| allowed(ch)).count();
+        let value: String = text
+            .chars()
+            .filter(|&ch| allowed(ch))
+            .take(self.input.max_length)
+            .collect();
+        let changed = value != self.input.value;
+        if changed {
+            self.input.set_value(m, &value);
+        }
+        self.input.move_cursor_to(m, kept(anchor), false);
+        self.input.move_cursor_to(m, kept(cursor), true);
+        if changed {
+            self.edited(m, c);
+        }
+    }
     /// `CommandSuggestions.updateCommandInfo`.
     #[horizon_mod_api_macros::replaceable]
     fn update_command_info(&mut self, m: &Measure, c: &Commands) {

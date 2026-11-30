@@ -823,6 +823,10 @@ impl Mob {
                 | Species::Parrot
                 | Species::Nautilus
                 | Species::ZombieNautilus
+                | Species::GrizzlyBear
+                | Species::Crow
+                | Species::Raccoon
+                | Species::BaldEagle
         )
     }
     /// A `TamableAnimal` or an `AbstractHorse` (camels and llamas too): the
@@ -838,6 +842,19 @@ impl Mob {
     }
     /// `canAttack` for the player: a golem a player built never attacks
     /// players (`IronGolem.canAttack`), and a pet never attacks its owner
+    pub fn is_arthropod(&self) -> bool {
+        matches!(
+            self.species(),
+            Species::Spider
+                | Species::CaveSpider
+                | Species::Silverfish
+                | Species::Endermite
+                | Species::Bee
+                | Species::Fly
+                | Species::Cockroach
+                | Species::CrimsonMosquito
+        )
+    }
     /// (`TamableAnimal.canAttack`: `isOwnedBy`). In Peaceful nothing attacks a
     /// player (`LivingEntity.canAttack`, `TargetingConditions.test`: combat
     /// conditions fail when the difficulty is PEACEFUL).
@@ -848,6 +865,10 @@ impl Mob {
                 && self.extra.tame
                 && w.selected_player()
                     .is_some_and(|p| super::tame::owned_by(self.extra.owner, p.uuid)))
+            || (self.is_arthropod()
+                && self.ai.last_hurt_by != Some(Who::Player)
+                && w.selected_player()
+                    .is_some_and(|p| p.effects.contains(&"alexsmobs:bug_pheromones")))
     }
     /// `canAttack` of any target: the player rules above, and
     /// `IronGolem.canAttack`'s refusal of creepers. The callers check that
@@ -1332,6 +1353,9 @@ pub struct MeleeAttack {
     pub zombie: bool,
     /// `PolarBear.PolarBearMeleeAttackGoal`: rears up before each strike.
     pub polar_bear: bool,
+    /// When true, `MeleeAttack` handles pathfinding & look control while species logic applies
+    /// custom-timed animated strikes (e.g. Grizzly Bear swipe/maul, Roadrunner peck).
+    pub no_hit: bool,
     path_target: [f64; 3],
     recalc: i32,
     pub until_attack: i32,
@@ -1351,6 +1375,7 @@ impl MeleeAttack {
             follow_unseen,
             zombie: false,
             polar_bear: false,
+            no_hit: false,
             path_target: [0.0; 3],
             recalc: 0,
             until_attack: 0,
@@ -1367,6 +1392,10 @@ impl MeleeAttack {
     }
     pub fn polar_bear(mut self) -> Self {
         self.polar_bear = true;
+        self
+    }
+    pub fn no_hit(mut self) -> Self {
+        self.no_hit = true;
         self
     }
     pub fn interval(mut self, ticks: i32) -> Self {
@@ -1491,7 +1520,11 @@ impl Goal for MeleeAttack {
                 &t,
                 cx,
             );
-        } else if self.until_attack <= 0 && m.within_melee_range(cx.w, &t) && m.sees(cx.w, who) {
+        } else if !self.no_hit
+            && self.until_attack <= 0
+            && m.within_melee_range(cx.w, &t)
+            && m.sees(cx.w, who)
+        {
             let interval = match self.baby_interval {
                 Some(baby) if m.is_baby() => baby,
                 _ => self.interval,

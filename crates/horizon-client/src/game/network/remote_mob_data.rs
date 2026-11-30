@@ -133,6 +133,96 @@ pub(super) fn apply(
             (Species::Panda, 23, Value::Byte(flags)) => panda::set_flags(m, *flags as u8),
             // PolarBear.DATA_STANDING_ID: the client animates the rearing.
             (Species::PolarBear, 18, Value::Bool(standing)) => m.extra.flag = *standing,
+            // Alex's Mobs: Grizzly Bear synced state (18 flags, 19 anim pack, 20 freddy stage, 21 command).
+            (Species::GrizzlyBear, 18, Value::Byte(flags)) => {
+                m.extra.sitting = flags & 1 != 0;
+                m.extra.sitting_pose = m.extra.sitting;
+                m.extra.tame = flags & 2 != 0;
+                m.extra.flag = flags & 4 != 0;
+                m.extra.flag2 = flags & 8 != 0;
+                m.extra.ints[0] = i32::from(flags & 16 != 0);
+                m.extra.ints[1] = i32::from(flags & 32 != 0);
+            }
+            (Species::GrizzlyBear, 19, Value::Int(anim)) => m.extra.ints[2] = *anim,
+            (Species::GrizzlyBear, 20, Value::Byte(freddy)) => m.extra.variant = (*freddy).clamp(0, 5) as u8,
+            (Species::GrizzlyBear, 21, Value::Int(cmd)) => m.extra.counter = *cmd,
+            // Alex's Mobs: Roadrunner synced state (18 flags: bit 0 = meep, bit 1 = attack pack).
+            (Species::Roadrunner, 18, Value::Int(packed)) => {
+                m.extra.flag = packed & 1 != 0;
+                m.extra.ints[1] = *packed >> 1;
+            }
+            // Alex's Mobs: Crow synced state (18 flags + attack seq, 19 command).
+            (Species::Crow, 18, Value::Int(packed)) => {
+                m.extra.sitting = packed & 1 != 0;
+                m.extra.sitting_pose = m.extra.sitting;
+                m.extra.tame = packed & 2 != 0;
+                m.extra.flag = packed & 4 != 0;
+                m.extra.ints[1] = *packed >> 3;
+            }
+            (Species::Crow, 19, Value::Int(cmd)) => m.extra.counter = *cmd,
+            (Species::Rattlesnake, 18, Value::Int(packed)) => {
+                m.extra.flag = packed & 1 != 0;
+                m.extra.flag2 = packed & 2 != 0;
+                m.extra.ints[1] = (*packed >> 2) & 0x3F;
+                m.extra.ints[2] = (*packed >> 8) & 0x3F;
+            }
+            (Species::Fly, 18, Value::Int(packed)) => {
+                m.extra.flag = packed & 1 != 0;
+                m.extra.ints[2] = i32::from(packed & 2 != 0);
+            }
+            (Species::Raccoon, 18, Value::Int(packed)) => {
+                m.extra.sitting = packed & 1 != 0;
+                m.extra.sitting_pose = m.extra.sitting;
+                m.extra.tame = packed & 2 != 0;
+                m.extra.flag = packed & 4 != 0;
+                m.extra.flag2 = packed & 8 != 0;
+                m.extra.ints[0] = i32::from(packed & 16 != 0);
+                m.extra.ints[1] = i32::from(packed & 32 != 0);
+                m.extra.variant = ((*packed >> 8) & 0xFF) as u8;
+            }
+            (Species::BaldEagle, 18, Value::Int(packed)) => {
+                m.extra.sitting = packed & 1 != 0;
+                m.extra.sitting_pose = m.extra.sitting;
+                m.extra.tame = packed & 2 != 0;
+                m.extra.flag = packed & 4 != 0;
+                m.extra.flag2 = packed & 8 != 0;
+                m.extra.passenger = packed & 16 != 0;
+                m.extra.ints[0] = (*packed >> 5) & 3;
+                m.extra.ints[1] = (*packed >> 7) & 15;
+            }
+            (Species::BaldEagle, 19, Value::Int(pitch)) => m.extra.ints[2] = *pitch,
+            (Species::Jerboa, 18, Value::Int(packed)) => {
+                m.extra.sitting = packed & 1 != 0;
+                m.extra.flag = packed & 2 != 0;
+                m.extra.flag2 = packed & 4 != 0;
+            }
+            (Species::Cockroach, 18, Value::Int(packed)) => {
+                m.extra.flag = packed & 1 != 0;
+                m.extra.flag2 = packed & 2 != 0;
+                m.extra.variant = ((*packed >> 2) & 0xFF) as u8;
+            }
+            (Species::BlueJay, 18, Value::Int(packed)) => {
+                m.extra.flag = packed & 1 != 0;
+                m.extra.flag2 = packed & 2 != 0;
+                m.extra.passenger = packed & 4 != 0;
+                m.extra.variant = u8::from(packed & 8 != 0);
+                m.extra.ints[1] = (*packed >> 4) & 15;
+                m.extra.ints[0] = i32::from(packed & 256 != 0);
+                m.extra.ints[2] = i32::from(packed & 512 != 0);
+            }
+            (Species::Blobfish, 18, Value::Int(packed)) => {
+                m.extra.flag = packed & 1 != 0;
+                m.extra.flag2 = packed & 2 != 0;
+                m.extra.ints[0] = *packed >> 2;
+            }
+            (Species::CrimsonMosquito, 18, Value::Int(packed)) => {
+                m.extra.flag = packed & 1 != 0;
+                m.extra.flag2 = packed & 2 != 0;
+                m.extra.passenger = packed & 4 != 0;
+                m.extra.variant = ((*packed >> 3) & 7) as u8;
+                m.extra.ints[0] = i32::from(packed & 64 != 0);
+                m.extra.ints[1] = (*packed >> 7) & 3;
+            }
             // Bat.DATA_ID_FLAGS: resting in bit 0.
             (Species::Bat, 16, Value::Byte(flags)) => bat::set_resting(m, flags & 1 != 0),
             // Fox.DATA_TYPE_ID and DATA_FLAGS_ID.

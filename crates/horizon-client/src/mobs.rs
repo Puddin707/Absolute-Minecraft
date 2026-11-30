@@ -22,6 +22,7 @@ pub mod camel;
 pub mod caravan;
 pub mod cem;
 pub mod cem_anim;
+pub mod citadel;
 pub mod combat;
 pub mod control;
 pub mod conversion;
@@ -451,6 +452,9 @@ impl MobTypes {
             .into_iter()
             .flatten()
             .filter_map(|(id, row)| {
+                if let Some(def) = species::BUILTIN.iter().find(|d| d.name == id) {
+                    return Some((id.clone(), def));
+                }
                 let template = row["template"].as_str()?.strip_prefix("minecraft:")?;
                 let def = species::ALL.iter().find(|d| d.name == template)?;
                 Some((id.clone(), def))
@@ -463,11 +467,12 @@ impl MobTypes {
             if t.is_null() {
                 continue;
             }
+            let citadel_part = citadel::model(&id);
             let model_key = format!("minecraft:{}", def.model);
             let model = models
                 .as_ref()
                 .and_then(|models| models.value().get(&model_key));
-            if models_needed && model.is_none() {
+            if models_needed && model.is_none() && citadel_part.is_none() {
                 continue;
             }
             let defaults = exact.get(&id).cloned().unwrap_or_default();
@@ -495,6 +500,12 @@ impl MobTypes {
                 .is_some_and(|members| members.contains(&id));
             let passenger_attachments =
                 riders::parse_passenger_attachments(&t["passenger_attachments"]);
+            let (width, height, eye_height) = citadel::override_dimensions(
+                &id,
+                t["width"].as_f64().unwrap_or(0.6),
+                t["height"].as_f64().unwrap_or(1.8),
+                t["eye_height"].as_f64().unwrap_or(1.6),
+            );
             out.insert(
                 id.clone(),
                 MobType {
@@ -502,9 +513,9 @@ impl MobTypes {
                     species: def.species,
                     item_stack_limits: item_stack_limits.clone(),
                     attribute_bounds,
-                    width: t["width"].as_f64().unwrap_or(0.6),
-                    height: t["height"].as_f64().unwrap_or(1.8),
-                    eye_height: t["eye_height"].as_f64().unwrap_or(1.6),
+                    width,
+                    height,
+                    eye_height,
                     max_health: fields.max_health,
                     speed: fields.speed,
                     flying_speed: fields.flying_speed,
@@ -3945,6 +3956,15 @@ impl Mob {
         let mut amount = if reflected { 1000.0 } else { amount };
         if self.species() == Species::Armadillo {
             amount = armadillo::reduce_damage(self, amount);
+        }
+        // Alex's Mobs `EntityGrizzlyBear.hurt` / `EntityCrow.hurt`: tamed pets reduce non-player, non-arrow damage.
+        if matches!(self.species(), Species::GrizzlyBear | Species::Crow)
+            && self.extra.tame
+            && source.attacker.is_some_and(|a| a != Who::Player)
+            && source.kind != DamageKind::Arrow
+        {
+            let divisor = if self.species() == Species::Crow { 4.0 } else { 3.0 };
+            amount = (amount + 1.0) / divisor;
         }
         // LivingEntity.hurtServer, past its guards: the hit's damage sequence starts, and
         // `LivingIncomingDamageEvent` may change or cancel it.

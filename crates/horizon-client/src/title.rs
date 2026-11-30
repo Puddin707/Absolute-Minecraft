@@ -20,6 +20,7 @@ use std::{
     sync::mpsc,
 };
 
+mod account;
 mod buffet;
 mod confirm_experiments;
 mod create_world;
@@ -356,6 +357,8 @@ pub enum Mode {
         /// An AlertScreen, not the access failure.
         alert: Option<Alert>,
     },
+    /// Starling's profiles (`accounts`): signing in, switching, the game's files.
+    Account(account::Screen),
     Multiplayer(crate::multiplayer::Screen),
     Realms(crate::realms::Screen),
     /// SafetyScreen: the warning before the first Multiplayer click, with its
@@ -431,6 +434,8 @@ pub enum Action {
         dir: PathBuf,
         selected: Vec<String>,
     },
+    /// Starling on Android: back to the launcher (`ha_launcher`).
+    Launcher,
 }
 pub struct Title {
     rule_registry: std::sync::Arc<crate::gamerules::RuleRegistry>,
@@ -796,6 +801,7 @@ impl Mode {
     pub fn id(&self) -> &'static str {
         match self {
             Self::Main => "title",
+            Self::Account(_) => "account",
             Self::Realms(_) => "realms",
             Self::Select { .. } => "world_select",
             Self::Create { .. } => "world_create",
@@ -1337,6 +1343,20 @@ impl Title {
     }
     /// Mouse wheel over the classic world and server lists, or cycle buttons. Returns true if a button was cycled.
     pub fn scroll_worlds(&mut self, delta: f32, cursor: (f32, f32), size: (f32, f32)) -> bool {
+        self.scroll_worlds_with(delta, cursor, size, true)
+    }
+    /// A finger's scroll (Starling, a phone's drag): the lists scroll as under the wheel, but a cycle
+    /// button the finger passes over keeps its value; a tap still cycles it.
+    pub fn finger_scroll(&mut self, delta: f32, cursor: (f32, f32), size: (f32, f32)) {
+        self.scroll_worlds_with(delta, cursor, size, false);
+    }
+    fn scroll_worlds_with(
+        &mut self,
+        delta: f32,
+        cursor: (f32, f32),
+        size: (f32, f32),
+        cycle: bool,
+    ) -> bool {
         if let Some(rules) = self.rules.get_mut() {
             rules.wheel(delta, size.1.ceil());
             return false;
@@ -1364,6 +1384,7 @@ impl Title {
         if let Mode::Create {
             creative, options, ..
         } = &mut self.mode
+            && cycle
             && delta != 0.0
         {
             let (w, h) = size;
@@ -2156,8 +2177,12 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     ),
                     None => get("selectWorld.access_failure", "Failed to access world"),
                 };
-                ScreenInfo::new("world_error", join(&[&title, message]))
+                ScreenInfo::new(
+                    "world_error",
+                    join(&[&title, message]),
+                )
             }
+            Mode::Account(_) => ScreenInfo::new("account", lang::get("starling.account.title")),
             // SafetyScreen: WarningScreen's narration, the header and the
             // message on the next line.
             Mode::MultiplayerWarning { .. } => ScreenInfo::new(
@@ -2492,6 +2517,21 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 } else {
                     Mode::MultiplayerWarning { check: false }
                 });
+                Action::None
+            }
+            (Mode::Main, Some(80)) => {
+                self.mode = Mode::Account(account::Screen::default());
+                Action::None
+            }
+            (Mode::Main, Some(81)) => Action::Launcher,
+            (Mode::Account(screen), Some(id)) => {
+                if screen.click(id, h) {
+                    self.mode = Mode::Main;
+                }
+                Action::None
+            }
+            (Mode::Account(screen), None) => {
+                screen.focus_at((x, y), w);
                 Action::None
             }
             (Mode::MultiplayerWarning { check }, Some(70)) => {
@@ -2942,6 +2982,31 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             mode => caret_field(mode, self.search_focused, &mut self.search),
         }
     }
+    /// Create New World's game rules while their screen is open, whose boxes `focused_field`
+    /// leaves out (the on-screen keyboard's editor on Android reads and sets them).
+    pub fn creation_rules(&mut self) -> Option<&mut RulesScreen> {
+        self.rules.get_mut().as_mut()
+    }
+    /// Whether a text field has the focus.
+    pub fn text_focused(&mut self) -> bool {
+        // The game rules' boxes edit themselves (`focused_field` leaves them out).
+        if let Some(rules) = self.rules.get_mut() {
+            return rules.typing();
+        }
+        self.focused_field().is_some()
+    }
+    /// Whether `(x, y)` (GUI pixels) is on the focused text field, where a tap asks for an
+    /// on-screen keyboard.
+    pub fn text_field_at(&mut self, (x, y): (f32, f32), size: (f32, f32)) -> bool {
+        // The game rules' screen: the tap's click moved the focus to the box under it, or
+        // to none.
+        if let Some(rules) = self.rules.get_mut() {
+            return rules.typing();
+        }
+        let (w, h) = (size.0.ceil(), size.1.ceil());
+        self.focused_rect((w, h))
+            .is_some_and(|[fx, fy, fw, fh]| crate::ui::hovered((x, y), fx, fy, fw, fh))
+    }
     /// Whether the focused field edits at its cursor.
     pub fn has_caret_field(&mut self) -> bool {
         // The game rules' boxes edit themselves (`edit_field`).
@@ -3003,10 +3068,47 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             edit.shortcut(shortcut, board);
         });
     }
+    pub fn password_focused(&self) -> bool {
+        matches!(&self.mode, Mode::Account(screen) if screen.password_focused())
+    }
+    /// An account field mirrored by Android's IME, in character indices.
+    pub fn account_field_selection(&mut self) -> Option<(usize, usize)> {
+        if !matches!(self.mode, Mode::Account(_)) {
+            return None;
+        }
+        let (id, value, max) = self.focused_field()?;
+        let mut value = value.clone();
+        let mut selection = None;
+        self.caret.get_mut().edit(id, &mut value, max, |edit| {
+            selection = Some((edit.cursor, edit.highlight));
+        });
+        selection
+    }
+    /// Apply the whole IME replacement, including its cursor and selection.
+    pub fn set_account_field(&mut self, text: &str, cursor: usize, anchor: usize) {
+        if !matches!(self.mode, Mode::Account(_)) {
+            return;
+        }
+        let secret = self.password_focused();
+        self.edit_field(|edit| {
+            edit.value.clear();
+            edit.cursor = 0;
+            edit.highlight = 0;
+            if secret {
+                edit.insert_password(text);
+            } else {
+                edit.insert_text(text);
+            }
+            let len = edit.value.chars().count();
+            edit.cursor = cursor.min(len);
+            edit.highlight = anchor.min(len);
+        });
+    }
     /// The focused field's box on screen.
     fn focused_rect(&self, (w, h): (f32, f32)) -> Option<[f32; 4]> {
         let x = (w / 2.0).floor() - 100.0;
         match &self.mode {
+            Mode::Account(screen) => screen.field_rect(w),
             Mode::Select { .. } if self.search_focused => Some([x, 21.0, 200.0, 20.0]),
             Mode::Edit { focused: true, .. } => Some([x, edit_top(h) + 39.0, 200.0, 20.0]),
             Mode::Create { focus, options, .. } => create_world::field_rect(w, h, options.tab)
@@ -3039,8 +3141,15 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         if !crate::ui::hovered((x, y), fx, fy, fw, fh) {
             return;
         }
+        let secret = matches!(&self.mode, Mode::Account(screen) if screen.password_masked());
         if let Some(field) = caret_field(&mut self.mode, self.search_focused, &mut self.search) {
-            self.caret.get_mut().press(atlas, field, rect, x, shift);
+            if secret {
+                self.caret
+                    .get_mut()
+                    .press_password(atlas, field, rect, x, shift);
+            } else {
+                self.caret.get_mut().press(atlas, field, rect, x, shift);
+            }
         }
     }
     /// The pointer moved with the button held (`EditBox.onDrag`).
@@ -3048,8 +3157,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         if self.rules.get_mut().is_some() {
             return;
         }
+        let secret = matches!(&self.mode, Mode::Account(screen) if screen.password_masked());
         if let Some(field) = caret_field(&mut self.mode, self.search_focused, &mut self.search) {
-            self.caret.get_mut().drag(atlas, field, x);
+            if secret {
+                self.caret.get_mut().drag_password(atlas, field, x);
+            } else {
+                self.caret.get_mut().drag(atlas, field, x);
+            }
         }
     }
     /// The button was released: drags stop selecting.
@@ -3130,6 +3244,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             let sound = upload || matches!(action, Action::Create { .. });
             return (action, sound);
         }
+        if let Mode::Account(screen) = &mut self.mode
+            && screen.submit(size.1)
+        {
+            return (Action::None, true);
+        }
         match &self.mode {
             Mode::Multiplayer(screen) => match screen.confirm() {
                 crate::multiplayer::Outcome::Connect { address, lan } => {
@@ -3208,6 +3327,12 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             return;
         }
         if self.rules.get_mut().is_some() {
+            return;
+        }
+        if let Mode::Account(screen) = &mut self.mode
+            && screen.tab(reverse)
+        {
+            self.focused_button = None;
             return;
         }
         if matches!(self.mode, Mode::Multiplayer(_)) {
@@ -3788,6 +3913,15 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             Mode::CreateBuffet { .. } => self.close_buffet(false),
             Mode::CreatePreset { .. } => self.close_preset_editor(false),
             Mode::Create { .. } => self.cancel_create(),
+            Mode::Account(_) => {
+                let back = match &mut self.mode {
+                    Mode::Account(screen) => screen.back(),
+                    _ => unreachable!(),
+                };
+                if !back {
+                    self.set_mode(Mode::Main);
+                }
+            }
             // Screen.keyPressed: Escape closes the screen, which fades out.
             Mode::Onboarding(_) => self.onboarding_close(),
             // ConfirmScreen.keyPressed: Escape answers no, which runs `next`.
@@ -3900,6 +4034,7 @@ fn caret_field<'a>(
     search: &'a mut String,
 ) -> Option<(crate::clipboard::FieldId, &'a mut String, usize)> {
     match mode {
+        Mode::Account(screen) => screen.field(),
         Mode::Select { .. } if search_focused => Some((SEARCH, search, 50)),
         Mode::Edit {
             name,

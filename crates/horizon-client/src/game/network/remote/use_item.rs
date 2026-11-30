@@ -11,6 +11,20 @@ impl Game<'_> {
         let Some(held) = self.with_hand(hand, |g| g.held().cloned()) else {
             return false;
         };
+        if &*held.item == "alexsmobs:animal_dictionary" {
+            self.with_hand(hand, |g| {
+                g.open_animal_dictionary(None);
+                g.swing_arm();
+            });
+            let seq = self.next_sequence();
+            self.send(S::UseItem(play::UseItem {
+                hand: hand_id(hand),
+                sequence: seq,
+                yaw: self.yaw,
+                pitch: self.pitch,
+            }));
+            return true;
+        }
         // Native Waystones: Right-clicking with Bound/Return/Warp Scroll or Warp Stone in hand
         if self.is_waystone_item(&held) {
             if let Ok(true) = self.with_hand(hand, |g| g.try_use_waystone_item(&held)) {

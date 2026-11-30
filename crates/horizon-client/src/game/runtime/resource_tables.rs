@@ -27,6 +27,10 @@ impl Resources {
             .get()
             .expect("world resources joined before entry")
     }
+    /// Whether the world's resources (items, mobs...) have loaded: menus show before they do.
+    pub(in crate::game) fn rest_ready(&self) -> bool {
+        self.rest.get().is_some()
+    }
     pub(super) fn facts(&self) -> &BlockFacts {
         &self.core.facts
     }
@@ -135,6 +139,8 @@ pub struct UiResources {
     pub panorama: Arc<horizon_client::gfx::panorama::Faces>,
     /// The title screen's splashes (`horizon_client::splashes::pool`).
     pub splashes: Arc<str>,
+    /// Starling: what it was read from (`StartupMenu::set_root`). None where it was read from no source.
+    pub source: Option<horizon_assets::resource_source::ResourceSource>,
 }
 
 impl Game<'_> {
@@ -175,6 +181,7 @@ impl UiResources {
                 atlas: atlas?,
                 panorama: Arc::new(panorama),
                 splashes: Arc::from(""),
+                source: Some(root.clone()),
             })
         })
     }
@@ -195,6 +202,7 @@ impl UiResources {
             atlas: HudAtlas::fonts(root)?,
             panorama: Arc::new(horizon_client::gfx::panorama::Faces::colour([0; 4])),
             splashes: Arc::from(""),
+            source: None,
         })
     }
 }

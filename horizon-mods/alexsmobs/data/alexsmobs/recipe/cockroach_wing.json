@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "FFF",
+    "FFF",
+    "FFF"
+  ],
+  "key": {
+    "F": "alexsmobs:cockroach_wing_fragment"
+  },
+  "result": {
+    "id": "alexsmobs:cockroach_wing",
+    "count": 1
+  }
+}

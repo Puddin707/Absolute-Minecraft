@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:parrot",
+  "shadow_radius": 0.3,
+  "attributes": {
+    "minecraft:max_health": 16,
+    "minecraft:follow_range": 32,
+    "minecraft:attack_damage": 5,
+    "minecraft:movement_speed": 0.3
+  },
+  "sounds": {
+    "ambient": "alexsmobs:bald_eagle_idle",
+    "hurt": "alexsmobs:bald_eagle_hurt",
+    "death": "alexsmobs:bald_eagle_hurt",
+    "step": "minecraft:entity.parrot.step"
+  }
+}

@@ -678,6 +678,7 @@ fn constructor_maluses(m: &mut Mob) {
             | S::Fox
             | S::Frog
             | S::Goat
+            | S::GrizzlyBear
             | S::HappyGhast
             | S::Hoglin
             | S::Horse
@@ -691,6 +692,13 @@ fn constructor_maluses(m: &mut Mob) {
             | S::Pig
             | S::PolarBear
             | S::Rabbit
+            | S::Roadrunner
+            | S::Crow
+            | S::Rattlesnake
+            | S::Raccoon
+            | S::BaldEagle
+            | S::Jerboa
+            | S::BlueJay
             | S::Sheep
             | S::SkeletonHorse
             | S::Sniffer
@@ -716,7 +724,7 @@ fn constructor_maluses(m: &mut Mob) {
             m.set_malus(P::DamagingInNeighbor, 0.0);
             m.set_malus(P::Damaging, 0.0);
         }
-        S::Parrot => {
+        S::Parrot | S::Crow => {
             m.set_malus(P::FireInNeighbor, -1.0);
             m.set_malus(P::Fire, -1.0);
             m.set_malus(P::Cocoa, -1.0);
@@ -794,6 +802,13 @@ pub fn set_brain_target(mob: &mut Mob, target: Option<Who>) -> bool {
 
 pub fn register(m: &mut Mob) {
     constructor_maluses(m);
+    if m.kind.id.starts_with("alexsmobs:") {
+        super::citadel::register_goals(m);
+        if m.ai.goals.has("Float") || m.kind.id == "alexsmobs:crow" {
+            m.ai.nav.can_float = true;
+        }
+        return;
+    }
     // Raider subclasses call super.registerGoals() first.
     super::raider::register(m);
     match family(m.species()) {
@@ -2437,7 +2452,7 @@ fn reset_effect_fall_distance(m: &mut Mob) {
 
 /// LivingEntity.aiStep (and Mob/AgeableMob/Animal additions).
 fn ai_step(m: &mut Mob, w: &MobWorld, level: &mut DamageLevel<'_>, events: &mut Vec<MobEvent>) {
-    if m.species() == Species::Parrot {
+    if m.species() == Species::Parrot && !m.kind.id.starts_with("alexsmobs:") {
         super::parrot::ai_step(m, w, level.random(), events);
     }
     // Witch.aiStep runs before super.aiStep().
@@ -3117,6 +3132,10 @@ fn species_ai_step(
     if family(m.species()) == Family::Aquatic {
         aquatic::ai_step(m, w, level, events);
     }
+    if m.kind.id.starts_with("alexsmobs:") {
+        super::citadel::ai_step(m, w, events);
+        return;
+    }
     match m.species() {
         Species::Enderman => super::enderman::ai_step(m, w, events),
         // Endermite.aiStep: `counter` is the life; an endermite not required
@@ -3691,12 +3710,45 @@ pub fn accepts_damage(
             super::bee::hurt(m);
             true
         }
-        // Wolf.hurtServer, Parrot.hurtServer: a hit it isn't invulnerable to
-        // stands it up before LivingEntity.hurtServer, even one the hurt
-        // frames then turn away.
-        Species::Wolf | Species::Parrot => {
+        // Wolf.hurtServer, Parrot.hurtServer, GrizzlyBear.hurt, Crow.hurt: stand up when hurt.
+        Species::Wolf | Species::Parrot | Species::Raccoon | Species::BaldEagle => {
             super::tame::stand_when_hurt(m);
             true
+        }
+        Species::Crow => {
+            if matches!(source.kind, DamageKind::InWall | DamageKind::Cactus) {
+                return false;
+            }
+            super::tame::stand_when_hurt(m);
+            true
+        }
+        Species::Cockroach => {
+            !matches!(
+                source.kind,
+                DamageKind::Fall
+                    | DamageKind::Drown
+                    | DamageKind::InWall
+                    | DamageKind::Explosion
+                    | DamageKind::FallingAnvil
+            )
+        }
+        Species::CrimsonMosquito => {
+            !matches!(
+                source.kind,
+                DamageKind::Fall | DamageKind::Drown | DamageKind::InWall
+            ) && !source.is_fire()
+        }
+        Species::GrizzlyBear => {
+            if matches!(source.kind, DamageKind::InWall | DamageKind::Sting) {
+                return false;
+            }
+            super::tame::stand_when_hurt(m);
+            true
+        }
+        Species::Roadrunner
+            if matches!(source.kind, DamageKind::Cactus | DamageKind::FallingAnvil) =>
+        {
+            false
         }
         // Panda.hurtServer: up first, whatever the damage.
         Species::Panda => {

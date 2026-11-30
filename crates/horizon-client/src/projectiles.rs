@@ -147,17 +147,44 @@ pub(crate) fn register_test_types() {
         ("ruby:tabby".into(), "minecraft:cat".into()),
     ]);
 }
+static COCKROACH_OOTHECA_PROJ: ThrownType = ThrownType {
+    id: "alexsmobs:cockroach_ootheca",
+    item: "alexsmobs:cockroach_ootheca",
+    damage: 0.0,
+    slot: usize::MAX,
+};
+static MOSQUITO_SPIT_PROJ: ThrownType = ThrownType {
+    id: "alexsmobs:mosquito_spit",
+    item: "alexsmobs:blood_sac",
+    damage: 4.0,
+    slot: usize::MAX,
+};
 /// the mod type with entity type `id`; out of line, as vanilla's never are.
 #[cold]
 #[inline(never)]
 pub fn thrown_type(id: &str) -> Option<&'static ThrownType> {
-    thrown_types().iter().find(|t| t.id == id)
+    thrown_types()
+        .iter()
+        .find(|t| t.id == id)
+        .or(match id {
+            "alexsmobs:cockroach_ootheca" | "alexsmobs:cockroach_egg" => {
+                Some(&COCKROACH_OOTHECA_PROJ)
+            }
+            "alexsmobs:mosquito_spit" => Some(&MOSQUITO_SPIT_PROJ),
+            _ => None,
+        })
 }
 /// the mod type `item` throws (the first in registry order).
 #[cold]
 #[inline(never)]
 pub fn thrown_by_item(item: &str) -> Option<&'static ThrownType> {
-    thrown_types().iter().find(|t| t.item == item)
+    thrown_types()
+        .iter()
+        .find(|t| t.item == item)
+        .or(match item {
+            "alexsmobs:cockroach_ootheca" => Some(&COCKROACH_OOTHECA_PROJ),
+            _ => None,
+        })
 }
 
 #[derive(Clone, Debug, PartialEq)]

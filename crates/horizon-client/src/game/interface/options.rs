@@ -3,10 +3,11 @@
 use super::{Game, ResizeState, Screen};
 use horizon_client::{
     Result,
+    graphics::Graphics,
     hdr_calibration::WindowState,
     hud::HudBatch,
     lang,
-    options_ui::{Event, Page},
+    options_ui::{Event, Page, SkinAction},
     window::{FrameContext, InactivityFpsLimit, framerate_limit},
 };
 use serde_json::{Value, json};
@@ -18,9 +19,47 @@ pub(super) const ACCESSIBILITY_HELP_LINK: &str = "https://aka.ms/MinecraftJavaAc
 pub(super) const CONTROL_HELP: &[&str] = &[
     "options-get [KEY...]           options.txt values by key, with their type, range or choices",
     "options-set KEY VALUE          set an option (enums by name, keys as key.keyboard.w, lists as JSON), apply and save it",
+    "graphics-get [KEY...]          Horizon's graphics settings (graphics.txt) by key",
+    "graphics-set KEY VALUE         set a Horizon graphics setting (resolutionScale 25..200, presentMode, workers...), apply and save it",
 ];
 
+/// The catalog's shelf for a page's Catalog button.
+#[cfg(target_os = "android")]
+fn catalog_shelf(shelf: horizon_client::options_ui::CatalogShelf) -> starling_catalog::Shelf {
+    use horizon_client::options_ui::CatalogShelf;
+    match shelf {
+        CatalogShelf::Mods => starling_catalog::Shelf::Mods,
+        CatalogShelf::ResourcePacks => starling_catalog::Shelf::ResourcePacks,
+        CatalogShelf::ShaderPacks => starling_catalog::Shelf::ShaderPacks,
+    }
+}
+
+/// Starling: on a phone a menu over the world (pause, inventory, ...) draws at most 60 frames a
+/// second. A paused game's menu draws its kept backdrop (`menu_blur_cache`) so cheaply that it
+/// ran at 300+ FPS, warming the phone for nothing. A computer keeps its limit.
+fn menu_frame_cap(limit: i32, has_screen: bool) -> i32 {
+    if cfg!(target_os = "android") && has_screen {
+        limit.min(60)
+    } else {
+        limit
+    }
+}
+
 impl Game<'_> {
+    /// One of the game's folders (packs, shader packs, mods) in the file manager. On a phone the
+    /// Files app shows it through Starling's own provider, wherever the game keeps it. A folder it
+    /// can't show from the app's private files gets the offer of the Starling folder instead.
+    fn open_game_folder(&mut self, dir: &std::path::Path) {
+        let _ = std::fs::create_dir_all(dir);
+        #[cfg(target_os = "android")]
+        if horizon_client::platform::open_folder(dir) != Some(true)
+            && horizon_client::logging::game_home() == horizon_client::logging::private_home()
+        {
+            self.ask_files_offer();
+        }
+        #[cfg(not(target_os = "android"))]
+        super::packs::open_folder(dir);
+    }
     pub(super) fn save_title_options(&mut self) {
         if let Some(title) = &self.title
             && (title.last_server != self.settings.file.string("lastServer")
@@ -38,7 +77,7 @@ impl Game<'_> {
             self.settings.save(&Self::options_path());
         }
     }
-    /// `options-get` and `options-set`; None for other commands.
+    /// `options-get`, `options-set`, `graphics-get` and `graphics-set`; None for other commands.
     pub(super) fn options_control(&mut self, words: &[&str], line: &str) -> Result<Option<Value>> {
         match words[0] {
             "options-get" => {
@@ -90,6 +129,52 @@ impl Game<'_> {
                 let now = self.settings.to_file().describe(key);
                 Ok(Some(json!({ "ok": true, "key": key, "option": now })))
             }
+            "graphics-get" => {
+                let text = self.settings.horizon.serialize();
+                let all: Vec<(&str, &str)> =
+                    text.lines().filter_map(|l| l.split_once(':')).collect();
+                if let Some(key) = words[1..]
+                    .iter()
+                    .find(|k| !all.iter().any(|(a, _)| a == *k))
+                {
+                    return Err(
+                        format!("unknown graphics key {key}; graphics-get lists them all").into(),
+                    );
+                }
+                let graphics: serde_json::Map<String, Value> = all
+                    .into_iter()
+                    .filter(|(k, _)| words.len() == 1 || words[1..].contains(k))
+                    .map(|(k, v)| (k.to_owned(), v.into()))
+                    .collect();
+                Ok(Some(json!({ "graphics": graphics })))
+            }
+            "graphics-set" => {
+                let (Some(key), Some(_)) = (words.get(1), words.get(2)) else {
+                    return Err("graphics-set KEY VALUE".into());
+                };
+                let value = words[2..].join(" ");
+                let text = self.settings.horizon.serialize();
+                let line = |text: &str| {
+                    text.lines()
+                        .find(|l| l.split_once(':').is_some_and(|(k, _)| k == *key))
+                        .map(str::to_owned)
+                };
+                let before = line(&text).ok_or_else(|| {
+                    format!("unknown graphics key {key}; graphics-get lists them all")
+                })?;
+                let graphics = Graphics::parse(&format!("{text}{key}:{value}\n"));
+                let after = line(&graphics.serialize()).unwrap_or_default();
+                if after == before && after != format!("{key}:{value}") {
+                    return Err(format!("{key} does not take {value}; it stays {before}").into());
+                }
+                self.settings.horizon = graphics;
+                self.handle_option_events(vec![Event::Changed])?;
+                let now = after.split_once(':').map_or("", |(_, v)| v).to_owned();
+                let restart = matches!(*key, "workers" | "graphicsApi");
+                Ok(Some(
+                    json!({ "ok": true, "key": key, "value": now, "restart": restart }),
+                ))
+            }
             _ => Ok(None),
         }
     }
@@ -115,7 +200,7 @@ impl Game<'_> {
             .renderer
             .as_ref()
             .map_or([1280, 720], |r| [r.config.width, r.config.height]);
-        let b = HudBatch::new(size, self.settings.gui_scale_inputs());
+        let b = self.interface_batch(size);
         (b.width, b.height)
     }
     /// Open the options screens (OptionsScreen) from the title or pause menu.
@@ -123,6 +208,8 @@ impl Game<'_> {
         self.open_options_at(from_title, Page::Main);
     }
     pub(super) fn open_options_at(&mut self, from_title: bool, page: Page) {
+        #[cfg(target_os = "android")]
+        self.mobile_options_open();
         // Gameplay keys must not stay held behind the options screen, where
         // bindings can also change before the physical key is released.
         self.keys.clear();
@@ -132,6 +219,13 @@ impl Game<'_> {
         // Restore fullbright when leaving another server.
         self.hold_fullbright();
         let ui = &mut self.ui.options;
+        // The game puts the skin on (game/starling/own_skin.rs).
+        ui.skin_page = true;
+        ui.wardrobe_enabled = cfg!(target_os = "android");
+        ui.profile_name = horizon_client::accounts::player_name();
+        ui.profile_key = horizon_client::accounts::player_key();
+        ui.skin_cloud = horizon_client::accounts::skin_cloud();
+        ui.offer_catalog();
         ui.open_at(!from_title && self.title.is_none(), page);
         ui.minecart_improvements = minecart_improvements;
         ui.languages = lang::available(&[&self.pack.source]);
@@ -180,10 +274,16 @@ impl Game<'_> {
     }
     pub(super) fn draw_options(&mut self, batch: &mut HudBatch) {
         self.watch_pack_folder();
+        self.poll_diagnostics();
+        self.perf_calibrate_page();
         let context = self.controller_settings_context();
-        if self.ui.options.controller_open() {
-            self.ui.options.set_controller_context(context);
+        self.show_skin_cloud();
+        let mut ui = std::mem::take(&mut self.ui.options);
+        if ui.controller_open() {
+            ui.set_controller_context(context);
         }
+        let cursor = self.options_pointer(&mut ui);
+        self.ui.options = ui;
         let pack = (self.renderer.as_ref()).and_then(|r| r.native_pack_name());
         if self.settings.running_pack.as_deref() != pack {
             self.settings.running_pack = pack.map(str::to_owned);
@@ -198,11 +298,13 @@ impl Game<'_> {
         self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
         self.ui
             .options
-            .draw_contents(&self.settings, batch, &self.gui.atlas, self.cursor);
+            .draw_contents(&self.settings, batch, &self.gui.atlas, cursor);
+        #[cfg(target_os = "android")]
+        self.draw_wardrobe_preview(batch);
         self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
         self.ui
             .options
-            .draw_overlays(batch, &self.gui.atlas, self.cursor);
+            .draw_overlays(batch, &self.gui.atlas, cursor);
         self.show_calibration((batch.width, batch.height));
     }
     /// Whose controller settings these are and what this game sees (`controller_ui`): the
@@ -334,7 +436,10 @@ impl Game<'_> {
             .options
             .shortcut(&self.gui.atlas, shortcut, &mut self.clipboard)
     }
-    pub(super) fn options_scroll(&mut self, amount: f32) -> Result<()> {
+    /// The wheel on the options. A finger's scroll (`finger`) only scrolls: a list moved by a
+    /// finger that landed on a cycle button must not cycle it at each step, as a mouse wheel over it
+    /// does (`CycleButton.mouseScrolled`).
+    pub(super) fn options_scroll(&mut self, amount: f32, finger: bool) -> Result<()> {
         if self.pad_stick_scroll() {
             let size = self.gui_size();
             self.ui
@@ -353,6 +458,12 @@ impl Game<'_> {
             return self.handle_option_events(events);
         }
         let size = self.gui_size();
+        if finger {
+            self.ui
+                .options
+                .scroll_at(&self.settings, size, self.cursor, amount);
+            return Ok(());
+        }
         let events =
             self.ui
                 .options
@@ -371,9 +482,17 @@ impl Game<'_> {
     pub(super) fn handle_option_events(&mut self, events: Vec<Event>) -> Result<()> {
         for e in events {
             match e {
+                Event::DiagnosticsExport => self.export_diagnostics(),
+                Event::DiagnosticsOpen => self.open_diagnostics(),
+                Event::DiagnosticsRecord => self.toggle_diagnostic_recording(),
+                Event::DiagnosticsGpu => self.toggle_diagnostic_gpu(),
+                Event::PerfLab(i) => self.perf_lab_next(i),
+                Event::Calibrate(i) => self.perf_calibrate_button(i),
                 Event::ButtonClick => self.audio.play_button_click(),
                 Event::DebugEntriesChanged => self.debug_entries.invalidate(),
                 Event::Changed => {
+                    #[cfg(target_os = "android")]
+                    self.mobile_options_apply(true);
                     self.settings.save(&Self::options_path());
                     self.settings.keys.sync_action_bindings();
                     self.apply_settings();
@@ -384,6 +503,8 @@ impl Game<'_> {
                     self.ui.options.agent_status = self.agent_status_lines();
                 }
                 Event::SliderDrag => {
+                    #[cfg(target_os = "android")]
+                    self.mobile_options_apply(false);
                     self.apply_settings();
                 }
                 // Options.createSoundSliderOptionInstance: the preview plays
@@ -405,6 +526,8 @@ impl Game<'_> {
                 Event::PlayMusicTrack(event, track) => self.play_music_track(&event, &track),
                 Event::Close if self.ui.options.resource_error.is_some() => {}
                 Event::Close => {
+                    #[cfg(target_os = "android")]
+                    self.mobile_options_apply(true);
                     self.settings.save(&Self::options_path());
                     let to_game = self.options_from_title;
                     let back = if let Some(screen) = self.panel.recipes_settings_return.take() {
@@ -436,10 +559,9 @@ impl Game<'_> {
                     self.ui.options.pack_configs = super::packs::pack_configs(&self.vanilla_root());
                     self.reload_packs();
                 }
-                Event::OpenPackFolder => {
-                    let dir = super::packs::packs_dir();
-                    let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                Event::OpenPackFolder => self.open_game_folder(&super::packs::packs_dir()),
+                Event::OpenModFolder => {
+                    self.open_game_folder(&Self::game_dir().join(horizon_client::mod_list::DIR))
                 }
                 Event::ImportPacks(paths) => {
                     let additional = self.discover_mod_packs(mod_api::PackType::ClientResources);
@@ -462,20 +584,24 @@ impl Game<'_> {
                         browser.download(i, &dir, horizon_core::VANILLA_VERSION);
                     }
                 }
+                #[cfg(target_os = "android")]
+                Event::OpenCatalog(shelf) => self.open_catalog_on(catalog_shelf(shelf)),
+                #[cfg(not(target_os = "android"))]
+                Event::OpenCatalog(_) => {}
                 Event::DataPacks(ids) => {
                     let resources = self.vanilla_root();
                     if let Some(title) = &mut self.title {
                         title.offer_data_packs(&resources, ids);
                     }
                 }
-                Event::OpenDataPackFolder(dir) => {
-                    let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
-                }
-                Event::OpenModFolder => {
-                    let dir = Self::game_dir().join(horizon_client::mod_list::DIR);
-                    let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                Event::OpenDataPackFolder(dir) => self.open_game_folder(&dir),
+                // The editor works over the world, or over the title before one: the menus
+                // close for it.
+                Event::TouchLayout => {
+                    self.settings.save(&Self::options_path());
+                    self.screen = Screen::Playing;
+                    self.dragging = false;
+                    self.open_touch_editor();
                 }
                 // The Mods screen's links go through ConfirmLinkScreen, back to the options.
                 Event::OpenLink(url) => self.confirm_untrusted_link(&url, Screen::Options),
@@ -507,8 +633,20 @@ impl Game<'_> {
                     self.settings.shader_packs =
                         horizon_client::shader_pack_list::scan(&Self::shader_packs_dir());
                 }
+                Event::ListMods => self.list_copied_native_mods(),
+                Event::ModToggled(i) => self.mod_toggled(i),
+                Event::NativeGame(act) => self.native_game_button(act),
                 // Saved; the next frame's `shader_pack_inputs` loads the pick.
                 Event::ShaderPack => self.settings.save(&Self::options_path()),
+                Event::OpenCustomButtons => self.open_custom_buttons(),
+                Event::CustomButtons => self.save_custom_buttons(),
+                Event::CustomImage(id, pixels) => {
+                    if let Err(e) = horizon_client::own_buttons::save(id, &pixels) {
+                        log::warn!("Horizon: the button image was not saved: {e}");
+                    }
+                    self.save_custom_buttons();
+                }
+                Event::ImportButtonImage(id) => self.pick_button_image(id),
                 Event::OpenShaderOptions => self.open_shader_options(),
                 Event::ShaderOptions => self.save_shader_options(),
                 Event::NativePackOptions(i) => {
@@ -516,10 +654,13 @@ impl Game<'_> {
                         pack.save_values(&Self::shader_packs_dir());
                     }
                 }
-                Event::OpenShaderPackFolder => {
-                    let dir = Self::shader_packs_dir();
-                    let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                Event::OpenShaderPackFolder => self.open_game_folder(&Self::shader_packs_dir()),
+                Event::ImportGpuDriver => {
+                    horizon_client::platform::pick_file();
+                }
+                Event::RestartGame => {
+                    #[cfg(target_os = "android")]
+                    crate::android::restart_app();
                 }
                 Event::NativeSettings(i) => self.native_settings_refresh(i),
                 Event::NativeSetting(i, j) => self.native_setting_event(i, j),
@@ -539,9 +680,49 @@ impl Game<'_> {
                 }
                 Event::OpenStudioFolder => {
                     let dir = std::path::PathBuf::from("recordings");
-                    let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                    self.open_game_folder(&dir);
                 }
+            }
+        }
+        for action in self.ui.options.take_skin_actions() {
+            match action {
+                SkinAction::Name(name) => self.keep_player_name(&name),
+                SkinAction::Choice(choice) => self.choose_own_skin(choice),
+                SkinAction::Cape(choice) => {
+                    #[cfg(target_os = "android")]
+                    self.choose_own_cape(choice);
+                    #[cfg(not(target_os = "android"))]
+                    let _ = choice;
+                }
+                SkinAction::PickCape => {
+                    #[cfg(target_os = "android")]
+                    self.pick_wardrobe_png(crate::ha_launcher::skins::library::Kind::Cape);
+                }
+                SkinAction::LoadAccountCapes => {
+                    #[cfg(target_os = "android")]
+                    if let Err(error) = self.account_capes(None) {
+                        self.ui.options.skin_warning(error);
+                    }
+                }
+                SkinAction::SaveWardrobe { cape, skin } => {
+                    #[cfg(target_os = "android")]
+                    self.save_wardrobe(cape, skin);
+                    #[cfg(not(target_os = "android"))]
+                    let _ = (cape, skin);
+                }
+                SkinAction::OpenFolder => self.open_game_folder(&Self::skins_dir()),
+                SkinAction::OpenWardrobeFolder => {
+                    #[cfg(target_os = "android")]
+                    self.open_game_folder(&Self::wardrobe_root().join("images"));
+                }
+                SkinAction::PickFile => self.pick_skin_file(),
+                SkinAction::ElyBy(on) => self.keep_elyby(on),
+                SkinAction::Upload(choice) => {
+                    if let Err(error) = self.upload_own_skin(choice) {
+                        self.ui.options.skin_warning(error);
+                    }
+                }
+                SkinAction::ElySite => self.open_ely_skins(),
             }
         }
         Ok(())
@@ -785,6 +966,7 @@ impl Game<'_> {
             .settings
             .horizon
             .battery_limit(limit, self.title.is_none(), self.focused);
+        let limit = menu_frame_cap(limit, context.has_screen);
         // A native mod may only lower it (`native_framerate_limit`).
         let mut hooked = limit;
         self.native_framerate_limit(

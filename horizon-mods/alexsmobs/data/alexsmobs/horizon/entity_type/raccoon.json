@@ -1,0 +1,22 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.4,
+  "passenger_attachments": [
+    [
+      0,
+      0.405,
+      0
+    ]
+  ],
+  "attributes": {
+    "minecraft:max_health": 9,
+    "minecraft:attack_damage": 2,
+    "minecraft:movement_speed": 0.25
+  },
+  "sounds": {
+    "ambient": "alexsmobs:raccoon_idle",
+    "hurt": "alexsmobs:raccoon_hurt",
+    "death": "alexsmobs:raccoon_hurt",
+    "step": "minecraft:entity.wolf.step"
+  }
+}

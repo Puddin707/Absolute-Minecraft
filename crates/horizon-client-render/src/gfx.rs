@@ -487,6 +487,7 @@ fn packed_wanted() -> bool {
 
 pub(crate) mod animate;
 mod arena;
+pub mod boot;
 pub mod capture;
 mod celestial;
 mod census;
@@ -1328,6 +1329,10 @@ pub struct Frame<'a> {
     /// `Screen.extractBlurredBackground`: blur the frame by this radius
     /// (`menuBackgroundBlurriness`) before the screen is drawn over it.
     pub menu_blur: Option<f32>,
+    /// The world under this blurred menu does not move (a paused single-player game): the
+    /// blurred frame may be kept, and once kept, drawn again in place of the world and the blur
+    /// (`Renderer::has_menu_blur_cache`).
+    pub menu_blur_cache: bool,
     /// `Options.chunkSectionFadeInTime`, in seconds: how long a section takes to fade in once
     /// uploaded (0 draws it whole at once).
     pub chunk_fade: f32,
@@ -2016,6 +2021,8 @@ pub struct Renderer {
     readback: readback::Readback,
     pub info: wgpu::AdapterInfo,
     pub suspended: bool,
+    pub detached: bool,
+    start_marker: Option<std::path::PathBuf>,
     /// Why the last window frame was not drawn; `None` once one is (`not_drawn`).
     not_drawn: Option<NotDrawn>,
     /// The reason the frame being drawn names at its way out, for `render` to settle.
@@ -2517,6 +2524,58 @@ impl Renderer {
         previous: Option<&Self>,
         api: GraphicsApi,
         translucent_batching: bool,
+        shader_flags: (bool, bool),
+        settings: &crate::graphics::Graphics,
+        request: output::FrameRequest,
+        display: output::DisplayReading,
+    ) -> Result<Self> {
+        Self::new_with_boot(
+            window,
+            offscreen,
+            sprite_pixels,
+            sprite_size,
+            sprite_minimum_size,
+            layers,
+            sprite_mips,
+            animations,
+            hud_atlas,
+            glint,
+            glint_armor,
+            forcefield,
+            panorama_faces,
+            prepared,
+            previous,
+            None,
+            api,
+            translucent_batching,
+            shader_flags,
+            settings,
+            request,
+            display,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn new_with_boot(
+        window: Arc<Window>,
+        offscreen: bool,
+        sprite_pixels: &[u8],
+        sprite_size: u32,
+        sprite_minimum_size: u32,
+        layers: u32,
+        sprite_mips: &[crate::mipmap::Settings],
+        animations: &[SpriteAnimation],
+        hud_atlas: (&[u8], u32, u32),
+        glint: (&[u8], u32, u32),
+        glint_armor: (&[u8], u32, u32),
+        forcefield: (&[u8], u32),
+        panorama_faces: Arc<panorama::Faces>,
+        prepared: Option<PreparedTextures>,
+        previous: Option<&Self>,
+        boot: Option<boot::Lent>,
+        api: GraphicsApi,
+        translucent_batching: bool,
         (shader_pack, pack_starts_wide): (bool, bool),
         // The settings and the pack's `request` pick the frame (`output::resolve_frame`),
         // with what this window's display reported to the renderer before (`display`).
@@ -2524,6 +2583,10 @@ impl Renderer {
         request: output::FrameRequest,
         display: output::DisplayReading,
     ) -> Result<Self> {
+        let waits_for_window = !offscreen
+            && (boot.is_some()
+                || previous
+                    .is_some_and(|p| p.suspended && p.surface.is_none() && p.offscreen.is_none()));
         let Opened {
             instance,
             surface,
@@ -2532,39 +2595,42 @@ impl Renderer {
             queue,
             device_lost,
             configured,
-        } = match previous {
-            // Reload resources on the same device; replacing live Vulkan
-            // devices can invalidate the driver's swapchain state on the same
-            // window.
-            Some(renderer) => {
-                describe_adapter(&renderer.adapter);
-                check_layers(&renderer.adapter, layers)?;
-                Opened {
-                    surface: if offscreen {
-                        None
-                    } else {
-                        let spare = renderer
-                            .spare_surface
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .take();
-                        Some(match spare {
-                            Some(surface) => surface,
-                            None => renderer.instance.create_surface(window.clone())?,
-                        })
-                    },
-                    instance: renderer.instance.clone(),
-                    adapter: renderer.adapter.clone(),
-                    device: renderer.device.clone(),
-                    queue: renderer.queue.clone(),
-                    device_lost: renderer.device_lost.clone(),
-                    configured: None,
+        } = match boot {
+            Some(boot) => boot.into_opened(),
+            None => match previous {
+                // Reload resources on the same device; replacing live Vulkan
+                // devices can invalidate the driver's swapchain state on the same
+                // window.
+                Some(renderer) => {
+                    describe_adapter(&renderer.adapter);
+                    check_layers(&renderer.adapter, layers)?;
+                    Opened {
+                        surface: if offscreen || waits_for_window {
+                            None
+                        } else {
+                            let spare = renderer
+                                .spare_surface
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .take();
+                            Some(match spare {
+                                Some(surface) => surface,
+                                None => renderer.instance.create_surface(window.clone())?,
+                            })
+                        },
+                        instance: renderer.instance.clone(),
+                        adapter: renderer.adapter.clone(),
+                        device: renderer.device.clone(),
+                        queue: renderer.queue.clone(),
+                        device_lost: renderer.device_lost.clone(),
+                        configured: None,
+                    }
                 }
-            }
-            None => {
-                let _step = crate::spans::startup::step("renderer.open_device");
-                open_device(&window, offscreen, api, request.needs(layers)).await?
-            }
+                None => {
+                    let _step = crate::spans::startup::step("renderer.open_device");
+                    open_device(&window, offscreen, api, request.needs(layers)).await?
+                }
+            },
         };
         // A device that is already lost, one `previous` handed over included, makes every
         // resource built below invalid, so building them is work nobody can use (#15464).
@@ -4639,7 +4705,8 @@ impl Renderer {
             look_groups: None,
             world_held: false,
             packed_on: packed_wanted(),
-            cull_on: cull.is_some(),
+            cull_on: cull.is_some()
+                && (!cfg!(target_os = "android") || std::env::var_os("HORIZON_GPU_CULL").is_some()),
             sides_on: true,
             gpu_culling: None,
             gpu_culling_offer,
@@ -4882,7 +4949,9 @@ impl Renderer {
             post_effects: None,
             readback: readback::Readback::default(),
             info,
-            suspended: !drawable_size(size.width, size.height, max_side),
+            suspended: waits_for_window || !drawable_size(size.width, size.height, max_side),
+            detached: waits_for_window,
+            start_marker: previous.and_then(|p| p.start_marker.clone()),
             not_drawn: None,
             refusal: None,
             acquire_validation_failures: 0,
@@ -5119,6 +5188,56 @@ impl Renderer {
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             self.surface.take().and_then(|s| Arc::try_unwrap(s).ok());
     }
+    /// Drops the window surface while Android sends the app to the background.
+    pub fn suspend(&mut self) {
+        self.surface = None;
+        *self
+            .spare_surface
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.suspended = true;
+        self.detached = true;
+    }
+    /// Adopts the loading screen's surface (`BootRenderer::give_surface`).
+    pub fn adopt_surface(
+        &mut self,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+    ) -> Result<()> {
+        *self
+            .spare_surface
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(surface);
+        self.resume(width, height)
+    }
+    /// Restores the window surface after `suspend` or handover.
+    pub fn resume(&mut self, width: u32, height: u32) -> Result<()> {
+        if !drawable_size(width, height, self.device.limits().max_texture_dimension_2d) {
+            return Ok(());
+        }
+        let resized = [width, height] != [self.config.width, self.config.height];
+        self.config.width = width;
+        self.config.height = height;
+        self.recreate_surface()?;
+        if resized {
+            self.remake_depth();
+        }
+        self.suspended = false;
+        self.detached = false;
+        Ok(())
+    }
+    /// Records the pending startup driver marker, removed once the first frame presents.
+    pub fn forget_start_marker(&mut self, marker: std::path::PathBuf) {
+        self.start_marker = Some(marker);
+    }
+    /// Persists compiled Vulkan driver pipelines to disk on Android.
+    pub fn save_pipeline_cache(&self) {
+        #[cfg(target_os = "android")]
+        if self.info.backend == wgpu::Backend::Vulkan {
+            wgpu::hal::vulkan::disk_cache::save();
+        }
+    }
     /// Reattach a window after surface loss or a failed renderer replacement.
     pub fn recreate_surface(&mut self) -> Result<()> {
         self.queue.wait();
@@ -5158,7 +5277,7 @@ impl Renderer {
         Ok(())
     }
     /// The world's depth, which occlusion culling's test and post effects may read.
-    fn depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::TextureView {
+    pub(super) fn depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::TextureView {
         device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("Horizon depth"),
@@ -5266,10 +5385,73 @@ impl Renderer {
         self.flat_on = on;
         Ok(())
     }
+    /// Drops the blurred menu frame kept for `Frame::menu_blur_cache`: the next blurred
+    /// frame draws the world again (the menu was left, or a setting changed under it).
+    pub fn forget_menu_blur(&mut self) {
+        if let Some(blur) = &mut self.menu_blur {
+            blur.forget();
+        }
+    }
+    /// Whether a frame of a menu blurred by `radius` with `Frame::menu_blur_cache` draws the
+    /// kept blurred frame, without the world: one is kept for this window's size and radius,
+    /// and no screenshot, HDR output or SDR finish of a 0.2 pack (`overlay_format`) needs the
+    /// whole frame.
+    pub fn has_menu_blur_cache(&self, radius: f32) -> bool {
+        self.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
+            && self.screenshot.is_none()
+            && self.hdr.is_none()
+            && self.output.frame.overlay_format == self.output.frame.format
+            && self
+                .menu_blur
+                .as_ref()
+                .is_some_and(|b| b.kept([self.config.width, self.config.height], radius))
+    }
     /// Whether one of Horizon's own packs reads the water mirror, which needs the frame's
     /// `water_plane`.
     pub fn wants_water_plane(&self) -> bool {
         self.executor.is_some_and(|c| c.reflection)
+    }
+    /// Whether per-section draws are indirect multi-draws rather than one call per section.
+    pub fn indirect_draws(&self) -> bool {
+        self.multi_draw
+    }
+    /// Switches per-section draws between indirect multi-draws, where the device takes them,
+    /// and one call per section, for A/B checks.
+    pub fn set_indirect_draws(&mut self, on: bool) {
+        self.multi_draw = on;
+    }
+    /// Whether frames that may take it draw the sky after solid terrain (`late_sky`).
+    pub fn late_sky_on(&self) -> bool {
+        false
+    }
+    /// Switches drawing the sky after solid terrain, for A/B checks.
+    pub fn set_late_sky(&mut self, on: bool) -> Result<()> {
+        if on {
+            return Err("the late sky is off on this device".into());
+        }
+        Ok(())
+    }
+    /// Which A/B switches this device takes: flat draws, indirect multi-draws, the late sky
+    /// and occlusion culling (Starling's performance test offers only these).
+    pub fn draw_choices(&self) -> [bool; 4] {
+        [
+            self.flat.is_some(),
+            self.multi_draw,
+            false,
+            self.cull.is_some(),
+        ]
+    }
+    /// Diagnostic distributions from the existing pass timers, without another profiler.
+    pub fn diagnostic_pass_times(&self) -> serde_json::Value {
+        let shader = self
+            .pack_post
+            .as_ref()
+            .and_then(|(_, post)| post.as_ref())
+            .and_then(|post| post.timing.as_ref());
+        serde_json::json!({
+            "world": self.own_timing.as_ref().map(pack_timing::PassTiming::distributions),
+            "shader": shader.map(pack_timing::PassTiming::distributions),
+        })
     }
     /// Whether solid quads facing away from the eye are left out.
     pub fn section_sides(&self) -> bool {
@@ -7975,6 +8157,22 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Horizon frame"),
             });
+        if frame.menu_blur_cache
+            && fg_frames.is_none()
+            && checks.is_none()
+            && frame.menu_blur.is_some_and(|r| self.has_menu_blur_cache(r))
+        {
+            return self.draw_kept_menu(
+                frame,
+                encoder,
+                copies,
+                &target_texture,
+                surface_frame,
+                reconfigure,
+                backstop,
+                started,
+            );
+        }
         // Horizon's own passes are timed like a shader pack's, from the frame's first pass.
         if self.own_timing.is_some() != self.pass_timing {
             self.own_timing = self
@@ -12272,6 +12470,9 @@ impl Renderer {
                 let _ = std::fs::remove_file(marker);
                 log::info!("Horizon renderer: HDR output presented its first frame");
             }
+            if let Some(marker) = self.start_marker.take() {
+                let _ = std::fs::remove_file(marker);
+            }
             if reconfigure {
                 self.configure_surface();
             }
@@ -12297,6 +12498,81 @@ impl Renderer {
     }
 }
 impl Renderer {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_kept_menu(
+        &mut self,
+        frame: &Frame,
+        mut encoder: wgpu::CommandEncoder,
+        copies: Option<wgpu::CommandBuffer>,
+        target_texture: &wgpu::Texture,
+        surface_frame: Option<wgpu::SurfaceTexture>,
+        reconfigure: bool,
+        backstop: Option<GpuChecks>,
+        started: Instant,
+    ) -> Result<bool> {
+        let size = [self.config.width, self.config.height];
+        self.hud.prepare(
+            &self.device,
+            &mut self.uploads,
+            &mut encoder,
+            frame.hud,
+            size,
+        );
+        // `has_menu_blur_cache` holds only where the HUD draws in the frame's own format.
+        let view_target = target_texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.output.frame.format),
+            ..Default::default()
+        });
+        if let Some(blur) = &self.menu_blur {
+            blur.draw_kept(&self.device, &self.queue, &mut encoder, &view_target);
+        }
+        self.hud.draw_range(
+            &mut encoder,
+            &view_target,
+            None,
+            self.depth.as_ref().expect(WINDOW_DEPTH),
+            frame.hud,
+            size,
+            frame.hud.blur_at..frame.hud.vertices.len() as u32,
+            None,
+        );
+        self.uploads.finish(&encoder);
+        if let Some(image) = surface_frame
+            .as_ref()
+            .map(|f| &f.texture)
+            .or(self.offscreen.as_ref())
+        {
+            self.readback.present(&self.device, &mut encoder, image);
+        }
+        if let Some(backstop) = backstop {
+            let _ = backstop.errors();
+        }
+        let commands = crate::spans::time("encode", || encoder.finish());
+        let submission = crate::spans::time("submit", || {
+            self.queue.submit(copies.into_iter().chain([commands]))
+        });
+        self.last_wait += self.queue.take_waited();
+        let present = Instant::now();
+        if let Some(surface_frame) = surface_frame {
+            if self.config.present_mode == wgpu::PresentMode::Fifo {
+                self.window.pre_present_notify();
+            }
+            self.queue.present(surface_frame);
+            if reconfigure {
+                self.configure_surface();
+            }
+        }
+        if self.surface.is_none() {
+            self.in_flight.push_back(submission);
+            if !self.paced_elsewhere {
+                self.wait_in_flight();
+            }
+        }
+        self.last_wait += present.elapsed();
+        self.queue.take_waited();
+        self.last_encode = started.elapsed().saturating_sub(self.last_wait);
+        Ok(true)
+    }
     /// What draws over the world, on the real frame and frame generation's made one:
     /// the hand, entity outlines, post effects, screen effects, the debug crosshair and
     /// the HUD. Returns the world icon's readback, taken on the real frame.
@@ -12569,16 +12845,22 @@ impl Renderer {
                     );
                     hdr.hud_backdrop(encoder, timing.as_mut());
                 }
-                None => blur.apply(
-                    device,
-                    &self.queue,
-                    encoder,
-                    target_texture,
-                    view_target,
-                    size,
-                    radius,
-                    timing.as_mut(),
-                ),
+                None => {
+                    blur.apply(
+                        device,
+                        &self.queue,
+                        encoder,
+                        target_texture,
+                        view_target,
+                        size,
+                        radius,
+                        timing.as_mut(),
+                    );
+                    // HDR output never draws the kept frame back (`has_menu_blur_cache`).
+                    if frame.menu_blur_cache && overlay.real {
+                        blur.keep(encoder, target_texture, size, radius);
+                    }
+                }
             }
             if let Some(view) = &coverage {
                 hud_coverage::clear(encoder, view);

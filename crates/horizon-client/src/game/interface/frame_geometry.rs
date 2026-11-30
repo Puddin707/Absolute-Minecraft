@@ -197,7 +197,8 @@ impl Game<'_> {
         // F1 hides both; a native HUD mode may keep the hands visible. The
         // replay player's hands remain visible in first person; freecam has
         // no player-view hand.
-        if !fov::studio_draws_hand(
+        if self.is_falconry_camera()
+            || !fov::studio_draws_hand(
             self.studio.flying(),
             self.ui.hands_drawn(
                 self.spectator(),
@@ -313,6 +314,7 @@ impl Game<'_> {
             };
             // The main hand on its arm, the off hand on the other one.
             let left = self.settings.main_hand_left != (hand == Hand::Off);
+            self.draw_falconry_hand_eagle(hand, left, to_world, packed, a, &mut out, &mut runs);
             // A Legacy sword held up hides the off hand's shield.
             if hand == Hand::Off && legacy_block {
                 continue;

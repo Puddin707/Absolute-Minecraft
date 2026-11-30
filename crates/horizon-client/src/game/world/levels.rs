@@ -589,6 +589,11 @@ impl Levels {
         self.parked.get(&dim).map(|level| &level.anims)
     }
 
+    /// The save folders of the levels not in place, to wait for their writes.
+    pub(super) fn parked_saves(&self) -> Vec<Arc<SaveDir>> {
+        self.parked.values().map(|p| p.save.clone()).collect()
+    }
+
     /// The worlds of the levels not in place.
     /// A parked level's world border.
     pub(super) fn parked_border(

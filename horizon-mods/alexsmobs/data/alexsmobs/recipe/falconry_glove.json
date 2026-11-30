@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " L ",
+    "LLL",
+    " H "
+  ],
+  "key": {
+    "H": "alexsmobs:bear_fur",
+    "L": "minecraft:leather"
+  },
+  "result": {
+    "id": "alexsmobs:falconry_glove",
+    "count": 1
+  }
+}

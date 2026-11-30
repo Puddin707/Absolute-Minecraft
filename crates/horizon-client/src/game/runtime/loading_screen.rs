@@ -3,6 +3,30 @@
 //! an unclean last exit, a fullscreen the window system could not show.
 use super::*;
 
+#[cfg(target_os = "android")]
+fn loading_frame_due(last: Option<Instant>) -> Option<Instant> {
+    let next = last? + Duration::from_nanos(1_000_000_000 / 60);
+    (Instant::now() < next).then_some(next)
+}
+
+#[cfg(not(target_os = "android"))]
+fn loading_frame_due(_last: Option<Instant>) -> Option<Instant> {
+    None
+}
+
+/// The event loop; on Android, the activity's (`horizon-android`).
+pub(super) fn event_loop() -> Result<EventLoop<()>> {
+    #[cfg(target_os = "android")]
+    {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        Ok(EventLoop::builder()
+            .with_android_app(crate::android::android_app())
+            .build()?)
+    }
+    #[cfg(not(target_os = "android"))]
+    Ok(EventLoop::new()?)
+}
+
 /// The window system ended the event loop with a failure (on Linux, a compositor dropping the
 /// connection after a protocol error) while fullscreen was on: the next start opens windowed, so a
 /// fullscreen the system can't show doesn't crash every launch (#2904).
@@ -33,7 +57,7 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
         return result;
     }
     let mut split = split::Split::new(game);
-    let result = EventLoop::new()?.run_app(&mut split);
+    let result = event_loop()?.run_app(&mut split);
     game = split.host;
     narrator::stop();
     leave_fullscreen_after(&result, &mut game.settings);
@@ -52,6 +76,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
 pub(super) struct Loading {
     pub(super) window: Option<Arc<Window>>,
     pub(super) renderer: Option<Renderer>,
+    pub(super) boot_renderer: Option<horizon_client::gfx::boot::BootRenderer>,
+    pub(super) world_renderer: Option<WorldRenderer>,
     /// The boot screen's atlas, until the pack's GUI atlas replaces it.
     pub(super) boot: horizon_client::hud::HudAtlas,
     pub(super) gui: Option<UiResources>,
@@ -76,22 +102,64 @@ pub(super) struct Loading {
     pub(super) ui_at: Option<Instant>,
     pub(super) title_drawn: bool,
     pub(super) menu: startup_menu::StartupMenu,
+    pub(super) failure: Option<String>,
+    pub(super) setup: setup::Setup,
+    pub(super) touch_pointer: horizon_client::touch::TouchPointer,
+    pub(super) imports: imports::Imports,
+    pub(super) audio: Option<Audio>,
+    pub(super) sound_registry: Option<JoinHandle<horizon_client::sound_events::SoundRegistry>>,
+    pub(super) suspended: bool,
     pub(super) error: Option<Box<dyn std::error::Error>>,
+}
+/// The world's renderer, made on a thread of its own on the boot renderer's device
+/// (`Loading::begin_world_renderer`).
+pub(super) enum WorldRenderer {
+    Building {
+        thread: JoinHandle<std::result::Result<(Renderer, Vec<u8>), String>>,
+        generation: u64,
+        atlas: Option<u64>,
+    },
+    Built(Box<Renderer>),
 }
 /// How long the handoff waits for the first title frame before building the
 /// world renderer anyway (a hidden window may never be asked to redraw).
 pub(super) const TITLE_FRAME_WAIT: Duration = Duration::from_secs(1);
 impl Loading {
+    fn show_startup_console(&self) -> bool {
+        cfg!(target_os = "android")
+            && self.failure.is_none()
+            && !self.setup.starting
+            && self.menu.pending.is_none()
+            && self
+                .options
+                .as_ref()
+                .is_some_and(|options| !options.offscreen)
+    }
+
     /// The world renderer is built on the main thread, so building it before
     /// the title is on the screen holds the title back by that build. Wait for
     /// one title frame first, unless a world is waiting to open.
     pub(super) fn ready_for_handoff(&self) -> bool {
         self.title_drawn
+            || (self.show_startup_console() && self.shown)
             || self.menu.pending.is_some()
             || self.ui_at.is_none_or(|at| at.elapsed() >= TITLE_FRAME_WAIT)
     }
     pub(super) fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
+        self.suspended = false;
+        if let Some(window) = &self.window {
+            let size = window.inner_size();
+            if let Some(r) = &mut self.renderer
+                && let Err(e) = r.resume(size.width, size.height)
+            {
+                log::warn!("Horizon: the window's surface did not come back: {e}");
+            }
+            if let Some(boot) = &mut self.boot_renderer
+                && let Err(e) = boot.resume(size.width, size.height)
+            {
+                log::warn!("Horizon: the window's surface did not come back: {e}");
+            }
+            window.request_redraw();
             return;
         }
         // The Window constructor: created fullscreen when options.txt or --fullscreen says so.
@@ -158,17 +226,46 @@ impl Loading {
             });
         let offscreen = self.options.as_ref().is_some_and(|o| o.offscreen);
         let boot_step = startup::step("renderer.boot");
-        match loading_renderer(
-            window.clone(),
-            offscreen,
-            Some(&self.boot),
-            None,
-            None,
-            self.settings.horizon.effective_api(),
-            shader_packs::picked_pack_shape(&self.settings).ray_tracing,
-        ) {
-            Ok(r) => self.renderer = Some(r),
-            Err(e) => {
+        let (atlas, panorama) = match &self.gui {
+            Some(gui) => (&gui.atlas, Some(&gui.panorama)),
+            None => (&self.boot, None),
+        };
+        let failed = if offscreen {
+            match loading_renderer(
+                window.clone(),
+                offscreen,
+                Some(atlas),
+                panorama,
+                None,
+                self.settings.horizon.effective_api(),
+                shader_packs::picked_pack_shape(&self.settings).ray_tracing,
+            ) {
+                Ok(r) => {
+                    self.renderer = Some(r);
+                    None
+                }
+                Err(e) => Some(e),
+            }
+        } else {
+            match boot_renderer(
+                window.clone(),
+                Some(atlas),
+                panorama,
+                self.settings.horizon.effective_api(),
+            ) {
+                Ok(boot) => {
+                    self.boot_renderer = Some(boot);
+                    None
+                }
+                Err(e) => Some(e),
+            }
+        };
+        if self.gui.is_some() {
+            self.ui_at = Some(Instant::now());
+        }
+        match failed {
+            None => {}
+            Some(e) => {
                 #[cfg(target_os = "windows")]
                 if let Some(stop) = &boot_paint_stop {
                     stop.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -188,6 +285,23 @@ impl Loading {
 
         self.window = Some(window);
     }
+    /// The window is going away (Android): its surface goes with it, and the log is flushed
+    /// before the system may end the process.
+    fn suspended(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            crate::diagnostics::heartbeat("suspended", || serde_json::json!({}));
+            crate::diagnostics::request_flush();
+        }
+        self.suspended = true;
+        if let Some(r) = &mut self.renderer {
+            r.suspend();
+        }
+        if let Some(boot) = &mut self.boot_renderer {
+            boot.suspend();
+        }
+        horizon_client::logging::flush();
+    }
     pub(super) fn window_event(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -197,10 +311,81 @@ impl Loading {
         if self.window.as_ref().is_none_or(|w| w.id() != id) {
             return;
         }
+        #[cfg(target_os = "android")]
+        if self.onboarding_input(&event) {
+            return;
+        }
+        if self.show_startup_console()
+            && matches!(
+                event,
+                WindowEvent::Touch(_)
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::KeyboardInput { .. }
+            )
+        {
+            return;
+        }
+        if self.failure.is_some()
+            && !self.menu.options_open
+            && let WindowEvent::KeyboardInput { event, .. } = &event
+            && self.setup_key_event(event)
+        {
+            return;
+        }
+        if self.menu_touch_editor_event(&event) {
+            return;
+        }
+        if let WindowEvent::Touch(touch) = &event
+            && self.credits_touch(touch)
+        {
+            return;
+        }
+        if self.failure.is_some()
+            && !self.menu.options_open
+            && let WindowEvent::Touch(touch) = &event
+        {
+            if horizon_client::platform::registered() {
+                self.setup_touch(touch);
+            } else if touch.phase == winit::event::TouchPhase::Ended
+                && !horizon_client::platform::pick_file()
+            {
+                log::warn!("Horizon: no file picker to import resources with");
+            }
+            return;
+        }
         follow_keymap(&mut event);
-        if let Err(error) = self.menu_event(event_loop, event) {
-            self.error = Some(error);
-            event_loop.exit();
+        let events = match &event {
+            WindowEvent::Touch(touch) => {
+                let size = self.window.as_ref().map_or([1, 1], |w| {
+                    let s = w.inner_size();
+                    [s.width, s.height]
+                });
+                let slop = horizon_client::touch::slop(size[0] as f32, size[1] as f32);
+                self.touch_pointer.set_gui_scale(
+                    HudBatch::new(size, self.settings.gui_scale_inputs()).scale,
+                    self.settings.mouse_wheel_sensitivity,
+                );
+                if touch.phase == winit::event::TouchPhase::Started
+                    && !self.touch_pointer.down()
+                    && self.menu_options_button_at(touch)
+                {
+                    self.touch_pointer.prefer_scroll();
+                } else if touch.phase == winit::event::TouchPhase::Started
+                    && !self.touch_pointer.down()
+                    && self.menu_options_slider_at(touch)
+                {
+                    self.touch_pointer.prefer_slider();
+                }
+                self.touch_pointer.event(touch, slop, Instant::now())
+            }
+            _ => vec![event],
+        };
+        for event in events {
+            if let Err(error) = self.menu_event(event_loop, event) {
+                self.error = Some(error);
+                event_loop.exit();
+                return;
+            }
         }
     }
     /// The menu bundle arrived: rebuild the loading screen with the real atlas
@@ -214,9 +399,15 @@ impl Loading {
             .options
             .as_ref()
             .map_or_else(Vec::new, |options| pack_finders::data_packs(&options.mods));
-        self.menu
-            .set_root(root, &self.settings, additional.into(), &gui.splashes);
+        self.menu.set_root(
+            root,
+            gui.source.clone(),
+            &self.settings,
+            additional.into(),
+            &gui.splashes,
+        );
         self.gui = Some(gui);
+        self.setup.starting = false;
         self.title_drawn = false;
         horizon_client::ui_theme::reset_atlas();
         self.apply_menu_settings();
@@ -224,29 +415,33 @@ impl Loading {
             return;
         };
         let offscreen = self.options.as_ref().is_some_and(|o| o.offscreen);
-        if let Some(renderer) = &mut self.renderer {
-            renderer.release_surface();
-        }
         let bundle = self.gui.as_ref().expect("the menu bundle was just set");
         let _step = startup::step("renderer.title_artwork");
-        match loading_renderer(
-            window,
-            offscreen,
-            Some(&bundle.atlas),
-            Some(&bundle.panorama),
-            self.renderer.as_ref(),
-            self.settings.horizon.effective_api(),
-            shader_packs::picked_pack_shape(&self.settings).ray_tracing,
-        ) {
-            Ok(r) => {
-                self.renderer = Some(r);
-                // The GPU holds the atlas now: keep its copy compressed until the world
-                // renderer reads it at the handoff, as the game does after its first frame.
-                if let Some(gui) = &mut self.gui {
-                    gui.atlas.pack_pixels();
-                }
+        if let Some(boot) = &mut self.boot_renderer {
+            if let Err(e) = boot_set_ui(boot, &bundle.atlas, &bundle.panorama) {
+                self.error = Some(e);
             }
-            Err(e) => self.error = Some(e),
+        } else {
+            if let Some(renderer) = &mut self.renderer {
+                renderer.release_surface();
+            }
+            match loading_renderer(
+                window,
+                offscreen,
+                Some(&bundle.atlas),
+                Some(&bundle.panorama),
+                self.renderer.as_ref(),
+                self.settings.horizon.effective_api(),
+                shader_packs::picked_pack_shape(&self.settings).ray_tracing,
+            ) {
+                Ok(r) => {
+                    self.renderer = Some(r);
+                    if let Some(gui) = &mut self.gui {
+                        gui.atlas.pack_pixels();
+                    }
+                }
+                Err(e) => self.error = Some(e),
+            }
         }
         // The title frame's wait starts once its renderer is built.
         self.ui_at = Some(Instant::now());
@@ -263,12 +458,77 @@ impl Loading {
             event_loop.exit();
             return;
         }
+        if self.setup.onboarding_visible() {
+            #[cfg(target_os = "android")]
+            if self.finish_saved_onboarding() {
+                return;
+            }
+            if !self.shown
+                && !self.suspended
+                && let Some(window) = &self.window
+            {
+                window.request_redraw();
+            }
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        if self.failure.is_some() {
+            if self.imports.poll(&self.vanilla_root)
+                == Some(horizon_client::import::Kind::Resources)
+                && let Err(e) = self.retry()
+            {
+                self.failure = Some(e.to_string());
+            }
+            self.play_import_sounds();
+            if self.failure.is_some() && horizon_client::platform::registered() {
+                self.poll_setup();
+            }
+            if let Some(w) = &self.window {
+                w.request_redraw();
+            }
+            let frame = if self.imports.animating() {
+                Duration::from_millis(16)
+            } else {
+                self.setup
+                    .frame(self.menu.options_open || self.menu_touch_editing())
+            };
+            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + frame));
+            return;
+        }
         if let Err(error) = self.poll_menu_resources() {
             self.error = Some(error);
             event_loop.exit();
             return;
         }
+        if self.renderer.as_ref().is_some_and(|r| r.detached)
+            || self.boot_renderer.as_ref().is_some_and(|b| b.detached)
+        {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(100),
+            ));
+            return;
+        }
         self.poll_menu_realms(event_loop);
+        if self.show_startup_console() && self.shown {
+            let console_due = self
+                .menu
+                .diagnostic_frame
+                .is_none_or(|last| last.elapsed() >= Duration::from_millis(200));
+            if self.world_renderer.is_none()
+                && console_due
+                && let Some(w) = &self.window
+            {
+                w.request_redraw();
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(16),
+            ));
+            return;
+        }
+        if let Some(next) = loading_frame_due(self.menu.diagnostic_frame) {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(next));
+            return;
+        }
         if let Some(w) = &self.window {
             if self.options.as_ref().is_some_and(|o| o.offscreen) {
                 self.draw();
@@ -279,40 +539,384 @@ impl Loading {
         event_loop.set_control_flow(ControlFlow::Poll);
     }
     pub(super) fn draw(&mut self) {
+        let console = self.show_startup_console();
+        let onboarding = self.setup.onboarding_visible();
+        if onboarding && self.setup.onboarding_already_chosen() {
+            return;
+        }
+        if console && !onboarding && self.shown && self.world_renderer.is_some() {
+            return;
+        }
+        let _frame = startup::step("loading.frame");
+        let diagnostic_started = Instant::now();
+        let diagnostic_elapsed = self
+            .menu
+            .diagnostic_frame
+            .replace(diagnostic_started)
+            .map(|at| diagnostic_started.duration_since(at).as_secs_f32() * 1000.0);
         let Some(size) = self
             .renderer
             .as_ref()
             .map(|r| [r.config.width, r.config.height])
+            .or_else(|| self.boot_renderer.as_ref().map(|b| b.size()))
         else {
             return;
         };
         let mut batch = HudBatch::new(size, self.settings.gui_scale_inputs());
-        self.draw_menu(&mut batch);
+        if onboarding || (console && self.setup.onboarding_pending()) {
+            self.draw_setup(&mut batch, "");
+        } else if self.failure.is_some() && self.menu.options_open {
+            self.draw_menu(&mut batch);
+        } else if let Some(failure) = &self.failure {
+            if horizon_client::platform::registered() {
+                self.draw_setup(&mut batch, failure);
+            } else {
+                self.draw_failure(&mut batch, failure);
+            }
+        } else if self.setup.starting {
+            self.draw_setup(&mut batch, "");
+        } else if console {
+            let atlas = self.gui.as_ref().map_or(&self.boot, |gui| &gui.atlas);
+            let logs = horizon_client::logging::recent_lines();
+            horizon_client::ui_theme::draw_boot(atlas, &mut batch, &logs);
+        } else {
+            self.draw_menu(&mut batch);
+        }
+        self.draw_menu_touch_editor(&mut batch, size);
         self.menu.frame_drawn((batch.width, batch.height));
-        let mut frame = loading_frame(&batch);
-        frame.yaw = self.panorama_rotation.update(
+        let yaw = self.panorama_rotation.update(
             self.started.elapsed().as_secs_f32(),
             self.settings.file.double("panoramaScrollSpeed") as f32,
         );
-        if let Some(renderer) = &mut self.renderer {
-            match renderer.render(&frame) {
-                Ok(true) if self.gui.is_some() && self.menu.pending.is_none() => {
-                    self.title_drawn = true;
+        let diagnostic_prepared = diagnostic_started.elapsed();
+        let drawn = if let Some(boot) = &mut self.boot_renderer {
+            match boot.render(&batch, yaw, !console && !onboarding) {
+                Ok(drawn) => drawn,
+                Err(e) => {
+                    log::warn!("Horizon: loading screen frame failed: {e}");
+                    false
                 }
-                Ok(_) => {}
-                Err(e) => log::warn!("Horizon: loading screen frame failed: {e}"),
+            }
+        } else if let Some(renderer) = &mut self.renderer {
+            let mut frame = loading_frame(&batch);
+            frame.yaw = yaw;
+            match renderer.render(&frame) {
+                Ok(drawn) => drawn,
+                Err(e) => {
+                    log::warn!("Horizon: loading screen frame failed: {e}");
+                    false
+                }
+            }
+        } else {
+            false
+        };
+        if drawn && self.gui.is_some() && self.menu.pending.is_none() {
+            self.title_drawn = true;
+        }
+        let diagnostic_spans = if horizon_client::spans::recording_here() {
+            horizon_client::spans::take_raw()
+        } else {
+            Vec::new()
+        };
+        #[cfg(target_os = "android")]
+        crate::diagnostics::heartbeat(
+            if self.failure.is_some() {
+                "setup_failure"
+            } else {
+                "startup_menu"
+            },
+            || {
+                let info = self
+                    .renderer
+                    .as_ref()
+                    .map(|r| r.info.clone())
+                    .or_else(|| self.boot_renderer.as_ref().map(|b| b.info()));
+                serde_json::json!({
+                    "gpu": info.as_ref().map(|i| &i.name),
+                    "backend": info.as_ref().map(|i| format!("{:?}", i.backend)),
+                })
+            },
+        );
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_pass_timing(crate::performance::gpu_profile());
+            if crate::performance::active() {
+                if let Some(elapsed) = diagnostic_elapsed {
+                    let cpu = diagnostic_started
+                        .elapsed()
+                        .saturating_sub(renderer.last_wait)
+                        .as_secs_f32()
+                        * 1000.0;
+                    let prepared = diagnostic_prepared.as_secs_f32() * 1000.0;
+                    crate::performance::slow_frame(cpu, &diagnostic_spans);
+                    if let Some(mut row) = crate::performance::record(
+                        elapsed,
+                        cpu,
+                        &renderer.gpu_times,
+                        [0.0, 0.0, prepared, (cpu - prepared).max(0.0)],
+                    ) {
+                        row["gpu_passes"] = renderer.diagnostic_pass_times();
+                        crate::performance::submit(
+                            row,
+                            serde_json::json!({"phase":"startup_menu", "gpu":renderer.info.name,
+                            "backend":format!("{:?}",renderer.info.backend), "resolution":size}),
+                        );
+                    }
+                }
+                renderer.gpu_times.clear();
             }
         }
-        if !self.shown {
+        if drawn && !self.shown {
             self.shown = true;
             startup::mark("loading_screen.shown");
             log::info!(
                 "Horizon: loading screen shown after {} ms",
                 self.started.elapsed().as_millis()
             );
+            #[cfg(target_os = "android")]
+            crate::android::first_frame_shown();
+            if self.audio.is_none()
+                && self.failure.is_none()
+                && let Some(registry) = self.sound_registry.take()
+            {
+                let registry = registry.join().unwrap_or_default();
+                let mut audio = Audio::with_registry(
+                    &horizon_assets::resource_source::ResourceSource::directory(
+                        self.vanilla_root.clone(),
+                    ),
+                    registry,
+                );
+                audio.master = self.settings.master_volume;
+                let mut volumes = self.settings.volumes;
+                volumes[0] = 1.0;
+                horizon_client::settings::set_source_volumes(volumes);
+                audio.sync_volumes();
+                self.audio = Some(audio);
+            }
         }
     }
-    pub(super) fn finish(&mut self, mut loaded: Loaded) -> Result<Option<split::Split<'static>>> {
+    /// Load the resources again (they were imported after a failure): a fresh loader, as at start.
+    pub(super) fn retry(&mut self) -> Result<()> {
+        #[cfg(target_os = "android")]
+        if self.vanilla_root.join("horizon-resources.json").is_file() && self.show_onboarding() {
+            self.failure = None;
+            return Ok(());
+        }
+        let options = self.options.as_ref().ok_or("loading already finished")?;
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+        let (receiver, handle) = startup_menu::spawn_loader(
+            options,
+            &self.settings,
+            mods::LoadRole::startup(options.execution_role),
+            &self.vanilla_root,
+            self.started,
+            &self.progress,
+        )?;
+        self.follow_loader(receiver, handle);
+        self.failure = None;
+        log::info!("Horizon: resources imported, loading again");
+        Ok(())
+    }
+    /// The loading failure and where the resources were looked for, in the embedded Horizon
+    /// font: the vanilla one is part of the resources that did not load.
+    fn draw_failure(&self, batch: &mut HudBatch, failure: &str) {
+        use horizon_client::ui_theme::{Face, Ui, color};
+        let Some(gui) = &self.gui else { return };
+        let mut ui = Ui::new(&gui.atlas, batch, (0.0, 0.0));
+        let (w, h) = (ui.w, ui.h);
+        ui.fill(0.0, 0.0, w, h, color::bg());
+        let (left, max) = (32.0, w - 64.0);
+        let mut y = h * 0.25;
+        ui.text(
+            Face::Semibold,
+            22.0,
+            left,
+            y,
+            color::text(),
+            "Horizon could not start",
+        );
+        y += 40.0;
+        let detail = if horizon_client::platform::registered() {
+            format!(
+                "{failure}\n\nNeeds prepared Minecraft resources via horizon-prepare. \
+                 Zip that folder and open it, or tap anywhere here to pick it."
+            )
+        } else {
+            format!(
+                "{failure}\n\nResources are read from {}: copy the folder horizon-prepare made there.",
+                self.vanilla_root.display()
+            )
+        };
+        for paragraph in detail.lines() {
+            let mut line = String::new();
+            for word in paragraph.split(' ') {
+                let next = if line.is_empty() {
+                    word.to_owned()
+                } else {
+                    format!("{line} {word}")
+                };
+                if !line.is_empty() && ui.measure(Face::Regular, 14.0, &next) > max {
+                    ui.text(Face::Regular, 14.0, left, y, color::MUTED, &line);
+                    y += 20.0;
+                    line = word.to_owned();
+                } else {
+                    line = next;
+                }
+            }
+            ui.text(Face::Regular, 14.0, left, y, color::MUTED, &line);
+            y += 20.0;
+        }
+        ui.finish();
+        self.imports.draw(&gui.atlas, batch);
+    }
+    /// Build the world's renderer on the boot renderer's device. Backends that can share it
+    /// during initialization build on a worker while the title stays responsive.
+    fn begin_world_renderer(&mut self) -> Result<()> {
+        let (Some(boot), Some(gui), Some(Ok(loaded)), Some(window)) = (
+            &self.boot_renderer,
+            &mut self.gui,
+            &mut self.loaded,
+            &self.window,
+        ) else {
+            return Ok(());
+        };
+        let atlas = (!gui.atlas.pixels.is_empty()).then_some(gui.atlas.revision);
+        let pixels = match atlas {
+            Some(_) => std::mem::take(&mut gui.atlas.pixels),
+            None => gui.atlas.pixels().into_owned(),
+        };
+        let parts = RendererParts::new(
+            window.clone(),
+            self.options.as_ref().is_some_and(|o| o.offscreen),
+            &loaded.pack,
+            gui,
+            std::borrow::Cow::Owned(pixels),
+            loaded.renderer_cpu.take(),
+            self.settings.horizon.effective_api(),
+            self.settings.horizon.translucent_batching,
+            &self.settings.horizon,
+            shader_packs::picked_pack_shape(&self.settings),
+            Default::default(),
+        );
+        let lent = boot.lend();
+        #[cfg(target_os = "android")]
+        if boot.info().backend == wgpu::Backend::Gl {
+            let built = startup::time("renderer.world", || parts.build(None, Some(lent)))
+                .map(|(renderer, pixels)| (renderer, pixels.into_owned()));
+            let (renderer, pixels) = match built {
+                Ok(built) => built,
+                Err(e) => {
+                    self.loaded = None;
+                    return Err(e);
+                }
+            };
+            if atlas.is_some() {
+                gui.atlas.pixels = pixels;
+            }
+            self.world_renderer = Some(WorldRenderer::Built(Box::new(renderer)));
+            return Ok(());
+        }
+        let parts = parts.into_owned();
+        let generation = loaded.pack.render.generation;
+        let thread = std::thread::Builder::new()
+            .name("world-renderer".into())
+            .spawn(move || {
+                startup::time("renderer.world", || parts.build(None, Some(lent)))
+                    .map(|(renderer, pixels)| (renderer, pixels.into_owned()))
+                    .map_err(|e| e.to_string())
+            })?;
+        self.world_renderer = Some(WorldRenderer::Building {
+            thread,
+            generation,
+            atlas,
+        });
+        Ok(())
+    }
+    fn poll_world_renderer(&mut self) -> Result<()> {
+        if self.world_renderer.is_none() {
+            if !self.menu.reload_packs {
+                self.begin_world_renderer()?;
+            }
+            return Ok(());
+        }
+        if let Some(WorldRenderer::Building { thread, .. }) = &self.world_renderer
+            && thread.is_finished()
+            && let Some(WorldRenderer::Building {
+                thread,
+                generation,
+                atlas,
+            }) = self.world_renderer.take()
+        {
+            let built = thread.join().unwrap_or_else(|payload| {
+                let text = payload
+                    .downcast_ref::<&str>()
+                    .copied()
+                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                    .unwrap_or("no message");
+                Err(format!("the world's renderer panicked: {text}"))
+            });
+            let made_for = |loaded: &Loaded| loaded.pack.render.generation == generation;
+            let current = !self.menu.reload_packs
+                && matches!(&self.loaded, Some(Ok(loaded)) if made_for(loaded));
+            match built {
+                Ok((renderer, pixels)) => {
+                    if let Some(gui) = &mut self.gui
+                        && atlas == Some(gui.atlas.revision)
+                    {
+                        gui.atlas.pixels = pixels;
+                    }
+                    if current {
+                        self.world_renderer = Some(WorldRenderer::Built(Box::new(renderer)));
+                    }
+                }
+                Err(e) if current => {
+                    self.loaded = None;
+                    return Err(e.into());
+                }
+                Err(_) => {}
+            }
+        }
+        Ok(())
+    }
+    fn poll_handoff(&mut self) -> Option<Result<Option<split::Split<'static>>>> {
+        if self.setup.onboarding_visible() {
+            return None;
+        }
+        let threaded = self.boot_renderer.is_some() || self.world_renderer.is_some();
+        if threaded && let Err(e) = self.poll_world_renderer() {
+            return Some(Err(e));
+        }
+        if self.menu.reload_packs || self.suspended || !self.ready_for_handoff() {
+            return None;
+        }
+        if self.options.as_ref().is_some_and(Options::is_client_start)
+            && let Some(Ok(loaded)) = &self.loaded
+            && let Some(loader) = &loaded.rest_loader
+            && !loader.handle.is_finished()
+        {
+            return None;
+        }
+        let renderer = match self.world_renderer.take() {
+            Some(WorldRenderer::Built(renderer)) => Some(*renderer),
+            building => {
+                self.world_renderer = building;
+                if threaded && matches!(self.loaded, Some(Ok(_))) {
+                    return None;
+                }
+                None
+            }
+        };
+        Some(match self.loaded.take()? {
+            Err(e) => Err(e.into()),
+            Ok(loaded) => self.finish(loaded, renderer),
+        })
+    }
+    pub(super) fn finish(
+        &mut self,
+        mut loaded: Loaded,
+        built: Option<Renderer>,
+    ) -> Result<Option<split::Split<'static>>> {
         let handoff_at = Instant::now();
         let mut options = self.options.take().ok_or("loading already finished")?;
         options.resources = loaded.root.clone();
@@ -321,58 +925,88 @@ impl Loading {
         options.server = None;
         let gui = self.gui.take().ok_or("missing menu bundle")?;
         let window = self.window.clone().ok_or("window closed")?;
-        // Keep the loader's device and swap in the real textures in one step. The loading
-        // screen draws no frame after this: its atlas texture is freed before the world
-        // renderer uploads its own, so a phone never holds both (#15608).
-        let mut previous = self.renderer.take();
-        if let Some(renderer) = &mut previous {
-            renderer.release_surface();
-            if let Some(atlas) = &renderer.hud.atlas_texture {
-                atlas.destroy();
-            }
-        }
+        let filtering = (
+            self.settings.file.int("textureFiltering"),
+            self.settings.file.int("maxAnisotropyBit"),
+        );
         let renderer_at = Instant::now();
-        let renderer = startup::time("renderer.world", || {
-            build_renderer(
-                window.clone(),
-                options.offscreen,
-                &loaded.pack,
-                &gui,
-                previous.as_ref(),
-                loaded.renderer_cpu,
-                self.settings.horizon.effective_api(),
-                self.settings.horizon.translucent_batching,
-                self.settings.vsync,
-                &self.settings.horizon,
-                shader_packs::picked_pack_shape(&self.settings),
-                previous
-                    .as_ref()
-                    .map(|r| r.display_reading())
-                    .unwrap_or_default(),
-                (
-                    self.settings.file.int("textureFiltering"),
-                    self.settings.file.int("maxAnisotropyBit"),
-                ),
-            )
-        })?;
+        let renderer_step = startup::step("handoff.renderer");
+        let renderer = match built {
+            Some(mut renderer) => {
+                let size = window.inner_size();
+                match self
+                    .boot_renderer
+                    .take()
+                    .and_then(horizon_client::gfx::boot::BootRenderer::give_surface)
+                {
+                    Some(surface) => renderer.adopt_surface(surface, size.width, size.height)?,
+                    None => renderer.resume(size.width, size.height)?,
+                }
+                finish_renderer(
+                    &mut renderer,
+                    &loaded.pack,
+                    &gui,
+                    filtering,
+                    (self.settings.vsync, self.settings.horizon.present_mode),
+                )?;
+                renderer
+            }
+            None => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.release_surface();
+                    if let Some(atlas) = &renderer.hud.atlas_texture {
+                        atlas.destroy();
+                    }
+                }
+                startup::time("renderer.world", || {
+                    build_renderer(
+                        window.clone(),
+                        options.offscreen,
+                        &loaded.pack,
+                        &gui,
+                        self.renderer.as_ref(),
+                        loaded.renderer_cpu.take(),
+                        self.settings.horizon.effective_api(),
+                        self.settings.horizon.translucent_batching,
+                        self.settings.vsync,
+                        &self.settings.horizon,
+                        shader_packs::picked_pack_shape(&self.settings),
+                        self.renderer
+                            .as_ref()
+                            .map(|r| r.display_reading())
+                            .unwrap_or_default(),
+                        filtering,
+                    )
+                })?
+            }
+        };
+        drop(renderer_step);
         log::info!(
             "Horizon: world renderer ready after {} ms",
             self.started.elapsed().as_millis()
         );
         let renderer_ms = renderer_at.elapsed().as_millis();
-        // Audio is created on the main thread, after the core is ready.
+        let audio_step = startup::step("handoff.audio");
         let audio = if !options.execution_role.is_client() {
             Audio::silent(&loaded.pack.source)
         } else {
-            Audio::with_device(&loaded.pack.source, &self.settings.sound_device)
+            match self.audio.take() {
+                Some(mut audio) => {
+                    if options.resources != self.vanilla_root {
+                        audio.reload(&loaded.pack.source);
+                    }
+                    audio
+                }
+                None => Audio::with_device(&loaded.pack.source, &self.settings.sound_device),
+            }
         };
-        // The menu read its language from the prepared root alone (`set_root`) and
-        // `load_resources` skips it on this path: read it again with the mods' layers, in the
-        // language picked in the menu.
-        horizon_client::lang::set(horizon_client::lang::Language::load(
-            &[&loaded.pack.source],
-            &horizon_client::lang::code(),
-        ));
+        drop(audio_step);
+        startup::time("handoff.language", || {
+            horizon_client::lang::set(horizon_client::lang::Language::load(
+                &[&loaded.pack.source],
+                &horizon_client::lang::code(),
+            ));
+        });
         let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
         // The game borrows its shared resources for the process's lifetime,
         // like the single copy an integrated server would share.
@@ -461,23 +1095,24 @@ impl ApplicationHandler for App {
                 return;
             }
             App::Loading(loading) => {
+                #[cfg(target_os = "android")]
+                if crate::ha_launcher::launcher_next() {
+                    event_loop.exit();
+                    return;
+                }
                 loading.about_to_wait(event_loop);
                 if loading.error.is_some() {
                     event_loop.exit();
                     return;
                 }
-                match if loading.menu.reload_packs || !loading.ready_for_handoff() {
-                    None
-                } else {
-                    loading.loaded.take()
-                } {
+                match loading.poll_handoff() {
                     None => Step::Waiting,
-                    Some(Err(e)) => Step::Failed(e.into()),
-                    Some(Ok(loaded)) => match loading.finish(loaded) {
-                        Ok(Some(game)) => Step::Ready(Box::new(game)),
-                        Ok(None) => Step::Done,
-                        Err(e) => Step::Failed(e),
-                    },
+                    Some(Ok(Some(game))) => {
+                        horizon_client::preparer::drop_downloads(&loading.vanilla_root);
+                        Step::Ready(Box::new(game))
+                    }
+                    Some(Ok(None)) => Step::Done,
+                    Some(Err(e)) => Step::Failed(e),
                 }
             }
         };
@@ -487,10 +1122,21 @@ impl ApplicationHandler for App {
             Step::Done => event_loop.exit(),
             Step::Failed(e) => {
                 if let App::Loading(loading) = self {
+                    if cfg!(target_os = "android") {
+                        log::error!("Horizon: {e}");
+                        loading.failure = Some(e.to_string());
+                        return;
+                    }
                     loading.error = Some(e);
                 }
                 event_loop.exit();
             }
+        }
+    }
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        match self {
+            App::Loading(loading) => loading.suspended(),
+            App::Ready(game) => game.suspended(event_loop),
         }
     }
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
@@ -504,6 +1150,7 @@ impl ApplicationHandler for App {
 /// manifest is `horizon-resources.json`): without them, say where they were
 /// looked for and how to get them, before a window or a loader starts. `get` is
 /// the page a hook sends the player to (`horizon_hooks::engine::get_the_game`).
+#[cfg(not(target_os = "android"))]
 pub(super) fn missing_resources(
     root: &std::path::Path,
     get: Option<horizon_hooks::GetTheGame>,
@@ -536,6 +1183,7 @@ pub(super) fn missing_resources(
 /// Which top-level prepared file a killed preparation or an interrupted copy
 /// left unusable. The loader parses these before it can start; naming one
 /// beats serde's bare "expected value at line 1 column 1".
+#[cfg(not(target_os = "android"))]
 pub(super) fn damaged_prepared(root: &std::path::Path) -> Option<String> {
     let manifest = root.join("horizon-resources.json");
     let bytes = std::fs::read(&manifest).ok()?;

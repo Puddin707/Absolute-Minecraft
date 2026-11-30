@@ -5,8 +5,12 @@ mod constants;
 pub use constants::{GUEST_STACK_BYTES, HOST_HEADROOM};
 
 /// Spawn guarantees the reservation even on platforms without a stack-size query.
+/// 32-bit Android keeps normal Rust worker stacks to avoid exhausting address space.
 pub fn builder() -> std::thread::Builder {
-    std::thread::Builder::new().stack_size(GUEST_STACK_BYTES + HOST_HEADROOM)
+    let worker = std::thread::Builder::new();
+    #[cfg(not(all(target_os = "android", target_pointer_width = "32")))]
+    let worker = worker.stack_size(GUEST_STACK_BYTES + HOST_HEADROOM);
+    worker
 }
 
 /// Starts a thread that may enter a guest: guest-sized and named `name`, and in debug builds it
@@ -16,6 +20,7 @@ pub fn spawn<T: Send + 'static>(
     body: impl FnOnce() -> T + Send + 'static,
 ) -> std::io::Result<std::thread::JoinHandle<T>> {
     builder().name(name).spawn(move || {
+        #[cfg(not(all(target_os = "android", target_pointer_width = "32")))]
         debug_assert_eq!(
             check_current(),
             Ok(()),

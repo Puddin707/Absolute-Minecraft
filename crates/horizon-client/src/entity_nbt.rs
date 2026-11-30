@@ -322,6 +322,16 @@ fn is_animal(id: &str) -> bool {
             | "happy_ghast"
             | "nautilus"
             | "zombie_nautilus"
+            | "alexsmobs:grizzly_bear"
+            | "alexsmobs:roadrunner"
+            | "alexsmobs:crow"
+            | "alexsmobs:rattlesnake"
+            | "alexsmobs:fly"
+            | "alexsmobs:raccoon"
+            | "alexsmobs:bald_eagle"
+            | "alexsmobs:jerboa"
+            | "alexsmobs:cockroach"
+            | "alexsmobs:blue_jay"
     )
 }
 use crate::mobs::persistent_anger;
@@ -1198,6 +1208,105 @@ pub fn mob_to_nbt(
                 map.remove(&"Owner".into());
             }
             map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+        }
+        "alexsmobs:grizzly_bear" => {
+            if let Some(owner) = m.extra.owner {
+                map.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
+            } else {
+                map.remove(&"Owner".into());
+            }
+            map.insert("BearSitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("ForcedToSit".into(), Tag::Byte(i8::from(m.extra.ints[4] != 0)));
+            map.insert("Standing".into(), Tag::Byte(i8::from(m.extra.ints[0] != 0)));
+            map.insert("Honeyed".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("Snowy".into(), Tag::Byte(i8::from(m.extra.flag2)));
+            map.insert("SnowPerm".into(), Tag::Byte(i8::from(m.extra.ints[3] != 0)));
+            map.insert("FurTime".into(), Tag::Int(m.extra.ints[5]));
+            map.insert("BearCommand".into(), Tag::Int(m.extra.counter));
+            map.insert("Command".into(), Tag::Int(m.extra.counter));
+        }
+        "alexsmobs:roadrunner" => {
+            map.insert("Meep".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("FeatherTime".into(), Tag::Int(m.extra.ints[5]));
+        }
+        "alexsmobs:crow" => {
+            if let Some(owner) = m.extra.owner {
+                map.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
+            } else {
+                map.remove(&"Owner".into());
+            }
+            map.insert("MonkeySitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("Flying".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("Command".into(), Tag::Int(m.extra.counter));
+            if let Some([px, py, pz]) = m.extra.home {
+                map.insert("PerchX".into(), Tag::Int(px));
+                map.insert("PerchY".into(), Tag::Int(py));
+                map.insert("PerchZ".into(), Tag::Int(pz));
+            }
+        }
+        "alexsmobs:rattlesnake" => {
+            map.insert("Curled".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("Rattling".into(), Tag::Byte(i8::from(m.extra.flag2)));
+        }
+        "alexsmobs:fly" => {
+            map.insert("Flying".into(), Tag::Byte(i8::from(m.extra.flag)));
+        }
+        "alexsmobs:raccoon" => {
+            if let Some(owner) = m.extra.owner {
+                map.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
+            } else {
+                map.remove(&"Owner".into());
+            }
+            map.insert("RacSitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("ForcedToSit".into(), Tag::Byte(i8::from(m.extra.ints[4] != 0)));
+            map.insert("RacCommand".into(), Tag::Int(m.extra.counter));
+            let carpet = if m.extra.variant > 0 { i32::from(m.extra.variant) - 1 } else { -1 };
+            map.insert("Carpet".into(), Tag::Int(carpet));
+        }
+        "alexsmobs:bald_eagle" => {
+            if let Some(owner) = m.extra.owner {
+                map.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
+            } else {
+                map.remove(&"Owner".into());
+            }
+            map.insert("BirdSitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("Flying".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("HasCap".into(), Tag::Byte(i8::from(m.extra.flag2)));
+            map.insert("Command".into(), Tag::Int(m.extra.counter));
+            map.insert("Launched".into(), Tag::Byte(i8::from((m.extra.ints[0] & 2) != 0)));
+            map.insert("FeatherTime".into(), Tag::Int(m.extra.ints[5]));
+        }
+        "alexsmobs:jerboa" => {
+            map.insert("Sleeping".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("Befriended".into(), Tag::Byte(i8::from(m.extra.ints[1] != 0)));
+        }
+        "alexsmobs:cockroach" => {
+            map.insert("Maracas".into(), Tag::Byte(i8::from((m.extra.variant & 1) != 0)));
+            map.insert("Headless".into(), Tag::Byte(i8::from(m.extra.flag2)));
+            map.insert("Breaded".into(), Tag::Byte(i8::from((m.extra.variant & 2) != 0)));
+            map.insert("EggLayTime".into(), Tag::Int(m.extra.ints[5]));
+        }
+        "alexsmobs:blue_jay" => {
+            map.insert("Flying".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("Shiny".into(), Tag::Byte(i8::from(m.extra.variant == 1)));
+        }
+        "alexsmobs:blobfish" => {
+            map.insert("Depressurized".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("Slimed".into(), Tag::Byte(i8::from(m.extra.flag2)));
+            let scale = if m.extra.ints[0] > 0 { m.extra.ints[0] as f32 / 1000.0 } else { 1.0 };
+            map.insert("BlobfishScale".into(), Tag::Float(scale.to_bits()));
+        }
+        "alexsmobs:crimson_mosquito" => {
+            map.insert("Flying".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("FromFly".into(), Tag::Byte(i8::from(m.extra.flag2)));
+            map.insert("BloodLevel".into(), Tag::Int(i32::from(m.extra.variant)));
+            map.insert("Sick".into(), Tag::Byte(i8::from((m.extra.ints[1] & 2) != 0)));
+            let scale = if m.extra.ints[2] > 0 { m.extra.ints[2] as f32 / 1000.0 } else { 1.0 };
+            map.insert("MosquitoScale".into(), Tag::Float(scale.to_bits()));
         }
         "minecraft:salmon" => {
             let size = SALMON_SIZES[usize::from(m.extra.variant).min(2)];
@@ -2307,6 +2416,123 @@ fn mob_from_nbt_at(
         m.extra.owner = crate::save::uuid_from_tag(tag.get("Owner"));
         m.extra.tame = m.extra.owner.is_some();
         crate::mobs::tame::restore_sitting(&mut m, flag(tag, "Sitting"));
+    }
+    if m.species() == crate::mobs::Species::GrizzlyBear {
+        m.extra.owner = crate::save::uuid_from_tag(tag.get("Owner"));
+        m.extra.tame = m.extra.owner.is_some();
+        let sitting = flag(tag, "BearSitting") || flag(tag, "Sitting");
+        crate::mobs::tame::restore_sitting(&mut m, sitting);
+        m.extra.ints[4] = i32::from(flag(tag, "ForcedToSit"));
+        m.extra.ints[0] = i32::from(flag(tag, "Standing"));
+        m.extra.flag = flag(tag, "Honeyed");
+        m.extra.flag2 = flag(tag, "Snowy");
+        m.extra.ints[3] = i32::from(flag(tag, "SnowPerm"));
+        if let Some(fur) = number(tag.get("FurTime")) {
+            m.extra.ints[5] = fur as i32;
+        }
+        m.extra.counter = number(tag.get("BearCommand"))
+            .or_else(|| number(tag.get("Command")))
+            .unwrap_or(0) as i32;
+    }
+    if m.species() == crate::mobs::Species::Roadrunner {
+        if flag(tag, "Meep") {
+            m.extra.flag = true;
+        }
+        if let Some(ft) = number(tag.get("FeatherTime")) {
+            m.extra.ints[5] = ft as i32;
+        }
+    }
+    if m.species() == crate::mobs::Species::Crow {
+        m.extra.owner = crate::save::uuid_from_tag(tag.get("Owner"));
+        m.extra.tame = m.extra.owner.is_some();
+        let sitting = flag(tag, "MonkeySitting") || flag(tag, "Sitting");
+        crate::mobs::tame::restore_sitting(&mut m, sitting);
+        m.extra.flag = flag(tag, "Flying");
+        m.extra.counter = number(tag.get("Command")).unwrap_or(0) as i32;
+        if let (Some(px), Some(py), Some(pz)) = (
+            number(tag.get("PerchX")),
+            number(tag.get("PerchY")),
+            number(tag.get("PerchZ")),
+        ) {
+            m.extra.home = Some([px as i32, py as i32, pz as i32]);
+        }
+    }
+    match m.species() {
+        crate::mobs::Species::Rattlesnake => {
+            m.extra.flag = flag(tag, "Curled");
+            m.extra.flag2 = flag(tag, "Rattling");
+        }
+        crate::mobs::Species::Fly => {
+            m.extra.flag = flag(tag, "Flying");
+        }
+        crate::mobs::Species::Raccoon => {
+            m.extra.owner = crate::save::uuid_from_tag(tag.get("Owner"));
+            m.extra.tame = m.extra.owner.is_some();
+            let sitting = flag(tag, "RacSitting") || flag(tag, "Sitting");
+            crate::mobs::tame::restore_sitting(&mut m, sitting);
+            m.extra.ints[4] = i32::from(flag(tag, "ForcedToSit"));
+            m.extra.counter = number(tag.get("RacCommand"))
+                .or_else(|| number(tag.get("Command")))
+                .unwrap_or(0) as i32;
+            let carpet = number(tag.get("Carpet")).unwrap_or(-1) as i32;
+            m.extra.variant = if (0..=15).contains(&carpet) { (carpet + 1) as u8 } else { 0 };
+        }
+        crate::mobs::Species::BaldEagle => {
+            m.extra.owner = crate::save::uuid_from_tag(tag.get("Owner"));
+            m.extra.tame = m.extra.owner.is_some();
+            let sitting = flag(tag, "BirdSitting") || flag(tag, "Sitting");
+            crate::mobs::tame::restore_sitting(&mut m, sitting);
+            m.extra.flag = flag(tag, "Flying");
+            m.extra.flag2 = flag(tag, "HasCap");
+            m.extra.counter = number(tag.get("Command")).unwrap_or(0) as i32;
+            if flag(tag, "Launched") {
+                m.extra.ints[0] |= 2;
+            }
+            if let Some(ft) = number(tag.get("FeatherTime")) {
+                m.extra.ints[5] = ft as i32;
+            }
+        }
+        crate::mobs::Species::Jerboa => {
+            crate::mobs::tame::restore_sitting(&mut m, flag(tag, "Sleeping"));
+            m.extra.ints[1] = i32::from(flag(tag, "Befriended"));
+        }
+        crate::mobs::Species::Cockroach => {
+            if flag(tag, "Maracas") {
+                m.extra.variant |= 1;
+            }
+            if flag(tag, "Breaded") {
+                m.extra.variant |= 2;
+            }
+            m.extra.flag2 = flag(tag, "Headless");
+            if let Some(et) = number(tag.get("EggLayTime")) {
+                m.extra.ints[5] = et as i32;
+            }
+        }
+        crate::mobs::Species::BlueJay => {
+            m.extra.flag = flag(tag, "Flying");
+            if flag(tag, "Shiny") {
+                m.extra.variant = 1;
+            }
+        }
+        crate::mobs::Species::Blobfish => {
+            m.extra.flag = flag(tag, "Depressurized");
+            m.extra.flag2 = flag(tag, "Slimed");
+            if let Some(s) = crate::save::float(tag.get("BlobfishScale")) {
+                m.extra.ints[0] = (s * 1000.0) as i32;
+            }
+        }
+        crate::mobs::Species::CrimsonMosquito => {
+            m.extra.flag = flag(tag, "Flying");
+            m.extra.flag2 = flag(tag, "FromFly");
+            m.extra.variant = number(tag.get("BloodLevel")).unwrap_or(0).clamp(0, 4) as u8;
+            if flag(tag, "Sick") {
+                m.extra.ints[1] |= 2;
+            }
+            if let Some(s) = crate::save::float(tag.get("MosquitoScale")) {
+                m.extra.ints[2] = (s * 1000.0) as i32;
+            }
+        }
+        _ => {}
     }
     if m.species() == crate::mobs::Species::Wolf {
         m.extra.owner = crate::save::uuid_from_tag(tag.get("Owner"));

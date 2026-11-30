@@ -130,6 +130,11 @@ impl Game<'_> {
                     }
                 }
             }
+            if let commands::Target::Mob(mob_id) = entity {
+                if self.interact_alexs_mob(mob_id)? {
+                    return Ok(true);
+                }
+            }
             // The point clicked, measured from the entity's position: a
             // guest's packet carries it, and the local player's is where the
             // crosshair's ray met the entity (`EntityHitResult.getLocation()`).

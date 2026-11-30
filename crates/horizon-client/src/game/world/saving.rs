@@ -1,9 +1,10 @@
 //! The save screen freezes simulation, but keeps pumping window events while
 //! snapshots are prepared in small batches and the region workers drain.
 use super::{ClientQuit, Game, loading_frame};
-use horizon_client::{Result, hud::HudBatch};
+use horizon_client::{Result, hud::HudBatch, save::SaveDir};
 use std::{
     collections::{HashSet, VecDeque},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -109,6 +110,62 @@ impl Game<'_> {
         }
         self.capture(false);
         Ok(())
+    }
+
+    /// The focus goes first when the game leaves the screen on a phone, before the window:
+    /// save at once without blocking the UI thread.
+    pub(super) fn save_when_focus_leaves(&mut self, event: &winit::event::WindowEvent) {
+        if !cfg!(target_os = "android") {
+            return;
+        }
+        if let winit::event::WindowEvent::Focused(focused) = event {
+            let pauses = self.settings.file.bool("pauseOnLostFocus");
+            if *focused {
+                self.saved_for_background = false;
+                self.audio.resume_output();
+            } else {
+                self.save_for_background();
+                if pauses {
+                    self.audio.suspend_output();
+                }
+            }
+        }
+    }
+
+    /// The game left the screen on Android: save asynchronously where it stands.
+    pub(super) fn save_for_background(&mut self) {
+        if !std::mem::replace(&mut self.saved_for_background, true)
+            && self.title.is_none()
+            && self.pending_save.is_none()
+            && self.integrated_starting.is_none()
+            && self.pending_entry.is_none()
+        {
+            if let Some(server) = &self.integrated {
+                log::info!("Horizon: saving the world, the game left the screen");
+                if !self.is_published() {
+                    server.set_paused(true);
+                }
+                server.execute(|g| {
+                    let started = Instant::now();
+                    match g.save_game_with(false) {
+                        Ok(()) => {
+                            let mut saves = g.levels.parked_saves();
+                            saves.push(g.save.clone());
+                            log_when_written(saves, started);
+                        }
+                        Err(e) => log::warn!("Horizon: failed to save the world: {e}"),
+                    }
+                });
+            } else if self.remote.is_none() {
+                log::info!("Horizon: saving the world, the game left the screen");
+                let started = Instant::now();
+                match self.save_game_with(false) {
+                    Ok(()) => log_when_written(vec![self.save.clone()], started),
+                    Err(e) => log::warn!("Horizon: failed to save the world: {e}"),
+                }
+            }
+        }
+        horizon_client::logging::flush();
     }
 
     /// Control saves acknowledge only after durable completion, while their
@@ -437,5 +494,25 @@ impl Game<'_> {
             self.native_level_save(self.dim.id());
         }
         Ok(())
+    }
+}
+
+fn log_when_written(saves: Vec<Arc<SaveDir>>, started: Instant) {
+    let waiter = std::thread::Builder::new()
+        .name("Save waiter".into())
+        .spawn(move || {
+            let written = saves.iter().try_for_each(|save| save.flush());
+            horizon_client::save::later::flush();
+            match written {
+                Ok(()) => log::info!(
+                    "Horizon: the world is saved ({:.2} s)",
+                    started.elapsed().as_secs_f32()
+                ),
+                Err(e) => log::warn!("Horizon: failed to save the world: {e}"),
+            }
+            horizon_client::logging::flush();
+        });
+    if let Err(e) = waiter {
+        log::warn!("Horizon: could not wait for the save: {e}");
     }
 }

@@ -6,10 +6,67 @@ use std::{
 };
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static RECORDING: AtomicBool = AtomicBool::new(false);
+type Totals = (u64, f64, f64, f32);
+type Trace = std::collections::BTreeMap<(&'static str, &'static str), Totals>;
+static TRACE: std::sync::Mutex<Trace> = std::sync::Mutex::new(Trace::new());
+
+/// Opt-in bounded, aggregate timings. Names are engine constants, never world data.
+pub fn record_timings(on: bool) {
+    DIAGNOSTIC_HERE.with(|h| h.set(on));
+    RECORDING.store(on, Ordering::Relaxed);
+    TRACE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+fn collect(role: &'static str, span: Span) {
+    if !RECORDING.load(Ordering::Relaxed) {
+        return;
+    }
+    let mut trace = TRACE.lock().unwrap_or_else(|e| e.into_inner());
+    if trace.len() >= 256 && !trace.contains_key(&(role, span.name)) {
+        return;
+    }
+    let total = trace.entry((role, span.name)).or_default();
+    total.0 += 1;
+    total.1 += f64::from(span.ms);
+    total.2 += f64::from(span.cpu_ms);
+    total.3 = total.3.max(span.ms);
+}
+pub fn drain_timings() -> serde_json::Value {
+    let trace = std::mem::take(&mut *TRACE.lock().unwrap_or_else(|e| e.into_inner()));
+    serde_json::Value::Array(
+        trace
+            .into_iter()
+            .map(|((role, stage), (calls, wall, cpu, max))| {
+                serde_json::json!({"role": role, "stage": stage, "calls": calls,
+                "wall_ms": wall, "thread_cpu_ms": cpu, "max_ms": max})
+            })
+            .collect(),
+    )
+}
+fn emit(span: Span) {
+    if RECORDING.load(Ordering::Relaxed) {
+        let role = if std::thread::current().name() == Some("Server thread") {
+            "server"
+        } else if HERE.with(Cell::get) || DIAGNOSTIC_HERE.with(Cell::get) {
+            "render"
+        } else {
+            "worker"
+        };
+        collect(role, span);
+    }
+    if enabled()
+        || HERE.with(Cell::get)
+        || timeline::on()
+        || (RECORDING.load(Ordering::Relaxed) && DIAGNOSTIC_HERE.with(Cell::get))
+    {
+        push(span);
+    }
+}
 thread_local! {
     static SPANS: RefCell<Vec<Span>> = const { RefCell::new(Vec::new()) };
     /// Spans recorded on this thread alone, wall time only ([`record_here`]).
     static HERE: Cell<bool> = const { Cell::new(false) };
+    static DIAGNOSTIC_HERE: Cell<bool> = const { Cell::new(false) };
     /// How many timed spans the thread is inside: the next span's [`Span::depth`].
     static DEPTH: Cell<u8> = const { Cell::new(0) };
     /// What this thread's slowest steps were busy with since it last took them ([`note`]).
@@ -52,7 +109,10 @@ pub fn record_here(on: bool) {
 /// Whether this thread records spans: all of them on, or [`record_here`].
 #[inline]
 pub fn recording_here() -> bool {
-    ENABLED.load(Ordering::Relaxed) || HERE.with(Cell::get) || timeline::on()
+    ENABLED.load(Ordering::Relaxed)
+        || HERE.with(Cell::get)
+        || RECORDING.load(Ordering::Relaxed)
+        || timeline::on()
 }
 /// Whether a [`guard`] here would be seen by anything: this thread records spans, the
 /// sampler runs, or a heap-census build tags allocations. A caller that boxes its guard
@@ -118,7 +178,7 @@ impl Drop for Guard {
             .map_or(ms, |(end, start)| (end - start).as_secs_f32() * 1000.0);
         DEPTH.with(|d| d.set(depth));
         timeline::span(name, started, elapsed, depth);
-        push(Span {
+        emit(Span {
             name,
             ms,
             cpu_ms,

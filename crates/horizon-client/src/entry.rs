@@ -24,10 +24,16 @@ impl Startup {
 /// and resource marker metadata only: no logging, account loading, mods or worker threads.
 /// Account IO, cwd changes and command registration remain in Options::read, after leases.
 pub fn prepare() -> Startup {
+    // The holder (mod lease process) is built for desktop only.
+    #[cfg(not(target_os = "android"))]
     horizon_mod_package::holder::enter();
     let result: crate::Result<_> = (|| {
         let mut command = std::process::Command::new(std::env::current_exe()?);
+        #[cfg(not(target_os = "android"))]
         command.args(std::env::args_os().skip(1));
+        // The process has no command line: `horizon-args.txt`'s, read by `android::main`.
+        #[cfg(target_os = "android")]
+        command.args(crate::android::args());
         let launch = LaunchArguments::for_command(&command)?;
         let options = game::Options::validate(launch.clone())?;
         Ok((launch, options))
@@ -39,12 +45,25 @@ pub fn prepare() -> Startup {
     let Some(options) = options else {
         std::process::exit(0);
     };
+    #[cfg(not(target_os = "android"))]
     let capture = horizon_mod_package::holder::acquire(&launch);
+    #[cfg(target_os = "android")]
+    let capture = None;
     Startup {
         launch,
         options,
         _capture: capture,
     }
+}
+
+/// Runs once the log is open (Android's start-up notes); set before [`start`].
+static AFTER_LOG: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
+
+/// Register what runs once the log is open (see `AFTER_LOG`).
+pub fn set_after_log(hook: impl FnOnce() + Send + 'static) {
+    *AFTER_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(hook));
 }
 
 /// Refuse startup if any merged copy could not be installed, before loading any mod.
@@ -161,6 +180,13 @@ pub fn start<G>(
     // Mod loading emits refusals; both client and dedicated logs must exist first.
     let (_ids, _loaded_code) = load(&native, &launch);
     crash::install(home.clone(), side);
+    if let Some(after_log) = AFTER_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+    {
+        after_log();
+    }
     if horizon_world::native_load_hooks::install(
         horizon_world::native_load_hooks::NativeLoadHooks {
             item_ability_default: horizon_items::item_abilities::vanilla_can_perform,
@@ -224,6 +250,10 @@ pub fn start<G>(
         // A bad command line is the caller's mistake, not a crash: no report.
         let missing_mods = game::dedicated::is_missing_mods_refusal(error.as_ref());
         let usage = error.is::<game::UsageError>() || missing_mods;
+        #[cfg(target_os = "android")]
+        if !usage {
+            crate::diagnostics::fatal_error(&error.to_string());
+        }
         if !missing_mods {
             log::error!("Horizon: {error}");
         }
@@ -239,6 +269,9 @@ pub fn start<G>(
             eprintln!("Press Enter to close.");
             let _ = std::io::stdin().read_line(&mut String::new());
         }
+        #[cfg(target_os = "android")]
+        crate::android::finish_and_exit();
+        #[cfg(not(target_os = "android"))]
         std::process::exit(if usage {
             game::exit_code::USAGE
         } else {

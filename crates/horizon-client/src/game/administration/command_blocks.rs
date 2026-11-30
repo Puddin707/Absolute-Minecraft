@@ -927,13 +927,34 @@ impl Game<'_> {
         }
         match key {
             KeyCode::Escape => self.close_command_block(),
-            KeyCode::Enter | KeyCode::NumpadEnter => {
-                if let Some(s) = self.command_block_screen.take() {
-                    self.set_command_block(&s);
-                }
-                self.close_command_block();
-            }
+            KeyCode::Enter | KeyCode::NumpadEnter => self.command_block_done(),
             _ => {}
+        }
+    }
+    /// Saves the command block and closes its editor (also called from Android's keyboard action).
+    pub(super) fn command_block_done(&mut self) {
+        if let Some(s) = self.command_block_screen.take() {
+            self.set_command_block(&s);
+        }
+        self.close_command_block();
+    }
+    /// The command box, for the on-screen keyboard's editor (game/touch/text_mirror.rs).
+    pub(super) fn command_box(&mut self) -> Option<&mut horizon_client::screen_draw::TextField> {
+        self.command_block_screen
+            .as_mut()
+            .map(|s| &mut s.command.input)
+    }
+    /// The on-screen keyboard's editor's text and selection on the command
+    /// box, through the box's own typing (its filter and limit hold) and with
+    /// its suggestions following.
+    pub(super) fn command_block_set_text(&mut self, text: &str, cursor: usize, anchor: usize) {
+        let m = Measure(&self.gui.atlas.font);
+        let c = Commands {
+            dispatcher: super::chat::chat_tree(&self.remote),
+            registries: &self.ui.registries,
+        };
+        if let Some(s) = self.command_block_screen.as_mut() {
+            s.command.set_text(&m, &c, text, cursor, anchor);
         }
     }
     /// Characters typed into the command box (`StringUtil.isAllowedChatCharacter`).

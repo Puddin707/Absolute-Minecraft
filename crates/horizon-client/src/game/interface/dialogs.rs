@@ -80,6 +80,20 @@ impl Field {
     }
 }
 
+/// What the open dialog's focused text input holds, for the on-screen keyboard's editor
+/// (touch/text_mirror.rs).
+pub(super) struct TypedInput {
+    /// Which of the dialog's inputs.
+    pub(super) index: usize,
+    pub(super) value: String,
+    /// The cursor and the selection's other end, in characters; None for a
+    /// multiline box, which the editor types into at its end.
+    pub(super) selection: Option<(usize, usize)>,
+    /// The most characters it takes.
+    pub(super) max: usize,
+    pub(super) multiline: bool,
+}
+
 /// The dialog screens a server can open.
 #[derive(Default)]
 pub(super) struct DialogState {
@@ -172,6 +186,73 @@ impl Game<'_> {
                     .and_then(|f| o.fields.get(f))
                     .is_some_and(Option::is_some)
             })
+    }
+
+    /// The text input that has the focus, for the keyboard's editor.
+    pub(super) fn dialog_input(&self) -> Option<TypedInput> {
+        if !self.dialog_typing() {
+            return None;
+        }
+        let open = self.dialogs.open.as_ref()?;
+        let index = open.focus?;
+        Some(match open.fields.get(index)?.as_ref()? {
+            Field::Line(edit) => TypedInput {
+                index,
+                value: edit.value.clone(),
+                selection: Some((edit.cursor, edit.highlight)),
+                max: edit.max_length,
+                multiline: false,
+            },
+            Field::Multi(edit) => {
+                let Control::Text { max_length, .. } = &open.dialog.inputs.get(index)?.control
+                else {
+                    return None;
+                };
+                TypedInput {
+                    index,
+                    value: edit.value(),
+                    selection: None,
+                    max: (*max_length).max(0) as usize,
+                    multiline: true,
+                }
+            }
+        })
+    }
+
+    /// The focused text input's box when it takes one line.
+    pub(super) fn dialog_input_box(&mut self) -> Option<&mut ui::EditBox> {
+        let open = self.dialogs.open.as_mut()?;
+        match open.fields.get_mut(open.focus?)? {
+            Some(Field::Line(edit)) => Some(edit),
+            _ => None,
+        }
+    }
+
+    /// The keyboard's editor's text on the focused multiline input, which it
+    /// types into at its end: back to where the two texts part, then the
+    /// rest typed, through the box's own filter and limits.
+    pub(super) fn dialog_multiline_set(&mut self, text: &str) {
+        let font = &self.gui.atlas.font;
+        let Some(open) = self.dialogs.open.as_mut() else {
+            return;
+        };
+        let Some(Some(Field::Multi(edit))) = open.focus.and_then(|f| open.fields.get_mut(f)) else {
+            return;
+        };
+        let value = edit.value();
+        let same = value
+            .chars()
+            .zip(text.chars())
+            .take_while(|(a, b)| a == b)
+            .count();
+        // Ctrl+End: the cursor at the end, nothing selected.
+        edit.key(font, KeyCode::End, true, false);
+        let gone = value.chars().count() - same;
+        if gone > 0 {
+            edit.delete_text(font, -(gone as isize));
+        }
+        let rest: String = text.chars().skip(same).collect();
+        edit.insert_text(font, &rest);
     }
 
     /// `showDialog`: the dialog replaces an open one (and a waiting screen);
@@ -394,6 +475,14 @@ impl Game<'_> {
             self.dialog_closed();
         }
         Ok(())
+    }
+
+    pub(in crate::game) fn open_link(&mut self, url: &str) {
+        if horizon_client::platform::open_link(url) != Some(true) {
+            use horizon_client::clipboard::Clipboard;
+            self.clipboard.set(url);
+            log::info!("Horizon: no browser here; {url} copied");
+        }
     }
 
     /// A `show_dialog` click event's dialog: a registry id or the dialog itself.

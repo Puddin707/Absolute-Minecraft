@@ -100,6 +100,18 @@ fn base_attachment_at(v: &Mob, index: usize) -> [f64; 3] {
     if avatar(v) {
         return [0.0, f64::from(v.height()) / scale(v), 0.0];
     }
+    // Exact `EntityGrizzlyBear.positionRider` + `getPassengersRidingOffset`.
+    if v.kind.id == "alexsmobs:grizzly_bear" {
+        let st = super::citadel::get_anim_progress(v);
+        let walk_speed = v.limb_speed.min(0.25);
+        let bob = 0.12 * (v.limb_position * 0.7).cos() * 0.7 * walk_speed;
+        let y = f64::from(v.height()) - 0.3
+            + f64::from(bob)
+            + f64::from(0.01 * st.sit)
+            + f64::from(0.07 * st.stand);
+        let z = f64::from(-0.065 * st.sit - 0.07 * st.stand);
+        return [0.0, y, z];
+    }
     if !v.kind.passenger_attachments.is_empty() {
         let i = index.min(v.kind.passenger_attachments.len() - 1);
         let [x, y, z] = v.kind.passenger_attachments[i];

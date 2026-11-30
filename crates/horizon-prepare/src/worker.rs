@@ -31,7 +31,7 @@ impl Worker {
     pub(crate) fn new(run: &Run, name: &str, classes: &Path, cp: &str) -> Result<Self, String> {
         let mut command = java::command(&run.jdk.java);
         command.args(java::BATCH_OPTIONS).args([
-            "-Xmx2G",
+            java::heap_arg("2G").as_str(),
             "-cp",
             &format!(
                 "{}{}{}",

@@ -276,7 +276,7 @@ impl Game<'_> {
         }
     }
     /// `BeehiveBlockEntity.emptyAllLivingFromHive` with no player about.
-    pub(super) fn empty_hive(&mut self, at: [i32; 3], facing: [i32; 2], status: Release) {
+    pub(in crate::game) fn empty_hive(&mut self, at: [i32; 3], facing: [i32; 2], status: Release) {
         let key = (at[0], at[1], at[2]);
         let Some((lease, BlockEntity::Beehive(mut hive))) = self.world.block_entities.take(&key)
         else {

@@ -902,6 +902,51 @@ impl Game<'_> {
         }
     }
     /// `HopperBlockEntity.tryMoveInItem`.
+    pub(in crate::game) fn insert_stack_into_container(
+        &mut self,
+        pos: (i32, i32, i32),
+        mut stack: ItemStack,
+    ) -> Option<ItemStack> {
+        let view = self.containers().view(pos, false)?;
+        let len = view.len();
+        for slot in 0..len {
+            let Some(rest) = self.try_move_in_item(None, &view, stack, slot) else {
+                return None;
+            };
+            stack = rest;
+        }
+        Some(stack)
+    }
+
+    /// Takes a single item matching `pred` from a chest/container (unpacking any loot table first).
+    pub(in crate::game) fn take_matching_item_from_container(
+        &mut self,
+        pos: (i32, i32, i32),
+        pred: impl Fn(&ItemStack, &horizon_client::items::Items) -> bool,
+    ) -> Option<ItemStack> {
+        let view = self.containers().view(pos, false)?;
+        let len = view.len();
+        let items = self.items().clone();
+        for slot in 0..len {
+            self.unpack_inventory_slot(&view, slot);
+            let target = self.slot_mut_at(&view, slot)?;
+            if target.as_ref().is_some_and(|s| s.count > 0 && pred(s, &items)) {
+                let mut taken = target.as_ref().unwrap().clone();
+                taken.count = 1;
+                if let Some(s) = target.as_mut() {
+                    s.count -= 1;
+                    if s.count == 0 {
+                        *target = None;
+                    }
+                }
+                self.view_changed(&view);
+                return Some(taken);
+            }
+        }
+        None
+    }
+
+    /// `HopperBlockEntity.tryMoveInItem`.
     fn try_move_in_item(
         &mut self,
         from_hopper: Option<Pos>,

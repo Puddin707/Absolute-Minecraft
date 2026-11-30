@@ -321,6 +321,31 @@ pub const POTIONS: &[PotionDef] = &[
     p("weaving", "weaving", &[("weaving", 3600, 0)]),
     p("oozing", "oozing", &[("oozing", 3600, 0)]),
     p("infested", "infested", &[("infested", 3600, 0)]),
+    p(
+        "alexsmobs:knockback_resistance",
+        "knockback_resistance",
+        &[("alexsmobs:knockback_resistance", 3600, 0)],
+    ),
+    p(
+        "alexsmobs:long_knockback_resistance",
+        "knockback_resistance",
+        &[("alexsmobs:knockback_resistance", 9600, 0)],
+    ),
+    p(
+        "alexsmobs:strong_knockback_resistance",
+        "knockback_resistance",
+        &[("alexsmobs:knockback_resistance", 1800, 1)],
+    ),
+    p(
+        "alexsmobs:bug_pheromones",
+        "bug_pheromones",
+        &[("alexsmobs:bug_pheromones", 3600, 0)],
+    ),
+    p(
+        "alexsmobs:long_bug_pheromones",
+        "bug_pheromones",
+        &[("alexsmobs:bug_pheromones", 9600, 0)],
+    ),
 ];
 pub fn potion(id: &str) -> Option<&'static PotionDef> {
     let id = id.trim_start_matches("minecraft:");

@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "alexsmobs:maggot",
+    "alexsmobs:mosquito_proboscis"
+  ],
+  "result": {
+    "id": "alexsmobs:mosquito_larva",
+    "count": 1
+  }
+}

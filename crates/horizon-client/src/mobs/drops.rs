@@ -161,6 +161,7 @@ pub fn is_animal(s: Species) -> bool {
             | S::Frog
             | S::HappyGhast
             | S::Goat
+            | S::GrizzlyBear
             | S::Hoglin
             | S::Horse
             | S::Llama
@@ -173,6 +174,13 @@ pub fn is_animal(s: Species) -> bool {
             | S::Pig
             | S::PolarBear
             | S::Rabbit
+            | S::Roadrunner
+            | S::Crow
+            | S::Rattlesnake
+            | S::Raccoon
+            | S::BaldEagle
+            | S::Jerboa
+            | S::BlueJay
             | S::Sheep
             | S::SkeletonHorse
             | S::Sniffer

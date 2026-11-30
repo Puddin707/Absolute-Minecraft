@@ -19,6 +19,8 @@ use chrono::{DateTime, Local, NaiveDate};
 
 /// DefaultRolloverStrategy's default `max`: archives kept for one date.
 pub const MAX_ARCHIVES_PER_DAY: u32 = 7;
+/// The last run's log, uncompressed beside latest.log.
+pub const PREVIOUS_LOG: &str = "previous.log";
 /// Formatted lines kept in memory for crash reports.
 const RECENT: usize = 50;
 /// Warnings and errors one line of code may log in a [`FLOOD_WINDOW`]; past that they are counted,
@@ -98,6 +100,27 @@ pub fn game_home() -> PathBuf {
     match std::env::var_os("HORIZON_HOME").filter(|h| !h.is_empty()) {
         Some(h) => PathBuf::from(h),
         None => data_dir().join("horizon"),
+    }
+}
+
+/// What the game keeps apart from the player's folder: `HORIZON_PRIVATE`, else the game folder.
+/// Android shows the game folder in shared storage and keeps the prepared resources, the caches,
+/// the import inbox and the control endpoint in the app's own files.
+pub fn private_home() -> PathBuf {
+    match std::env::var_os("HORIZON_PRIVATE").filter(|h| !h.is_empty()) {
+        Some(h) => PathBuf::from(h),
+        None => game_home(),
+    }
+}
+
+/// Derived caches (`.horizon-cache`): in the folder the game runs in, or in `HORIZON_PRIVATE`
+/// when that is set apart (shared storage on Android has no symlinks for pack overlays).
+pub fn cache_dir() -> PathBuf {
+    match std::env::var_os("HORIZON_PRIVATE").filter(|h| !h.is_empty()) {
+        Some(h) => PathBuf::from(h).join(".horizon-cache"),
+        None => std::env::current_dir()
+            .unwrap_or_default()
+            .join(".horizon-cache"),
     }
 }
 
@@ -200,30 +223,51 @@ fn archive(dir: &Path, date: NaiveDate, text: &[u8]) -> io::Result<()> {
     gz.finish()?.sync_all()
 }
 
-/// Moves what `file` holds into an archive dated `date` and empties it. The file stays open
-/// (and locked), so this works on Windows too.
-fn roll(file: &mut File, dir: &Path, date: NaiveDate) -> io::Result<()> {
+/// Moves what `file` holds into an archive dated `date` and empties it; with `previous`, a copy
+/// stays as `previous.log` too. The file stays open (and locked), so this works on Windows too.
+fn roll(file: &mut File, dir: &Path, date: NaiveDate, previous: bool) -> io::Result<()> {
     let mut text = Vec::new();
     file.seek(SeekFrom::Start(0))?;
     file.read_to_end(&mut text)?;
+    let copied = if previous && !text.is_empty() {
+        fs::write(dir.join(PREVIOUS_LOG), &text)
+    } else {
+        Ok(())
+    };
     if !text.is_empty() {
         archive(dir, date, &text)?;
     }
     file.set_len(0)?;
     file.seek(SeekFrom::Start(0))?;
-    Ok(())
+    copied
 }
 
 /// The open `latest.log` and the lock that keeps it this game's.
 pub struct Latest {
     pub file: File,
     _lock: File,
+    dir: PathBuf,
+    /// The date of the last run's lines still in the file.
+    last_run: Option<NaiveDate>,
 }
 
-/// Opens `dir/latest.log` for this run, archiving the last run's. None when another Horizon
-/// using the same folder is writing it: that game keeps it, this one logs to stderr only. The
-/// lock is a separate file (`.lock`): Windows locks are mandatory, and a locked latest.log could
-/// not be read while the game runs.
+impl Latest {
+    /// Archives the last run's lines (keeping them as previous.log), once, before this run's first
+    /// line: until then they stay in latest.log, so a run that writes nothing (Android starting the
+    /// app again right after it ended it) does not leave it empty.
+    pub fn archive_last_run(&mut self) -> io::Result<()> {
+        let Some(date) = self.last_run.take() else {
+            return Ok(());
+        };
+        let rolled = roll(&mut self.file, &self.dir, date, true);
+        if rolled.is_err() {
+            self.file.seek(SeekFrom::End(0))?;
+        }
+        rolled
+    }
+}
+
+/// Opens `dir/latest.log` for this run, archiving the last run's when it writes.
 pub fn open_latest(dir: &Path) -> io::Result<Option<Latest>> {
     fs::create_dir_all(dir)?;
     let lock = OpenOptions::new()
@@ -234,18 +278,27 @@ pub fn open_latest(dir: &Path) -> io::Result<Option<Latest>> {
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => return Ok(None),
-        Err(fs::TryLockError::Error(e)) => return Err(e),
+        // A filesystem without file locks (Android's shared storage, ENOSYS): log unlocked.
+        Err(fs::TryLockError::Error(_)) => {}
     }
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(dir.join("latest.log"))?;
-    let modified = file.metadata()?.modified()?;
-    let date = DateTime::<Local>::from(modified).date_naive();
-    roll(&mut file, dir, date)?;
-    Ok(Some(Latest { file, _lock: lock }))
+    let metadata = file.metadata()?;
+    let last_run = if metadata.len() > 0 {
+        Some(DateTime::<Local>::from(metadata.modified()?).date_naive())
+    } else {
+        None
+    };
+    Ok(Some(Latest {
+        file,
+        _lock: lock,
+        dir: dir.to_owned(),
+        last_run,
+    }))
 }
 
 /// What the writer thread is told.
@@ -284,9 +337,17 @@ impl Writer {
                     if let Some(message) = message {
                         let _ = writeln!(stderr.lock(), "{message}");
                     }
+                    if let Some(latest) = &mut self.file
+                        && let Err(e) = latest.archive_last_run()
+                    {
+                        let _ = writeln!(
+                            stderr.lock(),
+                            "Horizon: could not archive the last run's log: {e}"
+                        );
+                    }
                     if date != self.date {
                         if let Some(latest) = &mut self.file
-                            && let Err(e) = roll(&mut latest.file, &self.dir, self.date)
+                            && let Err(e) = roll(&mut latest.file, &self.dir, self.date, false)
                         {
                             let _ = writeln!(
                                 stderr.lock(),

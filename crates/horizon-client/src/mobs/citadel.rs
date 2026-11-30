@@ -1,0 +1,1711 @@
+//! Citadel-compatible custom entity model & animation runtime for Alex's Mobs
+//! (`AdvancedEntityModel` / `AdvancedModelBox`), baking Mojang-format `Part` trees
+//! directly into Horizon's mob renderer without Java/Citadel dependencies.
+
+use super::{
+    Mob, Part, Polygon,
+    anim::{Poses, State},
+};
+use std::collections::HashMap;
+use std::f32::consts::PI;
+use std::sync::{Mutex, OnceLock};
+
+#[path = "citadel/pack1_models.rs"]
+pub mod pack1_models;
+#[path = "citadel/pack1_ai.rs"]
+pub mod pack1_ai;
+pub use pack1_models::{build_frontier_cap, pose_extra_armor_parts, setup_hand_bald_eagle};
+
+/// Keyframe animation active on a Grizzly Bear (`EntityGrizzlyBear.ANIMATION_*`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BearAnim {
+    #[default]
+    None,
+    Maul,
+    SwipeR,
+    SwipeL,
+    Sniff,
+}
+
+impl BearAnim {
+    pub const fn as_i32(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::Maul => 1,
+            Self::SwipeR => 2,
+            Self::SwipeL => 3,
+            Self::Sniff => 4,
+        }
+    }
+
+    pub const fn from_i32(v: i32) -> Self {
+        match v {
+            1 => Self::Maul,
+            2 => Self::SwipeR,
+            3 => Self::SwipeL,
+            4 => Self::Sniff,
+            _ => Self::None,
+        }
+    }
+}
+
+/// Shared per-mob animation progress synced from gameplay ticks (`0.0..=10.0` / `0.0..=5.0`).
+/// Keeps `prev_*` snapshots so render frames interpolate smoothly with `partialTick` (`s.partial`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AnimProgress {
+    pub prev_sit: f32,
+    pub sit: f32,
+    pub prev_stand: f32,
+    pub stand: f32,
+    pub prev_fly: f32,
+    pub fly: f32,
+    pub prev_attack: f32,
+    pub attack: f32,
+    pub eating: bool,
+    pub honey: bool,
+    pub snowy: bool,
+    pub freddy: bool,
+    pub meep: bool,
+    pub bear_anim: BearAnim,
+    /// Integer tick of the active Citadel `IAnimatedEntity` animation (`getAnimationTick`).
+    pub bear_anim_tick: i32,
+    // Pack 1 animation & render states:
+    pub prev_curl: f32,
+    pub curl: f32,
+    pub rattling: bool,
+    pub tongue_ticks: i32,
+    pub bite_tick: i32,
+    pub in_nether: bool,
+    pub prev_beg: f32,
+    pub beg: f32,
+    pub prev_wash: f32,
+    pub wash: f32,
+    pub carpet_color: i32,
+    pub dark_eyes: bool,
+    pub is_rigby: bool,
+    pub prev_tackle: f32,
+    pub tackle: f32,
+    pub prev_swoop: f32,
+    pub swoop: f32,
+    pub prev_flap: f32,
+    pub flap: f32,
+    pub prev_bird_pitch: f32,
+    pub bird_pitch: f32,
+    pub has_cap: bool,
+    pub is_launched: bool,
+    pub prev_sleep: f32,
+    pub sleep: f32,
+    pub prev_jump: f32,
+    pub jump: f32,
+    pub prev_rebound: f32,
+    pub rebound: f32,
+    pub prev_dance: f32,
+    pub dance: f32,
+    pub has_maracas: bool,
+    pub headless: bool,
+    pub wing_flap: i32,
+    pub prev_crest: f32,
+    pub crest: f32,
+    pub feed_time: i32,
+    pub sing_time: i32,
+    pub is_shiny: bool,
+    pub prev_squish: f32,
+    pub squish: f32,
+    pub depressurized: bool,
+    pub blobfish_scale: f32,
+    pub prev_shoot: f32,
+    pub shoot: f32,
+    pub blood_level: i32,
+    pub sick: bool,
+    pub from_fly: bool,
+}
+
+impl AnimProgress {
+    /// Snapshots current values into `prev_*` at the start of every 20Hz gameplay tick
+    /// (mirrors Citadel/Alex's Mobs `prevSitProgress = sitProgress`, etc.).
+    #[inline]
+    pub fn begin_tick(&mut self) {
+        self.prev_sit = self.sit;
+        self.prev_stand = self.stand;
+        self.prev_fly = self.fly;
+        self.prev_attack = self.attack;
+        self.prev_curl = self.curl;
+        self.prev_beg = self.beg;
+        self.prev_wash = self.wash;
+        self.prev_tackle = self.tackle;
+        self.prev_swoop = self.swoop;
+        self.prev_flap = self.flap;
+        self.prev_bird_pitch = self.bird_pitch;
+        self.prev_sleep = self.sleep;
+        self.prev_jump = self.jump;
+        self.prev_rebound = self.rebound;
+        self.prev_dance = self.dance;
+        self.prev_crest = self.crest;
+        self.prev_squish = self.squish;
+        self.prev_shoot = self.shoot;
+    }
+}
+
+static ANIM_STATE: OnceLock<Mutex<HashMap<u32, AnimProgress>>> = OnceLock::new();
+
+/// Built-in Citadel/Alex's Mobs entity types natively supported as first-class Horizon species.
+pub fn is_citadel_type(id: &str) -> bool {
+    matches!(
+        id,
+        "alexsmobs:grizzly_bear" | "alexsmobs:roadrunner" | "alexsmobs:crow"
+    ) || pack1_models::is_pack1_citadel_type(id)
+}
+
+fn anim_map() -> &'static Mutex<HashMap<u32, AnimProgress>> {
+    ANIM_STATE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn set_anim_progress(mob_id: u32, state: AnimProgress) {
+    if let Ok(mut map) = anim_map().lock() {
+        map.insert(mob_id, state);
+    }
+}
+
+pub fn remove_anim_progress(mob_id: u32) {
+    if let Ok(mut map) = anim_map().lock() {
+        map.remove(&mob_id);
+    }
+}
+
+pub fn get_anim_progress(m: &Mob) -> AnimProgress {
+    anim_progress(m)
+}
+
+pub fn pack1_models_sombrero_dance(m: &Mob, partial: f32) -> f32 {
+    let st = anim_progress(m);
+    st.prev_dance + (st.dance - st.prev_dance) * partial
+}
+
+fn anim_progress(m: &Mob) -> AnimProgress {
+    let stored = anim_map()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&m.id).copied());
+    if let Some(s) = stored {
+        return s;
+    }
+    let angry = m.extra.anger > 0 || m.extra.angry_at.is_some();
+    let sit = if m.extra.sitting { 10.0 } else { 0.0 };
+    let stand = if angry && m.kind.id == "alexsmobs:grizzly_bear" {
+        10.0
+    } else {
+        0.0
+    };
+    let fly = if !m.on_ground
+        && !m.is_baby()
+        && m.extra.flag
+        && matches!(
+            m.kind.id.as_str(),
+            "alexsmobs:crow"
+                | "alexsmobs:fly"
+                | "alexsmobs:bald_eagle"
+                | "alexsmobs:blue_jay"
+                | "alexsmobs:crimson_mosquito"
+        )
+    {
+        5.0
+    } else {
+        0.0
+    };
+    let carpet_color = if m.kind.id == "alexsmobs:raccoon" && m.extra.variant > 0 {
+        i32::from(m.extra.variant - 1)
+    } else {
+        -1
+    };
+    AnimProgress {
+        prev_sit: sit,
+        sit,
+        prev_stand: stand,
+        stand,
+        prev_fly: fly,
+        fly,
+        prev_attack: 0.0,
+        attack: 0.0,
+        eating: false,
+        honey: m.extra.flag && m.kind.id == "alexsmobs:grizzly_bear",
+        snowy: m.extra.flag2 && m.kind.id == "alexsmobs:grizzly_bear",
+        freddy: m.extra.variant == 3,
+        meep: m.extra.flag && m.kind.id == "alexsmobs:roadrunner",
+        carpet_color,
+        is_rigby: m.kind.id == "alexsmobs:raccoon"
+            && m.custom_name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case("rigby")),
+        has_cap: m.kind.id == "alexsmobs:bald_eagle" && m.extra.flag2,
+        depressurized: m.kind.id == "alexsmobs:blobfish" && m.extra.flag,
+        blobfish_scale: if m.kind.id == "alexsmobs:blobfish" {
+            m.model_scale().max(0.5)
+        } else {
+            1.0
+        },
+        blood_level: if m.kind.id == "alexsmobs:crimson_mosquito" {
+            i32::from(m.extra.variant.min(4))
+        } else {
+            0
+        },
+        from_fly: m.kind.id == "alexsmobs:crimson_mosquito" && m.extra.flag2,
+        sick: m.kind.id == "alexsmobs:crimson_mosquito" && (m.extra.ints[1] & 2) != 0,
+        is_shiny: m.kind.id == "alexsmobs:blue_jay" && m.extra.variant == 1,
+        has_maracas: m.kind.id == "alexsmobs:cockroach" && (m.extra.variant & 1) != 0,
+        headless: m.kind.id == "alexsmobs:cockroach" && m.extra.flag2,
+        rattling: m.kind.id == "alexsmobs:rattlesnake" && m.extra.flag2,
+        dark_eyes: m.kind.id == "alexsmobs:raccoon",
+        ..Default::default()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Citadel cuboid geometry builder (Mojang ModelPart.Cube UV & winding order)
+// ---------------------------------------------------------------------------
+
+const FACES: [([usize; 4], [f32; 3]); 6] = [
+    ([5, 4, 0, 1], [0.0, -1.0, 0.0]), // Up (-Y)
+    ([2, 3, 7, 6], [0.0, 1.0, 0.0]),  // Down (+Y)
+    ([0, 4, 7, 3], [-1.0, 0.0, 0.0]), // West (-X)
+    ([1, 0, 3, 2], [0.0, 0.0, -1.0]), // North (-Z)
+    ([5, 1, 2, 6], [1.0, 0.0, 0.0]),  // East (+X)
+    ([4, 5, 6, 7], [0.0, 0.0, 1.0]),  // South (+Z)
+];
+
+const CORNER: [[bool; 3]; 8] = [
+    [false, false, false],
+    [true, false, false],
+    [true, true, false],
+    [false, true, false],
+    [false, false, true],
+    [true, false, true],
+    [true, true, true],
+    [false, true, true],
+];
+
+fn box_rects([u, v]: [f32; 2], [w, h, d]: [f32; 3]) -> [[f32; 4]; 6] {
+    let (u1, u2, u3, u4, u5) = (
+        u + d,
+        u + d + w,
+        u + d + w + w,
+        u + d + w + d,
+        u + 2.0 * (d + w),
+    );
+    let (v1, v2) = (v + d, v + d + h);
+    [
+        [u1, v, u2, v1],
+        [u2, v1, u3, v],
+        [u, v1, u1, v2],
+        [u1, v1, u2, v2],
+        [u2, v1, u4, v2],
+        [u4, v1, u5, v2],
+    ]
+}
+
+fn add_box(
+    out: &mut Vec<Polygon>,
+    tex: [f32; 2],
+    origin: [f32; 3],
+    dims: [f32; 3],
+    uv: [f32; 2],
+    inflate: f32,
+    mirror: bool,
+) {
+    let mut lo = [
+        origin[0] - inflate,
+        origin[1] - inflate,
+        origin[2] - inflate,
+    ];
+    let mut hi = [
+        origin[0] + dims[0] + inflate,
+        origin[1] + dims[1] + inflate,
+        origin[2] + dims[2] + inflate,
+    ];
+    if mirror {
+        std::mem::swap(&mut lo[0], &mut hi[0]);
+    }
+    let corner = |i: usize| -> [f32; 3] {
+        std::array::from_fn(|a| if CORNER[i][a] { hi[a] } else { lo[a] })
+    };
+    let rects = box_rects(uv, dims);
+    for ((corners, base_normal), [u1, v1, u2, v2]) in FACES.iter().zip(rects) {
+        let uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
+        let mut vertices: [[f32; 5]; 4] = std::array::from_fn(|k| {
+            let [x, y, z] = corner(corners[k]);
+            [x, y, z, uvs[k].0 / tex[0], uvs[k].1 / tex[1]]
+        });
+        let mut normal = *base_normal;
+        if mirror {
+            vertices.reverse();
+            normal[0] = -normal[0];
+        }
+        out.push(Polygon {
+            normal,
+            vertices,
+            cull_back: false,
+        });
+    }
+}
+
+struct BoxBuilder {
+    tex: [f32; 2],
+}
+
+impl BoxBuilder {
+    fn new(w: f32, h: f32) -> Self {
+        Self { tex: [w, h] }
+    }
+
+    fn part(
+        &self,
+        name: &str,
+        pos: [f32; 3],
+        rot: [f32; 3],
+        boxes: &[([f32; 3], [f32; 3], [f32; 2], f32, bool)],
+        children: Vec<Part>,
+    ) -> Part {
+        let mut polygons = Vec::with_capacity(boxes.len() * 6);
+        for &(origin, dims, uv, inflate, mirror) in boxes {
+            add_box(&mut polygons, self.tex, origin, dims, uv, inflate, mirror);
+        }
+        Part {
+            name: name.to_owned(),
+            pose: [pos[0], pos[1], pos[2], rot[0], rot[1], rot[2], 1.0, 1.0, 1.0],
+            polygons,
+            children,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Citadel Models (Đợt 0: Grizzly Bear, Roadrunner, Crow)
+// ---------------------------------------------------------------------------
+
+fn build_grizzly_bear_model() -> Part {
+    let b = BoxBuilder::new(128.0, 128.0);
+    let snout = b.part(
+        "snout",
+        [0.0, 0.0, -6.0],
+        [0.0, 0.0, 0.0],
+        &[([-2.0, 0.0, -5.0], [4.0, 5.0, 5.0], [0.0, 17.0], 0.0, false)],
+        vec![],
+    );
+    let left_ear = b.part(
+        "left_ear",
+        [3.5, -5.0, -3.0],
+        [0.0, 0.0, 0.0],
+        &[([-1.5, -2.0, -1.0], [3.0, 2.0, 2.0], [14.0, 17.0], 0.0, false)],
+        vec![],
+    );
+    let right_ear = b.part(
+        "right_ear",
+        [-3.5, -5.0, -3.0],
+        [0.0, 0.0, 0.0],
+        &[([-1.5, -2.0, -1.0], [3.0, 2.0, 2.0], [14.0, 17.0], 0.0, true)],
+        vec![],
+    );
+    let hat = b.part(
+        "hat",
+        [0.0, -5.0, -4.0],
+        [0.0, 0.0, 0.0],
+        &[
+            ([-3.0, -1.0, -1.0], [6.0, 1.0, 6.0], [0.0, 57.0], 0.0, false),
+            ([-2.0, -5.0, 0.0], [4.0, 4.0, 4.0], [0.0, 48.0], 0.0, false),
+        ],
+        vec![],
+    );
+    let head = b.part(
+        "head",
+        [0.0, -0.8, -21.0],
+        [0.0, 0.0, 0.0],
+        &[([-5.0, -5.0, -6.0], [10.0, 10.0, 8.0], [57.0, 0.0], 0.0, false)],
+        vec![snout, left_ear, right_ear, hat],
+    );
+    let midbody = b.part(
+        "midbody",
+        [0.0, 0.5, -4.0],
+        [0.0, 0.0, 0.0],
+        &[([-8.0, -8.5, -6.0], [16.0, 17.0, 12.0], [27.0, 99.0], 0.1, false)],
+        vec![],
+    );
+    let left_leg = b.part(
+        "left_leg",
+        [3.8, 8.0, 4.0],
+        [0.0, 0.0, 0.0],
+        &[([-3.0, 0.0, -3.0], [6.0, 11.0, 8.0], [0.0, 76.0], 0.0, false)],
+        vec![],
+    );
+    let right_leg = b.part(
+        "right_leg",
+        [-3.8, 8.0, 4.0],
+        [0.0, 0.0, 0.0],
+        &[([-3.0, 0.0, -3.0], [6.0, 11.0, 8.0], [0.0, 76.0], 0.0, true)],
+        vec![],
+    );
+    let left_arm = b.part(
+        "left_arm",
+        [4.5, 4.0, -13.0],
+        [0.0, 0.0, 0.0],
+        &[([-3.0, -3.0, -3.0], [6.0, 18.0, 7.0], [74.0, 78.0], 0.0, false)],
+        vec![],
+    );
+    let microphone = b.part(
+        "microphone",
+        [0.0, 13.0, -3.0],
+        [0.0, 0.0, 0.0],
+        &[
+            ([-1.0, -1.0, -4.0], [2.0, 2.0, 5.0], [0.0, 0.0], 0.0, false),
+            ([-1.5, -1.5, -6.0], [3.0, 3.0, 3.0], [15.0, 0.0], 0.0, false),
+        ],
+        vec![],
+    );
+    let right_arm = b.part(
+        "right_arm",
+        [-4.5, 4.0, -13.0],
+        [0.0, 0.0, 0.0],
+        &[([-3.0, -3.0, -3.0], [6.0, 18.0, 7.0], [74.0, 78.0], 0.0, true)],
+        vec![microphone],
+    );
+    let body = b.part(
+        "body",
+        [0.0, -19.0, 6.0],
+        [0.0, 0.0, 0.0],
+        &[
+            ([-7.0, -7.0, -19.0], [14.0, 15.0, 28.0], [0.0, 0.0], 0.0, false),
+            ([-6.0, 8.0, -19.0], [12.0, 3.0, 28.0], [0.0, 44.0], 0.0, false),
+        ],
+        vec![midbody, head, left_leg, right_leg, left_arm, right_arm],
+    );
+    b.part("root", [0.0, 24.0, 0.0], [0.0, 0.0, 0.0], &[], vec![body])
+}
+
+fn build_roadrunner_model() -> Part {
+    let b = BoxBuilder::new(64.0, 64.0);
+    let left_wing = b.part(
+        "left_wing",
+        [2.0, -1.0, -3.0],
+        [-0.0873, 0.1309, -0.1745],
+        &[([0.0, 0.0, 0.0], [0.0, 4.0, 11.0], [0.0, 14.0], 0.0, false)],
+        vec![],
+    );
+    let right_wing = b.part(
+        "right_wing",
+        [-2.0, -1.0, -3.0],
+        [-0.0873, -0.1309, 0.1745],
+        &[([0.0, 0.0, 0.0], [0.0, 4.0, 11.0], [0.0, 14.0], 0.0, true)],
+        vec![],
+    );
+    let tail = b.part(
+        "tail",
+        [0.0, -1.6, 4.0],
+        [0.6545, 0.0, 0.0],
+        &[([-4.0, 0.0, 0.0], [8.0, 0.0, 13.0], [0.0, 0.0], 0.0, false)],
+        vec![],
+    );
+    let beak = b.part(
+        "beak",
+        [0.0, -4.5, -0.8],
+        [-0.3491, 0.0, 0.0],
+        &[
+            ([-0.5, -0.5, -4.2], [1.0, 1.0, 4.0], [12.0, 14.0], 0.0, false),
+            ([-1.0, -0.1, -2.1], [2.0, 1.0, 2.0], [47.0, 22.0], 0.0, false),
+        ],
+        vec![],
+    );
+    let neck = b.part(
+        "neck",
+        [0.0, -0.7, -2.9],
+        [0.6545, 0.0, 0.0],
+        &[
+            ([-1.5, -6.0, -1.3], [3.0, 8.0, 3.0], [0.0, 0.0], 0.0, false),
+            ([0.0, -8.0, -1.3], [0.0, 4.0, 5.0], [0.0, 14.0], 0.0, false),
+        ],
+        vec![beak],
+    );
+    let right_spin = b.part(
+        "right_spin",
+        [-1.5, 4.5, 1.5],
+        [0.5236, 0.0, 0.0],
+        &[([-1.0, -2.5, -2.5], [2.0, 5.0, 5.0], [42.0, 9.0], 0.0, true)],
+        vec![],
+    );
+    let left_spin = b.part(
+        "left_spin",
+        [1.5, 4.5, 1.5],
+        [0.5236, 0.0, 0.0],
+        &[([-1.0, -2.5, -2.5], [2.0, 5.0, 5.0], [42.0, 9.0], 0.0, false)],
+        vec![],
+    );
+    let left_foot = b.part(
+        "left_foot",
+        [0.0, 4.0, 0.0],
+        [-0.9599, 0.0, 0.0],
+        &[([-1.5, -2.5, 0.0], [3.0, 5.0, 0.0], [23.0, 14.0], 0.0, false)],
+        vec![],
+    );
+    let left_knee = b.part(
+        "left_knee",
+        [0.0, 2.0, 0.0],
+        [-1.1781, 0.0, 0.0],
+        &[([-0.5, 0.0, 0.0], [1.0, 4.0, 0.0], [0.0, 14.0], 0.0, false)],
+        vec![left_foot],
+    );
+    let left_leg = b.part(
+        "left_leg",
+        [1.5, 2.0, 3.0],
+        [0.5672, 0.0, 0.0],
+        &[([-0.5, 0.0, 0.0], [1.0, 2.0, 0.0], [0.0, 0.0], 0.0, false)],
+        vec![left_knee],
+    );
+    let right_foot = b.part(
+        "right_foot",
+        [0.0, 4.0, 0.0],
+        [-0.9599, 0.0, 0.0],
+        &[([-1.5, -2.5, 0.0], [3.0, 5.0, 0.0], [23.0, 14.0], 0.0, true)],
+        vec![],
+    );
+    let right_knee = b.part(
+        "right_knee",
+        [0.0, 2.0, 0.0],
+        [-1.1781, 0.0, 0.0],
+        &[([-0.5, 0.0, 0.0], [1.0, 4.0, 0.0], [0.0, 14.0], 0.0, true)],
+        vec![right_foot],
+    );
+    let right_leg = b.part(
+        "right_leg",
+        [-1.5, 2.0, 3.0],
+        [0.5672, 0.0, 0.0],
+        &[([-0.5, 0.0, 0.0], [1.0, 2.0, 0.0], [0.0, 0.0], 0.0, true)],
+        vec![right_knee],
+    );
+    let body = b.part(
+        "body",
+        [0.0, -7.0, 0.0],
+        [0.0, 0.0, 0.0],
+        &[([-2.0, -2.0, -3.0], [4.0, 4.0, 7.0], [23.0, 14.0], 0.0, false)],
+        vec![
+            left_wing,
+            right_wing,
+            tail,
+            neck,
+            right_spin,
+            left_spin,
+            left_leg,
+            right_leg,
+        ],
+    );
+    b.part("root", [0.0, 24.0, 0.0], [0.0, 0.0, 0.0], &[], vec![body])
+}
+
+fn build_crow_model() -> Part {
+    let b = BoxBuilder::new(32.0, 32.0);
+    let leg_left = b.part(
+        "leg_left",
+        [0.9, 0.0, 0.0],
+        [0.5672, 0.0, 0.0],
+        &[([-0.5, -2.0, -2.0], [1.0, 2.0, 3.0], [0.0, 17.0], 0.0, false)],
+        vec![],
+    );
+    let leg_right = b.part(
+        "leg_right",
+        [-0.9, 0.0, 0.0],
+        [0.5672, 0.0, 0.0],
+        &[([-0.5, -2.0, -2.0], [1.0, 2.0, 3.0], [0.0, 17.0], 0.0, true)],
+        vec![],
+    );
+    let wing_left = b.part(
+        "wing_left",
+        [1.5, -4.9, 1.7],
+        [0.0436, 0.0, 0.0],
+        &[([-0.5, 0.0, -1.7], [1.0, 6.0, 3.0], [13.0, 13.0], 0.0, false)],
+        vec![],
+    );
+    let wing_right = b.part(
+        "wing_right",
+        [-1.5, -4.9, 1.7],
+        [0.0436, 0.0, 0.0],
+        &[([-0.5, 0.0, -1.7], [1.0, 6.0, 3.0], [13.0, 13.0], 0.0, true)],
+        vec![],
+    );
+    let tail = b.part(
+        "tail",
+        [0.0, -0.1, 3.0],
+        [-0.1309, 0.0, 0.0],
+        &[([-1.5, 0.0, -2.0], [3.0, 4.0, 2.0], [13.0, 0.0], -0.1, false)],
+        vec![],
+    );
+    let beak = b.part(
+        "beak",
+        [0.0, -1.4, -1.9],
+        [0.0, 0.0, 0.0],
+        &[([-0.5, -1.0, -1.8], [1.0, 2.0, 3.0], [13.0, 7.0], 0.0, false)],
+        vec![],
+    );
+    let head = b.part(
+        "head",
+        [0.0, -4.8, 1.7],
+        [-0.7418, 0.0, 0.0],
+        &[([-1.5, -2.8, -1.5], [3.0, 4.0, 3.0], [0.0, 9.0], -0.2, false)],
+        vec![beak],
+    );
+    let body = b.part(
+        "body",
+        [0.0, -2.1, 0.0],
+        [1.0036, 0.0, 0.0],
+        &[([-1.5, -5.0, 0.0], [3.0, 5.0, 3.0], [0.0, 0.0], 0.0, false)],
+        vec![leg_left, leg_right, wing_left, wing_right, tail, head],
+    );
+    b.part("root", [0.0, 24.0, 0.0], [0.0, 0.0, 0.0], &[], vec![body])
+}
+
+pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64) {
+    match id {
+        "alexsmobs:grizzly_bear" => (1.7, 1.9, 1.4),
+        "alexsmobs:roadrunner" => (0.65, 0.9, 0.75),
+        "alexsmobs:crow" => (0.45, 0.55, 0.45),
+        _ => pack1_models::override_dimensions_pack1(id).unwrap_or((w, h, eye)),
+    }
+}
+
+/// Dynamic hitbox override (`EntityGrizzlyBear.STANDING_SIZE` = `1.7 x 2.75` when rear-up).
+pub fn standing_override(m: &Mob) -> Option<(f32, f32, f32)> {
+    if m.kind.id == "alexsmobs:grizzly_bear"
+        && (m.extra.ints[0] != 0 || anim_progress(m).stand > 5.0)
+    {
+        return Some((1.7, 2.75, 2.35));
+    }
+    None
+}
+
+/// Builds Citadel/Alex's Mobs `ModelRoadrunnerBoots` (`64x32` with `featherr` and `featherl` wing boxes).
+pub fn build_roadrunner_boots(base: &Part) -> Part {
+    fn attach_wing(part: &mut Part) {
+        if part.name == "right_leg" {
+            let mut polygons = Vec::new();
+            add_box(
+                &mut polygons,
+                [64.0, 32.0],
+                [-3.0, -7.5, 0.0],
+                [3.0, 8.0, 0.0],
+                [20.0, 22.0],
+                0.0,
+                false,
+            );
+            part.children.push(Part {
+                name: "featherr".to_owned(),
+                pose: [
+                    -1.5,
+                    9.5,
+                    0.4,
+                    0.0,
+                    0.977_384_4,
+                    -0.312_763,
+                    1.0,
+                    1.0,
+                    1.0,
+                ],
+                polygons,
+                children: Vec::new(),
+            });
+        } else if part.name == "left_leg" {
+            let mut polygons = Vec::new();
+            add_box(
+                &mut polygons,
+                [64.0, 32.0],
+                [0.0, -7.4, 0.0],
+                [3.0, 8.0, 0.0],
+                [20.0, 22.0],
+                0.0,
+                true,
+            );
+            part.children.push(Part {
+                name: "featherl".to_owned(),
+                pose: [
+                    1.5,
+                    9.5,
+                    -0.4,
+                    0.0,
+                    -0.977_384_4,
+                    0.312_763,
+                    1.0,
+                    1.0,
+                    1.0,
+                ],
+                polygons,
+                children: Vec::new(),
+            });
+        }
+        for child in &mut part.children {
+            attach_wing(child);
+        }
+    }
+    let mut cloned = base.clone();
+    attach_wing(&mut cloned);
+    cloned
+}
+
+pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
+    static GRIZZLY: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+    static ROADRUNNER: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+    static CROW: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+
+    match id {
+        "alexsmobs:grizzly_bear" => Some(GRIZZLY.get_or_init(|| build_grizzly_bear_model().into()).clone()),
+        "alexsmobs:roadrunner" => Some(ROADRUNNER.get_or_init(|| build_roadrunner_model().into()).clone()),
+        "alexsmobs:crow" => Some(CROW.get_or_init(|| build_crow_model().into()).clone()),
+        _ => pack1_models::model(id),
+    }
+}
+
+pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
+    match m.kind.id.as_str() {
+        "alexsmobs:grizzly_bear" => {
+            let st = anim_progress(m);
+            let tex = if st.freddy {
+                "alexsmobs:entity/grizzly_bear_freddy"
+            } else {
+                "alexsmobs:entity/grizzly_bear"
+            };
+            Some(("alexsmobs:grizzly_bear#main", tex))
+        }
+        "alexsmobs:roadrunner" => {
+            let st = anim_progress(m);
+            let tex = if st.meep {
+                "alexsmobs:entity/roadrunner_meep"
+            } else {
+                "alexsmobs:entity/roadrunner"
+            };
+            Some(("alexsmobs:roadrunner#main", tex))
+        }
+        "alexsmobs:crow" => Some(("alexsmobs:crow#main", "alexsmobs:entity/crow")),
+        _ => pack1_models::body(m),
+    }
+}
+
+/// Citadel/Alex's Mobs overlay render layers (`LayerGrizzlyHoney`, `RenderGrizzlyBear.LayerSnow`).
+pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
+    let mut out = Vec::new();
+    if m.kind.id == "alexsmobs:grizzly_bear" {
+        let st = anim_progress(m);
+        if st.honey {
+            out.push(super::render::Layer {
+                model: "alexsmobs:grizzly_bear#main".into(),
+                texture: "alexsmobs:entity/grizzly_bear_honey".into(),
+                color: 0xFFFF_FFFF,
+                full_bright: false,
+                scroll: 0.0,
+            });
+        }
+        if st.snowy {
+            out.push(super::render::Layer {
+                model: "alexsmobs:grizzly_bear#main".into(),
+                texture: "alexsmobs:entity/grizzly_bear_snowy".into(),
+                color: 0xFFFF_FFFF,
+                full_bright: false,
+                scroll: 0.0,
+            });
+        }
+        if m.extra.variant == 4 && m.age % 6 <= 2 {
+            out.push(super::render::Layer {
+                model: "alexsmobs:grizzly_bear#main".into(),
+                texture: "alexsmobs:entity/grizzly_bear_freddy_eyes".into(),
+                color: 0x1AFF_FFFF,
+                full_bright: true,
+                scroll: 0.0,
+            });
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Citadel Animation Engine (exact 1:1 port of AdvancedModelBox,
+// AdvancedEntityModel, and ModelAnimator from AlexModGuy/Citadel)
+// ---------------------------------------------------------------------------
+
+#[inline]
+pub fn rad(deg: f32) -> f32 {
+    deg * (PI / 180.0)
+}
+
+#[inline]
+fn lerp(prev: f32, curr: f32, partial: f32) -> f32 {
+    prev + (curr - prev) * partial
+}
+
+/// Exact port of `AdvancedModelBox.calculateRotation`:
+/// `float rotation = (Mth.cos(f * speed + offset) * degree * f1) + (weight * f1);`
+/// `return invert ? -rotation : rotation;`
+#[inline]
+pub fn calculate_rotation(
+    speed: f32,
+    degree: f32,
+    invert: bool,
+    offset: f32,
+    weight: f32,
+    f: f32,
+    f1: f32,
+) -> f32 {
+    let rotation = (f * speed + offset).cos() * degree * f1 + weight * f1;
+    if invert { -rotation } else { rotation }
+}
+
+/// `AdvancedEntityModel.walk`: rotates `part` along the X axis (`rotateAngleX`).
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn walk(
+    p: &mut Poses,
+    part: &str,
+    speed: f32,
+    degree: f32,
+    invert: bool,
+    offset: f32,
+    weight: f32,
+    f: f32,
+    f1: f32,
+) {
+    p.get(part)[3] += calculate_rotation(speed, degree, invert, offset, weight, f, f1);
+}
+
+/// `AdvancedEntityModel.swing`: rotates `part` along the Y axis (`rotateAngleY`).
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn swing(
+    p: &mut Poses,
+    part: &str,
+    speed: f32,
+    degree: f32,
+    invert: bool,
+    offset: f32,
+    weight: f32,
+    f: f32,
+    f1: f32,
+) {
+    p.get(part)[4] += calculate_rotation(speed, degree, invert, offset, weight, f, f1);
+}
+
+/// `AdvancedEntityModel.flap`: rotates `part` along the Z axis (`rotateAngleZ`).
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn flap(
+    p: &mut Poses,
+    part: &str,
+    speed: f32,
+    degree: f32,
+    invert: bool,
+    offset: f32,
+    weight: f32,
+    f: f32,
+    f1: f32,
+) {
+    p.get(part)[5] += calculate_rotation(speed, degree, invert, offset, weight, f, f1);
+}
+
+/// `AdvancedEntityModel.bob`: translates `part` along Y (`rotationPointY`).
+#[inline]
+pub fn bob(p: &mut Poses, part: &str, speed: f32, degree: f32, bounce: bool, f: f32, f1: f32) {
+    let val = if bounce {
+        -(f * speed).sin().abs() * f1 * degree
+    } else {
+        (f * speed).sin() * f1 * degree - f1 * degree
+    };
+    p.get(part)[1] += val;
+}
+
+/// `AdvancedEntityModel.chainWave`: wave motion along X across chained body/tail segments.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn chain_wave(
+    p: &mut Poses,
+    parts: &[&str],
+    speed: f32,
+    degree: f32,
+    root_offset: f64,
+    f: f32,
+    f1: f32,
+) {
+    let number_of_segments = parts.len() as f32;
+    let offset = ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
+    for (i, part) in parts.iter().enumerate() {
+        p.get(part)[3] += calculate_rotation(speed, degree, false, offset * i as f32, 0.0, f, f1);
+    }
+}
+
+/// `AdvancedEntityModel.chainSwing`: swing motion along Y across chained body/tail segments.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn chain_swing(
+    p: &mut Poses,
+    parts: &[&str],
+    speed: f32,
+    degree: f32,
+    root_offset: f64,
+    f: f32,
+    f1: f32,
+) {
+    let number_of_segments = parts.len() as f32;
+    let offset = ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
+    for (i, part) in parts.iter().enumerate() {
+        p.get(part)[4] += calculate_rotation(speed, degree, false, offset * i as f32, 0.0, f, f1);
+    }
+}
+
+/// `AdvancedEntityModel.chainFlap`: flap motion along Z across chained segments.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn chain_flap(
+    p: &mut Poses,
+    parts: &[&str],
+    speed: f32,
+    degree: f32,
+    root_offset: f64,
+    f: f32,
+    f1: f32,
+) {
+    let number_of_segments = parts.len() as f32;
+    let offset = ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
+    for (i, part) in parts.iter().enumerate() {
+        p.get(part)[5] += calculate_rotation(speed, degree, false, offset * i as f32, 0.0, f, f1);
+    }
+}
+
+/// `AdvancedEntityModel.faceTarget`: distributes look yaw/pitch evenly across `parts`.
+#[inline]
+pub fn face_target(p: &mut Poses, yaw: f32, pitch: f32, divisor: f32, parts: &[&str]) {
+    let f = rad(yaw) / divisor;
+    let f1 = rad(pitch) / divisor;
+    for part in parts {
+        let pose = p.get(part);
+        pose[4] += f;
+        pose[3] += f1;
+    }
+}
+
+/// `AdvancedEntityModel.progressRotationPrev`.
+#[inline]
+pub fn progress_rotation_prev(
+    p: &mut Poses,
+    part: &str,
+    progress: f32,
+    rx: f32,
+    ry: f32,
+    rz: f32,
+    max_progress: f32,
+) {
+    if progress == 0.0 || max_progress == 0.0 {
+        return;
+    }
+    let ratio = progress / max_progress;
+    let pose = p.get(part);
+    pose[3] += ratio * rx;
+    pose[4] += ratio * ry;
+    pose[5] += ratio * rz;
+}
+
+/// `AdvancedEntityModel.progressPositionPrev`.
+#[inline]
+pub fn progress_position_prev(
+    p: &mut Poses,
+    part: &str,
+    progress: f32,
+    x: f32,
+    y: f32,
+    z: f32,
+    max_progress: f32,
+) {
+    if progress == 0.0 || max_progress == 0.0 {
+        return;
+    }
+    let ratio = progress / max_progress;
+    let pose = p.get(part);
+    pose[0] += ratio * x;
+    pose[1] += ratio * y;
+    pose[2] += ratio * z;
+}
+
+/// Exact port of Citadel's `ModelAnimator` (`com.github.alexthe666.citadel.client.model.ModelAnimator`),
+/// including `sin(tick * PI / 2)` easing, `partialTick` interpolation, `rotate`, `move_part`,
+/// `start_keyframe`, `set_static_keyframe`, and `reset_keyframe`.
+pub struct ModelAnimator<'a> {
+    poses: &'a mut Poses,
+    anim_tick: i32,
+    partial_tick: f32,
+    temp_tick: i32,
+    prev_temp_tick: i32,
+    transform: HashMap<&'static str, [f32; 6]>,
+    prev_transform: HashMap<&'static str, [f32; 6]>,
+}
+
+impl<'a> ModelAnimator<'a> {
+    pub fn new(poses: &'a mut Poses, anim_tick: i32, partial_tick: f32) -> Self {
+        Self {
+            poses,
+            anim_tick,
+            partial_tick,
+            temp_tick: 0,
+            prev_temp_tick: 0,
+            transform: HashMap::new(),
+            prev_transform: HashMap::new(),
+        }
+    }
+
+    pub fn start_keyframe(&mut self, duration: i32) {
+        self.prev_temp_tick = self.temp_tick;
+        self.temp_tick += duration;
+    }
+
+    pub fn set_static_keyframe(&mut self, duration: i32) {
+        self.start_keyframe(duration);
+        self.end_keyframe_inner(true);
+    }
+
+    pub fn reset_keyframe(&mut self, duration: i32) {
+        self.start_keyframe(duration);
+        self.end_keyframe_inner(false);
+    }
+
+    pub fn rotate(&mut self, part: &'static str, x: f32, y: f32, z: f32) {
+        let entry = self.transform.entry(part).or_insert([0.0; 6]);
+        entry[3] += x;
+        entry[4] += y;
+        entry[5] += z;
+    }
+
+    pub fn move_part(&mut self, part: &'static str, x: f32, y: f32, z: f32) {
+        let entry = self.transform.entry(part).or_insert([0.0; 6]);
+        entry[0] += x;
+        entry[1] += y;
+        entry[2] += z;
+    }
+
+    pub fn end_keyframe(&mut self) {
+        self.end_keyframe_inner(false);
+    }
+
+    fn end_keyframe_inner(&mut self, stationary: bool) {
+        let duration = self.temp_tick - self.prev_temp_tick;
+        if duration > 0 && self.anim_tick >= self.prev_temp_tick && self.anim_tick < self.temp_tick
+        {
+            if stationary {
+                for (&part, tr) in &self.prev_transform {
+                    let pose = self.poses.get(part);
+                    for i in 0..6 {
+                        pose[i] += tr[i];
+                    }
+                }
+            } else {
+                let tick = (self.anim_tick - self.prev_temp_tick) as f32 + self.partial_tick;
+                let norm = (tick / duration as f32).clamp(0.0, 1.0);
+                let inc = (norm * std::f32::consts::FRAC_PI_2).sin();
+                let dec = 1.0 - inc;
+                for (&part, tr) in &self.prev_transform {
+                    let pose = self.poses.get(part);
+                    for i in 0..6 {
+                        pose[i] += tr[i] * dec;
+                    }
+                }
+                for (&part, tr) in &self.transform {
+                    let pose = self.poses.get(part);
+                    for i in 0..6 {
+                        pose[i] += tr[i] * inc;
+                    }
+                }
+            }
+        }
+        if !stationary {
+            self.prev_transform.clear();
+            std::mem::swap(&mut self.prev_transform, &mut self.transform);
+        }
+    }
+}
+
+pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
+    match m.kind.id.as_str() {
+        "alexsmobs:grizzly_bear" => anim_grizzly_bear(m, s, p),
+        "alexsmobs:roadrunner" => anim_roadrunner(m, s, p),
+        "alexsmobs:crow" => anim_crow(m, s, p),
+        _ => {
+            pack1_models::setup_anim(m, s, p);
+        }
+    }
+}
+
+/// Poses a perched shoulder Crow cleanly without mutating the player's `MobType`.
+pub fn setup_shoulder_crow(avatar: &Mob, s: &State, p: &mut Poses) {
+    set_anim_progress(
+        avatar.id,
+        AnimProgress {
+            prev_sit: 5.0,
+            sit: 5.0,
+            ..Default::default()
+        },
+    );
+    anim_crow(avatar, s, p);
+    remove_anim_progress(avatar.id);
+}
+
+fn anim_grizzly_bear(m: &Mob, s: &State, p: &mut Poses) {
+    let st = anim_progress(m);
+    let (walk_speed, walk_degree) = (0.7, 0.7);
+    let (eat_speed, eat_degree) = (0.8, 0.3);
+    let limb_swing = s.pos;
+    let limb_amount = s.speed;
+    let sit_progress = lerp(st.prev_sit, st.sit, s.partial);
+    let stand_progress = lerp(st.prev_stand, st.stand, s.partial);
+
+    p.visible("hat", st.freddy);
+    p.visible("microphone", st.freddy);
+
+    // Exact port of `ModelGrizzlyBear.animate(...)` using Citadel `ModelAnimator`.
+    match st.bear_anim {
+        BearAnim::Maul => {
+            let mut a = ModelAnimator::new(p, st.bear_anim_tick, s.partial);
+            for _ in 0..2 {
+                a.start_keyframe(4);
+                a.rotate("body", rad(6.0), 0.0, 0.0);
+                a.rotate("left_arm", rad(70.0), 0.0, 0.0);
+                a.rotate("right_arm", rad(-25.0), 0.0, 0.0);
+                a.end_keyframe();
+                a.start_keyframe(4);
+                a.rotate("body", rad(2.0), 0.0, 0.0);
+                a.rotate("left_arm", rad(-25.0), 0.0, 0.0);
+                a.rotate("right_arm", rad(70.0), 0.0, 0.0);
+                a.end_keyframe();
+            }
+            a.reset_keyframe(4);
+        }
+        BearAnim::SwipeR => {
+            let mut a = ModelAnimator::new(p, st.bear_anim_tick, s.partial);
+            a.start_keyframe(7);
+            a.rotate("body", 0.0, rad(20.0), 0.0);
+            a.rotate("midbody", 0.0, rad(10.0), 0.0);
+            a.rotate("head", 0.0, 0.0, rad(10.0));
+            a.rotate("left_arm", rad(65.0), 0.0, rad(-100.0));
+            a.rotate("right_arm", rad(-15.0), 0.0, rad(10.0));
+            a.end_keyframe();
+            a.start_keyframe(5);
+            a.rotate("body", 0.0, rad(-30.0), 0.0);
+            a.rotate("midbody", 0.0, rad(-15.0), 0.0);
+            a.rotate("left_arm", rad(20.0), 0.0, rad(80.0));
+            a.rotate("right_arm", rad(-15.0), 0.0, rad(20.0));
+            a.end_keyframe();
+            a.reset_keyframe(3);
+        }
+        BearAnim::SwipeL => {
+            let mut a = ModelAnimator::new(p, st.bear_anim_tick, s.partial);
+            a.start_keyframe(7);
+            a.rotate("body", 0.0, rad(-20.0), 0.0);
+            a.rotate("midbody", 0.0, rad(-10.0), 0.0);
+            a.rotate("head", 0.0, 0.0, rad(-10.0));
+            a.rotate("right_arm", rad(65.0), 0.0, rad(100.0));
+            a.rotate("left_arm", rad(-15.0), 0.0, rad(-10.0));
+            a.end_keyframe();
+            a.start_keyframe(5);
+            a.rotate("body", 0.0, rad(30.0), 0.0);
+            a.rotate("midbody", 0.0, rad(15.0), 0.0);
+            a.rotate("right_arm", rad(-20.0), 0.0, rad(-80.0));
+            a.rotate("left_arm", rad(15.0), 0.0, rad(-20.0));
+            a.end_keyframe();
+            a.reset_keyframe(3);
+        }
+        BearAnim::Sniff => {
+            let mut a = ModelAnimator::new(p, st.bear_anim_tick, s.partial);
+            a.start_keyframe(3);
+            a.rotate("head", rad(20.0), rad(3.0), 0.0);
+            a.end_keyframe();
+            a.start_keyframe(3);
+            a.rotate("head", rad(-10.0), 0.0, 0.0);
+            a.end_keyframe();
+            a.start_keyframe(3);
+            a.rotate("head", rad(20.0), rad(-3.0), 0.0);
+            a.end_keyframe();
+            a.reset_keyframe(3);
+        }
+        BearAnim::None => {}
+    }
+
+    progress_rotation_prev(p, "body", sit_progress, rad(-80.0), 0.0, 0.0, 10.0);
+    progress_rotation_prev(p, "head", sit_progress, rad(80.0), 0.0, 0.0, 10.0);
+    progress_position_prev(p, "body", sit_progress, 0.0, 10.0, 0.0, 10.0);
+    progress_rotation_prev(p, "left_leg", sit_progress, 0.0, rad(10.0), rad(-30.0), 10.0);
+    progress_rotation_prev(p, "right_leg", sit_progress, 0.0, rad(-10.0), rad(30.0), 10.0);
+    progress_rotation_prev(p, "left_arm", sit_progress, rad(25.0), rad(10.0), 0.0, 10.0);
+    progress_rotation_prev(p, "right_arm", sit_progress, rad(25.0), rad(-10.0), 0.0, 10.0);
+    progress_position_prev(p, "head", sit_progress, 0.0, 4.0, -1.0, 10.0);
+
+    if stand_progress.max(sit_progress) > 5.0 {
+        p.get("head")[5] += rad(s.y_rot);
+    } else {
+        p.get("head")[4] += rad(s.y_rot);
+    }
+    p.get("head")[3] += rad(s.x_rot);
+
+    if st.freddy {
+        if stand_progress > 0.0 {
+            walk(p, "right_arm", walk_speed, walk_degree, false, 0.0, 0.0, limb_swing, limb_amount);
+            walk(p, "left_arm", walk_speed, walk_degree, true, 0.0, 0.0, limb_swing, limb_amount);
+        }
+        p.get("head")[6..9].copy_from_slice(&[1.2, 1.2, 1.2]);
+        p.get("snout")[6..9].copy_from_slice(&[1.4, 1.0, 1.0]);
+        progress_position_prev(p, "snout", 10.0, 0.0, 0.0, 2.0, 10.0);
+        progress_position_prev(p, "head", stand_progress, 0.0, -0.5, -3.0, 10.0);
+        progress_position_prev(p, "body", stand_progress, 0.0, 0.0, -5.0, 10.0);
+        progress_rotation_prev(p, "body", stand_progress, rad(-90.0), 0.0, 0.0, 10.0);
+        progress_rotation_prev(p, "head", stand_progress, rad(90.0), 0.0, 0.0, 10.0);
+        progress_rotation_prev(p, "left_arm", stand_progress, rad(80.0), rad(15.0), 0.0, 10.0);
+        progress_rotation_prev(p, "right_arm", stand_progress, rad(80.0), rad(-15.0), 0.0, 10.0);
+        progress_position_prev(p, "left_arm", stand_progress, 2.0, 0.0, 0.0, 10.0);
+        progress_position_prev(p, "right_arm", stand_progress, -2.0, 0.0, 0.0, 10.0);
+        progress_rotation_prev(p, "left_leg", stand_progress, rad(90.0), 0.0, 0.0, 10.0);
+        progress_rotation_prev(p, "right_leg", stand_progress, rad(90.0), 0.0, 0.0, 10.0);
+        progress_position_prev(p, "left_leg", stand_progress, 0.0, -4.0, 4.0, 10.0);
+        progress_position_prev(p, "right_leg", stand_progress, 0.0, -4.0, 4.0, 10.0);
+    } else {
+        progress_rotation_prev(p, "left_leg", stand_progress, rad(80.0), 0.0, 0.0, 10.0);
+        progress_rotation_prev(p, "right_leg", stand_progress, rad(80.0), 0.0, 0.0, 10.0);
+        progress_position_prev(p, "left_leg", stand_progress, 0.0, -4.0, 4.0, 10.0);
+        progress_position_prev(p, "right_leg", stand_progress, 0.0, -4.0, 4.0, 10.0);
+        progress_position_prev(p, "head", stand_progress, 0.0, 0.0, 2.0, 10.0);
+        progress_position_prev(p, "body", stand_progress, 0.0, -1.0, -5.0, 10.0);
+        progress_position_prev(p, "head", stand_progress, 0.0, 1.0, -3.0, 10.0);
+        progress_rotation_prev(p, "body", stand_progress, rad(-80.0), 0.0, 0.0, 10.0);
+        progress_rotation_prev(p, "head", stand_progress, rad(80.0), 0.0, 0.0, 10.0);
+        progress_rotation_prev(p, "left_arm", stand_progress, rad(35.0), rad(-10.0), 0.0, 10.0);
+        progress_rotation_prev(p, "right_arm", stand_progress, rad(35.0), rad(10.0), 0.0, 10.0);
+    }
+
+    walk(p, "left_leg", walk_speed, walk_degree, false, 0.0, 0.0, limb_swing, limb_amount);
+    bob(p, "left_leg", walk_speed, walk_degree, false, limb_swing, limb_amount);
+    walk(p, "right_leg", walk_speed, walk_degree, true, 0.0, 0.0, limb_swing, limb_amount);
+    bob(p, "left_leg", walk_speed, walk_degree, false, limb_swing, limb_amount);
+
+    if stand_progress == 0.0 && sit_progress == 0.0 {
+        walk(p, "right_arm", walk_speed, walk_degree, false, 0.0, 0.0, limb_swing, limb_amount);
+        walk(p, "left_arm", walk_speed, walk_degree, true, 0.0, 0.0, limb_swing, limb_amount);
+        flap(p, "midbody", walk_speed, walk_degree * 0.2, false, 1.0, 0.0, limb_swing, limb_amount);
+        flap(p, "body", walk_speed, walk_degree * 0.2, false, 2.0, 0.0, limb_swing, limb_amount);
+    } else {
+        walk(p, "right_arm", walk_speed, walk_degree * 0.1, false, 0.0, 0.0, limb_swing, limb_amount);
+        walk(p, "left_arm", walk_speed, walk_degree * 0.1, true, 0.0, 0.0, limb_swing, limb_amount);
+        if st.eating {
+            walk(p, "right_arm", eat_speed, eat_degree, true, 1.0, 0.6, s.age, 1.0);
+            walk(p, "left_arm", eat_speed, eat_degree, true, 1.0, 0.6, s.age, 1.0);
+            walk(p, "body", eat_speed, eat_degree * 0.1, true, 2.0, 0.1, s.age, 1.0);
+            walk(p, "head", eat_speed, eat_degree * 0.3, false, 1.0, 0.3, s.age, 1.0);
+        }
+    }
+    flap(p, "head", walk_speed, walk_degree * -0.1, false, 2.0, 0.0, limb_swing, limb_amount);
+    bob(p, "body", walk_speed, walk_degree, true, limb_swing, limb_amount);
+
+    if m.is_baby() {
+        p.get("head")[6..9].copy_from_slice(&[1.75, 1.75, 1.75]);
+        let root = p.get("root");
+        root[6..9].copy_from_slice(&[0.35, 0.35, 0.35]);
+        // Exact Java `renderToBuffer`: scale(0.35) * translate(0, 2.75, 0.125) * root(0, 1.5, 0)
+        root[1] = 23.8;
+        root[2] = 0.7;
+    }
+}
+
+fn anim_roadrunner(m: &Mob, s: &State, p: &mut Poses) {
+    let st = anim_progress(m);
+    let (walk_speed, walk_degree) = (0.9, 0.4);
+    let (idle_speed, idle_degree) = (0.1, 0.4);
+    let limb_swing = s.pos;
+    let limb_amount = s.speed;
+    let run_progress = 5.0 * limb_amount;
+    let spinny_legs = limb_amount > 0.5 && st.meep;
+    let bite_progress = lerp(st.prev_attack, st.attack, s.partial).max(s.swing * 5.0);
+
+    progress_rotation_prev(p, "neck", bite_progress, rad(55.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "body", run_progress, rad(-5.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "neck", run_progress, rad(25.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "right_leg", run_progress, rad(-15.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "left_leg", run_progress, rad(-15.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "tail", run_progress, rad(-10.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "right_wing", run_progress, rad(-10.0), rad(-30.0), rad(40.0), 5.0);
+    progress_rotation_prev(p, "left_wing", run_progress, rad(-10.0), rad(30.0), rad(-40.0), 5.0);
+
+    swing(p, "tail", idle_speed, idle_degree, false, 0.0, 0.0, s.age, 1.0);
+    walk(p, "neck", idle_speed, idle_degree * 0.2, false, 0.0, -0.1, s.age, 1.0);
+    walk(p, "right_leg", walk_speed, walk_degree * 1.2, false, 0.0, 0.0, limb_swing, limb_amount);
+    walk(p, "left_leg", walk_speed, walk_degree * 1.2, true, 0.0, 0.0, limb_swing, limb_amount);
+    walk(p, "right_knee", walk_speed, walk_degree * 0.5, false, 0.0, 0.0, limb_swing, limb_amount);
+    walk(p, "left_knee", walk_speed, walk_degree * 0.5, true, 0.0, 0.0, limb_swing, limb_amount);
+    flap(p, "left_wing", walk_speed, walk_degree, true, 2.0, 0.1, limb_swing, limb_amount);
+    flap(p, "right_wing", walk_speed, walk_degree, false, 2.0, 0.1, limb_swing, limb_amount);
+
+    let body_rx = p.get("body")[3];
+    let ll_rx = p.get("left_leg")[3];
+    let lk_rx = p.get("left_knee")[3];
+    p.get("left_foot")[3] = -(ll_rx + lk_rx + body_rx) - PI * 0.5;
+    let rl_rx = p.get("right_leg")[3];
+    let rk_rx = p.get("right_knee")[3];
+    p.get("right_foot")[3] = -(rl_rx + rk_rx + body_rx) - PI * 0.5;
+
+    p.get("left_leg")[1] +=
+        1.5 * (((limb_swing * walk_speed) + 2.0).sin() * limb_amount * walk_degree - (limb_amount * walk_degree));
+    p.get("right_leg")[1] +=
+        1.5 * (((-(limb_swing * walk_speed)) - 2.0).sin() * limb_amount * walk_degree - (limb_amount * walk_degree));
+
+    // Exact `ModelRoadrunner.java:156-162`: airborne wing flutter (`oFlap`/`wingRotation`).
+    let f = lerp(m.anim.flap_o, m.anim.flap, s.partial);
+    let f1 = lerp(m.anim.flap_speed_o, m.anim.flap_speed, s.partial);
+    let wing_swing = (f.sin() + 1.0) * f1;
+    let wing_amt = if wing_swing > 0.0 { 1.0 } else { 0.0 };
+    flap(p, "left_wing", 0.95, 0.9, true, 0.0, 0.2, wing_swing, wing_amt);
+    flap(p, "right_wing", 0.95, 0.9, false, 0.0, 0.2, wing_swing, wing_amt);
+    face_target(p, s.y_rot, s.x_rot, 1.0, &["neck"]);
+
+    if spinny_legs {
+        p.visible("right_spin", true);
+        p.visible("left_spin", true);
+        p.visible("right_leg", false);
+        p.visible("left_leg", false);
+        let wobble_xz = 1.0 + (1.0 + (s.age * 0.6 - 3.0).sin()) * 0.6;
+        let wobble_y = 1.0 + (1.0 + (s.age * 0.6 - 2.0).sin()) * 0.6;
+        p.get("right_spin")[6..9].copy_from_slice(&[1.0, wobble_y, wobble_xz]);
+        p.get("left_spin")[6..9].copy_from_slice(&[1.0, wobble_y, wobble_xz]);
+        p.get("right_spin")[3] += limb_amount * s.age * 2.0;
+        p.get("left_spin")[3] += limb_amount * s.age * 2.0;
+        bob(p, "body", walk_speed, walk_degree * 5.0, true, limb_swing, limb_amount);
+    } else {
+        p.visible("right_spin", false);
+        p.visible("left_spin", false);
+        p.visible("right_leg", true);
+        p.visible("left_leg", true);
+        walk(p, "tail", walk_speed, walk_degree, false, 2.0, 0.0, limb_swing, limb_amount);
+        walk(p, "neck", walk_speed, walk_degree * 0.7, false, 1.0, -0.2, limb_swing, limb_amount);
+        bob(p, "body", walk_speed * 2.0, walk_degree * 2.0, false, limb_swing, limb_amount);
+    }
+
+    if m.is_baby() {
+        p.get("neck")[6..9].copy_from_slice(&[1.75, 1.75, 1.75]);
+        let root = p.get("root");
+        root[6..9].copy_from_slice(&[0.5, 0.5, 0.5]);
+        root[1] = 24.0;
+        root[2] = 1.0;
+    }
+}
+
+fn anim_crow(m: &Mob, s: &State, p: &mut Poses) {
+    let st = anim_progress(m);
+    let (flap_speed, flap_degree) = (0.8, 0.2);
+    let (walk_speed, walk_degree) = (1.2, 0.78);
+    let (idle_speed, idle_degree) = (0.1, 0.1);
+    let limb_swing = s.pos;
+    let limb_amount = s.speed;
+    let fly_progress = lerp(st.prev_fly, st.fly, s.partial);
+    let sit_progress = lerp(st.prev_sit, st.sit, s.partial);
+    let run_progress = if m.on_ground {
+        (limb_amount * 5.0 - fly_progress).max(0.0)
+    } else {
+        0.0
+    };
+    let bite_progress = lerp(st.prev_attack, st.attack, s.partial).max(s.swing * 5.0);
+
+    progress_rotation_prev(p, "head", bite_progress, rad(60.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "body", bite_progress, rad(25.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "leg_left", bite_progress, rad(-25.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "leg_right", bite_progress, rad(-25.0), 0.0, 0.0, 5.0);
+
+    walk(p, "head", idle_speed * 0.7, idle_degree, false, -1.0, 0.05, s.age, 1.0);
+    walk(p, "tail", idle_speed * 0.7, idle_degree, false, 1.0, 0.05, s.age, 1.0);
+
+    progress_rotation_prev(p, "body", fly_progress, rad(20.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "head", fly_progress, rad(-15.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "leg_left", fly_progress, rad(55.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "leg_right", fly_progress, rad(55.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "wing_right", fly_progress, rad(-90.0), rad(90.0), 0.0, 5.0);
+    progress_rotation_prev(p, "wing_left", fly_progress, rad(-90.0), rad(-90.0), 0.0, 5.0);
+    progress_position_prev(p, "wing_right", fly_progress, 0.0, 2.0, 1.0, 5.0);
+    progress_position_prev(p, "wing_left", fly_progress, 0.0, 2.0, 1.0, 5.0);
+
+    progress_rotation_prev(p, "body", run_progress, rad(15.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "head", run_progress, rad(-20.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "leg_left", run_progress, rad(-15.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "leg_right", run_progress, rad(-15.0), 0.0, 0.0, 5.0);
+
+    if fly_progress > 0.0 {
+        swing(p, "wing_right", flap_speed, flap_degree * 5.0, true, 0.0, 0.0, s.age, 1.0);
+        swing(p, "wing_left", flap_speed, flap_degree * 5.0, false, 0.0, 0.0, s.age, 1.0);
+        bob(p, "body", flap_speed * 0.5, flap_degree * 4.0, true, s.age, 1.0);
+        walk(p, "head", flap_speed, flap_degree * 0.2, true, 2.0, -0.1, s.age, 1.0);
+    } else {
+        bob(p, "body", walk_speed, walk_degree * 1.3, true, limb_swing, limb_amount);
+        walk(p, "leg_right", walk_speed, walk_degree * 1.85, false, 0.0, 0.2, limb_swing, limb_amount);
+        walk(p, "leg_left", walk_speed, walk_degree * 1.85, true, 0.0, 0.2, limb_swing, limb_amount);
+        walk(p, "head", walk_speed, walk_degree * 0.4, false, 2.0, -0.01, limb_swing, limb_amount);
+        flap(p, "tail", walk_speed, walk_degree * 0.2, false, 1.0, 0.0, limb_swing, limb_amount);
+    }
+
+    progress_rotation_prev(p, "body", sit_progress, rad(-25.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "leg_left", sit_progress, rad(25.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "leg_right", sit_progress, rad(25.0), 0.0, 0.0, 5.0);
+    progress_rotation_prev(p, "head", sit_progress, rad(25.0), 0.0, 0.0, 5.0);
+
+    p.get("head")[4] += rad(s.y_rot);
+    p.get("head")[5] += rad(s.x_rot);
+
+    if m.is_baby() {
+        p.get("head")[6..9].copy_from_slice(&[1.45, 1.45, 1.45]);
+        let root = p.get("root");
+        root[6..9].copy_from_slice(&[0.5, 0.5, 0.5]);
+        root[1] = 24.0;
+    } else {
+        p.get("head")[6..9].copy_from_slice(&[0.9, 0.9, 0.9]);
+    }
+}
+
+/// Wraps `Tempt` so it runs only while `!m.extra.tame` (`TameableAITempt`).
+#[derive(Clone, Debug)]
+struct WildTempt(super::goals::Tempt);
+
+impl super::goals::Goal for WildTempt {
+    super::goals::goal_clone!();
+    fn flags(&self) -> u8 {
+        self.0.flags()
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut super::goals::Cx) -> bool {
+        !m.extra.tame && !m.extra.sitting && self.0.can_use(m, cx)
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut super::goals::Cx) -> bool {
+        !m.extra.tame && !m.extra.sitting && self.0.can_continue(m, cx)
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut super::goals::Cx) {
+        self.0.start(m, cx);
+    }
+    fn stop(&mut self, m: &mut Mob, cx: &mut super::goals::Cx) {
+        self.0.stop(m, cx);
+    }
+    fn every_tick(&self) -> bool {
+        self.0.every_tick()
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut super::goals::Cx) {
+        self.0.tick(m, cx);
+    }
+}
+
+/// Blocks all `MOVE`/`JUMP` goals while sitting (`SitWhenOrderedToGoal` + `!shouldMove()`).
+#[derive(Clone, Debug)]
+struct CitadelSit;
+
+impl super::goals::Goal for CitadelSit {
+    super::goals::goal_clone!();
+    fn flags(&self) -> u8 {
+        super::goals::JUMP | super::goals::MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, _: &mut super::goals::Cx) -> bool {
+        m.extra.sitting && !m.fluids.in_water && !m.extra.passenger
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut super::goals::Cx) -> bool {
+        m.extra.sitting && !m.fluids.in_water && !m.extra.passenger
+    }
+    fn start(&mut self, m: &mut Mob, _: &mut super::goals::Cx) {
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, _: &mut super::goals::Cx) {
+        m.nav_stop();
+    }
+}
+
+/// Registers dedicated Alex's Mobs AI goals & target selectors so template quirks never leak
+/// and every Phase 0 mob matches its Java `registerGoals()` (Alex's Mobs 1.20).
+pub fn register_goals(m: &mut Mob) {
+    use super::Species;
+    use super::goals::{
+        Float, FollowParent, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic,
+        RandomLookAround, Stroll, Tempt,
+    };
+    if m.species() == Species::Crow {
+        m.ai.mov.kind = super::control::MoveKind::Ground;
+        m.ai.nav.kind = super::nav::NavKind::Ground;
+        m.ai.nav.can_open_doors = false;
+        m.ai.nav.can_float = true;
+        m.no_gravity = false;
+        m.set_malus(super::path::PathType::FireInNeighbor, -1.0);
+        m.set_malus(super::path::PathType::Fire, -1.0);
+        m.set_malus(super::path::PathType::Cocoa, -1.0);
+        m.set_malus(super::path::PathType::Water, -1.0);
+        m.set_malus(super::path::PathType::Fence, -1.0);
+    }
+    let species = m.species();
+    let g = &mut m.ai.goals;
+    let t = &mut m.ai.targets;
+    match species {
+        Species::GrizzlyBear => {
+            let tempt_items: std::sync::Arc<[String]> = [
+                "minecraft:salmon",
+                "minecraft:cooked_salmon",
+                "minecraft:honeycomb",
+                "minecraft:honey_bottle",
+                "minecraft:honey_block",
+                "minecraft:honeycomb_block",
+                "minecraft:bee_nest",
+                "minecraft:beetroot",
+                "minecraft:sweet_berries",
+                "minecraft:apple",
+                "minecraft:sugar_cane",
+                "minecraft:bamboo",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+            g.add(0, Float);
+            g.add(1, CitadelSit);
+            g.add(4, MeleeAttack::new(1.25, true).no_hit());
+            g.add(5, WildTempt(Tempt::new(1.1, tempt_items, false)));
+            g.add(5, FollowParent::new(1.25));
+            g.add(7, Stroll::new(0.75));
+            g.add(8, LookAtPlayer::new(6.0));
+            g.add(8, RandomLookAround::default());
+            t.add(1, super::tame::OwnerHurtBy::default());
+            t.add(2, super::tame::OwnerHurt::default());
+            t.add(3, HurtByTarget::new().polar_bear());
+            t.add(
+                7,
+                NearestTarget::species(&[Species::Fox], false)
+                    .interval(10)
+                    .when(|m, _| !m.extra.tame && !m.is_baby()),
+            );
+            t.add(
+                8,
+                NearestTarget::species(&[Species::Wolf], false)
+                    .interval(10)
+                    .when(|m, _| !m.extra.tame && !m.is_baby()),
+            );
+        }
+        Species::Roadrunner => {
+            let tempt_items: std::sync::Arc<[String]> = [
+                "minecraft:spider_eye",
+                "minecraft:fermented_spider_eye",
+                "minecraft:melon_seeds",
+                "minecraft:wheat_seeds",
+                "minecraft:pumpkin_seeds",
+                "minecraft:beetroot_seeds",
+                "minecraft:magma_cream",
+                "alexsmobs:maggot",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+            g.add(0, Float);
+            g.add(1, Panic::new(1.1));
+            g.add(1, MeleeAttack::new(1.0, false).no_hit());
+            g.add(2, FollowParent::new(1.1));
+            g.add(3, Tempt::new(1.1, tempt_items, false));
+            g.add(5, Stroll::avoiding_water(1.0));
+            g.add(6, LookAtPlayer::new(6.0));
+            g.add(7, RandomLookAround::default());
+            t.add(
+                1,
+                NearestTarget::species(
+                    &[
+                        Species::Spider,
+                        Species::CaveSpider,
+                        Species::Silverfish,
+                        Species::Endermite,
+                        Species::Rattlesnake,
+                    ],
+                    true,
+                )
+                .interval(55),
+            );
+            t.add(2, HurtByTarget::new().alert());
+        }
+        Species::Crow => {
+            g.add(0, Float);
+            g.add(1, CitadelSit);
+            g.add(1, Panic::new(1.25));
+            g.add(2, MeleeAttack::new(1.2, false).no_hit());
+            g.add(7, Stroll::avoiding_water(1.0));
+            g.add(8, LookAtPlayer::new(6.0));
+            g.add(10, RandomLookAround::default());
+            t.add(1, super::tame::OwnerHurtBy::default());
+            t.add(2, super::tame::OwnerHurt::default());
+            t.add(3, HurtByTarget::new().alert());
+        }
+        _ => pack1_ai::register_goals_pack1(m),
+    }
+}
+
+/// Per-tick physics/AI hook for Alex's Mobs creatures (skips vanilla template ai_step).
+pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEvent>) {
+    match m.species() {
+        super::Species::GrizzlyBear => {
+            if m.ai.target.is_none() && m.extra.anger > 0 {
+                m.extra.anger -= 1;
+            }
+            if m.extra.sitting && !m.extra.passenger {
+                m.nav_stop();
+                m.velocity.x *= 0.2;
+                m.velocity.z *= 0.2;
+                if m.velocity.x.abs() < 0.003 {
+                    m.velocity.x = 0.0;
+                }
+                if m.velocity.z.abs() < 0.003 {
+                    m.velocity.z = 0.0;
+                }
+            }
+        }
+        super::Species::Roadrunner => {
+            super::farm::chicken_flap(m);
+            if !m.on_ground && m.velocity.y < 0.0 {
+                m.velocity.y *= 0.8;
+            }
+        }
+        super::Species::Crow => {
+            super::parrot::calculate_flapping(m);
+            if m.extra.sitting || m.extra.passenger || m.extra.in_love > 0 {
+                m.extra.flag = false;
+            } else if !m.on_ground && !m.fluids.in_water && !m.is_baby() && m.velocity.y < -0.05 {
+                // EntityCrow: spread wings when airborne/falling instead of dropping stiffly.
+                m.extra.flag = true;
+            }
+            let is_flying = m.extra.flag;
+            if is_flying {
+                m.ai.mov.kind = super::control::MoveKind::Custom;
+                m.ai.nav.kind = super::nav::NavKind::Flying;
+                m.no_gravity = true;
+                m.extra.counter2 += 1;
+                // Citadel / Alex's Mobs `FlightMoveController`: exact vector3d.scale(speed * 0.7 * 0.05 / d0).
+                if !m.extra.sitting && m.ai.mov.has_wanted() {
+                    let dx = m.ai.mov.wanted[0] - m.position.x;
+                    let dy = m.ai.mov.wanted[1] - m.position.y;
+                    let dz = m.ai.mov.wanted[2] - m.position.z;
+                    let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+                    let bb_size = ((m.kind.width * 2.0 + m.kind.height) / 3.0).max(0.25);
+                    if dist < bb_size {
+                        m.ai.mov.operation = super::control::Operation::Wait;
+                        m.velocity.x *= 0.5;
+                        m.velocity.y *= 0.5;
+                        m.velocity.z *= 0.5;
+                    } else {
+                        let scale = m.ai.mov.speed_modifier * 0.7 * 0.05 / dist;
+                        m.velocity.x += dx * scale;
+                        m.velocity.y += dy * scale;
+                        m.velocity.z += dz * scale;
+                        let yaw = if let Some(t) = m.target_info(w) {
+                            let tx = t.position.x - m.position.x;
+                            let tz = t.position.z - m.position.z;
+                            (-tx.atan2(tz)).to_degrees() as f32
+                        } else {
+                            (-m.velocity.x.atan2(m.velocity.z)).to_degrees() as f32
+                        };
+                        m.yaw = yaw;
+                        m.body_yaw = yaw;
+                    }
+                }
+            } else {
+                m.ai.mov.kind = super::control::MoveKind::Ground;
+                m.ai.nav.kind = super::nav::NavKind::Ground;
+                m.no_gravity = false;
+                m.extra.counter2 = 0;
+                if !m.on_ground && m.velocity.y < 0.0 {
+                    m.velocity.y *= 0.65;
+                }
+            }
+        }
+        _ => {
+            pack1_ai::ai_step_pack1(m, w, events);
+        }
+    }
+}

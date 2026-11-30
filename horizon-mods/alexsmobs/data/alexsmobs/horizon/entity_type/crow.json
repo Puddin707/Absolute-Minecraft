@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:parrot",
+  "shadow_radius": 0.3,
+  "attributes": {
+    "minecraft:max_health": 8.0,
+    "minecraft:attack_damage": 1.0,
+    "minecraft:movement_speed": 0.2,
+    "minecraft:flying_speed": 0.6
+  },
+  "sounds": {
+    "ambient": "alexsmobs:crow_idle",
+    "hurt": "alexsmobs:crow_hurt",
+    "death": "alexsmobs:crow_hurt",
+    "step": "minecraft:entity.parrot.step"
+  }
+}

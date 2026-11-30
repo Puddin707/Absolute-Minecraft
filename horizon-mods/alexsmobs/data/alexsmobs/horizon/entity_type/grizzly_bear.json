@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.8,
+  "passenger_attachments": [[0.0, 1.35, 0.0]],
+  "attributes": {
+    "minecraft:max_health": 55.0,
+    "minecraft:movement_speed": 0.25,
+    "minecraft:follow_range": 20.0,
+    "minecraft:attack_damage": 8.0,
+    "minecraft:knockback_resistance": 0.6
+  },
+  "sounds": {
+    "ambient": "alexsmobs:grizzly_bear_idle",
+    "hurt": "alexsmobs:grizzly_bear_hurt",
+    "death": "alexsmobs:grizzly_bear_die",
+    "step": "minecraft:entity.polar_bear.step"
+  }
+}

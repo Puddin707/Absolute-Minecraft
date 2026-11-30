@@ -519,6 +519,57 @@ impl Game<'_> {
             }
             return;
         }
+        // Alex's Mobs `LayerCockroachMaracas`: four maracas held in the front and mid legs.
+        if mob.kind.id == "alexsmobs:cockroach" && mob.extra.flag {
+            let st = horizon_client::mobs::citadel::get_anim_progress(mob);
+            if let Some(model) = horizon_client::mobs::citadel::model("alexsmobs:cockroach") {
+                let alpha32 = alpha as f32;
+                let base = render::base_transform(mob, alpha32, camera);
+                let s = horizon_client::mobs::anim::state(mob, alpha32);
+                let mut poses = horizon_client::mobs::anim::Poses::new(&model);
+                horizon_client::mobs::citadel::setup_anim(mob, &s, &mut poses);
+                let maraca = ItemStack::new("alexsmobs:maraca", 1);
+                let owner = super::item_draw::owner_at(
+                    [mob.position.x, mob.position.y, mob.position.z],
+                    mob.body_yaw,
+                    &mob.kind.id,
+                );
+                let state = self.resolve_item_in_hand(
+                    &maraca,
+                    horizon_assets::item_model::DisplayContext::Ground,
+                    Some(&owner),
+                    mob.id as i32 + 17,
+                    horizon_client::cit::Hand::Main,
+                );
+                let _ = st;
+                let legs = [
+                    ("right_leg_front", -0.25_f32, -90.0_f32, 60.0_f32),
+                    ("left_leg_front", 0.25, 90.0, -120.0),
+                    ("right_leg_mid", -0.35, -90.0, 60.0),
+                    ("left_leg_mid", 0.35, 90.0, -120.0),
+                ];
+                for (part_name, tx, rx, rz) in legs {
+                    if let Some(lm) = render::part_matrix(&model, base, &poses, part_name, 0.0) {
+                        let t = lm
+                            * glam::Mat4::from_translation(glam::Vec3::new(tx, 0.0, 0.0))
+                            * glam::Mat4::from_scale(glam::Vec3::splat(1.4))
+                            * glam::Mat4::from_rotation_x(rx.to_radians())
+                            * glam::Mat4::from_rotation_z(rz.to_radians());
+                        if lit
+                            && let Some(skinned) = skin.as_deref_mut()
+                            && self.skin_item_into(&state, t, light, skinned)
+                        {
+                            continue;
+                        }
+                        if lit {
+                            self.submit_item_world(&state, t, light, out);
+                        } else {
+                            self.submit_item_unlit(&state, t, light, out);
+                        }
+                    }
+                }
+            }
+        }
         // ItemInHandLayer submits with OverlayTexture.NO_OVERLAY: no hurt tint.
         for (slot, off_hand) in [
             (horizon_items::equipment::MAINHAND, false),
@@ -608,11 +659,17 @@ impl Game<'_> {
                 owner.crossbow_charge_duration = 25;
             }
             use horizon_assets::item_model::DisplayContext as Context;
-            // PandaHoldsItemLayer, FoxHeldItemLayer and DolphinCarryingItemLayer
-            // show the item as it lies on the ground.
+            // PandaHoldsItemLayer, FoxHeldItemLayer, DolphinCarryingItemLayer, and Alex's Mobs
+            // LayerCrowItem / LayerGrizzlyItem show the item in `GROUND` display context.
             let (context, ordinal) = match (mob.species(), left) {
                 // The spyglass held to the eye is the HEAD display.
                 _ if spyglass_to_eye => (Context::Head, 5),
+                _ if matches!(
+                    mob.kind.id.as_str(),
+                    "alexsmobs:crow" | "alexsmobs:grizzly_bear" | "alexsmobs:raccoon"
+                ) => {
+                    (Context::Ground, 7)
+                }
                 (Species::Panda | Species::Fox | Species::Witch | Species::Dolphin, _) => {
                     (Context::Ground, 7)
                 }

@@ -41,8 +41,9 @@ pub(crate) fn set_preference(dir: &Path, key: &str, value: Option<&str>) {
 
 /// The overlays' palette (`menu_style`) in the HUD's colour encoding, plus the
 /// translucent plates the overlays draw over the game.
-pub(crate) mod color {
+pub mod color {
     use horizon_client_render::menu_style::{self, OverlayColours};
+    use horizon_theme::DARK as P;
     pub use menu_style::hud_colour as hex;
     fn p() -> &'static OverlayColours {
         &menu_style::get().overlay
@@ -79,7 +80,14 @@ pub(crate) mod color {
     pub fn on_accent() -> u32 {
         hex(p().on_accent, 255)
     }
-    pub(crate) fn with_alpha(c: u32, a: f32) -> u32 {
+    // Starling's overlays (touch controls, imports, setup) take these as constants.
+    pub const MUTED: u32 = hex(P.ink_soft, 255);
+    pub const ACCENT: u32 = hex(P.accent, 255);
+    pub const ON_ACCENT: u32 = hex(P.on_accent, 255);
+    pub const DANGER: u32 = hex(P.danger, 255);
+    pub const SUCCESS: u32 = hex(P.success, 255);
+    pub const WHITE: u32 = hex(0xffffff, 255);
+    pub fn with_alpha(c: u32, a: f32) -> u32 {
         let base = (c >> 24) as f32;
         (c & 0x00ff_ffff) | ((base * a.clamp(0.0, 1.0)).round() as u32) << 24
     }
@@ -111,13 +119,17 @@ pub(crate) fn radius_plate() -> f32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Face {
+pub enum Face {
     Regular,
     Medium,
     /// The wordmark and page titles (the design system's 500).
     SemiBold,
     /// Counts, timestamps and the boot screen's console lines.
     Mono,
+}
+impl Face {
+    #[allow(non_upper_case_globals)]
+    pub const Semibold: Self = Self::SemiBold;
 }
 #[cfg(not(test))]
 const TEST_FONTS: Option<horizon_client_render::menu_style::Fonts> = None;
@@ -195,6 +207,7 @@ struct Cache {
     pending: Vec<crate::font::Patch>,
     /// The atlas the entries were uploaded to (a new atlas starts over).
     atlas: usize,
+    generation: u64,
 }
 thread_local! {
     static CACHE: RefCell<Option<Cache>> = const { RefCell::new(None) };
@@ -202,6 +215,7 @@ thread_local! {
 /// Reloaded atlases can occupy the same address with empty run-time slots.
 pub fn reset_atlas() {
     CACHE.with(|cache| *cache.borrow_mut() = None);
+    crate::android_control_theme::clear_cache();
 }
 fn with_cache<R>(atlas: &HudAtlas, f: impl FnOnce(&mut Cache) -> R) -> R {
     CACHE.with(|c| {
@@ -213,15 +227,24 @@ fn with_cache<R>(atlas: &HudAtlas, f: impl FnOnce(&mut Cache) -> R) -> R {
             shelf: (0, 0, 0),
             pending: Vec::new(),
             atlas: id,
+            generation: 0,
         });
         if cache.atlas != id {
             cache.atlas = id;
             cache.entries.clear();
             cache.shelf = (0, 0, 0);
             cache.pending.clear();
+            cache.generation = cache.generation.wrapping_add(1);
         }
         f(cache)
     })
+}
+/// Separate font/icon caches must never upload into the same pixel positions.
+pub(crate) fn reserve_ui_pixels(atlas: &HudAtlas, w: u32, h: u32) -> Option<(u32, u32, Rect)> {
+    with_cache(atlas, |c| c.place(atlas, w, h))
+}
+pub(crate) fn ui_generation(atlas: &HudAtlas) -> u64 {
+    with_cache(atlas, |c| c.generation)
 }
 impl Cache {
     fn region(atlas: &HudAtlas) -> Option<Rect> {
@@ -239,6 +262,7 @@ impl Cache {
         if y + h > region.h || w > region.w {
             self.entries.clear();
             self.shelf = (0, 0, 0);
+            self.generation = self.generation.wrapping_add(1);
             return None;
         }
         self.shelf = (x + w + 1, y, row.max(h));
@@ -461,6 +485,19 @@ impl<'a> Ui<'a> {
             );
         }
     }
+    /// A rectangle in dp, snapped to physical pixels.
+    pub fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
+        if color >> 24 == 0 {
+            return;
+        }
+        let (x0, y0, x1, y1) = (
+            self.px_x(x),
+            self.px_y(y),
+            self.px_x(x + w),
+            self.px_y(y + h),
+        );
+        self.raw_fill(x0, y0, x1, y1, color);
+    }
     fn corner_quad(&mut self, rect: Rect, x: f32, y: f32, r: f32, flip: (bool, bool), color: u32) {
         let (u0, u1) = if flip.0 {
             (rect.u1, rect.u0)
@@ -493,7 +530,7 @@ impl<'a> Ui<'a> {
         }
     }
     /// A filled rectangle with rounded corners.
-    pub(crate) fn rounded(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: u32) {
+    pub fn rounded(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: u32) {
         if color >> 24 == 0 {
             return;
         }
@@ -518,7 +555,7 @@ impl<'a> Ui<'a> {
         self.corners(x0, y0, x1, y1, r, false, color);
     }
     /// A 1px rounded border.
-    pub(crate) fn border(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: u32) {
+    pub fn border(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: u32) {
         if color >> 24 == 0 {
             return;
         }
@@ -668,7 +705,7 @@ impl<'a> Ui<'a> {
         fit
     }
     /// The advance of `text` in dp.
-    pub(crate) fn measure(&self, face: Face, size: f32, text: &str) -> f32 {
+    pub fn measure(&self, face: Face, size: f32, text: &str) -> f32 {
         let px = (size * self.density * 4.0).round() / 4.0;
         Self::layout(
             self.atlas,
@@ -714,7 +751,7 @@ impl<'a> Ui<'a> {
         width / self.density
     }
     /// Text in a `1.45 × size` line box whose top is `y`.
-    pub(crate) fn text(
+    pub fn text(
         &mut self,
         face: Face,
         size: f32,
@@ -725,7 +762,7 @@ impl<'a> Ui<'a> {
     ) -> f32 {
         self.text_line(face, size, (size * 1.45).round(), x, y, color, text)
     }
-    pub(crate) fn text_centered(
+    pub fn text_centered(
         &mut self,
         face: Face,
         size: f32,
@@ -1109,6 +1146,7 @@ mod tests {
                 shelf: (0, 0, 0),
                 pending: Vec::new(),
                 atlas: atlas as *const HudAtlas as usize,
+                generation: 0,
             })
         });
     }

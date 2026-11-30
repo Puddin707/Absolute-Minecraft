@@ -51,8 +51,13 @@ pub(super) const NO_ANSWER: &str =
 
 /// The server thread holds its `Game` by value and runs every tick on it.
 /// It reserves the same guest limit and host headroom as the main thread.
+#[cfg(not(all(target_os = "android", target_pointer_width = "32")))]
 const SERVER_THREAD_STACK: usize =
     horizon_guest_stack::GUEST_STACK_BYTES + horizon_guest_stack::HOST_HEADROOM;
+
+/// 32-bit Android keeps a smaller server stack for its limited address space.
+#[cfg(all(target_os = "android", target_pointer_width = "32"))]
+const SERVER_THREAD_STACK: usize = 8 * 1024 * 1024;
 
 /// `horizon_threads::server_core::take`, told in the log: the server thread keeps one physical
 /// core while cooperating workers avoid it, until the hold drops as the thread ends.
@@ -355,6 +360,10 @@ impl Integrated {
         Ok(())
     }
 
+    /// Run `f` on the server thread between two ticks, without waiting for it.
+    pub fn execute(&self, f: impl FnOnce(&mut Game<'_>) + Send + 'static) {
+        let _ = self.post(f);
+    }
     /// `execute`: run `f` on the server thread between two ticks, without
     /// waiting for it. False once the server has stopped.
     pub fn post(&self, f: impl FnOnce(&mut Game<'_>) + Send + 'static) -> bool {

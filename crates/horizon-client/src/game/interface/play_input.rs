@@ -98,7 +98,8 @@ impl Game<'_> {
     }
     pub(super) fn sync_toggle(&mut self, slot: usize) {
         let key = [KeyCode::ShiftLeft, KeyCode::ControlLeft][slot];
-        if self.toggles.is_down(slot) {
+        let touch = slot == 0 && self.touch_sneaking();
+        if self.toggles.is_down(slot) || touch {
             self.keys.insert(key);
         } else {
             self.keys.remove(&key);
@@ -258,6 +259,9 @@ impl Game<'_> {
         raw: KeyCode,
         source: Source,
     ) -> Result<()> {
+        if self.mobile_holds_key(key, pressed) {
+            return Ok(());
+        }
         if self.screen == Screen::Playing && self.replay.playing() {
             if !pressed {
                 self.keys.release(&key, source);
@@ -505,6 +509,9 @@ impl Game<'_> {
     }
     /// A mouse button while playing (window or control socket).
     pub(super) fn play_mouse(&mut self, button: MouseButton, pressed: bool) -> Result<()> {
+        if self.mobile_holds_mouse(button, pressed) {
+            return Ok(());
+        }
         if pressed {
             self.pvp_click(button);
         }

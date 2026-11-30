@@ -8,6 +8,7 @@ use horizon_core::nbt::Tag;
 use horizon_core::{geometry::Vec3, random::RandomSource};
 
 const KEYS: [&str; 2] = ["ShoulderEntityLeft", "ShoulderEntityRight"];
+pub(super) const CROW_SHOULDER_VARIANT: i32 = 100;
 
 /// A shoulder slot holds a parrot when its compound is not empty.
 fn occupied(extra: &Tag, key: &str) -> bool {
@@ -21,6 +22,9 @@ pub(super) fn shoulder_variants(extra: Option<&Tag>) -> [Option<i32>; 2] {
     KEYS.map(|key| {
         let parrot = extra?.get(key)?;
         match parrot.get("id") {
+            Some(Tag::String(id)) if id.to_string_lossy() == "alexsmobs:crow" => {
+                return Some(CROW_SHOULDER_VARIANT);
+            }
             Some(Tag::String(id)) if id.to_string_lossy() == "minecraft:parrot" => {}
             _ => return None,
         }
@@ -73,6 +77,48 @@ impl Game<'_> {
         self.mobs[i].removed = true;
     }
 
+    /// Alex's Mobs `CrowAIFollowOwner`: lands a tamed `alexsmobs:crow` onto a free shoulder slot.
+    pub(in crate::game) fn crow_to_shoulder(&mut self, mob: u32) -> bool {
+        let Some(i) = self
+            .mobs
+            .iter()
+            .position(|m| m.id == mob && m.alive() && !m.removed && m.kind.id == "alexsmobs:crow")
+        else {
+            return false;
+        };
+        let Some(p) = self.player.as_ref() else {
+            return false;
+        };
+        if !horizon_client::mobs::tame::owned_by(self.mobs[i].extra.owner, self.acting_uuid()) {
+            return false;
+        }
+        if self.riding.is_some()
+            || !p.ground.on_ground
+            || self.keys.held(crate::game::Mapping::Sneak)
+            || p.fluids.was_touching_water
+            || p.in_powder_snow
+            || p.flying
+            || p.fall_flying
+        {
+            return false;
+        }
+        let extra = self
+            .level
+            .player_extra
+            .get_or_insert_with(|| Tag::Compound(Default::default()));
+        let Some(key) = KEYS.into_iter().find(|k| !occupied(extra, k)) else {
+            return false;
+        };
+        let tag = self.mob_tree_nbt(i);
+        if let Some(Tag::Compound(map)) = self.level.player_extra.as_mut() {
+            map.insert(key.into(), tag);
+        }
+        let (uuid, now) = (self.acting_uuid(), self.world.game_time);
+        self.creatures.shoulder_time.insert(uuid, now);
+        self.mobs[i].removed = true;
+        true
+    }
+
     /// `ServerPlayer.handleShoulderEntities`: the parrots leave the shoulder
     /// of a player who falls, swims, flies, sleeps, is hurt, dying, a
     /// spectator or spinning with a riptide.
@@ -88,8 +134,18 @@ impl Game<'_> {
             .player_extra
             .as_ref()
             .is_some_and(|e| KEYS.iter().any(|k| occupied(e, k)));
+        let crow_dismount = (self.keys.held(crate::game::Mapping::Sneak) || p.fall_flying)
+            && self.level.player_extra.as_ref().is_some_and(|e| {
+                KEYS.iter().any(|k| {
+                    matches!(
+                        e.get(k).and_then(|t| t.get("id")),
+                        Some(Tag::String(id)) if id.to_string_lossy() == "alexsmobs:crow"
+                    )
+                })
+            });
         if any
-            && (p.fall_distance > 0.5
+            && (crow_dismount
+                || p.fall_distance > 0.5
                 || p.fluids.was_touching_water
                 || p.flying
                 || p.spectator
@@ -112,17 +168,22 @@ impl Game<'_> {
             return;
         };
         let silent = matches!(tag.get(&"Silent".into()), Some(Tag::Byte(b)) if *b != 0);
-        let parrot = matches!(
-            tag.get(&"id".into()),
-            Some(Tag::String(id)) if id.to_string_lossy() == "minecraft:parrot"
-        );
+        let entity_id = match tag.get(&"id".into()) {
+            Some(Tag::String(id)) => id.to_string_lossy(),
+            _ => return,
+        };
         if tag.is_empty() || silent || self.world.random.next_int_bound(200).unwrap_or(1) != 0 {
             return;
         }
         let Some(p) = self.player.as_ref() else {
             return;
         };
-        if !parrot {
+        if entity_id == "alexsmobs:crow" {
+            let at = [p.position.x, p.position.y + 1.5, p.position.z];
+            self.audio.play("alexsmobs:crow_idle", Some(at), 0.7, 1.0);
+            return;
+        }
+        if entity_id != "minecraft:parrot" {
             return;
         }
         let area = p.bounds().inflate(Vec3::new(20.0, 20.0, 20.0));

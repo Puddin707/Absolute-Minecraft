@@ -491,6 +491,14 @@ impl Game<'_> {
         );
         let inputs = self.settings.gui_scale_inputs();
         let gui = GuiSize::new(framebuffer, inputs.requested, inputs.unicode);
+        #[cfg(target_os = "android")]
+        let gui = {
+            let batch = self.interface_batch(framebuffer);
+            GuiSize {
+                size: [batch.width as u32, batch.height as u32],
+                ..gui
+            }
+        };
         (framebuffer, gui)
     }
 
@@ -526,10 +534,7 @@ impl Game<'_> {
         // the exclusion never disagree by a frame.
         let container = (shown && matches!(self.screen, Screen::Inventory | Screen::Creative))
             .then(|| {
-                let batch = horizon_client::hud::HudBatch::new(
-                    framebuffer,
-                    self.settings.gui_scale_inputs(),
-                );
+                let batch = self.interface_batch(framebuffer);
                 self.container_layout_inputs(&batch)
             });
         let container = container.and_then(|inputs| {

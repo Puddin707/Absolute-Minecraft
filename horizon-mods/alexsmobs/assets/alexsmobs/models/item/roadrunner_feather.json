@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "alexsmobs:item/roadrunner_feather"
+                 },
+    "parent":  "minecraft:item/generated"
+}

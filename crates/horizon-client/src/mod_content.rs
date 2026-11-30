@@ -3400,6 +3400,12 @@ fn stamp(
         serde_json::to_string(inventory)?,
     ];
     parts.push(meta(&std::env::current_exe()?)?);
+    let library = std::env::var_os("STARLING_GAME_LIBRARY")
+        .map(PathBuf::from)
+        .or_else(|| crate::platform::library_dir().map(|d| d.join("libhorizon_android.so")));
+    if let Some(library) = library.filter(|p| p.is_file()) {
+        parts.push(meta(&library)?);
+    }
     let base = std::path::absolute(base)?;
     parts.push(
         String::from_utf8_lossy(&fs::read(base.join("horizon-resources.json"))?).into_owned(),

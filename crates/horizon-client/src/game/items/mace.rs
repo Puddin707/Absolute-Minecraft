@@ -41,6 +41,8 @@ pub(super) fn ally_of_player(m: &Mob, player: Option<[i32; 4]>) -> bool {
             | Species::Parrot
             | Species::Nautilus
             | Species::ZombieNautilus
+            | Species::GrizzlyBear
+            | Species::Crow
     );
     tamable && m.extra.tame && m.extra.owner.is_some() && m.extra.owner == player
         || m.species() == Species::Allay && m.extra.tame

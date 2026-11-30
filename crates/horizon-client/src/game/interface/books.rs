@@ -54,7 +54,7 @@ fn book_page_box() -> ui::EditBox {
 /// Where a book's text is, from its top left corner, above its page buttons.
 const BOOK_TEXT: [f32; 4] = [36.0, 16.0, 120.0, 136.0];
 
-pub(super) enum BookScreen {
+pub(crate) enum BookScreen {
     Edit {
         /// Inventory slot of the book (the selected hotbar slot).
         slot: usize,
@@ -72,6 +72,8 @@ pub(super) enum BookScreen {
         page: usize,
         lectern: Option<(i32, i32, i32)>,
     },
+    /// Citadel / Alex's Mobs 2-page `GUIAnimalDictionary` encyclopedia UI.
+    AnimalDictionary(Box<crate::game::citadel_book::CitadelBookState>),
 }
 impl BookScreen {
     fn begin_signing(&mut self) {
@@ -97,6 +99,7 @@ impl BookScreen {
                 lectern: Some(_), ..
             } => "lectern",
             Self::View { .. } => "book_view",
+            Self::AnimalDictionary(_) => "alexsmobs:animal_dictionary",
         }
     }
 }
@@ -225,7 +228,7 @@ impl Game<'_> {
     pub(super) fn use_book(&mut self, stack: &ItemStack) -> bool {
         let written = match &*stack.item {
             "minecraft:writable_book" => false,
-            "minecraft:written_book" => true,
+            "minecraft:written_book" | "alexsmobs:animal_dictionary" => true,
             _ => return false,
         };
         // `ServerPlayer.openItemGui` resolves a written book for the player
@@ -327,6 +330,9 @@ impl Game<'_> {
                 page: 0,
                 lectern: None,
             },
+            "alexsmobs:animal_dictionary" => BookScreen::AnimalDictionary(Box::new(
+                crate::game::citadel_book::CitadelBookState::animal_dictionary("root"),
+            )),
             _ => return None,
         })
     }
@@ -360,6 +366,12 @@ impl Game<'_> {
             game.right = false;
             game.capture(false);
         });
+    }
+    /// Opens Alex's Mobs Animal Dictionary directly to `entry` ("root", "grizzly_bear", "roadrunner", "crow").
+    pub(crate) fn open_animal_dictionary_screen(&mut self, entry: &str) {
+        self.open_book(BookScreen::AnimalDictionary(Box::new(
+            crate::game::citadel_book::CitadelBookState::animal_dictionary(entry),
+        )));
     }
     /// `BookEditScreen` to `BookSignScreen` and back, each a
     /// `Minecraft.setScreen` (through `open_screen_overlay`).
@@ -530,6 +542,12 @@ impl Game<'_> {
                 Some(KeyCode::Escape) => self.close_book(),
                 Some(KeyCode::PageUp) => self.turn_page(false),
                 Some(KeyCode::PageDown) => self.turn_page(true),
+                _ => {}
+            },
+            Some(BookScreen::AnimalDictionary(_)) => match key {
+                Some(KeyCode::Escape) => self.close_book(),
+                Some(KeyCode::PageUp | KeyCode::ArrowLeft) => self.turn_page(false),
+                Some(KeyCode::PageDown | KeyCode::ArrowRight) => self.turn_page(true),
                 _ => {}
             },
             Some(BookScreen::Edit { signing: true, .. }) => match key {
@@ -888,6 +906,11 @@ impl Game<'_> {
                     *page -= 1;
                 }
             }
+            Some(BookScreen::AnimalDictionary(state)) => {
+                if !state.turn_page(forward) {
+                    return;
+                }
+            }
             None => return,
         }
         // LecternScreen's page buttons click the menu's (1 back, 2 forward);
@@ -1118,7 +1141,7 @@ impl Game<'_> {
     ) -> horizon_client::Result<serde_json::Value> {
         let lectern = match &self.book {
             Some(BookScreen::View { lectern, .. }) => *lectern,
-            Some(BookScreen::Edit { .. }) => None,
+            Some(BookScreen::Edit { .. } | BookScreen::AnimalDictionary(_)) => None,
             None => return Err("no book is open".into()),
         };
         match action {
@@ -1159,6 +1182,14 @@ impl Game<'_> {
             }),
             Some(BookScreen::Edit { pages, page, .. }) => {
                 serde_json::json!({ "page": page, "pages": pages.len(), "lectern": null })
+            }
+            Some(BookScreen::AnimalDictionary(state)) => {
+                serde_json::json!({
+                    "entry": state.entry_name(),
+                    "page": state.page,
+                    "pages": state.page_count(),
+                    "lectern": null
+                })
             }
             None => serde_json::json!({ "closed": true }),
         })
@@ -1370,10 +1401,21 @@ impl Game<'_> {
                     self.close_book();
                 }
             }
+            Some(BookScreen::AnimalDictionary(_)) => {
+                self.click_citadel_book(size);
+            }
             None => {}
         }
     }
     pub(super) fn draw_book(&mut self, batch: &mut HudBatch) {
+        if matches!(self.book, Some(BookScreen::AnimalDictionary(_))) {
+            let Some(BookScreen::AnimalDictionary(mut state)) = self.book.take() else {
+                return;
+            };
+            self.draw_citadel_book(batch, &mut state);
+            self.book = Some(BookScreen::AnimalDictionary(state));
+            return;
+        }
         let mut hovered = None;
         let Some(book) = &self.book else { return };
         let atlas = &self.gui.atlas;
@@ -1725,6 +1767,9 @@ impl Game<'_> {
                 // HoveredTextEffects.TOOLTIP_AND_CURSOR: the hovered words' hover
                 // event, drawn as the chat draws it (componentHoverEffect).
                 hovered = pages.get(*page).and_then(|t| self.book_style_at(t, left));
+            }
+            BookScreen::AnimalDictionary(_) => {
+                return;
             }
         }
         if let Some(style) = hovered {
@@ -2192,7 +2237,7 @@ mod sign_tests {
     fn book_title_value(book: &BookScreen) -> String {
         match book {
             BookScreen::Edit { title_edit, .. } => title_edit.value.clone(),
-            BookScreen::View { .. } => String::new(),
+            BookScreen::View { .. } | BookScreen::AnimalDictionary { .. } => String::new(),
         }
     }
 }

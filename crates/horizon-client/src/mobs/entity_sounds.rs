@@ -70,6 +70,19 @@ pub(crate) fn intern_full_id(id: &str) -> &'static str {
 }
 
 pub fn ambient(m: &mut super::Mob, w: &super::MobWorld, events: &mut Vec<super::MobEvent>) {
+    if m.kind.id == "alexsmobs:grizzly_bear" && m.extra.variant == 3 {
+        return;
+    }
+    if m.kind.id == "alexsmobs:roadrunner" {
+        use horizon_core::random::RandomSource;
+        let id = if m.extra.flag || m.random.next_int_bound(200).unwrap_or(1) == 0 {
+            "alexsmobs:roadrunner_meep"
+        } else {
+            "alexsmobs:roadrunner_idle"
+        };
+        m.voice(id, events);
+        return;
+    }
     match m.kind.sound_overrides.ambient {
         Selection::Inherit => super::ai::play_ambient(m, w, events),
         Selection::Id(id) => m.voice(id, events),
@@ -91,6 +104,9 @@ pub fn step(
     pos: [i32; 3],
     state: horizon_world::registry::BlockStateId,
 ) -> Option<(Cow<'static, str>, f32, f32)> {
+    if m.kind.id == "alexsmobs:roadrunner" && m.extra.flag {
+        return None;
+    }
     match m.kind.sound_overrides.step {
         Selection::Inherit => super::ai::inherited_step_sound(m, w, pos, state),
         Selection::Id(id) => Some((Cow::Borrowed(id), 0.15, 1.0)),

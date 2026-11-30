@@ -1628,6 +1628,19 @@ impl Game<'_> {
             self.native_tooltip(stack, &mut own);
             lines.extend(own);
         }
+        if !nested && !lines.is_empty() {
+            let desc_key = match &*stack.item {
+                "alexsmobs:animal_dictionary" => Some("item.alexsmobs.animal_dictionary.desc"),
+                "alexsmobs:roadrunner_boots" => Some("item.alexsmobs.roadrunner_boots.desc"),
+                "alexsmobs:frontier_cap" => Some("item.alexsmobs.frontier_cap.desc"),
+                _ => None,
+            };
+            if let Some(key) = desc_key
+                && let Some(text) = translate(key)
+            {
+                push(&mut lines, text, gray);
+            }
+        }
         // The component details, marked for the placements of the registered appenders.
         let appenders = if mod_callbacks {
             mod_api::__private::tooltip_appenders()

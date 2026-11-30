@@ -15,6 +15,22 @@ pub struct Jdk {
 
 const TIMEOUT: Duration = Duration::from_secs(3600);
 
+/// A Java runtime the program running the preparer supplies (Starling on Android, where no Java
+/// is installed and programs run only from the app's own library folder): its `java` and
+/// `javac`, tried before any other, and the environment every Java command gets.
+pub struct Supplied {
+    pub java: PathBuf,
+    pub javac: PathBuf,
+    pub env: Vec<(String, String)>,
+}
+
+static SUPPLIED: std::sync::OnceLock<Supplied> = std::sync::OnceLock::new();
+
+/// Prepare with `runtime` in this process; false when one was supplied already.
+pub fn supply(runtime: Supplied) -> bool {
+    SUPPLIED.set(runtime).is_ok()
+}
+
 /// Options for every JVM preparing starts (the exporters, the data generator, javac with `-J`).
 /// They are short batch jobs that run side by side: the C2 compiler's background work costs
 /// more CPU than it wins back, and the serial collector keeps their heaps small. Measured on the
@@ -27,6 +43,61 @@ pub(crate) const BATCH_OPTIONS: [&str; 2] = ["-XX:TieredStopAtLevel=1", "-XX:+Us
 /// global `-XX:+UseZGC`, stops a JVM started with [`BATCH_OPTIONS`]: "Multiple garbage collectors
 /// selected" (#10067).
 const JVM_OPTION_VARS: [&str; 3] = ["JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS"];
+
+pub(crate) const SMALL_ANDROID: bool =
+    cfg!(all(target_os = "android", target_pointer_width = "32"));
+
+/// 32-bit Android cannot reserve multi-gigabyte heaps. This is a maximum, not
+/// committed memory; smaller exporter requests keep their original limit.
+pub(crate) fn heap_arg(heap: &str) -> String {
+    heap_for(heap, max_heap_mib())
+}
+
+/// Maximum exporter heap on Android 32-bit; other targets retain their requests.
+/// Below 1.5 GiB, leave more RAM for Android and the installer's renderer.
+pub fn max_heap_mib() -> Option<u64> {
+    if !SMALL_ANDROID {
+        return None;
+    }
+    static LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    Some(
+        *LIMIT.get_or_init(|| {
+            small_heap_limit(&fs::read_to_string("/proc/meminfo").unwrap_or_default())
+        }),
+    )
+}
+
+fn small_heap_limit(meminfo: &str) -> u64 {
+    let total_kib = meminfo.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        if fields.next()? != "MemTotal:" {
+            return None;
+        }
+        let kib = fields.next()?.parse::<u64>().ok()?;
+        (fields.next()? == "kB").then_some(kib)
+    });
+    if total_kib.is_some_and(|kib| kib >= 1536 * 1024) {
+        512
+    } else {
+        384
+    }
+}
+
+fn heap_for(heap: &str, limit: Option<u64>) -> String {
+    let bytes = heap
+        .strip_suffix(['G', 'g'])
+        .and_then(|n| n.parse::<u64>().ok())
+        .and_then(|n| n.checked_mul(1024 * 1024 * 1024))
+        .or_else(|| {
+            heap.strip_suffix(['M', 'm'])
+                .and_then(|n| n.parse::<u64>().ok())
+                .and_then(|n| n.checked_mul(1024 * 1024))
+        });
+    match (bytes, limit) {
+        (Some(bytes), Some(limit)) => format!("-Xmx{}M", (bytes / (1024 * 1024)).min(limit)),
+        _ => format!("-Xmx{heap}"),
+    }
+}
 
 /// Exporters and JDK probes write to pipes or log files: on Windows they open no terminal. They
 /// run with [`BATCH_OPTIONS`] alone, whatever options the player's environment sets for Java.
@@ -43,6 +114,10 @@ pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
         command
     };
+    let mut command = command;
+    if let Some(supplied) = SUPPLIED.get() {
+        command.envs(supplied.env.iter().map(|(k, v)| (k, v)));
+    }
     command
 }
 
@@ -258,6 +333,13 @@ fn find_tools(major: i64, more: &[PathBuf], compiler: bool) -> Result<Jdk, Strin
          Install it, or set JAVA_HOME to it, and try again."
     );
     let mut candidates = Vec::new();
+    if let Some(supplied) = SUPPLIED.get() {
+        candidates.push((
+            supplied.javac.clone(),
+            supplied.java.clone(),
+            "the supplied Java",
+        ));
+    }
     if let Some(home) = std::env::var_os("JAVA_HOME").filter(|h| !h.is_empty()) {
         let bin = Path::new(&home).join("bin");
         candidates.push((
@@ -399,6 +481,9 @@ impl Jdk {
     /// stdout=log, stderr=STDOUT, timeout=3600)`.
     pub fn javac(&self, major: i64, args: &[String], log: &fs::File) -> Result<(), String> {
         let mut command = command(&self.javac);
+        if SMALL_ANDROID {
+            command.arg(format!("-J{}", heap_arg("512M")));
+        }
         command
             .args(BATCH_OPTIONS.map(|option| format!("-J{option}")))
             .args(["--release", &major.to_string(), "-proc:none"])
@@ -408,7 +493,15 @@ impl Jdk {
 
     pub fn java(&self, args: &[String], cwd: Option<&Path>, log: &fs::File) -> Result<(), String> {
         let mut command = command(&self.java);
-        command.args(BATCH_OPTIONS).args(args);
+        command.args(BATCH_OPTIONS);
+        // The vanilla data generator has no explicit heap argument either.
+        if SMALL_ANDROID && !args.iter().any(|arg| arg.starts_with("-Xmx")) {
+            command.arg(heap_arg("512M"));
+        }
+        command.args(args.iter().map(|arg| {
+            arg.strip_prefix("-Xmx")
+                .map_or_else(|| arg.clone(), heap_arg)
+        }));
         if let Some(dir) = cwd {
             command.current_dir(dir);
         }

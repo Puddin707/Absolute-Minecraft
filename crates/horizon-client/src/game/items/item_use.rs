@@ -133,7 +133,7 @@ impl Game<'_> {
         let info = self.items().get(&stack.item);
         let (patched_ticks, patched_blocks) = horizon_client::item_sync::patched_use(stack);
         let mut duration = match &*stack.item {
-            "minecraft:bow" | "minecraft:crossbow" | "minecraft:trident" => 72_000,
+            "minecraft:bow" | "minecraft:crossbow" | "minecraft:trident" | "alexsmobs:blood_sprayer" => 72_000,
             "minecraft:spyglass" => 1200,
             "minecraft:brush" => 200,
             _ if info.is_some_and(|i| i.bundle) => 200,
@@ -284,7 +284,9 @@ impl Game<'_> {
         let using = self.using;
         let remaining = ticks_left(self.use_duration, ticks);
         if remaining > 0 {
-            self.native_on_use_tick(stack, None, remaining);
+            if !self.tick_blood_sprayer_use(stack, remaining as u32) {
+                self.native_on_use_tick(stack, None, remaining);
+            }
         }
         self.using == using
     }

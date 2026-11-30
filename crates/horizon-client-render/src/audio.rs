@@ -1751,11 +1751,16 @@ impl Audio {
         Self::with_device(root, "")
     }
     pub fn with_device(root: &ResourceSource, device_name: &str) -> Self {
-        Self::with_output(root, true, device_name)
+        Self::with_output(root, SoundRegistry::load(root), true, device_name)
+    }
+    /// With the sound events already read (`SoundRegistry::load`, on another thread), on the
+    /// system's default output (`set_device` moves it).
+    pub fn with_registry(root: &ResourceSource, registry: SoundRegistry) -> Self {
+        Self::with_output(root, registry, true, "")
     }
     /// No output device: the dedicated server.
     pub fn silent(root: &ResourceSource) -> Self {
-        Self::with_output(root, false, "")
+        Self::with_output(root, SoundRegistry::load(root), false, "")
     }
     /// The output device asked for (`soundDevice`), empty for the system's default; the
     /// default plays when that one can't be opened, as in vanilla.
@@ -1772,8 +1777,12 @@ impl Audio {
         self.engine.set_loop_context(context);
         self.engine.notify_loaded();
     }
-    fn with_output(root: &ResourceSource, output: bool, target_device: &str) -> Self {
-        let registry = SoundRegistry::load(root);
+    fn with_output(
+        root: &ResourceSource,
+        registry: SoundRegistry,
+        output: bool,
+        target_device: &str,
+    ) -> Self {
         if output && registry.is_empty() {
             // The game then plays nothing on a working output (#1035, #1076).
             log::warn!(
@@ -2027,7 +2036,7 @@ impl Audio {
     }
     /// Sync the volume options, refreshing the categories that changed
     /// (the option sliders' `refreshCategoryVolume`).
-    fn sync_volumes(&mut self) {
+    pub fn sync_volumes(&mut self) {
         let mut volumes = [self.master; 11];
         for (i, v) in volumes.iter_mut().enumerate().skip(1) {
             *v = crate::settings::source_volume(i);
@@ -2299,6 +2308,26 @@ impl Audio {
     pub fn resume(&mut self) {
         self.engine.resume(&mut self.backend);
     }
+    /// The app went to the background (Android): the output stream stops until
+    /// `resume_output`, which plays on where it was.
+    pub fn suspend_output(&mut self) {
+        #[cfg(feature = "audio")]
+        if let Some(stream) = &self._stream {
+            use cpal::traits::StreamTrait;
+            if let Err(e) = stream.pause() {
+                log::warn!("Horizon: pausing the sound output: {e}");
+            }
+        }
+    }
+    pub fn resume_output(&mut self) {
+        #[cfg(feature = "audio")]
+        if let Some(stream) = &self._stream {
+            use cpal::traits::StreamTrait;
+            if let Err(e) = stream.play() {
+                log::warn!("Horizon: resuming the sound output: {e}");
+            }
+        }
+    }
     /// `SoundManager.stop()`: every sound.
     pub fn stop_all(&mut self) {
         self.engine.stop_all(&mut self.backend);
@@ -2447,6 +2476,41 @@ impl Audio {
         let capture = self.capture.take();
         self.play(event, at, volume, pitch);
         self.capture = capture;
+    }
+    /// Sound the game made itself, mono `samples` at `rate` Hz played once at `gain`, at the
+    /// listener: the setup's fishing, before the game's own sounds exist. Their channels go once
+    /// they have played.
+    pub fn play_samples(&mut self, samples: Arc<Vec<f32>>, rate: u32, gain: f32) {
+        /// Made sounds' channels, far above the engine's own.
+        const MADE: ChannelId = 1 << 48;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(MADE);
+        if !self.backend.live {
+            return;
+        }
+        let Ok(mut m) = self.backend.mixer.lock() else {
+            return;
+        };
+        m.channels
+            .retain(|&id, c| id < MADE || c.state != State::Stopped);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        m.channels.insert(
+            id,
+            Channel {
+                samples: Some((samples, rate, 1)),
+                position: 0.0,
+                state: State::Playing,
+                gain: gain * self.master,
+                pitch: 1.0,
+                linear: None,
+                looping: false,
+                at: [0.0; 3],
+                relative: true,
+                owner: 0,
+                world: 0,
+                started: None,
+                unmuffled: false,
+            },
+        );
     }
     /// `AbstractWidget.playButtonClickSound`: an unseeded, relative UI sound.
     pub fn play_button_click(&mut self) {

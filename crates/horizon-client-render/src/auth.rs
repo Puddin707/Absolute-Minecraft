@@ -5,7 +5,7 @@
 //! process's memory: it is never logged, printed or written anywhere.
 use std::{
     path::Path,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
@@ -20,6 +20,7 @@ pub struct AuthSession {
     pub uuid: u128,
     pub xuid: Option<String>,
     access_token: String,
+    ely: bool,
 }
 impl std::fmt::Debug for AuthSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -40,6 +41,14 @@ pub fn parse_uuid(text: &str) -> Option<u128> {
 }
 
 impl AuthSession {
+    /// Cache identity includes the provider; tokens never form a cache key.
+    pub fn account_key(&self) -> String {
+        format!(
+            "{}-{:032x}",
+            if self.ely { "ely" } else { "msa" },
+            self.uuid
+        )
+    }
     /// For tests and harnesses.
     pub fn new(name: &str, uuid: u128, access_token: &str) -> Self {
         Self {
@@ -47,7 +56,17 @@ impl AuthSession {
             uuid,
             xuid: None,
             access_token: access_token.to_owned(),
+            ely: false,
         }
+    }
+    pub fn ely(name: &str, uuid: u128, access_token: &str) -> Self {
+        let mut session = Self::new(name, uuid, access_token);
+        session.ely = true;
+        session
+    }
+    /// An Ely.by account: its skin is on Ely.by, not on Mojang's profile.
+    pub fn is_ely(&self) -> bool {
+        self.ely
     }
 
     pub fn access_token(&self) -> &str {
@@ -68,7 +87,7 @@ impl AuthSession {
         let access_token = field("access_token")
             .filter(|t| !t.is_empty())
             .ok_or("the session has no access token")?;
-        if field("user_type").is_some_and(|t| t != "msa") {
+        if field("user_type").is_some_and(|t| t != "msa" && t != "ely") {
             return Err("the session is not a Microsoft account session".into());
         }
         Ok(Self {
@@ -76,6 +95,7 @@ impl AuthSession {
             uuid,
             xuid: field("xuid").map(str::to_owned),
             access_token: access_token.to_owned(),
+            ely: field("user_type") == Some("ely"),
         })
     }
     /// Read the session file the launcher wrote and delete it at once. It
@@ -123,14 +143,21 @@ impl AuthSession {
     }
 }
 
-static CURRENT: OnceLock<Arc<AuthSession>> = OnceLock::new();
+static CURRENT: std::sync::RwLock<Option<Arc<AuthSession>>> = std::sync::RwLock::new(None);
 
-/// The account this game was started with (set once at start).
+/// The account this game was started with (set once at start, or renewed on Android).
 pub fn set_current(session: AuthSession) {
-    let _ = CURRENT.set(Arc::new(session));
+    *CURRENT.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(session));
+}
+/// Signed out: the game plays offline from now on.
+pub fn clear_current() {
+    *CURRENT.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 pub fn current() -> Option<Arc<AuthSession>> {
-    CURRENT.get().cloned()
+    CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// Why joining a server through the session service failed, like the

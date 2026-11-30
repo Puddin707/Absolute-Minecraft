@@ -517,9 +517,9 @@ impl Goal for FollowOwner {
     }
 }
 /// `OwnerHurtByTargetGoal`: attack what hurt the owner.
-#[derive(Clone, Debug)]
-struct OwnerHurtBy {
-    timestamp: i64,
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OwnerHurtBy {
+    pub timestamp: i64,
 }
 impl Goal for OwnerHurtBy {
     goal_clone!();
@@ -551,9 +551,9 @@ impl Goal for OwnerHurtBy {
     }
 }
 /// `OwnerHurtTargetGoal`: attack what the owner attacks.
-#[derive(Clone, Debug)]
-struct OwnerHurt {
-    timestamp: i64,
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OwnerHurt {
+    pub timestamp: i64,
 }
 impl Goal for OwnerHurt {
     goal_clone!();
@@ -602,7 +602,11 @@ fn wants_to_attack(m: &Mob, w: &MobWorld, who: Who) -> bool {
     }
     match s.species {
         Species::Creeper | Species::Ghast => false,
-        Species::Wolf => !s.tame || s.owner != m.extra.owner,
+        Species::Wolf
+        | Species::GrizzlyBear
+        | Species::Crow
+        | Species::Raccoon
+        | Species::BaldEagle => !s.tame || s.owner != m.extra.owner,
         Species::Cat | Species::Parrot => !s.tame,
         Species::Horse | Species::Donkey | Species::Mule | Species::Llama => !s.tame,
         _ => true,

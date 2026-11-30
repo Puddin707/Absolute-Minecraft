@@ -776,6 +776,9 @@ impl Title {
             Mode::Onboarding(_) => {
                 fade_from = Some(self.draw_onboarding(atlas, batch, w, h, phases))
             }
+            Mode::Account(screen) => {
+                screen.draw(atlas, batch, &mut self.caret.borrow_mut(), self.started)
+            }
             Mode::BanNotice(notice) => {
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
                 phases(crate::screen_draw::RenderPhase::Background, batch);

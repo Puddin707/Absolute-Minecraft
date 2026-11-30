@@ -20,6 +20,26 @@ pub(super) enum FrameDraw {
     Complete,
 }
 impl OptionsUi {
+    #[cfg(target_os = "android")]
+    pub fn display_open(&self) -> bool {
+        Self::graphics_page(self.page()).is_some()
+            && self.graphics.selected_page() == Some(crate::graphics_ui::Page::Display)
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn safe_zone_preview(
+        &mut self,
+        s: &Settings,
+        size: (f32, f32),
+        cursor: (f32, f32),
+    ) -> Option<crate::android_display::SafeZone> {
+        Self::graphics_page(self.page())?;
+        match self.graphics.preview_row(s, size, cursor)? {
+            crate::graphics_ui::Item::Display(option) => option.margin_preview(),
+            _ => None,
+        }
+    }
+
     /// Discard a cancelled frame, including the hosted shell's prepared view.
     pub fn discard_draw(&mut self) {
         if let Some(FrameDraw::Shell(page)) = self.frame_draw.take() {
@@ -45,7 +65,7 @@ impl OptionsUi {
         atlas: &HudAtlas,
     ) {
         self.discard_draw();
-        self.output = output.shown(self.in_world);
+        self.output = output;
         let (w, h) = (batch.width, batch.height);
         let page = self.page();
         if self.resource_error.is_some() {
@@ -355,17 +375,55 @@ impl OptionsUi {
                     (!pointer_over || self.pad_driving).then_some([wd.x, wd.y, wd.w, wd.h]);
             }
             match &wd.kind {
-                WKind::Button { label, active, act } => {
-                    ui::focused_button(
-                        batch,
-                        atlas,
-                        [wd.x, wd.y, wd.w, wd.h],
-                        label,
-                        *active,
-                        pointer_over,
-                        is_focused,
-                        matches!(act, Act::Done).then_some(crate::widgets::Action::Done),
-                    );
+                WKind::Button {
+                    label,
+                    active,
+                    icon,
+                    act,
+                } => {
+                    match icon.as_deref().filter(|i| atlas.sprites.contains_key(*i)) {
+                        Some(icon) => {
+                            ui::sprite_sized(batch, atlas, icon, wd.x, wd.y, wd.w, wd.h, u32::MAX)
+                        }
+                        None => ui::focused_button(
+                            batch,
+                            atlas,
+                            [wd.x, wd.y, wd.w, wd.h],
+                            label,
+                            *active,
+                            pointer_over,
+                            is_focused,
+                            matches!(act, Act::Done).then_some(crate::widgets::Action::Done),
+                            if matches!(act, Act::SelectSkin(Some(_))) {
+                                16.0
+                            } else {
+                                0.0
+                            },
+                        ),
+                    }
+                    if let Act::SelectSkin(Some(file)) = act {
+                        let mut thumbs = self.skin.thumbnails.borrow_mut();
+                        let face = thumbs.entry(file.clone()).or_insert_with(|| {
+                            let dir = crate::logging::player_dir().join(crate::own_skin::DIR);
+                            crate::own_skin::thumbnail(&dir, file)
+                        });
+                        if let Some(face) = face {
+                            for layer in face {
+                                for (i, &color) in layer.iter().enumerate() {
+                                    if color >> 24 != 0 {
+                                        batch.fill(
+                                            atlas,
+                                            wd.x + 4.0 + (i % 8) as f32 * 1.5,
+                                            wd.y + 4.0 + (i / 8) as f32 * 1.5,
+                                            1.5,
+                                            1.5,
+                                            color,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
                     crate::widgets::last_narratable(|n| {
                         narrate_widget(n, s, wd, hover, list_key, framebuffer);
                     });
@@ -467,17 +525,36 @@ impl OptionsUi {
             ui::separators(batch, atlas, top, bottom, in_world);
             let sx = self.scrollbar_x(w);
             ui::scrollbar(batch, atlas, sx, top, bottom, content, self.scroll);
-            // AbstractScrollArea.extractScrollbar: over a scrollable bar, the
-            // hand, or the vertical resize while it is dragged.
-            if ui::scrollbar_thumb(top, bottom, content, self.scroll).is_some()
-                && ui::hovered(cursor, sx, top, 6.0, bottom - top)
-            {
-                crate::widgets::request_cursor(if self.scrollbar_drag_y.is_some() {
-                    crate::widgets::Cursor::ResizeNs
-                } else {
-                    crate::widgets::Cursor::PointingHand
-                });
-            }
+        }
+        if let Some(started) = self.wardrobe_sync_started
+            && let Some((left, preview, list)) = self.wardrobe_columns(w)
+        {
+            let width = list.min(120.0);
+            let x = left + preview + 12.0 + (list - width) * 0.5;
+            let y = (top + bottom) * 0.5 + 9.0;
+            let segment = width * 0.24;
+            let phase = started.elapsed().as_secs_f32().rem_euclid(1.6) / 0.8;
+            let position = 1.0 - (phase - 1.0).abs();
+            batch.fill(atlas, x, y, width, 3.0, 0xFF55_5555);
+            batch.fill(
+                atlas,
+                x + position * (width - segment),
+                y,
+                segment,
+                3.0,
+                u32::MAX,
+            );
+        }
+        if let Some([left, top, right, bottom]) = self.wardrobe_preview_rect(w, h) {
+            batch.fill(atlas, left, top, right - left, bottom - top, 0xFF55_5555);
+            batch.fill(
+                atlas,
+                left + 1.0,
+                top + 1.0,
+                right - left - 2.0,
+                bottom - top - 2.0,
+                0xFF16_1616,
+            );
         }
         if self.page() == Page::Language {
             let mut search = self.language_search.clone();
@@ -531,6 +608,41 @@ impl OptionsUi {
                 );
             }
             self.settings_search = search;
+        }
+        if self.page() == Page::Skin && self.skin_page && self.profile_name.is_none() {
+            let mut name = self.skin.name.clone();
+            if name.y >= top && name.y + name.height <= bottom {
+                // Red while what is typed is no name, which leaving the box refuses.
+                name.text_color = if crate::offline_name::is_valid_choice(&name.value) {
+                    rgba(224, 224, 224, 255)
+                } else {
+                    rgba(255, 85, 85, 255)
+                };
+                name.draw(batch, atlas, None);
+            }
+            self.skin.name = name;
+        }
+        if matches!(self.page(), Page::CustomButton(_)) {
+            let mut field = self.custom_send.clone();
+            if field.y >= top && field.y + field.height <= bottom {
+                field.draw(batch, atlas, None);
+            }
+            self.custom_send = field;
+        }
+        if matches!(self.page(), Page::CustomDraw(_)) {
+            self.painter.draw(batch, atlas);
+        }
+        // An image just kept, into its slot of the atlas: the button wears it at once.
+        if let Some((id, pixels)) = self.painter.upload.take()
+            && let Some(r) = atlas.sprites.get(&own_buttons::sprite(id))
+        {
+            batch.patches.push(crate::font::Patch {
+                x: (r.u0 * atlas.width as f32).round() as u32,
+                y: (r.v0 * atlas.height as f32).round() as u32,
+                width: own_buttons::SIZE,
+                height: own_buttons::SIZE,
+                rgba: pixels,
+            });
         }
         FrameDraw::Tooltip(tooltip, tooltip_rect)
     }

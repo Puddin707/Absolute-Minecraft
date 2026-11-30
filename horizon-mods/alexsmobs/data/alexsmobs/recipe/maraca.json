@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " P ",
+    "PRP",
+    " S "
+  ],
+  "key": {
+    "P": "#minecraft:planks",
+    "R": "alexsmobs:rattlesnake_rattle",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "alexsmobs:maraca",
+    "count": 1
+  }
+}

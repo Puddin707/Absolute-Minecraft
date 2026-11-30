@@ -28,6 +28,9 @@ impl Game<'_> {
 
         // Native Waystones: right-clicking with a Bound/Return/Warp Scroll or Warp Stone in hand
         if let Some(stack) = self.held().cloned() {
+            if self.try_use_alexs_mobs_item(block_hit, &stack)? {
+                return Ok(true);
+            }
             if self.is_waystone_item(&stack) {
                 if self.try_use_waystone_item(&stack)? {
                     self.swing_arm();

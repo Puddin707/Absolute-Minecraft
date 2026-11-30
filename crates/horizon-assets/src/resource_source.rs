@@ -402,6 +402,16 @@ impl ResourceSource {
                 .read(),
         }
     }
+    /// Reads `name` from a directory source even when an index exists (`read` skips it).
+    pub fn read_loose(&self, name: &str) -> io::Result<Vec<u8>> {
+        match self.0.as_ref() {
+            Storage::Directory(root, _) if stays_inside(name) => match self.read(name) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => fs::read(root.join(name)),
+                read => read,
+            },
+            _ => self.read(name),
+        }
+    }
     /// The folder that supplies `name`, following an index to the layer its
     /// winning file comes from. None for an archive, merged bytes, or no file.
     pub fn folder_of(&self, name: &str) -> Option<PathBuf> {

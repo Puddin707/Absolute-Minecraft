@@ -1,0 +1,33 @@
+{
+  "template": "minecraft:leather_helmet",
+  "components": {
+    "minecraft:max_damage": 187,
+    "minecraft:enchantable": {
+      "value": 21
+    },
+    "minecraft:repairable": {
+      "items": "alexsmobs:raccoon_tail"
+    },
+    "minecraft:equippable": {
+      "slot": "head",
+      "asset_id": "alexsmobs:frontier_cap",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:armor.helmet",
+        "type": "minecraft:armor",
+        "amount": 3,
+        "operation": "add_value",
+        "slot": "head"
+      },
+      {
+        "id": "minecraft:armor_toughness.helmet",
+        "type": "minecraft:armor_toughness",
+        "amount": 2.5,
+        "operation": "add_value",
+        "slot": "head"
+      }
+    ]
+  }
+}

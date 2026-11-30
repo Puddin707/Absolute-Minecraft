@@ -396,6 +396,9 @@ pub fn controlled(m: &Mob) -> bool {
     let Some(r) = m.rider else {
         return false;
     };
+    if m.kind.id == "alexsmobs:grizzly_bear" {
+        return m.extra.tame;
+    }
     match m.species() {
         // Pig/Strider.getControllingPassenger: saddled, the rider holding the stick.
         Species::Pig | Species::Strider => m.extra.saddled() && r.steer,
@@ -882,6 +885,25 @@ pub fn ridden_step(m: &mut Mob, context: &LoopContext) {
             {
                 rider.jump = 0.0;
             }
+        }
+        return;
+    }
+    if m.kind.id == "alexsmobs:grizzly_bear" {
+        m.yaw = r.yaw;
+        m.head_pitch = r.pitch * 0.25;
+        m.body_yaw = m.yaw;
+        m.head_yaw = m.yaw;
+        m.ai.nav.stop();
+        let forward = if r.forward < 0.0 {
+            r.forward * 0.5
+        } else {
+            r.forward
+        };
+        m.set_speed(m.movement_speed() as f32);
+        m.ai.xxa = r.strafe * 0.25;
+        m.ai.zza = forward;
+        if m.on_ground && r.jumping {
+            m.velocity.y = 0.42;
         }
         return;
     }

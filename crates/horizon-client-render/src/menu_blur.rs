@@ -44,6 +44,8 @@ pub struct MenuBlur {
     /// The frame size its targets had no room at (#13624): not tried again there until
     /// `release`.
     no_room: Option<[u32; 2]>,
+    /// The frame size and radius of the blurred frame `keep` holds.
+    kept: Option<([u32; 2], f32)>,
 }
 impl MenuBlur {
     /// `format` is the swapchain's; the blur works in its non-sRGB view. `software`:
@@ -144,6 +146,7 @@ impl MenuBlur {
             format,
             half: software,
             no_room: None,
+            kept: None,
         }
     }
     /// The size the blur's rounds run at for a frame of `size`.
@@ -168,6 +171,7 @@ impl MenuBlur {
             return;
         }
         self.targets.clear();
+        self.kept = None;
         self.size = size;
         let work = self.work_size(size);
         let sizes = if self.half {
@@ -217,6 +221,63 @@ impl MenuBlur {
     pub fn release(&mut self) {
         self.targets.clear();
         self.no_room = None;
+        self.kept = None;
+    }
+    /// Drop the frame `keep` holds: the next blurred menu blurs the world again.
+    pub fn forget(&mut self) {
+        self.kept = None;
+    }
+    /// Whether `keep` holds a frame of `size` blurred by `radius`.
+    pub fn kept(&self, size: [u32; 2], radius: f32) -> bool {
+        self.kept == Some((size, radius)) && !self.targets.is_empty()
+    }
+    /// The target `keep` copies into: one of the frame's size that `apply`'s
+    /// last pass has already read (the copied frame at half size, else the
+    /// first ping-pong target).
+    fn kept_target(&self) -> usize {
+        if self.half { 2 } else { 0 }
+    }
+    /// After `apply` blurred `frame` (and what was drawn before it) at `size`
+    /// by `radius`: hold a copy of it for `draw_kept`.
+    pub fn keep(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &wgpu::Texture,
+        size: [u32; 2],
+        radius: f32,
+    ) {
+        if self.targets.is_empty() || self.size != size {
+            return;
+        }
+        encoder.copy_texture_to_texture(
+            frame.as_image_copy(),
+            self.targets[self.kept_target()].0.as_image_copy(),
+            wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+        self.kept = Some((size, radius));
+    }
+    /// Draw the frame `keep` holds into `target` (the frame's non-sRGB view):
+    /// a radius of 0 samples each pixel at its centre, a plain copy.
+    pub fn draw_kept(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+    ) {
+        if self.kept.is_none() || self.targets.is_empty() {
+            return;
+        }
+        let data = Uniform {
+            size_dir: [self.size[0] as f32, self.size[1] as f32, 0.0, 0.0],
+            radius: [0.0; 4],
+        };
+        let source = &self.targets[self.kept_target()].1;
+        self.pass(device, queue, encoder, 0, data, source, target, None);
     }
     /// Blur `frame` (the swapchain texture) in place through `target`, its
     /// non-sRGB view, by `radius` pixels (`menuBackgroundBlurriness`).

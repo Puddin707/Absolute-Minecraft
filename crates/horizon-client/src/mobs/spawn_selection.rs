@@ -320,6 +320,16 @@ fn is_animal(s: Species) -> bool {
                 | S::Hoglin
                 | S::Bee
                 | S::HappyGhast
+                | S::GrizzlyBear
+                | S::Roadrunner
+                | S::Crow
+                | S::Rattlesnake
+                | S::Fly
+                | S::Raccoon
+                | S::BaldEagle
+                | S::Jerboa
+                | S::Cockroach
+                | S::BlueJay
         )
 }
 /// `Mob.getMaxSpawnClusterSize`.

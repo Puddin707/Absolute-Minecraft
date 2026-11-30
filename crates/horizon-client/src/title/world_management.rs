@@ -118,6 +118,14 @@ pub fn backups_path(saves: &Path) -> PathBuf {
 /// `Blaze3D.openPath` on the world's (or the backups') folder, made first if it is missing.
 pub(super) fn open_folder(path: &Path) -> crate::Result<()> {
     fs::create_dir_all(path)?;
+    // Android's file manager, through the activity.
+    match crate::platform::open_folder(&fs::canonicalize(path)?) {
+        Some(true) => return Ok(()),
+        Some(false) => {
+            return Err(format!("no file manager can show {}", path.display()).into());
+        }
+        None => {}
+    }
     crate::desktop::open_path(path)?;
     Ok(())
 }

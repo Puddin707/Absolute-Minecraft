@@ -974,6 +974,150 @@ pub(super) fn mob_meta_sync(
                 defaults.push((index, serializer::INT, Value::Int(0)));
             }
         }
+        "alexsmobs:grizzly_bear" => {
+            let flags = i8::from(e.sitting)
+                | (i8::from(e.tame) << 1)
+                | (i8::from(e.flag) << 2)
+                | (i8::from(e.flag2) << 3)
+                | (i8::from(e.ints[0] != 0) << 4)
+                | (i8::from(e.ints[1] != 0) << 5);
+            if flags != 0 {
+                meta.push((18, serializer::BYTE, Value::Byte(flags)));
+            }
+            defaults.push((18, serializer::BYTE, Value::Byte(0)));
+            if e.ints[2] != 0 {
+                meta.push((19, serializer::INT, Value::Int(e.ints[2])));
+            }
+            defaults.push((19, serializer::INT, Value::Int(0)));
+            if e.variant != 0 {
+                meta.push((20, serializer::BYTE, Value::Byte(e.variant as i8)));
+            }
+            defaults.push((20, serializer::BYTE, Value::Byte(0)));
+            if e.counter != 0 {
+                meta.push((21, serializer::INT, Value::Int(e.counter)));
+            }
+            defaults.push((21, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:roadrunner" => {
+            let packed = i32::from(e.flag) | (e.ints[1] << 1);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:crow" => {
+            let packed = i32::from(e.sitting)
+                | (i32::from(e.tame) << 1)
+                | (i32::from(e.flag) << 2)
+                | (e.ints[1] << 3);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+            if e.counter != 0 {
+                meta.push((19, serializer::INT, Value::Int(e.counter)));
+            }
+            defaults.push((19, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:rattlesnake" => {
+            let packed = i32::from(e.flag)
+                | (i32::from(e.flag2) << 1)
+                | ((e.ints[1] & 0x3F) << 2)
+                | ((e.ints[2] & 0x3F) << 8);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:fly" => {
+            let packed = i32::from(e.flag) | (i32::from(e.ints[2] != 0) << 1);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:raccoon" => {
+            let packed = i32::from(e.sitting)
+                | (i32::from(e.tame) << 1)
+                | (i32::from(e.flag) << 2)
+                | (i32::from(e.flag2) << 3)
+                | (i32::from(e.ints[0] != 0) << 4)
+                | (i32::from(e.ints[1] != 0) << 5)
+                | (i32::from(e.variant) << 8);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:bald_eagle" => {
+            let packed = i32::from(e.sitting)
+                | (i32::from(e.tame) << 1)
+                | (i32::from(e.flag) << 2)
+                | (i32::from(e.flag2) << 3)
+                | (i32::from(e.passenger) << 4)
+                | ((e.ints[0] & 3) << 5)
+                | ((e.ints[1] & 15) << 7);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+            if e.ints[2] != 0 {
+                meta.push((19, serializer::INT, Value::Int(e.ints[2])));
+            }
+            defaults.push((19, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:jerboa" => {
+            let packed = i32::from(e.sitting)
+                | (i32::from(e.flag) << 1)
+                | (i32::from(e.flag2) << 2);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:cockroach" => {
+            let packed = i32::from(e.flag)
+                | (i32::from(e.flag2) << 1)
+                | (i32::from(e.variant) << 2);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:blue_jay" => {
+            let packed = i32::from(e.flag)
+                | (i32::from(e.flag2) << 1)
+                | (i32::from(e.passenger) << 2)
+                | (i32::from(e.variant == 1) << 3)
+                | ((e.ints[1] & 15) << 4)
+                | (i32::from(e.ints[0] > 0) << 8)
+                | (i32::from(e.ints[2] > 0) << 9);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:blobfish" => {
+            let packed = i32::from(e.flag)
+                | (i32::from(e.flag2) << 1)
+                | (e.ints[0] << 2);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
+        "alexsmobs:crimson_mosquito" => {
+            let packed = i32::from(e.flag)
+                | (i32::from(e.flag2) << 1)
+                | (i32::from(e.passenger) << 2)
+                | (i32::from(e.variant) << 3)
+                | (i32::from(e.ints[0] != 0) << 6)
+                | ((e.ints[1] & 3) << 7);
+            if packed != 0 {
+                meta.push((18, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((18, serializer::INT, Value::Int(0)));
+        }
         _ => {}
     }
     // Camel.DASH and LAST_POSE_CHANGE_TICK (after AbstractHorse's flags).

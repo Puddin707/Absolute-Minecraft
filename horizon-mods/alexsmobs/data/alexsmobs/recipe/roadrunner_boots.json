@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "F F",
+    "F F",
+    "SBS"
+  ],
+  "key": {
+    "F": "alexsmobs:roadrunner_feather",
+    "B": "minecraft:leather_boots",
+    "S": "minecraft:chiseled_sandstone"
+  },
+  "result": {
+    "id": "alexsmobs:roadrunner_boots",
+    "count": 1
+  }
+}

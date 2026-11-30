@@ -926,6 +926,10 @@ fn vanilla_setup(
     p: &mut Poses,
     w_anims: &HashMap<String, super::keyframes::Animation>,
 ) {
+    if m.kind.id.starts_with("alexsmobs:") {
+        super::citadel::setup_anim(m, s, p);
+        return;
+    }
     if super::body_anim::anim(m, s, p, w_anims) {
         return;
     }

@@ -108,8 +108,54 @@ pub fn source_volume(i: usize) -> f32 {
     }
 }
 
+/// What a button of the player's own on the touch controls does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CustomAction {
+    /// Holds one of the game's controls (`key.sprint`) while a finger is on it.
+    Key(String),
+    /// Holds a key of the keyboard (`key.keyboard.f1`) while a finger is on it.
+    Input(String),
+    /// Sends a command or a chat line when pressed.
+    Send(String),
+}
+
+/// A button of the player's own on the touch controls (its place is the layout's).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomButton {
+    pub id: u32,
+    pub action: CustomAction,
+    /// One of [`CUSTOM_ICONS`]; none shows what it does in words.
+    pub icon: Option<String>,
+    /// Wears the player's own image instead (`own_buttons`).
+    pub image: bool,
+    /// Wears another image of the player's own while pressed (`own_buttons::pressed_slot`).
+    pub pressed: bool,
+    /// A press turns it on and the next one off; otherwise it is on while held.
+    pub toggle: bool,
+}
+
+/// What a custom button can wear: `starling:touch/custom_<name>` and its `_pressed`
+/// (packaging/touch/make.py draws them).
+pub const CUSTOM_ICONS: [&str; 15] = [
+    "star", "heart", "shield", "skull", "home", "crown", "flag", "plus", "check", "cross",
+    "potion", "pickaxe", "apple", "fire", "music",
+];
+
+impl CustomButton {
+    /// What it shows on it.
+    pub fn label(&self) -> String {
+        match &self.action {
+            CustomAction::Key(name) => crate::lang::get(name),
+            CustomAction::Input(name) => crate::keybinds::display_name(name).plain(),
+            CustomAction::Send(line) => line.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Settings {
+    pub touch: crate::android_controls::Settings,
+    pub keypad: crate::keypad::Settings,
     /// Degrees, 30..=110 (options.txt stores (fov - 70) / 40).
     pub fov: f32,
     /// Chunks, 2..=32.
@@ -228,10 +274,16 @@ pub struct Settings {
     /// The name of the Horizon shader pack the renderer has loaded, from its manifest (set by
     /// the game, not saved): `shader_packs` holds no titles until its page was opened.
     pub running_pack: Option<String>,
+    /// The creative screen with the inventory and a crafting grid beside it, as Bedrock's.
+    pub bedrock_inventory: bool,
+    /// The touch layout's own buttons while the Custom Buttons page shows them.
+    pub custom_buttons: Vec<CustomButton>,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            touch: crate::android_controls::Settings::load(),
+            keypad: Default::default(),
             fov: 70.0,
             render_distance: 12,
             simulation_distance: 12,
@@ -314,6 +366,8 @@ impl Default for Settings {
             shader_packs: Vec::new(),
             shader_options: None,
             running_pack: None,
+            bedrock_inventory: false,
+            custom_buttons: Vec::new(),
         }
     }
 }
@@ -488,6 +542,8 @@ impl Settings {
             volumes[i] = f.double(&format!("soundCategory_{source}")) as f32;
         }
         Self {
+            touch: crate::android_controls::Settings::load(),
+            keypad: Default::default(),
             fov: f.int("fov") as f32,
             render_distance: f.int("renderDistance"),
             simulation_distance: f.int("simulationDistance"),
@@ -554,6 +610,8 @@ impl Settings {
             shader_packs: Vec::new(),
             shader_options: None,
             running_pack: None,
+            bedrock_inventory: false,
+            custom_buttons: Vec::new(),
             auto_jump: f.bool("autoJump"),
             language: f.string("lang"),
             force_unicode: f.bool("forceUnicodeFont"),
@@ -813,6 +871,41 @@ impl Settings {
 /// One option instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opt {
+    TouchMode,
+    TouchAnalog,
+    TouchCircleSize,
+    TouchAttackSide,
+    TouchHorizontalMargin,
+    TouchVerticalMargin,
+    TouchSensitivity,
+    TouchSensitivityHorizontal,
+    TouchSensitivityVertical,
+    TouchMouseButton,
+    TouchKeyboardButton,
+    TouchOffhand,
+    TouchShield,
+    TouchButtonScale,
+    TouchInteract,
+    TouchLeftHand,
+    TouchSprintButton,
+    TouchSprintToggle,
+    TouchInventoryControls,
+    TouchMouseSensitivity,
+    TouchCrosshairGestures,
+    TouchControlHub,
+    TouchUiVibration,
+    TouchGameVibration,
+    TouchAttackButtonLook,
+    TouchDynamicJoystick,
+    TouchDynamicAreaX,
+    TouchDynamicAreaY,
+    AndroidGyroscope,
+    AndroidGyroSensitivity,
+    TouchSwapJumpSneak,
+    TouchAutoSprint,
+    TouchAvoidCutout,
+    AndroidInputSelection,
+
     Fov,
     RenderDistance,
     SimulationDistance,
@@ -913,6 +1006,8 @@ pub enum Opt {
     PadInvertY,
     PadCraftOnServers,
     PadToggleSneak,
+    PadServerStick,
+    PadStickPrompt,
     PadMoveDeadzone,
     PadLookDeadzone,
     PadTriggerThreshold,

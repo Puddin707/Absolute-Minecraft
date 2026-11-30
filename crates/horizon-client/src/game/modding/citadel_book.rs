@@ -1,0 +1,1188 @@
+//! Native 1:1 port of Citadel's `GuiBasicBook`, `BookPage`, `BookPageButton`, and `EntityLinkButton`
+//! (`AlexModGuy/Citadel`), rendering real `book/*.json` pages, localized `.txt` prose (`vi_vn` / `en_us`),
+//! authentic Citadel book textures (`book_binding.png`, `book_pages.png`, `widgets.png`),
+//! live crafting recipes, and real 3D Citadel mob previews directly inside Horizon's HUD renderer.
+
+use crate::game::Game;
+use glam::{Mat4, Vec3};
+use horizon_client::crafting::Recipe;
+use horizon_client::hud::{HudBatch, Rect, rgba};
+use horizon_client::items::ItemStack;
+use horizon_client::mesher::Vertex;
+use horizon_client::mobs::Mob;
+use horizon_core::geometry::Vec3 as Position;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+const X_SIZE: f32 = 390.0;
+const Y_SIZE: f32 = 320.0;
+const WIDGETS_TEX_W: f32 = 256.0;
+const WIDGETS_TEX_H: f32 = 256.0;
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct BookPage {
+    #[serde(default)]
+    pub parent: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub linked_page_buttons: Vec<LinkData>,
+    #[serde(default)]
+    pub entity_buttons: Vec<EntityLinkData>,
+    #[serde(default)]
+    pub item_renders: Vec<ItemRenderData>,
+    #[serde(default)]
+    pub recipes: Vec<RecipeData>,
+    #[serde(default)]
+    pub entity_renders: Vec<EntityRenderData>,
+    #[serde(default)]
+    pub images: Vec<ImageData>,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct LinkData {
+    #[serde(default)]
+    pub linked_page: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub page: usize,
+    #[serde(default)]
+    pub item: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct EntityLinkData {
+    #[serde(default)]
+    pub entity: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default = "one_f32")]
+    pub scale: f32,
+    #[serde(default = "one_f32")]
+    pub entity_scale: f32,
+    #[serde(default)]
+    pub offset_x: f32,
+    #[serde(default)]
+    pub offset_y: f32,
+    #[serde(default)]
+    pub page: usize,
+    #[serde(default)]
+    pub linked_page: String,
+    #[serde(default)]
+    pub hover_text: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct ItemRenderData {
+    #[serde(default)]
+    pub item: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default = "one_f32")]
+    pub scale: f32,
+    #[serde(default)]
+    pub page: usize,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct RecipeData {
+    #[serde(default)]
+    pub recipe: String,
+    #[serde(default)]
+    pub shapeless: bool,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default = "one_f32")]
+    pub scale: f32,
+    #[serde(default)]
+    pub page: usize,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct EntityRenderData {
+    #[serde(default)]
+    pub entity: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default = "one_f32")]
+    pub scale: f32,
+    #[serde(default)]
+    pub page: usize,
+    #[serde(default)]
+    pub rot_x: f32,
+    #[serde(default)]
+    pub rot_y: f32,
+    #[serde(default)]
+    pub rot_z: f32,
+    #[serde(default)]
+    pub follow_cursor: bool,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct ImageData {
+    #[serde(default)]
+    pub texture: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub page: usize,
+    #[serde(default = "one_f32")]
+    pub scale: f32,
+    #[serde(default)]
+    pub u: f32,
+    #[serde(default)]
+    pub v: f32,
+    #[serde(default)]
+    pub width: f32,
+    #[serde(default)]
+    pub height: f32,
+}
+
+fn one_f32() -> f32 {
+    1.0
+}
+
+#[derive(Clone, Debug)]
+struct Whitespace {
+    page: usize,
+    x: f32,
+    y: f32,
+    height: f32,
+    down: bool,
+}
+
+#[derive(Clone, Debug)]
+struct LineData {
+    x: f32,
+    y: i32,
+    text: String,
+    page: usize,
+}
+
+/// Live runtime state of an open Citadel `GuiBasicBook` (e.g. `GUIAnimalDictionary`).
+#[derive(Clone, Debug)]
+pub(crate) struct CitadelBookState {
+    /// Mod namespace (e.g. `"alexsmobs"`).
+    pub namespace: String,
+    /// Book folder inside `assets/<ns>/` (e.g. `"book/animal_dictionary/"`).
+    pub book_dir: String,
+    /// Root JSON filename (e.g. `"root.json"`).
+    pub root_page: String,
+    /// Current JSON filename (e.g. `"root.json"`, `"grizzly_bear.json"`).
+    pub current_json: String,
+    /// Current 2-page spread index (`0..=max_pages`).
+    pub page: usize,
+    /// Preserved root spread index when navigating into a child entry.
+    pub preserved_page: usize,
+    /// Citadel book binding & widget accent color (RGB `0xRRGGBB`, e.g. `0x606B26`).
+    pub binding_rgb: u32,
+    /// Cache key (`"<json>|<lang>"`) to detect page/language changes.
+    loaded_key: String,
+    /// Deserialized JSON for `current_json`.
+    page_data: Option<BookPage>,
+    /// Active entity buttons (filtered to registered mob types).
+    active_entity_links: Vec<EntityLinkData>,
+    /// Paginated text lines matching Citadel's `readInPageText`.
+    lines: Vec<LineData>,
+    /// Highest spread index across text and widgets.
+    pub max_pages: usize,
+    /// Cached preview `Mob` instances by entity id (`renderedEntites` in Citadel).
+    preview_mobs: HashMap<String, Mob>,
+}
+
+impl CitadelBookState {
+    pub(crate) fn animal_dictionary(entry: &str) -> Self {
+        let json = if entry.ends_with(".json") {
+            entry.to_owned()
+        } else {
+            format!("{entry}.json")
+        };
+        Self {
+            namespace: "alexsmobs".to_owned(),
+            book_dir: "book/animal_dictionary/".to_owned(),
+            root_page: "root.json".to_owned(),
+            current_json: json,
+            page: 0,
+            preserved_page: 0,
+            binding_rgb: 0x606B26,
+            loaded_key: String::new(),
+            page_data: None,
+            active_entity_links: Vec::new(),
+            lines: Vec::new(),
+            max_pages: 0,
+            preview_mobs: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn entry_name(&self) -> &str {
+        self.current_json.strip_suffix(".json").unwrap_or(&self.current_json)
+    }
+
+    pub(crate) fn page_count(&self) -> usize {
+        self.max_pages + 1
+    }
+
+    pub(crate) fn turn_page(&mut self, forward: bool) -> bool {
+        if forward {
+            if self.page < self.max_pages {
+                self.page += 1;
+                return true;
+            }
+            false
+        } else if self.page > 0 {
+            self.page -= 1;
+            true
+        } else if let Some(parent) = self
+            .page_data
+            .as_ref()
+            .map(|p| p.parent.as_str())
+            .filter(|p| !p.is_empty())
+        {
+            self.current_json = parent.to_owned();
+            self.page = self.preserved_page;
+            self.preserved_page = 0;
+            self.loaded_key.clear();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn navigate_to(&mut self, linked_page: &str) {
+        self.preserved_page = self.page;
+        self.current_json = linked_page.to_owned();
+        self.page = 0;
+        self.loaded_key.clear();
+    }
+}
+
+fn book_origin(w: f32, h: f32) -> (f32, f32) {
+    let k = ((w - X_SIZE) / 2.0).floor();
+    let l = ((h - Y_SIZE + 128.0) / 2.0).max(6.0).floor();
+    (k, l)
+}
+
+fn rgb_abgr(rgb: u32) -> u32 {
+    rgba(
+        ((rgb >> 16) & 0xFF) as u8,
+        ((rgb >> 8) & 0xFF) as u8,
+        (rgb & 0xFF) as u8,
+        255,
+    )
+}
+
+fn blit_sub(
+    batch: &mut HudBatch,
+    sprite: Rect,
+    tex_w: f32,
+    tex_h: f32,
+    dx: f32,
+    dy: f32,
+    dw: f32,
+    dh: f32,
+    u: f32,
+    v: f32,
+    uw: f32,
+    vh: f32,
+    color: u32,
+) {
+    let du = (sprite.u1 - sprite.u0) / tex_w;
+    let dv = (sprite.v1 - sprite.v0) / tex_h;
+    let sub = Rect {
+        u0: sprite.u0 + u * du,
+        v0: sprite.v0 + v * dv,
+        u1: sprite.u0 + (u + uw) * du,
+        v1: sprite.v0 + (v + vh) * dv,
+        w: uw as u32,
+        h: vh as u32,
+    };
+    batch.rect_uv(dx, dy, dw, dh, sub, color);
+}
+
+fn scale_vertices_around(batch: &mut HudBatch, start: usize, ox: f32, oy: f32, scale: f32) {
+    if (scale - 1.0).abs() < 1e-4 {
+        return;
+    }
+    for v in &mut batch.vertices[start..] {
+        v.pos[0] = ox + (v.pos[0] - ox) * scale;
+        v.pos[1] = oy + (v.pos[1] - oy) * scale;
+    }
+}
+
+impl Game<'_> {
+    /// Locates the mod asset directory containing `assets/<ns>/book/...`.
+    fn citadel_asset_root(&self, ns: &str) -> Option<PathBuf> {
+        for dev in &self.mods.dev {
+            let p = dev.join("assets").join(ns);
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+        let mut bases = vec![PathBuf::from(".")];
+        if let Ok(exe) = std::env::current_exe() {
+            for anc in exe.ancestors().skip(1).take(4) {
+                bases.push(anc.to_path_buf());
+            }
+        }
+        for base in bases {
+            let p = base.join("horizon-mods").join(ns).join("assets").join(ns);
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    /// Loads `BookPage` JSON, localized `.txt`, widget spacing (`yIndexesToSkip`), and pagination.
+    pub(crate) fn ensure_citadel_book_loaded(&self, state: &mut CitadelBookState) {
+        let lang = horizon_client::lang::code().to_ascii_lowercase();
+        let key = format!("{}|{}", state.current_json, lang);
+        if state.loaded_key == key && state.page_data.is_some() {
+            return;
+        }
+        state.loaded_key = key;
+        state.lines.clear();
+        state.active_entity_links.clear();
+        state.max_pages = 0;
+
+        let Some(root) = self.citadel_asset_root(&state.namespace) else {
+            state.page_data = Some(BookPage::default());
+            return;
+        };
+        let book_root = root.join(&state.book_dir);
+        let json_path = book_root.join(&state.current_json);
+        let raw_json = std::fs::read_to_string(&json_path).unwrap_or_default();
+        let page: BookPage = serde_json::from_str(&raw_json).unwrap_or_default();
+
+        // Filter `entity_buttons` to creatures currently registered in the game.
+        // If only a subset of the mod's creatures is loaded (e.g. Phase 0), compact them
+        // cleanly onto Citadel's right-page 5-column grid (`x = 230 + col*30, y = 10 + row*30`)
+        // so players never have to flip across empty pages to find registered creatures!
+        let mob_types = self.res.mob_types();
+        let total_declared = page.entity_buttons.len();
+        let mut registered: Vec<EntityLinkData> = page
+            .entity_buttons
+            .iter()
+            .filter(|b| mob_types.contains_key(&b.entity))
+            .cloned()
+            .collect();
+        if total_declared > 0 && registered.len() < total_declared {
+            for (idx, btn) in registered.iter_mut().enumerate() {
+                let col = idx % 5;
+                let row = idx / 5;
+                btn.page = row / 6;
+                let row_in_page = row % 6;
+                btn.x = 230.0 + (col as f32) * 30.0;
+                btn.y = 10.0 + (row_in_page as f32) * 30.0;
+            }
+        }
+        for b in &registered {
+            state.max_pages = state.max_pages.max(b.page);
+        }
+        for l in &page.linked_page_buttons {
+            state.max_pages = state.max_pages.max(l.page);
+        }
+        for r in &page.recipes {
+            state.max_pages = state.max_pages.max(r.page);
+        }
+        for e in &page.entity_renders {
+            state.max_pages = state.max_pages.max(e.page);
+        }
+        state.active_entity_links = registered;
+
+        // Build Citadel's `yIndexesToSkip` whitespace zones.
+        let mut skip: Vec<Whitespace> = Vec::new();
+        for item in &page.item_renders {
+            skip.push(Whitespace {
+                page: item.page,
+                x: item.x,
+                y: item.y,
+                height: item.scale * 15.0,
+                down: false,
+            });
+        }
+        for recipe in &page.recipes {
+            skip.push(Whitespace {
+                page: recipe.page,
+                x: recipe.x,
+                y: recipe.y - recipe.scale * 15.0,
+                height: recipe.scale * 60.0,
+                down: true,
+            });
+        }
+        for img in &page.images {
+            skip.push(Whitespace {
+                page: img.page,
+                x: img.x,
+                y: img.y,
+                height: img.scale * img.height * 0.8,
+                down: false,
+            });
+        }
+        if !page.title.is_empty() {
+            skip.push(Whitespace {
+                page: 0,
+                x: 20.0,
+                y: 5.0,
+                height: 15.0,
+                down: false,
+            });
+        }
+        for link in &page.linked_page_buttons {
+            skip.push(Whitespace {
+                page: link.page,
+                x: link.x - 50.0,
+                y: link.y,
+                height: 20.0,
+                down: false,
+            });
+        }
+        for ent_link in &state.active_entity_links {
+            skip.push(Whitespace {
+                page: ent_link.page,
+                x: ent_link.x - 12.0,
+                y: ent_link.y,
+                height: 20.0,
+                down: false,
+            });
+        }
+        // Also keep prose clear of large 3D `entity_renders` on page 0 left column.
+        for ent in &page.entity_renders {
+            skip.push(Whitespace {
+                page: ent.page,
+                x: ent.x - 40.0,
+                y: (ent.y - 68.0).max(0.0),
+                height: 76.0,
+                down: false,
+            });
+        }
+
+        // Read localized `.txt`, falling back to `en_us/`.
+        if !page.text.is_empty() {
+            let localized = book_root.join(&lang).join(&page.text);
+            let fallback = book_root.join("en_us").join(&page.text);
+            let raw_txt = std::fs::read_to_string(&localized)
+                .or_else(|_| std::fs::read_to_string(&fallback))
+                .unwrap_or_default();
+            let font = &self.gui.atlas.font;
+            let mut words: Vec<&str> = Vec::new();
+            for line in raw_txt.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                for w in trimmed.split(' ') {
+                    if !w.is_empty() {
+                        words.push(w);
+                    }
+                }
+            }
+
+            let mut x_index: f32 = 0.0;
+            let mut y_index: i32 = 0;
+            let mut cur_page: usize = 0;
+            let mut line_buf = String::new();
+
+            let advance_skip = |cur_page: usize, x_index: f32, y_index: &mut i32| {
+                for ws in &skip {
+                    if ws.page != cur_page {
+                        continue;
+                    }
+                    let same_col = (ws.x < 90.0 && x_index < 90.0) || (ws.x >= 90.0 && x_index >= 90.0);
+                    if !same_col {
+                        continue;
+                    }
+                    let yf = *y_index as f32;
+                    if ws.down {
+                        if yf >= ws.y / 12.0 && yf <= (ws.y + ws.height) / 12.0 {
+                            *y_index += 2;
+                        }
+                    } else if yf >= (ws.y - ws.height) / 12.0 && yf <= (ws.y + ws.height) / 12.0 {
+                        *y_index += 1;
+                    }
+                }
+            };
+
+            let flush_line = |lines: &mut Vec<LineData>,
+                              line_buf: &mut String,
+                              cur_page: &mut usize,
+                              x_index: &mut f32,
+                              y_index: &mut i32| {
+                if *y_index > 13 {
+                    if *x_index > 0.0 {
+                        *cur_page += 1;
+                        *x_index = 0.0;
+                        *y_index = 0;
+                    } else {
+                        *x_index = 200.0;
+                        *y_index = 0;
+                    }
+                }
+                if !line_buf.is_empty() {
+                    lines.push(LineData {
+                        x: *x_index,
+                        y: *y_index,
+                        text: std::mem::take(line_buf),
+                        page: *cur_page,
+                    });
+                }
+                *y_index += 1;
+            };
+
+            for (i, word) in words.iter().enumerate() {
+                advance_skip(cur_page, x_index, &mut y_index);
+                let is_newline = *word == "<NEWLINE>";
+                // Hide the dummy trailing `.` Citadel uses in `root.txt` to force page height.
+                if state.current_json == state.root_page && *word == "." && i + 1 == words.len() {
+                    continue;
+                }
+                let max_px = if x_index > 100.0 { 166.0 } else { 172.0 };
+                let candidate = if line_buf.is_empty() {
+                    (*word).to_owned()
+                } else {
+                    format!("{line_buf} {word}")
+                };
+                if is_newline {
+                    if !line_buf.is_empty() {
+                        flush_line(
+                            &mut state.lines,
+                            &mut line_buf,
+                            &mut cur_page,
+                            &mut x_index,
+                            &mut y_index,
+                        );
+                    } else {
+                        y_index += 1;
+                        if y_index > 13 {
+                            if x_index > 0.0 {
+                                cur_page += 1;
+                                x_index = 0.0;
+                                y_index = 0;
+                            } else {
+                                x_index = 200.0;
+                                y_index = 0;
+                            }
+                        }
+                    }
+                } else if !line_buf.is_empty() && font.width(&candidate) > max_px {
+                    flush_line(
+                        &mut state.lines,
+                        &mut line_buf,
+                        &mut cur_page,
+                        &mut x_index,
+                        &mut y_index,
+                    );
+                    advance_skip(cur_page, x_index, &mut y_index);
+                    line_buf.push_str(word);
+                } else {
+                    line_buf = candidate;
+                }
+            }
+            if !line_buf.is_empty() {
+                flush_line(
+                    &mut state.lines,
+                    &mut line_buf,
+                    &mut cur_page,
+                    &mut x_index,
+                    &mut y_index,
+                );
+            }
+            state.max_pages = state.max_pages.max(cur_page);
+        }
+
+        if state.page > state.max_pages {
+            state.page = state.max_pages;
+        }
+        state.page_data = Some(page);
+    }
+
+    /// Draws the authentic Citadel `GuiBasicBook` screen (textures, prose, recipes, 3D mobs, tooltips).
+    pub(crate) fn draw_citadel_book(&self, batch: &mut HudBatch, state: &mut CitadelBookState) {
+        self.ensure_citadel_book_loaded(state);
+        self.render_transparent_background("alexsmobs:animal_dictionary", batch);
+
+        let (w, h) = (batch.width, batch.height);
+        let (k, l) = book_origin(w, h);
+        let (mx, my) = self.cursor;
+        let hover = |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+        let accent = rgb_abgr(state.binding_rgb);
+        let title_color = rgb_abgr(0xBAAC98);
+        let text_color = rgb_abgr(0x303030);
+        let cur_page = state.page;
+
+        let binding_sprite = self
+            .gui
+            .atlas
+            .sprites
+            .get("alexsmobs:gui/book/book_binding")
+            .copied();
+        let pages_sprite = self
+            .gui
+            .atlas
+            .sprites
+            .get("alexsmobs:gui/book/book_pages")
+            .copied();
+        let widgets_sprite = self
+            .gui
+            .atlas
+            .sprites
+            .get("alexsmobs:gui/book/widgets")
+            .copied();
+
+        // 1. Citadel book binding (tinted 0x606B26) + crisp parchment pages overlay.
+        if let Some(r) = binding_sprite {
+            batch.rect_uv(k, l, X_SIZE, Y_SIZE, r, accent);
+        } else {
+            batch.fill(&self.gui.atlas, k, l, X_SIZE, 206.0, accent);
+        }
+        if let Some(r) = pages_sprite {
+            batch.rect_uv(k, l, X_SIZE, Y_SIZE, r, u32::MAX);
+        } else {
+            batch.fill(
+                &self.gui.atlas,
+                k + 8.0,
+                l + 8.0,
+                X_SIZE - 16.0,
+                190.0,
+                rgba(0xFD, 0xF8, 0xED, 255),
+            );
+        }
+
+        // 2. Page title on spread 0 (exact Citadel scale & 0xBAAC98 color).
+        if cur_page == 0
+            && let Some(title_key) = state
+                .page_data
+                .as_ref()
+                .map(|p| p.title.as_str())
+                .filter(|t| !t.is_empty())
+        {
+            let title = horizon_client::lang::get(title_key);
+            let tw = HudBatch::text_width(&self.gui.atlas, &title);
+            let scale = if tw > 80.0 {
+                2.0 - ((tw - 80.0) * 0.011).clamp(0.0, 1.15)
+            } else {
+                2.0
+            };
+            let start = batch.vertices.len();
+            batch.text(
+                &self.gui.atlas,
+                &title,
+                k + 10.0,
+                l + 10.0,
+                title_color,
+                false,
+            );
+            scale_vertices_around(batch, start, k + 10.0, l + 10.0, scale);
+        }
+
+        // 3. Paginated body prose for current spread.
+        for line in &state.lines {
+            if line.page == cur_page {
+                batch.text(
+                    &self.gui.atlas,
+                    &line.text,
+                    k + 10.0 + line.x,
+                    l + 10.0 + (line.y as f32) * 12.0,
+                    text_color,
+                    false,
+                );
+            }
+        }
+
+        // 4. BookPageButton arrows (`widgets.png` 18x12 at (0/23, 0/13)).
+        let has_parent = state
+            .page_data
+            .as_ref()
+            .is_some_and(|p| !p.parent.is_empty());
+        let show_prev = cur_page > 0 || has_parent;
+        let show_next = cur_page < state.max_pages;
+        if let Some(wr) = widgets_sprite {
+            if show_prev {
+                let px = k + 10.0;
+                let py = l + 180.0;
+                let hov = hover(px, py, 23.0, 13.0);
+                blit_sub(
+                    batch,
+                    wr,
+                    WIDGETS_TEX_W,
+                    WIDGETS_TEX_H,
+                    px,
+                    py,
+                    18.0,
+                    12.0,
+                    if hov { 23.0 } else { 0.0 },
+                    13.0,
+                    18.0,
+                    12.0,
+                    if hov { accent } else { u32::MAX },
+                );
+            }
+            if show_next {
+                let nx = k + 365.0;
+                let ny = l + 180.0;
+                let hov = hover(nx, ny, 23.0, 13.0);
+                blit_sub(
+                    batch,
+                    wr,
+                    WIDGETS_TEX_W,
+                    WIDGETS_TEX_H,
+                    nx,
+                    ny,
+                    18.0,
+                    12.0,
+                    if hov { 23.0 } else { 0.0 },
+                    0.0,
+                    18.0,
+                    12.0,
+                    if hov { accent } else { u32::MAX },
+                );
+            }
+        }
+
+        // 5. EntityLinkButtons (real 3D clipped Citadel entity buttons on root.json!).
+        let mut tooltip: Option<String> = None;
+        let entity_links: Vec<EntityLinkData> = state
+            .active_entity_links
+            .iter()
+            .filter(|b| b.page == cur_page)
+            .cloned()
+            .collect();
+        for link in &entity_links {
+            let s = link.scale;
+            let bx = k + link.x - 12.0;
+            let by = l + link.y;
+            let bw = 24.0 * s;
+            let bh = 24.0 * s;
+            let hov = hover(bx, by, bw, bh);
+            if hov {
+                tooltip = Some(horizon_client::lang::get(&link.hover_text));
+            }
+            // Background frame (`widgets.png` 0, 30, 24, 24).
+            if let Some(wr) = widgets_sprite {
+                blit_sub(
+                    batch,
+                    wr,
+                    WIDGETS_TEX_W,
+                    WIDGETS_TEX_H,
+                    bx,
+                    by,
+                    bw,
+                    bh,
+                    0.0,
+                    30.0,
+                    24.0,
+                    24.0,
+                    u32::MAX,
+                );
+            }
+            // Live 3D entity preview centered and clipped inside the 22x22 button window.
+            let render_scale = link.entity_scale * s;
+            let ex = bx + 12.0 * s + link.offset_x * 0.45 * s;
+            let ey = by + 21.0 * s + link.offset_y * 0.45 * s;
+            let start = batch.vertices.len();
+            self.draw_citadel_book_entity(
+                batch,
+                &mut state.preview_mobs,
+                &link.entity,
+                ex,
+                ey,
+                10.0 * render_scale,
+                30.0,
+                -130.0,
+                0.0,
+                false,
+                [bx + 2.0 * s, by + 2.0 * s, bx + 22.0 * s, by + 22.0 * s],
+            );
+            batch.clip_since(
+                start,
+                bx + 2.0 * s,
+                by + 2.0 * s,
+                bx + 22.0 * s,
+                by + 22.0 * s,
+            );
+            // Colored border overlay (`widgets.png` 24/48, 30, 24, 24).
+            if let Some(wr) = widgets_sprite {
+                blit_sub(
+                    batch,
+                    wr,
+                    WIDGETS_TEX_W,
+                    WIDGETS_TEX_H,
+                    bx,
+                    by,
+                    bw,
+                    bh,
+                    if hov { 48.0 } else { 24.0 },
+                    30.0,
+                    24.0,
+                    24.0,
+                    if hov { u32::MAX } else { accent },
+                );
+            }
+        }
+
+        // 6. Recipes (`widgets.png` crafting frame 0, 88, 116, 53 + live recipe items).
+        let recipes: Vec<RecipeData> = state
+            .page_data
+            .as_ref()
+            .map(|p| {
+                p.recipes
+                    .iter()
+                    .filter(|r| r.page == cur_page)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        for rec in &recipes {
+            let rx = k + rec.x;
+            let ry = l + rec.y;
+            let s = rec.scale;
+            if let Some(wr) = widgets_sprite {
+                blit_sub(
+                    batch,
+                    wr,
+                    WIDGETS_TEX_W,
+                    WIDGETS_TEX_H,
+                    rx,
+                    ry,
+                    116.0 * s,
+                    53.0 * s,
+                    0.0,
+                    88.0,
+                    116.0,
+                    53.0,
+                    u32::MAX,
+                );
+            }
+            self.draw_citadel_recipe(batch, rec, k, l);
+        }
+
+        // 7. Standalone ItemRenders.
+        let item_renders: Vec<ItemRenderData> = state
+            .page_data
+            .as_ref()
+            .map(|p| {
+                p.item_renders
+                    .iter()
+                    .filter(|r| r.page == cur_page)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        for item in &item_renders {
+            let ix = k + item.x * item.scale;
+            let iy = l + item.y * item.scale;
+            let start = batch.vertices.len();
+            self.draw_item_model(batch, &ItemStack::new(&item.item, 1), ix, iy);
+            scale_vertices_around(batch, start, ix, iy, item.scale);
+        }
+
+        // 8. Large 3D EntityRenders (Grizzly Bear, Roadrunner, Crow on their chapter pages!).
+        let entity_renders: Vec<EntityRenderData> = state
+            .page_data
+            .as_ref()
+            .map(|p| {
+                p.entity_renders
+                    .iter()
+                    .filter(|e| e.page == cur_page)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        for ent in &entity_renders {
+            let ex = k + ent.x;
+            let ey = l + ent.y;
+            let half = 72.0 * ent.scale;
+            self.draw_citadel_book_entity(
+                batch,
+                &mut state.preview_mobs,
+                &ent.entity,
+                ex,
+                ey,
+                30.0 * ent.scale,
+                ent.rot_x,
+                ent.rot_y,
+                ent.rot_z,
+                ent.follow_cursor,
+                [ex - half, ey - half * 1.4, ex + half, ey + half * 0.6],
+            );
+        }
+
+        // 9. Entity tooltip on hover (drawn last on top of everything).
+        if let Some(tip) = tooltip {
+            let tw = HudBatch::text_width(&self.gui.atlas, &tip);
+            let tx = (mx + 10.0).min(w - tw - 12.0).max(4.0);
+            let ty = (my - 14.0).max(4.0);
+            let bg = rgba(0x10, 0x00, 0x10, 240);
+            let border = rgba(0x50, 0x00, 0xFF, 220);
+            batch.fill(&self.gui.atlas, tx - 4.0, ty - 4.0, tw + 8.0, 16.0, border);
+            batch.fill(&self.gui.atlas, tx - 3.0, ty - 3.0, tw + 6.0, 14.0, bg);
+            batch.text(&self.gui.atlas, &tip, tx, ty, u32::MAX, true);
+        }
+    }
+
+    /// Handles clicks inside Citadel's `GuiBasicBook`.
+    pub(crate) fn click_citadel_book(&mut self, size: [u32; 2]) {
+        let b = HudBatch::new(size, self.settings.gui_scale_inputs());
+        let (k, l) = book_origin(b.width, b.height);
+        let (mx, my) = self.cursor;
+        let inside = |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+
+        let mut action_turn: Option<bool> = None;
+        let mut action_nav: Option<String> = None;
+
+        if let Some(crate::game::books::BookScreen::AnimalDictionary(state)) = self.book.as_ref() {
+            let has_parent = state
+                .page_data
+                .as_ref()
+                .is_some_and(|p| !p.parent.is_empty());
+            if (state.page > 0 || has_parent) && inside(k + 10.0, l + 180.0, 23.0, 13.0) {
+                action_turn = Some(false);
+            } else if state.page < state.max_pages && inside(k + 365.0, l + 180.0, 23.0, 13.0) {
+                action_turn = Some(true);
+            } else {
+                for link in &state.active_entity_links {
+                    if link.page != state.page {
+                        continue;
+                    }
+                    let bx = k + link.x - 12.0;
+                    let by = l + link.y;
+                    let sz = 24.0 * link.scale;
+                    if inside(bx, by, sz, sz) {
+                        action_nav = Some(link.linked_page.clone());
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Some(forward) = action_turn {
+            if let Some(crate::game::books::BookScreen::AnimalDictionary(state)) =
+                self.book.as_mut()
+                && state.turn_page(forward)
+            {
+                self.audio
+                    .play("minecraft:item.book.page_turn", None, 1.0, 1.0);
+            }
+        } else if let Some(target) = action_nav {
+            if let Some(crate::game::books::BookScreen::AnimalDictionary(state)) =
+                self.book.as_mut()
+            {
+                state.navigate_to(&target);
+            }
+            self.audio
+                .play("minecraft:item.book.page_turn", None, 1.0, 1.0);
+        }
+    }
+
+    /// Renders a live crafting recipe (`GuiBasicBook.renderRecipe`) from Horizon's recipe registry.
+    fn draw_citadel_recipe(&self, batch: &mut HudBatch, data: &RecipeData, k: f32, l: f32) {
+        let recipes = self.res.recipes();
+        let needle = data.recipe.as_str();
+        let short = needle.trim_start_matches("minecraft:");
+        let found = recipes
+            .crafting
+            .iter()
+            .find(|(id, _)| id == needle || id == short);
+
+        let tick = (self.world.game_time.max(0) / 20) as usize;
+        let mut grid: [Option<String>; 9] = Default::default();
+        let mut result_id: Option<String> = None;
+
+        if let Some((_, recipe)) = found {
+            match recipe {
+                Recipe::Shaped {
+                    width,
+                    height,
+                    cells,
+                    result,
+                } => {
+                    for r in 0..(*height).min(3) {
+                        for c in 0..(*width).min(3) {
+                            if let Some(Some(ing)) = cells.get(r * *width + c)
+                                && !ing.items.is_empty()
+                            {
+                                let mut sorted: Vec<&str> =
+                                    ing.items.iter().map(String::as_str).collect();
+                                sorted.sort_unstable();
+                                grid[r * 3 + c] = Some(sorted[tick % sorted.len()].to_owned());
+                            }
+                        }
+                    }
+                    result_id = result.item.as_ref().map(|s| s.to_string());
+                }
+                Recipe::Shapeless {
+                    ingredients,
+                    result,
+                } => {
+                    for (i, ing) in ingredients.iter().take(9).enumerate() {
+                        if !ing.items.is_empty() {
+                            let mut sorted: Vec<&str> =
+                                ing.items.iter().map(String::as_str).collect();
+                            sorted.sort_unstable();
+                            grid[i] = Some(sorted[tick % sorted.len()].to_owned());
+                        }
+                    }
+                    result_id = result.item.as_ref().map(|s| s.to_string());
+                }
+                Recipe::Special(_) | Recipe::Mod(_) => {}
+            }
+        } else if needle == "alexsmobs:roadrunner_boots" {
+            let fallback: [Option<&str>; 9] = [
+                Some("alexsmobs:roadrunner_feather"),
+                None,
+                Some("alexsmobs:roadrunner_feather"),
+                Some("alexsmobs:roadrunner_feather"),
+                Some("minecraft:leather_boots"),
+                Some("alexsmobs:roadrunner_feather"),
+                Some("minecraft:chiseled_sandstone"),
+                None,
+                Some("minecraft:chiseled_sandstone"),
+            ];
+            for (i, slot) in fallback.iter().enumerate() {
+                grid[i] = slot.map(str::to_owned);
+            }
+            result_id = Some("alexsmobs:roadrunner_boots".to_owned());
+        }
+
+        let s = data.scale;
+        for (i, slot) in grid.iter().enumerate() {
+            if let Some(id) = slot {
+                let ix = k + data.x + ((i % 3) as f32) * 20.0 * s;
+                let iy = l + data.y + ((i / 3) as f32) * 20.0 * s;
+                let start = batch.vertices.len();
+                self.draw_item_model(batch, &ItemStack::new(id, 1), ix, iy);
+                scale_vertices_around(batch, start, ix, iy, s);
+            }
+        }
+        if let Some(out) = result_id {
+            let fin_scale = s * 1.5;
+            let ox = k + data.x + 70.0 * fin_scale;
+            let oy = l + data.y + 10.0 * fin_scale;
+            let start = batch.vertices.len();
+            self.draw_item_model(batch, &ItemStack::new(&out, 1), ox, oy);
+            scale_vertices_around(batch, start, ox, oy, fin_scale);
+        }
+    }
+
+    /// Exact port of Citadel's `GuiBasicBook.drawEntityOnScreen` rendering a live 3D `Mob`
+    /// onto the book page with Citadel's `(rot_x, rot_y, rot_z)` orientation and `ENTITY_IN_UI` lighting.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_citadel_book_entity(
+        &self,
+        batch: &mut HudBatch,
+        cache: &mut HashMap<String, Mob>,
+        entity_id: &str,
+        pos_x: f32,
+        pos_y: f32,
+        scale: f32,
+        rot_x: f32,
+        rot_y: f32,
+        rot_z: f32,
+        follow_cursor: bool,
+        clip_rect: [f32; 4],
+    ) {
+        let types = self.res.mob_types();
+        let Some(ty) = types.get(entity_id) else {
+            return;
+        };
+        let mob = cache.entry(entity_id.to_owned()).or_insert_with(|| {
+            // Use a dedicated high id so preview entities never collide with world mob AnimProgress.
+            let mut m = Mob::new_remote(u32::MAX - 100, ty.clone(), Position::ZERO, 0.0);
+            m.on_ground = true;
+            m
+        });
+        mob.age = self.world.game_time.max(0) as u32;
+        mob.previous = mob.position;
+        mob.extra.model_scale = 0.0;
+
+        let (f, f1) = if follow_cursor {
+            let (mx, my) = self.cursor;
+            (((pos_x - mx) / 40.0).atan(), ((pos_y - my) / 40.0).atan())
+        } else {
+            (0.0, 0.0)
+        };
+        let set_y = f * 20.0;
+        let set_x = f1 * 20.0;
+        mob.body_yaw = set_y;
+        mob.previous_body_yaw = set_y;
+        mob.head_yaw = set_y;
+        mob.previous_head_yaw = set_y;
+        mob.head_pitch = set_x;
+        mob.previous_head_pitch = set_x;
+
+        let mut verts: Vec<Vertex> = Vec::with_capacity(256);
+        self.gui_entity_geometry(mob, &mut verts);
+        if verts.is_empty() {
+            return;
+        }
+
+        // Exact Citadel matrix order (`GuiBasicBook.java:152-164`):
+        // T(posX, posY, 0) * S(scale, scale, -scale) * Rz(180°) * Rx(f1*20°) * Rx(-rot_x) * Ry(rot_y) * Rz(rot_z)
+        let gui = Mat4::from_translation(Vec3::new(pos_x, pos_y, 0.0))
+            * Mat4::from_scale(Vec3::new(scale, scale, -scale))
+            * Mat4::from_rotation_z(std::f32::consts::PI)
+            * Mat4::from_rotation_x((f1 * 20.0).to_radians())
+            * Mat4::from_rotation_x((-rot_x).to_radians())
+            * Mat4::from_rotation_y(rot_y.to_radians())
+            * Mat4::from_rotation_z(rot_z.to_radians());
+
+        let mut quads: Vec<(f32, [[f32; 3]; 4], [[f32; 2]; 4], u32, usize)> =
+            Vec::with_capacity(verts.len() / 4);
+        for (order, q) in verts.as_chunks::<4>().0.iter().enumerate() {
+            let p: [Vec3; 4] =
+                std::array::from_fn(|i| gui.transform_point3(Vec3::from_array(q[i].pos)));
+            let n = (p[1] - p[0]).cross(p[2] - p[0]);
+            let back = n.z >= 0.0;
+            if back && horizon_client::mesher::culls_back(q[0].normal) {
+                continue;
+            }
+            let outward = -n.normalize_or_zero();
+            let two_sided = matches!(q[0].normal[3], -128 | -127);
+            let shade = super::perspective::entity_in_ui_shade(if back && two_sided {
+                -outward
+            } else {
+                outward
+            });
+            let c = q[0].color;
+            let ch = |shift: u32| ((((c >> shift) & 255) as f32 * shade) as u32) << shift;
+            let color = (c & 0xFF00_0000) | ch(0) | ch(8) | ch(16);
+            let depth = p.iter().map(|v| v.z).sum::<f32>() / 4.0;
+            quads.push((
+                depth,
+                p.map(|v| v.to_array()),
+                std::array::from_fn(|i| q[i].uv),
+                color,
+                order,
+            ));
+        }
+        quads.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.4.cmp(&b.4)));
+
+        let start = batch.vertices.len();
+        for &(_, p, uv, color, _) in &quads {
+            batch.quad_3d(p, uv, color);
+        }
+        let end = batch.vertices.len();
+        batch.depth_glint_since(start, end, clip_rect);
+    }
+}

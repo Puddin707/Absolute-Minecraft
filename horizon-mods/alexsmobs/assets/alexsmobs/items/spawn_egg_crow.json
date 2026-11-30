@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "alexsmobs:item/spawn_egg_crow",
+                  "type":  "minecraft:model"
+              }
+}

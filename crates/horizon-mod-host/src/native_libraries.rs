@@ -135,6 +135,47 @@ fn load(folder: &Path) -> Result<Vec<&'static mod_api::__private::native::Native
         .collect()
 }
 
+/// What a start registers from one folder's native mod libraries: their hook entries, their typed
+/// listeners and the build records of the mods they hold.
+pub struct Opened {
+    pub entries: Vec<mod_api::ModEntry>,
+    pub slots: Vec<crate::SlotListener>,
+    pub built: &'static [mod_api::__private::native::BuiltMod],
+}
+
+/// The libraries `folder`'s `native-mods.json` lists (none without one), checked, opened and
+/// installed.
+pub fn open(folder: &Path) -> Result<Opened, String> {
+    let libraries = load(folder)?;
+    let mut installs = Vec::new();
+    for library in &libraries {
+        installs.extend((library.installs)());
+    }
+    horizon_client::entry::installed(&installs);
+    let mut entries = Vec::new();
+    let mut slots = Vec::new();
+    let mut built = Vec::new();
+    for library in libraries {
+        entries.extend((library.entries)());
+        slots.extend((library.slots)());
+        built.extend_from_slice(library.built);
+    }
+    Ok(Opened {
+        entries,
+        slots,
+        built: Box::leak(built.into_boxed_slice()),
+    })
+}
+
+/// The packages of the mods `built` names, read where `main_with` reads them beside an executable.
+pub fn packages_beside(
+    folder: &Path,
+    built: &'static [mod_api::__private::native::BuiltMod],
+) -> Result<horizon_mod_package::runtime::Runtime, String> {
+    horizon_mod_package::runtime::Runtime::load(&folder.join("game"), built)
+        .map_err(|error| error.to_string())
+}
+
 /// Start the fixed executable, registering checked native libraries before the engine seal.
 pub fn main() {
     horizon_guest_stack::run_main(|| {

@@ -165,6 +165,10 @@ pub(super) struct ArmorStandAssets {
     pub layers: HashMap<(&'static str, bool), Arc<Part>>,
     /// The player's armour models by slot (helmet, chestplate, leggings, boots).
     pub player: HashMap<&'static str, Part>,
+    /// Alex's Mobs `ModelRoadrunnerBoots` (`player#boots` + `featherr`/`featherl` wings).
+    pub roadrunner_boots: Option<Part>,
+    /// Alex's Mobs `ModelFrontierCap` (`player#helmet` + `frontierhat` + `frontierhat_tail`).
+    pub frontier_cap: Option<Part>,
     /// asset id -> layer kind (humanoid / humanoid_leggings) -> each layer's (texture, undyed colour), in order.
     pub equipment: HashMap<String, HashMap<String, Vec<(String, Option<u32>)>>>,
     /// asset id -> `trim_overrides`.
@@ -248,11 +252,19 @@ impl ArmorStandAssets {
                 equipment.insert(id, kinds);
             }
         }
+        let roadrunner_boots = player
+            .get("boots")
+            .map(horizon_client::mobs::citadel::build_roadrunner_boots);
+        let frontier_cap = player
+            .get("helmet")
+            .map(horizon_client::mobs::citadel::build_frontier_cap);
         Self {
             main: load("minecraft:armor_stand#main").map(Arc::new),
             small: load("minecraft:armor_stand_small#main").map(Arc::new),
             layers,
             player,
+            roadrunner_boots,
+            frontier_cap,
             equipment,
             trim_overrides,
             trims: TrimRegistry::load(root),
@@ -399,7 +411,14 @@ impl Game<'_> {
             let Some(layers) = assets.equipment.get(&asset).and_then(|k| k.get(kind)) else {
                 continue;
             };
-            let Some(part) = assets.player.get(layer) else {
+            let part = if asset == "alexsmobs:roadrunner_boots" {
+                assets.roadrunner_boots.as_ref().or_else(|| assets.player.get(layer))
+            } else if asset == "alexsmobs:frontier_cap" {
+                assets.frontier_cap.as_ref().or_else(|| assets.player.get(layer))
+            } else {
+                assets.player.get(layer)
+            };
+            let Some(part) = part else {
                 continue;
             };
             // EquipmentLayerRenderer.renderLayers: NO_OVERLAY, the armour

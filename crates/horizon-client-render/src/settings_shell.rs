@@ -1498,6 +1498,8 @@ pub(crate) trait Hosted {
     /// The clicks until it is set back are a controller's Left or Right: on a choice they step
     /// it, as the arrow keys do, rather than press it.
     fn clicks_step(&mut self, on: bool);
+    fn pressable_at(&mut self, s: &Settings, size: (f32, f32), at: (f32, f32)) -> bool;
+    fn slider_at(&mut self, s: &Settings, size: (f32, f32), at: (f32, f32)) -> bool;
     /// `waiting`: the binding the host waits on.
     fn discard_draw(&mut self);
     fn draw_background(
@@ -2364,6 +2366,20 @@ impl<S: Screen> Shell<S> {
 impl<S: Screen + Default> Hosted for Shell<S> {
     fn open(&mut self) {
         *self = Self::default();
+    }
+    fn pressable_at(&mut self, s: &Settings, size: (f32, f32), at: (f32, f32)) -> bool {
+        let view = self.view(s, size);
+        self.row_at(&view, at).is_some_and(|(row, _)| {
+            !matches!(
+                row.value,
+                Value::Slider { .. } | Value::Note | Value::Read(_)
+            )
+        })
+    }
+    fn slider_at(&mut self, s: &Settings, size: (f32, f32), at: (f32, f32)) -> bool {
+        let view = self.view(s, size);
+        self.row_at(&view, at)
+            .is_some_and(|(row, _)| matches!(row.value, Value::Slider { .. }))
     }
     fn discard_draw(&mut self) {
         self.frame_draw = None;

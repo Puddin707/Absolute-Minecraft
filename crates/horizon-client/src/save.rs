@@ -2941,7 +2941,7 @@ pub fn read_dat(path: &Path) -> Option<Tag> {
 }
 /// `read_dat`, with why the file did not read.
 fn try_read_dat(path: &Path) -> std::result::Result<Tag, DatIssue> {
-    let bytes = fs::read(path).map_err(|e| match e.kind() {
+    let bytes = read_file(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => DatIssue::Missing,
         _ => DatIssue::Unreadable(e.to_string()),
     })?;
@@ -3049,8 +3049,44 @@ fn back_up_unreadable_player(path: &Path) {
         );
     }
 }
-/// Write a gzip NBT file the way vanilla does (`<name>_new`, keep `_old`).
+/// Write a gzip NBT file the way vanilla does (`<name>_new`, keep `_old`). Inside
+/// [`later::deferred`] it goes to the background writer.
 pub fn write_dat(path: &Path, tag: Tag) -> Result<()> {
+    if later::is_deferred() {
+        later::queue(path, later::Job::Dat(tag));
+        return Ok(());
+    }
+    // A queued older copy must not land after this one.
+    later::flush();
+    write_dat_now(path, tag)
+}
+/// A file's new bytes (`fs::write` through `_new` and a rename); queued like `write_dat`.
+pub fn write_file(path: &Path, bytes: Vec<u8>) -> Result<()> {
+    if later::is_deferred() {
+        later::queue(path, later::Job::Bytes(bytes));
+        return Ok(());
+    }
+    later::flush();
+    write_file_now(path, &bytes)
+}
+fn write_file_now(path: &Path, bytes: &[u8]) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let temporary = path.with_file_name(format!("{file}_new"));
+    fs::write(&temporary, bytes)?;
+    fs::rename(temporary, path)?;
+    Ok(())
+}
+/// A file's bytes, the newest queued ones first.
+pub fn read_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    match later::queued(path) {
+        Some(bytes) => Ok(bytes),
+        None => fs::read(path),
+    }
+}
+fn write_dat_now(path: &Path, tag: Tag) -> Result<()> {
     write_dat_as(path, tag, false)
 }
 
@@ -3060,6 +3096,7 @@ pub fn write_dat_checked(
     tag: Tag,
     validate: impl FnOnce(&Tag, &Tag) -> bool,
 ) -> Result<bool> {
+    later::flush();
     let root = NamedTag {
         name: "".into(),
         tag,
@@ -3081,12 +3118,14 @@ pub fn write_dat_checked(
 /// folder after, so a power loss leaves the old file or the new one. A hand-over's commit
 /// point (`player-confirm`) replies only once its files are.
 pub fn write_dat_durable(path: &Path, tag: Tag) -> Result<()> {
+    later::flush();
     write_dat_as(path, tag, true)
 }
 
 /// `bytes` written to `path` through `<name>_new` and a rename, synced to the disk as
 /// [`write_dat_durable`] syncs: never a half-written file in place.
 pub fn write_durable(path: &Path, bytes: &[u8]) -> Result<()> {
+    later::flush();
     Ok(write_durable_io(path, bytes)?)
 }
 
@@ -3167,6 +3206,140 @@ fn write_dat_bytes(path: &Path, bytes: &[u8], durable: bool) -> Result<()> {
         sync_folder(path)?;
     }
     Ok(())
+}
+/// World files written off the render thread while the game saves in the background (the
+/// autosave): Android's shared storage takes milliseconds per file call, and a save writes a
+/// dozen small files. One thread writes them in order; reads see what is still queued; a
+/// synchronous write, and [`flush`], wait for the queue first.
+pub mod later {
+    use super::{Path, PathBuf, Tag};
+    use std::{
+        cell::Cell,
+        collections::HashMap,
+        sync::{Condvar, Mutex, OnceLock, mpsc::Sender},
+    };
+
+    pub enum Job {
+        Dat(Tag),
+        Bytes(Vec<u8>),
+    }
+    impl Job {
+        /// The bytes the file will hold (what a read must see before the write is done).
+        fn bytes(&self) -> Option<Vec<u8>> {
+            match self {
+                Job::Bytes(b) => Some(b.clone()),
+                Job::Dat(tag) => {
+                    let named = horizon_core::nbt::NamedTag {
+                        name: "".into(),
+                        tag: tag.clone(),
+                    };
+                    horizon_core::nbt::write_named(&named, horizon_core::nbt::Limits::default())
+                        .ok()
+                }
+            }
+        }
+    }
+    struct Queue {
+        tx: Mutex<Option<Sender<(u64, PathBuf, Job)>>>,
+        /// The newest queued bytes of each file, by the job that will write them.
+        pending: Mutex<HashMap<PathBuf, (u64, Vec<u8>)>>,
+        /// (jobs queued, jobs written).
+        counts: Mutex<(u64, u64)>,
+        done: Condvar,
+    }
+    thread_local! {
+        static DEFERRED: Cell<bool> = const { Cell::new(false) };
+    }
+    fn queue_state() -> &'static Queue {
+        static QUEUE: OnceLock<Queue> = OnceLock::new();
+        QUEUE.get_or_init(|| Queue {
+            tx: Mutex::new(None),
+            pending: Mutex::default(),
+            counts: Mutex::new((0, 0)),
+            done: Condvar::new(),
+        })
+    }
+    /// Runs `f` with its world file writes queued.
+    pub fn deferred<R>(f: impl FnOnce() -> R) -> R {
+        DEFERRED.with(|d| d.set(true));
+        let out = f();
+        DEFERRED.with(|d| d.set(false));
+        out
+    }
+    pub(super) fn is_deferred() -> bool {
+        DEFERRED.with(Cell::get)
+    }
+    pub(super) fn queue(path: &Path, job: Job) {
+        let q = queue_state();
+        let mut counts = q.counts.lock().unwrap_or_else(|e| e.into_inner());
+        let seq = counts.0 + 1;
+        if let Some(bytes) = job.bytes()
+            && let Ok(mut pending) = q.pending.lock()
+        {
+            pending.insert(path.to_owned(), (seq, bytes));
+        }
+        let mut tx = q.tx.lock().unwrap_or_else(|e| e.into_inner());
+        if tx.is_none() {
+            let (send, receive) = std::sync::mpsc::channel::<(u64, PathBuf, Job)>();
+            let started = std::thread::Builder::new()
+                .name("horizon-world-files".into())
+                .spawn(move || {
+                    for (seq, path, job) in receive {
+                        let written = match job {
+                            Job::Dat(tag) => super::write_dat_now(&path, tag),
+                            Job::Bytes(bytes) => super::write_file_now(&path, &bytes),
+                        };
+                        if let Err(e) = written {
+                            log::warn!("Horizon: could not save {}: {e}", path.display());
+                        }
+                        let q = queue_state();
+                        if let Ok(mut pending) = q.pending.lock()
+                            && pending.get(&path).is_some_and(|(s, _)| *s == seq)
+                        {
+                            pending.remove(&path);
+                        }
+                        let mut counts = q.counts.lock().unwrap_or_else(|e| e.into_inner());
+                        counts.1 += 1;
+                        q.done.notify_all();
+                    }
+                });
+            if started.is_err() {
+                drop(tx);
+                drop(counts);
+                // No writer thread: write it now.
+                let _ = match job {
+                    Job::Dat(tag) => super::write_dat_now(path, tag),
+                    Job::Bytes(bytes) => super::write_file_now(path, &bytes),
+                };
+                if let Ok(mut pending) = q.pending.lock() {
+                    pending.remove(path);
+                }
+                return;
+            }
+            *tx = Some(send);
+        }
+        counts.0 = seq;
+        if let Some(send) = tx.as_ref() {
+            let _ = send.send((seq, path.to_owned(), job));
+        }
+    }
+    /// The newest queued bytes of `path`, when its write is not done yet.
+    pub(super) fn queued(path: &Path) -> Option<Vec<u8>> {
+        let q = queue_state();
+        q.pending
+            .lock()
+            .ok()?
+            .get(path)
+            .map(|(_, bytes)| bytes.clone())
+    }
+    /// Waits until every queued file is written.
+    pub fn flush() {
+        let q = queue_state();
+        let mut counts = q.counts.lock().unwrap_or_else(|e| e.into_inner());
+        while counts.1 < counts.0 {
+            counts = q.done.wait(counts).unwrap_or_else(|e| e.into_inner());
+        }
+    }
 }
 mod saved_data;
 use saved_data::{read_saved_data, saved_data_path, write_saved_data};
@@ -3275,7 +3448,7 @@ pub(crate) fn read_doubles<const N: usize>(tag: Option<&Tag>) -> Option<[f64; N]
 
 /// The world presets of 26.3's `worldgen/world_preset` that the create
 /// screen offers, in the order of `WorldPresetTags.NORMAL`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WorldPreset {
     Normal,
     Flat,

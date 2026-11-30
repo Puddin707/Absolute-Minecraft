@@ -22,6 +22,31 @@ fn marker_driver(text: &str) -> &str {
         .unwrap_or_default()
         .trim()
 }
+/// Written beside it on Android before the renderer opens its device, and removed once it has
+/// presented a frame (`gfx::Renderer::forget_start_marker`).
+pub const RENDERER_MARKER: &str = "horizon-renderer-pending";
+
+static START_MARKERS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// A `RENDERER_MARKER` written for a renderer that is starting, for the panic hook to find.
+pub fn note_start_marker(marker: &Path) {
+    START_MARKERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(marker.to_owned());
+}
+
+/// For the panic hook (`crash::install`): the markers go when a panic (not the driver) ended startup.
+pub fn forget_start_markers_after_panic() {
+    let markers = std::mem::take(
+        &mut *START_MARKERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    for marker in markers {
+        let _ = fs::remove_file(marker);
+    }
+}
 
 /// What the system reports for the display HDR output goes to, in nits in HDR output's
 /// scale: where its SDR white sits (the desktop's white) and the peak. Each renderer keeps its
@@ -352,6 +377,9 @@ pub enum Overlay {
     Fps,
     /// The numbers and a graph of recent frame times.
     Graph,
+    /// Everything that tells why a frame is slow: frame times with the 1% low, memory, chunks,
+    /// meshing, draw calls, temperatures and throttling (`stats_overlay.rs`).
+    Stats,
 }
 
 /// How finely far terrain is drawn (`FarDetail` in the LOD options).
@@ -363,25 +391,37 @@ pub enum FarDetail {
     /// Coarser levels start at half that distance: about a quarter of the
     /// far quads, for GPUs that far terrain slows down. Changes the picture.
     Reduced,
+    /// At a quarter of it: about a sixteenth of Full's far quads, for phones.
+    Mobile,
 }
 impl FarDetail {
     pub fn name(self) -> &'static str {
         match self {
             FarDetail::Full => "full",
             FarDetail::Reduced => "reduced",
+            FarDetail::Mobile => "mobile",
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             FarDetail::Full => "Full",
             FarDetail::Reduced => "Reduced",
+            FarDetail::Mobile => "Mobile",
         }
     }
     fn parse(s: &str) -> Self {
-        if s == "reduced" {
-            FarDetail::Reduced
-        } else {
-            FarDetail::Full
+        match s {
+            "reduced" => FarDetail::Reduced,
+            "mobile" => FarDetail::Mobile,
+            _ => FarDetail::Full,
+        }
+    }
+    /// How many times far terrain's levels start at half Full's distance.
+    pub fn coarseness(self) -> u8 {
+        match self {
+            FarDetail::Full => 0,
+            FarDetail::Reduced => 1,
+            FarDetail::Mobile => 2,
         }
     }
 }
@@ -972,6 +1012,48 @@ pub struct Graphics {
     /// not `shaderPack`, which versions before the clean-room rewrite saved and which stays
     /// ignored.
     pub shader_pack: String,
+    /// The chosen profile in a classic shader pack (empty = default, `auto` on Android first run).
+    pub shader_profile: String,
+}
+/// The profile that fits the pack to the device (`game/shader_packs.rs`).
+pub const AUTO_PROFILE: &str = "auto";
+
+/// The most of the screen's resolution Auto draws the world at on this device.
+pub fn auto_shader_scale() -> f32 {
+    use crate::system_stats::Tier;
+    static SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SCALE.get_or_init(|| match Tier::here().unwrap_or(Tier::High) {
+        Tier::High => 0.5,
+        Tier::Mid => 0.4,
+        Tier::Low => 0.3,
+    })
+}
+
+/// A pack made to be cheap, which keeps the player's resolution and draws no depth first.
+pub fn light_shader_pack(name: &str) -> bool {
+    let name = name.replace(['-', '_', ' '], "").to_ascii_lowercase();
+    name.starts_with("starlingvisuals") || name.starts_with("makeup")
+}
+
+impl Graphics {
+    /// The shader pack and profile chosen: `HORIZON_SHADER_PACK`'s, else Shader Packs page's.
+    pub fn shader_choice(&self) -> Option<(String, String)> {
+        let env = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
+        let pack = env("HORIZON_SHADER_PACK")
+            .or_else(|| Some(self.shader_pack.clone()).filter(|p| !p.is_empty()))?;
+        let profile = match self.shader_profile.as_str() {
+            "" => env("HORIZON_SHADER_PROFILE").unwrap_or_else(|| {
+                if cfg!(target_os = "android") {
+                    AUTO_PROFILE.to_owned()
+                } else {
+                    String::new()
+                }
+            }),
+            "default" => String::new(),
+            profile => profile.to_owned(),
+        };
+        Some((pack, profile))
+    }
 }
 impl Default for Graphics {
     fn default() -> Self {
@@ -1033,7 +1115,14 @@ impl Default for Graphics {
             watchdog_driver: None,
             translucent_batching: true,
             shader_pack: String::new(),
+            shader_profile: String::new(),
         }
+    }
+}
+fn after_driver_crash(api: GraphicsApi) -> GraphicsApi {
+    match api {
+        GraphicsApi::Auto | GraphicsApi::Vulkan => GraphicsApi::OpenGl,
+        other => other,
     }
 }
 fn bool_text(v: bool) -> &'static str {
@@ -1053,6 +1142,25 @@ impl Graphics {
             g.save(dir);
             log::warn!(
                 "the last start ended before HDR output showed a frame; HDR output stays off with that graphics driver until the HDR mode is changed (graphics option hdrFailedStart, in {FILE})"
+            );
+        }
+        let driver_died = fs::remove_file(dir.join(RENDERER_MARKER)).is_ok();
+        #[cfg(target_os = "android")]
+        if driver_died {
+            let _ = fs::remove_file(crate::gfx::vulkan_pipeline_cache(
+                &crate::logging::private_home(),
+            ));
+        }
+        if driver_died
+            && cfg!(target_os = "android")
+            && crate::gpu_drivers::active().is_none()
+            && after_driver_crash(g.api) != g.api
+        {
+            g.api = after_driver_crash(g.api);
+            g.save(dir);
+            log::warn!(
+                "the last start ended inside the graphics driver before its first frame; the \
+                 graphics API is OpenGL ES now (Video Settings, or graphicsApi in {FILE})"
             );
         }
         g
@@ -1217,10 +1325,12 @@ impl Graphics {
                 "watchdogApi" => g.watchdog_api = GraphicsApi::from_name(value),
                 "watchdogDriver" => g.watchdog_driver = Some(value.to_owned()),
                 "pickedShaderPack" => g.shader_pack = value.to_owned(),
+                "shadersProfile" => g.shader_profile = value.to_owned(),
                 "overlay" => {
                     g.overlay = match value {
                         "fps" => Overlay::Fps,
                         "graph" => Overlay::Graph,
+                        "stats" => Overlay::Stats,
                         _ => Overlay::Off,
                     }
                 }
@@ -1284,6 +1394,7 @@ impl Graphics {
                 Overlay::Off => "off",
                 Overlay::Fps => "fps",
                 Overlay::Graph => "graph",
+                Overlay::Stats => "stats",
             },
             self.resolution_scale,
             bool_text(self.dynamic_resolution),
@@ -1320,6 +1431,9 @@ impl Graphics {
         }
         if let Some(driver) = &self.watchdog_driver {
             text += &format!("watchdogDriver:{driver}\n");
+        }
+        if !self.shader_profile.is_empty() {
+            text += &format!("shadersProfile:{}\n", self.shader_profile);
         }
         text += &format!("msaa4x:{}\n", bool_text(self.msaa4x));
         text
@@ -1371,16 +1485,13 @@ impl Graphics {
         if self.workers > 0 {
             return self.workers as usize;
         }
-        // Vanilla's count (Util.maxAllowedExecutorThreads: every core but
-        // one). The pool never takes every core: a pool that fills them all
-        // starves the render and server threads, and the frame rate collapses
-        // while the workers saturate the CPU and its memory bandwidth. One
-        // core left is enough with the workers behind those two threads
-        // (horizon_threads: niced on Linux; on macOS and Windows the server
-        // and render threads are raised above four cores, where vanilla
-        // raises its server thread). Leaving two idled a core of a 4-thread
-        // laptop while a world loaded: a teleport there took ~15% longer. On Apple
-        // silicon only the performance cores count (horizon_threads::default_workers).
+        if cfg!(target_os = "android") {
+            let auto = horizon_threads::sizing::for_pool_with(
+                self.battery,
+                horizon_threads::sizing::Pool::Jobs,
+            );
+            return auto.saturating_sub(1).max(1);
+        }
         horizon_threads::sizing::for_pool_with(self.battery, horizon_threads::sizing::Pool::Jobs)
     }
     /// The frame cap battery mode adds: 60 in a world, 30 in menus without a
@@ -1399,6 +1510,49 @@ impl Graphics {
 #[path = "graphics_preset.rs"]
 mod preset;
 pub use preset::apply_preset;
+
+/// Mobile defaults scaled to the device tier (`system_stats::Tier`).
+pub fn apply_mobile_defaults(tier: crate::system_stats::Tier, s: &mut crate::settings::Settings) {
+    use crate::system_stats::Tier;
+    let high = tier == Tier::High;
+    s.max_fps = 60;
+    s.render_distance = match tier {
+        Tier::High => 10,
+        Tier::Mid => 8,
+        Tier::Low => 6,
+    };
+    s.simulation_distance = if high { 8 } else { 6 };
+    s.clouds = if high { "fast" } else { "false" }.into();
+    s.particles = if high { 1 } else { 2 };
+    s.entity_shadows = high;
+    s.biome_blend = if high { 1 } else { 0 };
+    s.mipmap_levels = if high { 4 } else { 2 };
+    s.entity_distance = match tier {
+        Tier::High => 1.0,
+        Tier::Mid => 0.75,
+        Tier::Low => 0.5,
+    };
+    s.cutout_leaves = high;
+    s.weather_radius = if high { 5 } else { 3 };
+    s.auto_jump = true;
+    s.graphics_preset = "custom".into();
+    let g = &mut s.horizon;
+    g.preset = Preset::Custom;
+    g.resolution_scale = 100;
+    g.animated_textures = tier != Tier::Low;
+    g.far_detail = FarDetail::Mobile;
+    g.leaf_culling = LeafCullingMode::Hidden;
+}
+
+/// Migrates older 70/85% mobile resolution scales up to 100%.
+pub fn lift_old_mobile_resolution(s: &mut crate::settings::Settings) -> bool {
+    let g = &mut s.horizon;
+    let old_default = matches!(g.resolution_scale, 70 | 85);
+    if old_default {
+        g.resolution_scale = 100;
+    }
+    old_default
+}
 
 #[cfg(test)]
 mod tests {
@@ -1710,6 +1864,7 @@ mod tests {
             watchdog_driver: Some("Dx12 10de:25a9 NVIDIA GeForce RTX 2050; ; 32.0.16.2124".into()),
             translucent_batching: false,
             shader_pack: "Golden Hour".into(),
+            shader_profile: String::new(),
         };
         assert_eq!(Graphics::parse(&g.serialize()), g);
         // 4x MSAA replaces FXAA, TAA and its upscaling, in a file that names them too.

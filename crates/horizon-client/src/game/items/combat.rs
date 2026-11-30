@@ -760,6 +760,8 @@ impl Game<'_> {
                 | Species::Parrot
                 | Species::Nautilus
                 | Species::ZombieNautilus
+                | Species::GrizzlyBear
+                | Species::Crow
         );
         let Some(owner) = m.extra.owner.filter(|_| tamable && m.extra.tame) else {
             return;

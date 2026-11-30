@@ -476,6 +476,9 @@ impl Mob {
             );
         }
         let (mut w, mut h, mut e) = (k.width as f32, k.height as f32, k.eye_height as f32);
+        if let Some((cw, ch, ce)) = super::citadel::standing_override(self) {
+            (w, h, e) = (cw, ch, ce);
+        }
         // Sniffer.DIGGING_DIMENSIONS: 0.4 lower, its eyes at 0.81.
         if k.species == super::Species::Sniffer && super::sniffer::digging(self) {
             (h, e) = (h - 0.4, 0.81);

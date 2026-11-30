@@ -1,0 +1,20 @@
+{
+    "input":  {
+                  "potion_contents":  {
+                                          "potions":  "minecraft:strength"
+                                      },
+                  "item":  "minecraft:lingering_potion"
+              },
+    "reagent":  {
+                    "item":  "alexsmobs:bear_fur"
+                },
+    "type":  "minecraft:brewing",
+    "output":  {
+                   "id":  "minecraft:lingering_potion",
+                   "components":  {
+                                      "minecraft:potion_contents":  {
+                                                                        "potion":  "alexsmobs:knockback_resistance"
+                                                                    }
+                                  }
+               }
+}

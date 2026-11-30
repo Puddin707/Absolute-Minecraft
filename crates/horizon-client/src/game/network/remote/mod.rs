@@ -956,6 +956,14 @@ impl Game<'_> {
         self.hashed_stack_body(s)
     }
 
+    pub(super) fn touch_mining_progress(&self) -> f32 {
+        self.remote
+            .as_ref()
+            .and_then(|r| r.destroying.map(|d| d.2))
+            .or_else(|| self.mining.as_ref().map(|m| m.progress))
+            .unwrap_or(0.)
+    }
+
     // chat.rs
     pub(super) fn add_chat_line(
         &mut self,
@@ -1256,8 +1264,25 @@ impl Game<'_> {
     pub(super) fn store_skin(&mut self, location: String, rgba: Vec<u8>) {
         self.store_skin_body(location, rgba)
     }
-    fn again_skin(&mut self, location: &str) -> bool {
+    pub(in crate::game) fn show_skin(&mut self, location: &str) -> bool {
+        let shown =
+            self.skin_slots.contains(location) && self.gui.atlas.sprites.contains_key(location);
+        if shown {
+            self.skin_downloads.borrow_mut().drawn(location);
+        }
+        shown
+    }
+    pub(in crate::game) fn again_skin(&mut self, location: &str) -> bool {
         self.again_skin_body(location)
+    }
+    pub(in crate::game) fn remote_stick_mode(&self) -> Option<horizon_client::gamepad::ServerStick> {
+        self.remote.as_ref().map(|r| {
+            if r.session.address == "local" {
+                horizon_client::gamepad::ServerStick::Analog
+            } else {
+                self.settings.controller.server_stick
+            }
+        })
     }
     pub(super) fn drawn_skin(
         &mut self,

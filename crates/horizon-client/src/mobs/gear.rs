@@ -114,6 +114,9 @@ fn arthropod(s: Species) -> bool {
             | Species::Silverfish
             | Species::Endermite
             | Species::Bee
+            | Species::Fly
+            | Species::Cockroach
+            | Species::CrimsonMosquito
     )
 }
 /// The `minecraft:damage` bonus of a weapon's levels against `target`.

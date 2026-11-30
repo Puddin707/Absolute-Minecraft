@@ -86,8 +86,11 @@ impl CarriedObject {
         match self {
             Self::Block { block_name, .. } => block_name.clone(),
             Self::Mob { mob, .. } => {
-                let id = horizon_client::mobs::species::vanilla_id(mob.species());
-                format!("{id}_spawn_egg")
+                if let Some(name) = mob.kind.id.strip_prefix("alexsmobs:") {
+                    format!("alexsmobs:spawn_egg_{name}")
+                } else {
+                    format!("{}_spawn_egg", mob.kind.id)
+                }
             }
         }
     }
@@ -230,8 +233,21 @@ pub fn friendly_mob_name(species_name: &str, custom_name: Option<&str>) -> Strin
         "armadillo" => "Tatu (Armadillo)".to_string(),
         "sniffer" => "Thú đánh hơi (Sniffer)".to_string(),
         "allay" => "Allay".to_string(),
+        "alexsmobs:grizzly_bear" => "Gấu xám (Grizzly Bear)".to_string(),
+        "alexsmobs:roadrunner" => "Chim cu chạy (Roadrunner)".to_string(),
+        "alexsmobs:crow" => "Quạ (Crow)".to_string(),
+        "alexsmobs:rattlesnake" => "Rắn đuôi chuông (Rattlesnake)".to_string(),
+        "alexsmobs:fly" => "Ruồi (Fly)".to_string(),
+        "alexsmobs:raccoon" => "Gấu mèo (Raccoon)".to_string(),
+        "alexsmobs:bald_eagle" => "Đại bàng đầu trắng (Bald Eagle)".to_string(),
+        "alexsmobs:jerboa" => "Chuột nhảy (Jerboa)".to_string(),
+        "alexsmobs:cockroach" => "Gián (Cockroach)".to_string(),
+        "alexsmobs:blue_jay" => "Giẻ cùi lam (Blue Jay)".to_string(),
+        "alexsmobs:blobfish" => "Cá giọt nước (Blobfish)".to_string(),
+        "alexsmobs:crimson_mosquito" => "Muỗi đỏ thẫm (Crimson Mosquito)".to_string(),
         _ => {
-            let mut s = clean.replace('_', " ");
+            let short = clean.split_once(':').map_or(clean, |(_, p)| p);
+            let mut s = short.replace('_', " ");
             if let Some(r) = s.get_mut(0..1) {
                 r.make_ascii_uppercase();
             }
@@ -391,7 +407,7 @@ impl Game<'_> {
                 selected_slot,
                 pickup_tick,
             } => SyncedCarryPayload::Mob {
-                species_id: horizon_client::mobs::species::vanilla_id(mob.species()).to_owned(),
+                species_id: mob.kind.id.clone(),
                 name: name.clone(),
                 custom_name: mob.custom_name.clone(),
                 age: mob.extra.age,
@@ -742,8 +758,8 @@ impl Game<'_> {
             return false;
         }
 
-        let species_id = horizon_client::mobs::species::vanilla_id(mob_clone.species());
-        let name = friendly_mob_name(species_id, mob_clone.custom_name.as_deref());
+        let species_id = mob_clone.kind.id.clone();
+        let name = friendly_mob_name(&species_id, mob_clone.custom_name.as_deref());
         let pos = mob_clone.position;
 
         let mut stored = mob_clone;

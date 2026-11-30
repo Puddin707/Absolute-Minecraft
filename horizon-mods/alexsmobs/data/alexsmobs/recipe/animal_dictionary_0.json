@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:book",
+    "minecraft:green_dye",
+    "alexsmobs:bear_fur"
+  ],
+  "result": {
+    "id": "alexsmobs:animal_dictionary",
+    "count": 1
+  }
+}

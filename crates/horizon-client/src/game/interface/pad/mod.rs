@@ -14,6 +14,7 @@ use horizon_client::{
     gamepad::{
         self, Button, Edges, GlyphOf, GlyphStyle, HealthWatch, MenuJob, PadState, Route, Rumble,
     },
+    input_mode::InputMode,
     keymapping::SNEAK,
     pad_glyph::{Glyph, Glyphs},
 };
@@ -51,8 +52,8 @@ pub(super) struct Pads {
     pub(super) feed: Option<PadState>,
     /// The pad behind `feed`.
     feed_source: Option<PadId>,
-    /// The real controllers and the DualSense's output.
-    #[cfg(feature = "controllers")]
+    /// The real controllers, DualSense output, or Android controllers.
+    #[cfg(any(feature = "controllers", target_os = "android"))]
     devices: hardware::Devices,
     /// The virtual pad of `horizon-ctl pad`.
     injected: PadState,
@@ -60,6 +61,10 @@ pub(super) struct Pads {
     virtual_input: bool,
     /// Buttons a `pad ... tap` releases at the next poll.
     taps: Vec<Button>,
+    /// The touch controls' pad (game/touch.rs), and its taps: it plays like a pad but does not
+    /// make the pad the active input, so menus stay pointer-driven.
+    touch: PadState,
+    touch_taps: Vec<Button>,
     pub(super) edges: Edges,
     activity: gamepad::Activity,
     context: Option<Context>,
@@ -195,20 +200,18 @@ pub(in crate::game) enum PadEvent {
     Back(PadId),
 }
 
-/// A build without the `controllers` feature (the server build, which must not need libudev): no
-/// hardware pads, only `horizon-ctl pad`'s virtual one.
-#[cfg(not(feature = "controllers"))]
-mod hardware {
-    use super::{super::Game, Pads};
-    use horizon_client::gamepad::{PadState, Pulse, Rumble};
-    use serde_json::{Value, json};
+/// Android's controllers, from the system's events: gilrs (the `controllers` feature) has no
+/// Android backend.
+#[cfg(all(target_os = "android", not(feature = "controllers")))]
+#[path = "android.rs"]
+mod hardware;
 
-    impl Pads {
-        pub(super) fn read(&mut self) -> PadState {
-            PadState::default()
-        }
-        pub(in crate::game) fn release_hardware(&mut self) {}
-    }
+/// The splitscreen's pad router where there are no gilrs pads to route (the server build, Android):
+/// no pad events, no pad to lend.
+#[cfg(not(feature = "controllers"))]
+mod no_router {
+    use super::{PadEvent, Pads};
+    use horizon_client::gamepad::PadState;
 
     pub(in crate::game) type PadId = usize;
     #[derive(Default)]
@@ -216,7 +219,7 @@ mod hardware {
     impl PadRouter {
         pub(in crate::game) fn adopt(&mut self, _: &mut Pads) {}
         pub(in crate::game) fn hand_back(&mut self, _: &mut Pads) {}
-        pub(in crate::game) fn events(&mut self) -> Vec<super::PadEvent> {
+        pub(in crate::game) fn events(&mut self) -> Vec<PadEvent> {
             Vec::new()
         }
         pub(in crate::game) fn device(
@@ -255,6 +258,24 @@ mod hardware {
             horizon_client::gamepad::GlyphStyle::Auto
         }
     }
+}
+
+/// A build without the `controllers` feature (the server build, which must not need libudev): no
+/// hardware pads, only `horizon-ctl pad`'s virtual one.
+#[cfg(not(any(feature = "controllers", target_os = "android")))]
+mod hardware {
+    use super::{super::Game, Pads};
+    use horizon_client::gamepad::{PadState, Pulse, Rumble};
+    use serde_json::{Value, json};
+
+    impl Pads {
+        pub(super) fn read(&mut self) -> PadState {
+            PadState::default()
+        }
+        pub(in crate::game) fn release_hardware(&mut self) {}
+    }
+
+    pub(in crate::game) use super::no_router::{PadId, PadRouter};
 
     impl Game<'_> {
         pub(super) fn pad_output_off(&mut self) {}
@@ -339,6 +360,25 @@ impl Pads {
     pub(super) fn player_replaced(&mut self) {
         self.health.forget();
     }
+    #[cfg(target_os = "android")]
+    pub(super) fn set_touch_state(&mut self, state: PadState) {
+        self.touch = state;
+    }
+    /// The touch controls (game/touch.rs) play through their own pad.
+    pub(super) fn touch_hold(&mut self, button: Button, down: bool) {
+        self.touch.set(button, down);
+    }
+    pub(super) fn touch_tap(&mut self, button: Button) {
+        self.touch.set(button, true);
+        self.touch_taps.push(button);
+    }
+    pub(super) fn touch_stick(&mut self, stick: [f32; 2]) {
+        self.touch.left = stick;
+    }
+    /// 0: use (left trigger), 1: attack (right trigger).
+    pub(super) fn touch_trigger(&mut self, trigger: usize, value: f32) {
+        self.touch.triggers[trigger] = value;
+    }
 
     /// The active pad is a Nintendo one going by its letters.
     fn by_letter(&self, settings: &gamepad::PadSettings) -> bool {
@@ -385,52 +425,65 @@ impl Game<'_> {
             self.pad_cancel_inputs(event_loop);
         }
         self.pad.context = Some(context);
-        if !self.settings.controller.enabled {
+        // Off leaves the controllers out; the touch controls play through the pad all the same.
+        let enabled = self.settings.controller.enabled;
+        let hardware = if enabled {
+            match self.pad.feed {
+                // A scripted run leaves the person's pad at rest and unread, as the window drops
+                // their keys and mouse: a read makes a newly touched pad the active one, which lets
+                // go of the run's A held in a menu. A held button lets go as the run starts and is
+                // held again after it.
+                _ if self.scripted_run() => PadState::default(),
+                Some(state) => state,
+                None => self.pad.read(),
+            }
+        } else {
             self.pad_output_off();
-            self.pad_cancel_inputs(event_loop);
             // The radial menu closed with the pad: its overlay fades out, as for a cancel.
             self.pad
                 .radial_look
                 .observe(None, std::time::Instant::now());
-            self.pad.state = PadState::default();
             self.pad.in_use = false;
-            // The keyboard's menu focus follows its widget all the same.
-            self.pad_menu_frame(event_loop);
-            return;
-        }
-        let hardware = match self.pad.feed {
-            // A scripted run leaves the person's pad at rest and unread, as the window drops
-            // their keys and mouse: a read makes a newly touched pad the active one, which lets
-            // go of the run's A held in a menu. A held button lets go as the run starts and is
-            // held again after it.
-            _ if self.scripted_run() => PadState::default(),
-            Some(state) => state,
-            None => self.pad.read(),
+            PadState::default()
         };
         // A Nintendo pad going by its letters is read that way: its own, or the one
         // splitscreen's router feeds this player.
-        let hardware = if self.pad.by_letter(&self.settings.controller) {
+        let hardware = if enabled && self.pad.by_letter(&self.settings.controller) {
             hardware.by_letter()
         } else {
             hardware
         };
-        // A person's pad, for `input-log` and the repro recording; the virtual
-        // pad is an agent's `pad` line and is recorded as that.
-        let hardware_edges = self.pad.hardware_edges(hardware);
-        for (button, down) in hardware_edges {
-            self.note_input(
-                super::input_trace::InputOrigin::User,
-                super::input_trace::TraceKind::Pad {
-                    button: button.name().to_owned(),
-                    action: if down { "down" } else { "up" }.to_owned(),
-                },
-            );
+        let connections = std::mem::take(&mut self.pad.connections);
+        if enabled {
+            // A person's pad, for `input-log` and the repro recording; the virtual
+            // pad is an agent's `pad` line and is recorded as that.
+            let hardware_edges = self.pad.hardware_edges(hardware);
+            for (button, down) in hardware_edges {
+                self.note_input(
+                    super::input_trace::InputOrigin::User,
+                    super::input_trace::TraceKind::Pad {
+                        button: button.name().to_owned(),
+                        action: if down { "down" } else { "up" }.to_owned(),
+                    },
+                );
+            }
+            for change in connections {
+                self.pad_connection_notice(change);
+            }
+            self.ui.options.pad_glyphs = Glyphs::of(&self.settings.controller, self.pad.style);
+            self.ui.options.pad_driving = self.pad.in_use && self.pad_focus_mode();
         }
-        for change in std::mem::take(&mut self.pad.connections) {
-            self.pad_connection_notice(change);
-        }
-        self.ui.options.pad_glyphs = Glyphs::of(&self.settings.controller, self.pad.style);
-        self.ui.options.pad_driving = self.pad.in_use && self.pad_focus_mode();
+        #[cfg(target_os = "android")]
+        let hardware = {
+            self.mobile.keypad.configure(&self.settings.keypad);
+            let keypad = if !self.settings.keypad.enabled || self.pad_in_menu() || !self.focused {
+                self.mobile.keypad.clear();
+                Default::default()
+            } else {
+                self.mobile.keypad.poll()
+            };
+            hardware.merge(&keypad)
+        };
         let mut state = hardware.merge(&self.pad.injected);
         let activity = self.pad.activity.observe(&state, &self.settings.controller);
         for (i, (stick, deadzone)) in [
@@ -451,17 +504,24 @@ impl Game<'_> {
         for button in std::mem::take(&mut self.pad.taps) {
             self.pad.injected.set(button, false);
         }
-        let threshold = self.settings.controller.trigger_threshold;
-        let edges = self.pad.edges.update(&state, threshold);
         if activity && self.pad_focused() {
             self.last_input = Instant::now();
-            self.pad.in_use = true;
+            self.input_used(InputMode::Pad);
+            self.pad.in_use = self.input_mode == InputMode::Pad;
             self.pad.keyboard_took_over = false;
         }
+        let state = state.merge(&self.pad.touch);
+        for button in std::mem::take(&mut self.pad.touch_taps) {
+            self.pad.touch.set(button, false);
+        }
+        let threshold = self.settings.controller.trigger_threshold;
+        let edges = self.pad.edges.update(&state, threshold);
         self.pad.state = state;
-        self.pad_radial_frame();
-        self.pad_drop_frame();
-        self.pad_output_frame();
+        if enabled {
+            self.pad_radial_frame();
+            self.pad_drop_frame();
+            self.pad_output_frame();
+        }
         // Damage from any source, here or on a server; nothing counts on
         // the title screen.
         let health = self
@@ -469,7 +529,9 @@ impl Game<'_> {
             .as_ref()
             .filter(|_| self.title.is_none())
             .map(|p| p.health.health());
-        if let Some(damage) = self.pad.health.observe(health) {
+        if let Some(damage) = self.pad.health.observe(health)
+            && enabled
+        {
             self.pad_rumble(Rumble::Hurt(damage));
         }
         let ticking = self.title.is_none() && self.screen == Screen::Playing && !self.pause;
@@ -503,6 +565,8 @@ impl Game<'_> {
             }
         }
         self.pad_menu_frame(event_loop);
+        #[cfg(target_os = "android")]
+        self.mobile_pad_end(state.triggers == [0.; 2] && self.pad.late_releases.is_empty());
     }
 
     fn pad_edge(&mut self, event_loop: &dyn EventLoopCtl, button: Button, down: bool) {
@@ -646,8 +710,9 @@ impl Game<'_> {
     }
 
     /// A bound action: a vanilla mapping acts as its default key or mouse
-    /// button, like a rebound keyboard key.
-    fn pad_action(&mut self, action: &str, down: bool) -> Result<()> {
+    /// button, like a rebound keyboard key. (Starling: the touch chat and camera
+    /// buttons act through it too, game/starling/mobile_controls.)
+    pub(super) fn pad_action(&mut self, action: &str, down: bool) -> Result<()> {
         let Some(route) = gamepad::route(action) else {
             log::warn!("Horizon: controller action {action} has no handler");
             return Ok(());
@@ -664,6 +729,15 @@ impl Game<'_> {
             Route::HotbarStep { next } => {
                 if down {
                     self.hotbar_step(next);
+                }
+                Ok(())
+            }
+            #[cfg(target_os = "android")]
+            Route::Sneak if self.touch_shown() && self.mobile.controls.vertical_movement => {
+                self.toggles.0[SNEAK].is_down = down;
+                self.sync_toggle(SNEAK);
+                if down {
+                    self.key_pressed(KeyCode::ShiftLeft, KeyCode::ShiftLeft)?;
                 }
                 Ok(())
             }
@@ -801,17 +875,30 @@ impl Game<'_> {
         self.key_pressed(KeyCode::Escape, KeyCode::Escape)
     }
 
-    /// The left stick as the move vector, while playing.
+    /// The left stick as the move vector, while playing. Controllers off leave the touch
+    /// controls' stick, which plays through the pad.
     pub(super) fn pad_move(&self) -> Option<[f32; 2]> {
         let settings = &self.settings.controller;
-        if !settings.enabled
-            || self.pad_in_menu()
+        if self.pad_in_menu()
             || !self.pad_focused()
             || (self.pad_radial_captures() && self.pad_radial_selects(0))
         {
             return None;
         }
-        gamepad::move_vector(self.pad.state.left, settings.move_deadzone)
+        let stick = if settings.enabled {
+            self.pad.state.left
+        } else {
+            self.pad.touch.left
+        };
+        #[cfg(target_os = "android")]
+        if self.touch_shown()
+            && (!self.mobile.controls.settings.analog_movement
+                || self.mobile.controls.settings.mode
+                    == horizon_client::android_controls::Mode::Dpad)
+        {
+            return gamepad::java_move_vector(stick, settings.move_deadzone);
+        }
+        gamepad::move_vector(stick, settings.move_deadzone)
     }
 
     /// The right stick turns the view, once per frame (`Entity.turn`).

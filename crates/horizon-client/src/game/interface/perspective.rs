@@ -317,6 +317,9 @@ impl Game<'_> {
                 self.studio.freecam.pitch,
             ));
         }
+        if let Some(falconry) = self.falconry_camera_view(partial) {
+            return Some(falconry);
+        }
         // Minecraft.cameraEntity: a server's spectator camera on a mob or
         // another player.
         let (entity, descending, entity_kind) = match self.spectated_camera_snapshot() {
@@ -734,6 +737,9 @@ impl Game<'_> {
                 .turn((xo * 0.15) as f32, (yo * 0.15) as f32);
             return;
         }
+        if self.turn_falconry_camera(xo, yo) {
+            return;
+        }
         let pitch_o = self.player_model.as_ref().map(|m| m.previous_head_pitch);
         let rotation = turn_rotation(self.yaw, self.pitch, pitch_o, xo, yo);
         // The held lead's old look (`LocalPlayer.getRopeHoldPosition`'s
@@ -783,7 +789,10 @@ impl Game<'_> {
     /// `LevelExtractor`'s skip of the camera entity: the player's own body
     /// is drawn unless the camera is in first person, or while it sleeps.
     pub(super) fn own_body_in_view(&self) -> bool {
-        !self.camera_type.is_first_person() || self.sleeping.is_some() || self.studio.flying()
+        !self.camera_type.is_first_person()
+            || self.sleeping.is_some()
+            || self.studio.flying()
+            || self.is_falconry_camera()
     }
     /// Whether the player's own model shows in the world view (its body or,
     /// while invisible, only its armour and held items).
@@ -969,23 +978,51 @@ impl Game<'_> {
         let Some(m) = self.player_model.as_ref() else {
             return;
         };
-        if self
-            .player
-            .as_ref()
-            .is_some_and(|p| p.health.dead_or_dying())
+        self.mob_preview(
+            m,
+            self.res.mob_data(),
+            batch,
+            [x0, y0, x1, y1],
+            size,
+            offset_y,
+            self.cursor,
+            0.0,
+            true,
+        );
+    }
+    /// Any mob (usually a player) in a box `[x0, x1) x [y0, y1)`, looking toward `cursor` and
+    /// turned by `spin` degrees; `in_world` dresses the game player's armour, held item and fire.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::game) fn mob_preview(
+        &self,
+        m: &Mob,
+        data: &horizon_client::mobs::MobData,
+        batch: &mut HudBatch,
+        [x0, y0, x1, y1]: [f32; 4],
+        size: f32,
+        offset_y: f32,
+        cursor: (f32, f32),
+        spin: f32,
+        in_world: bool,
+    ) {
+        if in_world
+            && self
+                .player
+                .as_ref()
+                .is_some_and(|p| p.health.dead_or_dying())
         {
             return;
         }
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-        let x_angle = ((cx - self.cursor.0) / 40.0).atan();
-        let y_angle = ((cy - self.cursor.1) / 40.0).atan();
+        let x_angle = ((cx - cursor.0) / 40.0).atan();
+        let y_angle = ((cy - cursor.1) / 40.0).atan();
         let mut m = m.clone();
         // `extractEntityInInventory` divides the size by the entity's scale: the
         // preview is the same size whatever the player's scale.
         m.extra.model_scale = 0.0;
         // The render state: still, facing out, the head toward the cursor.
         m.previous = m.position;
-        m.body_yaw = 180.0 + x_angle * 20.0;
+        m.body_yaw = 180.0 + x_angle * 20.0 + spin;
         m.previous_body_yaw = m.body_yaw;
         m.head_yaw = m.body_yaw + x_angle * 20.0;
         m.previous_head_yaw = m.head_yaw;
@@ -1000,7 +1037,11 @@ impl Game<'_> {
         // A spectator preview still draws its own model: the poses'
         // visibility hides body parts, leaving the head and its layers.
         let body = self.own_body_visible() || self.spectator();
-        let (data, armour) = (self.res.mob_data(), self.player_armor_layers());
+        let armour = if in_world {
+            self.player_armor_layers()
+        } else {
+            Vec::new()
+        };
         // A screen preview: custom entity model animations see is_in_gui = 1.
         horizon_client::mobs::cem_anim::in_gui(|| {
             let light = 240 | 240 << 8;
@@ -1031,7 +1072,10 @@ impl Game<'_> {
                 );
             }
         });
-        let chest = self.armor[1].as_ref().map(|s| &*s.item);
+        let chest = self.armor[1]
+            .as_ref()
+            .filter(|_| in_world)
+            .map(|s| &*s.item);
         if !self.own_invisible() {
             self.player_cape_geometry(&m, chest, camera, 1.0, 240 | 240 << 8, &mut verts);
         }
@@ -1052,7 +1096,9 @@ impl Game<'_> {
         self.player_elytra_geometry(&m, chest, camera, 1.0, 240 | 240 << 8, &mut verts);
         let wings = wings_start..verts.len();
         self.shoulder_parrots_geometry(&m, camera, 1.0, 240 | 240 << 8, &mut verts);
-        self.held_item_geometry(&m, camera, 1.0, 240 | 240 << 8, false, None, &mut verts);
+        if in_world {
+            self.held_item_geometry(&m, camera, 1.0, 240 | 240 << 8, false, None, &mut verts);
+        }
         self.head_item_geometry(&m, camera, 1.0, 240 | 240 << 8, false, &mut verts);
         let height = if m.extra.crouching { 1.5 } else { 1.8 };
         // PictureInPictureRenderer: the box centre, (size, size, -size);

@@ -219,6 +219,17 @@ impl Game<'_> {
         if !self.settings.horizon.fog {
             horizon_client::fog::clear_distance_fog(&mut fog, &input);
         }
+        if fog_type == FogType::Atmospheric
+            && let Some(pd) = self.potions.effects.get("alexsmobs:power_down")
+        {
+            fog.color = [0.0, 0.0, 0.0, fog.color[3]];
+            let fade = if pd.duration < 0 { 1.0 } else { (pd.duration as f32 / 20.0).clamp(0.0, 1.0) };
+            let far = 8.0 + (1.0 - fade) * (fog.environmental_end - 8.0).max(0.0);
+            fog.environmental_start = -8.0;
+            fog.environmental_end = far;
+            fog.render_distance_start = -8.0;
+            fog.render_distance_end = far;
+        }
         if self.title.is_none() {
             fog.color =
                 self.native_fog_color_now(self.clock.fraction() as f32, at, fog_type, fog.color);

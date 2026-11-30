@@ -1,0 +1,20 @@
+{
+    "input":  {
+                  "potion_contents":  {
+                                          "potions":  "alexsmobs:knockback_resistance"
+                                      },
+                  "item":  "minecraft:splash_potion"
+              },
+    "reagent":  {
+                    "item":  "minecraft:glowstone_dust"
+                },
+    "type":  "minecraft:brewing",
+    "output":  {
+                   "id":  "minecraft:splash_potion",
+                   "components":  {
+                                      "minecraft:potion_contents":  {
+                                                                        "potion":  "alexsmobs:strong_knockback_resistance"
+                                                                    }
+                                  }
+               }
+}

@@ -14,9 +14,15 @@ use winit::{event::KeyEvent, keyboard::ModifiersState};
 pub(super) struct StartupMenu {
     title: Option<Title>,
     options: OptionsUi,
-    options_open: bool,
+    /// The options screen is up (also the setup's Settings, game/starling/setup).
+    pub(super) options_open: bool,
     /// The credits from Credits & Attribution, and their last frame.
     win: Option<(horizon_client::win_screen::WinScreen, Instant)>,
+    /// The touch layout editor from Controls' Touch Controls, and the layout it edits.
+    touch_editor: Option<(
+        horizon_client::touch::LayoutEditor,
+        horizon_client::touch::LayoutConfig,
+    )>,
     root: PathBuf,
     cursor: (f32, f32),
     pointer: (f64, f64),
@@ -53,7 +59,8 @@ pub(super) struct StartupMenu {
     pub reload_packs: bool,
     /// Browse mods' worker (`mod_browser`).
     mod_jobs: super::mod_browser::Jobs,
-    perf: horizon_client::telemetry::Session,
+    pub perf: horizon_client::telemetry::Session,
+    pub(super) diagnostic_frame: Option<Instant>,
 }
 
 /// `QuickPlay.joinMultiplayerWorld`: an address the server list lacks is saved
@@ -77,6 +84,9 @@ impl StartupMenu {
                 address,
                 options.player_name(),
             ))
+        } else if let Some(entry) = super::world_content::next_entry() {
+            // Started again for a world's own mods.
+            Some(entry)
         } else {
             options
                 .world
@@ -103,20 +113,22 @@ impl StartupMenu {
         Ok(menu)
     }
 
+    /// `source`: what the menu bundle was read from (`UiResources::source`), the packs over the
+    /// game's own folder `root`; the folder alone without one.
     pub(super) fn set_root(
         &mut self,
         root: PathBuf,
+        source: Option<horizon_assets::resource_source::ResourceSource>,
         settings: &Settings,
         additional_data: Arc<[Arc<horizon_client::datapack::DataPack>]>,
         splashes: &str,
     ) {
-        horizon_client::ui::load_metadata(
-            &horizon_assets::resource_source::ResourceSource::directory(root.to_path_buf()),
-        );
+        let source = source.unwrap_or_else(|| {
+            horizon_assets::resource_source::ResourceSource::directory(root.clone())
+        });
+        horizon_client::ui::load_metadata(&source);
         horizon_client::lang::set(horizon_client::lang::Language::load(
-            &[&horizon_assets::resource_source::ResourceSource::directory(
-                root.clone(),
-            )],
+            &[&source],
             &settings.language,
         ));
         self.root = root;
@@ -128,8 +140,9 @@ impl StartupMenu {
             );
             title.last_server = settings.file.string("lastServer");
             title.skip_multiplayer_warning = settings.file.bool("skipMultiplayerWarning");
-            // Gui.addInitialScreens: the accessibility onboarding comes first.
-            if settings.file.bool("onboardAccessibility") {
+            // Gui.addInitialScreens: the accessibility onboarding comes first. Not on Android,
+            // which has no narrator, and whose players' options all still ask for it.
+            if !cfg!(target_os = "android") && settings.file.bool("onboardAccessibility") {
                 title.start_onboarding();
             }
             self.title = Some(title);
@@ -408,11 +421,33 @@ pub(super) fn spawn_loader(
     started: Instant,
     progress: &Progress,
 ) -> Result<(Receiver<LoaderMsg>, JoinHandle<()>)> {
+    #[cfg(target_os = "android")]
+    crate::diagnostics::checkpoint("resource_loading", || serde_json::json!({}));
     let (sender, receiver) = std::sync::mpsc::channel();
     let settings = settings.clone();
     let vanilla_root = vanilla_root.to_path_buf();
     let mut mod_sources = options.mods.clone();
     mod_sources.capture_code_switches(&settings.mods.disabled);
+    // Starling: a content build takes a while, and a mod's assets may come from Modrinth first:
+    // the menu bundle goes ahead at the first word of it.
+    {
+        let progress = progress.clone();
+        let sender = sender.clone();
+        let vanilla = vanilla_root.clone();
+        let menu_sent = std::sync::atomic::AtomicBool::new(false);
+        mod_sources.note = Some(std::sync::Arc::new(move |line: Option<String>| {
+            let first =
+                line.is_some() && !menu_sent.swap(true, std::sync::atomic::Ordering::Relaxed);
+            progress.note(line);
+            if first
+                && let Ok(ui) = UiResources::load(
+                    &horizon_assets::resource_source::ResourceSource::directory(vanilla.clone()),
+                )
+            {
+                let _ = sender.send(LoaderMsg::Ui(ui, vanilla.clone()));
+            }
+        }));
+    }
     let world = launch_world(options).map(str::to_owned);
     let progress = progress.clone();
     let handle = horizon_guest_stack::builder()
@@ -425,6 +460,7 @@ pub(super) fn spawn_loader(
                         pack_error = Some(error.to_string());
                         mods::content_root(&vanilla_root, &mod_sources)
                     });
+            progress.note(None);
             let result = root
                 .and_then(|root| {
                     load_resources(
@@ -453,6 +489,209 @@ pub(super) fn spawn_loader(
 }
 
 impl Loading {
+    fn touch_layout_path() -> PathBuf {
+        std::env::current_dir()
+            .unwrap_or_default()
+            .join(super::touch::LAYOUT_FILE)
+    }
+
+    /// The touch layout editor in place of the options, on the layout as it was saved: the
+    /// controls can be laid out while the game is set up, before a world.
+    fn open_menu_touch_editor(&mut self) {
+        let mut config = std::fs::read_to_string(Self::touch_layout_path()).map_or_else(
+            |_| horizon_client::touch::LayoutConfig::default(),
+            |text| horizon_client::touch::LayoutConfig::from_json(&text),
+        );
+        config.offer_custom(self.menu_custom_button_size());
+        self.save_menu_settings();
+        self.menu.options_open = false;
+        self.menu.dragging = false;
+        self.menu.touch_editor = Some((Default::default(), config));
+    }
+
+    /// The canvas open before a game: no imports run yet, and what the inbox gets is its picture.
+    pub(super) fn menu_button_image(&mut self) {
+        if !self.menu.options_open || !self.menu.options.painting() {
+            return;
+        }
+        match horizon_client::import::take_picture() {
+            Some(Ok((w, h, pixels))) => self.menu.options.import_button_image(w, h, &pixels),
+            Some(Err(e)) => log::warn!("Horizon: {e}"),
+            None => {}
+        }
+    }
+
+    fn menu_custom_button_size(&self) -> f32 {
+        let (w, h) = self.window.as_ref().map_or((1.0, 1.0), |w| {
+            let s = w.inner_size();
+            (s.width.max(1) as f32, s.height.max(1) as f32)
+        });
+        super::touch::custom_button_size(w, h)
+    }
+
+    pub(super) fn menu_touch_editing(&self) -> bool {
+        self.menu.touch_editor.is_some()
+    }
+
+    /// Done: the layout saved, the options back.
+    fn close_menu_touch_editor(&mut self) {
+        let Some((_, config)) = self.menu.touch_editor.take() else {
+            return;
+        };
+        if let Err(e) = std::fs::write(Self::touch_layout_path(), config.to_json()) {
+            log::warn!("Horizon: the touch layout was not saved: {e}");
+        }
+        self.menu.options_open = true;
+    }
+
+    /// While the editor shows it takes every touch; the back key is its Done.
+    pub(super) fn menu_touch_editor_event(&mut self, event: &WindowEvent) -> bool {
+        if self.menu.touch_editor.is_none() {
+            return false;
+        }
+        let size = self.window.as_ref().map_or([1.0, 1.0], |w| {
+            let s = w.inner_size();
+            [s.width.max(1) as f32, s.height.max(1) as f32]
+        });
+        match event {
+            WindowEvent::Touch(touch) => {
+                let p = [touch.location.x as f32, touch.location.y as f32];
+                use horizon_client::touch::EditorAction;
+                let custom = self.menu_custom_button_size();
+                let action = self
+                    .menu
+                    .touch_editor
+                    .as_mut()
+                    .and_then(|(editor, config)| {
+                        let action =
+                            editor.event(config, size[0], size[1], touch.id, touch.phase, p);
+                        if action == Some(EditorAction::Reset) {
+                            config.offer_custom(custom);
+                        }
+                        action
+                    });
+                if matches!(action, Some(EditorAction::Done | EditorAction::Add)) {
+                    self.close_menu_touch_editor();
+                }
+                if action == Some(EditorAction::Add) {
+                    self.settings.custom_buttons = super::touch::saved_custom_buttons();
+                    self.menu.options.add_custom_button(&mut self.settings);
+                }
+            }
+            WindowEvent::KeyboardInput { event: key, .. }
+                if key.state == ElementState::Pressed
+                    && key.logical_key
+                        == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack) =>
+            {
+                self.close_menu_touch_editor();
+            }
+            // The mouse the fingers would make, and the rest: the editor's.
+            WindowEvent::MouseInput { .. } | WindowEvent::CursorMoved { .. } => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// The editor over the setup or the title: the controls as the game lays them out, named
+    /// as the game names them (mods add none before a world).
+    pub(super) fn draw_menu_touch_editor(&self, batch: &mut HudBatch, size: [u32; 2]) {
+        let (Some(gui), Some((editor, config))) = (&self.gui, &self.menu.touch_editor) else {
+            return;
+        };
+        let (w, h) = (size[0].max(1) as f32, size[1].max(1) as f32);
+        let mut layout = horizon_client::touch::Layout::from_config(config, w, h, batch.scale);
+        layout.dpad = config.dpad.unwrap_or(false);
+        let face = |target: horizon_client::touch::Target| match target {
+            horizon_client::touch::Target::Button(b) => (b.label().to_owned(), None),
+            horizon_client::touch::Target::Extra(i) => {
+                let key = &config.extra[i].key;
+                let own = key
+                    .strip_prefix(horizon_client::touch::CUSTOM_BUTTONS)
+                    .and_then(|k| k.strip_prefix(':'))
+                    .and_then(|id| config.custom.iter().find(|b| b.id.to_string() == id));
+                (own.map_or_else(|| key.clone(), |b| b.label()), None)
+            }
+            horizon_client::touch::Target::Stick => (String::new(), None),
+        };
+        // Starling's own buttons (packaging/touch), which every atlas carries.
+        let sprite = |name: &str| {
+            let key = format!("starling:gui/sprites/touch/{name}");
+            gui.atlas.sprites.contains_key(&key).then_some(key)
+        };
+        let skin = |target: horizon_client::touch::Target| match target {
+            horizon_client::touch::Target::Button(b) => sprite(b.id()),
+            horizon_client::touch::Target::Stick if !layout.dpad => sprite("stick"),
+            _ => None,
+        };
+        let mut ui = horizon_client::ui_theme::Ui::new(&gui.atlas, batch, (-1.0, -1.0));
+        super::touch::draw_editor(
+            &mut ui,
+            &layout,
+            config,
+            editor,
+            &face,
+            &|_| horizon_client::touch::Shape::Round,
+            &skin,
+        );
+        ui.finish();
+    }
+
+    /// While the credits roll, a lifted finger closes them, as Escape does: a phone has no
+    /// Escape, and the touch's mouse clicks do nothing to them.
+    pub(super) fn credits_touch(&mut self, touch: &winit::event::Touch) -> bool {
+        if self.menu.win.is_none() {
+            return false;
+        }
+        if touch.phase == winit::event::TouchPhase::Ended {
+            self.menu.win = None;
+        }
+        true
+    }
+
+    /// Whether a finger landing at `touch` is on a button of the options (a cycle button, a row of
+    /// Video Settings), which a drag starting sideways would press: it only scrolls.
+    pub(super) fn menu_options_button_at(&mut self, touch: &winit::event::Touch) -> bool {
+        if !self.menu.options_open || self.gui.is_none() {
+            return false;
+        }
+        let batch = HudBatch::new(
+            self.menu_size(),
+            horizon_client::hud::GuiScale {
+                requested: 0,
+                unicode: false,
+            },
+        );
+        let cursor = (
+            touch.location.x as f32 / batch.scale,
+            touch.location.y as f32 / batch.scale,
+        );
+        self.menu
+            .options
+            .list_button_at(&self.settings, (batch.width, batch.height), cursor)
+    }
+
+    /// Whether `touch` lands on a slider of the options' settings pages, which it takes only
+    /// moving clearly sideways (`TouchPointer::prefer_slider`).
+    pub(super) fn menu_options_slider_at(&mut self, touch: &winit::event::Touch) -> bool {
+        if !self.menu.options_open || self.gui.is_none() {
+            return false;
+        }
+        let batch = HudBatch::new(
+            self.menu_size(),
+            horizon_client::hud::GuiScale {
+                requested: 0,
+                unicode: false,
+            },
+        );
+        let cursor = (
+            touch.location.x as f32 / batch.scale,
+            touch.location.y as f32 / batch.scale,
+        );
+        self.menu
+            .options
+            .list_slider_at(&self.settings, (batch.width, batch.height), cursor)
+    }
+
     pub(super) fn poll_menu_resources(&mut self) -> Result<()> {
         // Once `Done` arrived the generation is over: the caller may have taken
         // its result, and the finished loader's channel is closed.
@@ -574,7 +813,7 @@ impl Loading {
         self.settings.save(&Game::options_path());
     }
 
-    fn open_menu_options(&mut self, page: Page) {
+    pub(super) fn open_menu_options(&mut self, page: Page) {
         self.menu.options.open_at(false, page);
         self.menu.options.languages = horizon_client::lang::available(&[
             &horizon_assets::resource_source::ResourceSource::directory(self.menu.root.clone()),
@@ -591,10 +830,30 @@ impl Loading {
     fn menu_option_events(&mut self, events: Vec<Event>) {
         for event in events {
             match event {
-                // No world debug list exists before Game construction.
-                Event::DebugEntriesChanged => {}
+                Event::DiagnosticsExport => super::diagnostics::export_diagnostics(),
+                Event::DiagnosticsOpen => super::diagnostics::open_diagnostics(),
+                Event::DiagnosticsRecord => {
+                    if crate::performance::active() {
+                        crate::performance::stop();
+                    } else if let Err(error) = crate::performance::start(
+                        &horizon_client::logging::private_home(),
+                        serde_json::json!({"phase":"setup"}),
+                    ) {
+                        log::warn!("Cannot start performance recording: {error}");
+                    }
+                }
+                Event::DiagnosticsGpu => crate::performance::configure_gpu_profile(
+                    !crate::performance::gpu_profile(),
+                    &horizon_client::logging::private_home(),
+                ),
+                // No world debug list exists before Game construction, nor a renderer to test.
+                Event::DebugEntriesChanged | Event::PerfLab(_) | Event::Calibrate(_) => {}
                 Event::Changed => {
                     self.save_menu_settings();
+                    #[cfg(target_os = "android")]
+                    if let Err(e) = self.settings.touch.save() {
+                        log::warn!("Controls settings: {e}");
+                    }
                     self.settings.keys.sync_action_bindings();
                     self.apply_menu_settings();
                 }
@@ -668,6 +927,7 @@ impl Loading {
                     let _ = std::fs::create_dir_all(&dir);
                     packs::open_folder(&dir);
                 }
+                Event::TouchLayout => self.open_menu_touch_editor(),
                 Event::BrowseMods => {
                     let ui = &mut self.menu.options.mod_browser;
                     self.menu.mod_jobs.browse(ui, Game::game_dir());
@@ -696,7 +956,23 @@ impl Loading {
                     self.settings.shader_packs =
                         horizon_client::shader_pack_list::scan(&Game::shader_packs_dir());
                 }
+                Event::ListMods => {}
                 Event::ShaderPack => self.save_menu_settings(),
+                Event::OpenCustomButtons => {
+                    self.settings.custom_buttons = super::touch::saved_custom_buttons();
+                }
+                Event::CustomButtons => {
+                    super::touch::save_custom_buttons(self.settings.custom_buttons.clone());
+                }
+                Event::CustomImage(id, pixels) => {
+                    if let Err(e) = horizon_client::own_buttons::save(id, &pixels) {
+                        log::warn!("Horizon: the button image was not saved: {e}");
+                    }
+                    super::touch::save_custom_buttons(self.settings.custom_buttons.clone());
+                }
+                Event::ImportButtonImage(_) => {
+                    horizon_client::platform::pick_file();
+                }
                 Event::OpenShaderOptions => {
                     self.settings.shader_options = super::shader_packs::read_shader_options(
                         &self.settings.horizon.shader_pack,
@@ -718,6 +994,13 @@ impl Loading {
                     let dir = Game::shader_packs_dir();
                     let _ = std::fs::create_dir_all(&dir);
                     packs::open_folder(&dir);
+                }
+                Event::ImportGpuDriver => {
+                    horizon_client::platform::pick_file();
+                }
+                Event::RestartGame => {
+                    #[cfg(target_os = "android")]
+                    crate::android::restart_app();
                 }
                 Event::Credits => {
                     if let Some(gui) = &self.gui {
@@ -746,19 +1029,30 @@ impl Loading {
                 Event::AccessibilityHelp => {
                     super::packs::open_uri(super::options::ACCESSIBILITY_HELP_LINK)
                 }
-                // Mods' settings pages open only in a running game.
-                // The HUD editor needs a world: its button is inactive here.
-                Event::NativeSettings(_) | Event::NativeSetting(..) | Event::HudEditor => {}
+                Event::NativeSettings(_)
+                | Event::NativeSetting(..)
+                | Event::HudEditor
+                | Event::OpenCatalog(_)
+                | Event::NativeGame(_)
+                | Event::ModToggled(_) => {}
                 // The startup menu runs before the game opens a control socket,
                 // and before its sound engine (no clicks, no volume previews,
                 // and no music tracks to list or play).
-                Event::ButtonClick
-                | Event::CopyAgentDetails
+                Event::ButtonClick => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.play_button_click();
+                    }
+                }
+                Event::Volume(source, volume) => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.preview(source, volume);
+                    }
+                }
+                Event::CopyAgentDetails
                 | Event::ToggleRecording
                 | Event::ExportRepro
                 | Event::ListMusicTracks
-                | Event::PlayMusicTrack(..)
-                | Event::Volume(..) => {}
+                | Event::PlayMusicTrack(..) => {}
                 Event::OpenStudioFolder => {
                     let dir = std::path::PathBuf::from("recordings");
                     let _ = std::fs::create_dir_all(&dir);
@@ -851,6 +1145,11 @@ impl Loading {
     fn menu_action(&mut self, event_loop: &dyn EventLoopCtl, action: Action) {
         match action {
             Action::Quit => event_loop.exit(),
+            Action::Launcher => {
+                #[cfg(target_os = "android")]
+                crate::ha_launcher::back_to_launcher();
+                event_loop.exit();
+            }
             Action::Options => self.open_menu_options(Page::Main),
             Action::Accessibility => self.open_menu_options(Page::Accessibility),
             Action::Language => self.open_menu_options(Page::Language),
@@ -1109,6 +1408,11 @@ impl Loading {
             } else {
                 self.menu.physical_keys.remove(&key);
             }
+            #[cfg(target_os = "android")]
+            {
+                self.menu.modifiers =
+                    horizon_client::input_mode::held_modifiers(&self.menu.physical_keys);
+            }
         }
         if let WindowEvent::KeyboardInput { event, .. } = &event {
             self.menu_narrator_hotkey(event);
@@ -1193,7 +1497,11 @@ impl Loading {
             }
             _ if self.gui.is_none() || self.menu.pending.is_some() => {}
             WindowEvent::KeyboardInput { event, .. } if self.menu.win.is_some() => {
-                if let PhysicalKey::Code(code) = event.physical_key {
+                if event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
+                {
+                    self.menu.win = None;
+                } else if let PhysicalKey::Code(code) = event.physical_key {
                     let pressed = event.state == ElementState::Pressed;
                     if code == KeyCode::Escape && pressed {
                         self.menu.win = None;
@@ -1248,11 +1556,14 @@ impl Loading {
                         title.release();
                         title.release_field();
                     } else {
-                        let (action, _) = title.click(
+                        let (action, sound) = title.click(
                             self.menu.cursor.0,
                             self.menu.cursor.1,
                             (batch.width, batch.height),
                         );
+                        if sound && let Some(audio) = &mut self.audio {
+                            audio.play_button_click();
+                        }
                         title.press_field(
                             &gui.atlas,
                             self.menu.cursor,
@@ -1289,14 +1600,23 @@ impl Loading {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => (p.y / 30.0) as f32,
                 };
-                let amount = if self.settings.discrete_scroll {
+                let finger =
+                    cfg!(target_os = "android") && matches!(delta, MouseScrollDelta::PixelDelta(_));
+                let amount = if self.settings.discrete_scroll && !finger {
                     horizon_client::mouse::java_signum(f64::from(raw)) as f32
                 } else {
                     raw
                 } * self.settings.mouse_wheel_sensitivity;
                 let size = self.menu_size();
                 let batch = HudBatch::new(size, self.settings.gui_scale_inputs());
-                if self.menu.options_open {
+                if self.menu.options_open && finger {
+                    self.menu.options.scroll_at(
+                        &self.settings,
+                        (batch.width, batch.height),
+                        self.menu.cursor,
+                        amount,
+                    );
+                } else if self.menu.options_open {
                     let events = self.menu.options.wheel(
                         &mut self.settings,
                         (batch.width, batch.height),
@@ -1306,7 +1626,11 @@ impl Loading {
                     );
                     self.menu_option_events(events);
                 } else if let Some(title) = &mut self.menu.title {
-                    title.scroll_worlds(amount, self.menu.cursor, (batch.width, batch.height));
+                    if finger {
+                        title.finger_scroll(amount, self.menu.cursor, (batch.width, batch.height));
+                    } else {
+                        title.scroll_worlds(amount, self.menu.cursor, (batch.width, batch.height));
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. }
@@ -1353,6 +1677,17 @@ impl Loading {
     }
 
     pub(super) fn draw_menu(&mut self, batch: &mut HudBatch) {
+        self.menu.options.diagnostics_status = super::diagnostics::status();
+        if let Some(r) = &self.renderer {
+            self.menu
+                .options
+                .diagnostics_status
+                .push(horizon_client::lang::tr(
+                    "starling.diagnostics.hardware",
+                    &[&r.info.name, &format!("{:?}", r.info.backend)],
+                ));
+        }
+        self.menu_button_image();
         let logs = horizon_client::logging::recent_lines();
         let Some(gui) = &self.gui else {
             // The pack's screens do not exist yet: the boot screen holds the
@@ -1372,11 +1707,11 @@ impl Loading {
                 title.focused_button = None;
             }
         }
-        if self.menu.pending.is_some() {
+        if self.menu.pending.is_some() || self.progress.noted().is_some() {
             horizon_client::level_loading::draw_loading_overlay(
                 batch,
                 &gui.atlas,
-                self.progress.line(),
+                &self.progress.line(),
                 self.progress.fraction(),
                 self.settings.file.bool("darkMojangStudiosBackground"),
             );
@@ -1481,10 +1816,18 @@ impl Loading {
             self.started,
             &self.progress,
         )?;
-        self.receiver = receiver;
-        self.handle = Some(handle);
+        self.follow_loader(receiver, handle);
         self.menu.reload_packs = false;
         Ok(())
+    }
+
+    /// A new generation's loader (a pack reload, or the setup's prepared files): its messages are
+    /// the ones read from now on, the last generation's `Done` being delivered or not.
+    pub(super) fn follow_loader(&mut self, receiver: Receiver<LoaderMsg>, handle: JoinHandle<()>) {
+        self.receiver = receiver;
+        self.handle = Some(handle);
+        self.loaded = None;
+        self.delivered = false;
     }
 }
 

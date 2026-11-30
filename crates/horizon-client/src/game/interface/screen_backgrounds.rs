@@ -105,6 +105,25 @@ impl Game<'_> {
         self.native_menu_background(&mut radius);
         radius.filter(|r| r.is_finite() && (1.0..=64.0).contains(r))
     }
+    /// Whether this frame draws the menu blur backdrop kept from the last frame instead of drawing
+    /// the world again (first return), and whether that backdrop is already cached for `menu_blur`
+    /// so culling and scene updates can be skipped (second return).
+    pub(super) fn menu_blur_cache(&mut self) -> (bool, bool) {
+        let radius = self.menu_blur();
+        let keep = radius.is_some() && self.pauses_game() && !self.shows_panorama();
+        let was = std::mem::replace(&mut self.menu_blur_kept, keep);
+        let Some(renderer) = self.renderer.as_mut() else {
+            return (keep, false);
+        };
+        if !keep || !was {
+            renderer.forget_menu_blur();
+            return (keep, false);
+        }
+        (
+            keep,
+            radius.is_some_and(|r| renderer.has_menu_blur_cache(r)),
+        )
+    }
     /// `Screen.extractTransparentBackground`: draws the translucent dark background
     /// behind an in-game screen (inventory, containers, creative, books, signs, editors),
     /// giving native mods a chance to suppress it (`Flow::Cancel`) or apply menu blur / tiled background.

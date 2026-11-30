@@ -100,6 +100,12 @@ pub(super) struct ServerPackState {
     /// the toasts the integrated server's chunk IO reports add (`chunk_io`).
     pub(super) chunk_io: [Option<SystemToast>; 3],
 }
+impl ServerPackState {
+    /// The prompt shows: it takes the back key and the touch controls' screen state.
+    pub(super) fn prompting(&self) -> bool {
+        self.prompt.is_some()
+    }
+}
 /// `DownloadedPackSource.createDownloadNotifier`: one batch's progress in its
 /// own `SystemToast`.
 struct PackNotifier {

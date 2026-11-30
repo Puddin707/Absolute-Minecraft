@@ -434,6 +434,15 @@ impl Game<'_> {
                 .ok_or_else(|| format!("missing argument {i} for {}", words[0]))
         };
         let ok = || Ok(Some(json!({ "ok": true })));
+        if let Some(value) = self.perf_command(&words)? {
+            return Ok(Some(value));
+        }
+        if let Some(value) = self.touch_command(&words)? {
+            return Ok(Some(value));
+        }
+        if let Some(value) = self.touch_input_command(&words, event_loop)? {
+            return Ok(Some(value));
+        }
         if let Some(value) = self.block_command(&words)? {
             return Ok(Some(value));
         }
@@ -472,6 +481,9 @@ impl Game<'_> {
         if let Some(value) = self.friends_control(&words)? {
             return Ok(Some(value));
         }
+        if let Some(value) = account_control(&words)? {
+            return Ok(Some(value));
+        }
         if let Some(value) = self.studio_control(&words)? {
             return Ok(Some(value));
         }
@@ -495,6 +507,8 @@ impl Game<'_> {
                 .chain(super::events::HELP)
                 .chain(super::saves_control::HELP)
                 .chain(super::pad::HELP)
+                .chain(super::perf::HELP)
+                .chain(super::touch::HELP)
                 .chain(super::input_trace::HELP)
                 .chain(super::repro::HELP)
                 .chain(super::studio::HELP)
@@ -1437,10 +1451,17 @@ impl Game<'_> {
         Ok(())
     }
 
-    fn control_key_down(&mut self, key: KeyCode, raw: KeyCode) -> Result<()> {
+    pub(super) fn control_key_down(&mut self, key: KeyCode, raw: KeyCode) -> Result<()> {
+        if key == KeyCode::Escape && self.server_packs.prompting() {
+            return self.answer_pack_prompt(false);
+        }
         self.physical_keys.insert(key);
         // The window's shortcuts come before any screen, here too.
         if self.screenshot_shortcut(key, false) {
+            return Ok(());
+        }
+        if self.sign_edit.is_some() {
+            self.sign_input(Some(key), None);
             return Ok(());
         }
         if self.screen == Screen::Chat {
@@ -1768,6 +1789,51 @@ impl Game<'_> {
         status["input"] = input;
         status
     }
+}
+
+/// `horizon-ctl account ...`: Starling's Microsoft account (`accounts`).
+fn account_control(words: &[&str]) -> Result<Option<Value>> {
+    use horizon_client::accounts::{self, Files, State};
+    if words[0] != "account" {
+        return Ok(None);
+    }
+    match words.get(1).copied() {
+        Some("sign-in") => accounts::sign_in(),
+        Some("cancel") => accounts::cancel(),
+        Some("sign-out") => accounts::sign_out()?,
+        Some("files") => accounts::download_files(),
+        Some("stop-files") => accounts::cancel_download(),
+        Some("status") => {}
+        _ => return Err("account status|sign-in|cancel|sign-out|files|stop-files".into()),
+    }
+    let mut out = match accounts::state() {
+        State::Offline => json!({ "state": "offline" }),
+        State::OfflineProfile(name) => json!({ "state": "offline", "name": name }),
+        State::Resuming => json!({ "state": "resuming" }),
+        State::Starting => json!({ "state": "starting" }),
+        State::Progress(stage) => json!({ "state": "progress", "stage": stage.key() }),
+        State::Code { code, link } => json!({ "state": "code", "code": code, "link": link }),
+        State::SignedIn(account) => {
+            json!({ "state": "signed-in", "name": account.name, "uuid": account.uuid })
+        }
+        State::Failed(reason) => json!({ "state": "failed", "reason": reason }),
+    };
+    out["in_game"] = accounts::in_game().into();
+    out["online"] = horizon_client::auth::current().is_some().into();
+    out["files"] = match accounts::files() {
+        Files::Missing => json!({ "state": "missing" }),
+        Files::Checking => json!({ "state": "checking" }),
+        Files::Downloading(p) => json!({
+            "state": "downloading",
+            "files": p.files,
+            "files_total": p.files_total,
+            "bytes": p.bytes,
+            "bytes_total": p.bytes_total,
+        }),
+        Files::Ready => json!({ "state": "ready", "root": accounts::files_root() }),
+        Files::Failed(reason) => json!({ "state": "failed", "reason": reason }),
+    };
+    Ok(Some(out))
 }
 
 /// PCI vendor IDs of the GPU makers players have (Apple's is wgpu's Metal value).

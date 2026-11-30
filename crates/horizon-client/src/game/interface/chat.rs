@@ -276,6 +276,8 @@ impl Default for SessionDispatcher {
 /// UI and command state that lives beside the game.
 #[derive(Default)]
 pub struct UiState {
+    #[cfg(target_os = "android")]
+    pub(super) interface_origin: [f32; 2],
     pub chat: Chat,
     pub chat_screen: Option<ChatScreen>,
     /// `ChatComponent.latestDraft`.
@@ -1346,6 +1348,29 @@ impl Game<'_> {
             screen.server_suggestions(&m, &c, id, range, list);
         }
     }
+    /// The whole input from the on-screen keyboard's editor (Android, game/starling/touch/text_mirror.rs).
+    pub(super) fn chat_set_text(&mut self, text: &str, cursor: usize, anchor: usize) {
+        let m = Measure(&self.gui.atlas.font);
+        let c = Commands {
+            dispatcher: chat_tree(&self.remote),
+            registries: &self.ui.registries,
+        };
+        if let Some(screen) = self.ui.chat_screen.as_mut() {
+            screen.set_text(&m, &c, text, cursor, anchor);
+        }
+    }
+    /// The chat bar's Paste (touch.rs): the clipboard's text at the cursor, as Ctrl+V.
+    pub(super) fn chat_paste(&mut self) {
+        let m = Measure(&self.gui.atlas.font);
+        let c = Commands {
+            dispatcher: chat_tree(&self.remote),
+            registries: &self.ui.registries,
+        };
+        if let Some(screen) = self.ui.chat_screen.as_mut() {
+            let paste = horizon_client::clipboard::EditShortcut::Paste;
+            screen.shortcut(&m, &c, paste, &mut self.clipboard);
+        }
+    }
     /// Text typed into the chat box (control socket `chat`).
     pub(super) fn chat_type(&mut self, text: &str) {
         let m = Measure(&self.gui.atlas.font);
@@ -1409,8 +1434,17 @@ impl Game<'_> {
             );
         }
     }
+    /// The pointer where the chat lays its parts out: over the on-screen keyboard the chat is
+    /// drawn higher (`lift_over_keyboard`), so the point under a finger is that much lower in it.
+    fn chat_pointer(&self) -> (f32, f32) {
+        let scale = self.renderer.as_ref().map_or(1.0, |r| {
+            self.interface_batch([r.config.width, r.config.height])
+                .scale
+        });
+        (self.cursor.0, self.cursor.1 + self.chat_lift(scale))
+    }
     pub(super) fn chat_scroll(&mut self, amount: f32) {
-        let cursor = self.cursor;
+        let cursor = self.chat_pointer();
         let mouse = (cursor.0.floor() as i32, cursor.1.floor() as i32);
         if let Some(screen) = self.ui.chat_screen.as_mut()
             && screen.scroll(mouse, amount as f64)
@@ -1423,13 +1457,10 @@ impl Game<'_> {
         self.ui.chat.scroll_by(amount as i32, true);
     }
     pub(super) fn chat_click(&mut self) {
-        let cursor = self.cursor;
+        let cursor = self.chat_pointer();
         let height = self.renderer.as_ref().map_or(720.0, |r| {
-            HudBatch::new(
-                [r.config.width, r.config.height],
-                self.settings.gui_scale_inputs(),
-            )
-            .height
+            self.interface_batch([r.config.width, r.config.height])
+                .height
         });
         let m = Measure(&self.gui.atlas.font);
         let c = Commands {
@@ -1438,16 +1469,14 @@ impl Game<'_> {
         };
         if self.ui.in_bed_chat && self.sleeping.is_some() {
             let width = self.renderer.as_ref().map_or(1280.0, |r| {
-                HudBatch::new(
-                    [r.config.width, r.config.height],
-                    self.settings.gui_scale_inputs(),
-                )
-                .width
+                self.interface_batch([r.config.width, r.config.height])
+                    .width
             });
             let (x, y, w, h) = self
                 .built_chat(width, height)
                 .map_or_else(|| Self::leave_bed_button(width, height), |l| l.leave_bed);
-            if horizon_client::screen_draw::inside((cursor.0 as i32, cursor.1 as i32), x, y, w, h) {
+            let at = (self.cursor.0 as i32, self.cursor.1 as i32);
+            if horizon_client::screen_draw::inside(at, x, y, w, h) {
                 self.wake_up(false, true);
                 return;
             }
@@ -1765,20 +1794,27 @@ impl Game<'_> {
         });
         // The build made the box at this size (`ChatScreen.resize`).
         let m = Measure(&self.gui.atlas.font);
+        let c = Commands {
+            dispatcher: chat_tree(&self.remote),
+            registries: &self.ui.registries,
+        };
         // Options.getBackgroundColor(Integer.MIN_VALUE).
         let background = if self.settings.file.bool("backgroundForChatOnly") {
             i32::MIN
         } else {
             self.settings.text_background(0.0) as i32
         };
-        let mouse = (self.cursor.0.floor() as i32, self.cursor.1.floor() as i32);
+        // Where the chat lays out what the pointer is over (`chat_pointer`).
+        let pointer = (self.cursor.0, self.cursor.1 + self.chat_lift(batch.scale));
+        let mouse = (pointer.0.floor() as i32, pointer.1.floor() as i32);
         let blink = self
             .ui
             .chat_opened
             .map_or(0, |t| t.elapsed().as_millis() as u64);
+        screen.resize(&m, &c, batch.width as i32, batch.height as i32);
         let draws = screen.draw(&m, mouse, blink, background);
-        self.ui.chat_screen = Some(screen);
         let tooltip = horizon_client::screen_draw::paint(batch, &self.gui.atlas, &draws);
+        self.ui.chat_screen = Some(screen);
         if in_bed {
             let (w, h) = (batch.width, batch.height);
             let rect = self
@@ -1792,7 +1828,7 @@ impl Game<'_> {
         // The hovered message part's tooltip (`renderComponentHoverEffect`),
         // or the text of the message tag under the cursor.
         let height = batch.height as i32;
-        let (cx, cy) = (f64::from(self.cursor.0), f64::from(self.cursor.1));
+        let (cx, cy) = (f64::from(pointer.0), f64::from(pointer.1));
         // handleTagIcon: the chat-modified icons over the cursor or its message.
         let (tag_tooltip, tag_icons) =
             self.ui
@@ -1816,11 +1852,11 @@ impl Game<'_> {
                     horizon_client::widgets::Cursor::PointingHand,
                 );
             }
-            self.component_hover_effect(batch, &style, self.cursor);
+            self.component_hover_effect(batch, &style, pointer);
         } else if let Some(tag) = &tag_tooltip {
             // The message tag's text, split at 210.
             let lines = self.wrapped_rows(tag, 210);
-            self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
+            self.draw_tooltip_lines(batch, &lines, pointer.0, pointer.1);
         }
     }
     /// `GuiGraphicsExtractor.componentHoverEffect`: the hover of the text component under the

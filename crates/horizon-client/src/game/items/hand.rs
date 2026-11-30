@@ -417,7 +417,10 @@ impl Game<'_> {
     pub(super) fn tick_local_hand(&mut self) -> Result<()> {
         if self.screen == Screen::Playing && self.title.is_none() && self.sleeping.is_none() {
             // Up to each queue's bound; the rest act on the next ticks.
-            let attack_clicks = self.attack_clicks.take_tick();
+            let mut attack_clicks = self.attack_clicks.take_tick();
+            if attack_clicks > 0 && self.try_alexs_mobs_left_click() {
+                attack_clicks -= 1;
+            }
             let use_clicks = self.use_clicks.take_tick();
             let mut clicks = std::mem::take(&mut self.clicks);
             // keyAttack.isDown(); playing implies the grabbed mouse here

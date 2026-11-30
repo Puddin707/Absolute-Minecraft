@@ -9,7 +9,7 @@ impl super::MobType {
     /// class saves and syncs of its own (`Zombie.addAdditionalSaveData`, its
     /// entity data) follows it; the saved and sent id stays [`Self::id`].
     pub fn class_id(&self) -> &str {
-        if self.id.starts_with("minecraft:") {
+        if self.id.starts_with("minecraft:") || super::citadel::is_citadel_type(&self.id) {
             &self.id
         } else {
             vanilla_id(self.species)
@@ -19,6 +19,18 @@ impl super::MobType {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Species {
+    GrizzlyBear,
+    Roadrunner,
+    Crow,
+    Rattlesnake,
+    Fly,
+    Raccoon,
+    BaldEagle,
+    Jerboa,
+    Cockroach,
+    BlueJay,
+    Blobfish,
+    CrimsonMosquito,
     Tadpole,
     ZombieHorse,
     SkeletonHorse,
@@ -1365,6 +1377,7 @@ pub fn can_be_a_baby(s: Species) -> bool {
             | S::Fox
             | S::GlowSquid
             | S::Goat
+            | S::GrizzlyBear
             | S::HappyGhast
             | S::Hoglin
             | S::Horse
@@ -1379,6 +1392,15 @@ pub fn can_be_a_baby(s: Species) -> bool {
             | S::Piglin
             | S::PolarBear
             | S::Rabbit
+            | S::Roadrunner
+            | S::Crow
+            | S::Rattlesnake
+            | S::Fly
+            | S::Raccoon
+            | S::BaldEagle
+            | S::Jerboa
+            | S::Cockroach
+            | S::BlueJay
             | S::Sheep
             | S::SkeletonHorse
             | S::Sniffer
@@ -1397,13 +1419,188 @@ pub fn can_be_a_baby(s: Species) -> bool {
             | S::ZombifiedPiglin
     )
 }
-/// The vanilla entity type of a species, `minecraft:` and its [`Def::name`].
+/// First-class built-in Horizon mod species (`alexsmobs:*`) that register their own `Species` variant,
+/// AI goals, animations, and save/sync behavior instead of borrowing a vanilla template's class.
+pub const BUILTIN: &[Def] = &[
+    def!(
+        GrizzlyBear,
+        "alexsmobs:grizzly_bear",
+        "",
+        "alexsmobs:textures/entity/grizzly_bear.png",
+        A::Quadruped,
+        [
+            "alexsmobs:grizzly_bear_idle",
+            "alexsmobs:grizzly_bear_hurt",
+            "alexsmobs:grizzly_bear_die"
+        ],
+        Some("entity.polar_bear.step"),
+        Baby::Scale(0.5, None)
+    ),
+    def!(
+        Roadrunner,
+        "alexsmobs:roadrunner",
+        "",
+        "alexsmobs:textures/entity/roadrunner.png",
+        A::Quadruped,
+        [
+            "alexsmobs:roadrunner_idle",
+            "alexsmobs:roadrunner_hurt",
+            "alexsmobs:roadrunner_hurt"
+        ],
+        Some("entity.chicken.step"),
+        Baby::Scale(0.5, None)
+    ),
+    def!(
+        Crow,
+        "alexsmobs:crow",
+        "",
+        "alexsmobs:textures/entity/crow.png",
+        A::Quadruped,
+        [
+            "alexsmobs:crow_idle",
+            "alexsmobs:crow_hurt",
+            "alexsmobs:crow_hurt"
+        ],
+        Some("entity.parrot.step"),
+        Baby::Scale(0.5, None)
+    ),
+    def!(
+        Rattlesnake,
+        "alexsmobs:rattlesnake",
+        "",
+        "alexsmobs:textures/entity/rattlesnake.png",
+        A::Quadruped,
+        [
+            "alexsmobs:rattlesnake_loop",
+            "alexsmobs:rattlesnake_hurt",
+            "alexsmobs:rattlesnake_hurt"
+        ],
+        Some("entity.silverfish.step"),
+        Baby::Scale(0.35, None)
+    ),
+    def!(
+        Fly,
+        "alexsmobs:fly",
+        "",
+        "alexsmobs:textures/entity/fly.png",
+        A::Quadruped,
+        [
+            "alexsmobs:fly_idle",
+            "alexsmobs:fly_hurt",
+            "alexsmobs:fly_hurt"
+        ],
+        Some("entity.bee.loop"),
+        Baby::Scale(0.65, None)
+    ),
+    def!(
+        Raccoon,
+        "alexsmobs:raccoon",
+        "",
+        "alexsmobs:textures/entity/raccoon.png",
+        A::Quadruped,
+        [
+            "alexsmobs:raccoon_idle",
+            "alexsmobs:raccoon_hurt",
+            "alexsmobs:raccoon_hurt"
+        ],
+        Some("entity.wolf.step"),
+        Baby::Scale(0.5, None)
+    ),
+    def!(
+        BaldEagle,
+        "alexsmobs:bald_eagle",
+        "",
+        "alexsmobs:textures/entity/bald_eagle.png",
+        A::Quadruped,
+        [
+            "alexsmobs:bald_eagle_idle",
+            "alexsmobs:bald_eagle_hurt",
+            "alexsmobs:bald_eagle_hurt"
+        ],
+        Some("entity.parrot.step"),
+        Baby::Scale(0.5, None)
+    ),
+    def!(
+        Jerboa,
+        "alexsmobs:jerboa",
+        "",
+        "alexsmobs:textures/entity/jerboa.png",
+        A::Quadruped,
+        [
+            "alexsmobs:jerboa_idle",
+            "alexsmobs:jerboa_hurt",
+            "alexsmobs:jerboa_hurt"
+        ],
+        Some("entity.rabbit.step"),
+        Baby::Scale(0.65, None)
+    ),
+    def!(
+        Cockroach,
+        "alexsmobs:cockroach",
+        "",
+        "alexsmobs:textures/entity/cockroach.png",
+        A::Quadruped,
+        [
+            "alexsmobs:cockroach_hurt",
+            "alexsmobs:cockroach_hurt",
+            "alexsmobs:cockroach_hurt"
+        ],
+        Some("entity.silverfish.step"),
+        Baby::Scale(0.65, None)
+    ),
+    def!(
+        BlueJay,
+        "alexsmobs:blue_jay",
+        "",
+        "alexsmobs:textures/entity/blue_jay.png",
+        A::Quadruped,
+        [
+            "alexsmobs:blue_jay_idle",
+            "alexsmobs:blue_jay_hurt",
+            "alexsmobs:blue_jay_hurt"
+        ],
+        Some("entity.parrot.step"),
+        Baby::Scale(0.5, None)
+    ),
+    def!(
+        Blobfish,
+        "alexsmobs:blobfish",
+        "",
+        "alexsmobs:textures/entity/blobfish.png",
+        A::Fish,
+        [
+            "entity.cod.ambient",
+            "entity.cod.hurt",
+            "entity.cod.death"
+        ],
+        Some("entity.cod.flop"),
+        Baby::None
+    ),
+    def!(
+        CrimsonMosquito,
+        "alexsmobs:crimson_mosquito",
+        "",
+        "alexsmobs:textures/entity/crimson_mosquito.png",
+        A::Quadruped,
+        [
+            "alexsmobs:mosquito_loop",
+            "alexsmobs:mosquito_hurt",
+            "alexsmobs:mosquito_die"
+        ],
+        Some("entity.bee.loop"),
+        Baby::None
+    ),
+];
+/// The vanilla entity type of a species (`minecraft:<name>`), or the built-in id (`alexsmobs:<name>`).
 pub fn vanilla_id(s: Species) -> &'static str {
     static IDS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
         ALL.iter()
             .map(|d| format!("minecraft:{}", d.name))
             .collect()
     });
+    if let Some(def) = BUILTIN.iter().find(|d| d.species == s) {
+        return def.name;
+    }
     let index = ALL.iter().position(|d| d.species == s).unwrap_or(0);
     &IDS[index]
 }
@@ -1515,6 +1712,7 @@ impl Def {
                 | S::TropicalFish
                 | S::Pufferfish
                 | S::Dolphin
+                | S::Blobfish
         );
         Flags {
             aquatic_swimmer: aquatic,
@@ -1523,6 +1721,12 @@ impl Def {
                 S::Chicken
                     | S::Bat
                     | S::Parrot
+                    | S::Crow
+                    | S::Roadrunner
+                    | S::Fly
+                    | S::BaldEagle
+                    | S::BlueJay
+                    | S::CrimsonMosquito
                     | S::Bee
                     | S::Ghast
                     | S::HappyGhast
@@ -1541,7 +1745,10 @@ impl Def {
             climber: matches!(s, S::Spider | S::CaveSpider),
             lava_walker: s == S::Strider,
             powder_snow_walkable: false,
-            omnidirectional: matches!(s, S::Bee | S::Parrot),
+            omnidirectional: matches!(
+                s,
+                S::Bee | S::Parrot | S::Crow | S::Fly | S::BaldEagle | S::BlueJay | S::CrimsonMosquito
+            ),
             fire_immune: fire_immune
                 || matches!(
                     s,
@@ -1553,6 +1760,7 @@ impl Def {
                         | S::ZombifiedPiglin
                         | S::Zoglin
                         | S::Wither
+                        | S::CrimsonMosquito
                 ),
             // The `burn_in_daylight` entity type tag.
             burns_in_day: matches!(

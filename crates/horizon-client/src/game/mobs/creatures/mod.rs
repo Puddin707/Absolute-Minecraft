@@ -5816,8 +5816,29 @@ impl Game<'_> {
                     }
                     _ => {}
                 }
+                if t.id == "alexsmobs:cockroach_ootheca" {
+                    let count = self.world.random.next_int_bound(3).unwrap_or(1);
+                    for _ in 0..count {
+                        let _ = self.spawn_alexs_mob_at("alexsmobs:cockroach", at, true);
+                    }
+                } else if t.id == "alexsmobs:mosquito_spit"
+                    && let Hit::Entity {
+                        who: Who::Mob(id), ..
+                    } = hit
+                    && let Some(mosq) = self
+                        .mobs
+                        .iter_mut()
+                        .find(|m| m.id == id && m.kind.id == "alexsmobs:crimson_mosquito")
+                {
+                    mosq.extra.variant = mosq.extra.variant.saturating_add(1).min(4);
+                }
                 self.thrown_break_event(p.id, atp);
-                self.item_burst(atp, t.item);
+                if t.id == "alexsmobs:mosquito_spit" {
+                    self.particles
+                        .llama_spit_burst(atp, [p.velocity.x, p.velocity.y, p.velocity.z]);
+                } else {
+                    self.item_burst(atp, t.item);
+                }
             }
             (ProjectileKind::Egg, hit) => {
                 if let Hit::Entity {
@@ -7919,7 +7940,10 @@ impl Game<'_> {
         for mob in &self.mobs {
             // LevelRenderer: the entity the view looks out of is not drawn
             // in first person.
-            if self.hides_as_camera(mob.id) {
+            if self.hides_as_camera(mob.id)
+                || self.skip_world_eagle_render(mob)
+                || (self.camera_type.is_first_person() && self.is_falconry_camera_mob(mob.id))
+            {
                 continue;
             }
             let is_player = &*mob.kind.id == "minecraft:player";

@@ -105,7 +105,7 @@ pub(super) fn mismatches<'a>(
     saved
         .into_iter()
         .filter_map(|saved| {
-            if saved.id == "minecraft" {
+            if matches!(saved.id.as_str(), "minecraft" | "waystones" | "alexsmobs") {
                 return None;
             }
             let current = loaded.iter().find(|m| m.id == saved.id);
@@ -347,17 +347,23 @@ pub fn missing(root: &Tag, loaded: &Loaded) -> Vec<MissingMod> {
         &mut missing[index]
     }
     for record in &saved_code {
-        if record.id != "minecraft" && !loaded.has_mod(&record.id) {
+        if !matches!(record.id.as_str(), "minecraft" | "waystones" | "alexsmobs")
+            && !loaded.has_mod(&record.id)
+        {
             entry(&mut missing, &record.id, &record.version).code = true;
         }
     }
     for record in &saved_content {
-        if record.id != "minecraft" && !loaded.has_mod(&record.id) {
+        if !matches!(record.id.as_str(), "minecraft" | "waystones" | "alexsmobs")
+            && !loaded.has_mod(&record.id)
+        {
             entry(&mut missing, &record.id, &record.version).content = true;
         }
     }
     for namespace in saved.block_namespaces.iter().flatten() {
-        if namespace == "minecraft" || loaded.namespaces.contains(namespace) {
+        if matches!(namespace.as_str(), "minecraft" | "waystones" | "alexsmobs")
+            || loaded.namespaces.contains(namespace)
+        {
             continue;
         }
         let version = saved_code

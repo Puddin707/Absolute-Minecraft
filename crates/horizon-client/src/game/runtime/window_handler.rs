@@ -36,6 +36,20 @@ impl Game<'_> {
     }
 }
 
+/// `event`'s key without the modifiers held (winit's modifier supplement). Android's winit has
+/// none, and the logical key is the nearest; a helper keeps `cfg` out of `window_event`'s body.
+fn key_without_modifiers(event: &winit::event::KeyEvent) -> winit::keyboard::Key {
+    #[cfg(not(target_os = "android"))]
+    {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        event.key_without_modifiers()
+    }
+    #[cfg(target_os = "android")]
+    {
+        event.logical_key.clone()
+    }
+}
+
 /// A key, a modifier, a click, the wheel, the pointer or the input method. Resize and close are
 /// not, so a person can still close the window. A modifier change counts: `reconcile` would
 /// release a Shift or Ctrl the run holds.
@@ -205,6 +219,17 @@ impl Game<'_> {
                 Unclaimed::Dropped => return,
                 Unclaimed::Passes => {}
             }
+        }
+        self.save_when_focus_leaves(&event);
+        #[cfg(target_os = "android")]
+        self.sync_interface_cursor(self.touch_size());
+        if self.touch_event(event_loop, id, &event) {
+            return;
+        }
+        if let WindowEvent::KeyboardInput { event, .. } = &event
+            && self.touch_back_key(event)
+        {
+            return;
         }
         follow_keymap(&mut event);
         // MacosUtil.setCtrlClickEmulatesRightClick: Control + left click is a right click.
@@ -391,6 +416,22 @@ impl Game<'_> {
         if self.pending_save.is_some() {
             return;
         }
+        #[cfg(target_os = "android")]
+        self.android_input_frame(event_loop);
+        self.touch_frame(event_loop);
+        self.poll_imports();
+        if let Some(folder) = &self.content_record
+            && world_content::record(folder, &world_content::running())
+        {
+            self.content_record = None;
+        }
+        #[cfg(target_os = "android")]
+        {
+            self.poll_files_offer();
+            self.poll_update_offer();
+            self.poll_native_builds();
+            self.poll_catalog();
+        }
         horizon_client::spans::time("pads", || self.poll_pads(event_loop));
         self.settle_after_run(event_loop);
         self.pause_if_inactive();
@@ -404,6 +445,12 @@ impl Game<'_> {
         if self.export_held() {
             event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
                 Instant::now() + Duration::from_millis(16),
+            ));
+            return;
+        }
+        if self.renderer.as_ref().is_some_and(|r| r.detached) {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(100),
             ));
             return;
         }
@@ -443,7 +490,16 @@ impl Game<'_> {
 
 impl ApplicationHandler for Game<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
+        if let Some(window) = &self.window {
+            let size = window.inner_size();
+            if let Some(r) = &mut self.renderer
+                && let Err(e) = r.resume(size.width, size.height)
+            {
+                log::warn!("Horizon: the window's surface did not come back: {e}");
+            }
+            self.audio.resume_output();
+            window.request_redraw();
+            self.saved_for_background = false;
             return;
         }
         debug_keys::warm_debug_cpu();
@@ -519,14 +575,13 @@ impl ApplicationHandler for Game<'_> {
         };
         self.handle_window_event(event_loop, id, event, input_trace::InputOrigin::User);
         if let Some((event, modifiers)) = key {
-            use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
             let name = match event.physical_key {
                 PhysicalKey::Code(code) => horizon_client::keybinds::key_name(code),
                 PhysicalKey::Unidentified(_) => None,
             };
             let layout_key = horizon_client::keybinds::layout_key_name(
                 event.physical_key,
-                &event.key_without_modifiers(),
+                &key_without_modifiers(&event),
             );
             let raw_code = horizon_client::keybinds::raw_key_code(event.physical_key);
             let action = match (event.state, event.repeat) {
@@ -563,13 +618,7 @@ impl ApplicationHandler for Game<'_> {
             if x != 0.0 || y != 0.0 {
                 self.pad_yield_input(event_loop);
             }
-            // MouseHandler.onMove with the pointer grabbed; applied once per frame.
-            self.note_input(
-                input_trace::InputOrigin::User,
-                input_trace::TraceKind::Motion { x, y },
-            );
-            self.mouse.on_move(0.0, 0.0, x, y, true, true);
-            self.last_input = Instant::now();
+            self.grabbed_mouse_motion(x, y);
         }
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -577,6 +626,21 @@ impl ApplicationHandler for Game<'_> {
         // device, an occluded window) must still end after a server crash.
         self.exit_after_server_crash();
         self.idle(event_loop);
+    }
+    /// Android took the window away: its surface goes now, sound stops, world saves.
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "android")]
+        {
+            crate::diagnostics::heartbeat("suspended", || serde_json::json!({}));
+            crate::diagnostics::request_flush();
+        }
+        if let Some(r) = &mut self.renderer {
+            r.save_pipeline_cache();
+            r.suspend();
+        }
+        self.audio.suspend_output();
+        self.touch_release_all();
+        self.save_for_background();
     }
     /// The application is ending. On macOS, Quit (Cmd+Q) ends it through
     /// applicationWillTerminate without a CloseRequested; vanilla's GLFW

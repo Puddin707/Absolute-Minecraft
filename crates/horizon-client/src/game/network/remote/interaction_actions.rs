@@ -107,7 +107,7 @@ impl Game<'_> {
             self.play_at_feet(kinetic.attack_sound);
             return true;
         }
-        if self.mod_attack_targets() {
+        if self.mod_attack_targets() || self.try_alexs_mobs_left_click() {
             self.remote_swing_packet();
             return false;
         }

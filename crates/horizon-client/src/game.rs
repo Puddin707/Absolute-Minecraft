@@ -5,8 +5,10 @@ use key_codes::{
     glfw_button, glfw_modifiers, keyboard_button,
 };
 use loading_screen::{
-    App, Loading, leave_fullscreen_after, missing_resources, run_event_loop, unclean_start_recovery,
+    App, Loading, event_loop, leave_fullscreen_after, run_event_loop, unclean_start_recovery,
 };
+#[cfg(not(target_os = "android"))]
+use loading_screen::missing_resources;
 use motion_ids::{motion_at, motion_block_entity};
 use resource_load::{
     Progress, launch_world, load_resources, named_scope, owns_device_loss_marker,
@@ -70,7 +72,8 @@ use hand::interact_location;
 pub(crate) use hit::Hit;
 use horizon_client::random_source;
 use loading_window::{
-    build_renderer, loading_frame, loading_renderer, prepare_renderer_textures, start_game,
+    RendererParts, boot_renderer, boot_set_ui, build_renderer, finish_renderer, loading_frame,
+    loading_renderer, prepare_renderer_textures, start_game,
 };
 use resource_loader::{
     EntityModels, GameCpuResources, Loaded, LoaderMsg, PendingWorldEntry, WorldRestLoader,
@@ -900,6 +903,12 @@ struct TickScratch {
     later: Vec<BlockPos>,
 }
 
+/// Bedrock Inventory: how far from the middle each of its two windows goes, and the slots of the
+/// 2x2 craft grid (`inventory` slots 1..=4, `menu_slots::bedrock_for_slot`).
+const BEDROCK_SHIFT: f32 = 100.0;
+const BEDROCK_CRAFT: [usize; 5] = [100, 101, 102, 103, 200];
+use creative_shift::CREATIVE_SHIFT;
+
 struct Game<'a> {
     /// Shared with an integrated server; `collision` and `motion` borrow from it.
     res: Arc<Resources>,
@@ -909,6 +918,14 @@ struct Game<'a> {
     /// again only when the feet block (or the dimension) changes.
     debug_density: RefCell<debug_keys::DensityCache>,
     pending_pack_reload: bool,
+    shader_choice: Option<(String, String)>,
+    /// The touch controls (game/starling/touch/mod.rs).
+    touch: touch::Touch,
+    #[cfg(target_os = "android")]
+    mobile: mobile_controls::MobileControls,
+    input_mode: horizon_client::input_mode::InputMode,
+    /// The last frame's blurred menu could be kept (`Game::menu_blur_cache`).
+    menu_blur_kept: bool,
     /// HDR, picked path and outcome at the last frame attempt, including a failed replacement
     /// (`follow_frame`).
     frame_attempted: render_settings::FrameAttempt,
@@ -1317,6 +1334,8 @@ struct Game<'a> {
     pub(crate) waystone_ui: Option<builtin_waystones::WaystoneUi>,
     /// Native AppleSkin mod: flash animation state for held-food HUD preview.
     pub(crate) apple_skin: builtin_apple_skin::AppleSkinState,
+    /// Native Alex's Mobs: animation progress, shedding, honey timers, boots boost & biome spawning.
+    pub(crate) alexs_mobs: builtin_alexs_mobs::AlexsMobsState,
     /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
     use_duration: i32,
     /// What that use began with (`useItem`) and whether a mod set its ticks left
@@ -1670,6 +1689,28 @@ struct Game<'a> {
     pending_bench: Option<(Instant, std::sync::mpsc::Sender<String>, bool)>,
     /// Recent frame times for the performance overlay.
     frame_graph: horizon_client::perf_overlay::FrameGraph,
+    stats_overlay: perf::Perf,
+    /// Starling's performance test: draw choices and each setup's averages (perf_lab.rs).
+    perf_lab: perf_lab::PerfLab,
+    /// The player's own skin from Options > Skin Customization.
+    own_skin: own_skin::OwnSkin,
+    /// Files handed to the game from outside (game/starling/imports.rs).
+    imports: imports::Imports,
+    /// The offer of the Starling folder in shared storage (game/starling/files_offer.rs).
+    #[cfg(target_os = "android")]
+    files_offer: files_offer::FilesOffer,
+    #[cfg(target_os = "android")]
+    update_offer: update_offer::UpdateOffer,
+    #[cfg(target_os = "android")]
+    native_builds: native_builds::NativeBuilds,
+    #[cfg(target_os = "android")]
+    catalog: mod_catalog::Catalog,
+    /// Bedrock Inventory state.
+    bedrock_items: Option<usize>,
+    bedrock_held: bool,
+    creative_hovered: Option<(ItemStack, bool)>,
+    creative_effect_tip: Option<Vec<(horizon_client::text::Text, u32)>>,
+    content_record: Option<String>,
     /// Horizon's extras (minimap, auto-reconnect; mods' counters): `game/interface/extras.rs`.
     extras: extras::ExtrasState,
     /// The PvP & HUD options' state (`game/entities/pvp.rs`).
@@ -1833,6 +1874,7 @@ struct Game<'a> {
     text_selection: horizon_client::clipboard::AppendSelection,
     /// The world was saved for the application ending (`save_for_exit`).
     saved_for_exit: bool,
+    saved_for_background: bool,
     /// A mod's read-only screen hook can queue the primary client's quit.
     client_quit: std::cell::Cell<ClientQuit>,
     pending_save: Option<saving::ClosingSave>,
@@ -2231,7 +2273,15 @@ impl Game<'_> {
             let eye = [x, y + f64::from(e.eye_height), z];
             return Some((eye, pick_view_vector(e.y_rot, e.x_rot)));
         }
-        Some((self.eye_position()?, pick_view_vector(self.yaw, self.pitch)))
+        let dir = self
+            .touch_aim_dir()
+            .unwrap_or_else(|| pick_view_vector(self.yaw, self.pitch));
+        Some((self.eye_position()?, dir))
+    }
+    /// The look a use acts with (BlockPlaceContext's rotation) and the server
+    /// is told: the view's, or the finger's with tap to interact.
+    fn interaction_rotation(&self) -> (f32, f32) {
+        self.touch_aim_rotation().unwrap_or((self.yaw, self.pitch))
     }
     /// `Player.blockInteractionRange`: the block pick's and mining's reach.
     fn reach(&self) -> f64 {
@@ -3937,6 +3987,7 @@ impl Game<'_> {
         if canceled {
             return Ok(false);
         }
+        self.touch_vibrate(touch::BREAK_BUZZ);
         let broken = state;
         let facts = self.res.facts().get(state).clone();
         let held = self.held().cloned();
@@ -4635,9 +4686,20 @@ impl Game<'_> {
     fn title_input_active(&self) -> bool {
         self.title.is_some() && self.screen != Screen::DebugOptions
     }
+    // A function of its own: native mods can't hook one with a `cfg` in its body, and mods hook `hud`.
+    #[cfg(target_os = "android")]
+    fn draw_phone_offers(&mut self, batch: &mut HudBatch) {
+        self.draw_files_offer(batch);
+        self.draw_update_offer(batch);
+        self.draw_catalog(batch);
+        self.draw_native_builds(batch);
+    }
+    #[cfg(not(target_os = "android"))]
+    fn draw_phone_offers(&mut self, _batch: &mut HudBatch) {}
     fn hud(&mut self, size: [u32; 2]) -> HudBatch {
         // Off a world (title, options, Win, a prompt before joining) the HUD shows nothing to
         // keep clear of; `hud_layers` fills it in once the world's HUD draws.
+        self.sync_interface_cursor(size);
         let gui = HudBatch::new(size, self.settings.gui_scale_inputs());
         self.ui.room = horizon_client::hud_kit::room::Room::new(gui.width, gui.height);
         // The pack prompt replaces the connecting screen (setScreen), but
@@ -4651,23 +4713,20 @@ impl Game<'_> {
         } else {
             self.hud_layers(size)
         };
-        // Vanilla's confirmation replaces the dialog as the screen.
-        if self.command_prompt.is_none() {
-            self.draw_dialog(&mut batch);
-        }
-        self.draw_pack_prompt(&mut batch);
-        self.draw_code_of_conduct(&mut batch);
-        self.draw_link_prompt(&mut batch);
-        self.draw_command_prompt(&mut batch);
+        self.draw_interface_overlays(&mut batch);
         // The ToastManager draws over every screen, the title and the
         // options included: the narrator's toast follows the player there.
         self.draw_narrator_toast(&mut batch);
         // Gui.extractRenderState: the debug overlay comes after the screen
         // and the toasts, so it is over everything, menus included.
         self.draw_debug_overlay(&mut batch, size);
-        self.frame_graph
-            .draw(self.settings.horizon.overlay, &mut batch, &self.gui.atlas);
+        self.draw_performance_overlays(&mut batch);
         self.draw_pad_over_hud(&mut batch);
+        self.lift_over_keyboard(&mut batch);
+        self.preview_display_safe_zone(&mut batch);
+        self.draw_phone_offers(&mut batch);
+        // Over the keyboard's lift: the note stays at the top.
+        self.draw_imports(&mut batch);
         batch
     }
     fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {
@@ -4678,6 +4737,7 @@ impl Game<'_> {
         batch.game_time = ((self.world.game_time.rem_euclid(24000)) as f32
             + self.clock.fraction() as f32)
             / 24000.0;
+        let menus = self.interface_area(&mut batch);
         let (w, h) = (batch.width, batch.height);
         // HDR calibration ends when its page does, whatever moved the screen
         // off Options (a death screen opened by a server, say).
@@ -4692,6 +4752,7 @@ impl Game<'_> {
             // The early return skips the match below: the hooks still see the
             // screen, after its own drawing.
             self.draw_screen_with_post_hook(&mut batch);
+            menus.finish(&mut batch);
             return batch;
         }
         if self.screen == Screen::Options {
@@ -4707,6 +4768,7 @@ impl Game<'_> {
             }
             self.draw_screen_with_post_hook(&mut batch);
             self.draw_split_hud(&mut batch, true);
+            menus.finish(&mut batch);
             return batch;
         }
         self.settle_title_toasts();
@@ -4739,6 +4801,7 @@ impl Game<'_> {
             self.draw_tutorial_toasts(&mut batch, false);
             self.draw_pack_toasts(&mut batch, false);
             self.draw_music_toast(&mut batch, false);
+            menus.finish(&mut batch);
             return batch;
         }
         if self.title.is_some() {
@@ -4757,6 +4820,7 @@ impl Game<'_> {
                     &mut |phase, batch| self.draw_screen_phase(batch, phase),
                 );
             }
+            self.draw_title_player(&mut batch);
             // ScreenEvent.Render.Post over the title's own screens: a mod draws
             // over them here (a pack browser over Create New World, say), and the
             // toasts still come after, as over any screen.
@@ -4765,6 +4829,7 @@ impl Game<'_> {
             self.draw_tutorial_toasts(&mut batch, false);
             self.draw_pack_toasts(&mut batch, false);
             self.draw_music_toast(&mut batch, false);
+            menus.finish(&mut batch);
             return batch;
         }
         let atlas_ptr: *const HudAtlas = &self.gui.atlas;
@@ -4774,13 +4839,15 @@ impl Game<'_> {
         if self.remote_overlay(&mut batch) {
             self.draw_pack_toasts(&mut batch, false);
             self.draw_music_toast(&mut batch, false);
+            menus.finish(&mut batch);
             return batch;
         }
+        menus.finish(&mut batch);
         // Hud.extractRenderState: F1 (keyToggleGui) hides camera overlays, the
         // crosshair, hotbar, effects, bars, sidebar, action bar, titles and chat;
         // the sleep overlay, debug screen and open screens still draw.
         let spectator = self.spectator();
-        let (wi, hi) = (w as i32, h as i32);
+        let (full_w, full_h) = (batch.width, batch.height);
         let mut gui_canceled = false;
         if !self.ui.hide_gui {
             self.native_render_gui_pre(&mut gui_canceled);
@@ -4796,44 +4863,31 @@ impl Game<'_> {
         );
         // The mods' layers (`register_gui_layers`) draw among vanilla's while the HUD shows.
         self.hud_layer_next = show_hud.then_some(0);
-        self.ui.room = self.hud_room(w, h, show_hud);
         let mut guide_from = 0;
-        if show_hud {
-            self.draw_spyglass(&mut batch);
-            guide_from = batch.vertices.len();
-            // Hud.extractCrosshair / extractItemHotbar / extractPlayerHealth /
-            // extractVehicleHealth and the experience bar, laid out by hud_layout.
-            // Combat feel Legacy hides the attack indicator unless the player keeps it.
-            let indicator = if self.pvp_hides_attack_indicator() {
-                0
-            } else {
-                self.settings.attack_indicator
-            };
+        let (indicator, strength) = if show_hud {
+            let indicator = horizon_client::android_controls::attack_indicator(
+                if self.pvp_hides_attack_indicator() {
+                    0
+                } else {
+                    self.settings.attack_indicator
+                },
+                !self.touch_hides_crosshair(),
+            );
             let delay = horizon_client::attack_strength::delay(self.main_hand_attack_speed());
             let strength = self.hand_strength.scale(0.0, self.main_hand_attack_speed());
-            // The 3D crosshair (F3) takes the 2D one's place.
-            // Hud.extractCrosshair: a spectator only sees it over something to open.
-            if self.camera_type.is_first_person()
-                && (!spectator || self.spectator_crosshair())
-                && !self.debug_crosshair()
-                && !self.overlay_holds_view()
-            {
-                let attack = (indicator == 1).then_some(strength);
-                let full = attack.is_some_and(|a| {
-                    hud_layout::full_attack_indicator(a, delay, self.crosshair_living())
-                });
-                let draws = hud_layout::crosshair(wi, hi, attack, full);
-                self.gui_layer("minecraft:crosshair", &mut batch, |g, batch| {
-                    // The custom crosshair takes the sprite's place (the first draw); the
-                    // attack indicator stays.
-                    if g.custom_crosshair() {
-                        g.draw_custom_crosshair(batch, wi, hi);
-                        hud_layout::paint(batch, &g.gui.atlas, &draws[1..]);
-                    } else {
-                        hud_layout::paint(batch, &g.gui.atlas, &draws);
-                    }
-                });
-            }
+            self.draw_spyglass(&mut batch);
+            guide_from = batch.vertices.len();
+            self.draw_hud_crosshair(&mut batch, spectator, indicator, strength, delay);
+            (indicator, strength)
+        } else {
+            (0, 0.0)
+        };
+        let margins = self.hud_safe_insets(&batch);
+        let area = hud_room::HudArea::begin(&mut batch, margins);
+        let (w, h) = (batch.width, batch.height);
+        let (wi, hi) = (w as i32, h as i32);
+        self.ui.room = self.hud_room(w, h, show_hud);
+        if show_hud {
             self.gui_layer("minecraft:hotbar", &mut batch, |g, batch| {
                 if spectator {
                     g.draw_spectator_hotbar(batch);
@@ -4851,7 +4905,12 @@ impl Game<'_> {
                         offhand_pop: (f32::from(g.hotbar_pop[9]) - partial).max(0.0),
                         attack: (indicator == 2).then_some(strength),
                     };
-                    let draws = hud_layout::hotbar(wi, hi, &inputs);
+                    let draws = hud_layout::hotbar_with_attack_side(
+                        wi,
+                        hi,
+                        &inputs,
+                        MOBILE_PLATFORM.then_some(g.settings.touch.attack_indicator_left),
+                    );
                     hud_layout::paint(batch, &g.gui.atlas, &draws);
                     for d in &draws {
                         if let hud_layout::GuiDraw::Item { slot, x, y, .. } = *d {
@@ -5051,6 +5110,14 @@ impl Game<'_> {
         // The mod layers above the last vanilla layer drawn.
         self.draw_mod_gui_layers(None, &mut batch);
         self.hud_layer_next = None;
+        area.finish(&mut batch);
+        if margins != [0.0; 4] {
+            let mut room = horizon_client::hud_kit::room::Room::new(full_w, full_h);
+            for (keep, [x, y, w, h]) in self.ui.room.keeps() {
+                room.add(keep, [x + margins[0], y + margins[1], w, h]);
+            }
+            self.ui.room = room;
+        }
         // Screen.extractBlurredBackground blurs the world and HUD, while the
         // screen's background, widgets, toasts and debug overlay stay sharp.
         batch.blur_at = batch.vertices.len() as u32;
@@ -5061,6 +5128,7 @@ impl Game<'_> {
         } else {
             self.screen
         };
+        let menus = self.interface_area(&mut batch);
         let drawn = self.draw_screen_with_pre_hook(&mut batch);
         match screen {
             _ if !drawn => {}
@@ -5154,6 +5222,7 @@ impl Game<'_> {
             }
         }
         self.draw_studio_bars(&mut batch);
+        menus.finish(&mut batch);
         if show_hud {
             self.draw_pad_guide(&mut batch, guide_from);
         }
@@ -6176,6 +6245,7 @@ impl Game<'_> {
     fn tick_mobs(&mut self) -> Result<()> {
         self.sync_mob_death_protection();
         self.tick_creatures()?;
+        self.tick_alexs_mobs()?;
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();
         }
@@ -8123,8 +8193,10 @@ impl Game<'_> {
                 .get(self.world.block(block[0], block[1], block[2]))
                 .solid_render;
         // The cave culling search runs on its worker while the frame is prepared.
+        let (menu_blur_cache, kept_menu) = self.menu_blur_cache();
         if cave_culling
             && self.title.is_none()
+            && !kept_menu
             && let Some(renderer) = self.renderer.as_mut()
         {
             horizon_client::spans::time("occlusion", || {
@@ -8311,7 +8383,8 @@ impl Game<'_> {
             self.entity_targeted(),
             can_build,
             self.shows_panorama(),
-        ) {
+        ) && !self.touch_hides_outline()
+        {
             self.pick()
                 .filter(|h| {
                     self.may_build()
@@ -8776,6 +8849,7 @@ impl Game<'_> {
                 .boss_overlay
                 .darken_amount(self.clock.fraction() as f32),
             menu_blur: self.menu_blur(),
+            menu_blur_cache,
             post_effects: horizon_client::post_chain::Request {
                 effects: &requested_post_effects,
                 root: &self.pack.source,
@@ -9394,8 +9468,11 @@ impl Game<'_> {
                         MouseScrollDelta::LineDelta(x, y) => (f64::from(x), f64::from(y)),
                         MouseScrollDelta::PixelDelta(p) => (p.x / 30.0, p.y / 30.0),
                     };
-                    // MouseHandler.onScroll: discrete scrolling and the wheel sensitivity.
-                    let discrete = self.settings.discrete_scroll;
+                    // MouseHandler.onScroll: discrete scrolling and the wheel sensitivity. A
+                    // phone's pixel scrolls are a finger's (touch.rs), which follow it instead.
+                    let finger =
+                        MOBILE_PLATFORM && matches!(delta, MouseScrollDelta::PixelDelta(_));
+                    let discrete = self.settings.discrete_scroll && !finger;
                     let wheel_sensitivity = f64::from(self.settings.mouse_wheel_sensitivity);
                     let scaled = |v: f64| {
                         (if discrete {
@@ -9462,6 +9539,9 @@ impl Game<'_> {
                             title.step_scroll(d, self.cursor, gui);
                         } else if stick_scroll {
                             title.stick_scroll(d, self.cursor, gui);
+                        } else if finger {
+                            // Starling: a finger's drag scrolls and never cycles a button.
+                            title.finger_scroll(d, self.cursor, gui);
                         } else {
                             title.scroll_worlds(d, self.cursor, gui);
                         }
@@ -9496,7 +9576,7 @@ impl Game<'_> {
                         self.command_block_scroll(d);
                     }
                     if self.screen == Screen::Options && d != 0.0 {
-                        self.options_scroll(d)?;
+                        self.options_scroll(d, finger)?;
                     }
                     // AbstractContainerScreen.mouseScrolled: a bundle under the
                     // cursor takes the wheel before the screen's own scrolling.
@@ -9765,6 +9845,7 @@ impl Game<'_> {
                                 self.creative_screen.release();
                             }
                             self.inventory_mouse_release(button == MouseButton::Right);
+                            self.bedrock_held = false;
                         }
                         Screen::Paused
                             if pressed && button == MouseButton::Left && self.pause_menu =>
@@ -10253,11 +10334,14 @@ impl Game<'_> {
                         Vec::new()
                     };
                     let mut perf_times = None;
+                    // Starling: the frame for the performance test's averages (perf_lab.rs).
+                    let mut lab_sample = None;
                     if let Some(r) = self.renderer.as_mut() {
                         let cpu = now.elapsed().saturating_sub(r.last_wait);
                         horizon_threads::work::tick_end(cpu.as_nanos() as u64);
                         if rendered {
                             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
+                            lab_sample = Some((ms(elapsed), ms(cpu), r.gpu_times.last().copied()));
                             perf_times = Some((ms(cpu), r.gpu_times.last().copied()));
                             self.frame_graph.record(
                                 ms(elapsed),
@@ -10293,7 +10377,10 @@ impl Game<'_> {
                         }
                         self.frame_stats.record_gpu(&r.gpu_times);
                         r.gpu_times.clear();
+                        self.platform_frame_hint(rendered, cpu);
                     }
+                    self.platform_diagnostic_heartbeat();
+                    self.perf_lab_frame(lab_sample);
                     if !exporting {
                         self.limit_frame();
                     }
@@ -10550,6 +10637,12 @@ impl<'a> Game<'a> {
             pending_entry: None,
             debug_density: RefCell::default(),
             pending_pack_reload: false,
+            shader_choice: None,
+            touch: Default::default(),
+            #[cfg(target_os = "android")]
+            mobile: Default::default(),
+            input_mode: horizon_client::input_mode::InputMode::first(cfg!(target_os = "android")),
+            menu_blur_kept: false,
             frame_attempted: render_settings::FrameAttempt::default(),
             pack_folder: None,
             pack_reload: None,
@@ -10779,6 +10872,7 @@ impl<'a> Game<'a> {
             waystone_state: builtin_waystones::WaystoneState::default(),
             waystone_ui: None,
             apple_skin: builtin_apple_skin::AppleSkinState::default(),
+            alexs_mobs: builtin_alexs_mobs::AlexsMobsState::default(),
             use_duration: 0,
             use_start: Default::default(),
             crossbow_sounds: [false; 2],
@@ -10991,6 +11085,23 @@ impl<'a> Game<'a> {
             pending_uploads: Vec::new(),
             upload_pace: Default::default(),
             frame_graph: Default::default(),
+            stats_overlay: Default::default(),
+            perf_lab: Default::default(),
+            own_skin: Default::default(),
+            imports: Default::default(),
+            #[cfg(target_os = "android")]
+            files_offer: Default::default(),
+            #[cfg(target_os = "android")]
+            update_offer: Default::default(),
+            #[cfg(target_os = "android")]
+            native_builds: Default::default(),
+            #[cfg(target_os = "android")]
+            catalog: Default::default(),
+            bedrock_items: None,
+            bedrock_held: false,
+            creative_hovered: None,
+            creative_effect_tip: None,
+            content_record: None,
             extras: Default::default(),
             pvp: Default::default(),
             mods: mod_sources,
@@ -11063,6 +11174,7 @@ impl<'a> Game<'a> {
             user_input: Default::default(),
             text_selection: Default::default(),
             saved_for_exit: false,
+            saved_for_background: false,
             client_quit: std::cell::Cell::new(ClientQuit::Running),
             pending_save: None,
             server_tick_deadline: None,
@@ -11255,6 +11367,8 @@ pub(crate) fn run_with(
     horizon_world::datafix::set_resources(
         &std::path::absolute(&vanilla_root).unwrap_or_else(|_| vanilla_root.clone()),
     );
+    // Android has no launcher to start from: the setup screen asks for the game files instead.
+    #[cfg(not(target_os = "android"))]
     if let Some(error) = missing_resources(&vanilla_root, horizon_hooks::engine::get_the_game()) {
         // The game build started by hand (the release's zip), not by the
         // launcher: a window says where to get it. Scripts and servers get
@@ -11265,6 +11379,23 @@ pub(crate) fn run_with(
             return no_resources::show(&vanilla_root, &settings);
         }
         return Err(error.into());
+    }
+    // Bedrock's touch buttons, fetched from Mojang once (bedrock_touch.rs) where the resources
+    // came without them (prepared on a computer, or no network then): drawn from the next start,
+    // or this one's if they come before its GUI atlas.
+    #[cfg(target_os = "android")]
+    if options.execution_role.is_client()
+        && vanilla_root.join("horizon-resources.json").is_file()
+        && let Err(e) = horizon_client::android_control_assets::fetch(&vanilla_root, |_, _| {})
+    {
+        log::warn!("Original Android control textures: {e}");
+    }
+    if options.execution_role.is_client() && !horizon_client::bedrock_touch::present(&vanilla_root)
+    {
+        let root = vanilla_root.clone();
+        let _ = std::thread::Builder::new()
+            .name("bedrock touch".into())
+            .spawn(move || horizon_client::bedrock_touch::fetch_logged(&root));
     }
     // A window's start takes the last one's graphics device loss into its settings
     // (`gfx::safe_start`); held in memory too, for a hold its settings file didn't keep.
@@ -11281,7 +11412,37 @@ pub(crate) fn run_with(
     let watchdog_api = marker_dir
         .as_deref()
         .and_then(|dir| horizon_client::gfx::safe_start::take_watchdog(dir, std::env::consts::OS));
-    let mut early_settings = Settings::load(&Game::options_path());
+    let options_txt = Game::options_path();
+    #[cfg(target_os = "android")]
+    let first_start = !options_txt.exists();
+    #[allow(unused_mut)]
+    let mut early_settings = Settings::load(&options_txt);
+    #[cfg(target_os = "android")]
+    if first_start && let Some(tier) = horizon_client::system_stats::Tier::here() {
+        horizon_client::graphics::apply_mobile_defaults(tier, &mut early_settings);
+        early_settings.save(&options_txt);
+        log::info!(
+            "Horizon: first start on a {} tier device: render distance {}, resolution {}%",
+            tier.name(),
+            early_settings.render_distance,
+            early_settings.horizon.resolution_scale
+        );
+    }
+    #[cfg(target_os = "android")]
+    if let Some(private) = std::env::var_os("HORIZON_PRIVATE") {
+        let marker = std::path::Path::new(&private).join("resolution-scale-lifted");
+        if !marker.exists() {
+            if !first_start
+                && horizon_client::graphics::lift_old_mobile_resolution(&mut early_settings)
+            {
+                early_settings.save(&options_txt);
+                log::info!("Horizon: resolution scale from an old phone default to 100%");
+            }
+            if let Err(e) = std::fs::write(&marker, b"") {
+                log::warn!("Horizon: {}: {e}", marker.display());
+            }
+        }
+    }
     if device_loss_hold.is_some() {
         early_settings.horizon.safe_start = device_loss_hold;
     }
@@ -11292,9 +11453,10 @@ pub(crate) fn run_with(
     options
         .mods
         .capture_code_switches(&early_settings.mods.disabled);
-    options
-        .mods
-        .select(&std::env::current_dir()?, &early_settings.mods.enabled);
+    let game_dir = std::env::current_dir()?;
+    let content_set =
+        world_content::start_set(&game_dir, &early_settings.mods.enabled, &options.mods.dev);
+    options.mods.select(&game_dir, &content_set);
     let mod_phase = mod_api::__private::PhaseOwner::new(mod_api::__private::ModPhase::Packages);
     api_values::install_packages(options.mods.native.packages(), &options.mods.selected)?;
     mods::install_registration_data(&vanilla_root)?;
@@ -11719,6 +11881,83 @@ mod camera_roll_tests;
 /// For each block state, whether its block entity draws off screen (1: beacons, end gateways,
 /// structure and test instance blocks, `BlockEntityRenderer.shouldRenderOffScreen`) and far
 /// (2: end gateways), by its name. Worked out once for these facts and reused while they live.
+const MOBILE_PLATFORM: bool = cfg!(target_os = "android");
+impl Game<'_> {
+    fn mobile_holds_key(&self, _value: KeyCode, _pressed: bool) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            !_pressed && self.android_custom_key_held(_value)
+        }
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+    fn mobile_holds_mouse(&self, _value: MouseButton, _pressed: bool) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            !_pressed && self.android_custom_mouse_held(_value)
+        }
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+    fn platform_shift_down(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            self.mobile_shift_down()
+        }
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+    fn platform_control_down(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            self.mobile_control_down()
+        }
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+    fn platform_keypad_event(
+        &mut self,
+        _events: &dyn EventLoopCtl,
+        _event: &mut WindowEvent,
+    ) -> bool {
+        #[cfg(target_os = "android")]
+        if let WindowEvent::KeyboardInput { event: key, .. } = _event {
+            if let Some(code) =
+                horizon_client::keypad::resolve_key(key.physical_key, &key.logical_key)
+            {
+                key.physical_key = PhysicalKey::Code(code);
+            }
+            if self.mobile_keypad_key(_events, key) {
+                return true;
+            }
+        }
+        false
+    }
+    fn platform_held_modifiers(&mut self, _event: &WindowEvent) {
+        #[cfg(target_os = "android")]
+        if matches!(
+            _event,
+            WindowEvent::KeyboardInput { .. } | WindowEvent::Focused(false)
+        ) {
+            self.modifiers = horizon_client::input_mode::held_modifiers(&self.physical_keys);
+        }
+    }
+    fn platform_frame_hint(&self, _rendered: bool, _cpu: Duration) {
+        #[cfg(target_os = "android")]
+        if _rendered {
+            crate::android::frame_hint(_cpu, self.framerate_limit());
+        }
+    }
+    fn platform_diagnostic_heartbeat(&mut self) {
+        #[cfg(target_os = "android")]
+        self.diagnostic_heartbeat();
+    }
+    fn platform_first_frame(&self) {
+        #[cfg(target_os = "android")]
+        crate::android::first_frame_shown();
+    }
+}
+
 fn block_entity_reach(resources: &Resources) -> Arc<[u8]> {
     resources
         .block_entity_reach

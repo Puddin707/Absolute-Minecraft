@@ -1,0 +1,165 @@
+{
+  "parent": "",
+  "text": "root.txt",
+  "title": "item.alexsmobs.animal_dictionary",
+  "entity_buttons": [
+    {
+      "entity": "alexsmobs:grizzly_bear",
+      "x": 230,
+      "y": 10,
+      "page": 0,
+      "scale": 1.2,
+      "entity_scale": 1.1,
+      "offset_x": -8,
+      "offset_y": -3,
+      "linked_page": "grizzly_bear.json",
+      "hover_text": "entity.alexsmobs.grizzly_bear"
+    },
+    {
+      "entity": "alexsmobs:roadrunner",
+      "x": 260,
+      "y": 10,
+      "page": 0,
+      "scale": 1.2,
+      "entity_scale": 1.5,
+      "offset_x": 0,
+      "offset_y": -3,
+      "linked_page": "roadrunner.json",
+      "hover_text": "entity.alexsmobs.roadrunner"
+    },
+    {
+      "entity": "alexsmobs:fly",
+      "x": 230,
+      "y": 40,
+      "page": 0,
+      "scale": 1.2,
+      "entity_scale": 2.2,
+      "offset_x": 0,
+      "offset_y": -3,
+      "linked_page": "fly.json",
+      "hover_text": "entity.alexsmobs.fly"
+    },
+    {
+      "entity": "alexsmobs:crimson_mosquito",
+      "x": 230,
+      "y": 70,
+      "page": 0,
+      "scale": 1.2,
+      "entity_scale": 0.7,
+      "offset_x": 3,
+      "offset_y": -9,
+      "linked_page": "crimson_mosquito.json",
+      "hover_text": "entity.alexsmobs.crimson_mosquito"
+    },
+    {
+      "entity": "alexsmobs:rattlesnake",
+      "x": 260,
+      "y": 70,
+      "page": 0,
+      "scale": 1.2,
+      "entity_scale": 1.5,
+      "offset_x": -8,
+      "offset_y": -8,
+      "linked_page": "rattlesnake.json",
+      "hover_text": "entity.alexsmobs.rattlesnake"
+    },
+    {
+      "entity": "alexsmobs:raccoon",
+      "x": 260,
+      "y": 130,
+      "page": 0,
+      "scale": 1.2,
+      "entity_scale": 1.25,
+      "offset_x": -1,
+      "offset_y": -4,
+      "linked_page": "raccoon.json",
+      "hover_text": "entity.alexsmobs.raccoon"
+    },
+    {
+      "entity": "alexsmobs:blobfish",
+      "x": 290,
+      "y": 130,
+      "page": 0,
+      "scale": 1.2,
+      "entity_scale": 1.85,
+      "offset_x": -2,
+      "offset_y": -4,
+      "linked_page": "blobfish.json",
+      "hover_text": "entity.alexsmobs.blobfish"
+    },
+    {
+      "entity": "alexsmobs:cockroach",
+      "x": 350,
+      "y": 130,
+      "page": 0,
+      "scale": 1.2,
+      "entity_scale": 1.5,
+      "offset_x": -3,
+      "offset_y": -6,
+      "linked_page": "cockroach.json",
+      "hover_text": "entity.alexsmobs.cockroach"
+    },
+    {
+      "entity": "alexsmobs:crow",
+      "x": 35,
+      "y": 40,
+      "page": 1,
+      "scale": 1.2,
+      "entity_scale": 2,
+      "offset_x": 0,
+      "offset_y": -2,
+      "linked_page": "crow.json",
+      "hover_text": "entity.alexsmobs.crow"
+    },
+    {
+      "entity": "alexsmobs:bald_eagle",
+      "x": 65,
+      "y": 130,
+      "page": 1,
+      "scale": 1.2,
+      "entity_scale": 1.4,
+      "offset_x": 1,
+      "offset_y": 0,
+      "linked_page": "bald_eagle.json",
+      "hover_text": "entity.alexsmobs.bald_eagle"
+    },
+    {
+      "entity": "alexsmobs:jerboa",
+      "x": 350,
+      "y": 70,
+      "page": 1,
+      "scale": 1.2,
+      "entity_scale": 2.3,
+      "offset_x": 0,
+      "offset_y": -1,
+      "linked_page": "jerboa.json",
+      "hover_text": "entity.alexsmobs.jerboa"
+    },
+    {
+      "entity": "alexsmobs:blue_jay",
+      "x": 65,
+      "y": 70,
+      "page": 2,
+      "scale": 1.2,
+      "entity_scale": 2,
+      "offset_x": -2,
+      "offset_y": -1,
+      "linked_page": "blue_jay.json",
+      "hover_text": "entity.alexsmobs.blue_jay"
+    }
+  ],
+  "linked_page_buttons": [],
+  "images": [],
+  "item_renders": [
+    {
+      "item": "alexsmobs:tab_icon",
+      "x": 25,
+      "y": 14,
+      "page": 0,
+      "scale": 2.75
+    }
+  ],
+  "recipes": [],
+  "tabula_renders": [],
+  "entity_renders": []
+}

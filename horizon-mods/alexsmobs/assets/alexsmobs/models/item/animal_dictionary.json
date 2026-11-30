@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "alexsmobs:item/animal_dictionary"
+                 },
+    "parent":  "minecraft:item/generated"
+}
