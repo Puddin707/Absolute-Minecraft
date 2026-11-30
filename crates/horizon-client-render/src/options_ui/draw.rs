@@ -23,21 +23,18 @@ impl OptionsUi {
     #[cfg(target_os = "android")]
     pub fn display_open(&self) -> bool {
         Self::graphics_page(self.page()).is_some()
-            && self.graphics.selected_page() == Some(crate::graphics_ui::Page::Display)
+            && self.graphics.page == crate::graphics_ui::Page::General
     }
 
     #[cfg(target_os = "android")]
     pub fn safe_zone_preview(
         &mut self,
-        s: &Settings,
-        size: (f32, f32),
-        cursor: (f32, f32),
+        _s: &Settings,
+        _size: (f32, f32),
+        _cursor: (f32, f32),
     ) -> Option<crate::android_display::SafeZone> {
         Self::graphics_page(self.page())?;
-        match self.graphics.preview_row(s, size, cursor)? {
-            crate::graphics_ui::Item::Display(option) => option.margin_preview(),
-            _ => None,
-        }
+        None
     }
 
     /// Discard a cancelled frame, including the hosted shell's prepared view.
