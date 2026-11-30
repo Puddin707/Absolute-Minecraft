@@ -104,13 +104,8 @@ jobs:
           mkdir -p target/android
           echo "$KEYSTORE" | base64 -d > target/android/debug.keystore
 
-      - name: Prepare dynamic native mod SDK libraries
-        if: matrix.abi == 'arm64-v8a'
-        run: python3 tools/android_native_sdk.py prepare
-
       - name: Build Android APK
         env:
-          RUSTFLAGS: ${{ matrix.abi == 'arm64-v8a' && '-C prefer-dynamic' || '' }}
           ABI: ${{ matrix.abi }}
           HORIZON_ANDROID_KEY_ALIAS: horizon-debug
           PROFILE: ${{ github.event.inputs.profile || 'quick' }}
