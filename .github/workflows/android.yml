@@ -54,6 +54,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -81,17 +86,18 @@ jobs:
           shared-key: android-${{ matrix.abi }}
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/android' }}
 
-      - name: Add swap space for linking
+      - name: Add swap space when /mnt has room
         run: |
           sudo swapoff -a || true
-          where=/mnt size=16G
-          avail=$(df --output=avail -BG "$where" 2>/dev/null | tail -1 | tr -dc 0-9)
-          if [ "${avail:-0}" -lt 24 ]; then where=$RUNNER_TEMP size=10G; fi
-          sudo fallocate -l "$size" "$where/android.swap"
-          sudo chmod 600 "$where/android.swap"
-          sudo mkswap "$where/android.swap" > /dev/null
-          sudo swapon "$where/android.swap"
+          mnt_avail=$(df --output=avail -BG /mnt 2>/dev/null | tail -1 | tr -dc 0-9)
+          if [ "${mnt_avail:-0}" -ge 16 ]; then
+            sudo fallocate -l 8G /mnt/android.swap
+            sudo chmod 600 /mnt/android.swap
+            sudo mkswap /mnt/android.swap > /dev/null
+            sudo swapon /mnt/android.swap
+          fi
           free -h
+          df -h
           if [ "${{ github.event.inputs.profile }}" = "fast" ]; then
             echo "CARGO_BUILD_JOBS=3" >> "$GITHUB_ENV"
           fi
