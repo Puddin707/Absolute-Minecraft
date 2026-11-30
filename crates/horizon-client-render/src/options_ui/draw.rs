@@ -22,8 +22,7 @@ pub(super) enum FrameDraw {
 impl OptionsUi {
     #[cfg(target_os = "android")]
     pub fn display_open(&self) -> bool {
-        Self::graphics_page(self.page()).is_some()
-            && self.graphics.page == crate::graphics_ui::Page::General
+        Self::graphics_page(self.page()) == Some(crate::graphics_ui::Page::General)
     }
 
     #[cfg(target_os = "android")]
