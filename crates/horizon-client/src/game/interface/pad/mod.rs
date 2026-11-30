@@ -896,7 +896,7 @@ impl Game<'_> {
                 || self.mobile.controls.settings.mode
                     == horizon_client::android_controls::Mode::Dpad)
         {
-            return gamepad::java_move_vector(stick, settings.move_deadzone);
+            return gamepad::move_vector(stick, settings.move_deadzone);
         }
         gamepad::move_vector(stick, settings.move_deadzone)
     }

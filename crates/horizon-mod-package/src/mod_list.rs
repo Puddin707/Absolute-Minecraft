@@ -29,6 +29,23 @@ pub const NOT_BUILT_TIP: &str = "horizon.mods.not_built_tip";
 #[cfg(target_os = "android")]
 pub const NOT_BUILT_TIP: &str = "starling.mods.native.not_built_tip";
 
+/// Whether a native build built from `built` (and request digest `sent`) matches `wanted` (and `request`).
+pub fn native_build_current(
+    sent: Option<&str>,
+    built: &BTreeSet<String>,
+    wanted: &BTreeSet<String>,
+    request: Option<&str>,
+) -> bool {
+    if built != wanted {
+        return false;
+    }
+    match (sent, request) {
+        (Some(sent), Some(request)) => sent == request,
+        (None, _) => true,
+        (Some(_), None) => false,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModList {
     /// Ids of the mods the player turned on.
