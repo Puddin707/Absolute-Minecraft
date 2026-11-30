@@ -1145,6 +1145,7 @@ impl Game<'_> {
             mobile_platform::vibrate(horizon_client::gamepad::Pulse {
                 strong: 0.30,
                 weak: 0.55,
+                triggers: [0.0, 0.0],
                 millis,
             });
         }
