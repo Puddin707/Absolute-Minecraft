@@ -12,16 +12,34 @@ const TYPE_SRV: u16 = 33;
 /// JNDI's `com.sun.jndi.dns.timeout.initial`, per name server.
 pub(super) const SERVER_TIMEOUT: Duration = Duration::from_secs(1);
 
+static OVERRIDE_SERVERS: std::sync::OnceLock<std::sync::Mutex<Vec<SocketAddr>>> =
+    std::sync::OnceLock::new();
+
+pub(super) fn set_name_servers(servers: Vec<SocketAddr>) {
+    let cell = OVERRIDE_SERVERS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    *cell.lock().unwrap_or_else(|e| e.into_inner()) = servers;
+}
+
 /// JNDI reads them from resolv.conf on Unix and from the network adapters on
 /// Windows, where it leaves out the scoped IPv6 ones.
-#[cfg(unix)]
 pub(super) fn system_name_servers() -> Vec<SocketAddr> {
+    if let Some(cell) = OVERRIDE_SERVERS.get() {
+        let servers = cell.lock().unwrap_or_else(|e| e.into_inner());
+        if !servers.is_empty() {
+            return servers.clone();
+        }
+    }
+    platform_name_servers()
+}
+
+#[cfg(unix)]
+fn platform_name_servers() -> Vec<SocketAddr> {
     std::fs::read_to_string("/etc/resolv.conf")
         .map_or_else(|_| Vec::new(), |conf| name_servers(&conf))
 }
 
 #[cfg(windows)]
-pub(super) fn system_name_servers() -> Vec<SocketAddr> {
+fn platform_name_servers() -> Vec<SocketAddr> {
     let mut servers = Vec::new();
     for adapter in ipconfig::get_adapters().unwrap_or_default() {
         if adapter.oper_status() != ipconfig::OperStatus::IfOperStatusUp {
@@ -38,7 +56,7 @@ pub(super) fn system_name_servers() -> Vec<SocketAddr> {
 }
 
 #[cfg(not(any(unix, windows)))]
-pub(super) fn system_name_servers() -> Vec<SocketAddr> {
+fn platform_name_servers() -> Vec<SocketAddr> {
     Vec::new()
 }
 

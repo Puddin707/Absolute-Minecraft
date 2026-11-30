@@ -7,6 +7,11 @@ use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 
 mod dns;
 
+/// Overrides the system DNS servers (for platforms without `/etc/resolv.conf`, such as Android).
+pub fn set_name_servers(servers: Vec<SocketAddr>) {
+    dns::set_name_servers(servers);
+}
+
 #[derive(Debug)]
 pub(crate) struct Resolved {
     pub host: String,

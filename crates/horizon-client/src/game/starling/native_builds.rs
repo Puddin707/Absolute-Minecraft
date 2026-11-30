@@ -101,6 +101,21 @@ struct Shared {
 }
 
 #[derive(Default)]
+struct BuildMining;
+
+impl BuildMining {
+    fn prepare(&mut self, _w: f32, _h: f32) {}
+
+    fn take_sounds(&mut self) -> Vec<super::setup::fishing::Sound> {
+        Vec::new()
+    }
+
+    fn draw(&self, _ui: &mut Ui, _w: f32, _h: f32, _now: Instant) {}
+
+    fn press(&mut self, _at: [f32; 2], _w: f32, _h: f32) {}
+}
+
+#[derive(Default)]
 pub(super) struct NativeBuilds {
     stage: Option<Stage>,
     shared: Arc<Mutex<Shared>>,
@@ -109,7 +124,7 @@ pub(super) struct NativeBuilds {
     /// The activity's notice was shown this run.
     noticed: Cell<bool>,
     fishing: super::setup::fishing::Fishing,
-    mining: super::build_mining::BuildMining,
+    mining: BuildMining,
     /// Under a build: digging, not fishing.
     digging: bool,
     /// What failed last was a compile: Try again compiles, and doesn't show the published builds.

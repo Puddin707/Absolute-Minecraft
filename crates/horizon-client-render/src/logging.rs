@@ -590,6 +590,9 @@ impl Logger {
     }
 
     fn send(&self, thread: &str, level: log::Level, message: &str, stderr: Option<String>) {
+        if let Some(console) = CONSOLE.get() {
+            console(level, message);
+        }
         let now = Local::now();
         // As log4j writes a multi-line message: the pattern once, the rest as it is.
         let lines: Vec<String> = message
@@ -626,6 +629,13 @@ impl Logger {
             eprintln!("{message}");
         }
     }
+}
+
+static CONSOLE: std::sync::OnceLock<fn(log::Level, &str)> = std::sync::OnceLock::new();
+
+/// Sets an extra console sink (such as Android's logcat) for log lines.
+pub fn set_console(console: fn(log::Level, &str)) {
+    let _ = CONSOLE.set(console);
 }
 
 /// Starts the log in `home/logs`. The main thread shows as `main_thread` in it. Messages are
