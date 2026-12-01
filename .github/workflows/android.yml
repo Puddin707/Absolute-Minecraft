@@ -102,6 +102,12 @@ jobs:
             echo "CARGO_BUILD_JOBS=3" >> "$GITHUB_ENV"
           fi
 
+      - name: Cache debug keystore
+        uses: actions/cache@v4
+        with:
+          path: target/android/debug.keystore
+          key: android-debug-keystore-v1
+
       - name: Unpack optional debug keystore
         env:
           KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 || secrets.STARLING_DEBUG_KEYSTORE_BASE64 }}
