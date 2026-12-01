@@ -1124,6 +1124,7 @@ impl ApplicationHandler for App {
                 if let App::Loading(loading) = self {
                     if cfg!(target_os = "android") {
                         log::error!("Horizon: {e}");
+                        loading.setup.starting = false;
                         loading.failure = Some(e.to_string());
                         return;
                     }

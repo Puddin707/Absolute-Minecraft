@@ -214,7 +214,7 @@ fn step(setup: &Setup, failure: &str) -> Step {
             error: onboarding.error.clone(),
         };
     }
-    if setup.starting {
+    if setup.starting && failure.is_empty() {
         return Step::Done;
     }
     if setup.prepared && preparer::stage() == Stage::Idle {

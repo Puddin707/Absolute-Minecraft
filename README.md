@@ -20,18 +20,25 @@ Một tựa game sandbox voxel độc lập, được xây dựng bằng ngôn n
 - **Enchantment Descriptions (tích hợp native bằng Rust):**
   - Tự động hiển thị mô tả công dụng ngay dưới từng dòng phù phép trên Sách phù phép và trang bị.
   - Hỗ trợ đầy đủ 43 phù phép vanilla 26.3 cho cả **Tiếng Việt** và **Tiếng Anh**, đồng thời tự nhận thêm khóa `.desc`/`.description` từ resource pack hoặc mod bên ngoài.
+- **Hỗ trợ Android APK & Điều khiển cảm ứng (Starling Touch Controls):**
+  - Build APK `arm64-v8a` tự động qua GitHub Actions ([`.github/workflows/android.yml`](.github/workflows/android.yml)) và phát hành trực tiếp tại mục **Releases** (`Android Latest` / tag `v*`).
+  - Vào thẳng game sau khi chuẩn bị xong dữ liệu (không qua launcher ngoài).
+  - Tích hợp trình chỉnh sửa bố cục nút cảm ứng (**Layout Editor**), thêm/tùy chỉnh nút bấm riêng và lưu cấu hình vào `touch-layout.json`.
+  - Đóng gói sẵn các content mod tích hợp (`waystones`, `alexsmobs`) trong `assets/builtin-mods.zip`.
 
 ## Cách chơi ngay
 
-- Nhấp đúp vào `Play-AbsoluteMinecraft.bat` hoặc chạy trực tiếp `AbsoluteMinecraft.exe` trong thư mục game (nếu có bản build sẵn).
+- **Windows:** Nhấp đúp vào `Play-AbsoluteMinecraft.bat` hoặc chạy trực tiếp `AbsoluteMinecraft.exe` trong thư mục game (nếu có bản build sẵn).
+- **Android (`arm64-v8a`):** Tải file `.apk` tại mục **Releases** trên GitHub và cài trực tiếp lên thiết bị.
 
 ## Cách biên dịch (dành cho phát triển)
 
 1. Chuẩn bị tài nguyên vanilla vào `.local/` theo hướng dẫn của Horizon (`horizon-prepare`).
-2. Biên dịch bản tối ưu:
+2. Biên dịch bản tối ưu trên desktop:
 
 ```sh
 cargo build --profile fast -p horizon-game
 ```
 
 3. File chạy được tạo tại `target/fast/absolute-minecraft.exe` (có thể copy ra `AbsoluteMinecraft.exe` ở thư mục gốc để chạy).
+4. Trên Android, workflow GitHub Actions sẽ tự build `libhorizon_android.so` qua `cargo-ndk` và đóng gói bằng `packaging/android/build_apk.py`.
