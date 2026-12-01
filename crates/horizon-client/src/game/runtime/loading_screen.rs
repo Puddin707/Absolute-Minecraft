@@ -126,14 +126,7 @@ pub(super) enum WorldRenderer {
 pub(super) const TITLE_FRAME_WAIT: Duration = Duration::from_secs(1);
 impl Loading {
     fn show_startup_console(&self) -> bool {
-        cfg!(target_os = "android")
-            && self.failure.is_none()
-            && !self.setup.starting
-            && self.menu.pending.is_none()
-            && self
-                .options
-                .as_ref()
-                .is_some_and(|options| !options.offscreen)
+        false
     }
 
     /// The world renderer is built on the main thread, so building it before
