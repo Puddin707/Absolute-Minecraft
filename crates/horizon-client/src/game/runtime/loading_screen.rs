@@ -934,11 +934,15 @@ impl Loading {
         let renderer = match built {
             Some(mut renderer) => {
                 let size = window.inner_size();
-                match self
-                    .boot_renderer
-                    .take()
-                    .and_then(horizon_client::gfx::boot::BootRenderer::give_surface)
-                {
+                let handed = if cfg!(target_os = "android") {
+                    drop(self.boot_renderer.take());
+                    None
+                } else {
+                    self.boot_renderer
+                        .take()
+                        .and_then(horizon_client::gfx::boot::BootRenderer::give_surface)
+                };
+                match handed {
                     Some(surface) => renderer.adopt_surface(surface, size.width, size.height)?,
                     None => renderer.resume(size.width, size.height)?,
                 }
