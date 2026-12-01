@@ -922,7 +922,11 @@ pub(super) fn content_overlay(
         &overrides,
     )
     .map_err(|error| error.to_string())?;
-    let cache = here.join(".horizon-cache");
+    let cache = if cfg!(target_os = "android") {
+        horizon_client::logging::private_home().join(".horizon-cache")
+    } else {
+        here.join(".horizon-cache")
+    };
     // Content admission and the live code-dispatch boundary jointly determine
     // what loaded. Namespaces and raw startup metadata cannot answer this.
     let inventory = sources.enabled_inventory(|id| mods.iter().any(|loaded| loaded.id == id));

@@ -2848,10 +2848,24 @@ fn out_path(overlay: &Overlay<'_>, rel: &str) -> PathBuf {
 }
 #[cfg(unix)]
 fn link(target: &Path, at: &Path) -> std::io::Result<()> {
-    std::os::unix::fs::symlink(target, at)
+    match std::os::unix::fs::symlink(target, at) {
+        Ok(()) => Ok(()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::Unsupported
+            ) =>
+        {
+            link_fallback(target, at)
+        }
+        Err(e) => Err(e),
+    }
 }
 #[cfg(not(unix))]
 fn link(target: &Path, at: &Path) -> std::io::Result<()> {
+    link_fallback(target, at)
+}
+fn link_fallback(target: &Path, at: &Path) -> std::io::Result<()> {
     if target.is_dir() {
         // A whole directory in one junction, as unix links it with one symlink.
         #[cfg(windows)]
@@ -2872,7 +2886,6 @@ fn link(target: &Path, at: &Path) -> std::io::Result<()> {
 /// volume, a filesystem without links, the NTFS limit on links to one file). A link shares the base file's data,
 /// which is safe because the overlay is only ever replaced name by name (`Overlay::write` removes the name before it
 /// writes), never written in place. A symlink is copied through, as before: linked, it would stay a symlink.
-#[cfg(any(not(unix), test))]
 fn link_file(
     target: &Path,
     at: &Path,
