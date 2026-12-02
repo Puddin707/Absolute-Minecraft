@@ -6,7 +6,7 @@
 use crate::game::{BlockStateId, Game, Hit};
 use horizon_client::{
     actions::Action as Mapping,
-    hud::{HudBatch, rgba},
+    hud::HudBatch,
     items::ItemStack,
     lang,
     text::Text,
@@ -119,6 +119,32 @@ pub struct WaystoneState {
     pub warp_plate_hint_pos: Option<[i32; 3]>,
 }
 
+/// Sort mode matching `WaystoneSortMode` in `TwelveIterations/Waystones`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaystoneSortMode {
+    Distance,
+    Name,
+    Manual,
+}
+
+impl WaystoneSortMode {
+    fn next(self) -> Self {
+        match self {
+            Self::Distance => Self::Name,
+            Self::Name => Self::Manual,
+            Self::Manual => Self::Distance,
+        }
+    }
+
+    fn sprite(self) -> &'static str {
+        match self {
+            Self::Distance => "waystones:gui/sprites/waystone_selection/sort_distance",
+            Self::Name => "waystones:gui/sprites/waystone_selection/sort_name",
+            Self::Manual => "waystones:gui/sprites/waystone_selection/sort_manual",
+        }
+    }
+}
+
 /// State for the currently open Waystone travel UI.
 #[derive(Clone, Debug)]
 pub struct WaystoneUi {
@@ -129,12 +155,23 @@ pub struct WaystoneUi {
     pub filter: WaystoneUiFilter,
     pub page: usize,
     pub renaming: Option<(u64, String)>,
+    pub search: String,
+    pub search_focused: bool,
+    pub sort_mode: WaystoneSortMode,
+    pub manage_mode: bool,
 }
 
-const ITEMS_PER_PAGE: usize = 5;
-const DIALOG_W: f32 = 380.0;
-const DIALOG_H: f32 = 278.0;
-const ROW_H: f32 = 34.0;
+const IMAGE_WIDTH: f32 = 270.0;
+const ENTRY_WIDTH: f32 = 220.0;
+const ENTRY_HEIGHT: f32 = 22.0;
+const ENTRY_BTN_H: f32 = 20.0;
+const HEADER_HEIGHT: f32 = 64.0;
+const FOOTER_HEIGHT: f32 = 25.0;
+const BASE_IMAGE_HEIGHT: f32 = 200.0;
+const SCREEN_VERTICAL_MARGIN: f32 = 40.0;
+const SORT_BUTTON_WIDTH: f32 = 20.0;
+const MARGIN: f32 = 2.0;
+const DIMENSION_OVERLAY_WIDTH: f32 = 20.0;
 
 // Exact syllable tables from `MrPorkNameGenerator.java` in TwelveIterations/Waystones.
 const MR_PORK_1: &[&str] = &[
@@ -1251,6 +1288,10 @@ impl Game<'_> {
             filter,
             page: 0,
             renaming: None,
+            search: String::new(),
+            search_focused: false,
+            sort_mode: WaystoneSortMode::Distance,
+            manage_mode: false,
         });
         self.set_screen(crate::game::Screen::Waystone);
     }
@@ -1514,17 +1555,92 @@ impl Game<'_> {
         }
     }
 
-    fn visible_waystones_for_ui(&self, ui_state: &WaystoneUi) -> Vec<WaystoneEntry> {
-        self.waystone_state
+    fn filtered_sorted_waystones_for_ui(&self, ui_state: &WaystoneUi) -> Vec<WaystoneEntry> {
+        let query = ui_state.search.trim().to_ascii_lowercase();
+        let mut list: Vec<WaystoneEntry> = self
+            .waystone_state
             .waystones
             .iter()
             .filter(|w| Self::matches_ui_filter(w, &ui_state.filter))
             .filter(|w| ui_state.from_pos != Some(w.pos))
+            .filter(|w| query.is_empty() || w.name.to_ascii_lowercase().contains(&query))
             .cloned()
-            .collect()
+            .collect();
+
+        let player_pos = self.player.as_ref().map(|p| p.position);
+        let current_dim = self.dim.id();
+        match ui_state.sort_mode {
+            WaystoneSortMode::Distance => {
+                list.sort_by(|a, b| {
+                    let same_a = a.dimension == current_dim;
+                    let same_b = b.dimension == current_dim;
+                    same_b.cmp(&same_a).then_with(|| {
+                        let dist_sq = |e: &WaystoneEntry| -> f64 {
+                            if let Some(p) = player_pos {
+                                let dx = p.x - (e.pos[0] as f64 + 0.5);
+                                let dy = p.y - (e.pos[1] as f64 + 0.5);
+                                let dz = p.z - (e.pos[2] as f64 + 0.5);
+                                dx * dx + dy * dy + dz * dz
+                            } else {
+                                0.0
+                            }
+                        };
+                        dist_sq(a)
+                            .partial_cmp(&dist_sq(b))
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                });
+            }
+            WaystoneSortMode::Name => {
+                list.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+            }
+            WaystoneSortMode::Manual => {}
+        }
+        list
     }
 
-    /// Renders the Waystone selection / settings screen (matching `WaystoneSelectionScreenBase.java`).
+    fn waystone_layout(w: f32, h: f32, count: usize) -> (f32, f32, f32, usize) {
+        let max_h = (h - SCREEN_VERTICAL_MARGIN).max(BASE_IMAGE_HEIGHT);
+        let base_rows = ((BASE_IMAGE_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT) / ENTRY_HEIGHT).floor() as usize;
+        let needed_rows = count.max(base_rows);
+        let needed_h = BASE_IMAGE_HEIGHT + 4.0 + (needed_rows.saturating_sub(base_rows) as f32) * ENTRY_HEIGHT;
+        let image_h = max_h.min(needed_h);
+        let left_pos = ((w - IMAGE_WIDTH) / 2.0).max(0.0).floor();
+        let top_pos = ((h - image_h) / 2.0).max(0.0).floor();
+        let list_h = (image_h - HEADER_HEIGHT - FOOTER_HEIGHT).max(ENTRY_HEIGHT);
+        let per_page = ((list_h / ENTRY_HEIGHT).floor() as usize).max(1);
+        (left_pos, top_pos, image_h, per_page)
+    }
+
+    fn draw_edit_box(
+        batch: &mut HudBatch,
+        atlas: &horizon_client::hud::HudAtlas,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        text: &str,
+        placeholder: &str,
+        focused: bool,
+    ) {
+        let border = if focused { 0xFFFFFFFF } else { 0xFFA0A0A0 };
+        batch.fill(atlas, x, y, w, h, border);
+        batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, 0xFF000000);
+        if text.is_empty() {
+            if !placeholder.is_empty() {
+                batch.text(atlas, placeholder, x + 4.0, y + 6.0, 0xFF808080, true);
+            }
+        } else {
+            let shown = if focused {
+                format!("{text}_")
+            } else {
+                text.to_owned()
+            };
+            batch.text(atlas, &shown, x + 4.0, y + 6.0, 0xFFE0E0E0, true);
+        }
+    }
+
+    /// Renders the Waystone selection / settings screen (matching `WaystoneSelectionScreenBase.java` & `WaystoneEditScreen.java`).
     pub fn draw_waystone_screen(&mut self, batch: &mut HudBatch) {
         self.ensure_waystones_loaded();
         let Some(ui_state) = self.waystone_ui.clone() else {
@@ -1535,42 +1651,96 @@ impl Game<'_> {
 
         let atlas = &self.gui.atlas;
         let (w, h) = (batch.width, batch.height);
-        let dialog_x = ((w - DIALOG_W) / 2.0).max(0.0).floor();
-        let dialog_y = ((h - DIALOG_H) / 2.0).max(0.0).floor();
 
-        // Background panel & border
-        batch.fill(atlas, dialog_x, dialog_y, DIALOG_W, DIALOG_H, rgba(20, 24, 34, 238));
-        batch.fill(atlas, dialog_x, dialog_y, DIALOG_W, 2.0, rgba(95, 130, 195, 255));
-        batch.fill(atlas, dialog_x, dialog_y + DIALOG_H - 2.0, DIALOG_W, 2.0, rgba(95, 130, 195, 255));
-        batch.fill(atlas, dialog_x, dialog_y, 2.0, DIALOG_H, rgba(95, 130, 195, 255));
-        batch.fill(atlas, dialog_x + DIALOG_W - 2.0, dialog_y, 2.0, DIALOG_H, rgba(95, 130, 195, 255));
+        // `WaystoneEditScreen.java`
+        if let Some((_id, buffer)) = &ui_state.renaming {
+            let current_name = ui_state
+                .from_name
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Waystone");
+            let title = Self::tr_waystone(
+                "container.waystones.waystone_settings",
+                &[current_name],
+                current_name,
+            );
+            let edit_w = 176.0_f32;
+            let edit_left = ((w - edit_w) / 2.0).floor();
+            let edit_top = ((h - 140.0) / 2.0).max(16.0).floor();
+            let tw = HudBatch::text_width(atlas, &title);
+            batch.text(
+                atlas,
+                &title,
+                (edit_left + (edit_w - tw) / 2.0).floor(),
+                edit_top + 6.0,
+                0xFFFFFFFF,
+                true,
+            );
 
-        // Title (`container.waystones.waystone_selection`)
+            let field_y = edit_top + 32.0;
+            let placeholder = Self::tr_waystone(
+                "waystones.untitled_waystone",
+                &[],
+                "Untitled Waystone",
+            );
+            Self::draw_edit_box(batch, atlas, edit_left, field_y, edit_w, 20.0, buffer, &placeholder, true);
+
+            let save_y = field_y + 32.0;
+            let save_w = 100.0_f32;
+            let save_x = ((w - save_w) / 2.0).floor();
+            let save_label = Self::tr_waystone("gui.waystones.waystone_settings.save", &[], "Save");
+            let save_hover = ui::hovered(self.cursor, save_x, save_y, save_w, 20.0);
+            ui::button(
+                batch,
+                atlas,
+                save_x,
+                save_y,
+                save_w,
+                20.0,
+                &Text::literal(&save_label),
+                true,
+                save_hover,
+            );
+
+            batch.fill(atlas, self.cursor.0 - 1.0, self.cursor.1 - 4.0, 3.0, 9.0, 0xFFFFFFFF);
+            batch.fill(atlas, self.cursor.0 - 4.0, self.cursor.1 - 1.0, 9.0, 3.0, 0xFFFFFFFF);
+            batch.fill(atlas, self.cursor.0, self.cursor.1, 1.0, 1.0, 0xFF00FFAA);
+            return;
+        }
+
+        // `WaystoneSelectionScreenBase.java`
+        let list = self.filtered_sorted_waystones_for_ui(&ui_state);
+        let total = list.len();
+        let (left_pos, top_pos, image_h, per_page) = Self::waystone_layout(w, h, total);
+        let entry_x = ((w - ENTRY_WIDTH) / 2.0).floor();
+
+        // Title (`getTitle()`, centered at `top_pos` if fromWaystone != null else `top_pos + 20`)
         let title = match &ui_state.filter {
             WaystoneUiFilter::SharestoneColor(c) => {
-                let block_lbl = lang::get(&format!("block.waystones.{c}_sharestone"));
-                format!("§6{block_lbl}")
+                lang::get(&format!("block.waystones.{c}_sharestone"))
             }
-            WaystoneUiFilter::Waystones => {
-                let t = Self::tr_waystone(
-                    "container.waystones.waystone_selection",
-                    &[],
-                    "Select your destination",
-                );
-                format!("§6{t}")
-            }
+            WaystoneUiFilter::Waystones => Self::tr_waystone(
+                "container.waystones.waystone_selection",
+                &[],
+                "Select your destination",
+            ),
         };
         let tw = HudBatch::text_width(atlas, &title);
+        let title_y = if ui_state.from_pos.is_some() {
+            top_pos
+        } else {
+            top_pos + 20.0
+        };
         batch.text(
             atlas,
             &title,
-            (dialog_x + (DIALOG_W - tw) / 2.0).floor(),
-            dialog_y + 10.0,
-            0xFFFFAA00,
+            (left_pos + (IMAGE_WIDTH - tw) / 2.0).floor(),
+            title_y,
+            0xFFFFFFFF,
             true,
         );
 
-        // Current Location header inside UI (matching `gui.waystones.waystone_selection.current_location`)
+        // `drawLocationHeader`: `Current Location: <name>` + edit icon
         if let Some(fp) = ui_state.from_pos {
             let current_entry = self
                 .waystone_state
@@ -1581,117 +1751,96 @@ impl Game<'_> {
             let loc_name = current_entry
                 .as_ref()
                 .map(|e| e.name.clone())
-                .or_else(|| ui_state.from_name.clone())
-                .unwrap_or_else(|| format!("[{}; {}; {}]", fp[0], fp[1], fp[2]));
-
-            let sub = Self::tr_waystone(
-                "gui.waystones.waystone_selection.current_location",
-                &[&loc_name],
-                &format!("Current Location: {loc_name}"),
+                .filter(|n| !n.is_empty())
+                .or_else(|| ui_state.from_name.clone().filter(|n| !n.is_empty()))
+                .unwrap_or_else(|| {
+                    Self::tr_waystone(
+                        "gui.waystones.waystone_selection.unnamed_waystone",
+                        &[],
+                        "<unnamed>",
+                    )
+                });
+            let full_text = format!(
+                "§e{}",
+                Self::tr_waystone(
+                    "gui.waystones.waystone_selection.current_location",
+                    &[&format!("§f{loc_name}")],
+                    &format!("Current Location: §f{loc_name}"),
+                )
             );
-            batch.text(
-                atlas,
-                &format!("§e{sub}"),
-                dialog_x + 14.0,
-                dialog_y + 27.0,
-                0xFFFFFF55,
-                true,
-            );
-
-            // Show inline Rename button when at an editable Waystone/Sharestone
-            if current_entry.is_some() && ui_state.renaming.is_none() {
-                let ren_x = dialog_x + DIALOG_W - 84.0;
-                let ren_y = dialog_y + 23.0;
-                let ren_hover = ui::hovered(self.cursor, ren_x, ren_y, 70.0, 16.0);
-                ui::button(
-                    batch,
-                    atlas,
-                    ren_x,
-                    ren_y,
-                    70.0,
-                    16.0,
-                    &Text::literal("§eĐổi tên"),
-                    true,
-                    ren_hover,
-                );
+            let fw = HudBatch::text_width(atlas, &full_text);
+            let loc_x = (left_pos + (IMAGE_WIDTH - fw) / 2.0).floor();
+            let loc_y = top_pos + 20.0;
+            let loc_hover = ui::hovered(self.cursor, loc_x, loc_y - 2.0, fw + 18.0, 14.0);
+            batch.text(atlas, &full_text, loc_x, loc_y, 0xFFFFFFFF, true);
+            if current_entry.is_some() {
+                if loc_hover {
+                    batch.fill(atlas, loc_x, loc_y + 9.0, fw, 1.0, 0xFFFFFFFF);
+                }
+                if let Some(edit_sprite) = atlas.sprites.get("waystones:gui/sprites/widgets/edit").copied() {
+                    let tint = if loc_hover { 0xFFFFFFFF } else { 0xAAFFFFFF };
+                    batch.rect_uv(loc_x + fw + 2.0, loc_y - 4.0, 16.0, 16.0, edit_sprite, tint);
+                }
             }
-        } else {
-            let sub = match &ui_state.filter {
-                WaystoneUiFilter::SharestoneColor(c) => format!("§bĐá chia sẻ ({c}) - Chọn điểm đến:"),
-                WaystoneUiFilter::Waystones => "§bVật phẩm dịch chuyển - Chọn điểm đến:".to_owned(),
-            };
-            batch.text(atlas, &sub, dialog_x + 14.0, dialog_y + 27.0, 0xFFAAAAAA, true);
         }
 
-        batch.fill(
+        // `searchBox` + `SortWaystonesButton` at `top_pos + HEADER_HEIGHT - 24`
+        let search_y = top_pos + HEADER_HEIGHT - 24.0;
+        let search_w = ENTRY_WIDTH - MARGIN - SORT_BUTTON_WIDTH;
+        Self::draw_edit_box(
+            batch,
             atlas,
-            dialog_x + 10.0,
-            dialog_y + 42.0,
-            DIALOG_W - 20.0,
-            1.0,
-            rgba(70, 85, 110, 200),
+            entry_x,
+            search_y,
+            search_w,
+            20.0,
+            &ui_state.search,
+            "",
+            ui_state.search_focused,
         );
 
-        // Renaming dialog mode
-        if let Some((_id, buffer)) = &ui_state.renaming {
-            let box_y = dialog_y + 72.0;
-            let prompt = Self::tr_waystone(
-                "container.waystones.waystone_settings",
-                &[],
-                "Enter new Waystone name:",
-            );
-            batch.text(atlas, &format!("§6{prompt}"), dialog_x + 20.0, box_y, u32::MAX, true);
-
-            let field_y = box_y + 18.0;
-            batch.fill(atlas, dialog_x + 20.0, field_y, DIALOG_W - 40.0, 24.0, rgba(0, 0, 0, 210));
-            batch.fill(atlas, dialog_x + 20.0, field_y + 23.0, DIALOG_W - 40.0, 1.0, 0xFF55FF55);
-            batch.text(
-                atlas,
-                &format!("{buffer}_"),
-                dialog_x + 26.0,
-                field_y + 6.0,
-                u32::MAX,
-                true,
-            );
-
-            let btn_y = field_y + 36.0;
-            let save_hover = ui::hovered(self.cursor, dialog_x + 40.0, btn_y, 120.0, 20.0);
-            ui::button(
-                batch,
-                atlas,
-                dialog_x + 40.0,
-                btn_y,
-                120.0,
-                20.0,
-                &Text::literal("§aLưu tên"),
-                true,
-                save_hover,
-            );
-            let cancel_hover =
-                ui::hovered(self.cursor, dialog_x + DIALOG_W - 160.0, btn_y, 120.0, 20.0);
-            ui::button(
-                batch,
-                atlas,
-                dialog_x + DIALOG_W - 160.0,
-                btn_y,
-                120.0,
-                20.0,
-                &Text::literal("§cHủy"),
-                true,
-                cancel_hover,
-            );
-
-            // Cursor in rename mode too
-            batch.fill(atlas, self.cursor.0 - 1.0, self.cursor.1 - 4.0, 3.0, 9.0, 0xFFFFFFFF);
-            batch.fill(atlas, self.cursor.0 - 4.0, self.cursor.1 - 1.0, 9.0, 3.0, 0xFFFFFFFF);
-            batch.fill(atlas, self.cursor.0, self.cursor.1, 1.0, 1.0, 0xFF00FFAA);
-            return;
+        let sort_x = entry_x + search_w + MARGIN;
+        let sort_hover = ui::hovered(self.cursor, sort_x, search_y, SORT_BUTTON_WIDTH, 20.0);
+        ui::button(
+            batch,
+            atlas,
+            sort_x,
+            search_y,
+            SORT_BUTTON_WIDTH,
+            20.0,
+            &Text::literal(""),
+            true,
+            sort_hover,
+        );
+        if let Some(sort_sprite) = atlas.sprites.get(ui_state.sort_mode.sprite()).copied() {
+            batch.rect_uv(sort_x + 2.0, search_y + 2.0, 16.0, 16.0, sort_sprite, u32::MAX);
         }
 
-        // Destination list mode
-        let list = self.visible_waystones_for_ui(&ui_state);
-        let total = list.len();
-        let shift_held = self.keys.held(Mapping::Sneak);
+        // `ManageWaystonesButton` at `left_pos - 8, search_y`
+        let manage_x = (left_pos - 8.0).max(4.0);
+        let manage_hover = ui::hovered(self.cursor, manage_x, search_y, 20.0, 20.0);
+        let manage_sprite = if ui_state.manage_mode || manage_hover {
+            "waystones:gui/sprites/widgets/edit_button_highlighted"
+        } else {
+            "waystones:gui/sprites/widgets/edit_button"
+        };
+        if let Some(sp) = atlas.sprites.get(manage_sprite).copied() {
+            batch.rect_uv(manage_x, search_y, 20.0, 20.0, sp, u32::MAX);
+        } else {
+            ui::button(
+                batch,
+                atlas,
+                manage_x,
+                search_y,
+                20.0,
+                20.0,
+                &Text::literal(if ui_state.manage_mode { "§cX" } else { "§e*" }),
+                true,
+                manage_hover,
+            );
+        }
+
+        let shift_held = self.keys.held(Mapping::Sneak) || ui_state.manage_mode;
 
         if total == 0 {
             let empty_key = match &ui_state.filter {
@@ -1702,163 +1851,113 @@ impl Game<'_> {
                     "gui.waystones.waystone_selection.no_waystones_activated"
                 }
             };
-            let tip = Self::tr_waystone(empty_key, &[], "No destinations available yet.");
-            batch.text(atlas, &format!("§7{tip}"), dialog_x + 20.0, dialog_y + 72.0, u32::MAX, true);
+            let msg = Self::tr_waystone(empty_key, &[], "You have not activated any waystones yet.");
+            let mw = HudBatch::text_width(atlas, &msg);
+            batch.text(
+                atlas,
+                &msg,
+                (left_pos + (IMAGE_WIDTH - mw) / 2.0).floor(),
+                top_pos + image_h / 2.0 - 20.0,
+                0xFFFF5555,
+                true,
+            );
         } else {
             let player_pos = self.player.as_ref().map(|p| p.position);
-            let start = ui_state.page * ITEMS_PER_PAGE;
-            let end = (start + ITEMS_PER_PAGE).min(total);
+            let pages = total.div_ceil(per_page).max(1);
+            let page = ui_state.page.min(pages - 1);
+            let start = page * per_page;
+            let end = (start + per_page).min(total);
+            let list_y = top_pos + HEADER_HEIGHT;
 
             for (i, entry) in list[start..end].iter().enumerate() {
-                let row_y = dialog_y + 48.0 + i as f32 * ROW_H;
-                let row_hover =
-                    ui::hovered(self.cursor, dialog_x + 12.0, row_y, DIALOG_W - 24.0, ROW_H - 4.0);
-                let row_bg = if row_hover {
-                    rgba(50, 62, 85, 175)
+                let row_y = list_y + i as f32 * ENTRY_HEIGHT;
+                let hovered = ui::hovered(self.cursor, entry_x, row_y, ENTRY_WIDTH, ENTRY_BTN_H);
+                let label = if shift_held {
+                    format!("§c{}", entry.name)
                 } else {
-                    rgba(30, 36, 48, 130)
+                    entry.name.clone()
                 };
-                batch.fill(atlas, dialog_x + 12.0, row_y, DIALOG_W - 24.0, ROW_H - 4.0, row_bg);
-
-                let dist_str = if entry.dimension != self.dim.id() {
-                    match entry.dimension.as_str() {
-                        "minecraft:the_nether" => "The Nether".to_owned(),
-                        "minecraft:the_end" => "The End".to_owned(),
-                        "minecraft:overworld" => "Overworld".to_owned(),
-                        other => other.to_owned(),
-                    }
-                } else if let Some(p) = player_pos {
-                    let dx = p.x - entry.pos[0] as f64;
-                    let dz = p.z - entry.pos[2] as f64;
-                    format!("{}m", (dx * dx + dz * dz).sqrt() as i32)
-                } else {
-                    "?m".to_owned()
-                };
-
-                let kind = WaystoneKind::from_entry(entry);
-                let kind_lbl = Self::waystone_kind_display_name(&kind);
-
-                batch.text(
+                ui::button(
+                    batch,
                     atlas,
-                    &format!("§6• §f{}", entry.name),
-                    dialog_x + 18.0,
-                    row_y + 3.0,
-                    0xFFFFFF55,
+                    entry_x,
+                    row_y,
+                    ENTRY_WIDTH,
+                    ENTRY_BTN_H,
+                    &Text::literal(&label),
                     true,
-                );
-                batch.text(
-                    atlas,
-                    &format!("§7{kind_lbl} • [{}; {}; {}] • {dist_str}", entry.pos[0], entry.pos[1], entry.pos[2]),
-                    dialog_x + 18.0,
-                    row_y + 16.0,
-                    0xFFAAAAAA,
-                    true,
+                    hovered,
                 );
 
-                // Action button: Teleport (or Delete when holding Shift)
-                let btn_x = dialog_x + DIALOG_W - 104.0;
-                let btn_y = row_y + 4.0;
-                let btn_w = 88.0;
-                let btn_h = 22.0;
-                let btn_hover = ui::hovered(self.cursor, btn_x, btn_y, btn_w, btn_h);
-                if shift_held {
-                    ui::button(
-                        batch,
-                        atlas,
-                        btn_x,
-                        btn_y,
-                        btn_w,
-                        btn_h,
-                        &Text::literal("§cXóa"),
-                        true,
-                        btn_hover,
+                // Dimension overlay on the right edge (`DIMENSION_OVERLAY_WIDTH = 20`)
+                let mut right_pad = 4.0_f32;
+                let dim_key = entry
+                    .dimension
+                    .split_once(':')
+                    .map(|(ns, p)| format!("waystones:gui/sprites/waystone_selection/dimension/{ns}/{p}"));
+                if let Some(key) = dim_key.as_deref()
+                    && let Some(dim_sprite) = atlas.sprites.get(key).copied()
+                {
+                    batch.rect_uv(
+                        entry_x + ENTRY_WIDTH - DIMENSION_OVERLAY_WIDTH,
+                        row_y,
+                        DIMENSION_OVERLAY_WIDTH,
+                        ENTRY_BTN_H,
+                        dim_sprite,
+                        u32::MAX,
                     );
-                } else {
-                    ui::button(
-                        batch,
+                    right_pad = DIMENSION_OVERLAY_WIDTH + 2.0;
+                }
+
+                // Delete icon on left when in Manage / Shift-delete mode
+                if shift_held
+                    && let Some(del_sprite) = atlas.sprites.get("waystones:gui/sprites/widgets/delete").copied()
+                {
+                    batch.rect_uv(entry_x + 4.0, row_y + 2.0, 16.0, 16.0, del_sprite, u32::MAX);
+                }
+
+                // Distance string on the right (matching `WaystoneButton.renderDistance`)
+                if entry.dimension == self.dim.id()
+                    && let Some(p) = player_pos
+                {
+                    let dx = p.x - (entry.pos[0] as f64 + 0.5);
+                    let dy = p.y - (entry.pos[1] as f64 + 0.5);
+                    let dz = p.z - (entry.pos[2] as f64 + 0.5);
+                    let dist = (dx * dx + dy * dy + dz * dz).sqrt() as i32;
+                    let dist_str = if dist < 10_000 && (HudBatch::text_width(atlas, &entry.name) < 120.0 || dist < 1_000) {
+                        format!("{dist}m")
+                    } else {
+                        let km = format!("{:.1}", dist as f32 / 1000.0);
+                        format!("{}km", km.trim_end_matches(".0"))
+                    };
+                    let dw = HudBatch::text_width(atlas, &dist_str);
+                    batch.text(
                         atlas,
-                        btn_x,
-                        btn_y,
-                        btn_w,
-                        btn_h,
-                        &Text::literal("§aDịch chuyển"),
+                        &dist_str,
+                        entry_x + ENTRY_WIDTH - right_pad - dw,
+                        row_y + 6.0,
+                        0xFFFFFFFF,
                         true,
-                        btn_hover,
                     );
                 }
             }
-        }
 
-        // Footer
-        batch.fill(
-            atlas,
-            dialog_x + 10.0,
-            dialog_y + DIALOG_H - 40.0,
-            DIALOG_W - 20.0,
-            1.0,
-            rgba(70, 85, 110, 200),
-        );
-        let foot_y = dialog_y + DIALOG_H - 32.0;
-        let pages = total.div_ceil(ITEMS_PER_PAGE).max(1);
-        if pages > 1 {
-            let prev_active = ui_state.page > 0;
-            let prev_hover =
-                prev_active && ui::hovered(self.cursor, dialog_x + 14.0, foot_y, 60.0, 20.0);
-            ui::button(
-                batch,
-                atlas,
-                dialog_x + 14.0,
-                foot_y,
-                60.0,
-                20.0,
-                &Text::literal("< Trước"),
-                prev_active,
-                prev_hover,
-            );
-            batch.text(
-                atlas,
-                &format!("{}/{}", ui_state.page + 1, pages),
-                dialog_x + 84.0,
-                foot_y + 5.0,
-                0xFFAAAAAA,
-                true,
-            );
-            let next_active = ui_state.page + 1 < pages;
-            let next_hover =
-                next_active && ui::hovered(self.cursor, dialog_x + 116.0, foot_y, 60.0, 20.0);
-            ui::button(
-                batch,
-                atlas,
-                dialog_x + 116.0,
-                foot_y,
-                60.0,
-                20.0,
-                &Text::literal("Sau >"),
-                next_active,
-                next_hover,
-            );
-        } else {
-            let hint = Self::tr_waystone(
-                "gui.waystones.waystone_selection.hold_shift_to_delete",
-                &[],
-                "Hold Shift to delete",
-            );
-            batch.text(atlas, &format!("§8{hint}"), dialog_x + 14.0, foot_y + 5.0, 0xFF888888, true);
+            // Pagination controls in footer when list exceeds 1 page
+            if pages > 1 {
+                let foot_y = top_pos + image_h - FOOTER_HEIGHT + 2.0;
+                let prev_lbl = Self::tr_waystone("gui.waystones.waystone_selection.previous_page", &[], "Previous");
+                let next_lbl = Self::tr_waystone("gui.waystones.waystone_selection.next_page", &[], "Next");
+                let prev_active = page > 0;
+                let next_active = page + 1 < pages;
+                let prev_hover = prev_active && ui::hovered(self.cursor, entry_x, foot_y, 70.0, 20.0);
+                let next_hover = next_active && ui::hovered(self.cursor, entry_x + ENTRY_WIDTH - 70.0, foot_y, 70.0, 20.0);
+                ui::button(batch, atlas, entry_x, foot_y, 70.0, 20.0, &Text::literal(&prev_lbl), prev_active, prev_hover);
+                let page_txt = format!("{}/{}", page + 1, pages);
+                let pw = HudBatch::text_width(atlas, &page_txt);
+                batch.text(atlas, &page_txt, entry_x + (ENTRY_WIDTH - pw) / 2.0, foot_y + 6.0, 0xFFAAAAAA, true);
+                ui::button(batch, atlas, entry_x + ENTRY_WIDTH - 70.0, foot_y, 70.0, 20.0, &Text::literal(&next_lbl), next_active, next_hover);
+            }
         }
-
-        let close_x = dialog_x + DIALOG_W - 100.0;
-        let close_hover = ui::hovered(self.cursor, close_x, foot_y, 85.0, 20.0);
-        ui::button(
-            batch,
-            atlas,
-            close_x,
-            foot_y,
-            85.0,
-            20.0,
-            &Text::literal("§cĐóng (ESC)"),
-            true,
-            close_hover,
-        );
 
         batch.fill(atlas, self.cursor.0 - 1.0, self.cursor.1 - 4.0, 3.0, 9.0, 0xFFFFFFFF);
         batch.fill(atlas, self.cursor.0 - 4.0, self.cursor.1 - 1.0, 9.0, 3.0, 0xFFFFFFFF);
@@ -1876,16 +1975,16 @@ impl Game<'_> {
 
         let b = HudBatch::new(size, self.settings.gui_scale_inputs());
         let (w, h) = (b.width, b.height);
-        let dialog_x = ((w - DIALOG_W) / 2.0).max(0.0).floor();
-        let dialog_y = ((h - DIALOG_H) / 2.0).max(0.0).floor();
         let (mx, my) = self.cursor;
         let inside =
             |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
 
         if let Some((target_id, buffer)) = &ui_state.renaming {
-            let field_y = dialog_y + 90.0;
-            let btn_y = field_y + 36.0;
-            if inside(dialog_x + 40.0, btn_y, 120.0, 20.0) {
+            let edit_top = ((h - 140.0) / 2.0).max(16.0).floor();
+            let save_y = edit_top + 64.0;
+            let save_w = 100.0_f32;
+            let save_x = ((w - save_w) / 2.0).floor();
+            if inside(save_x, save_y, save_w, 20.0) {
                 let new_name = buffer.trim().to_string();
                 if !new_name.is_empty()
                     && let Some(e) = self
@@ -1898,75 +1997,101 @@ impl Game<'_> {
                     self.save_waystones_to_disk();
                 }
                 if let Some(ui) = self.waystone_ui.as_mut() {
-                    ui.from_name = Some(new_name);
+                    if !new_name.is_empty() {
+                        ui.from_name = Some(new_name);
+                    }
                     ui.renaming = None;
                 }
                 self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
-                return;
-            }
-            if inside(dialog_x + DIALOG_W - 160.0, btn_y, 120.0, 20.0) {
-                if let Some(ui) = self.waystone_ui.as_mut() {
-                    ui.renaming = None;
-                }
-                self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
-                return;
             }
             return;
         }
 
-        // Inline Rename button in header
-        if let Some(fp) = ui_state.from_pos
-            && inside(dialog_x + DIALOG_W - 84.0, dialog_y + 23.0, 70.0, 16.0)
-            && let Some(cur) = self
-                .waystone_state
-                .waystones
-                .iter()
-                .find(|w| w.pos == fp)
-                .cloned()
-        {
+        let list = self.filtered_sorted_waystones_for_ui(&ui_state);
+        let total = list.len();
+        let (left_pos, top_pos, image_h, per_page) = Self::waystone_layout(w, h, total);
+        let entry_x = ((w - ENTRY_WIDTH) / 2.0).floor();
+
+        // Click on Current Location header to rename/edit
+        if let Some(fp) = ui_state.from_pos {
+            let loc_y = top_pos + 20.0;
+            if inside(left_pos, loc_y - 2.0, IMAGE_WIDTH, 14.0)
+                && let Some(cur) = self
+                    .waystone_state
+                    .waystones
+                    .iter()
+                    .find(|w| w.pos == fp)
+                    .cloned()
+            {
+                self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+                if let Some(ui) = self.waystone_ui.as_mut() {
+                    ui.renaming = Some((cur.id, cur.name));
+                }
+                return;
+            }
+        }
+
+        // Search box & Sort button & Manage button
+        let search_y = top_pos + HEADER_HEIGHT - 24.0;
+        let search_w = ENTRY_WIDTH - MARGIN - SORT_BUTTON_WIDTH;
+        let sort_x = entry_x + search_w + MARGIN;
+        let manage_x = (left_pos - 8.0).max(4.0);
+
+        if inside(entry_x, search_y, search_w, 20.0) {
+            if let Some(ui) = self.waystone_ui.as_mut() {
+                ui.search_focused = true;
+            }
+            return;
+        } else if let Some(ui) = self.waystone_ui.as_mut() {
+            ui.search_focused = false;
+        }
+
+        if inside(sort_x, search_y, SORT_BUTTON_WIDTH, 20.0) {
             self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
             if let Some(ui) = self.waystone_ui.as_mut() {
-                ui.renaming = Some((cur.id, cur.name));
+                ui.sort_mode = ui.sort_mode.next();
+                ui.page = 0;
             }
             return;
         }
 
-        let foot_y = dialog_y + DIALOG_H - 32.0;
-        let close_x = dialog_x + DIALOG_W - 100.0;
-        if inside(close_x, foot_y, 85.0, 20.0) {
+        if inside(manage_x, search_y, 20.0, 20.0) {
             self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
-            self.close_waystone_ui();
+            if let Some(ui) = self.waystone_ui.as_mut() {
+                ui.manage_mode = !ui.manage_mode;
+            }
             return;
         }
 
-        let list = self.visible_waystones_for_ui(&ui_state);
-        let total = list.len();
-        let pages = total.div_ceil(ITEMS_PER_PAGE).max(1);
+        // Pagination buttons
+        let pages = total.div_ceil(per_page).max(1);
+        let page = ui_state.page.min(pages - 1);
         if pages > 1 {
-            if ui_state.page > 0 && inside(dialog_x + 14.0, foot_y, 60.0, 20.0) {
+            let foot_y = top_pos + image_h - FOOTER_HEIGHT + 2.0;
+            if page > 0 && inside(entry_x, foot_y, 70.0, 20.0) {
                 if let Some(ui) = self.waystone_ui.as_mut() {
-                    ui.page -= 1;
+                    ui.page = page - 1;
                 }
                 self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
                 return;
             }
-            if ui_state.page + 1 < pages && inside(dialog_x + 116.0, foot_y, 60.0, 20.0) {
+            if page + 1 < pages && inside(entry_x + ENTRY_WIDTH - 70.0, foot_y, 70.0, 20.0) {
                 if let Some(ui) = self.waystone_ui.as_mut() {
-                    ui.page += 1;
+                    ui.page = page + 1;
                 }
                 self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
                 return;
             }
         }
 
-        let shift_held = self.keys.held(Mapping::Sneak);
-        let start = ui_state.page * ITEMS_PER_PAGE;
-        let end = (start + ITEMS_PER_PAGE).min(total);
+        // Waystone buttons (click directly to teleport, or delete in Manage/Shift mode)
+        let shift_held = self.keys.held(Mapping::Sneak) || ui_state.manage_mode;
+        let start = page * per_page;
+        let end = (start + per_page).min(total);
+        let list_y = top_pos + HEADER_HEIGHT;
         for (i, entry) in list[start..end].iter().enumerate() {
-            let row_y = dialog_y + 48.0 + i as f32 * ROW_H;
-            let btn_x = dialog_x + DIALOG_W - 104.0;
-            let btn_y = row_y + 4.0;
-            if inside(btn_x, btn_y, 88.0, 22.0) {
+            let row_y = list_y + i as f32 * ENTRY_HEIGHT;
+            if inside(entry_x, row_y, ENTRY_WIDTH, ENTRY_BTN_H) {
                 self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
                 if shift_held {
                     self.waystone_state.waystones.retain(|w| w.id != entry.id);
@@ -1998,14 +2123,6 @@ impl Game<'_> {
             }
             self.close_waystone_ui();
             return true;
-        }
-
-        if key == Some(KeyCode::KeyE) {
-            let is_renaming = self.waystone_ui.as_ref().is_some_and(|u| u.renaming.is_some());
-            if !is_renaming {
-                self.close_waystone_ui();
-                return true;
-            }
         }
 
         if let Some(ui) = self.waystone_ui.as_mut()
@@ -2048,6 +2165,39 @@ impl Game<'_> {
                     }
                 }
             }
+            return true;
+        }
+
+        if let Some(ui) = self.waystone_ui.as_mut()
+            && ui.search_focused
+        {
+            match key {
+                Some(KeyCode::Backspace) => {
+                    ui.search.pop();
+                    ui.page = 0;
+                    return true;
+                }
+                Some(KeyCode::Enter) => {
+                    ui.search_focused = false;
+                    return true;
+                }
+                _ => {
+                    if let Some(text) = event.text.as_deref() {
+                        for c in text.chars() {
+                            if !c.is_control() && ui.search.chars().count() < 32 {
+                                ui.search.push(c);
+                            }
+                        }
+                        ui.page = 0;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        if key == Some(KeyCode::KeyE) {
+            self.close_waystone_ui();
+            return true;
         }
         false
     }
@@ -2057,8 +2207,9 @@ impl Game<'_> {
         let Some(ui) = self.waystone_ui.as_ref() else {
             return;
         };
-        let list = self.visible_waystones_for_ui(ui);
-        let pages = list.len().div_ceil(ITEMS_PER_PAGE).max(1);
+        let list = self.filtered_sorted_waystones_for_ui(ui);
+        let (_, _, _, per_page) = Self::waystone_layout(480.0, 270.0, list.len());
+        let pages = list.len().div_ceil(per_page).max(1);
         if pages <= 1 {
             return;
         }
