@@ -1,0 +1,10 @@
+{
+    "spawners":  {
+                     "maxCount":  3,
+                     "weight":  12,
+                     "minCount":  1,
+                     "type":  "ec_ad:coralosaur"
+                 },
+    "type":  "neoforge:add_spawns",
+    "biomes":  "minecraft:warm_ocean"
+}

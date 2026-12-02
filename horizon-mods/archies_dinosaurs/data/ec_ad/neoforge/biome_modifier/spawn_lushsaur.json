@@ -1,0 +1,10 @@
+{
+    "spawners":  {
+                     "maxCount":  3,
+                     "weight":  12,
+                     "minCount":  1,
+                     "type":  "ec_ad:lushsaur"
+                 },
+    "type":  "neoforge:add_spawns",
+    "biomes":  "minecraft:lush_caves"
+}

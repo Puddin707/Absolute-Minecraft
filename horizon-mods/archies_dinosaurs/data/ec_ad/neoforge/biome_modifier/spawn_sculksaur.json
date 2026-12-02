@@ -1,0 +1,10 @@
+{
+    "spawners":  {
+                     "maxCount":  1,
+                     "weight":  3,
+                     "minCount":  1,
+                     "type":  "ec_ad:sculksaur"
+                 },
+    "type":  "neoforge:add_spawns",
+    "biomes":  "minecraft:deep_dark"
+}

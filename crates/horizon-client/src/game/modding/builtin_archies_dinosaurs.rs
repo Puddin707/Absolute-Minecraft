@@ -1,5 +1,4 @@
 use super::*;
-use crate::game::builtin_alexs_mobs::LivePlayerInfo;
 use horizon_client::effects::EffectInstance;
 use horizon_client::mobs::citadel::{self, AnimProgress};
 use horizon_client::mobs::{Damage, DamageKind, Who};
@@ -9,7 +8,6 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(crate) struct ArchiesDinosaursState {
     pub(crate) anim: HashMap<u32, AnimProgress>,
-    pub(crate) last_spawn_tick: i64,
     pub(crate) roar_cooldown: HashMap<u32, u16>,
     pub(crate) theri_throw_cooldown: HashMap<u32, u16>,
     pub(crate) obsidi_charge_cooldown: HashMap<u32, u16>,
@@ -1188,12 +1186,6 @@ impl Game<'_> {
     pub(crate) fn tick_archies_dinosaurs(&mut self) -> crate::Result<()> {
         self.tick_archies_gear_effects();
 
-        let now = self.world.game_time;
-        let live_players = self.collect_live_players();
-        if self.remote.is_none() {
-            self.try_spawn_archies_dinos(now, &live_players);
-        }
-
         let rider_yaw = self.player.as_ref().map(|p| p.yaw).unwrap_or(0.0);
         let mut drops: Vec<(ItemStack, [f64; 3])> = Vec::new();
         let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
@@ -1700,178 +1692,6 @@ impl Game<'_> {
                 (st.sit - 1.0).max(0.0)
             };
             citadel::set_anim_progress(m.id, *st);
-        }
-    }
-
-    fn try_spawn_archies_dinos(&mut self, now: i64, live_players: &[LivePlayerInfo]) {
-        if now - self.archies_dinosaurs.last_spawn_tick < 100 {
-            return;
-        }
-        self.archies_dinosaurs.last_spawn_tick = now;
-        if !matches!(self.dim, Dim::Overworld | Dim::Nether | Dim::End) || self.mobs.len() >= 250 {
-            return;
-        }
-        let Some(p) = live_players.first() else {
-            return;
-        };
-        let ppos = p.pos;
-        let lush_nearby = self
-            .mobs
-            .iter()
-            .filter(|m| m.alive() && m.kind.id == "ec_ad:lushsaur" && m.position.distance_squared(ppos) < 96.0 * 96.0)
-            .count();
-        let theri_nearby = self
-            .mobs
-            .iter()
-            .filter(|m| m.alive() && m.kind.id == "ec_ad:therimoss" && m.position.distance_squared(ppos) < 96.0 * 96.0)
-            .count();
-        let obsidi_nearby = self
-            .mobs
-            .iter()
-            .filter(|m| m.alive() && m.kind.id == "ec_ad:obsidiceratops" && m.position.distance_squared(ppos) < 96.0 * 96.0)
-            .count();
-        let raptor_nearby = self
-            .mobs
-            .iter()
-            .filter(|m| m.alive() && m.kind.id == "ec_ad:sculkraptor" && m.position.distance_squared(ppos) < 96.0 * 96.0)
-            .count();
-        let sculksaur_nearby = self
-            .mobs
-            .iter()
-            .filter(|m| m.alive() && m.kind.id == "ec_ad:sculksaur" && m.position.distance_squared(ppos) < 96.0 * 96.0)
-            .count();
-        let coral_nearby = self
-            .mobs
-            .iter()
-            .filter(|m| m.alive() && m.kind.id == "ec_ad:coralosaur" && m.position.distance_squared(ppos) < 96.0 * 96.0)
-            .count();
-        let chorus_nearby = self
-            .mobs
-            .iter()
-            .filter(|m| m.alive() && m.kind.id == "ec_ad:chorusoatl" && m.position.distance_squared(ppos) < 96.0 * 96.0)
-            .count();
-
-        if self.dim == Dim::End && chorus_nearby >= 4 {
-            return;
-        }
-
-        if self.dim == Dim::Overworld
-            && lush_nearby >= 4
-            && theri_nearby >= 4
-            && raptor_nearby >= 4
-            && sculksaur_nearby >= 1
-            && coral_nearby >= 4
-        {
-            return;
-        }
-        if self.dim == Dim::Nether && obsidi_nearby >= 4 {
-            return;
-        }
-
-        for _ in 0..4 {
-            let angle = self.world.random.next_float() * std::f32::consts::TAU;
-            let dist = 16.0 + self.world.random.next_float() * 28.0;
-            let x = (ppos.x + f64::from(angle.cos() * dist)).floor() as i32;
-            let z = (ppos.z + f64::from(angle.sin() * dist)).floor() as i32;
-            let base_y = (ppos.y as i32).clamp(-56, 120);
-
-            let mut spawn_y = None;
-            for dy in (-24..=24).rev() {
-                let y = base_y + dy;
-                if !self.world.shape.contains_y(y) || !self.world.shape.contains_y(y + 3) {
-                    continue;
-                }
-                let ground = self.world.block(x, y, z);
-                let facts = self.res.facts();
-                let fg = facts.get(ground);
-                if !matches!(
-                    &*fg.name,
-                    "minecraft:moss_block"
-                        | "minecraft:clay"
-                        | "minecraft:stone"
-                        | "minecraft:deepslate"
-                        | "minecraft:dirt"
-                        | "minecraft:grass_block"
-                        | "minecraft:podzol"
-                        | "minecraft:crimson_nylium"
-                        | "minecraft:netherrack"
-                        | "minecraft:soul_sand"
-                        | "minecraft:soul_soil"
-                        | "minecraft:blackstone"
-                        | "minecraft:sculk"
-                        | "minecraft:sand"
-                        | "minecraft:gravel"
-                        | "minecraft:end_stone"
-                ) {
-                    continue;
-                }
-                let open = (1..=3).all(|oy| {
-                    let b = self.world.block(x, y + oy, z);
-                    let fb = facts.get(b);
-                    facts.is_air(b)
-                        || (fb.replaceable && fb.fluid == Fluid::None)
-                        || fb.fluid == Fluid::Water
-                });
-                if open {
-                    spawn_y = Some(y + 1);
-                    break;
-                }
-            }
-            let Some(sy) = spawn_y else {
-                continue;
-            };
-            let pos = Vec3::new(x as f64 + 0.5, sy as f64, z as f64 + 0.5);
-            let Some(biome) = self.biome_name_at(pos) else {
-                continue;
-            };
-            let in_water = self
-                .res
-                .facts()
-                .get(self.world.block(x, sy, z))
-                .fluid
-                == Fluid::Water;
-            let baby = self.world.random.next_int_bound(6).unwrap_or(1) == 0;
-            if self.dim == Dim::End {
-                if !in_water
-                    && chorus_nearby < 4
-                    && self.spawn_alexs_mob_at("ec_ad:chorusoatl", pos, baby)
-                {
-                    break;
-                }
-            } else if self.dim == Dim::Nether {
-                if !in_water
-                    && obsidi_nearby < 4
-                    && (biome.contains("crimson_forest") || biome.contains("soul_sand_valley"))
-                    && self.spawn_alexs_mob_at("ec_ad:obsidiceratops", pos, baby)
-                {
-                    break;
-                }
-            } else if in_water {
-                if coral_nearby < 4
-                    && biome.contains("warm_ocean")
-                    && self.spawn_alexs_mob_at("ec_ad:coralosaur", pos, baby)
-                {
-                    break;
-                }
-            } else if lush_nearby < 4 && biome.contains("lush_caves") {
-                if self.spawn_alexs_mob_at("ec_ad:lushsaur", pos, baby) {
-                    break;
-                }
-            } else if theri_nearby < 4
-                && biome.contains("jungle")
-                && self.spawn_alexs_mob_at("ec_ad:therimoss", pos, baby)
-            {
-                break;
-            } else if biome.contains("deep_dark") {
-                if raptor_nearby < 4 && self.spawn_alexs_mob_at("ec_ad:sculkraptor", pos, baby) {
-                    break;
-                } else if sculksaur_nearby == 0
-                    && self.world.random.next_int_bound(12).unwrap_or(1) == 0
-                    && self.spawn_alexs_mob_at("ec_ad:sculksaur", pos, false)
-                {
-                    break;
-                }
-            }
         }
     }
 

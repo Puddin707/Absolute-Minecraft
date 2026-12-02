@@ -1,0 +1,13 @@
+{
+    "spawners":  {
+                     "maxCount":  2,
+                     "weight":  10,
+                     "minCount":  1,
+                     "type":  "ec_ad:chorusoatl"
+                 },
+    "type":  "neoforge:add_spawns",
+    "biomes":  [
+                   "minecraft:end_highlands",
+                   "minecraft:end_midlands"
+               ]
+}
