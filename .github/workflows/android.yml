@@ -112,9 +112,17 @@ jobs:
         env:
           KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 || secrets.STARLING_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          test -n "$KEYSTORE" || exit 0
+          if [ -z "$KEYSTORE" ]; then
+            exit 0
+          fi
           mkdir -p target/android
-          echo "$KEYSTORE" | base64 -d > target/android/debug.keystore
+          if printf '%s' "$KEYSTORE" | tr -d '[:space:]' | base64 -d > target/android/debug.keystore.tmp && \
+             keytool -list -keystore target/android/debug.keystore.tmp -storepass android >/dev/null 2>&1; then
+            mv target/android/debug.keystore.tmp target/android/debug.keystore
+          else
+            echo "::warning::Secret debug keystore is invalid or truncated; falling back to generated debug.keystore"
+            rm -f target/android/debug.keystore.tmp target/android/debug.keystore
+          fi
 
       - name: Build Android APK
         env:
@@ -131,7 +139,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: absolute-minecraft-apk-${{ matrix.abi }}
-          path: target/android/starling-*.apk
+          path: target/android/absolute-minecraft-*.apk
           if-no-files-found: error
           retention-days: 90
 

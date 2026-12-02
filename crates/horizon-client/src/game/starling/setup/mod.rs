@@ -459,13 +459,13 @@ fn texts(step: &Step) -> (&'static str, String, Option<String>) {
         ),
         #[cfg(target_os = "android")]
         Step::StartupScreen { error, .. } => (
-            "Starling is ready",
-            "Open the launcher or go straight to the game. Starling remembers your choice. Change it anytime in Settings > Launcher."
+            "Absolute Minecraft is ready",
+            "Open the launcher or go straight to the game. Your choice is remembered. Change it anytime in Settings > Launcher."
                 .into(),
             error.clone(),
         ),
         Step::Done => (
-            "Starting Starling",
+            "Starting Absolute Minecraft",
             "The game files are ready.".into(),
             None,
         ),
