@@ -18,5 +18,12 @@
     "item.ec_ad.mossy_claw":  "Mossy Claw",
     "item.ec_ad.theri_claw_copper":  "Copper Theri Claws",
     "item.ec_ad.theri_claw_iron":  "Iron Theri Claws",
-    "item.ec_ad.therimoss_boots":  "Therimoss Boots"
+    "item.ec_ad.therimoss_boots":  "Therimoss Boots",
+    "item.ec_ad.obsidiceratops_boots":  "Obsidiceratops Boots",
+    "item.ec_ad.obsidiceratops_spawn_egg":  "Obsidiceratops Spawn Egg",
+    "item.ec_ad.obsidiceratops_chestplate":  "Obsidiceratops Chestplate",
+    "item.ec_ad.obsidiceratops_leggings":  "Obsidiceratops Leggings",
+    "item.ec_ad.obsidiceratops_helmet":  "Obsidiceratops Helmet",
+    "entity.ec_ad.obsidiceratops":  "Obsidiceratops",
+    "item.ec_ad.obsidian_horn":  "Obsidian Horn"
 }

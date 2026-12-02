@@ -1,0 +1,14 @@
+{
+    "layers":  {
+                   "humanoid":  [
+                                    {
+                                        "texture":  "ec_ad:obsidiceratops"
+                                    }
+                                ],
+                   "humanoid_leggings":  [
+                                             {
+                                                 "texture":  "ec_ad:obsidiceratops"
+                                             }
+                                         ]
+               }
+}

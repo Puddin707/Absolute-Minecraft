@@ -152,5 +152,75 @@
                                           "ec_ad:mob/therimoss/idle3",
                                           "ec_ad:mob/therimoss/idle4"
                                       ]
-                       }
+                       },
+    "obsidiceratops.death":  {
+                                 "sounds":  [
+                                                "ec_ad:mob/obsidiceratops/death"
+                                            ]
+                             },
+    "obsidiceratops.walk":  {
+                                "sounds":  [
+                                               "ec_ad:mob/obsidiceratops/walk"
+                                           ]
+                            },
+    "obsidiceratops.hurt":  {
+                                "sounds":  [
+                                               "ec_ad:mob/obsidiceratops/hurt1",
+                                               "ec_ad:mob/obsidiceratops/hurt2",
+                                               "ec_ad:mob/obsidiceratops/hurt3"
+                                           ]
+                            },
+    "obsidiceratops.drink":  {
+                                 "sounds":  [
+                                                "ec_ad:mob/obsidiceratops/drink1",
+                                                "ec_ad:mob/obsidiceratops/drink2"
+                                            ]
+                             },
+    "obsidiceratops.eat":  {
+                               "sounds":  [
+                                              "ec_ad:mob/obsidiceratops/eat"
+                                          ]
+                           },
+    "obsidiceratops.attack":  {
+                                  "sounds":  [
+                                                 "ec_ad:mob/obsidiceratops/attack1",
+                                                 "ec_ad:mob/obsidiceratops/attack2"
+                                             ]
+                              },
+    "obsidiceratops.idle":  {
+                                "sounds":  [
+                                               "ec_ad:mob/obsidiceratops/idle1",
+                                               "ec_ad:mob/obsidiceratops/idle2",
+                                               "ec_ad:mob/obsidiceratops/idle3",
+                                               "ec_ad:mob/obsidiceratops/idle4"
+                                           ]
+                            },
+    "obsidiceratops.run":  {
+                               "sounds":  [
+                                              "ec_ad:mob/obsidiceratops/run"
+                                          ]
+                           },
+    "obsidiceratops.step":  {
+                                "sounds":  [
+                                               "ec_ad:mob/obsidiceratops/step1",
+                                               "ec_ad:mob/obsidiceratops/step2",
+                                               "ec_ad:mob/obsidiceratops/step3",
+                                               "ec_ad:mob/obsidiceratops/step4"
+                                           ]
+                            },
+    "obsidiceratops.agro":  {
+                                "sounds":  [
+                                               "ec_ad:mob/obsidiceratops/agro"
+                                           ]
+                            },
+    "obsidiceratops.charge_attack":  {
+                                         "sounds":  [
+                                                        "ec_ad:mob/obsidiceratops/charge_attack"
+                                                    ]
+                                     },
+    "obsidiceratops.charge_agro":  {
+                                       "sounds":  [
+                                                      "ec_ad:mob/obsidiceratops/charge_agro"
+                                                  ]
+                                   }
 }

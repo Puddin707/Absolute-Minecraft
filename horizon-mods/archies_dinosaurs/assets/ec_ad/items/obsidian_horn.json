@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "ec_ad:item/obsidian_horn",
+                  "type":  "minecraft:model"
+              }
+}

@@ -33,6 +33,7 @@ pub enum Species {
     CrimsonMosquito,
     Lushsaur,
     Therimoss,
+    Obsidiceratops,
     Tadpole,
     ZombieHorse,
     SkeletonHorse,
@@ -1620,6 +1621,20 @@ pub const BUILTIN: &[Def] = &[
         Some("ec_ad:therimoss.step"),
         Baby::Scale(1.0, None)
     ),
+    def!(
+        Obsidiceratops,
+        "ec_ad:obsidiceratops",
+        "",
+        "ec_ad:textures/entity/obsidiceratops.png",
+        A::Quadruped,
+        [
+            "ec_ad:obsidiceratops.idle",
+            "ec_ad:obsidiceratops.hurt",
+            "ec_ad:obsidiceratops.death"
+        ],
+        Some("ec_ad:obsidiceratops.step"),
+        Baby::Scale(1.0, None)
+    ),
 ];
 /// The vanilla entity type of a species (`minecraft:<name>`), or the built-in id (`alexsmobs:<name>`).
 pub fn vanilla_id(s: Species) -> &'static str {
@@ -1774,7 +1789,7 @@ impl Def {
             ),
             flying: matches!(s, S::Ghast | S::Phantom | S::HappyGhast),
             climber: matches!(s, S::Spider | S::CaveSpider | S::Therimoss),
-            lava_walker: s == S::Strider,
+            lava_walker: matches!(s, S::Strider | S::Obsidiceratops),
             powder_snow_walkable: false,
             omnidirectional: matches!(
                 s,
@@ -1792,6 +1807,7 @@ impl Def {
                         | S::Zoglin
                         | S::Wither
                         | S::CrimsonMosquito
+                        | S::Obsidiceratops
                 ),
             // The `burn_in_daylight` entity type tag.
             burns_in_day: matches!(

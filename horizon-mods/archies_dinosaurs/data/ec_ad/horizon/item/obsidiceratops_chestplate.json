@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:netherite_chestplate",
+  "components": {
+    "minecraft:max_damage": 530,
+    "minecraft:repairable": { "items": "ec_ad:obsidian_horn" },
+    "minecraft:equippable": { "slot": "chest", "asset_id": "ec_ad:obsidiceratops" },
+    "minecraft:attribute_modifiers": [
+      { "id": "minecraft:armor.chest", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" }
+    ]
+  }
+}
