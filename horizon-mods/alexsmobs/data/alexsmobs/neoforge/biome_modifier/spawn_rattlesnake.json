@@ -1,0 +1,13 @@
+{
+    "spawners":  {
+                     "maxCount":  2,
+                     "weight":  10,
+                     "minCount":  1,
+                     "type":  "alexsmobs:rattlesnake"
+                 },
+    "type":  "neoforge:add_spawns",
+    "biomes":  [
+                   "minecraft:desert",
+                   "#minecraft:is_badlands"
+               ]
+}

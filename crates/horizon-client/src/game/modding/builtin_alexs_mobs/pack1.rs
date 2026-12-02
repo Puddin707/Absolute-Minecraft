@@ -569,15 +569,15 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting_pose = sit;
                     let msg = if vi {
                         match cmd {
-                            1 => "§aGấu Mèo đang đi theo",
-                            2 => "§eGấu Mèo đang ngồi yên",
-                            _ => "§7Gấu Mèo đang đi tự do",
+                            1 => "Â§aGáº¥u MÃ¨o Ä‘ang Ä‘i theo",
+                            2 => "Â§eGáº¥u MÃ¨o Ä‘ang ngá»“i yÃªn",
+                            _ => "Â§7Gáº¥u MÃ¨o Ä‘ang Ä‘i tá»± do",
                         }
                     } else {
                         match cmd {
-                            1 => "§aRaccoon is Following",
-                            2 => "§eRaccoon is Staying",
-                            _ => "§7Raccoon is Wandering",
+                            1 => "Â§aRaccoon is Following",
+                            2 => "Â§eRaccoon is Staying",
+                            _ => "Â§7Raccoon is Wandering",
                         }
                     };
                     self.send_overlay_message(Text::legacy(msg));
@@ -691,15 +691,15 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting_pose = sit;
                     let msg = if vi {
                         match cmd {
-                            1 => "§aĐại Bàng đang đi theo",
-                            2 => "§eĐại Bàng đang đậu yên",
-                            _ => "§7Đại Bàng đang bay tự do",
+                            1 => "Â§aÄáº¡i BÃ ng Ä‘ang Ä‘i theo",
+                            2 => "Â§eÄáº¡i BÃ ng Ä‘ang Ä‘áº­u yÃªn",
+                            _ => "Â§7Äáº¡i BÃ ng Ä‘ang bay tá»± do",
                         }
                     } else {
                         match cmd {
-                            1 => "§aBald Eagle is Following",
-                            2 => "§eBald Eagle is Staying",
-                            _ => "§7Bald Eagle is Wandering",
+                            1 => "Â§aBald Eagle is Following",
+                            2 => "Â§eBald Eagle is Staying",
+                            _ => "Â§7Bald Eagle is Wandering",
                         }
                     };
                     self.send_overlay_message(Text::legacy(msg));
@@ -2204,85 +2204,4 @@ impl Game<'_> {
             _ => {}
         }
     }
-}
-
-/// Natural biome spawn picker for all Alex's Mobs creatures (Phase 0 + Pack 1 + cross-linked mobs).
-pub(super) fn pick_alexs_mobs_biome_spawn(
-    dim: Dim,
-    biome: &str,
-    y: i32,
-    light: u8,
-    in_water: bool,
-    roll_f32: f32,
-    roll_u32: u32,
-) -> Option<&'static str> {
-    if dim == Dim::Nether {
-        if biome.contains("crimson") && roll_f32 < 0.14 {
-            return Some("alexsmobs:crimson_mosquito");
-        }
-        return None;
-    }
-    if in_water {
-        if (biome.contains("deep") || y < 48) && roll_f32 < 0.08 {
-            return Some("alexsmobs:blobfish");
-        }
-        return None;
-    }
-    if light <= 7 && y < 60 && roll_f32 < 0.09 {
-        return Some("alexsmobs:cockroach");
-    }
-    if biome.contains("desert") || biome.contains("badlands") {
-        return Some(match roll_u32 % 4 {
-            0 => "alexsmobs:roadrunner",
-            1 => "alexsmobs:rattlesnake",
-            2 => "alexsmobs:jerboa",
-            _ => "alexsmobs:roadrunner",
-        });
-    }
-    if biome.contains("savanna") {
-        return Some(if roll_u32.is_multiple_of(3) {
-            "alexsmobs:jerboa"
-        } else {
-            "alexsmobs:crow"
-        });
-    }
-    if biome.contains("windswept")
-        || biome.contains("peaks")
-        || biome.contains("meadow")
-        || biome.contains("grove")
-        || (biome.contains("taiga") && roll_u32 % 4 == 0)
-    {
-        return Some(if roll_u32.is_multiple_of(2) {
-            "alexsmobs:grizzly_bear"
-        } else {
-            "alexsmobs:bald_eagle"
-        });
-    }
-    if biome.contains("forest")
-        || biome.contains("birch")
-        || biome.contains("taiga")
-        || biome.contains("jungle")
-        || biome.contains("cherry")
-    {
-        return Some(match roll_u32 % 5 {
-            0 => "alexsmobs:grizzly_bear",
-            1 => "alexsmobs:raccoon",
-            2 => "alexsmobs:blue_jay",
-            3 => "alexsmobs:fly",
-            _ => "alexsmobs:crow",
-        });
-    }
-    if biome.contains("plains")
-        || biome.contains("swamp")
-        || biome.contains("beach")
-        || biome.contains("river")
-    {
-        return Some(match roll_u32 % 4 {
-            0 => "alexsmobs:raccoon",
-            1 => "alexsmobs:fly",
-            2 => "alexsmobs:blue_jay",
-            _ => "alexsmobs:crow",
-        });
-    }
-    None
 }

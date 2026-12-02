@@ -1,0 +1,17 @@
+{
+    "spawners":  {
+                     "maxCount":  2,
+                     "weight":  10,
+                     "minCount":  1,
+                     "type":  "alexsmobs:bald_eagle"
+                 },
+    "type":  "neoforge:add_spawns",
+    "biomes":  [
+                   "minecraft:windswept_hills",
+                   "minecraft:windswept_forest",
+                   "minecraft:windswept_gravelly_hills",
+                   "minecraft:meadow",
+                   "minecraft:grove",
+                   "#minecraft:is_mountain"
+               ]
+}

@@ -1,0 +1,14 @@
+{
+    "spawners":  {
+                     "maxCount":  3,
+                     "weight":  10,
+                     "minCount":  1,
+                     "type":  "alexsmobs:jerboa"
+                 },
+    "type":  "neoforge:add_spawns",
+    "biomes":  [
+                   "minecraft:desert",
+                   "#minecraft:is_badlands",
+                   "#minecraft:is_savanna"
+               ]
+}

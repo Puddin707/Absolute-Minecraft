@@ -1,0 +1,17 @@
+{
+    "spawners":  {
+                     "maxCount":  3,
+                     "weight":  12,
+                     "minCount":  1,
+                     "type":  "alexsmobs:crow"
+                 },
+    "type":  "neoforge:add_spawns",
+    "biomes":  [
+                   "#minecraft:is_forest",
+                   "#minecraft:is_taiga",
+                   "#minecraft:is_savanna",
+                   "minecraft:plains",
+                   "minecraft:swamp",
+                   "#minecraft:is_beach"
+               ]
+}

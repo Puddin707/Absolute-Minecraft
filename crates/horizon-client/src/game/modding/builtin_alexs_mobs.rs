@@ -1,4 +1,4 @@
-//! Native in-engine implementation of Alex's Mobs (`AlexModGuy/AlexsMobs`) — Phase 0 + Pack 1 + cross-linked mobs (1:1 parity):
+//! Native in-engine implementation of Alex's Mobs (`AlexModGuy/AlexsMobs`) â€” Phase 0 + Pack 1 + cross-linked mobs (1:1 parity):
 //! - Animal Dictionary (`alexsmobs:animal_dictionary`): clickable chapter links & right-click creature lookup
 //! - Phase 0: Grizzly Bear, Roadrunner, Crow
 //! - Pack 1 & Cross-linked: Rattlesnake, Fly, Raccoon, Bald Eagle (full Falconry), Jerboa, Cockroach, Blue Jay, Blobfish, Crimson Mosquito
@@ -8,7 +8,7 @@ pub(crate) mod falconry;
 #[path = "builtin_alexs_mobs/pack1.rs"]
 pub(crate) mod pack1;
 
-use crate::game::{Dim, Game, Hit, Mapping};
+use crate::game::{Game, Hit, Mapping};
 use horizon_client::beehive::Release;
 use horizon_client::blocks::Fluid;
 use horizon_client::items::ItemStack;
@@ -139,7 +139,6 @@ pub(crate) struct AlexsMobsState {
     frontier_cap_speed_active: bool,
     fleet_footed_coyote: i32,
     fleet_footed_speed_active: bool,
-    last_spawn_tick: i64,
 }
 
 #[derive(Clone)]
@@ -523,15 +522,15 @@ impl Game<'_> {
                         self.mobs[idx].extra.sitting_pose = sit;
                         let msg = if vi {
                             match cmd {
-                                1 => "§aGấu Xám đang đi theo",
-                                2 => "§eGấu Xám đang ngồi yên",
-                                _ => "§7Gấu Xám đang đi tự do",
+                                1 => "Â§aGáº¥u XÃ¡m Ä‘ang Ä‘i theo",
+                                2 => "Â§eGáº¥u XÃ¡m Ä‘ang ngá»“i yÃªn",
+                                _ => "Â§7Gáº¥u XÃ¡m Ä‘ang Ä‘i tá»± do",
                             }
                         } else {
                             match cmd {
-                                1 => "§aGrizzly Bear is Following",
-                                2 => "§eGrizzly Bear is Staying",
-                                _ => "§7Grizzly Bear is Wandering",
+                                1 => "Â§aGrizzly Bear is Following",
+                                2 => "Â§eGrizzly Bear is Staying",
+                                _ => "Â§7Grizzly Bear is Wandering",
                             }
                         };
                         self.send_overlay_message(Text::legacy(msg));
@@ -652,24 +651,24 @@ impl Game<'_> {
                     let msg = match cmd {
                         1 => {
                             if vi {
-                                format!("§a{name} đang đi theo")
+                                format!("Â§a{name} Ä‘ang Ä‘i theo")
                             } else {
-                                format!("§a{name} is following")
+                                format!("Â§a{name} is following")
                             }
                         }
                         2 => {
                             if vi {
-                                format!("§e{name} đang ngồi yên")
+                                format!("Â§e{name} Ä‘ang ngá»“i yÃªn")
                             } else {
-                                format!("§e{name} is sitting")
+                                format!("Â§e{name} is sitting")
                             }
                         }
                         3 => horizon_client::lang::tr("entity.alexsmobs.crow.command_3", &[&name]),
                         _ => {
                             if vi {
-                                format!("§7{name} đang bay tự do")
+                                format!("Â§7{name} Ä‘ang bay tá»± do")
                             } else {
-                                format!("§7{name} is wandering")
+                                format!("Â§7{name} is wandering")
                             }
                         }
                     };
@@ -693,9 +692,6 @@ impl Game<'_> {
         self.tick_falconry_camera();
 
         let live_players = self.collect_live_players();
-        if self.remote.is_none() {
-            self.try_spawn_alexs_mobs(now, &live_players);
-        }
 
         let default_owner = live_players
             .first()
@@ -2690,128 +2686,4 @@ impl Game<'_> {
         }
     }
 
-    fn try_spawn_alexs_mobs(&mut self, now: i64, live_players: &[LivePlayerInfo]) {
-        if now - self.alexs_mobs.last_spawn_tick < 60 {
-            return;
-        }
-        self.alexs_mobs.last_spawn_tick = now;
-        if !matches!(self.dim, Dim::Overworld | Dim::Nether) || self.mobs.len() >= 250 {
-            return;
-        }
-        let Some(p) = live_players.first() else {
-            return;
-        };
-        let ppos = p.pos;
-        let am_count = self
-            .mobs
-            .iter()
-            .filter(|m| {
-                m.alive()
-                    && m.kind.id.starts_with("alexsmobs:")
-                    && m.position.distance_squared(ppos) < 96.0 * 96.0
-            })
-            .count();
-        if am_count >= 12 {
-            return;
-        }
-
-        for _attempt in 0..4 {
-            let angle = self.world.random.next_float() * std::f32::consts::TAU;
-            let dist = 18.0 + self.world.random.next_float() * 26.0;
-            let x = (ppos.x + f64::from(angle.cos() * dist)).floor() as i32;
-            let z = (ppos.z + f64::from(angle.sin() * dist)).floor() as i32;
-            let base_y = (ppos.y as i32).clamp(24, 210);
-
-            let mut surface_y = None;
-            for dy in (-32..=24).rev() {
-                let y = base_y + dy;
-                if !self.world.shape.contains_y(y) || !self.world.shape.contains_y(y + 2) {
-                    continue;
-                }
-                let ground = self.world.block(x, y, z);
-                let above1 = self.world.block(x, y + 1, z);
-                let above2 = self.world.block(x, y + 2, z);
-                let facts = self.res.facts();
-                let fg = facts.get(ground);
-                let f1 = facts.get(above1);
-                let f2 = facts.get(above2);
-                let open_land = (facts.is_air(above1) || (f1.replaceable && f1.fluid == Fluid::None))
-                    && (facts.is_air(above2) || (f2.replaceable && f2.fluid == Fluid::None));
-                let open_water = f1.fluid == Fluid::Water && f2.fluid == Fluid::Water;
-                if (open_land || open_water)
-                    && matches!(
-                        &*fg.name,
-                        "minecraft:grass_block"
-                            | "minecraft:dirt"
-                            | "minecraft:podzol"
-                            | "minecraft:coarse_dirt"
-                            | "minecraft:sand"
-                            | "minecraft:red_sand"
-                            | "minecraft:terracotta"
-                            | "minecraft:stone"
-                            | "minecraft:deepslate"
-                            | "minecraft:granite"
-                            | "minecraft:diorite"
-                            | "minecraft:andesite"
-                            | "minecraft:tuff"
-                            | "minecraft:gravel"
-                            | "minecraft:mud"
-                            | "minecraft:snow_block"
-                            | "minecraft:crimson_nylium"
-                            | "minecraft:netherrack"
-                    )
-                {
-                    surface_y = Some(y + 1);
-                    break;
-                }
-            }
-            let Some(sy) = surface_y else {
-                continue;
-            };
-            let light = self.world.light(x, sy, z);
-            let light_lvl = (light & 0x0F).max(light >> 4);
-            let in_water = self.res.facts().get(self.world.block(x, sy, z)).fluid == Fluid::Water;
-
-            let Some(biome) = self.biome_name_at(Vec3::new(x as f64, sy as f64, z as f64)) else {
-                continue;
-            };
-            let ground_name = &*self.res.facts().get(self.world.block(x, sy - 1, z)).name;
-            let roll_f32 = self.world.random.next_float();
-            let roll_u32 = self.world.random.next_int_bound(120).unwrap_or(0) as u32;
-            let mut candidate = pack1::pick_alexs_mobs_biome_spawn(
-                self.dim, &biome, sy, light_lvl, in_water, roll_f32, roll_u32,
-            );
-            if candidate.is_none() && self.dim == Dim::Overworld && !in_water && light_lvl > 8 {
-                let bear_ground = matches!(
-                    ground_name,
-                    "minecraft:grass_block" | "minecraft:dirt" | "minecraft:podzol" | "minecraft:coarse_dirt"
-                );
-                if biome.contains("taiga")
-                    || biome.contains("grove")
-                    || biome.contains("forest")
-                    || biome.contains("jungle")
-                {
-                    candidate = Some(if bear_ground && roll_u32.is_multiple_of(3) {
-                        "alexsmobs:grizzly_bear"
-                    } else {
-                        "alexsmobs:crow"
-                    });
-                }
-            }
-
-            if let Some(entity_id) = candidate {
-                let pos = Vec3::new(x as f64 + 0.5, sy as f64, z as f64 + 0.5);
-                if self.spawn_alexs_mob_at(entity_id, pos, false) {
-                    if entity_id == "alexsmobs:grizzly_bear" {
-                        let cubs = self.world.random.next_int_bound(3).unwrap_or(0);
-                        for c in 0..cubs {
-                            let cub_pos = Vec3::new(pos.x + 1.5 + c as f64, pos.y, pos.z + 1.2);
-                            let _ = self.spawn_alexs_mob_at("alexsmobs:grizzly_bear", cub_pos, true);
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-    }
 }
