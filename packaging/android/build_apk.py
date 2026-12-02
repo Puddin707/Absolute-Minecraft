@@ -579,7 +579,7 @@ def main():
     add_code(out / "base.apk", libraries, dex, out / "unsigned.apk", args.abi)
     aligned = out / "aligned.apk"
     run(tool(build_tools, "zipalign"), "-P", "16", "-f", "4", out / "unsigned.apk", aligned)
-    apk = out / f"absolute-minecraft-{VERSION_NAME}-{args.abi}.apk"
+    apk = out / ("AbsoluteMinecraft.apk" if args.abi == "arm64-v8a" else f"AbsoluteMinecraft-{args.abi}.apk")
     sign(build_tools, aligned, apk, out)
     print(apk)
     if args.zip:

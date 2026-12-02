@@ -139,7 +139,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: absolute-minecraft-apk-${{ matrix.abi }}
-          path: target/android/absolute-minecraft-*.apk
+          path: target/android/AbsoluteMinecraft*.apk
           if-no-files-found: error
           retention-days: 90
 
