@@ -1,4 +1,4 @@
-﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
 Habitat: Warm Oceans & Coral Reefs
 Taming: Tropical Fish or Coral Blocks
 Rideable: Yes (Aquatic mount)

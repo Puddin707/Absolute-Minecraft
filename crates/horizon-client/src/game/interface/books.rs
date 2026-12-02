@@ -228,7 +228,9 @@ impl Game<'_> {
     pub(super) fn use_book(&mut self, stack: &ItemStack) -> bool {
         let written = match &*stack.item {
             "minecraft:writable_book" => false,
-            "minecraft:written_book" | "alexsmobs:animal_dictionary" => true,
+            "minecraft:written_book"
+            | "alexsmobs:animal_dictionary"
+            | "ec_ad:dinosaur_guidebook" => true,
             _ => return false,
         };
         // `ServerPlayer.openItemGui` resolves a written book for the player
@@ -332,6 +334,9 @@ impl Game<'_> {
             },
             "alexsmobs:animal_dictionary" => BookScreen::AnimalDictionary(Box::new(
                 crate::game::citadel_book::CitadelBookState::animal_dictionary("root"),
+            )),
+            "ec_ad:dinosaur_guidebook" => BookScreen::AnimalDictionary(Box::new(
+                crate::game::citadel_book::CitadelBookState::archies_guidebook("root"),
             )),
             _ => return None,
         })

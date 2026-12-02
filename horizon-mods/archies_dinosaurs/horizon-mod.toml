@@ -3,4 +3,5 @@ name = "Archie's Dinosaurs"
 version = "1.0.8"
 api = "0.2"
 side = "both"
+namespaces = ["ec_ad"]
 capabilities = ["registries"]

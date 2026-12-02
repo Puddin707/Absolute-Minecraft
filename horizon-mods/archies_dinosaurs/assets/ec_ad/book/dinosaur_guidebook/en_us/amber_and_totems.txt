@@ -1,4 +1,4 @@
-﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
 Amber Ore spawns underground in the Overworld (Y -24 to 48). Mine it for Amber (Silk Touch or Fortune works), or craft Amber Bricks, Polished Amber, Amber Lamp, and Amber Chain.
 
 Dinosaur Eggs:

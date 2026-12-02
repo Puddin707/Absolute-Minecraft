@@ -1,14 +1,17 @@
 {
-  "template": "minecraft:wolf",
-  "width": 2.0,
-  "height": 1.8,
-  "baby_scale": 1.0,
-  "passenger_attachments": [[0.0, 2.0, 0.0]],
-  "attributes": {
-    "minecraft:max_health": 90.0,
-    "minecraft:movement_speed": 0.25,
-    "minecraft:attack_damage": 11.0,
-    "minecraft:knockback_resistance": 0.6,
-    "minecraft:follow_range": 32.0
-  }
+    "template":  "minecraft:wolf",
+    "passenger_attachments":  [
+                                  [
+                                      0.0,
+                                      2.0,
+                                      0.0
+                                  ]
+                              ],
+    "attributes":  {
+                       "minecraft:max_health":  90.0,
+                       "minecraft:movement_speed":  0.25,
+                       "minecraft:attack_damage":  11.0,
+                       "minecraft:knockback_resistance":  0.6,
+                       "minecraft:follow_range":  32.0
+                   }
 }
