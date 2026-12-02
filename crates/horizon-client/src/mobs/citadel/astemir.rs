@@ -7,13 +7,37 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum AstemirAnims {
+    Map(HashMap<String, AstemirAnim>),
+    List(Vec<AstemirNamedAnim>),
+}
+
+impl Default for AstemirAnims {
+    fn default() -> Self {
+        Self::Map(HashMap::new())
+    }
+}
+
+#[derive(Deserialize)]
+struct AstemirNamedAnim {
+    name: String,
+    #[serde(default)]
+    length: f32,
+    #[serde(default)]
+    r#loop: Option<String>,
+    #[serde(default)]
+    bones: HashMap<String, AstemirBoneAnim>,
+}
+
+#[derive(Deserialize)]
 struct AstemirFile {
     texture_width: f32,
     texture_height: f32,
     #[serde(default)]
     bones: Vec<AstemirBone>,
     #[serde(default)]
-    animations: HashMap<String, AstemirAnim>,
+    animations: AstemirAnims,
 }
 
 #[derive(Deserialize)]
@@ -210,10 +234,23 @@ fn compile_astemir(json_src: &str) -> CompiledAstemir {
         tex,
         true,
     ));
-    CompiledAstemir {
-        part,
-        anims: file.animations,
-    }
+    let anims = match file.animations {
+        AstemirAnims::Map(m) => m,
+        AstemirAnims::List(list) => list
+            .into_iter()
+            .map(|a| {
+                (
+                    a.name,
+                    AstemirAnim {
+                        length: a.length,
+                        r#loop: a.r#loop,
+                        bones: a.bones,
+                    },
+                )
+            })
+            .collect(),
+    };
+    CompiledAstemir { part, anims }
 }
 
 fn sample_keyframes(kfs: &[AstemirKeyframe], t: f32) -> [f32; 3] {
@@ -310,6 +347,78 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
 
     if st.attack > 0.0
         && let Some(anim) = compiled.anims.get("lushsaur.attack").or_else(|| compiled.anims.get("lushsaur.roar"))
+    {
+        apply_astemir_anim(anim, (5.0 - st.attack) * 0.12, (st.attack / 5.0).min(1.0), p);
+    }
+
+    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+}
+
+fn therimoss_compiled(baby: bool) -> &'static CompiledAstemir {
+    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
+    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
+    if baby {
+        BABY.get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/therimoss_baby.json"
+            ))
+        })
+    } else {
+        ADULT.get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/therimoss.json"
+            ))
+        })
+    }
+}
+
+pub fn therimoss_model(baby: bool) -> Arc<Part> {
+    therimoss_compiled(baby).part.clone()
+}
+
+pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
+    let compiled = therimoss_compiled(m.is_baby());
+    let st = anim_progress(m);
+    let age_sec = s.age / 20.0;
+
+    if m.extra.sitting {
+        if let Some(anim) = compiled.anims.get("resting").or_else(|| compiled.anims.get("idle")) {
+            apply_astemir_anim(anim, age_sec, 1.0, p);
+        }
+    } else if m.extra.flag2 {
+        let climb_name = if m.velocity.y > 0.02 {
+            "climb_up"
+        } else if m.velocity.y < -0.02 {
+            "climb_down"
+        } else {
+            "climb_idle"
+        };
+        if let Some(anim) = compiled.anims.get(climb_name).or_else(|| compiled.anims.get("climb_idle")) {
+            apply_astemir_anim(anim, age_sec, 1.0, p);
+        }
+    } else if !m.on_ground && m.velocity.y < -0.15 {
+        if let Some(anim) = compiled.anims.get("fall_idle").or_else(|| compiled.anims.get("idle")) {
+            apply_astemir_anim(anim, age_sec, 1.0, p);
+        }
+    } else if s.speed > 0.08 {
+        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("run") {
+            "run"
+        } else {
+            "walk"
+        };
+        if let Some(anim) = compiled.anims.get(run_name) {
+            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+        }
+    } else if let Some(anim) = compiled.anims.get("idle") {
+        apply_astemir_anim(anim, age_sec, 1.0, p);
+    }
+
+    if st.attack > 0.0
+        && let Some(anim) = compiled
+            .anims
+            .get("attack1")
+            .or_else(|| compiled.anims.get("attack2"))
+            .or_else(|| compiled.anims.get("attack3"))
     {
         apply_astemir_anim(anim, (5.0 - st.attack) * 0.12, (st.attack / 5.0).min(1.0), p);
     }

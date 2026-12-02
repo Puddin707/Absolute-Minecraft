@@ -32,6 +32,7 @@ pub enum Species {
     Blobfish,
     CrimsonMosquito,
     Lushsaur,
+    Therimoss,
     Tadpole,
     ZombieHorse,
     SkeletonHorse,
@@ -1605,6 +1606,20 @@ pub const BUILTIN: &[Def] = &[
         Some("entity.polar_bear.step"),
         Baby::Scale(1.0, None)
     ),
+    def!(
+        Therimoss,
+        "ec_ad:therimoss",
+        "",
+        "ec_ad:textures/entity/therimoss.png",
+        A::Quadruped,
+        [
+            "ec_ad:therimoss.idle",
+            "ec_ad:therimoss.hurt",
+            "ec_ad:therimoss.death"
+        ],
+        Some("ec_ad:therimoss.step"),
+        Baby::Scale(1.0, None)
+    ),
 ];
 /// The vanilla entity type of a species (`minecraft:<name>`), or the built-in id (`alexsmobs:<name>`).
 pub fn vanilla_id(s: Species) -> &'static str {
@@ -1757,7 +1772,7 @@ impl Def {
                     | S::Breeze
             ),
             flying: matches!(s, S::Ghast | S::Phantom | S::HappyGhast),
-            climber: matches!(s, S::Spider | S::CaveSpider),
+            climber: matches!(s, S::Spider | S::CaveSpider | S::Therimoss),
             lava_walker: s == S::Strider,
             powder_snow_walkable: false,
             omnidirectional: matches!(

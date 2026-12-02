@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/therimoss_boots"
+                 },
+    "parent":  "minecraft:item/generated"
+}

@@ -1,0 +1,45 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "O": {
+      "item": "ec_ad:mossy_claw"
+    }
+  },
+  "pattern": [
+    "OOO",
+    "O O"
+  ],
+  "result": {
+    "components": {
+      "minecraft:attribute_modifiers": {
+        "modifiers": [
+          {
+            "type": "minecraft:generic.armor",
+            "amount": 2.0,
+            "id": "minecraft:armor.helmet",
+            "operation": "add_value",
+            "slot": "head"
+          },
+          {
+            "type": "minecraft:generic.armor_toughness",
+            "amount": 0.0,
+            "id": "minecraft:armor.helmet",
+            "operation": "add_value",
+            "slot": "head"
+          },
+          {
+            "type": "minecraft:generic.knockback_resistance",
+            "amount": 0.10000000149011612,
+            "id": "minecraft:armor.helmet",
+            "operation": "add_value",
+            "slot": "head"
+          }
+        ]
+      },
+      "minecraft:max_damage": 350
+    },
+    "count": 1,
+    "id": "ec_ad:therimoss_helmet"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:stone_sword",
+  "components": {
+    "minecraft:max_damage": 247,
+    "minecraft:repairable": { "items": "ec_ad:mossy_claw" },
+    "minecraft:attribute_modifiers": [
+      { "id": "minecraft:base_attack_damage", "type": "minecraft:attack_damage", "amount": 4, "operation": "add_value", "slot": "mainhand" },
+      { "id": "minecraft:base_attack_speed", "type": "minecraft:attack_speed", "amount": -2.4, "operation": "add_value", "slot": "mainhand" }
+    ]
+  }
+}

@@ -11,10 +11,44 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) anim: HashMap<u32, AnimProgress>,
     pub(crate) last_spawn_tick: i64,
     pub(crate) roar_cooldown: HashMap<u32, u16>,
+    pub(crate) theri_throw_cooldown: HashMap<u32, u16>,
+    pub(crate) prev_sneak_held: bool,
+    pub(crate) last_sneak_tap_tick: i64,
+}
+
+fn is_therimoss_food(item: &str) -> bool {
+    matches!(
+        item,
+        "minecraft:melon_slice"
+            | "minecraft:apple"
+            | "minecraft:bamboo"
+            | "minecraft:sweet_berries"
+            | "minecraft:brown_mushroom"
+            | "minecraft:red_mushroom"
+            | "minecraft:melon"
+            | "minecraft:pumpkin"
+            | "minecraft:cake"
+            | "minecraft:bamboo_block"
+            | "minecraft:flowering_azalea_leaves"
+            | "minecraft:brown_mushroom_block"
+            | "minecraft:red_mushroom_block"
+            | "minecraft:mushroom_stem"
+    )
+}
+
+fn is_theri_claws(item: &str) -> bool {
+    matches!(
+        item,
+        "ec_ad:theri_claw_copper"
+            | "ec_ad:theri_claw_iron"
+            | "ec_ad:theri_claw_gold"
+            | "ec_ad:theri_claw_diamond"
+            | "ec_ad:theri_claw_netherite"
+    )
 }
 
 impl Game<'_> {
-    /// Right-click item handling for Archie's Dinosaurs (`ec_ad:lushsaur_spawn_egg`, `ec_ad:lush_mace`).
+    /// Right-click item handling for Archie's Dinosaurs (`lushsaur_spawn_egg`, `therimoss_spawn_egg`, `lush_mace`, `theri_claw_*`).
     pub(crate) fn try_use_archies_dinosaurs_item(
         &mut self,
         block_hit: Option<&Hit>,
@@ -85,9 +119,11 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        if &*stack.item != "ec_ad:lushsaur_spawn_egg" {
-            return Ok(false);
-        }
+        let (entity_id, spawn_sound) = match &*stack.item {
+            "ec_ad:lushsaur_spawn_egg" => ("ec_ad:lushsaur", "ec_ad:lushsaur.idle"),
+            "ec_ad:therimoss_spawn_egg" => ("ec_ad:therimoss", "ec_ad:therimoss.idle"),
+            _ => return Ok(false),
+        };
         let Some(hit) = block_hit else {
             return Ok(false);
         };
@@ -100,20 +136,21 @@ impl Game<'_> {
             spawn_pos[1] as f64 + 0.05,
             spawn_pos[2] as f64 + 0.5,
         );
-        if self.spawn_alexs_mob_at("ec_ad:lushsaur", pos, false) {
-            self.emit_sound("ec_ad:lushsaur.idle", [pos.x, pos.y, pos.z], 0.9, 1.0);
+        if self.spawn_alexs_mob_at(entity_id, pos, false) {
+            self.emit_sound(spawn_sound, [pos.x, pos.y, pos.z], 0.9, 1.0);
             self.consume_held();
             self.swing_arm();
         }
         Ok(true)
     }
 
-    /// Right-click mob interaction for `ec_ad:lushsaur` (shear moss, tame/heal/breed with Glow Berries, sit, ride).
+    /// Right-click mob interaction for `ec_ad:lushsaur` and `ec_ad:therimoss`.
     pub(crate) fn interact_archies_dinosaurs_mob(&mut self, mob_id: u32) -> crate::Result<bool> {
         let Some(idx) = self.mobs.iter().position(|m| m.id == mob_id && m.alive()) else {
             return Ok(false);
         };
-        if self.mobs[idx].kind.id != "ec_ad:lushsaur" {
+        let kind_id = self.mobs[idx].kind.id.clone();
+        if !matches!(kind_id.as_str(), "ec_ad:lushsaur" | "ec_ad:therimoss") {
             return Ok(false);
         }
         if self.remote.is_some() {
@@ -128,26 +165,96 @@ impl Game<'_> {
             self.mobs[idx].position.z,
         ];
 
-        // Shearing moss off an unsheared adult Lushsaur.
-        if held_item == "minecraft:shears" && !self.mobs[idx].is_baby() && !self.mobs[idx].extra.flag
-        {
-            self.mobs[idx].extra.flag = true;
-            let count = 1 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
-            self.spawn_item(
-                ItemStack::new("minecraft:moss_block", count),
-                at,
-                [0.0, 0.2, 0.0],
-                10,
-            );
-            if !self.creative {
-                self.damage_held(1);
+        if kind_id == "ec_ad:lushsaur" {
+            // Shearing moss off an unsheared adult Lushsaur.
+            if held_item == "minecraft:shears"
+                && !self.mobs[idx].is_baby()
+                && !self.mobs[idx].extra.flag
+            {
+                self.mobs[idx].extra.flag = true;
+                let count = 1 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
+                self.spawn_item(
+                    ItemStack::new("minecraft:moss_block", count),
+                    at,
+                    [0.0, 0.2, 0.0],
+                    10,
+                );
+                if !self.creative {
+                    self.damage_held(1);
+                }
+                self.emit_sound("minecraft:entity.sheep.shear", at, 1.0, 1.0);
+                self.swing_arm();
+                return Ok(true);
             }
-            self.emit_sound("minecraft:entity.sheep.shear", at, 1.0, 1.0);
-            self.swing_arm();
-            return Ok(true);
+
+            if held_item == "minecraft:glow_berries" {
+                if !self.mobs[idx].extra.tame {
+                    let owner = self
+                        .collect_live_players()
+                        .first()
+                        .map(|p| p.uuid)
+                        .or(self.level.player_uuid)
+                        .unwrap_or([0, 0, 0, 1]);
+                    self.consume_held();
+                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                        self.mobs[idx].extra.tame = true;
+                        self.mobs[idx].extra.owner = Some(owner);
+                        self.mobs[idx].extra.sitting = false;
+                        self.mobs[idx].extra.sitting_pose = false;
+                        self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
+                        self.emit_sound("ec_ad:lushsaur.idle", at, 1.0, 1.15);
+                    } else {
+                        self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
+                    }
+                    self.swing_arm();
+                    return Ok(true);
+                }
+
+                let max_hp = self.mobs[idx].kind.max_health;
+                if self.mobs[idx].health < max_hp {
+                    self.mobs[idx].health = (self.mobs[idx].health + 6.0).min(max_hp);
+                    self.mobs[idx].extra.ints[1] = 1200;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
+                    self.emit_sound("ec_ad:lushsaur.eat", at, 0.9, 1.0);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+
+                if !self.mobs[idx].is_baby()
+                    && self.mobs[idx].extra.in_love <= 0
+                    && self.mobs[idx].extra.age == 0
+                {
+                    self.mobs[idx].extra.in_love = 600;
+                    self.mobs[idx].extra.ints[1] = 1200;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
+                    self.emit_sound("ec_ad:lushsaur.eat", at, 0.9, 1.0);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+            }
+
+            if self.mobs[idx].extra.tame {
+                if sneaking || self.mobs[idx].is_baby() {
+                    let sit = !self.mobs[idx].extra.sitting;
+                    self.mobs[idx].extra.sitting = sit;
+                    self.mobs[idx].extra.sitting_pose = sit;
+                    self.mobs[idx].nav_stop();
+                    self.emit_sound("ec_ad:lushsaur.rest", at, 0.85, if sit { 0.9 } else { 1.1 });
+                } else {
+                    self.mobs[idx].extra.sitting = false;
+                    self.mobs[idx].extra.sitting_pose = false;
+                    self.start_riding(mob_id);
+                }
+                self.swing_arm();
+                return Ok(true);
+            }
+            return Ok(false);
         }
 
-        if held_item == "minecraft:glow_berries" {
+        // ec_ad:therimoss interaction
+        if is_therimoss_food(&held_item) {
             if !self.mobs[idx].extra.tame {
                 let owner = self
                     .collect_live_players()
@@ -162,9 +269,10 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting = false;
                     self.mobs[idx].extra.sitting_pose = false;
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
-                    self.emit_sound("ec_ad:lushsaur.idle", at, 1.0, 1.15);
+                    self.emit_sound("ec_ad:therimoss.idle", at, 1.0, 1.15);
                 } else {
                     self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
+                    self.emit_sound("ec_ad:therimoss.eat", at, 0.9, 1.0);
                 }
                 self.swing_arm();
                 return Ok(true);
@@ -173,10 +281,9 @@ impl Game<'_> {
             let max_hp = self.mobs[idx].kind.max_health;
             if self.mobs[idx].health < max_hp {
                 self.mobs[idx].health = (self.mobs[idx].health + 6.0).min(max_hp);
-                self.mobs[idx].extra.ints[1] = 1200; // 60s riding speed boost
                 self.consume_held();
                 self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
-                self.emit_sound("ec_ad:lushsaur.eat", at, 0.9, 1.0);
+                self.emit_sound("ec_ad:therimoss.eat", at, 0.9, 1.0);
                 self.swing_arm();
                 return Ok(true);
             }
@@ -186,10 +293,9 @@ impl Game<'_> {
                 && self.mobs[idx].extra.age == 0
             {
                 self.mobs[idx].extra.in_love = 600;
-                self.mobs[idx].extra.ints[1] = 1200;
                 self.consume_held();
                 self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
-                self.emit_sound("ec_ad:lushsaur.eat", at, 0.9, 1.0);
+                self.emit_sound("ec_ad:therimoss.eat", at, 0.9, 1.0);
                 self.swing_arm();
                 return Ok(true);
             }
@@ -201,7 +307,7 @@ impl Game<'_> {
                 self.mobs[idx].extra.sitting = sit;
                 self.mobs[idx].extra.sitting_pose = sit;
                 self.mobs[idx].nav_stop();
-                self.emit_sound("ec_ad:lushsaur.rest", at, 0.85, if sit { 0.9 } else { 1.1 });
+                self.emit_sound("ec_ad:therimoss.idle", at, 0.85, if sit { 0.85 } else { 1.1 });
             } else {
                 self.mobs[idx].extra.sitting = false;
                 self.mobs[idx].extra.sitting_pose = false;
@@ -214,9 +320,42 @@ impl Game<'_> {
         Ok(false)
     }
 
-    /// Applies the full Lushsaur Armor set bonus: Resistance + sneaking camouflage.
-    fn tick_lushsaur_armor_set(&mut self) {
-        let full_set = self.armor[0]
+    /// Applies Lushsaur Armor set bonus, Therimoss Armor set bonus, and Theri Claws wall sliding.
+    fn tick_archies_gear_effects(&mut self) {
+        // 1. Theri Claws wall-sliding when airborne against a solid block.
+        let holding_claws = self
+            .held()
+            .is_some_and(|s| is_theri_claws(&s.item))
+            || self
+                .offhand
+                .as_ref()
+                .is_some_and(|s| is_theri_claws(&s.item));
+        if holding_claws && let Some(p) = self.player.as_mut() {
+            if !p.ground.on_ground && p.velocity.y < -0.12 {
+                let px = p.position.x;
+                let py = (p.position.y + 0.9).floor() as i32;
+                let pz = p.position.z;
+                let facts = self.res.facts();
+                let against_wall = [
+                    ((px + 0.55).floor() as i32, pz.floor() as i32),
+                    ((px - 0.55).floor() as i32, pz.floor() as i32),
+                    (px.floor() as i32, (pz + 0.55).floor() as i32),
+                    (px.floor() as i32, (pz - 0.55).floor() as i32),
+                ]
+                .into_iter()
+                .any(|(bx, bz)| {
+                    let b = self.world.block(bx, py, bz);
+                    !facts.is_air(b) && facts.get(b).fluid == Fluid::None
+                });
+                if against_wall {
+                    p.velocity.y = -0.12;
+                    p.fall_distance = 0.0;
+                }
+            }
+        }
+
+        // 2. Lushsaur full armor set bonus.
+        let full_lush = self.armor[0]
             .as_ref()
             .is_some_and(|s| &*s.item == "ec_ad:lushsaur_helmet")
             && self.armor[1]
@@ -228,93 +367,163 @@ impl Game<'_> {
             && self.armor[3]
                 .as_ref()
                 .is_some_and(|s| &*s.item == "ec_ad:lushsaur_boots");
-        if !full_set {
-            return;
-        }
+        if full_lush {
+            self.potions.effects.add(EffectInstance {
+                ambient: true,
+                ..EffectInstance::new("resistance", 25, 0)
+            });
 
-        self.potions.effects.add(EffectInstance {
-            ambient: true,
-            ..EffectInstance::new("resistance", 25, 0)
-        });
-
-        let sneaking = self.keys.held(Mapping::Sneak);
-        if sneaking && let Some(p) = self.player.as_ref() {
-            let moving = p.velocity.x * p.velocity.x + p.velocity.z * p.velocity.z > 0.0005;
-            if !moving {
-                self.potions
-                    .effects
-                    .add(EffectInstance::new("invisibility", 10, 0).with_flags(false, false));
-            }
-            if self.remote.is_none() {
-                let ppos = p.position;
-                let max_d2 = if moving { 64.0 } else { 4.0 };
-                for m in &mut self.mobs {
-                    if m.ai.target.is_some() && m.position.distance_squared(ppos) > max_d2 {
-                        m.ai.target = None;
+            let sneaking = self.keys.held(Mapping::Sneak);
+            if sneaking && let Some(p) = self.player.as_ref() {
+                let moving = p.velocity.x * p.velocity.x + p.velocity.z * p.velocity.z > 0.0005;
+                if !moving {
+                    self.potions
+                        .effects
+                        .add(EffectInstance::new("invisibility", 10, 0).with_flags(false, false));
+                }
+                if self.remote.is_none() {
+                    let ppos = p.position;
+                    let max_d2 = if moving { 64.0 } else { 4.0 };
+                    for m in &mut self.mobs {
+                        if m.ai.target.is_some() && m.position.distance_squared(ppos) > max_d2 {
+                            m.ai.target = None;
+                        }
                     }
                 }
             }
         }
+
+        // 3. Therimoss full armor set bonus: hunger reduction + double-tap Sneak speed burst (15s, 10s CD).
+        let full_theri = self.armor[0]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "ec_ad:therimoss_helmet")
+            && self.armor[1]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:therimoss_chestplate")
+            && self.armor[2]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:therimoss_leggings")
+            && self.armor[3]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:therimoss_boots");
+        let sneak_held = self.keys.held(Mapping::Sneak);
+        let sneak_edge = sneak_held && !self.archies_dinosaurs.prev_sneak_held;
+        self.archies_dinosaurs.prev_sneak_held = sneak_held;
+
+        if full_theri {
+            if let Some(p) = self.player.as_mut() {
+                p.health.food.exhaustion = (p.health.food.exhaustion * 0.5).min(0.4);
+            }
+            if sneak_edge {
+                let now = self.world.game_time;
+                if now - self.archies_dinosaurs.last_sneak_tap_tick <= 8
+                    && !self.cooldowns.is_on_cooldown("ec_ad:therimoss_armor")
+                {
+                    self.add_cooldown("ec_ad:therimoss_armor".into(), 200);
+                    self.potions.effects.add(EffectInstance {
+                        ambient: true,
+                        ..EffectInstance::new("speed", 300, 0)
+                    });
+                }
+                self.archies_dinosaurs.last_sneak_tap_tick = now;
+            }
+        }
     }
 
-    /// Ticks Archie's Dinosaurs (`ec_ad:lushsaur`) spawning, riding, roar, breeding, drops, and animation.
+    fn is_mob_against_wall(&self, pos: Vec3) -> bool {
+        let bx = pos.x.floor() as i32;
+        let by = (pos.y + 0.6).floor() as i32;
+        let bz = pos.z.floor() as i32;
+        let facts = self.res.facts();
+        [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(|(dx, dz)| {
+            let b = self.world.block(bx + dx, by, bz + dz);
+            !facts.is_air(b) && facts.get(b).fluid == Fluid::None
+        })
+    }
+
+    /// Ticks Archie's Dinosaurs (`ec_ad:lushsaur` & `ec_ad:therimoss`) spawning, riding, abilities, breeding, drops, and animation.
     pub(crate) fn tick_archies_dinosaurs(&mut self) -> crate::Result<()> {
-        self.tick_lushsaur_armor_set();
+        self.tick_archies_gear_effects();
 
         let now = self.world.game_time;
         let live_players = self.collect_live_players();
         if self.remote.is_none() {
-            self.try_spawn_lushsaurs(now, &live_players);
+            self.try_spawn_archies_dinos(now, &live_players);
         }
 
         let rider_yaw = self.player.as_ref().map(|p| p.yaw).unwrap_or(0.0);
         let mut drops: Vec<(ItemStack, [f64; 3])> = Vec::new();
         let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
+        let mut particles: Vec<(ParticleType, [f64; 3], f64, usize)> = Vec::new();
         let mut roar_impulses: Vec<(u32, Vec3)> = Vec::new();
+        let mut theri_throws: Vec<(u32, u32, Vec3)> = Vec::new();
         let mut dead_ids: Vec<u32> = Vec::new();
-        let mut bred_babies: Vec<Vec3> = Vec::new();
-        let mut love_pairs: Vec<(u32, Vec3)> = Vec::new();
+        let mut bred_babies: Vec<(&'static str, Vec3)> = Vec::new();
+        let mut love_pairs: Vec<(u32, String, Vec3)> = Vec::new();
+        let mut wall_check: HashMap<u32, bool> = HashMap::new();
 
         for m in &self.mobs {
-            if m.kind.id == "ec_ad:lushsaur"
+            if matches!(m.kind.id.as_str(), "ec_ad:lushsaur" | "ec_ad:therimoss")
                 && m.alive()
                 && !m.removed
-                && !m.is_baby()
-                && m.extra.in_love > 0
             {
-                love_pairs.push((m.id, m.position));
+                if m.kind.id == "ec_ad:therimoss" {
+                    wall_check.insert(m.id, self.is_mob_against_wall(m.position));
+                }
+                if !m.is_baby() && m.extra.in_love > 0 {
+                    love_pairs.push((m.id, m.kind.id.clone(), m.position));
+                }
             }
         }
 
         let mut mated: Vec<u32> = Vec::new();
         for i in 0..love_pairs.len() {
-            let (id_a, pos_a) = love_pairs[i];
+            let (id_a, ref kind_a, pos_a) = love_pairs[i];
             if mated.contains(&id_a) {
                 continue;
             }
-            for &(id_b, pos_b) in &love_pairs[i + 1..] {
-                if !mated.contains(&id_b) && pos_a.distance_squared(pos_b) <= 12.25 {
+            for (id_b, kind_b, pos_b) in &love_pairs[i + 1..] {
+                if kind_a == kind_b && !mated.contains(id_b) && pos_a.distance_squared(*pos_b) <= 12.25
+                {
                     mated.push(id_a);
-                    mated.push(id_b);
-                    bred_babies.push(Vec3::new(
-                        (pos_a.x + pos_b.x) * 0.5,
-                        pos_a.y.max(pos_b.y),
-                        (pos_a.z + pos_b.z) * 0.5,
+                    mated.push(*id_b);
+                    let baby_kind = if kind_a == "ec_ad:lushsaur" {
+                        "ec_ad:lushsaur"
+                    } else {
+                        "ec_ad:therimoss"
+                    };
+                    bred_babies.push((
+                        baby_kind,
+                        Vec3::new(
+                            (pos_a.x + pos_b.x) * 0.5,
+                            pos_a.y.max(pos_b.y),
+                            (pos_a.z + pos_b.z) * 0.5,
+                        ),
                     ));
                     break;
                 }
             }
         }
 
+        let target_positions: HashMap<u32, Vec3> = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive() && !m.removed)
+            .map(|m| (m.id, m.position))
+            .collect();
+
         for m in &mut self.mobs {
-            if m.kind.id != "ec_ad:lushsaur" {
+            let is_lush = m.kind.id == "ec_ad:lushsaur";
+            let is_theri = m.kind.id == "ec_ad:therimoss";
+            if !is_lush && !is_theri {
                 continue;
             }
             if !m.alive() || m.removed {
                 if !m.removed {
                     let count = 1 + self.world.random.next_int_bound(3).unwrap_or(0) as u32;
+                    let drop_id = if is_lush { "ec_ad:lush_core" } else { "ec_ad:mossy_claw" };
                     drops.push((
-                        ItemStack::new("ec_ad:lush_core", count),
+                        ItemStack::new(drop_id, count),
                         [m.position.x, m.position.y + 0.5, m.position.z],
                     ));
                 }
@@ -333,6 +542,22 @@ impl Game<'_> {
                 m.extra.ints[1] -= 1;
             }
 
+            // Climbing state for Therimoss.
+            if is_theri {
+                let against = wall_check.get(&m.id).copied().unwrap_or(false);
+                let moving_or_riding = m.rider.is_some()
+                    || m.ai.target.is_some()
+                    || m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z > 0.002;
+                m.extra.flag2 = against && moving_or_riding;
+                if m.extra.flag2 {
+                    m.velocity.y = if m.rider.is_some_and(|r| r.forward < -0.1) {
+                        -0.18
+                    } else {
+                        0.22
+                    };
+                }
+            }
+
             // Rider WASD steering + jump when ridden by the player.
             if let Some(rider) = m.rider {
                 m.extra.sitting = false;
@@ -345,58 +570,71 @@ impl Game<'_> {
                 let fwd = f64::from(rider.forward);
                 let strf = f64::from(rider.strafe);
                 if fwd.abs() > 0.01 || strf.abs() > 0.01 {
-                    let boost = if m.extra.ints[1] > 0 { 1.45 } else { 1.0 };
-                    let speed = 0.23 * boost;
+                    let base = if is_lush { 0.23 } else { 0.27 };
+                    let boost = if is_lush && m.extra.ints[1] > 0 { 1.45 } else { 1.0 };
+                    let speed = base * boost;
                     let fx = -rad.sin();
                     let fz = rad.cos();
                     let rx = rad.cos();
                     let rz = rad.sin();
-                    let vx = (fx * fwd + rx * strf) * speed;
-                    let vz = (fz * fwd + rz * strf) * speed;
-                    m.velocity.x = vx;
-                    m.velocity.z = vz;
+                    m.velocity.x = (fx * fwd + rx * strf) * speed;
+                    m.velocity.z = (fz * fwd + rz * strf) * speed;
                 }
-                if rider.jump > 0.0 && m.on_ground {
-                    m.velocity.y = 0.52;
+                if rider.jump > 0.0 && (m.on_ground || (is_theri && m.extra.flag2)) {
+                    m.velocity.y = if is_theri { 0.62 } else { 0.52 };
                 }
             } else if m.extra.sitting {
                 m.nav_stop();
             }
 
-            let roar_cd = self.archies_dinosaurs.roar_cooldown.entry(m.id).or_insert(0);
-            if *roar_cd > 0 {
-                *roar_cd -= 1;
-            }
-
-            let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
-            st.begin_tick();
-            if m.extra.sitting {
-                st.sit = (st.sit + 1.0).min(10.0);
+            if is_lush {
+                let roar_cd = self.archies_dinosaurs.roar_cooldown.entry(m.id).or_insert(0);
+                if *roar_cd > 0 {
+                    *roar_cd -= 1;
+                }
+                let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
+                st.begin_tick();
+                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                if self.remote.is_none() && m.ai.target.is_some() && *roar_cd == 0 {
+                    *roar_cd = 160;
+                    st.attack = 10.0;
+                    sounds.push(("ec_ad:lushsaur.roar", [m.position.x, m.position.y + 1.5, m.position.z], 1.6, 1.0));
+                    sounds.push(("ec_ad:lushsaur.ear_ringing", [m.position.x, m.position.y + 1.5, m.position.z], 0.8, 1.0));
+                    roar_impulses.push((m.id, m.position));
+                } else if m.hurt_time >= 8 {
+                    st.attack = 5.0;
+                } else {
+                    st.attack = (st.attack - 1.0).max(0.0);
+                }
+                citadel::set_anim_progress(m.id, *st);
             } else {
-                st.sit = (st.sit - 1.0).max(0.0);
+                let throw_cd = self.archies_dinosaurs.theri_throw_cooldown.entry(m.id).or_insert(0);
+                if *throw_cd > 0 {
+                    *throw_cd -= 1;
+                }
+                let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
+                st.begin_tick();
+                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                if self.remote.is_none()
+                    && let Some(Who::Mob(tid)) = m.ai.target
+                    && *throw_cd == 0
+                    && let Some(&tpos) = target_positions.get(&tid)
+                {
+                    let d2 = m.position.distance_squared(tpos);
+                    if (25.0..=256.0).contains(&d2) {
+                        *throw_cd = 90;
+                        st.attack = 5.0;
+                        sounds.push(("ec_ad:therimoss.throw", [m.position.x, m.position.y + 1.4, m.position.z], 1.2, 1.0));
+                        particles.push((ParticleType::Poof, [tpos.x, tpos.y + 0.8, tpos.z], 0.5, 6));
+                        theri_throws.push((m.id, tid, m.position));
+                    }
+                } else if m.hurt_time >= 8 {
+                    st.attack = 5.0;
+                } else {
+                    st.attack = (st.attack - 1.0).max(0.0);
+                }
+                citadel::set_anim_progress(m.id, *st);
             }
-            if self.remote.is_none() && m.ai.target.is_some() && *roar_cd == 0 {
-                *roar_cd = 160;
-                st.attack = 10.0;
-                sounds.push((
-                    "ec_ad:lushsaur.roar",
-                    [m.position.x, m.position.y + 1.5, m.position.z],
-                    1.6,
-                    1.0,
-                ));
-                sounds.push((
-                    "ec_ad:lushsaur.ear_ringing",
-                    [m.position.x, m.position.y + 1.5, m.position.z],
-                    0.8,
-                    1.0,
-                ));
-                roar_impulses.push((m.id, m.position));
-            } else if m.hurt_time >= 8 {
-                st.attack = 5.0;
-            } else {
-                st.attack = (st.attack - 1.0).max(0.0);
-            }
-            citadel::set_anim_progress(m.id, *st);
         }
 
         for (roarer_id, rpos) in roar_impulses {
@@ -415,14 +653,38 @@ impl Game<'_> {
                 }
             }
         }
-        for pos in bred_babies {
-            let _ = self.spawn_alexs_mob_at("ec_ad:lushsaur", pos, true);
+        for (attacker_id, tid, from) in theri_throws {
+            let hit = self.mob_hits_mob(
+                tid,
+                6.0,
+                Damage {
+                    kind: DamageKind::MobAttack,
+                    attacker: Some(Who::Mob(attacker_id)),
+                    from: Some([from.x, from.y, from.z]),
+                    attacker_species: None,
+                },
+            );
+            if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
+                let dx = t.position.x - from.x;
+                let dz = t.position.z - from.z;
+                let d = (dx * dx + dz * dz).sqrt().max(1e-4);
+                t.velocity.x += (dx / d) * 0.5;
+                t.velocity.y += 0.25;
+                t.velocity.z += (dz / d) * 0.5;
+            }
+        }
+        for (kind, pos) in bred_babies {
+            let _ = self.spawn_alexs_mob_at(kind, pos, true);
             self.spawn_mob_particles(ParticleType::Heart, [pos.x, pos.y + 0.8, pos.z], 0.5, 6);
         }
         for id in dead_ids {
             self.archies_dinosaurs.anim.remove(&id);
             self.archies_dinosaurs.roar_cooldown.remove(&id);
+            self.archies_dinosaurs.theri_throw_cooldown.remove(&id);
             citadel::remove_anim_progress(id);
+        }
+        for (kind, at, spread, count) in particles {
+            self.spawn_mob_particles(kind, at, spread, count);
         }
         for (sound, at, vol, pitch) in sounds {
             self.emit_sound(sound, at, vol, pitch);
@@ -433,28 +695,31 @@ impl Game<'_> {
         Ok(())
     }
 
-    /// Client-side animation progress & armor bonus tick for `ec_ad:lushsaur` on remote servers.
+    /// Client-side animation progress & armor bonus tick on remote servers.
     pub(crate) fn tick_archies_dinosaurs_client(&mut self, running: bool) {
         if !running {
             return;
         }
-        self.tick_lushsaur_armor_set();
+        self.tick_archies_gear_effects();
         for m in &self.mobs {
-            if m.kind.id != "ec_ad:lushsaur" || !m.alive() || m.removed {
+            if !matches!(m.kind.id.as_str(), "ec_ad:lushsaur" | "ec_ad:therimoss")
+                || !m.alive()
+                || m.removed
+            {
                 continue;
             }
             let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
             st.begin_tick();
-            if m.extra.sitting {
-                st.sit = (st.sit + 1.0).min(10.0);
+            st.sit = if m.extra.sitting {
+                (st.sit + 1.0).min(10.0)
             } else {
-                st.sit = (st.sit - 1.0).max(0.0);
-            }
+                (st.sit - 1.0).max(0.0)
+            };
             citadel::set_anim_progress(m.id, *st);
         }
     }
 
-    fn try_spawn_lushsaurs(&mut self, now: i64, live_players: &[LivePlayerInfo]) {
+    fn try_spawn_archies_dinos(&mut self, now: i64, live_players: &[LivePlayerInfo]) {
         if now - self.archies_dinosaurs.last_spawn_tick < 100 {
             return;
         }
@@ -466,16 +731,17 @@ impl Game<'_> {
             return;
         };
         let ppos = p.pos;
-        let nearby = self
+        let lush_nearby = self
             .mobs
             .iter()
-            .filter(|m| {
-                m.alive()
-                    && m.kind.id == "ec_ad:lushsaur"
-                    && m.position.distance_squared(ppos) < 96.0 * 96.0
-            })
+            .filter(|m| m.alive() && m.kind.id == "ec_ad:lushsaur" && m.position.distance_squared(ppos) < 96.0 * 96.0)
             .count();
-        if nearby >= 4 {
+        let theri_nearby = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive() && m.kind.id == "ec_ad:therimoss" && m.position.distance_squared(ppos) < 96.0 * 96.0)
+            .count();
+        if lush_nearby >= 4 && theri_nearby >= 4 {
             return;
         }
 
@@ -503,6 +769,7 @@ impl Game<'_> {
                         | "minecraft:deepslate"
                         | "minecraft:dirt"
                         | "minecraft:grass_block"
+                        | "minecraft:podzol"
                 ) {
                     continue;
                 }
@@ -520,15 +787,18 @@ impl Game<'_> {
                 continue;
             };
             let pos = Vec3::new(x as f64 + 0.5, sy as f64, z as f64 + 0.5);
-            if !self
-                .biome_name_at(pos)
-                .is_some_and(|b| b.contains("lush_caves"))
-            {
+            let Some(biome) = self.biome_name_at(pos) else {
                 continue;
-            }
+            };
             let baby = self.world.random.next_int_bound(6).unwrap_or(1) == 0;
-            if self.spawn_alexs_mob_at("ec_ad:lushsaur", pos, baby) {
-                break;
+            if lush_nearby < 4 && biome.contains("lush_caves") {
+                if self.spawn_alexs_mob_at("ec_ad:lushsaur", pos, baby) {
+                    break;
+                }
+            } else if theri_nearby < 4 && biome.contains("jungle") {
+                if self.spawn_alexs_mob_at("ec_ad:therimoss", pos, baby) {
+                    break;
+                }
             }
         }
     }

@@ -154,7 +154,11 @@ static ANIM_STATE: OnceLock<Mutex<HashMap<u32, AnimProgress>>> = OnceLock::new()
 pub fn is_citadel_type(id: &str) -> bool {
     matches!(
         id,
-        "alexsmobs:grizzly_bear" | "alexsmobs:roadrunner" | "alexsmobs:crow" | "ec_ad:lushsaur"
+        "alexsmobs:grizzly_bear"
+            | "alexsmobs:roadrunner"
+            | "alexsmobs:crow"
+            | "ec_ad:lushsaur"
+            | "ec_ad:therimoss"
     ) || pack1_models::is_pack1_citadel_type(id)
 }
 
@@ -755,6 +759,8 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         "alexsmobs:crow" => Some(CROW.get_or_init(|| build_crow_model().into()).clone()),
         "ec_ad:lushsaur" => Some(astemir::lushsaur_model(false)),
         "ec_ad:lushsaur_baby" => Some(astemir::lushsaur_model(true)),
+        "ec_ad:therimoss" => Some(astemir::therimoss_model(false)),
+        "ec_ad:therimoss_baby" => Some(astemir::therimoss_model(true)),
         _ => pack1_models::model(id),
     }
 }
@@ -784,6 +790,11 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             ("ec_ad:lushsaur_baby#main", "ec_ad:entity/lushsaur_baby")
         } else {
             ("ec_ad:lushsaur#main", "ec_ad:entity/lushsaur")
+        }),
+        "ec_ad:therimoss" => Some(if m.is_baby() {
+            ("ec_ad:therimoss_baby#main", "ec_ad:entity/therimoss_baby")
+        } else {
+            ("ec_ad:therimoss#main", "ec_ad:entity/therimoss")
         }),
         _ => pack1_models::body(m),
     }
@@ -1132,6 +1143,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "alexsmobs:roadrunner" => anim_roadrunner(m, s, p),
         "alexsmobs:crow" => anim_crow(m, s, p),
         "ec_ad:lushsaur" => astemir::anim_lushsaur(m, s, p),
+        "ec_ad:therimoss" => astemir::anim_therimoss(m, s, p),
         _ => {
             pack1_models::setup_anim(m, s, p);
         }

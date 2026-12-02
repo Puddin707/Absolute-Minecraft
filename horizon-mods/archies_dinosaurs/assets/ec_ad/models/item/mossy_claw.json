@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/mossy_claw"
+                 },
+    "parent":  "minecraft:item/generated"
+}
