@@ -53,7 +53,11 @@ impl Game<'_> {
                     (p.health.food.saturation + sat).min(p.health.food.food as f32);
                 pat = Some([p.position.x, p.position.y + 1.0, p.position.z]);
             }
-            self.add_cooldown(stack.item.clone(), 300);
+            self.add_cooldown(
+                stack.item.clone(),
+                (300 - (i32::from(self.relic_level(&stack.item)) - 1) * 20).max(100),
+            );
+            self.add_relic_xp(&stack.item, 15);
             if let Some(at) = pat {
                 self.emit_sound("minecraft:entity.player.burp", at, 0.7, 1.0);
             }
@@ -110,6 +114,30 @@ impl Game<'_> {
         let in_water = feet_fluid == Fluid::Water;
         let in_lava = feet_fluid == Fluid::Lava || below_fluid == Fluid::Lava;
 
+        let tier = |lvl: u8| -> i32 {
+            if lvl >= 7 {
+                2
+            } else if lvl >= 4 {
+                1
+            } else {
+                0
+            }
+        };
+
+        // Reliquified Artifacts: passive XP gain every 5s for equipped Artifacts & Relics
+        if self.world.game_time % 100 == 0 {
+            let equipped: Vec<String> = self
+                .curios
+                .slots
+                .iter()
+                .filter_map(|s| s.as_ref().map(|st| st.item.to_string()))
+                .filter(|id| id.starts_with("artifacts:") || id.starts_with("relics:"))
+                .collect();
+            for id in equipped {
+                self.add_relic_xp(&id, 5);
+            }
+        }
+
         if self.has_curio("artifacts:snorkel") {
             self.potions.effects.add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
         }
@@ -124,13 +152,16 @@ impl Game<'_> {
             self.potions.effects.add(EffectInstance::new("invisibility", 25, 0).with_flags(false, false));
         }
         if self.has_curio("artifacts:crystal_heart") {
-            self.potions.effects.add(EffectInstance::new("health_boost", 40, 2).with_flags(false, false));
+            let amp = 2 + tier(self.relic_level("artifacts:crystal_heart"));
+            self.potions.effects.add(EffectInstance::new("health_boost", 40, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:bunny_hoppers") {
-            self.potions.effects.add(EffectInstance::new("jump_boost", 25, 1).with_flags(false, false));
+            let amp = 1 + tier(self.relic_level("artifacts:bunny_hoppers"));
+            self.potions.effects.add(EffectInstance::new("jump_boost", 25, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:running_shoes") && sprinting {
-            self.potions.effects.add(EffectInstance::new("speed", 25, 1).with_flags(false, false));
+            let amp = 1 + tier(self.relic_level("artifacts:running_shoes"));
+            self.potions.effects.add(EffectInstance::new("speed", 25, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:flippers") && in_water {
             self.potions.effects.add(EffectInstance::new("dolphins_grace", 25, 0).with_flags(false, false));
@@ -139,17 +170,22 @@ impl Game<'_> {
             || self.has_curio("artifacts:feral_claws")
             || self.has_curio("artifacts:onion_ring")
         {
-            self.potions.effects.add(EffectInstance::new("haste", 25, 0).with_flags(false, false));
+            let lvl = self
+                .relic_level("artifacts:digging_claws")
+                .max(self.relic_level("artifacts:feral_claws"));
+            self.potions.effects.add(EffectInstance::new("haste", 25, tier(lvl)).with_flags(false, false));
         }
         if self.has_curio("artifacts:power_glove") {
-            self.potions.effects.add(EffectInstance::new("strength", 25, 0).with_flags(false, false));
+            let amp = tier(self.relic_level("artifacts:power_glove"));
+            self.potions.effects.add(EffectInstance::new("strength", 25, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:lucky_scarf")
             || self.has_curio("artifacts:novelty_drinking_hat")
             || self.has_curio("artifacts:anglers_hat")
             || self.has_curio("artifacts:superstitious_hat")
         {
-            self.potions.effects.add(EffectInstance::new("luck", 25, 0).with_flags(false, false));
+            let amp = tier(self.relic_level("artifacts:lucky_scarf"));
+            self.potions.effects.add(EffectInstance::new("luck", 25, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:villager_hat") {
             self.potions.effects.add(EffectInstance::new("hero_of_the_village", 25, 0).with_flags(false, false));
@@ -223,9 +259,15 @@ impl Game<'_> {
             && self.has_curio("artifacts:cloud_in_a_bottle")
         {
             self.artifacts.used_double_jump = true;
+            let boost = match tier(self.relic_level("artifacts:cloud_in_a_bottle")) {
+                2 => 0.60,
+                1 => 0.52,
+                _ => 0.45,
+            };
             if let Some(pl) = self.player.as_mut() {
-                pl.velocity.y = 0.45;
+                pl.velocity.y = boost;
             }
+            self.add_relic_xp("artifacts:cloud_in_a_bottle", 10);
             self.spawn_mob_particles(ParticleType::Cloud, [ppos.x, ppos.y, ppos.z], 0.4, 12);
             self.emit_sound("minecraft:entity.ender_dragon.flap", [ppos.x, ppos.y, ppos.z], 0.5, 1.4);
         } else if self.has_curio("artifacts:helium_flamingo") {
@@ -239,12 +281,17 @@ impl Game<'_> {
         self.artifacts.prev_sneaking = sneaking;
 
         if self.has_curio("artifacts:universal_attractor") {
+            let max_d2 = match tier(self.relic_level("artifacts:universal_attractor")) {
+                2 => 196.0,
+                1 => 100.0,
+                _ => 49.0,
+            };
             for item in &mut self.dropped {
                 let dx = ppos.x - item.position.x;
                 let dy = (ppos.y + 0.75) - item.position.y;
                 let dz = ppos.z - item.position.z;
                 let d2 = dx * dx + dy * dy + dz * dz;
-                if d2 > 0.25 && d2 < 49.0 {
+                if d2 > 0.25 && d2 < max_d2 {
                     let inv = 0.12 / d2.sqrt();
                     item.velocity.x += dx * inv;
                     item.velocity.y += dy * inv;

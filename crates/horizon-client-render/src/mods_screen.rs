@@ -281,7 +281,7 @@ impl ModsScreen {
         }
         for (index, installed) in mods.installed.iter().enumerate() {
             // Waystones, Alex's Mobs & Archie's Dinosaurs are integrated natively into Absolute Minecraft; hide bundled entries from Mods UI.
-            if matches!(installed.id.as_str(), "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics") {
+            if matches!(installed.id.as_str(), "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics" | "reliquified_artifacts") {
                 continue;
             }
             let info = mods.info.get(&installed.id);

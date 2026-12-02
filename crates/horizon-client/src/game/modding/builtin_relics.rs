@@ -44,6 +44,16 @@ impl Game<'_> {
                 self.spawn_orbs(at, 45);
                 self.emit_sound("minecraft:entity.experience_orb.pickup", at, 0.9, 1.0);
             }
+            let equipped: Vec<String> = self
+                .curios
+                .slots
+                .iter()
+                .filter_map(|s| s.as_ref().map(|st| st.item.to_string()))
+                .filter(|id| id.starts_with("artifacts:") || id.starts_with("relics:"))
+                .collect();
+            for id in equipped {
+                self.add_relic_xp(&id, 150);
+            }
             if !self.creative {
                 self.consume_held();
             }

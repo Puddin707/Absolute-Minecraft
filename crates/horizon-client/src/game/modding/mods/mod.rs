@@ -198,7 +198,7 @@ impl ModsState {
                 bases.push(ancestor.to_path_buf());
             }
         }
-        for builtin_dir in ["waystones", "alexsmobs", "archies_dinosaurs", "curios", "artifacts", "relics"] {
+        for builtin_dir in ["waystones", "alexsmobs", "archies_dinosaurs", "curios", "artifacts", "relics", "reliquified_artifacts"] {
             all_enabled.insert(builtin_dir.to_owned());
             let private_builtin = horizon_client::logging::private_home()
                 .join("builtin-mods")
@@ -208,7 +208,7 @@ impl ModsState {
             }
         }
         for base in bases {
-            for builtin_dir in ["waystones", "alexsmobs", "archies_dinosaurs", "curios", "artifacts", "relics"] {
+            for builtin_dir in ["waystones", "alexsmobs", "archies_dinosaurs", "curios", "artifacts", "relics", "reliquified_artifacts"] {
                 let path = base.join("horizon-mods").join(builtin_dir);
                 if path.is_dir() && !dev.iter().any(|p| p.ends_with(builtin_dir)) {
                     dev.push(path);
@@ -854,7 +854,7 @@ pub(super) fn content_overlay(
         };
         match mod_content::accept_mod(&mut mods, candidate, known) {
             Ok(_) if source.content_only => {
-                if !matches!(m.id.as_str(), "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics") {
+                if !matches!(m.id.as_str(), "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics" | "reliquified_artifacts") {
                     content_mods.push(horizon_client::save::level_mods::ModRecord {
                         id: m.id.clone(),
                         version: m.version.clone(),

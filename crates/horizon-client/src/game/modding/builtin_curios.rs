@@ -11,6 +11,7 @@ use horizon_client::{
     text::Text,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub const CURIOS_SLOT_COUNT: usize = 30;
@@ -32,6 +33,7 @@ struct SavedCurioEntry {
 pub(crate) struct CuriosState {
     pub slots: Vec<Option<ItemStack>>,
     pub open: bool,
+    pub relic_xp: HashMap<String, u32>,
     loaded_dir: Option<PathBuf>,
 }
 
@@ -40,9 +42,24 @@ impl Default for CuriosState {
         Self {
             slots: vec![None; CURIOS_SLOT_COUNT],
             open: false,
+            relic_xp: HashMap::new(),
             loaded_dir: None,
         }
     }
+}
+
+pub(crate) fn level_from_xp(xp: u32) -> (u8, u32, u32) {
+    let mut lvl: u8 = 1;
+    let mut rem = xp;
+    while lvl < 10 {
+        let req = 100 * u32::from(lvl);
+        if rem < req {
+            return (lvl, rem, req);
+        }
+        rem -= req;
+        lvl += 1;
+    }
+    (10, rem, 1000)
 }
 
 fn is_curio_item(item: &str) -> bool {
@@ -69,6 +86,35 @@ impl Game<'_> {
             .count()
     }
 
+    pub(crate) fn relic_level(&self, item_id: &str) -> u8 {
+        let xp = self.curios.relic_xp.get(item_id).copied().unwrap_or(0);
+        level_from_xp(xp).0
+    }
+
+    pub(crate) fn add_relic_xp(&mut self, item_id: &str, amount: u32) {
+        if amount == 0 {
+            return;
+        }
+        let prev_xp = self.curios.relic_xp.get(item_id).copied().unwrap_or(0);
+        let prev_lvl = level_from_xp(prev_xp).0;
+        let next_xp = prev_xp.saturating_add(amount);
+        let next_lvl = level_from_xp(next_xp).0;
+        self.curios.relic_xp.insert(item_id.to_owned(), next_xp);
+        if next_lvl > prev_lvl {
+            if let Some(p) = self.player.as_ref() {
+                self.emit_sound(
+                    "minecraft:entity.player.levelup",
+                    [p.position.x, p.position.y + 1.0, p.position.z],
+                    0.8,
+                    1.2,
+                );
+            }
+            self.save_curios_to_disk();
+        } else if next_xp / 50 > prev_xp / 50 {
+            self.save_curios_to_disk();
+        }
+    }
+
     fn curios_save_path(&self) -> Option<PathBuf> {
         let root = self.world_save_root();
         (!root.as_os_str().is_empty()).then(|| root.join("curios_slots.json"))
@@ -79,8 +125,14 @@ impl Game<'_> {
         if dir.as_os_str().is_empty() || self.curios.loaded_dir.as_ref() == Some(&dir) {
             return;
         }
-        self.curios.loaded_dir = Some(dir);
+        self.curios.loaded_dir = Some(dir.clone());
         self.curios.slots = vec![None; CURIOS_SLOT_COUNT];
+        self.curios.relic_xp.clear();
+        if let Ok(raw) = std::fs::read_to_string(dir.join("reliquified_xp.json"))
+            && let Ok(map) = serde_json::from_str::<HashMap<String, u32>>(&raw)
+        {
+            self.curios.relic_xp = map;
+        }
         let Some(path) = self.curios_save_path() else {
             return;
         };
@@ -119,6 +171,12 @@ impl Game<'_> {
             .collect();
         if let Ok(json) = serde_json::to_string_pretty(&entries) {
             let _ = std::fs::write(path, json);
+        }
+        let xp_path = self.world_save_root().join("reliquified_xp.json");
+        if !self.world_save_root().as_os_str().is_empty()
+            && let Ok(json) = serde_json::to_string_pretty(&self.curios.relic_xp)
+        {
+            let _ = std::fs::write(xp_path, json);
         }
     }
 
@@ -286,7 +344,15 @@ impl Game<'_> {
         if let Some(idx) = hovered_slot
             && let Some(stack) = self.curios.slots[idx].clone()
         {
-            let lines = self.stack_tooltip_lines(&stack, false, false);
+            let mut lines = self.stack_tooltip_lines(&stack, false, false);
+            if stack.item.starts_with("artifacts:") || stack.item.starts_with("relics:") {
+                let xp = self.curios.relic_xp.get(&*stack.item).copied().unwrap_or(0);
+                let (lvl, rem, req) = level_from_xp(xp);
+                lines.push((
+                    Text::literal(format!("Relic Lv. {lvl} ({rem}/{req} XP)")),
+                    0xFFFF_D455,
+                ));
+            }
             if !lines.is_empty() {
                 self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
             }
