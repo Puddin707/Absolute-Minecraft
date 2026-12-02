@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/chorusoatl_spawn_egg"
+                 },
+    "parent":  "minecraft:item/generated"
+}

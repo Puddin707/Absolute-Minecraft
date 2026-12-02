@@ -15,6 +15,7 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) obsidi_charge_cooldown: HashMap<u32, u16>,
     pub(crate) sculkraptor_spit_cooldown: HashMap<u32, u16>,
     pub(crate) sculksaur_burst_cooldown: HashMap<u32, u16>,
+    pub(crate) chorus_spit_cooldown: HashMap<u32, u16>,
     pub(crate) prev_sneak_held: bool,
     pub(crate) last_sneak_tap_tick: i64,
 }
@@ -86,6 +87,71 @@ impl Game<'_> {
                 }
                 for at in buffed {
                     self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
+                }
+            }
+            return Ok(true);
+        }
+
+        if &*stack.item == "ec_ad:chorus_scythe" {
+            if self.cooldowns.is_on_cooldown("ec_ad:chorus_scythe") {
+                return Ok(true);
+            }
+            let Some(p) = self.player.as_ref() else {
+                return Ok(false);
+            };
+            let ppos = p.position;
+            let r = p.yaw.to_radians();
+            let look = (-f64::from(r.sin()), f64::from(r.cos()));
+            let pat = [ppos.x, ppos.y + 1.0, ppos.z];
+            self.add_cooldown("ec_ad:chorus_scythe".into(), 600);
+            self.emit_sound("ec_ad:item.chorus_scythe.spin", pat, 3.0, 1.0);
+            self.spawn_mob_particles(ParticleType::SweepAttack, pat, 2.5, 16);
+            self.swing_arm();
+            self.award_stat("used", "ec_ad:chorus_scythe", 1);
+
+            if self.remote.is_none() {
+                let owner = self
+                    .collect_live_players()
+                    .first()
+                    .map(|lp| lp.uuid)
+                    .or(self.level.player_uuid);
+                let mut targets: Vec<(u32, f64, f64)> = Vec::new();
+                for m in &self.mobs {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    if m.extra.tame && m.extra.owner.is_some() && m.extra.owner == owner {
+                        continue;
+                    }
+                    let dx = m.position.x - ppos.x;
+                    let dy = m.position.y - ppos.y;
+                    let dz = m.position.z - ppos.z;
+                    if dx * dx + dy * dy + dz * dz <= 36.0 {
+                        let horiz = (dx * dx + dz * dz).sqrt();
+                        let (nx, nz) = if horiz > 1e-4 {
+                            (dx / horiz, dz / horiz)
+                        } else {
+                            look
+                        };
+                        targets.push((m.id, nx, nz));
+                    }
+                }
+                for (tid, nx, nz) in targets {
+                    let hit = self.mob_hits_mob(
+                        tid,
+                        15.0,
+                        Damage {
+                            kind: DamageKind::MaceSmash,
+                            attacker: Some(Who::Player),
+                            from: Some([ppos.x, ppos.y, ppos.z]),
+                            attacker_species: None,
+                        },
+                    );
+                    if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
+                        t.velocity.x += nx * 1.2;
+                        t.velocity.y += 0.9;
+                        t.velocity.z += nz * 1.2;
+                    }
                 }
             }
             return Ok(true);
@@ -165,6 +231,7 @@ impl Game<'_> {
             "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:sculkraptor.idle"),
             "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:sculksaur.spawn"),
             "ec_ad:coralosaur_spawn_egg" => ("ec_ad:coralosaur", "ec_ad:coralosaur.idle"),
+            "ec_ad:chorusoatl_spawn_egg" => ("ec_ad:chorusoatl", "ec_ad:chorusoatl.idle"),
             _ => return Ok(false),
         };
         let Some(hit) = block_hit else {
@@ -200,6 +267,7 @@ impl Game<'_> {
                 | "ec_ad:obsidiceratops"
                 | "ec_ad:sculkraptor"
                 | "ec_ad:coralosaur"
+                | "ec_ad:chorusoatl"
         ) {
             return Ok(false);
         }
@@ -430,6 +498,71 @@ impl Game<'_> {
                     0.85,
                     if sit { 0.85 } else { 1.15 },
                 );
+                self.swing_arm();
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+
+        if kind_id == "ec_ad:chorusoatl" {
+            if held_item == "minecraft:chorus_fruit" {
+                if !self.mobs[idx].extra.tame {
+                    let owner = self
+                        .collect_live_players()
+                        .first()
+                        .map(|p| p.uuid)
+                        .or(self.level.player_uuid)
+                        .unwrap_or([0, 0, 0, 1]);
+                    self.consume_held();
+                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                        self.mobs[idx].extra.tame = true;
+                        self.mobs[idx].extra.owner = Some(owner);
+                        self.mobs[idx].extra.sitting = false;
+                        self.mobs[idx].extra.sitting_pose = false;
+                        self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
+                        self.emit_sound("ec_ad:chorusoatl.tame", at, 1.0, 1.0);
+                    } else {
+                        self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
+                        self.emit_sound("ec_ad:chorusoatl.idle", at, 0.9, 1.0);
+                    }
+                    self.swing_arm();
+                    return Ok(true);
+                }
+
+                let max_hp = self.mobs[idx].kind.max_health;
+                if self.mobs[idx].health < max_hp {
+                    self.mobs[idx].health = (self.mobs[idx].health + 10.0).min(max_hp);
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
+                    self.emit_sound("ec_ad:chorusoatl.idle", at, 0.9, 1.15);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+
+                if !self.mobs[idx].is_baby()
+                    && self.mobs[idx].extra.in_love <= 0
+                    && self.mobs[idx].extra.age == 0
+                {
+                    self.mobs[idx].extra.in_love = 600;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+            }
+
+            if self.mobs[idx].extra.tame {
+                if sneaking || self.mobs[idx].is_baby() {
+                    let sit = !self.mobs[idx].extra.sitting;
+                    self.mobs[idx].extra.sitting = sit;
+                    self.mobs[idx].extra.sitting_pose = sit;
+                    self.mobs[idx].nav_stop();
+                    self.emit_sound("ec_ad:chorusoatl.idle", at, 0.85, if sit { 0.85 } else { 1.15 });
+                } else {
+                    self.mobs[idx].extra.sitting = false;
+                    self.mobs[idx].extra.sitting_pose = false;
+                    self.start_riding(mob_id);
+                }
                 self.swing_arm();
                 return Ok(true);
             }
@@ -884,6 +1017,61 @@ impl Game<'_> {
                 self.archies_dinosaurs.last_sneak_tap_tick = now;
             }
         }
+
+        // 7. Chorusoatl full armor set bonus: double-tap Sneak teleports forward up to 16 blocks (15s CD).
+        let full_chorus = self.armor[0]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "ec_ad:chorusoatl_helmet")
+            && self.armor[1]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:chorusoatl_chestplate")
+            && self.armor[2]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:chorusoatl_leggings")
+            && self.armor[3]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:chorusoatl_boots");
+        if full_chorus && sneak_edge {
+            let now = self.world.game_time;
+            if now - self.archies_dinosaurs.last_sneak_tap_tick <= 8
+                && !self.cooldowns.is_on_cooldown("ec_ad:chorusoatl_armor")
+                && let Some(p) = self.player.as_mut()
+            {
+                let yaw = p.yaw.to_radians();
+                let pitch = p.pitch.to_radians();
+                let dir_x = -f64::from(yaw.sin() * pitch.cos());
+                let dir_y = -f64::from(pitch.sin());
+                let dir_z = f64::from(yaw.cos() * pitch.cos());
+                let start = p.position;
+                let mut best = start;
+                let facts = self.res.facts();
+                for step in 1..=16 {
+                    let d = step as f64;
+                    let nx = start.x + dir_x * d;
+                    let ny = start.y + dir_y * d;
+                    let nz = start.z + dir_z * d;
+                    let bx = nx.floor() as i32;
+                    let by = ny.floor() as i32;
+                    let bz = nz.floor() as i32;
+                    let feet = self.world.block(bx, by, bz);
+                    let head = self.world.block(bx, by + 1, bz);
+                    if !facts.is_air(feet) && facts.get(feet).fluid == Fluid::None {
+                        break;
+                    }
+                    if !facts.is_air(head) && facts.get(head).fluid == Fluid::None {
+                        break;
+                    }
+                    best = Vec3::new(nx, ny, nz);
+                }
+                p.position = best;
+                p.fall_distance = 0.0;
+                let pat = [best.x, best.y + 1.0, best.z];
+                self.add_cooldown("ec_ad:chorusoatl_armor".into(), 300);
+                self.emit_sound("minecraft:entity.enderman.teleport", pat, 1.2, 1.0);
+                self.spawn_mob_particles(ParticleType::Portal, pat, 1.0, 20);
+            }
+            self.archies_dinosaurs.last_sneak_tap_tick = now;
+        }
     }
 
     fn is_mob_against_wall(&self, pos: Vec3) -> bool {
@@ -929,6 +1117,7 @@ impl Game<'_> {
                     | "ec_ad:sculkraptor"
                     | "ec_ad:sculksaur"
                     | "ec_ad:coralosaur"
+                    | "ec_ad:chorusoatl"
             ) && m.alive()
                 && !m.removed
             {
@@ -964,6 +1153,7 @@ impl Game<'_> {
                         "ec_ad:therimoss" => "ec_ad:therimoss",
                         "ec_ad:obsidiceratops" => "ec_ad:obsidiceratops",
                         "ec_ad:coralosaur" => "ec_ad:coralosaur",
+                        "ec_ad:chorusoatl" => "ec_ad:chorusoatl",
                         _ => "ec_ad:sculkraptor",
                     };
                     bred_babies.push((
@@ -993,7 +1183,8 @@ impl Game<'_> {
             let is_raptor = m.kind.id == "ec_ad:sculkraptor";
             let is_sculksaur = m.kind.id == "ec_ad:sculksaur";
             let is_coral = m.kind.id == "ec_ad:coralosaur";
-            if !is_lush && !is_theri && !is_obsidi && !is_raptor && !is_sculksaur && !is_coral {
+            let is_chorus = m.kind.id == "ec_ad:chorusoatl";
+            if !is_lush && !is_theri && !is_obsidi && !is_raptor && !is_sculksaur && !is_coral && !is_chorus {
                 continue;
             }
             if !m.alive() || m.removed {
@@ -1027,8 +1218,10 @@ impl Game<'_> {
                             "ec_ad:obsidian_horn"
                         } else if is_raptor {
                             "ec_ad:raptor_talon"
-                        } else {
+                        } else if is_coral {
                             "ec_ad:coral_rib"
+                        } else {
+                            "ec_ad:chorus_fossil"
                         };
                         drops.push((ItemStack::new(drop_id, count), at));
                     }
@@ -1089,7 +1282,7 @@ impl Game<'_> {
                         0.23
                     } else if is_theri {
                         0.27
-                    } else if is_coral {
+                    } else if is_coral || is_chorus {
                         0.32
                     } else {
                         0.24
@@ -1107,11 +1300,11 @@ impl Game<'_> {
                     m.velocity.x = (fx * fwd + rx * strf) * speed;
                     m.velocity.z = (fz * fwd + rz * strf) * speed;
                 }
-                if rider.jump > 0.0 && (m.on_ground || is_coral || (is_theri && m.extra.flag2)) {
+                if rider.jump > 0.0 && (m.on_ground || is_coral || is_chorus || (is_theri && m.extra.flag2)) {
                     m.velocity.y = if is_theri {
                         0.62
-                    } else if is_coral {
-                        0.28
+                    } else if is_coral || is_chorus {
+                        0.32
                     } else {
                         0.52
                     };
@@ -1255,12 +1448,40 @@ impl Game<'_> {
                     st.attack = (st.attack - 1.0).max(0.0);
                 }
                 citadel::set_anim_progress(m.id, *st);
-            } else {
+            } else if is_coral {
                 // Coralosaur animation progress
                 let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
                 st.begin_tick();
                 st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
                 if m.hurt_time >= 8 {
+                    st.attack = 5.0;
+                } else {
+                    st.attack = (st.attack - 1.0).max(0.0);
+                }
+                citadel::set_anim_progress(m.id, *st);
+            } else {
+                // Chorusoatl ranged chorus spit + flight anim
+                let spit_cd = self.archies_dinosaurs.chorus_spit_cooldown.entry(m.id).or_insert(0);
+                if *spit_cd > 0 {
+                    *spit_cd -= 1;
+                }
+                let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
+                st.begin_tick();
+                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                if self.remote.is_none()
+                    && let Some(Who::Mob(tid)) = m.ai.target
+                    && *spit_cd == 0
+                    && let Some(&tpos) = target_positions.get(&tid)
+                {
+                    let d2 = m.position.distance_squared(tpos);
+                    if (16.0..=256.0).contains(&d2) {
+                        *spit_cd = 80;
+                        st.attack = 5.0;
+                        sounds.push(("ec_ad:chorusoatl.spit", [m.position.x, m.position.y + 1.2, m.position.z], 1.2, 1.0));
+                        particles.push((ParticleType::Portal, [tpos.x, tpos.y + 0.8, tpos.z], 0.6, 12));
+                        theri_throws.push((m.id, tid, m.position));
+                    }
+                } else if m.hurt_time >= 8 {
                     st.attack = 5.0;
                 } else {
                     st.attack = (st.attack - 1.0).max(0.0);
@@ -1336,6 +1557,7 @@ impl Game<'_> {
             self.archies_dinosaurs.obsidi_charge_cooldown.remove(&id);
             self.archies_dinosaurs.sculkraptor_spit_cooldown.remove(&id);
             self.archies_dinosaurs.sculksaur_burst_cooldown.remove(&id);
+            self.archies_dinosaurs.chorus_spit_cooldown.remove(&id);
             citadel::remove_anim_progress(id);
         }
         for (kind, at, spread, count) in particles {
@@ -1365,6 +1587,7 @@ impl Game<'_> {
                     | "ec_ad:sculkraptor"
                     | "ec_ad:sculksaur"
                     | "ec_ad:coralosaur"
+                    | "ec_ad:chorusoatl"
             ) || !m.alive()
                 || m.removed
             {
@@ -1386,7 +1609,7 @@ impl Game<'_> {
             return;
         }
         self.archies_dinosaurs.last_spawn_tick = now;
-        if !matches!(self.dim, Dim::Overworld | Dim::Nether) || self.mobs.len() >= 250 {
+        if !matches!(self.dim, Dim::Overworld | Dim::Nether | Dim::End) || self.mobs.len() >= 250 {
             return;
         }
         let Some(p) = live_players.first() else {
@@ -1423,6 +1646,15 @@ impl Game<'_> {
             .iter()
             .filter(|m| m.alive() && m.kind.id == "ec_ad:coralosaur" && m.position.distance_squared(ppos) < 96.0 * 96.0)
             .count();
+        let chorus_nearby = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive() && m.kind.id == "ec_ad:chorusoatl" && m.position.distance_squared(ppos) < 96.0 * 96.0)
+            .count();
+
+        if self.dim == Dim::End && chorus_nearby >= 4 {
+            return;
+        }
 
         if self.dim == Dim::Overworld
             && lush_nearby >= 4
@@ -1468,6 +1700,7 @@ impl Game<'_> {
                         | "minecraft:soul_soil"
                         | "minecraft:blackstone"
                         | "minecraft:sculk"
+                        | "minecraft:end_stone"
                 ) {
                     continue;
                 }
@@ -1497,7 +1730,14 @@ impl Game<'_> {
                 .fluid
                 == Fluid::Water;
             let baby = self.world.random.next_int_bound(6).unwrap_or(1) == 0;
-            if self.dim == Dim::Nether {
+            if self.dim == Dim::End {
+                if !in_water
+                    && chorus_nearby < 4
+                    && self.spawn_alexs_mob_at("ec_ad:chorusoatl", pos, baby)
+                {
+                    break;
+                }
+            } else if self.dim == Dim::Nether {
                 if !in_water
                     && obsidi_nearby < 4
                     && (biome.contains("crimson_forest") || biome.contains("soul_sand_valley"))

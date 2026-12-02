@@ -45,5 +45,13 @@
     "item.ec_ad.coral_stew":  "Coral Stew",
     "entity.ec_ad.coralosaur":  "Coralosaur",
     "item.ec_ad.coralosaur_spawn_egg":  "Coralosaur Spawn Egg",
-    "item.ec_ad.rib_bow":  "Rib Bow"
+    "item.ec_ad.rib_bow":  "Rib Bow",
+    "item.ec_ad.chorus_fossil":  "Chorus Fossil",
+    "entity.ec_ad.chorusoatl":  "Chorusoatl",
+    "item.ec_ad.chorusoatl_spawn_egg":  "Chorusoatl Spawn Egg",
+    "item.ec_ad.chorus_scythe":  "Chorus Scythe",
+    "item.ec_ad.chorusoatl_boots":  "Chorusoatl Boots",
+    "item.ec_ad.chorusoatl_leggings":  "Chorusoatl Leggings",
+    "item.ec_ad.chorusoatl_helmet":  "Chorusoatl Helmet",
+    "item.ec_ad.chorusoatl_chestplate":  "Chorusoatl Chestplate"
 }

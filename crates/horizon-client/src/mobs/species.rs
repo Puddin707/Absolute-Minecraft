@@ -37,6 +37,7 @@ pub enum Species {
     Sculkraptor,
     Sculksaur,
     Coralosaur,
+    Chorusoatl,
     Tadpole,
     ZombieHorse,
     SkeletonHorse,
@@ -1680,6 +1681,20 @@ pub const BUILTIN: &[Def] = &[
         None,
         Baby::Scale(1.0, None)
     ),
+    def!(
+        Chorusoatl,
+        "ec_ad:chorusoatl",
+        "",
+        "ec_ad:textures/entity/chorusoatl.png",
+        A::Quadruped,
+        [
+            "ec_ad:chorusoatl.idle",
+            "ec_ad:chorusoatl.hurt",
+            "ec_ad:chorusoatl.death"
+        ],
+        Some("ec_ad:chorusoatl.step"),
+        Baby::Scale(1.0, None)
+    ),
 ];
 /// The vanilla entity type of a species (`minecraft:<name>`), or the built-in id (`alexsmobs:<name>`).
 pub fn vanilla_id(s: Species) -> &'static str {
@@ -1819,6 +1834,7 @@ impl Def {
                     | S::BlueJay
                     | S::CrimsonMosquito
                     | S::Therimoss
+                    | S::Chorusoatl
                     | S::Bee
                     | S::Ghast
                     | S::HappyGhast
@@ -1839,7 +1855,14 @@ impl Def {
             powder_snow_walkable: false,
             omnidirectional: matches!(
                 s,
-                S::Bee | S::Parrot | S::Crow | S::Fly | S::BaldEagle | S::BlueJay | S::CrimsonMosquito
+                S::Bee
+                    | S::Parrot
+                    | S::Crow
+                    | S::Fly
+                    | S::BaldEagle
+                    | S::BlueJay
+                    | S::CrimsonMosquito
+                    | S::Chorusoatl
             ),
             fire_immune: fire_immune
                 || matches!(

@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:netherite_helmet",
+  "components": {
+    "minecraft:max_damage": 350,
+    "minecraft:repairable": { "items": "ec_ad:chorus_fossil" },
+    "minecraft:equippable": { "slot": "head", "asset_id": "ec_ad:chorusoatl" },
+    "minecraft:attribute_modifiers": [
+      { "id": "minecraft:armor.head", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "head" }
+    ]
+  }
+}

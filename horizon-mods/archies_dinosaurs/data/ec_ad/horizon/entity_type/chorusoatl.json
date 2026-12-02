@@ -1,0 +1,13 @@
+{
+  "template": "minecraft:wolf",
+  "width": 1.8,
+  "height": 1.8,
+  "baby_scale": 1.0,
+  "passenger_attachments": [[0.0, 1.9, 0.0]],
+  "attributes": {
+    "minecraft:max_health": 70.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:attack_damage": 9.0,
+    "minecraft:follow_range": 40.0
+  }
+}

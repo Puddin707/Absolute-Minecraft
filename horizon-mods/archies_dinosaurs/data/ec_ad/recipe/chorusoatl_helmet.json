@@ -1,0 +1,17 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "equipment",
+    "key":  {
+                "O":  {
+                          "item":  "ec_ad:chorus_fossil"
+                      }
+            },
+    "pattern":  [
+                    "OOO",
+                    "O O"
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:chorusoatl_helmet"
+               }
+}

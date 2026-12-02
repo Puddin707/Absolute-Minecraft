@@ -390,5 +390,74 @@
                             "sounds":  [
                                            "ec_ad:mob/coralosaur/bite"
                                        ]
+                        },
+    "chorusoatl.hurt":  {
+                            "sounds":  [
+                                           "ec_ad:mob/chorusoatl/hurt1",
+                                           "ec_ad:mob/chorusoatl/hurt2",
+                                           "ec_ad:mob/chorusoatl/hurt3"
+                                       ]
+                        },
+    "chorusoatl.death":  {
+                             "sounds":  [
+                                            "ec_ad:mob/chorusoatl/death_ground"
+                                        ]
+                         },
+    "item.chorus_scythe.attack":  {
+                                      "sounds":  [
+                                                     "ec_ad:item/chorus_scythe/attack1",
+                                                     "ec_ad:item/chorus_scythe/attack2"
+                                                 ]
+                                  },
+    "chorusoatl.glide":  {
+                             "sounds":  [
+                                            "ec_ad:mob/chorusoatl/glide1",
+                                            "ec_ad:mob/chorusoatl/glide2"
+                                        ]
+                         },
+    "chorusoatl.tame":  {
+                            "sounds":  [
+                                           "ec_ad:mob/chorusoatl/tame1",
+                                           "ec_ad:mob/chorusoatl/tame2"
+                                       ]
+                        },
+    "chorusoatl.scream":  {
+                              "sounds":  [
+                                             "ec_ad:mob/chorusoatl/scream"
+                                         ]
+                          },
+    "chorusoatl.step":  {
+                            "sounds":  [
+                                           "ec_ad:mob/chorusoatl/step_light1",
+                                           "ec_ad:mob/chorusoatl/step_light2"
+                                       ]
+                        },
+    "chorusoatl.flap":  {
+                            "sounds":  [
+                                           "ec_ad:mob/chorusoatl/flap_up1",
+                                           "ec_ad:mob/chorusoatl/flap_down1"
+                                       ]
+                        },
+    "item.chorus_scythe.spin":  {
+                                    "sounds":  [
+                                                   "ec_ad:item/chorus_scythe/spin"
+                                               ]
+                                },
+    "chorusoatl.idle":  {
+                            "sounds":  [
+                                           "ec_ad:mob/chorusoatl/idle1",
+                                           "ec_ad:mob/chorusoatl/idle2",
+                                           "ec_ad:mob/chorusoatl/idle3"
+                                       ]
+                        },
+    "chorusoatl.spit":  {
+                            "sounds":  [
+                                           "ec_ad:mob/chorusoatl/spit"
+                                       ]
+                        },
+    "chorusoatl.bite":  {
+                            "sounds":  [
+                                           "ec_ad:mob/chorusoatl/bite"
+                                       ]
                         }
 }

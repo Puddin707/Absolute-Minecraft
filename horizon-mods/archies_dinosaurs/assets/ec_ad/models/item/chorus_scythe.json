@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/chorus_scythe"
+                 },
+    "parent":  "minecraft:item/handheld"
+}

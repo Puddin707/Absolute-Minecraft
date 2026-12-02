@@ -651,3 +651,63 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
+
+fn chorusoatl_compiled(baby: bool) -> &'static CompiledAstemir {
+    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
+    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
+    if baby {
+        BABY.get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/chorusoatl_baby.json"
+            ))
+        })
+    } else {
+        ADULT.get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/chorusoatl.json"
+            ))
+        })
+    }
+}
+
+pub fn chorusoatl_model(baby: bool) -> Arc<Part> {
+    chorusoatl_compiled(baby).part.clone()
+}
+
+pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
+    let compiled = chorusoatl_compiled(m.is_baby());
+    let st = anim_progress(m);
+    let age_sec = s.age / 20.0;
+
+    if !m.on_ground && !m.extra.sitting {
+        let fly_name = if s.speed > 0.15 && compiled.anims.contains_key("fly1") {
+            "fly1"
+        } else {
+            "fly_idle"
+        };
+        if let Some(anim) = compiled.anims.get(fly_name).or_else(|| compiled.anims.get("idle")) {
+            apply_astemir_anim(anim, age_sec, 1.0, p);
+        }
+    } else if s.speed > 0.08 {
+        if let Some(anim) = compiled.anims.get("walk").or_else(|| compiled.anims.get("idle")) {
+            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+        }
+    } else if let Some(anim) = compiled.anims.get("idle") {
+        apply_astemir_anim(anim, age_sec, 1.0, p);
+    }
+
+    if st.attack > 0.0 {
+        let atk_name = if !m.on_ground && compiled.anims.contains_key("fly_attack") {
+            "fly_attack"
+        } else if st.attack > 6.0 && compiled.anims.contains_key("scream") {
+            "scream"
+        } else {
+            "attack1"
+        };
+        if let Some(anim) = compiled.anims.get(atk_name).or_else(|| compiled.anims.get("attack1")) {
+            apply_astemir_anim(anim, (5.0 - st.attack.min(5.0)) * 0.12, (st.attack / 5.0).min(1.0), p);
+        }
+    }
+
+    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+}
