@@ -509,6 +509,9 @@ fn first_frame(
     (w, h, pixels): (u32, u32, Vec<u8>),
     animation: Option<&AnimationMetadata>,
 ) -> (u32, u32, Vec<u8>) {
+    if animation.is_none() && w >= h {
+        return (w, h, pixels);
+    }
     let [fw, fh] = animation.map_or([w.min(h) as i32; 2], |meta| {
         meta.frame_size(w as i32, h as i32)
     });

@@ -339,6 +339,20 @@ impl Game<'_> {
                 return Some(p);
             }
         }
+        for selected in self.mods.selected.iter() {
+            let p = selected.path.join("assets").join(ns);
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+        let private_builtin = horizon_client::logging::private_home()
+            .join("builtin-mods")
+            .join(ns)
+            .join("assets")
+            .join(ns);
+        if private_builtin.is_dir() {
+            return Some(private_builtin);
+        }
         let mut bases = vec![PathBuf::from(".")];
         if let Ok(exe) = std::env::current_exe() {
             for anc in exe.ancestors().skip(1).take(4) {
