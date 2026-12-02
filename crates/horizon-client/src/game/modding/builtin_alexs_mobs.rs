@@ -2691,11 +2691,11 @@ impl Game<'_> {
     }
 
     fn try_spawn_alexs_mobs(&mut self, now: i64, live_players: &[LivePlayerInfo]) {
-        if now - self.alexs_mobs.last_spawn_tick < 100 {
+        if now - self.alexs_mobs.last_spawn_tick < 60 {
             return;
         }
         self.alexs_mobs.last_spawn_tick = now;
-        if self.dim != Dim::Overworld || self.mobs.len() >= 120 {
+        if !matches!(self.dim, Dim::Overworld | Dim::Nether) || self.mobs.len() >= 250 {
             return;
         }
         let Some(p) = live_players.first() else {
@@ -2711,88 +2711,105 @@ impl Game<'_> {
                     && m.position.distance_squared(ppos) < 96.0 * 96.0
             })
             .count();
-        if am_count >= 6 {
+        if am_count >= 12 {
             return;
         }
 
-        let angle = self.world.random.next_float() * std::f32::consts::TAU;
-        let dist = 22.0 + self.world.random.next_float() * 20.0;
-        let x = (ppos.x + f64::from(angle.cos() * dist)).floor() as i32;
-        let z = (ppos.z + f64::from(angle.sin() * dist)).floor() as i32;
-        let base_y = (ppos.y as i32).clamp(50, 200);
+        for _attempt in 0..4 {
+            let angle = self.world.random.next_float() * std::f32::consts::TAU;
+            let dist = 18.0 + self.world.random.next_float() * 26.0;
+            let x = (ppos.x + f64::from(angle.cos() * dist)).floor() as i32;
+            let z = (ppos.z + f64::from(angle.sin() * dist)).floor() as i32;
+            let base_y = (ppos.y as i32).clamp(24, 210);
 
-        let mut surface_y = None;
-        for dy in -12..=12 {
-            let y = base_y + dy;
-            if !self.world.shape.contains_y(y) || !self.world.shape.contains_y(y + 2) {
+            let mut surface_y = None;
+            for dy in (-32..=24).rev() {
+                let y = base_y + dy;
+                if !self.world.shape.contains_y(y) || !self.world.shape.contains_y(y + 2) {
+                    continue;
+                }
+                let ground = self.world.block(x, y, z);
+                let above1 = self.world.block(x, y + 1, z);
+                let above2 = self.world.block(x, y + 2, z);
+                let facts = self.res.facts();
+                let fg = facts.get(ground);
+                let f1 = facts.get(above1);
+                let f2 = facts.get(above2);
+                let open_land = (facts.is_air(above1) || (f1.replaceable && f1.fluid == Fluid::None))
+                    && (facts.is_air(above2) || (f2.replaceable && f2.fluid == Fluid::None));
+                let open_water = f1.fluid == Fluid::Water && f2.fluid == Fluid::Water;
+                if (open_land || open_water)
+                    && matches!(
+                        &*fg.name,
+                        "minecraft:grass_block"
+                            | "minecraft:dirt"
+                            | "minecraft:podzol"
+                            | "minecraft:coarse_dirt"
+                            | "minecraft:sand"
+                            | "minecraft:red_sand"
+                            | "minecraft:terracotta"
+                            | "minecraft:stone"
+                            | "minecraft:deepslate"
+                            | "minecraft:granite"
+                            | "minecraft:diorite"
+                            | "minecraft:andesite"
+                            | "minecraft:tuff"
+                            | "minecraft:gravel"
+                            | "minecraft:mud"
+                            | "minecraft:snow_block"
+                            | "minecraft:crimson_nylium"
+                            | "minecraft:netherrack"
+                    )
+                {
+                    surface_y = Some(y + 1);
+                    break;
+                }
+            }
+            let Some(sy) = surface_y else {
                 continue;
-            }
-            let ground = self.world.block(x, y, z);
-            let above1 = self.world.block(x, y + 1, z);
-            let above2 = self.world.block(x, y + 2, z);
-            let facts = self.res.facts();
-            if facts.is_air(above1)
-                && facts.is_air(above2)
-                && matches!(
-                    &*facts.get(ground).name,
-                    "minecraft:grass_block"
-                        | "minecraft:dirt"
-                        | "minecraft:podzol"
-                        | "minecraft:coarse_dirt"
-                        | "minecraft:sand"
-                        | "minecraft:red_sand"
-                        | "minecraft:terracotta"
-                        | "minecraft:stone"
-                        | "minecraft:deepslate"
-                        | "minecraft:granite"
-                        | "minecraft:diorite"
-                        | "minecraft:andesite"
-                        | "minecraft:tuff"
-                        | "minecraft:gravel"
-                        | "minecraft:mud"
-                )
-            {
-                surface_y = Some(y + 1);
-                break;
-            }
-        }
-        let Some(sy) = surface_y else {
-            return;
-        };
-        let light = self.world.light(x, sy, z);
-        let light_lvl = (light & 0x0F).max(light >> 4);
-        let in_water = self.res.facts().get(self.world.block(x, sy, z)).fluid == Fluid::Water;
+            };
+            let light = self.world.light(x, sy, z);
+            let light_lvl = (light & 0x0F).max(light >> 4);
+            let in_water = self.res.facts().get(self.world.block(x, sy, z)).fluid == Fluid::Water;
 
-        let Some(biome) = self.biome_name_at(Vec3::new(x as f64, sy as f64, z as f64)) else {
-            return;
-        };
-        let ground_name = &*self.res.facts().get(self.world.block(x, sy - 1, z)).name;
-        let roll_f32 = self.world.random.next_float();
-        let roll_u32 = self.world.random.next_int_bound(120).unwrap_or(0) as u32;
-        let mut candidate = pack1::pick_alexs_mobs_biome_spawn(
-            self.dim, &biome, sy, light_lvl, in_water, roll_f32, roll_u32,
-        );
-        if candidate.is_none() && light_lvl > 8 {
-            let bear_ground = matches!(
-                ground_name,
-                "minecraft:grass_block" | "minecraft:dirt" | "minecraft:podzol" | "minecraft:coarse_dirt"
+            let Some(biome) = self.biome_name_at(Vec3::new(x as f64, sy as f64, z as f64)) else {
+                continue;
+            };
+            let ground_name = &*self.res.facts().get(self.world.block(x, sy - 1, z)).name;
+            let roll_f32 = self.world.random.next_float();
+            let roll_u32 = self.world.random.next_int_bound(120).unwrap_or(0) as u32;
+            let mut candidate = pack1::pick_alexs_mobs_biome_spawn(
+                self.dim, &biome, sy, light_lvl, in_water, roll_f32, roll_u32,
             );
-            if biome.contains("taiga") || biome.contains("grove") || biome.contains("forest") {
-                candidate = Some(if bear_ground && roll_u32.is_multiple_of(3) {
-                    "alexsmobs:grizzly_bear"
-                } else {
-                    "alexsmobs:crow"
-                });
+            if candidate.is_none() && self.dim == Dim::Overworld && !in_water && light_lvl > 8 {
+                let bear_ground = matches!(
+                    ground_name,
+                    "minecraft:grass_block" | "minecraft:dirt" | "minecraft:podzol" | "minecraft:coarse_dirt"
+                );
+                if biome.contains("taiga")
+                    || biome.contains("grove")
+                    || biome.contains("forest")
+                    || biome.contains("jungle")
+                {
+                    candidate = Some(if bear_ground && roll_u32.is_multiple_of(3) {
+                        "alexsmobs:grizzly_bear"
+                    } else {
+                        "alexsmobs:crow"
+                    });
+                }
             }
-        }
 
-        if let Some(entity_id) = candidate {
-            let pos = Vec3::new(x as f64 + 0.5, sy as f64, z as f64 + 0.5);
-            if self.spawn_alexs_mob_at(entity_id, pos, false) && entity_id == "alexsmobs:grizzly_bear" {
-                let cubs = self.world.random.next_int_bound(3).unwrap_or(0);
-                for c in 0..cubs {
-                    let cub_pos = Vec3::new(pos.x + 1.5 + c as f64, pos.y, pos.z + 1.2);
-                    let _ = self.spawn_alexs_mob_at("alexsmobs:grizzly_bear", cub_pos, true);
+            if let Some(entity_id) = candidate {
+                let pos = Vec3::new(x as f64 + 0.5, sy as f64, z as f64 + 0.5);
+                if self.spawn_alexs_mob_at(entity_id, pos, false) {
+                    if entity_id == "alexsmobs:grizzly_bear" {
+                        let cubs = self.world.random.next_int_bound(3).unwrap_or(0);
+                        for c in 0..cubs {
+                            let cub_pos = Vec3::new(pos.x + 1.5 + c as f64, pos.y, pos.z + 1.2);
+                            let _ = self.spawn_alexs_mob_at("alexsmobs:grizzly_bear", cub_pos, true);
+                        }
+                    }
+                    break;
                 }
             }
         }

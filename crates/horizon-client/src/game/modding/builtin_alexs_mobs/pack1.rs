@@ -2219,7 +2219,12 @@ pub(super) fn pick_alexs_mobs_biome_spawn(
             "alexsmobs:bald_eagle"
         });
     }
-    if biome.contains("forest") || biome.contains("birch") || biome.contains("taiga") {
+    if biome.contains("forest")
+        || biome.contains("birch")
+        || biome.contains("taiga")
+        || biome.contains("jungle")
+        || biome.contains("cherry")
+    {
         return Some(match roll_u32 % 5 {
             0 => "alexsmobs:grizzly_bear",
             1 => "alexsmobs:raccoon",
@@ -2228,7 +2233,11 @@ pub(super) fn pick_alexs_mobs_biome_spawn(
             _ => "alexsmobs:crow",
         });
     }
-    if biome.contains("plains") || biome.contains("swamp") {
+    if biome.contains("plains")
+        || biome.contains("swamp")
+        || biome.contains("beach")
+        || biome.contains("river")
+    {
         return Some(match roll_u32 % 4 {
             0 => "alexsmobs:raccoon",
             1 => "alexsmobs:fly",
