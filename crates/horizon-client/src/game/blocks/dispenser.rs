@@ -2485,6 +2485,9 @@ impl Game<'_> {
 /// A tipped arrow's lasting effect at an eighth of the potion's duration
 /// (`Arrow.doPostHurtEffects`).
 pub(super) fn tipped_effect(stack: &ItemStack) -> Option<(&'static str, i32)> {
+    if &*stack.item == "ec_ad:ooze_tipped_arrow" {
+        return Some(("minecraft:slowness", 300));
+    }
     stack
         .potion()
         .and_then(horizon_client::brewing::potion)

@@ -1866,4 +1866,53 @@ impl Game<'_> {
             }
         }
     }
+
+    /// Deterministically scatters small `ec_ad:amber_ore` veins in newly generated Overworld chunks.
+    pub(in crate::game) fn generate_amber_ore_in_chunk(&mut self, key: (i32, i32)) {
+        if self.dim != Dim::Overworld {
+            return;
+        }
+        let Some(ore_state) = self.pack.assets.registry.default_state("ec_ad:amber_ore") else {
+            return;
+        };
+        let (cx, cz) = key;
+        let mut h = (cx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (cz as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            ^ (self.level.seed as u64);
+        let mut next_u32 = || -> u32 {
+            h ^= h >> 30;
+            h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            h ^= h >> 27;
+            h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+            h ^= h >> 31;
+            (h >> 32) as u32
+        };
+
+        let veins = 3 + (next_u32() % 4) as usize;
+        let mut placements: Vec<[i32; 3]> = Vec::new();
+        for _ in 0..veins {
+            let bx = cx * 16 + (next_u32() % 14) as i32 + 1;
+            let by = -24 + (next_u32() % 72) as i32;
+            let bz = cz * 16 + (next_u32() % 14) as i32 + 1;
+            let size = 3 + (next_u32() % 4) as usize;
+            for step in 0..size {
+                let ox = ((step as u32).wrapping_add(next_u32()) % 3) as i32 - 1;
+                let oy = ((next_u32()) % 2) as i32;
+                let oz = ((next_u32()) % 3) as i32 - 1;
+                let (px, py, pz) = (bx + ox, by + oy, bz + oz);
+                let name = &*self.res.facts().get(self.world.block(px, py, pz)).name;
+                if matches!(name, "minecraft:stone" | "minecraft:deepslate") {
+                    placements.push([px, py, pz]);
+                }
+            }
+        }
+        if placements.is_empty() {
+            return;
+        }
+        self.with_level(|b, level, ticks| {
+            for [px, py, pz] in placements {
+                b.set_block(level, ticks, BlockPos::new(px, py, pz), ore_state, 276);
+            }
+        });
+    }
 }

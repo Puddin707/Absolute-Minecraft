@@ -61,6 +61,7 @@ impl Game<'_> {
                     }
                 }
             });
+            self.generate_amber_ore_in_chunk(key);
         }
         self.process_level_events()
     }
