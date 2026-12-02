@@ -160,6 +160,7 @@ pub fn is_citadel_type(id: &str) -> bool {
             | "ec_ad:lushsaur"
             | "ec_ad:therimoss"
             | "ec_ad:obsidiceratops"
+            | "ec_ad:sculkraptor"
     ) || pack1_models::is_pack1_citadel_type(id)
 }
 
@@ -764,6 +765,8 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         "ec_ad:therimoss_baby" => Some(astemir::therimoss_model(true)),
         "ec_ad:obsidiceratops" => Some(astemir::obsidiceratops_model(false)),
         "ec_ad:obsidiceratops_baby" => Some(astemir::obsidiceratops_model(true)),
+        "ec_ad:sculkraptor" => Some(astemir::sculkraptor_model(false)),
+        "ec_ad:sculkraptor_baby" => Some(astemir::sculkraptor_model(true)),
         _ => pack1_models::model(id),
     }
 }
@@ -803,6 +806,11 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             ("ec_ad:obsidiceratops_baby#main", "ec_ad:entity/obsidiceratops_baby")
         } else {
             ("ec_ad:obsidiceratops#main", "ec_ad:entity/obsidiceratops")
+        }),
+        "ec_ad:sculkraptor" => Some(if m.is_baby() {
+            ("ec_ad:sculkraptor_baby#main", "ec_ad:entity/sculkraptor_baby")
+        } else {
+            ("ec_ad:sculkraptor#main", "ec_ad:entity/sculkraptor")
         }),
         _ => pack1_models::body(m),
     }
@@ -1153,6 +1161,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "ec_ad:lushsaur" => astemir::anim_lushsaur(m, s, p),
         "ec_ad:therimoss" => astemir::anim_therimoss(m, s, p),
         "ec_ad:obsidiceratops" => astemir::anim_obsidiceratops(m, s, p),
+        "ec_ad:sculkraptor" => astemir::anim_sculkraptor(m, s, p),
         _ => {
             pack1_models::setup_anim(m, s, p);
         }

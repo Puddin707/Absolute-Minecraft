@@ -13,6 +13,7 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) roar_cooldown: HashMap<u32, u16>,
     pub(crate) theri_throw_cooldown: HashMap<u32, u16>,
     pub(crate) obsidi_charge_cooldown: HashMap<u32, u16>,
+    pub(crate) sculkraptor_spit_cooldown: HashMap<u32, u16>,
     pub(crate) prev_sneak_held: bool,
     pub(crate) last_sneak_tap_tick: i64,
 }
@@ -160,6 +161,7 @@ impl Game<'_> {
             "ec_ad:obsidiceratops_spawn_egg" => {
                 ("ec_ad:obsidiceratops", "ec_ad:obsidiceratops.idle")
             }
+            "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:sculkraptor.idle"),
             _ => return Ok(false),
         };
         let Some(hit) = block_hit else {
@@ -190,7 +192,7 @@ impl Game<'_> {
         let kind_id = self.mobs[idx].kind.id.clone();
         if !matches!(
             kind_id.as_str(),
-            "ec_ad:lushsaur" | "ec_ad:therimoss" | "ec_ad:obsidiceratops"
+            "ec_ad:lushsaur" | "ec_ad:therimoss" | "ec_ad:obsidiceratops" | "ec_ad:sculkraptor"
         ) {
             return Ok(false);
         }
@@ -353,6 +355,74 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting_pose = false;
                     self.start_riding(mob_id);
                 }
+                self.swing_arm();
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+
+        if kind_id == "ec_ad:sculkraptor" {
+            let is_food = matches!(
+                held_item.as_str(),
+                "minecraft:echo_shard" | "minecraft:sculk_vein" | "minecraft:rotten_flesh"
+            );
+            if is_food {
+                if !self.mobs[idx].extra.tame {
+                    let owner = self
+                        .collect_live_players()
+                        .first()
+                        .map(|p| p.uuid)
+                        .or(self.level.player_uuid)
+                        .unwrap_or([0, 0, 0, 1]);
+                    self.consume_held();
+                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                        self.mobs[idx].extra.tame = true;
+                        self.mobs[idx].extra.owner = Some(owner);
+                        self.mobs[idx].extra.sitting = false;
+                        self.mobs[idx].extra.sitting_pose = false;
+                        self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 7);
+                        self.emit_sound("ec_ad:sculkraptor.idle", at, 1.0, 1.2);
+                    } else {
+                        self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
+                        self.emit_sound("ec_ad:sculkraptor.sniff", at, 0.9, 1.0);
+                    }
+                    self.swing_arm();
+                    return Ok(true);
+                }
+
+                let max_hp = self.mobs[idx].kind.max_health;
+                if self.mobs[idx].health < max_hp {
+                    self.mobs[idx].health = (self.mobs[idx].health + 6.0).min(max_hp);
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.5, 4);
+                    self.emit_sound("ec_ad:sculkraptor.idle", at, 0.9, 1.15);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+
+                if !self.mobs[idx].is_baby()
+                    && self.mobs[idx].extra.in_love <= 0
+                    && self.mobs[idx].extra.age == 0
+                {
+                    self.mobs[idx].extra.in_love = 600;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 7);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+            }
+
+            if self.mobs[idx].extra.tame {
+                let sit = !self.mobs[idx].extra.sitting;
+                self.mobs[idx].extra.sitting = sit;
+                self.mobs[idx].extra.sitting_pose = sit;
+                self.mobs[idx].nav_stop();
+                self.emit_sound(
+                    "ec_ad:sculkraptor.sniff",
+                    at,
+                    0.85,
+                    if sit { 0.85 } else { 1.15 },
+                );
                 self.swing_arm();
                 return Ok(true);
             }
@@ -647,7 +717,10 @@ impl Game<'_> {
         for m in &self.mobs {
             if matches!(
                 m.kind.id.as_str(),
-                "ec_ad:lushsaur" | "ec_ad:therimoss" | "ec_ad:obsidiceratops"
+                "ec_ad:lushsaur"
+                    | "ec_ad:therimoss"
+                    | "ec_ad:obsidiceratops"
+                    | "ec_ad:sculkraptor"
             ) && m.alive()
                 && !m.removed
             {
@@ -681,7 +754,8 @@ impl Game<'_> {
                     let baby_kind = match kind_a.as_str() {
                         "ec_ad:lushsaur" => "ec_ad:lushsaur",
                         "ec_ad:therimoss" => "ec_ad:therimoss",
-                        _ => "ec_ad:obsidiceratops",
+                        "ec_ad:obsidiceratops" => "ec_ad:obsidiceratops",
+                        _ => "ec_ad:sculkraptor",
                     };
                     bred_babies.push((
                         baby_kind,
@@ -707,7 +781,8 @@ impl Game<'_> {
             let is_lush = m.kind.id == "ec_ad:lushsaur";
             let is_theri = m.kind.id == "ec_ad:therimoss";
             let is_obsidi = m.kind.id == "ec_ad:obsidiceratops";
-            if !is_lush && !is_theri && !is_obsidi {
+            let is_raptor = m.kind.id == "ec_ad:sculkraptor";
+            if !is_lush && !is_theri && !is_obsidi && !is_raptor {
                 continue;
             }
             if !m.alive() || m.removed {
@@ -717,8 +792,10 @@ impl Game<'_> {
                         "ec_ad:lush_core"
                     } else if is_theri {
                         "ec_ad:mossy_claw"
-                    } else {
+                    } else if is_obsidi {
                         "ec_ad:obsidian_horn"
+                    } else {
+                        "ec_ad:raptor_talon"
                     };
                     drops.push((
                         ItemStack::new(drop_id, count),
@@ -851,7 +928,7 @@ impl Game<'_> {
                     st.attack = (st.attack - 1.0).max(0.0);
                 }
                 citadel::set_anim_progress(m.id, *st);
-            } else {
+            } else if is_obsidi {
                 // Obsidiceratops charge attack
                 let charge_cd = self.archies_dinosaurs.obsidi_charge_cooldown.entry(m.id).or_insert(0);
                 if *charge_cd > 0 {
@@ -879,6 +956,41 @@ impl Game<'_> {
                     }
                 } else if m.hurt_time >= 8 {
                     st.attack = 5.0;
+                } else {
+                    st.attack = (st.attack - 1.0).max(0.0);
+                }
+                citadel::set_anim_progress(m.id, *st);
+            } else {
+                // Sculkraptor ranged sculk spit + sonic scream
+                let spit_cd = self.archies_dinosaurs.sculkraptor_spit_cooldown.entry(m.id).or_insert(0);
+                if *spit_cd > 0 {
+                    *spit_cd -= 1;
+                }
+                let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
+                st.begin_tick();
+                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                if self.remote.is_none()
+                    && let Some(Who::Mob(tid)) = m.ai.target
+                    && *spit_cd == 0
+                    && let Some(&tpos) = target_positions.get(&tid)
+                {
+                    let d2 = m.position.distance_squared(tpos);
+                    if (25.0..=256.0).contains(&d2) {
+                        *spit_cd = 75;
+                        st.attack = 5.0;
+                        sounds.push(("ec_ad:sculkraptor.ranged_attack", [m.position.x, m.position.y + 1.0, m.position.z], 1.2, 1.0));
+                        sounds.push(("ec_ad:sculkraptor.sculk_projectile", [tpos.x, tpos.y + 0.8, tpos.z], 1.0, 1.0));
+                        particles.push((ParticleType::SculkSoul, [tpos.x, tpos.y + 0.8, tpos.z], 0.5, 8));
+                        theri_throws.push((m.id, tid, m.position));
+                    } else if d2 <= 25.0 {
+                        *spit_cd = 100;
+                        st.attack = 9.0;
+                        sounds.push(("ec_ad:sculkraptor.scream", [m.position.x, m.position.y + 1.0, m.position.z], 1.4, 1.0));
+                        particles.push((ParticleType::SonicBoom, [tpos.x, tpos.y + 0.8, tpos.z], 0.4, 2));
+                        obsidi_charges.push((m.id, tid, m.position));
+                    }
+                } else if m.hurt_time >= 8 {
+                    st.attack = 3.0;
                 } else {
                     st.attack = (st.attack - 1.0).max(0.0);
                 }
@@ -951,6 +1063,7 @@ impl Game<'_> {
             self.archies_dinosaurs.roar_cooldown.remove(&id);
             self.archies_dinosaurs.theri_throw_cooldown.remove(&id);
             self.archies_dinosaurs.obsidi_charge_cooldown.remove(&id);
+            self.archies_dinosaurs.sculkraptor_spit_cooldown.remove(&id);
             citadel::remove_anim_progress(id);
         }
         for (kind, at, spread, count) in particles {
@@ -974,7 +1087,10 @@ impl Game<'_> {
         for m in &self.mobs {
             if !matches!(
                 m.kind.id.as_str(),
-                "ec_ad:lushsaur" | "ec_ad:therimoss" | "ec_ad:obsidiceratops"
+                "ec_ad:lushsaur"
+                    | "ec_ad:therimoss"
+                    | "ec_ad:obsidiceratops"
+                    | "ec_ad:sculkraptor"
             ) || !m.alive()
                 || m.removed
             {
@@ -1018,8 +1134,13 @@ impl Game<'_> {
             .iter()
             .filter(|m| m.alive() && m.kind.id == "ec_ad:obsidiceratops" && m.position.distance_squared(ppos) < 96.0 * 96.0)
             .count();
+        let raptor_nearby = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive() && m.kind.id == "ec_ad:sculkraptor" && m.position.distance_squared(ppos) < 96.0 * 96.0)
+            .count();
 
-        if self.dim == Dim::Overworld && lush_nearby >= 4 && theri_nearby >= 4 {
+        if self.dim == Dim::Overworld && lush_nearby >= 4 && theri_nearby >= 4 && raptor_nearby >= 4 {
             return;
         }
         if self.dim == Dim::Nether && obsidi_nearby >= 4 {
@@ -1056,6 +1177,7 @@ impl Game<'_> {
                         | "minecraft:soul_sand"
                         | "minecraft:soul_soil"
                         | "minecraft:blackstone"
+                        | "minecraft:sculk"
                 ) {
                     continue;
                 }
@@ -1091,6 +1213,11 @@ impl Game<'_> {
             } else if theri_nearby < 4
                 && biome.contains("jungle")
                 && self.spawn_alexs_mob_at("ec_ad:therimoss", pos, baby)
+            {
+                break;
+            } else if raptor_nearby < 4
+                && biome.contains("deep_dark")
+                && self.spawn_alexs_mob_at("ec_ad:sculkraptor", pos, baby)
             {
                 break;
             }

@@ -25,5 +25,10 @@
     "item.ec_ad.obsidiceratops_leggings":  "Obsidiceratops Leggings",
     "item.ec_ad.obsidiceratops_helmet":  "Obsidiceratops Helmet",
     "entity.ec_ad.obsidiceratops":  "Obsidiceratops",
-    "item.ec_ad.obsidian_horn":  "Obsidian Horn"
+    "item.ec_ad.obsidian_horn":  "Obsidian Horn",
+    "item.ec_ad.sculk_bow":  "Sculk Bow",
+    "item.ec_ad.raptor_talon":  "Raptor Talon",
+    "entity.ec_ad.sculkraptor":  "Sculkraptor",
+    "item.ec_ad.sculk_toxin":  "Sculk Toxin",
+    "item.ec_ad.sculkraptor_spawn_egg":  "Sculkraptor Spawn Egg"
 }

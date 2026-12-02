@@ -222,5 +222,73 @@
                                        "sounds":  [
                                                       "ec_ad:mob/obsidiceratops/charge_agro"
                                                   ]
-                                   }
+                                   },
+    "sculkraptor.sculk_projectile":  {
+                                         "sounds":  [
+                                                        "ec_ad:mob/sculkraptor/sculk_projectile"
+                                                    ]
+                                     },
+    "sculkraptor.hurt":  {
+                             "sounds":  [
+                                            "ec_ad:mob/sculkraptor/hurt1",
+                                            "ec_ad:mob/sculkraptor/hurt2",
+                                            "ec_ad:mob/sculkraptor/hurt3"
+                                        ]
+                         },
+    "sculkraptor.scream":  {
+                               "sounds":  [
+                                              "ec_ad:mob/sculkraptor/scream"
+                                          ]
+                           },
+    "sculkraptor.bite_attack":  {
+                                    "sounds":  [
+                                                   "ec_ad:mob/sculkraptor/bite_attack"
+                                               ]
+                                },
+    "sculkraptor.run":  {
+                            "sounds":  [
+                                           "ec_ad:mob/sculkraptor/run"
+                                       ]
+                        },
+    "sculkraptor.ranged_attack":  {
+                                      "sounds":  [
+                                                     "ec_ad:mob/sculkraptor/ranged_attack1",
+                                                     "ec_ad:mob/sculkraptor/ranged_attack2"
+                                                 ]
+                                  },
+    "sculkraptor.sniff":  {
+                              "sounds":  [
+                                             "ec_ad:mob/sculkraptor/sniff"
+                                         ]
+                          },
+    "sculkraptor.step":  {
+                             "sounds":  [
+                                            "ec_ad:mob/sculkraptor/step1",
+                                            "ec_ad:mob/sculkraptor/step2",
+                                            "ec_ad:mob/sculkraptor/step3"
+                                        ]
+                         },
+    "sculkraptor.death":  {
+                              "sounds":  [
+                                             "ec_ad:mob/sculkraptor/death"
+                                         ]
+                          },
+    "sculkraptor.sculk_tracker":  {
+                                      "sounds":  [
+                                                     "ec_ad:mob/sculkraptor/sculk_tracker1",
+                                                     "ec_ad:mob/sculkraptor/sculk_tracker2"
+                                                 ]
+                                  },
+    "sculkraptor.walk":  {
+                             "sounds":  [
+                                            "ec_ad:mob/sculkraptor/walk"
+                                        ]
+                         },
+    "sculkraptor.idle":  {
+                             "sounds":  [
+                                            "ec_ad:mob/sculkraptor/idle1",
+                                            "ec_ad:mob/sculkraptor/idle2",
+                                            "ec_ad:mob/sculkraptor/idle3"
+                                        ]
+                         }
 }

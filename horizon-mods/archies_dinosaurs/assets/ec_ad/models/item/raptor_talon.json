@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/raptor_talon"
+                 },
+    "parent":  "minecraft:item/generated"
+}

@@ -34,6 +34,7 @@ pub enum Species {
     Lushsaur,
     Therimoss,
     Obsidiceratops,
+    Sculkraptor,
     Tadpole,
     ZombieHorse,
     SkeletonHorse,
@@ -1633,6 +1634,20 @@ pub const BUILTIN: &[Def] = &[
             "ec_ad:obsidiceratops.death"
         ],
         Some("ec_ad:obsidiceratops.step"),
+        Baby::Scale(1.0, None)
+    ),
+    def!(
+        Sculkraptor,
+        "ec_ad:sculkraptor",
+        "",
+        "ec_ad:textures/entity/sculkraptor.png",
+        A::Quadruped,
+        [
+            "ec_ad:sculkraptor.idle",
+            "ec_ad:sculkraptor.hurt",
+            "ec_ad:sculkraptor.death"
+        ],
+        Some("ec_ad:sculkraptor.step"),
         Baby::Scale(1.0, None)
     ),
 ];

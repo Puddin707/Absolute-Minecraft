@@ -484,3 +484,71 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
+
+fn sculkraptor_compiled(baby: bool) -> &'static CompiledAstemir {
+    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
+    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
+    if baby {
+        BABY.get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/sculkraptor_baby.json"
+            ))
+        })
+    } else {
+        ADULT.get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/sculkraptor.json"
+            ))
+        })
+    }
+}
+
+pub fn sculkraptor_model(baby: bool) -> Arc<Part> {
+    sculkraptor_compiled(baby).part.clone()
+}
+
+pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
+    let compiled = sculkraptor_compiled(m.is_baby());
+    let st = anim_progress(m);
+    let age_sec = s.age / 20.0;
+
+    if m.extra.sitting {
+        if let Some(anim) = compiled
+            .anims
+            .get("animation.ec_ad.sculkraptor.sniff")
+            .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.idle"))
+        {
+            apply_astemir_anim(anim, age_sec, 1.0, p);
+        }
+    } else if s.speed > 0.08 {
+        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("animation.ec_ad.sculkraptor.run") {
+            "animation.ec_ad.sculkraptor.run"
+        } else {
+            "animation.ec_ad.sculkraptor.walk"
+        };
+        if let Some(anim) = compiled.anims.get(run_name) {
+            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+        }
+    } else if let Some(anim) = compiled.anims.get("animation.ec_ad.sculkraptor.idle") {
+        apply_astemir_anim(anim, age_sec, 1.0, p);
+    }
+
+    if st.attack > 0.0 {
+        let atk_name = if st.attack > 6.0 {
+            "animation.ec_ad.sculkraptor.scream"
+        } else if st.attack > 3.0 {
+            "animation.ec_ad.sculkraptor.ranged"
+        } else {
+            "animation.ec_ad.sculkraptor.bite"
+        };
+        if let Some(anim) = compiled
+            .anims
+            .get(atk_name)
+            .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.bite"))
+        {
+            apply_astemir_anim(anim, (5.0 - st.attack.min(5.0)) * 0.12, (st.attack / 5.0).min(1.0), p);
+        }
+    }
+
+    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+}
