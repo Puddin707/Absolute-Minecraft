@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/relic_experience_bottle",
+                  "type":  "minecraft:model"
+              }
+}

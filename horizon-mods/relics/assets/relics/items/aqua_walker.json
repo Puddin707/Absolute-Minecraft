@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/aqua_walker",
+                  "type":  "minecraft:model"
+              }
+}

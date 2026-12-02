@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/aqua_walker"
+                 },
+    "parent":  "minecraft:item/generated"
+}

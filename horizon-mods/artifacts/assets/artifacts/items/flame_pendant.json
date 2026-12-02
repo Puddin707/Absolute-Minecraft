@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/flame_pendant",
+                  "type":  "minecraft:model"
+              }
+}

@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/spore_sack",
+                  "type":  "minecraft:model"
+              }
+}

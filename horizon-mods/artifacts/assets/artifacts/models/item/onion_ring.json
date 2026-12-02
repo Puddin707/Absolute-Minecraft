@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/onion_ring"
+                 },
+    "parent":  "minecraft:item/generated"
+}

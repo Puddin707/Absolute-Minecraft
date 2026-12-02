@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/universal_attractor",
+                  "type":  "minecraft:model"
+              }
+}

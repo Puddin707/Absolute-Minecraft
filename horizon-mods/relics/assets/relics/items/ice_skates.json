@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/ice_skates",
+                  "type":  "minecraft:model"
+              }
+}

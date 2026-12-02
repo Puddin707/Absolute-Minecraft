@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/springy_boot"
+                 },
+    "parent":  "minecraft:item/generated"
+}

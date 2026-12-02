@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/crystal_heart"
+                 },
+    "parent":  "minecraft:item/generated"
+}

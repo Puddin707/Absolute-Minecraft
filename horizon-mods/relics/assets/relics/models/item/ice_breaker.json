@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/ice_breaker"
+                 },
+    "parent":  "minecraft:item/generated"
+}

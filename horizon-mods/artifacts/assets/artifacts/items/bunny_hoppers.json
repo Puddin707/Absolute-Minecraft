@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/bunny_hoppers",
+                  "type":  "minecraft:model"
+              }
+}

@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/relic_experience_bottle"
+                 },
+    "parent":  "minecraft:item/generated"
+}

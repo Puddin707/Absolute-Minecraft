@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/kitty_slippers"
+                 },
+    "parent":  "minecraft:item/generated"
+}

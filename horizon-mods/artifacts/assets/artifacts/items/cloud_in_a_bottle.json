@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/cloud_in_a_bottle",
+                  "type":  "minecraft:model"
+              }
+}

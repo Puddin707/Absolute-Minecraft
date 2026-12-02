@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/withered_bracelet"
+                 },
+    "parent":  "minecraft:item/generated"
+}

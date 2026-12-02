@@ -107,7 +107,7 @@ pub(super) fn mismatches<'a>(
         .filter_map(|saved| {
             if matches!(
                 saved.id.as_str(),
-                "minecraft" | "waystones" | "alexsmobs" | "archies_dinosaurs"
+                "minecraft" | "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics"
             ) {
                 return None;
             }
@@ -352,7 +352,7 @@ pub fn missing(root: &Tag, loaded: &Loaded) -> Vec<MissingMod> {
     for record in &saved_code {
         if !matches!(
             record.id.as_str(),
-            "minecraft" | "waystones" | "alexsmobs" | "archies_dinosaurs"
+            "minecraft" | "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics"
         ) && !loaded.has_mod(&record.id)
         {
             entry(&mut missing, &record.id, &record.version).code = true;
@@ -361,7 +361,7 @@ pub fn missing(root: &Tag, loaded: &Loaded) -> Vec<MissingMod> {
     for record in &saved_content {
         if !matches!(
             record.id.as_str(),
-            "minecraft" | "waystones" | "alexsmobs" | "archies_dinosaurs"
+            "minecraft" | "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics"
         ) && !loaded.has_mod(&record.id)
         {
             entry(&mut missing, &record.id, &record.version).content = true;
@@ -370,7 +370,7 @@ pub fn missing(root: &Tag, loaded: &Loaded) -> Vec<MissingMod> {
     for namespace in saved.block_namespaces.iter().flatten() {
         if matches!(
             namespace.as_str(),
-            "minecraft" | "waystones" | "alexsmobs" | "archies_dinosaurs" | "ec_ad"
+            "minecraft" | "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics" | "ec_ad"
         ) || loaded.namespaces.contains(namespace)
         {
             continue;

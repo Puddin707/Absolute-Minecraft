@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/blazing_flask",
+                  "type":  "minecraft:model"
+              }
+}

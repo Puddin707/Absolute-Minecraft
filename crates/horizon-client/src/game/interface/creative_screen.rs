@@ -534,6 +534,9 @@ impl Game<'_> {
             return;
         };
         let batch = self.interface_batch(size);
+        if self.try_click_curios(&batch, right) {
+            return;
+        }
         self.bedrock_side(self.cursor.0, batch.width);
         self.bedrock_held = true;
         let (ox, oy) = Self::creative_origin(&batch);

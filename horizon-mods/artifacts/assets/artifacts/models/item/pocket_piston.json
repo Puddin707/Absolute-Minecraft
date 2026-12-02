@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/pocket_piston"
+                 },
+    "parent":  "minecraft:item/generated"
+}

@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/panic_necklace"
+                 },
+    "parent":  "minecraft:item/generated"
+}

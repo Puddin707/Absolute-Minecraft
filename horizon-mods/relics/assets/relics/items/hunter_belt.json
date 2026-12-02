@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/hunter_belt",
+                  "type":  "minecraft:model"
+              }
+}

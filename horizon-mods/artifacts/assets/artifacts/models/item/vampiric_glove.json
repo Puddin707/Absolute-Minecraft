@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/vampiric_glove"
+                 },
+    "parent":  "minecraft:item/generated"
+}

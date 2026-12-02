@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/thorn_pendant"
+                 },
+    "parent":  "minecraft:item/generated"
+}

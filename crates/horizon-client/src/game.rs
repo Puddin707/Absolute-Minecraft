@@ -1338,6 +1338,12 @@ struct Game<'a> {
     pub(crate) alexs_mobs: builtin_alexs_mobs::AlexsMobsState,
     /// Native Archie's Dinosaurs: Lushsaur animation progress & cave spawning.
     pub(crate) archies_dinosaurs: builtin_archies_dinosaurs::ArchiesDinosaursState,
+    /// Native Curios API: 30 accessory slots & toggleable inventory panel.
+    pub(crate) curios: builtin_curios::CuriosState,
+    /// Native Artifacts mod: wearable Curios effects, Mimic & Campsites.
+    pub(crate) artifacts: builtin_artifacts::ArtifactsState,
+    /// Native Relics mod: wearable Relics effects & Spatial Sign.
+    pub(crate) relics: builtin_relics::RelicsState,
     /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
     use_duration: i32,
     /// What that use began with (`useItem`) and whether a mod set its ticks left
@@ -5197,11 +5203,13 @@ impl Game<'_> {
             Screen::Inventory => {
                 let from = batch.vertices.len();
                 self.draw_inventory(&mut batch);
+                self.draw_curios_ui(&mut batch);
                 self.draw_pad_menu_guide(&mut batch, from);
             }
             Screen::Creative => {
                 let from = batch.vertices.len();
                 self.draw_creative(&mut batch);
+                self.draw_curios_ui(&mut batch);
                 self.draw_pad_menu_guide(&mut batch, from);
             }
             Screen::Chat => self.draw_chat_screen(&mut batch),
@@ -6249,6 +6257,8 @@ impl Game<'_> {
         self.tick_creatures()?;
         self.tick_alexs_mobs()?;
         self.tick_archies_dinosaurs()?;
+        self.tick_artifacts()?;
+        self.tick_relics()?;
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();
         }
@@ -10877,6 +10887,9 @@ impl<'a> Game<'a> {
             apple_skin: builtin_apple_skin::AppleSkinState::default(),
             alexs_mobs: builtin_alexs_mobs::AlexsMobsState::default(),
             archies_dinosaurs: builtin_archies_dinosaurs::ArchiesDinosaursState::default(),
+            curios: builtin_curios::CuriosState::default(),
+            artifacts: builtin_artifacts::ArtifactsState::default(),
+            relics: builtin_relics::RelicsState::default(),
             use_duration: 0,
             use_start: Default::default(),
             crossbow_sounds: [false; 2],

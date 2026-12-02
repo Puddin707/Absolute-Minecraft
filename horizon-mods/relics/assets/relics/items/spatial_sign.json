@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/spatial_sign",
+                  "type":  "minecraft:model"
+              }
+}

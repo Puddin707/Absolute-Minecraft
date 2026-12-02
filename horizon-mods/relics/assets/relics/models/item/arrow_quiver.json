@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/arrow_quiver"
+                 },
+    "parent":  "minecraft:item/generated"
+}

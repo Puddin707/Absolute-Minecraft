@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/flame_pendant"
+                 },
+    "parent":  "minecraft:item/generated"
+}

@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:smelting",
+  "category": "food",
+  "cookingtime": 200,
+  "experience": 1.0,
+  "ingredient": "artifacts:everlasting_beef",
+  "result": {
+    "id": "artifacts:eternal_steak"
+  }
+}

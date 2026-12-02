@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/charm_of_sinking"
+                 },
+    "parent":  "minecraft:item/generated"
+}

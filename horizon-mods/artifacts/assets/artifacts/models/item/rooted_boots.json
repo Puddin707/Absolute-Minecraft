@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/rooted_boots"
+                 },
+    "parent":  "minecraft:item/generated"
+}

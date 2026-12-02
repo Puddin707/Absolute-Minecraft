@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/leather_belt"
+                 },
+    "parent":  "minecraft:item/generated"
+}

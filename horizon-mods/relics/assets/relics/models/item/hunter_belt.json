@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/hunter_belt"
+                 },
+    "parent":  "minecraft:item/generated"
+}

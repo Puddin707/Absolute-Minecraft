@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/bastion_ring",
+                  "type":  "minecraft:model"
+              }
+}

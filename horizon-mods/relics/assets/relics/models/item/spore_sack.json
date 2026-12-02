@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/spore_sack"
+                 },
+    "parent":  "minecraft:item/generated"
+}

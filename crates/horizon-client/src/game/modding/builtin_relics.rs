@@ -1,0 +1,233 @@
+//! Native in-engine implementation of Relics mod for Absolute Minecraft.
+//! Hooks into Curios (30 slots) for all 28 Relics items, Spatial Sign warp,
+//! Infinity Ham, Relic Experience Bottle, and passive/active relic effects.
+
+use super::*;
+use crate::game::{Dim, Fluid, Game, Hit};
+use horizon_client::effects::EffectInstance;
+use horizon_client::items::ItemStack;
+use horizon_client::particles::ParticleType;
+
+#[derive(Default)]
+pub(crate) struct RelicsState {
+    pub spatial_anchor: Option<[f64; 3]>,
+}
+
+impl Game<'_> {
+    pub(crate) fn try_use_relics_item(
+        &mut self,
+        _block_hit: Option<&Hit>,
+        stack: &ItemStack,
+    ) -> crate::Result<bool> {
+        if &*stack.item == "relics:infinity_ham" {
+            if self.cooldowns.is_on_cooldown("relics:infinity_ham") {
+                return Ok(true);
+            }
+            let mut pat = None;
+            if let Some(p) = self.player.as_mut() {
+                p.health.food.food = (p.health.food.food + 8).min(20);
+                p.health.food.saturation =
+                    (p.health.food.saturation + 12.8).min(p.health.food.food as f32);
+                pat = Some([p.position.x, p.position.y + 1.0, p.position.z]);
+            }
+            self.add_cooldown("relics:infinity_ham".into(), 240);
+            if let Some(at) = pat {
+                self.emit_sound("minecraft:entity.player.burp", at, 0.7, 1.0);
+            }
+            self.swing_arm();
+            return Ok(true);
+        }
+
+        if &*stack.item == "relics:relic_experience_bottle" {
+            if let Some(p) = self.player.as_ref() {
+                let at = [p.position.x, p.position.y + 0.8, p.position.z];
+                self.spawn_orbs(at, 45);
+                self.emit_sound("minecraft:entity.experience_orb.pickup", at, 0.9, 1.0);
+            }
+            if !self.creative {
+                self.consume_held();
+            }
+            self.swing_arm();
+            return Ok(true);
+        }
+
+        if &*stack.item == "relics:spatial_sign" {
+            if self.cooldowns.is_on_cooldown("relics:spatial_sign") {
+                return Ok(true);
+            }
+            let sneaking = self.keys.held(Mapping::Sneak);
+            if sneaking || self.relics.spatial_anchor.is_none() {
+                if let Some(p) = self.player.as_ref() {
+                    let at = [p.position.x, p.position.y, p.position.z];
+                    self.relics.spatial_anchor = Some(at);
+                    self.emit_sound("minecraft:block.respawn_anchor.set_spawn", at, 0.9, 1.1);
+                    self.spawn_mob_particles(ParticleType::Portal, at, 0.5, 16);
+                }
+            } else if let Some([ax, ay, az]) = self.relics.spatial_anchor {
+                if let Some(p) = self.player.as_mut() {
+                    p.position = Vec3::new(ax, ay, az);
+                    p.velocity = Vec3::ZERO;
+                }
+                self.emit_sound("minecraft:entity.enderman.teleport", [ax, ay, az], 1.0, 1.0);
+                self.spawn_mob_particles(ParticleType::Portal, [ax, ay + 1.0, az], 0.7, 24);
+                self.add_cooldown("relics:spatial_sign".into(), 100);
+            }
+            self.swing_arm();
+            return Ok(true);
+        }
+
+        // Quick-equip any wearable Relic into an empty Curios slot on right-click
+        if stack.item.starts_with("relics:") {
+            self.ensure_curios_loaded();
+            if let Some(empty_idx) = self.curios.slots.iter().position(|s| s.is_none()) {
+                let mut eq = stack.clone();
+                eq.count = 1;
+                self.curios.slots[empty_idx] = Some(eq);
+                self.save_curios_to_disk();
+                if !self.creative {
+                    self.consume_held();
+                }
+                if let Some(p) = self.player.as_ref() {
+                    let at = [p.position.x, p.position.y + 1.0, p.position.z];
+                    self.emit_sound("minecraft:item.armor.equip_generic", at, 0.8, 1.15);
+                }
+                self.swing_arm();
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
+    }
+
+    pub(crate) fn tick_relics(&mut self) -> crate::Result<()> {
+        let Some(p) = self.player.as_ref() else {
+            return Ok(());
+        };
+        let ppos = p.position;
+        let on_ground = p.ground.on_ground;
+        let cur_hp = p.health.health();
+        let sneaking = self.keys.held(Mapping::Sneak);
+        let jumping = self.keys.held(Mapping::Jump);
+        let sprinting = self.keys.held(Mapping::Sprint);
+
+        let bx = ppos.x.floor() as i32;
+        let by = ppos.y.floor() as i32;
+        let bz = ppos.z.floor() as i32;
+        let feet_fluid = self.res.facts().get(self.world.block(bx, by, bz)).fluid;
+        let below_fluid = self.res.facts().get(self.world.block(bx, (ppos.y - 0.2).floor() as i32, bz)).fluid;
+        let below_name = self
+            .res
+            .facts()
+            .get(self.world.block(bx, (ppos.y - 0.2).floor() as i32, bz))
+            .name
+            .clone();
+        let in_water = feet_fluid == Fluid::Water;
+
+        if self.has_curio("relics:amphibian_boot") {
+            self.potions.effects.add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
+            if in_water {
+                self.potions.effects.add(EffectInstance::new("dolphins_grace", 25, 0).with_flags(false, false));
+            }
+        }
+        if self.has_curio("relics:drowned_belt") && in_water {
+            self.potions.effects.add(EffectInstance::new("conduit_power", 25, 0).with_flags(false, false));
+            self.potions.effects.add(EffectInstance::new("dolphins_grace", 25, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:aqua_walker") && sprinting && !sneaking && below_fluid == Fluid::Water {
+            if let Some(pl) = self.player.as_mut() {
+                if pl.velocity.y < 0.0 {
+                    pl.velocity.y = 0.0;
+                }
+                pl.ground.on_ground = true;
+            }
+        }
+        if self.has_curio("relics:magma_walker") && below_fluid == Fluid::Lava {
+            self.potions.effects.add(EffectInstance::new("fire_resistance", 40, 0).with_flags(false, false));
+            if let Some(pl) = self.player.as_mut() {
+                if pl.velocity.y < 0.0 {
+                    pl.velocity.y = 0.0;
+                }
+                pl.ground.on_ground = true;
+            }
+        }
+        if self.has_curio("relics:bastion_ring") && self.dim == Dim::Nether {
+            self.potions.effects.add(EffectInstance::new("fire_resistance", 40, 0).with_flags(false, false));
+            self.potions.effects.add(EffectInstance::new("strength", 40, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:blazing_flask") {
+            self.potions.effects.add(EffectInstance::new("fire_resistance", 25, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:chorus_inhibitor") && !on_ground {
+            self.potions.effects.add(EffectInstance::new("slow_falling", 15, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:elytra_booster") && !on_ground && sneaking && jumping {
+            if let Some(pl) = self.player.as_mut() {
+                let yaw = pl.yaw.to_radians();
+                pl.velocity.x += f64::from(-yaw.sin()) * 0.08;
+                pl.velocity.z += f64::from(yaw.cos()) * 0.08;
+                pl.velocity.y = (pl.velocity.y + 0.06).min(0.45);
+            }
+            self.spawn_mob_particles(ParticleType::Flame, [ppos.x, ppos.y, ppos.z], 0.25, 3);
+        }
+        if self.has_curio("relics:enders_hand") {
+            for item in &mut self.dropped {
+                let dx = ppos.x - item.position.x;
+                let dy = (ppos.y + 0.75) - item.position.y;
+                let dz = ppos.z - item.position.z;
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if d2 > 0.25 && d2 < 100.0 {
+                    let inv = 0.14 / d2.sqrt();
+                    item.velocity.x += dx * inv;
+                    item.velocity.y += dy * inv;
+                    item.velocity.z += dz * inv;
+                }
+            }
+        }
+        if self.has_curio("relics:holy_locket") && (self.world.game_time % 60 == 0) {
+            self.potions.effects.add(EffectInstance::new("regeneration", 40, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:hunter_belt") {
+            self.potions.effects.add(EffectInstance::new("strength", 25, 0).with_flags(false, false));
+            self.potions.effects.add(EffectInstance::new("luck", 25, 0).with_flags(false, false));
+        }
+        if (self.has_curio("relics:ice_skates") || self.has_curio("relics:ice_breaker"))
+            && (below_name.contains("ice") || below_name.contains("snow"))
+        {
+            self.potions.effects.add(EffectInstance::new("speed", 25, 2).with_flags(false, false));
+        }
+        if self.has_curio("relics:jellyfish_necklace") {
+            self.potions.effects.add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
+            self.potions.effects.add(EffectInstance::new("resistance", 25, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:midnight_robe") {
+            let tod = self.world.day_time % 24000;
+            if tod >= 13000 {
+                self.potions.effects.add(EffectInstance::new("invisibility", 25, 0).with_flags(false, false));
+                self.potions.effects.add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
+            }
+        }
+        if self.has_curio("relics:rage_glove") && cur_hp < 12.0 {
+            self.potions.effects.add(EffectInstance::new("strength", 25, 1).with_flags(false, false));
+        }
+        if self.has_curio("relics:reflection_necklace") {
+            self.potions.effects.add(EffectInstance::new("resistance", 25, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:roller_skates") && sprinting && on_ground {
+            self.potions.effects.add(EffectInstance::new("speed", 25, 1).with_flags(false, false));
+        }
+        if self.has_curio("relics:shadow_glaive") {
+            self.potions.effects.add(EffectInstance::new("night_vision", 240, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:springy_boot") {
+            self.potions.effects.add(EffectInstance::new("jump_boost", 25, 1).with_flags(false, false));
+        }
+        if self.has_curio("relics:wool_mitten") {
+            self.potions.effects.add(EffectInstance::new("haste", 25, 0).with_flags(false, false));
+        }
+        if self.has_curio("relics:leather_belt") {
+            self.potions.effects.add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
+        }
+
+        Ok(())
+    }
+}

@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/scarf_of_invisibility"
+                 },
+    "parent":  "minecraft:item/generated"
+}

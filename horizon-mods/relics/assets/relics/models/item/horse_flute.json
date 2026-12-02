@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/horse_flute"
+                 },
+    "parent":  "minecraft:item/generated"
+}

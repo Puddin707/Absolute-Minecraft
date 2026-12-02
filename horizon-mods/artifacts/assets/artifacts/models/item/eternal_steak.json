@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/eternal_steak"
+                 },
+    "parent":  "minecraft:item/generated"
+}

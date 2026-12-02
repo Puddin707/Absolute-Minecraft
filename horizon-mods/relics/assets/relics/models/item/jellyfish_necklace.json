@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/jellyfish_necklace"
+                 },
+    "parent":  "minecraft:item/generated"
+}

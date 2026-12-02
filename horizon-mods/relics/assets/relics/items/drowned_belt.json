@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/drowned_belt",
+                  "type":  "minecraft:model"
+              }
+}

@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/umbrella"
+                 },
+    "parent":  "minecraft:item/generated"
+}

@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/digging_claws"
+                 },
+    "parent":  "minecraft:item/generated"
+}

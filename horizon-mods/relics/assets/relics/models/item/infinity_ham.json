@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/infinity_ham"
+                 },
+    "parent":  "minecraft:item/generated"
+}

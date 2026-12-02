@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/obsidian_skull"
+                 },
+    "parent":  "minecraft:item/generated"
+}

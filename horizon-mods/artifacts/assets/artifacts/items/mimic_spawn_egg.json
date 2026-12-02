@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/mimic_spawn_egg",
+                  "type":  "minecraft:model"
+              }
+}

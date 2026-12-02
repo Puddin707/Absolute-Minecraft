@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/power_glove",
+                  "type":  "minecraft:model"
+              }
+}

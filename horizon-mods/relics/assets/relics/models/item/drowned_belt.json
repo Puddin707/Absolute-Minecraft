@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/drowned_belt"
+                 },
+    "parent":  "minecraft:item/generated"
+}

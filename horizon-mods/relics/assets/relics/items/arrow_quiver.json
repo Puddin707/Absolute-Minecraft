@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/arrow_quiver",
+                  "type":  "minecraft:model"
+              }
+}

@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/chorus_totem"
+                 },
+    "parent":  "minecraft:item/generated"
+}

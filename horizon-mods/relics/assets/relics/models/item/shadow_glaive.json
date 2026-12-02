@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/shadow_glaive"
+                 },
+    "parent":  "minecraft:item/generated"
+}

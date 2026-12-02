@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/elytra_booster"
+                 },
+    "parent":  "minecraft:item/generated"
+}

@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/strider_shoes",
+                  "type":  "minecraft:model"
+              }
+}

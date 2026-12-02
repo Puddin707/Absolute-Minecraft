@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/snorkel"
+                 },
+    "parent":  "minecraft:item/generated"
+}

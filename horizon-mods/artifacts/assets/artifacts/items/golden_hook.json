@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/golden_hook",
+                  "type":  "minecraft:model"
+              }
+}

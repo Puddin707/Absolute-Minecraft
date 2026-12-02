@@ -119,6 +119,13 @@ impl Game<'_> {
         if !right && self.sort_press() {
             return;
         }
+        if let Some(size) = self.renderer.as_ref().map(|r| [r.config.width, r.config.height]) {
+            let batch = self.interface_batch(size);
+            if self.try_click_curios(&batch, right) {
+                self.inv_clicks.skip_release();
+                return;
+            }
+        }
         // AbstractRecipeBookScreen lets the book handle its buttons before
         // AbstractContainerScreen starts a drag or chooses an outside slot.
         // Toggling it can move the inventory under the pointer before release.

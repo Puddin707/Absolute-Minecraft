@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/midnight_robe"
+                 },
+    "parent":  "minecraft:item/generated"
+}

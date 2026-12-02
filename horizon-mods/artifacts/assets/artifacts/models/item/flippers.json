@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/flippers"
+                 },
+    "parent":  "minecraft:item/generated"
+}

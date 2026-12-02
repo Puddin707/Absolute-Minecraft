@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/elytra_booster",
+                  "type":  "minecraft:model"
+              }
+}

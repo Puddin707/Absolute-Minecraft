@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/helium_flamingo",
+                  "type":  "minecraft:model"
+              }
+}

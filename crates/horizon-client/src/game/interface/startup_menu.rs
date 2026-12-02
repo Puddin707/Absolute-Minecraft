@@ -1842,7 +1842,7 @@ fn list_menu_mods(mods: &mut horizon_client::mod_list::ModList) {
             continue;
         };
         let m = &package.manifest;
-        if matches!(m.id.as_str(), "waystones" | "alexsmobs" | "archies_dinosaurs") {
+        if matches!(m.id.as_str(), "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics") {
             continue;
         }
         mods.info

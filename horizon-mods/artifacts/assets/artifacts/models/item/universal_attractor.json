@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/universal_attractor"
+                 },
+    "parent":  "minecraft:item/generated"
+}

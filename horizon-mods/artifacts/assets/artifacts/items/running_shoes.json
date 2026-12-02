@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/running_shoes",
+                  "type":  "minecraft:model"
+              }
+}

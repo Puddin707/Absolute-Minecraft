@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/holy_locket",
+                  "type":  "minecraft:model"
+              }
+}

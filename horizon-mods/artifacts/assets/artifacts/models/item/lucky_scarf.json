@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/lucky_scarf"
+                 },
+    "parent":  "minecraft:item/generated"
+}

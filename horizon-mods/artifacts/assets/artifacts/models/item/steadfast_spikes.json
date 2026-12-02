@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/steadfast_spikes"
+                 },
+    "parent":  "minecraft:item/generated"
+}

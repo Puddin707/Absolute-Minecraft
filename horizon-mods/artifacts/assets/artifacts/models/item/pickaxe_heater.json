@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/pickaxe_heater"
+                 },
+    "parent":  "minecraft:item/generated"
+}

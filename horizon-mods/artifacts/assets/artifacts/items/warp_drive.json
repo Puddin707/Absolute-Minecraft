@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/warp_drive",
+                  "type":  "minecraft:model"
+              }
+}

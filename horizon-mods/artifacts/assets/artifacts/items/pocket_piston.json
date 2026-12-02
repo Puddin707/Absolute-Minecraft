@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/pocket_piston",
+                  "type":  "minecraft:model"
+              }
+}

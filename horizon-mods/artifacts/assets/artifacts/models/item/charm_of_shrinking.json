@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/charm_of_shrinking"
+                 },
+    "parent":  "minecraft:item/generated"
+}

@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "artifacts:item/pickaxe_heater",
+                  "type":  "minecraft:model"
+              }
+}

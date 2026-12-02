@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "relics:item/magma_walker",
+                  "type":  "minecraft:model"
+              }
+}

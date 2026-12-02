@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "artifacts:item/strider_shoes"
+                 },
+    "parent":  "minecraft:item/generated"
+}

@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/roller_skates"
+                 },
+    "parent":  "minecraft:item/generated"
+}

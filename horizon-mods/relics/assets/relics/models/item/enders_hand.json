@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "relics:item/enders_hand"
+                 },
+    "parent":  "minecraft:item/generated"
+}
