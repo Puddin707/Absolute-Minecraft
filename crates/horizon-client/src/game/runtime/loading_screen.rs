@@ -223,7 +223,7 @@ impl Loading {
             Some(gui) => (&gui.atlas, Some(&gui.panorama)),
             None => (&self.boot, None),
         };
-        let failed = if offscreen {
+        let failed = if offscreen || cfg!(target_os = "android") {
             match loading_renderer(
                 window.clone(),
                 offscreen,
@@ -538,6 +538,9 @@ impl Loading {
             return;
         }
         if console && !onboarding && self.shown && self.world_renderer.is_some() {
+            return;
+        }
+        if cfg!(target_os = "android") && self.failure.is_none() && self.gui.is_none() {
             return;
         }
         let _frame = startup::step("loading.frame");
