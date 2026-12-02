@@ -1,0 +1,12 @@
+﻿{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:book",
+    "ec_ad:amber"
+  ],
+  "result": {
+    "count": 1,
+    "id": "ec_ad:dinosaur_guidebook"
+  }
+}

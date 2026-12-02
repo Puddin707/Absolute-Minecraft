@@ -1,0 +1,10 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Habitat: End Highlands & End Islands
+Taming: Chorus Fruit
+Rideable: Yes (Gliding End mount)
+
+A mystical winged End reptile infused with chorus energy.
+
+Gear & Drops:
+- Chorus Ooze & Ooze-Tipped Arrows (inflict Slowness on hit)
+- Chorusoatl Armor: Teleports you safely out of danger and grants Slow Falling.

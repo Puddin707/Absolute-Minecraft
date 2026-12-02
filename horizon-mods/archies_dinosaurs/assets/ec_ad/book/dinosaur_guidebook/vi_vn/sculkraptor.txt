@@ -1,0 +1,8 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Môi trường: Vùng Tối Sâu (Deep Dark)
+Thuần hóa: Không thể thuần hóa (Thợ săn theo bầy)
+
+Loài săn mồi nhanh nhẹn chuyên đi săn theo bầy trong Deep Dark.
+
+Vật phẩm rơi:
+- Độc Tố Sculk: Dùng chế tạo trang bị Sculk.

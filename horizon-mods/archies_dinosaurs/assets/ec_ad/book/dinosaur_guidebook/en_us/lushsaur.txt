@@ -1,0 +1,11 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Habitat: Lush Caves
+Taming: Glow Berries, Moss Blocks, or Azalea Leaves
+Rideable: Yes (Saddle)
+
+The gentle Lushsaur grazes on cave moss and clears undergrowth. Tamed Lushsaurs can be ridden and bred.
+
+Gear & Drops:
+- Lush Horn & Lush Scales
+- Lush Mace: Smash enemies with a Shockwave Slam.
+- Lush Armor: Grants Resistance and camouflage when sneaking.

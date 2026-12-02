@@ -235,6 +235,29 @@ impl CitadelBookState {
         }
     }
 
+    pub(crate) fn archies_guidebook(entry: &str) -> Self {
+        let json = if entry.ends_with(".json") {
+            entry.to_owned()
+        } else {
+            format!("{entry}.json")
+        };
+        Self {
+            namespace: "ec_ad".to_owned(),
+            book_dir: "book/dinosaur_guidebook/".to_owned(),
+            root_page: "root.json".to_owned(),
+            current_json: json,
+            page: 0,
+            preserved_page: 0,
+            binding_rgb: 0xD48A1E,
+            loaded_key: String::new(),
+            page_data: None,
+            active_entity_links: Vec::new(),
+            lines: Vec::new(),
+            max_pages: 0,
+            preview_mobs: HashMap::new(),
+        }
+    }
+
     pub(crate) fn entry_name(&self) -> &str {
         self.current_json.strip_suffix(".json").unwrap_or(&self.current_json)
     }

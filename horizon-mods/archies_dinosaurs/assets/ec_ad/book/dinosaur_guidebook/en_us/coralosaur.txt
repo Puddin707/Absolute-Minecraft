@@ -1,0 +1,10 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Habitat: Warm Oceans & Coral Reefs
+Taming: Tropical Fish or Coral Blocks
+Rideable: Yes (Aquatic mount)
+
+A sleek marine dinosaur that glides effortlessly through warm coral seas.
+
+Gear & Drops:
+- Coral Rib & Rib Bow
+- Coralosaur Armor: Grants Conduit Power and Dolphin's Grace underwater, plus Guardian defense.

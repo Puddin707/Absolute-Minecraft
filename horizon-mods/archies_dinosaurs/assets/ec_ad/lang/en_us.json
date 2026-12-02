@@ -1,4 +1,4 @@
-{
+﻿{
     "entity.ec_ad.lushsaur":  "Lushsaur",
     "item.ec_ad.lush_core":  "Lush Core",
     "item.ec_ad.lush_mace":  "Lushsaur Mace",
@@ -111,5 +111,7 @@
     "item.ec_ad.therimoss_egg":  "Therimoss Egg",
     "block.ec_ad.therimoss_egg":  "Therimoss Egg",
     "item.ec_ad.amber_lamp":  "Amber Lamp",
-    "block.ec_ad.amber_lamp":  "Amber Lamp"
+    "block.ec_ad.amber_lamp":  "Amber Lamp",
+    "item.ec_ad.dinosaur_guidebook":  "Dinosaur Guidebook",
+    "ec_ad.book.amber_and_totems":  "Amber, Eggs \u0026 Totems"
 }

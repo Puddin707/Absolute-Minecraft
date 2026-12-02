@@ -58,6 +58,12 @@ impl Game<'_> {
         block_hit: Option<&Hit>,
         stack: &ItemStack,
     ) -> crate::Result<bool> {
+        if &*stack.item == "ec_ad:dinosaur_guidebook" {
+            self.open_archies_guidebook_screen("root");
+            self.swing_arm();
+            self.award_stat("used", &stack.item, 1);
+            return Ok(true);
+        }
         if &*stack.item == "ec_ad:scorching_horn" {
             if self.cooldowns.is_on_cooldown("ec_ad:scorching_horn") {
                 return Ok(true);

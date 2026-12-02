@@ -1,0 +1,11 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Môi trường: Hang Động Tươi Tốt (Lush Caves)
+Thuần hóa: Quả Mọng Phát Sáng, Khối Rêu hoặc Lá Đỗ Quyên
+Cưỡi được: Có (Yên cưỡi)
+
+Lushsaur hiền lành sinh sống trong hang rêu. Có thể thuần hóa, cưỡi và nhân giống.
+
+Trang bị & Vật phẩm:
+- Sừng Lush & Vảy Lush
+- Chùy Lush: Đập tạo sóng xung kích hất tung kẻ địch.
+- Giáp Lush: Tăng Kháng Cự và tàng hình khi ngồi lén.

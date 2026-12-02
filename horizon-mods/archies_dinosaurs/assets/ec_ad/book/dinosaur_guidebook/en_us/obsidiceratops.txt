@@ -1,0 +1,10 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Habitat: Basalt Deltas & Nether Wastes
+Taming: Magma Cream or Blaze Powder
+Rideable: Yes (Saddle)
+
+An armored Nether ceratopsian that charges through basalt and shrugs off lava.
+
+Gear & Drops:
+- Obsidian Horn: Unleashes a fiery charge wave.
+- Obsidiceratops Armor: Grants permanent Fire Resistance and lava-walking protection.

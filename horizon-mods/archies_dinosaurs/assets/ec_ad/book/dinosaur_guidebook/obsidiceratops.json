@@ -1,0 +1,23 @@
+﻿{
+  "parent": "root.json",
+  "text": "obsidiceratops.txt",
+  "title": "entity.ec_ad.obsidiceratops",
+  "linked_page_buttons": [],
+  "images": [],
+  "item_renders": [],
+  "recipes": [],
+  "tabula_renders": [],
+  "entity_renders": [
+    {
+      "entity": "ec_ad:obsidiceratops",
+      "x": 90,
+      "y": 105,
+      "page": 0,
+      "scale": 0.75,
+      "rot_x": 25,
+      "rot_y": 225,
+      "rot_z": 0,
+      "follow_cursor": false
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Amber Ore spawns underground in the Overworld (Y -24 to 48). Mine it for Amber (Silk Touch or Fortune works), or craft Amber Bricks, Polished Amber, Amber Lamp, and Amber Chain.
+
+Dinosaur Eggs:
+Right-click any Dinosaur Egg to hatch a tamed baby dinosaur!
+
+Scorching Horn:
+Blow the Scorching Horn to teleport all your tamed dinosaurs across the world straight to you.
+
+7 Totems:
+Place and right-click a Totem for a 60-second blessing:
+- Lush: Regeneration | Tropic: Speed
+- Burning: Fire Resistance | Echo: Night Vision
+- Fearful: Strength | Tidal: Water Breathing
+- Soaring: Slow Falling

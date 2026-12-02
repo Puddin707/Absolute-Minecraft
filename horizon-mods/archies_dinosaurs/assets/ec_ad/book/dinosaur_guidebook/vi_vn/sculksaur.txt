@@ -1,0 +1,9 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Môi trường: Vùng Tối Sâu (Deep Dark)
+Thuần hóa: Không thể thuần hóa (Trùm săn mồi)
+
+Quái vật tối thượng của Deep Dark với sóng âm hủy diệt và lượng máu khổng lồ.
+
+Trang bị & Vật phẩm:
+- Cung Sculk, Độc Tố Sculk, Mảnh Vang, Kim Cương, Mảnh Netherite.
+- Giáp Sculksaur: Phóng Sóng Âm khi bị tấn công hoặc kích hoạt.

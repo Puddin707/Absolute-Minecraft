@@ -1,0 +1,10 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Habitat: Jungles & Bamboo Jungles
+Taming: Melon Slices, Bamboo, or Sweet Berries
+Rideable: Yes (Saddle)
+
+A towering herbivore armed with massive scythe-like claws.
+
+Gear & Drops:
+- Theri Claws (Copper, Iron, Gold, Diamond, Netherite): High-speed sweeping claws.
+- Therimoss Armor: Grants Speed boost while sprinting.

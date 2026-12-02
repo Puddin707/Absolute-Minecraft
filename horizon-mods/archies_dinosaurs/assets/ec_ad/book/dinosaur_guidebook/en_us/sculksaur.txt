@@ -1,0 +1,9 @@
+﻿<NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE><NEWLINE>
+Habitat: Deep Dark
+Taming: Cannot be tamed (Apex Boss Predator)
+
+A colossal Deep Dark terror armed with sonic shockwaves and immense health.
+
+Gear & Drops:
+- Sculk Bow, Sculk Toxin, Echo Shards, Diamonds, Netherite Scrap.
+- Sculksaur Armor: Emits devastating Sonic Booms when attacked or triggered.

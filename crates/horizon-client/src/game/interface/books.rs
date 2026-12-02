@@ -373,6 +373,12 @@ impl Game<'_> {
             crate::game::citadel_book::CitadelBookState::animal_dictionary(entry),
         )));
     }
+    /// Opens Archie's Dinosaurs Guidebook directly to `entry` ("root", "lushsaur", etc.).
+    pub(crate) fn open_archies_guidebook_screen(&mut self, entry: &str) {
+        self.open_book(BookScreen::AnimalDictionary(Box::new(
+            crate::game::citadel_book::CitadelBookState::archies_guidebook(entry),
+        )));
+    }
     /// `BookEditScreen` to `BookSignScreen` and back, each a
     /// `Minecraft.setScreen` (through `open_screen_overlay`).
     fn set_book_signing(&mut self, on: bool) {
