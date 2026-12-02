@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shapeless",
   "category": "misc",
   "ingredients": [
-    { "item": "ec_ad:raptor_talon" },
-    { "item": "minecraft:echo_shard" },
-    { "item": "minecraft:sculk" }
+    "ec_ad:raptor_talon",
+    "minecraft:echo_shard",
+    "minecraft:sculk"
   ],
   "result": { "id": "ec_ad:sculk_toxin", "count": 1 }
 }

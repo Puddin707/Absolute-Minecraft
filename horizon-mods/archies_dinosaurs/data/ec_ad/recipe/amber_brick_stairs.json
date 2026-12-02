@@ -2,9 +2,7 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "building",
     "key":  {
-                "#":  {
-                          "item":  "ec_ad:amber_bricks"
-                      }
+                "#":  "ec_ad:amber_bricks"
             },
     "pattern":  [
                     "#  ",

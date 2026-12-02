@@ -8,6 +8,8 @@
     "type":  "neoforge:add_spawns",
     "biomes":  [
                    "minecraft:desert",
-                   "#minecraft:is_badlands"
+                   "minecraft:badlands",
+                   "minecraft:eroded_badlands",
+                   "minecraft:wooded_badlands"
                ]
 }

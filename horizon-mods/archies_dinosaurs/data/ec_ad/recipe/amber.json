@@ -2,8 +2,8 @@
   "type": "minecraft:crafting_shapeless",
   "category": "misc",
   "ingredients": [
-    { "item": "minecraft:honeycomb" },
-    { "item": "minecraft:gold_nugget" }
+    "minecraft:honeycomb",
+    "minecraft:gold_nugget"
   ],
   "result": { "id": "ec_ad:amber", "count": 2 }
 }

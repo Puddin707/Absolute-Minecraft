@@ -7,11 +7,22 @@
                  },
     "type":  "neoforge:add_spawns",
     "biomes":  [
-                   "#minecraft:is_forest",
-                   "#minecraft:is_taiga",
-                   "#minecraft:is_savanna",
+                   "minecraft:forest",
+                   "minecraft:flower_forest",
+                   "minecraft:birch_forest",
+                   "minecraft:old_growth_birch_forest",
+                   "minecraft:dark_forest",
+                   "minecraft:pale_garden",
+                   "minecraft:taiga",
+                   "minecraft:snowy_taiga",
+                   "minecraft:old_growth_pine_taiga",
+                   "minecraft:old_growth_spruce_taiga",
+                   "minecraft:savanna",
+                   "minecraft:savanna_plateau",
+                   "minecraft:windswept_savanna",
                    "minecraft:plains",
                    "minecraft:swamp",
-                   "#minecraft:is_beach"
+                   "minecraft:beach",
+                   "minecraft:snowy_beach"
                ]
 }

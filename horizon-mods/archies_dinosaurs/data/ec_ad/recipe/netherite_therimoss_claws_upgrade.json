@@ -1,16 +1,10 @@
 {
     "type":  "minecraft:smithing_transform",
-    "addition":  {
-                     "item":  "minecraft:netherite_ingot"
-                 },
-    "base":  {
-                 "item":  "ec_ad:theri_claw_diamond"
-             },
+    "addition":  "minecraft:netherite_ingot",
+    "base":  "ec_ad:theri_claw_diamond",
     "result":  {
                    "count":  1,
                    "id":  "ec_ad:theri_claw_netherite"
                },
-    "template":  {
-                     "item":  "minecraft:netherite_upgrade_smithing_template"
-                 }
+    "template":  "minecraft:netherite_upgrade_smithing_template"
 }

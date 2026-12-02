@@ -2,9 +2,7 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "equipment",
     "key":  {
-                "O":  {
-                          "item":  "ec_ad:obsidian_horn"
-                      }
+                "O":  "ec_ad:obsidian_horn"
             },
     "pattern":  [
                     "O O",

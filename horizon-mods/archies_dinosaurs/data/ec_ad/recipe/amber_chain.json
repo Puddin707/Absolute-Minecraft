@@ -2,12 +2,8 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "misc",
     "key":  {
-                "A":  {
-                          "item":  "ec_ad:amber"
-                      },
-                "N":  {
-                          "item":  "minecraft:iron_nugget"
-                      }
+                "A":  "ec_ad:amber",
+                "N":  "minecraft:iron_nugget"
             },
     "pattern":  [
                     "N",

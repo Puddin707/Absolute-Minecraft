@@ -7,9 +7,19 @@
                  },
     "type":  "neoforge:add_spawns",
     "biomes":  [
-                   "#minecraft:is_forest",
-                   "#minecraft:is_taiga",
-                   "#minecraft:is_jungle",
+                   "minecraft:forest",
+                   "minecraft:flower_forest",
+                   "minecraft:birch_forest",
+                   "minecraft:old_growth_birch_forest",
+                   "minecraft:dark_forest",
+                   "minecraft:pale_garden",
+                   "minecraft:taiga",
+                   "minecraft:snowy_taiga",
+                   "minecraft:old_growth_pine_taiga",
+                   "minecraft:old_growth_spruce_taiga",
+                   "minecraft:jungle",
+                   "minecraft:sparse_jungle",
+                   "minecraft:bamboo_jungle",
                    "minecraft:plains",
                    "minecraft:swamp"
                ]

@@ -2,9 +2,7 @@
     "type":  "minecraft:crafting_shapeless",
     "category":  "misc",
     "ingredients":  [
-                        {
-                            "item":  "ec_ad:raw_amber_block"
-                        }
+                        "ec_ad:raw_amber_block"
                     ],
     "result":  {
                    "count":  4,

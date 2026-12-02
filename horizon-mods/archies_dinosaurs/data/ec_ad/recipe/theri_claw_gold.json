@@ -2,18 +2,10 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "equipment",
     "key":  {
-                "D":  {
-                          "item":  "ec_ad:mossy_claw"
-                      },
-                "S":  {
-                          "item":  "ec_ad:coral_rib"
-                      },
-                "W":  {
-                          "item":  "minecraft:gold_ingot"
-                      },
-                "Y":  {
-                          "item":  "minecraft:leather"
-                      }
+                "D":  "ec_ad:mossy_claw",
+                "S":  "ec_ad:coral_rib",
+                "W":  "minecraft:gold_ingot",
+                "Y":  "minecraft:leather"
             },
     "pattern":  [
                     "D D",

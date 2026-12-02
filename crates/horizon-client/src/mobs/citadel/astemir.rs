@@ -25,7 +25,7 @@ struct AstemirNamedAnim {
     #[serde(default)]
     length: f32,
     #[serde(default)]
-    r#loop: Option<String>,
+    r#loop: Option<serde_json::Value>,
     #[serde(default)]
     bones: HashMap<String, AstemirBoneAnim>,
 }
@@ -102,8 +102,24 @@ struct AstemirBoneAnim {
 
 #[derive(Deserialize)]
 struct AstemirKeyframe {
+    #[serde(default)]
     time: f32,
+    #[serde(default, deserialize_with = "de_vec3")]
     value: [f32; 3],
+}
+
+fn de_vec3<'de, D>(deserializer: D) -> Result<[f32; 3], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = serde_json::Value::deserialize(deserializer)?;
+    if let Some(arr) = v.as_array() {
+        let x = arr.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+        let y = arr.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+        let z = arr.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+        return Ok([x, y, z]);
+    }
+    Ok([0.0, 0.0, 0.0])
 }
 
 struct CompiledAstemir {
@@ -243,7 +259,11 @@ fn compile_astemir(json_src: &str) -> CompiledAstemir {
                     a.name,
                     AstemirAnim {
                         length: a.length,
-                        r#loop: a.r#loop,
+                        r#loop: a.r#loop.and_then(|v| match v {
+                            serde_json::Value::String(s) => Some(s),
+                            serde_json::Value::Bool(true) => Some("loop".to_owned()),
+                            _ => None,
+                        }),
                         bones: a.bones,
                     },
                 )
@@ -710,4 +730,27 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
     }
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_ec_ad_astemir_models_compile() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity");
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|s| s.to_str()) == Some("json") {
+                let src = std::fs::read_to_string(&path).unwrap();
+                let res: Result<AstemirFile, _> = serde_json::from_str(&src);
+                if let Err(e) = res {
+                    panic!("{}: {e}", path.display());
+                }
+                let _ = compile_astemir(&src);
+            }
+        }
+    }
 }

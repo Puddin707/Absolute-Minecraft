@@ -2,15 +2,9 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "equipment",
     "key":  {
-                "I":  {
-                          "item":  "minecraft:stick"
-                      },
-                "S":  {
-                          "item":  "minecraft:feather"
-                      },
-                "W":  {
-                          "item":  "ec_ad:sculk_toxin"
-                      }
+                "I":  "minecraft:stick",
+                "S":  "minecraft:feather",
+                "W":  "ec_ad:sculk_toxin"
             },
     "pattern":  [
                     "W",

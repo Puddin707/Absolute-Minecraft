@@ -2,15 +2,9 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "equipment",
     "key":  {
-                "D":  {
-                          "item":  "ec_ad:raptor_talon"
-                      },
-                "I":  {
-                          "item":  "minecraft:string"
-                      },
-                "W":  {
-                          "item":  "ec_ad:coral_rib"
-                      }
+                "D":  "ec_ad:raptor_talon",
+                "I":  "minecraft:string",
+                "W":  "ec_ad:coral_rib"
             },
     "pattern":  [
                     "DW ",

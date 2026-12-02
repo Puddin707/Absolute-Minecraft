@@ -2,12 +2,8 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "misc",
     "key":  {
-                "A":  {
-                          "item":  "ec_ad:amber"
-                      },
-                "W":  {
-                          "tag":  "ec_ad:fearful_totem_fuel"
-                      }
+                "A":  "ec_ad:amber",
+                "W":  "#ec_ad:fearful_totem_fuel"
             },
     "pattern":  [
                     "AAA",

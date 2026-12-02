@@ -2,18 +2,10 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "misc",
     "key":  {
-                "I":  {
-                          "item":  "minecraft:tube_coral"
-                      },
-                "S":  {
-                          "item":  "minecraft:bowl"
-                      },
-                "T":  {
-                          "item":  "minecraft:fire_coral"
-                      },
-                "W":  {
-                          "item":  "minecraft:bubble_coral"
-                      }
+                "I":  "minecraft:tube_coral",
+                "S":  "minecraft:bowl",
+                "T":  "minecraft:fire_coral",
+                "W":  "minecraft:bubble_coral"
             },
     "pattern":  [
                     "ITW",

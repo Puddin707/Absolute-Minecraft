@@ -2,12 +2,8 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "equipment",
     "key":  {
-                "I":  {
-                          "item":  "minecraft:gold_ingot"
-                      },
-                "W":  {
-                          "item":  "ec_ad:chorus_fossil"
-                      }
+                "I":  "minecraft:gold_ingot",
+                "W":  "ec_ad:chorus_fossil"
             },
     "pattern":  [
                     "WW",

@@ -2,15 +2,9 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "key": {
-    "I": {
-      "item": "ec_ad:sculk_toxin"
-    },
-    "S": {
-      "item": "ec_ad:obsidian_horn"
-    },
-    "W": {
-      "item": "minecraft:blaze_rod"
-    }
+    "I": "ec_ad:sculk_toxin",
+    "S": "ec_ad:obsidian_horn",
+    "W": "minecraft:blaze_rod"
   },
   "pattern": [
     "IW ",

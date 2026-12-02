@@ -2,12 +2,8 @@
     "type":  "minecraft:crafting_shaped",
     "category":  "misc",
     "key":  {
-                "A":  {
-                          "item":  "ec_ad:amber"
-                      },
-                "G":  {
-                          "item":  "minecraft:glowstone_dust"
-                      }
+                "A":  "ec_ad:amber",
+                "G":  "minecraft:glowstone_dust"
             },
     "pattern":  [
                     " A ",
