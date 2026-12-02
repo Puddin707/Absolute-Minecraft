@@ -1,14 +1,15 @@
 {
-  "lushsaur_idle": { "sounds": ["ec_ad:mob/lushsaur/idle1", "ec_ad:mob/lushsaur/idle2", "ec_ad:mob/lushsaur/idle3", "ec_ad:mob/lushsaur/idle4", "ec_ad:mob/lushsaur/idle5"] },
-  "lushsaur_hurt": { "sounds": ["ec_ad:mob/lushsaur/hurt1", "ec_ad:mob/lushsaur/hurt2", "ec_ad:mob/lushsaur/hurt3"] },
-  "lushsaur_death": { "sounds": ["ec_ad:mob/lushsaur/death"] },
-  "lushsaur_step": { "sounds": ["ec_ad:mob/lushsaur/step1", "ec_ad:mob/lushsaur/step2", "ec_ad:mob/lushsaur/step3", "ec_ad:mob/lushsaur/step4"] },
-  "lushsaur_attack": { "sounds": ["ec_ad:mob/lushsaur/attack1", "ec_ad:mob/lushsaur/attack2", "ec_ad:mob/lushsaur/attack3", "ec_ad:mob/lushsaur/attack4"] },
-  "lushsaur_roar": { "sounds": ["ec_ad:mob/lushsaur/roar"] },
-  "lushsaur_eat": { "sounds": ["ec_ad:mob/lushsaur/eat"] },
-  "lushsaur_rest": { "sounds": ["ec_ad:mob/lushsaur/rest"] },
-  "lushsaur_down": { "sounds": ["ec_ad:mob/lushsaur/down"] },
-  "lushsaur_up": { "sounds": ["ec_ad:mob/lushsaur/up"] },
-  "lushsaur_run_attack": { "sounds": ["ec_ad:mob/lushsaur/run_attack"] },
-  "lushsaur_mace_spin": { "sounds": ["ec_ad:item/lushsaur_mace/spin"] }
+  "lushsaur.idle": { "sounds": ["ec_ad:mob/lushsaur/idle1", "ec_ad:mob/lushsaur/idle2", "ec_ad:mob/lushsaur/idle3", "ec_ad:mob/lushsaur/idle4", "ec_ad:mob/lushsaur/idle5"] },
+  "lushsaur.hurt": { "sounds": ["ec_ad:mob/lushsaur/hurt1", "ec_ad:mob/lushsaur/hurt2", "ec_ad:mob/lushsaur/hurt3"] },
+  "lushsaur.death": { "sounds": ["ec_ad:mob/lushsaur/death"] },
+  "lushsaur.step": { "sounds": ["ec_ad:mob/lushsaur/step1", "ec_ad:mob/lushsaur/step2", "ec_ad:mob/lushsaur/step3", "ec_ad:mob/lushsaur/step4"] },
+  "lushsaur.attack": { "sounds": ["ec_ad:mob/lushsaur/attack1", "ec_ad:mob/lushsaur/attack2", "ec_ad:mob/lushsaur/attack3", "ec_ad:mob/lushsaur/attack4"] },
+  "lushsaur.roar": { "sounds": ["ec_ad:mob/lushsaur/roar"] },
+  "lushsaur.eat": { "sounds": ["ec_ad:mob/lushsaur/eat"] },
+  "lushsaur.rest": { "sounds": ["ec_ad:mob/lushsaur/rest"] },
+  "lushsaur.down": { "sounds": ["ec_ad:mob/lushsaur/down"] },
+  "lushsaur.up": { "sounds": ["ec_ad:mob/lushsaur/up"] },
+  "lushsaur.run_attack": { "sounds": ["ec_ad:mob/lushsaur/run_attack"] },
+  "lushsaur.ear_ringing": { "sounds": ["ec_ad:mob/lushsaur/ear_ringing"] },
+  "item.lushsaur_mace.spin": { "sounds": ["ec_ad:item/lushsaur_mace/spin"] }
 }

@@ -142,7 +142,7 @@ impl Game<'_> {
             if !self.creative {
                 self.damage_held(1);
             }
-            self.emit_sound("ec_ad:lushsaur.shear", at, 1.0, 1.0);
+            self.emit_sound("minecraft:entity.sheep.shear", at, 1.0, 1.0);
             self.swing_arm();
             return Ok(true);
         }
