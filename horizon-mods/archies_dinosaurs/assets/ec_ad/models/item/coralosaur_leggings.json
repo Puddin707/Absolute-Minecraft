@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/coralosaur_leggings"
+                 },
+    "parent":  "minecraft:item/generated"
+}

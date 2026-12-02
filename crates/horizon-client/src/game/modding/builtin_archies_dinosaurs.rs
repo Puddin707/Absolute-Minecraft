@@ -164,6 +164,7 @@ impl Game<'_> {
             }
             "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:sculkraptor.idle"),
             "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:sculksaur.spawn"),
+            "ec_ad:coralosaur_spawn_egg" => ("ec_ad:coralosaur", "ec_ad:coralosaur.idle"),
             _ => return Ok(false),
         };
         let Some(hit) = block_hit else {
@@ -194,7 +195,11 @@ impl Game<'_> {
         let kind_id = self.mobs[idx].kind.id.clone();
         if !matches!(
             kind_id.as_str(),
-            "ec_ad:lushsaur" | "ec_ad:therimoss" | "ec_ad:obsidiceratops" | "ec_ad:sculkraptor"
+            "ec_ad:lushsaur"
+                | "ec_ad:therimoss"
+                | "ec_ad:obsidiceratops"
+                | "ec_ad:sculkraptor"
+                | "ec_ad:coralosaur"
         ) {
             return Ok(false);
         }
@@ -425,6 +430,77 @@ impl Game<'_> {
                     0.85,
                     if sit { 0.85 } else { 1.15 },
                 );
+                self.swing_arm();
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+
+        if kind_id == "ec_ad:coralosaur" {
+            if held_item == "ec_ad:coral_stew" {
+                let mut fed = false;
+                if !self.mobs[idx].extra.tame {
+                    let owner = self
+                        .collect_live_players()
+                        .first()
+                        .map(|p| p.uuid)
+                        .or(self.level.player_uuid)
+                        .unwrap_or([0, 0, 0, 1]);
+                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                        self.mobs[idx].extra.tame = true;
+                        self.mobs[idx].extra.owner = Some(owner);
+                        self.mobs[idx].extra.sitting = false;
+                        self.mobs[idx].extra.sitting_pose = false;
+                        self.spawn_mob_particles(ParticleType::Heart, at, 0.8, 7);
+                        self.emit_sound("ec_ad:coralosaur.wake", at, 1.0, 1.1);
+                    } else {
+                        self.spawn_mob_particles(ParticleType::Smoke, at, 0.6, 5);
+                        self.emit_sound("ec_ad:coralosaur.idle", at, 0.9, 1.0);
+                    }
+                    fed = true;
+                } else {
+                    let max_hp = self.mobs[idx].kind.max_health;
+                    if self.mobs[idx].health < max_hp {
+                        self.mobs[idx].health = (self.mobs[idx].health + 15.0).min(max_hp);
+                        self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 5);
+                        self.emit_sound("ec_ad:coralosaur.idle", at, 0.9, 1.15);
+                        fed = true;
+                    } else if !self.mobs[idx].is_baby()
+                        && self.mobs[idx].extra.in_love <= 0
+                        && self.mobs[idx].extra.age == 0
+                    {
+                        self.mobs[idx].extra.in_love = 600;
+                        self.spawn_mob_particles(ParticleType::Heart, at, 0.8, 7);
+                        self.emit_sound("ec_ad:coralosaur.idle", at, 0.9, 1.1);
+                        fed = true;
+                    }
+                }
+                if fed {
+                    if !self.creative {
+                        *self.held_mut() = Some(ItemStack::new("minecraft:bowl", 1));
+                    }
+                    self.swing_arm();
+                    return Ok(true);
+                }
+            }
+
+            if self.mobs[idx].extra.tame {
+                if sneaking || self.mobs[idx].is_baby() {
+                    let sit = !self.mobs[idx].extra.sitting;
+                    self.mobs[idx].extra.sitting = sit;
+                    self.mobs[idx].extra.sitting_pose = sit;
+                    self.mobs[idx].nav_stop();
+                    self.emit_sound(
+                        if sit { "ec_ad:coralosaur.sleep" } else { "ec_ad:coralosaur.wake" },
+                        at,
+                        0.9,
+                        1.0,
+                    );
+                } else {
+                    self.mobs[idx].extra.sitting = false;
+                    self.mobs[idx].extra.sitting_pose = false;
+                    self.start_riding(mob_id);
+                }
                 self.swing_arm();
                 return Ok(true);
             }
@@ -755,6 +831,59 @@ impl Game<'_> {
                 self.archies_dinosaurs.last_sneak_tap_tick = now;
             }
         }
+
+        // 6. Coralosaur full armor set bonus: Oceanic Adaptation + double-tap Sneak summons 2 allied Guardians (30s CD).
+        let full_coral = self.armor[0]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "ec_ad:coralosaur_helmet")
+            && self.armor[1]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:coralosaur_chestplate")
+            && self.armor[2]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:coralosaur_leggings")
+            && self.armor[3]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:coralosaur_boots");
+        if full_coral {
+            self.potions.effects.add(EffectInstance {
+                ambient: true,
+                ..EffectInstance::new("conduit_power", 25, 0)
+            });
+            self.potions.effects.add(EffectInstance {
+                ambient: true,
+                ..EffectInstance::new("dolphins_grace", 25, 0)
+            });
+            if sneak_edge {
+                let now = self.world.game_time;
+                if now - self.archies_dinosaurs.last_sneak_tap_tick <= 8
+                    && !self.cooldowns.is_on_cooldown("ec_ad:coralosaur_armor")
+                    && let Some(p) = self.player.as_ref()
+                {
+                    let ppos = p.position;
+                    let pat = [ppos.x, ppos.y + 1.0, ppos.z];
+                    self.add_cooldown("ec_ad:coralosaur_armor".into(), 600);
+                    self.emit_sound("minecraft:entity.guardian.ambient", pat, 1.5, 1.1);
+                    if self.remote.is_none() {
+                        let owner = self
+                            .collect_live_players()
+                            .first()
+                            .map(|lp| lp.uuid)
+                            .or(self.level.player_uuid);
+                        for ox in [-1.5, 1.5] {
+                            let gpos = Vec3::new(ppos.x + ox, ppos.y + 0.5, ppos.z + 1.5);
+                            if self.spawn_alexs_mob_at("minecraft:guardian", gpos, false)
+                                && let Some(g) = self.mobs.last_mut()
+                            {
+                                g.extra.tame = true;
+                                g.extra.owner = owner;
+                            }
+                        }
+                    }
+                }
+                self.archies_dinosaurs.last_sneak_tap_tick = now;
+            }
+        }
     }
 
     fn is_mob_against_wall(&self, pos: Vec3) -> bool {
@@ -799,6 +928,7 @@ impl Game<'_> {
                     | "ec_ad:obsidiceratops"
                     | "ec_ad:sculkraptor"
                     | "ec_ad:sculksaur"
+                    | "ec_ad:coralosaur"
             ) && m.alive()
                 && !m.removed
             {
@@ -833,6 +963,7 @@ impl Game<'_> {
                         "ec_ad:lushsaur" => "ec_ad:lushsaur",
                         "ec_ad:therimoss" => "ec_ad:therimoss",
                         "ec_ad:obsidiceratops" => "ec_ad:obsidiceratops",
+                        "ec_ad:coralosaur" => "ec_ad:coralosaur",
                         _ => "ec_ad:sculkraptor",
                     };
                     bred_babies.push((
@@ -861,7 +992,8 @@ impl Game<'_> {
             let is_obsidi = m.kind.id == "ec_ad:obsidiceratops";
             let is_raptor = m.kind.id == "ec_ad:sculkraptor";
             let is_sculksaur = m.kind.id == "ec_ad:sculksaur";
-            if !is_lush && !is_theri && !is_obsidi && !is_raptor && !is_sculksaur {
+            let is_coral = m.kind.id == "ec_ad:coralosaur";
+            if !is_lush && !is_theri && !is_obsidi && !is_raptor && !is_sculksaur && !is_coral {
                 continue;
             }
             if !m.alive() || m.removed {
@@ -893,8 +1025,10 @@ impl Game<'_> {
                             "ec_ad:mossy_claw"
                         } else if is_obsidi {
                             "ec_ad:obsidian_horn"
-                        } else {
+                        } else if is_raptor {
                             "ec_ad:raptor_talon"
+                        } else {
+                            "ec_ad:coral_rib"
                         };
                         drops.push((ItemStack::new(drop_id, count), at));
                     }
@@ -955,6 +1089,8 @@ impl Game<'_> {
                         0.23
                     } else if is_theri {
                         0.27
+                    } else if is_coral {
+                        0.32
                     } else {
                         0.24
                     };
@@ -971,8 +1107,14 @@ impl Game<'_> {
                     m.velocity.x = (fx * fwd + rx * strf) * speed;
                     m.velocity.z = (fz * fwd + rz * strf) * speed;
                 }
-                if rider.jump > 0.0 && (m.on_ground || (is_theri && m.extra.flag2)) {
-                    m.velocity.y = if is_theri { 0.62 } else { 0.52 };
+                if rider.jump > 0.0 && (m.on_ground || is_coral || (is_theri && m.extra.flag2)) {
+                    m.velocity.y = if is_theri {
+                        0.62
+                    } else if is_coral {
+                        0.28
+                    } else {
+                        0.52
+                    };
                 }
             } else if m.extra.sitting {
                 m.nav_stop();
@@ -1092,7 +1234,7 @@ impl Game<'_> {
                     st.attack = (st.attack - 1.0).max(0.0);
                 }
                 citadel::set_anim_progress(m.id, *st);
-            } else {
+            } else if is_sculksaur {
                 // Sculksaur boss sonic explosion + roar
                 let burst_cd = self.archies_dinosaurs.sculksaur_burst_cooldown.entry(m.id).or_insert(0);
                 if *burst_cd > 0 {
@@ -1108,6 +1250,17 @@ impl Game<'_> {
                     particles.push((ParticleType::SonicBoom, [m.position.x, m.position.y + 1.5, m.position.z], 1.6, 5));
                     roar_impulses.push((m.id, m.position));
                 } else if m.hurt_time >= 8 {
+                    st.attack = 5.0;
+                } else {
+                    st.attack = (st.attack - 1.0).max(0.0);
+                }
+                citadel::set_anim_progress(m.id, *st);
+            } else {
+                // Coralosaur animation progress
+                let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
+                st.begin_tick();
+                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                if m.hurt_time >= 8 {
                     st.attack = 5.0;
                 } else {
                     st.attack = (st.attack - 1.0).max(0.0);
@@ -1211,6 +1364,7 @@ impl Game<'_> {
                     | "ec_ad:obsidiceratops"
                     | "ec_ad:sculkraptor"
                     | "ec_ad:sculksaur"
+                    | "ec_ad:coralosaur"
             ) || !m.alive()
                 || m.removed
             {
@@ -1264,8 +1418,19 @@ impl Game<'_> {
             .iter()
             .filter(|m| m.alive() && m.kind.id == "ec_ad:sculksaur" && m.position.distance_squared(ppos) < 96.0 * 96.0)
             .count();
+        let coral_nearby = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive() && m.kind.id == "ec_ad:coralosaur" && m.position.distance_squared(ppos) < 96.0 * 96.0)
+            .count();
 
-        if self.dim == Dim::Overworld && lush_nearby >= 4 && theri_nearby >= 4 && raptor_nearby >= 4 && sculksaur_nearby >= 1 {
+        if self.dim == Dim::Overworld
+            && lush_nearby >= 4
+            && theri_nearby >= 4
+            && raptor_nearby >= 4
+            && sculksaur_nearby >= 1
+            && coral_nearby >= 4
+        {
             return;
         }
         if self.dim == Dim::Nether && obsidi_nearby >= 4 {
@@ -1309,7 +1474,9 @@ impl Game<'_> {
                 let open = (1..=3).all(|oy| {
                     let b = self.world.block(x, y + oy, z);
                     let fb = facts.get(b);
-                    facts.is_air(b) || (fb.replaceable && fb.fluid == Fluid::None)
+                    facts.is_air(b)
+                        || (fb.replaceable && fb.fluid == Fluid::None)
+                        || fb.fluid == Fluid::Water
                 });
                 if open {
                     spawn_y = Some(y + 1);
@@ -1323,11 +1490,25 @@ impl Game<'_> {
             let Some(biome) = self.biome_name_at(pos) else {
                 continue;
             };
+            let in_water = self
+                .res
+                .facts()
+                .get(self.world.block(x, sy, z))
+                .fluid
+                == Fluid::Water;
             let baby = self.world.random.next_int_bound(6).unwrap_or(1) == 0;
             if self.dim == Dim::Nether {
-                if obsidi_nearby < 4
+                if !in_water
+                    && obsidi_nearby < 4
                     && (biome.contains("crimson_forest") || biome.contains("soul_sand_valley"))
                     && self.spawn_alexs_mob_at("ec_ad:obsidiceratops", pos, baby)
+                {
+                    break;
+                }
+            } else if in_water {
+                if coral_nearby < 4
+                    && biome.contains("warm_ocean")
+                    && self.spawn_alexs_mob_at("ec_ad:coralosaur", pos, baby)
                 {
                     break;
                 }

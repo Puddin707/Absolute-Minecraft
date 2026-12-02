@@ -36,5 +36,14 @@
     "item.ec_ad.sculksaur_helmet":  "Sculksaur Helmet",
     "item.ec_ad.sculksaur_spawn_egg":  "Sculksaur Spawn Egg",
     "entity.ec_ad.sculksaur":  "Sculksaur",
-    "item.ec_ad.sculksaur_chestplate":  "Sculksaur Chestplate"
+    "item.ec_ad.sculksaur_chestplate":  "Sculksaur Chestplate",
+    "item.ec_ad.coralosaur_chestplate":  "Coralosaur Chestplate",
+    "item.ec_ad.coral_rib":  "Coral Rib",
+    "item.ec_ad.coralosaur_helmet":  "Coralosaur Helmet",
+    "item.ec_ad.coralosaur_leggings":  "Coralosaur Leggings",
+    "item.ec_ad.coralosaur_boots":  "Coralosaur Boots",
+    "item.ec_ad.coral_stew":  "Coral Stew",
+    "entity.ec_ad.coralosaur":  "Coralosaur",
+    "item.ec_ad.coralosaur_spawn_egg":  "Coralosaur Spawn Egg",
+    "item.ec_ad.rib_bow":  "Rib Bow"
 }

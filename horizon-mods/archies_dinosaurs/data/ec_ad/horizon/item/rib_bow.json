@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:bow",
+  "components": {
+    "minecraft:max_damage": 1024,
+    "minecraft:repairable": { "items": "ec_ad:coral_rib" }
+  }
+}

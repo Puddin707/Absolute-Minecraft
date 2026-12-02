@@ -603,3 +603,51 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
+
+fn coralosaur_compiled(baby: bool) -> &'static CompiledAstemir {
+    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
+    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
+    if baby {
+        BABY.get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/coralosaur_baby.json"
+            ))
+        })
+    } else {
+        ADULT.get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/coralosaur.json"
+            ))
+        })
+    }
+}
+
+pub fn coralosaur_model(baby: bool) -> Arc<Part> {
+    coralosaur_compiled(baby).part.clone()
+}
+
+pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
+    let compiled = coralosaur_compiled(m.is_baby());
+    let st = anim_progress(m);
+    let age_sec = s.age / 20.0;
+
+    if m.extra.sitting {
+        if let Some(anim) = compiled.anims.get("sleep").or_else(|| compiled.anims.get("idle")) {
+            apply_astemir_anim(anim, age_sec, 1.0, p);
+        }
+    } else if s.speed > 0.08 {
+        if let Some(anim) = compiled.anims.get("swim").or_else(|| compiled.anims.get("idle")) {
+            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+        }
+    } else if let Some(anim) = compiled.anims.get("idle") {
+        apply_astemir_anim(anim, age_sec, 1.0, p);
+    }
+
+    if st.attack > 0.0
+        && let Some(anim) = compiled.anims.get("bite").or_else(|| compiled.anims.get("grab"))
+    {
+        apply_astemir_anim(anim, (5.0 - st.attack.min(5.0)) * 0.12, (st.attack / 5.0).min(1.0), p);
+    }
+
+    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+}

@@ -1,0 +1,24 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "equipment",
+    "key":  {
+                "D":  {
+                          "item":  "ec_ad:raptor_talon"
+                      },
+                "I":  {
+                          "item":  "minecraft:string"
+                      },
+                "W":  {
+                          "item":  "ec_ad:coral_rib"
+                      }
+            },
+    "pattern":  [
+                    "DW ",
+                    "I W",
+                    "DW "
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:rib_bow"
+               }
+}

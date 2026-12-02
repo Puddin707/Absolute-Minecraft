@@ -36,6 +36,7 @@ pub enum Species {
     Obsidiceratops,
     Sculkraptor,
     Sculksaur,
+    Coralosaur,
     Tadpole,
     ZombieHorse,
     SkeletonHorse,
@@ -1665,6 +1666,20 @@ pub const BUILTIN: &[Def] = &[
         Some("ec_ad:sculksaur.step"),
         Baby::None
     ),
+    def!(
+        Coralosaur,
+        "ec_ad:coralosaur",
+        "",
+        "ec_ad:textures/entity/coralosaur.png",
+        A::Quadruped,
+        [
+            "ec_ad:coralosaur.idle",
+            "ec_ad:coralosaur.hurt",
+            "ec_ad:coralosaur.death"
+        ],
+        None,
+        Baby::Scale(1.0, None)
+    ),
 ];
 /// The vanilla entity type of a species (`minecraft:<name>`), or the built-in id (`alexsmobs:<name>`).
 pub fn vanilla_id(s: Species) -> &'static str {
@@ -1788,6 +1803,7 @@ impl Def {
                 | S::Pufferfish
                 | S::Dolphin
                 | S::Blobfish
+                | S::Coralosaur
         );
         Flags {
             aquatic_swimmer: aquatic,

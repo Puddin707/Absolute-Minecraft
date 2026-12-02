@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/coral_stew"
+                 },
+    "parent":  "minecraft:item/generated"
+}

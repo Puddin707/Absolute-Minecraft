@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/rib_bow"
+                 },
+    "parent":  "minecraft:item/handheld"
+}

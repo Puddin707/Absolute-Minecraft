@@ -351,5 +351,44 @@
                              "sounds":  [
                                             "ec_ad:mob/sculksaur/attack"
                                         ]
-                         }
+                         },
+    "coralosaur.wake":  {
+                            "sounds":  [
+                                           "ec_ad:mob/coralosaur/wake"
+                                       ]
+                        },
+    "coralosaur.idle":  {
+                            "sounds":  [
+                                           "ec_ad:mob/coralosaur/idle1",
+                                           "ec_ad:mob/coralosaur/idle2",
+                                           "ec_ad:mob/coralosaur/idle3"
+                                       ]
+                        },
+    "coralosaur.sleep":  {
+                             "sounds":  [
+                                            "ec_ad:mob/coralosaur/sleep"
+                                        ]
+                         },
+    "coralosaur.hurt":  {
+                            "sounds":  [
+                                           "ec_ad:mob/coralosaur/hurt1",
+                                           "ec_ad:mob/coralosaur/hurt2",
+                                           "ec_ad:mob/coralosaur/hurt3"
+                                       ]
+                        },
+    "coralosaur.bury":  {
+                            "sounds":  [
+                                           "ec_ad:mob/coralosaur/bury"
+                                       ]
+                        },
+    "coralosaur.death":  {
+                             "sounds":  [
+                                            "ec_ad:mob/coralosaur/death"
+                                        ]
+                         },
+    "coralosaur.bite":  {
+                            "sounds":  [
+                                           "ec_ad:mob/coralosaur/bite"
+                                       ]
+                        }
 }
