@@ -198,6 +198,15 @@ impl ModsState {
                 bases.push(ancestor.to_path_buf());
             }
         }
+        for builtin_dir in ["waystones", "alexsmobs"] {
+            all_enabled.insert(builtin_dir.to_owned());
+            let private_builtin = horizon_client::logging::private_home()
+                .join("builtin-mods")
+                .join(builtin_dir);
+            if private_builtin.is_dir() && !dev.iter().any(|p| p.ends_with(builtin_dir)) {
+                dev.push(private_builtin);
+            }
+        }
         for base in bases {
             for builtin_dir in ["waystones", "alexsmobs"] {
                 let path = base.join("horizon-mods").join(builtin_dir);

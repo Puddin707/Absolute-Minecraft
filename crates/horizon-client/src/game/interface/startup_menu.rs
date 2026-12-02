@@ -1842,6 +1842,9 @@ fn list_menu_mods(mods: &mut horizon_client::mod_list::ModList) {
             continue;
         };
         let m = &package.manifest;
+        if matches!(m.id.as_str(), "waystones" | "alexsmobs") {
+            continue;
+        }
         mods.info
             .insert(m.id.clone(), ModInfo::of(m, package.icon.as_ref()));
         mods.installed.push(Installed {

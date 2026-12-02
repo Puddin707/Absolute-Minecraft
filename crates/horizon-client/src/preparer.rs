@@ -318,43 +318,34 @@ pub fn put_shader_pack(game_folder: &Path) {
     }
 }
 
-/// Built-in content mods bundled in the APK (`assets/builtin-mods.zip`), unpacked into
-/// `<game_folder>/horizon-mods/` when new, and enabled in `horizon-mods.txt` on first run.
+/// Built-in Absolute Minecraft features (`waystones`, `alexsmobs`) bundled in the APK
+/// (`assets/builtin-mods.zip`), unpacked into app-private storage so they stay always active
+/// without cluttering the user's `horizon-mods/` folder or Mods menu.
 pub fn put_builtin_mods(game_folder: &Path) {
+    for legacy in ["waystones", "alexsmobs"] {
+        let old = game_folder.join(crate::mod_list::DIR).join(legacy);
+        if old.is_dir() {
+            let _ = std::fs::remove_dir_all(old);
+        }
+    }
     let Some(bytes) = crate::platform::asset("builtin-mods.zip") else {
         return;
     };
     let stamp = format!("{}-{:08x}", bytes.len(), crc32(&bytes));
     let marker = crate::logging::private_home().join(".horizon-builtin-mods");
-    if std::fs::read_to_string(&marker).ok().as_deref() == Some(&stamp) {
+    let dir = crate::logging::private_home().join("builtin-mods");
+    if std::fs::read_to_string(&marker).ok().as_deref() == Some(&stamp) && dir.is_dir() {
         return;
     }
-    let dir = game_folder.join(crate::mod_list::DIR);
+    let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = unpack(&bytes, &dir) {
-        log::warn!("Horizon: built-in mods could not unpack into {}: {e}", dir.display());
+        log::warn!("Horizon: built-in features could not unpack into {}: {e}", dir.display());
         return;
-    }
-    let list_path = game_folder.join(crate::mod_list::FILE);
-    if !list_path.exists() {
-        let mut list = crate::mod_list::ModList::default();
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.join("horizon-mod.toml").is_file()
-                    && let Some(id) = entry.file_name().to_str()
-                {
-                    list.enabled.insert(id.to_owned());
-                }
-            }
-        }
-        if !list.enabled.is_empty() {
-            list.save(&list_path);
-        }
     }
     if let Err(e) = std::fs::write(&marker, &stamp) {
         log::warn!("Horizon: {}: {e}", marker.display());
     } else {
-        log::info!("Horizon: built-in mods put in {}", dir.display());
+        log::info!("Horizon: built-in features unpacked in {}", dir.display());
     }
 }
 

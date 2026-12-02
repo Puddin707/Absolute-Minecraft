@@ -16,10 +16,10 @@ on:
         options: [arm64-v8a, all]
         default: arm64-v8a
       profile:
-        description: Cargo profile (quick builds faster; fast optimizes more)
+        description: Cargo profile (fast optimizes runtime performance; quick builds faster)
         type: choice
-        options: [quick, fast]
-        default: quick
+        options: [fast, quick]
+        default: fast
       keep_symbols:
         description: Keep debug symbols in libhorizon_android.so
         type: boolean
@@ -128,7 +128,7 @@ jobs:
         env:
           ABI: ${{ matrix.abi }}
           HORIZON_ANDROID_KEY_ALIAS: horizon-debug
-          PROFILE: ${{ github.event.inputs.profile || 'quick' }}
+          PROFILE: ${{ github.event.inputs.profile || 'fast' }}
         run: |
           python3 packaging/android/build_apk.py \
             --abi "$ABI" \
