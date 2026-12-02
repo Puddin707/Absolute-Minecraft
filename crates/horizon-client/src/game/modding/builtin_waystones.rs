@@ -3,7 +3,7 @@
 //! Warp Plates + Dormant/Attuned/Crumbling Shards, Blank/Bound/Return/Warp Scrolls,
 //! and Warp Stones with client/server synchronization.
 
-use crate::game::{BlockStateId, Game, Hit};
+use crate::game::{BlockStateId, Dim, Fluid, Game, Hit};
 use horizon_client::{
     actions::Action as Mapping,
     hud::HudBatch,
@@ -2390,5 +2390,135 @@ impl Game<'_> {
 
             self.teleport_to_waystone_direct(dest);
         }
+    }
+
+    /// Deterministically places a wild Waystone shrine on newly generated chunks, matching the biome.
+    pub(in crate::game) fn generate_waystone_in_chunk(&mut self, key: (i32, i32)) {
+        if self.remote.is_some() {
+            return;
+        }
+        let (cx, cz) = key;
+        let mut h = (cx as u64).wrapping_mul(0x517C_C1B7_2722_0A95)
+            ^ (cz as u64).wrapping_mul(0x94D0_49BB_1331_11EB)
+            ^ (self.level.seed as u64);
+        h ^= h >> 30;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 27;
+        h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+        h ^= h >> 31;
+
+        let rarity = if self.dim == Dim::Overworld { 256 } else { 320 };
+        if !h.is_multiple_of(rarity) {
+            return;
+        }
+
+        let wx = cx * 16 + ((h >> 8) % 10) as i32 + 3;
+        let wz = cz * 16 + ((h >> 16) % 10) as i32 + 3;
+        let (y_min, y_max) = match self.dim {
+            Dim::Overworld => (48, 160),
+            Dim::Nether => (32, 100),
+            Dim::End => (40, 96),
+            _ => return,
+        };
+        let mut spawn_y = None;
+        for y in (y_min..=y_max).rev() {
+            if !self.world.shape.contains_y(y) || !self.world.shape.contains_y(y + 3) {
+                continue;
+            }
+            let ground = self.world.block(wx, y, wz);
+            let facts = self.res.facts();
+            let fg = facts.get(ground);
+            if !matches!(
+                &*fg.name,
+                "minecraft:grass_block"
+                    | "minecraft:dirt"
+                    | "minecraft:podzol"
+                    | "minecraft:coarse_dirt"
+                    | "minecraft:sand"
+                    | "minecraft:red_sand"
+                    | "minecraft:terracotta"
+                    | "minecraft:stone"
+                    | "minecraft:deepslate"
+                    | "minecraft:netherrack"
+                    | "minecraft:blackstone"
+                    | "minecraft:end_stone"
+                    | "minecraft:mud"
+                    | "minecraft:snow_block"
+            ) {
+                continue;
+            }
+            let open = (1..=3).all(|oy| {
+                let b = self.world.block(wx, y + oy, wz);
+                let fb = facts.get(b);
+                facts.is_air(b) || (fb.replaceable && fb.fluid == Fluid::None)
+            });
+            if open {
+                spawn_y = Some(y + 1);
+                break;
+            }
+        }
+        let Some(sy) = spawn_y else {
+            return;
+        };
+
+        let biome = self
+            .biome_name_at(Vec3::new(wx as f64 + 0.5, sy as f64, wz as f64 + 0.5))
+            .unwrap_or_default();
+        let (ws_id, ped_id) = match self.dim {
+            Dim::Nether => (
+                "waystones:blackstone_waystone",
+                "minecraft:polished_blackstone_bricks",
+            ),
+            Dim::End => ("waystones:end_stone_waystone", "minecraft:end_stone_bricks"),
+            _ if biome.contains("desert")
+                || biome.contains("badlands")
+                || biome.contains("beach") =>
+            {
+                ("waystones:sandstone_waystone", "minecraft:smooth_sandstone")
+            }
+            _ if biome.contains("jungle")
+                || biome.contains("swamp")
+                || biome.contains("lush") =>
+            {
+                (
+                    "waystones:mossy_andesite_waystone",
+                    "minecraft:mossy_stone_bricks",
+                )
+            }
+            _ if biome.contains("deep_dark") || sy < 20 => (
+                "waystones:deepslate_waystone",
+                "minecraft:deepslate_bricks",
+            ),
+            _ => ("waystones:waystone", "minecraft:stone_bricks"),
+        };
+
+        let Some(lower_base) = self.pack.assets.registry.default_state(ws_id) else {
+            return;
+        };
+        let lower_state = self
+            .with_props(lower_base, &[("half", "lower"), ("seen", "false")])
+            .unwrap_or(lower_base);
+        let upper_state = self
+            .with_props(lower_base, &[("half", "upper"), ("seen", "false")])
+            .unwrap_or(lower_base);
+        let ped_state = self.pack.assets.registry.default_state(ped_id);
+
+        self.with_level(|b, level, ticks| {
+            if let Some(ps) = ped_state {
+                for dx in -1..=1 {
+                    for dz in -1..=1 {
+                        b.set_block(level, ticks, BlockPos::new(wx + dx, sy - 1, wz + dz), ps, 276);
+                    }
+                }
+            }
+            b.set_block(level, ticks, BlockPos::new(wx, sy, wz), lower_state, 276);
+            b.set_block(
+                level,
+                ticks,
+                BlockPos::new(wx, sy + 1, wz),
+                upper_state,
+                276,
+            );
+        });
     }
 }

@@ -435,7 +435,8 @@ impl Game<'_> {
         } else {
             (left + (right - left - grid_width) / 2.0).floor()
         };
-        let arrows_y = if recipes { 6.0 } else { MARGIN };
+        let arrows_y = if recipes { 32.0 } else { MARGIN + 26.0 };
+        let area_top = (arrows_y - 6.0).max(0.0);
         let top = arrows_y + if recipes { 22.0 } else { 21.0 };
         let mut search = if recipes {
             [x, height - 26.0, grid_width, 20.0]
@@ -454,9 +455,9 @@ impl Game<'_> {
         let rows = ((search[1] - 4.0 - top) / SLOT).floor().max(0.0) as usize;
         (rows > 0).then_some(Layout {
             area: if recipes {
-                [x, 0.0, right - x, batch.height]
+                [x, area_top, right - x, batch.height - area_top]
             } else {
-                [left, 0.0, right - left, batch.height]
+                [left, area_top, right - left, batch.height - area_top]
             },
             grid: (x, top),
             columns,

@@ -1,0 +1,28 @@
+{
+    "pools":  [
+                  {
+                      "entries":  [
+                                      {
+                                          "conditions":  [
+                                                             {
+                                                                 "properties":  {
+                                                                                    "half":  "lower"
+                                                                                },
+                                                                 "condition":  "minecraft:block_state_property",
+                                                                 "block":  "waystones:copper_sharestone"
+                                                             }
+                                                         ],
+                                          "name":  "waystones:copper_sharestone",
+                                          "type":  "minecraft:item"
+                                      }
+                                  ],
+                      "rolls":  1,
+                      "conditions":  [
+                                         {
+                                             "condition":  "minecraft:survives_explosion"
+                                         }
+                                     ]
+                  }
+              ],
+    "type":  "minecraft:block"
+}

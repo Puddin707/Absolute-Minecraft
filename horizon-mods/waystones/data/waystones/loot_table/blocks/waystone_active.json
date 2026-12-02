@@ -1,0 +1,28 @@
+{
+    "pools":  [
+                  {
+                      "entries":  [
+                                      {
+                                          "conditions":  [
+                                                             {
+                                                                 "properties":  {
+                                                                                    "half":  "lower"
+                                                                                },
+                                                                 "condition":  "minecraft:block_state_property",
+                                                                 "block":  "waystones:waystone_active"
+                                                             }
+                                                         ],
+                                          "name":  "waystones:waystone",
+                                          "type":  "minecraft:item"
+                                      }
+                                  ],
+                      "rolls":  1,
+                      "conditions":  [
+                                         {
+                                             "condition":  "minecraft:survives_explosion"
+                                         }
+                                     ]
+                  }
+              ],
+    "type":  "minecraft:block"
+}
