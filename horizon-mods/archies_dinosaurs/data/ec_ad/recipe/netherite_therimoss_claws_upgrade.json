@@ -1,36 +1,16 @@
 {
-  "type": "minecraft:smithing_transform",
-  "addition": {
-    "item": "minecraft:netherite_ingot"
-  },
-  "base": {
-    "item": "ec_ad:theri_claw_diamond"
-  },
-  "result": {
-    "components": {
-      "minecraft:attribute_modifiers": {
-        "modifiers": [
-          {
-            "type": "minecraft:generic.attack_damage",
-            "amount": 8.0,
-            "id": "minecraft:base_attack_damage",
-            "operation": "add_value",
-            "slot": "mainhand"
-          },
-          {
-            "type": "minecraft:generic.attack_speed",
-            "amount": -2.4000000953674316,
-            "id": "minecraft:base_attack_speed",
-            "operation": "add_value",
-            "slot": "mainhand"
-          }
-        ]
-      }
-    },
-    "count": 1,
-    "id": "ec_ad:theri_claw_netherite"
-  },
-  "template": {
-    "item": "minecraft:netherite_upgrade_smithing_template"
-  }
+    "type":  "minecraft:smithing_transform",
+    "addition":  {
+                     "item":  "minecraft:netherite_ingot"
+                 },
+    "base":  {
+                 "item":  "ec_ad:theri_claw_diamond"
+             },
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:theri_claw_netherite"
+               },
+    "template":  {
+                     "item":  "minecraft:netherite_upgrade_smithing_template"
+                 }
 }

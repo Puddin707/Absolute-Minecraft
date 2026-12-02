@@ -1757,6 +1757,7 @@ impl Def {
                     | S::BaldEagle
                     | S::BlueJay
                     | S::CrimsonMosquito
+                    | S::Therimoss
                     | S::Bee
                     | S::Ghast
                     | S::HappyGhast

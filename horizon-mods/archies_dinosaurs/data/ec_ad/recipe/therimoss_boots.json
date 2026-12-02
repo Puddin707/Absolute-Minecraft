@@ -1,45 +1,17 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "category": "equipment",
-  "key": {
-    "O": {
-      "item": "ec_ad:mossy_claw"
-    }
-  },
-  "pattern": [
-    "O O",
-    "O O"
-  ],
-  "result": {
-    "components": {
-      "minecraft:attribute_modifiers": {
-        "modifiers": [
-          {
-            "type": "minecraft:generic.armor",
-            "amount": 1.0,
-            "id": "minecraft:armor.boots",
-            "operation": "add_value",
-            "slot": "feet"
-          },
-          {
-            "type": "minecraft:generic.armor_toughness",
-            "amount": 0.0,
-            "id": "minecraft:armor.boots",
-            "operation": "add_value",
-            "slot": "feet"
-          },
-          {
-            "type": "minecraft:generic.knockback_resistance",
-            "amount": 0.10000000149011612,
-            "id": "minecraft:armor.boots",
-            "operation": "add_value",
-            "slot": "feet"
-          }
-        ]
-      },
-      "minecraft:max_damage": 400
-    },
-    "count": 1,
-    "id": "ec_ad:therimoss_boots"
-  }
+    "type":  "minecraft:crafting_shaped",
+    "category":  "equipment",
+    "key":  {
+                "O":  {
+                          "item":  "ec_ad:mossy_claw"
+                      }
+            },
+    "pattern":  [
+                    "O O",
+                    "O O"
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:therimoss_boots"
+               }
 }

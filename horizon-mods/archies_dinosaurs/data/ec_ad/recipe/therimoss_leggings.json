@@ -1,46 +1,18 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "category": "equipment",
-  "key": {
-    "O": {
-      "item": "ec_ad:mossy_claw"
-    }
-  },
-  "pattern": [
-    "OOO",
-    "O O",
-    "O O"
-  ],
-  "result": {
-    "components": {
-      "minecraft:attribute_modifiers": {
-        "modifiers": [
-          {
-            "type": "minecraft:generic.armor",
-            "amount": 2.0,
-            "id": "minecraft:armor.leggings",
-            "operation": "add_value",
-            "slot": "legs"
-          },
-          {
-            "type": "minecraft:generic.armor_toughness",
-            "amount": 0.0,
-            "id": "minecraft:armor.leggings",
-            "operation": "add_value",
-            "slot": "legs"
-          },
-          {
-            "type": "minecraft:generic.knockback_resistance",
-            "amount": 0.10000000149011612,
-            "id": "minecraft:armor.leggings",
-            "operation": "add_value",
-            "slot": "legs"
-          }
-        ]
-      },
-      "minecraft:max_damage": 470
-    },
-    "count": 1,
-    "id": "ec_ad:therimoss_leggings"
-  }
+    "type":  "minecraft:crafting_shaped",
+    "category":  "equipment",
+    "key":  {
+                "O":  {
+                          "item":  "ec_ad:mossy_claw"
+                      }
+            },
+    "pattern":  [
+                    "OOO",
+                    "O O",
+                    "O O"
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:therimoss_leggings"
+               }
 }

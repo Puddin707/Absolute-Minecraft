@@ -1,47 +1,27 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "category": "equipment",
-  "key": {
-    "D": {
-      "item": "ec_ad:mossy_claw"
-    },
-    "S": {
-      "item": "ec_ad:coral_rib"
-    },
-    "W": {
-      "item": "minecraft:iron_ingot"
-    },
-    "Y": {
-      "item": "minecraft:leather"
-    }
-  },
-  "pattern": [
-    "D D",
-    "SWS",
-    " Y "
-  ],
-  "result": {
-    "components": {
-      "minecraft:attribute_modifiers": {
-        "modifiers": [
-          {
-            "type": "minecraft:generic.attack_damage",
-            "amount": 5.0,
-            "id": "minecraft:base_attack_damage",
-            "operation": "add_value",
-            "slot": "mainhand"
-          },
-          {
-            "type": "minecraft:generic.attack_speed",
-            "amount": -2.4000000953674316,
-            "id": "minecraft:base_attack_speed",
-            "operation": "add_value",
-            "slot": "mainhand"
-          }
-        ]
-      }
-    },
-    "count": 1,
-    "id": "ec_ad:theri_claw_iron"
-  }
+    "type":  "minecraft:crafting_shaped",
+    "category":  "equipment",
+    "key":  {
+                "D":  {
+                          "item":  "ec_ad:mossy_claw"
+                      },
+                "S":  {
+                          "item":  "minecraft:bone"
+                      },
+                "W":  {
+                          "item":  "minecraft:iron_ingot"
+                      },
+                "Y":  {
+                          "item":  "minecraft:leather"
+                      }
+            },
+    "pattern":  [
+                    "D D",
+                    "SWS",
+                    " Y "
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:theri_claw_iron"
+               }
 }
