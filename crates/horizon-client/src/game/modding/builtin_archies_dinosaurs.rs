@@ -58,6 +58,47 @@ impl Game<'_> {
         block_hit: Option<&Hit>,
         stack: &ItemStack,
     ) -> crate::Result<bool> {
+        if &*stack.item == "ec_ad:scorching_horn" {
+            if self.cooldowns.is_on_cooldown("ec_ad:scorching_horn") {
+                return Ok(true);
+            }
+            let Some(p) = self.player.as_ref() else {
+                return Ok(false);
+            };
+            let ppos = p.position;
+            let pat = [ppos.x, ppos.y + 1.0, ppos.z];
+            self.add_cooldown("ec_ad:scorching_horn".into(), 100);
+            self.emit_sound("minecraft:item.goat_horn.sound.2", pat, 3.0, 0.9);
+            self.swing_arm();
+            self.award_stat("used", "ec_ad:scorching_horn", 1);
+
+            if self.remote.is_none() {
+                let owner = self
+                    .collect_live_players()
+                    .first()
+                    .map(|lp| lp.uuid)
+                    .or(self.level.player_uuid);
+                let mut summoned: Vec<[f64; 3]> = Vec::new();
+                for m in &mut self.mobs {
+                    if m.kind.id.starts_with("ec_ad:")
+                        && m.alive()
+                        && !m.removed
+                        && m.extra.tame
+                        && m.extra.owner == owner
+                    {
+                        m.position = Vec3::new(ppos.x + 1.0, ppos.y, ppos.z + 1.0);
+                        m.extra.sitting = false;
+                        m.extra.sitting_pose = false;
+                        summoned.push([m.position.x, m.position.y + 0.8, m.position.z]);
+                    }
+                }
+                for at in summoned {
+                    self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
+                }
+            }
+            return Ok(true);
+        }
+
         if &*stack.item == "ec_ad:obsidian_horn" {
             if self.cooldowns.is_on_cooldown("ec_ad:obsidian_horn") {
                 return Ok(true);
@@ -222,17 +263,52 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        let (entity_id, spawn_sound) = match &*stack.item {
-            "ec_ad:lushsaur_spawn_egg" => ("ec_ad:lushsaur", "ec_ad:lushsaur.idle"),
-            "ec_ad:therimoss_spawn_egg" => ("ec_ad:therimoss", "ec_ad:therimoss.idle"),
+        let (entity_id, spawn_sound, is_egg) = match &*stack.item {
+            "ec_ad:lushsaur_spawn_egg" => ("ec_ad:lushsaur", "ec_ad:lushsaur.idle", false),
+            "ec_ad:therimoss_spawn_egg" => ("ec_ad:therimoss", "ec_ad:therimoss.idle", false),
             "ec_ad:obsidiceratops_spawn_egg" => {
-                ("ec_ad:obsidiceratops", "ec_ad:obsidiceratops.idle")
+                ("ec_ad:obsidiceratops", "ec_ad:obsidiceratops.idle", false)
             }
-            "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:sculkraptor.idle"),
-            "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:sculksaur.spawn"),
-            "ec_ad:coralosaur_spawn_egg" => ("ec_ad:coralosaur", "ec_ad:coralosaur.idle"),
-            "ec_ad:chorusoatl_spawn_egg" => ("ec_ad:chorusoatl", "ec_ad:chorusoatl.idle"),
-            _ => return Ok(false),
+            "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:sculkraptor.idle", false),
+            "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:sculksaur.spawn", false),
+            "ec_ad:coralosaur_spawn_egg" => ("ec_ad:coralosaur", "ec_ad:coralosaur.idle", false),
+            "ec_ad:chorusoatl_spawn_egg" => ("ec_ad:chorusoatl", "ec_ad:chorusoatl.idle", false),
+            "ec_ad:lushsaur_egg" => ("ec_ad:lushsaur", "minecraft:entity.turtle.egg_hatch", true),
+            "ec_ad:therimoss_egg" => ("ec_ad:therimoss", "minecraft:entity.turtle.egg_hatch", true),
+            "ec_ad:obsidiceratops_egg" => ("ec_ad:obsidiceratops", "minecraft:entity.turtle.egg_hatch", true),
+            "ec_ad:sculkraptor_egg" => ("ec_ad:sculkraptor", "minecraft:entity.turtle.egg_hatch", true),
+            "ec_ad:chorusoatl_egg" => ("ec_ad:chorusoatl", "minecraft:entity.turtle.egg_hatch", true),
+            _ => {
+                // Check right-clicking placed Totem blocks for passive blessing!
+                if let Some(hit) = block_hit {
+                    let bpos = hit.pos;
+                    let bname = self
+                        .res
+                        .facts()
+                        .get(self.world.block(bpos[0], bpos[1], bpos[2]))
+                        .name
+                        .clone();
+                    let effect = match &*bname {
+                        "ec_ad:lush_totem" => Some("regeneration"),
+                        "ec_ad:tropic_totem" => Some("speed"),
+                        "ec_ad:burning_totem" => Some("fire_resistance"),
+                        "ec_ad:echo_totem" => Some("night_vision"),
+                        "ec_ad:fearful_totem" => Some("strength"),
+                        "ec_ad:tidal_totem" => Some("water_breathing"),
+                        "ec_ad:soaring_totem" => Some("slow_falling"),
+                        _ => None,
+                    };
+                    if let Some(eff) = effect {
+                        self.potions.effects.add(EffectInstance::new(eff, 1200, 0));
+                        let at = [bpos[0] as f64 + 0.5, bpos[1] as f64 + 1.0, bpos[2] as f64 + 0.5];
+                        self.emit_sound("minecraft:block.amethyst_block.chime", at, 1.0, 1.0);
+                        self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.5, 8);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                }
+                return Ok(false);
+            }
         };
         let Some(hit) = block_hit else {
             return Ok(false);
@@ -246,7 +322,24 @@ impl Game<'_> {
             spawn_pos[1] as f64 + 0.05,
             spawn_pos[2] as f64 + 0.5,
         );
-        if self.spawn_alexs_mob_at(entity_id, pos, false) {
+        if self.spawn_alexs_mob_at(entity_id, pos, is_egg) {
+            if is_egg {
+                let owner = self
+                    .collect_live_players()
+                    .first()
+                    .map(|lp| lp.uuid)
+                    .or(self.level.player_uuid);
+                if let Some(baby) = self.mobs.last_mut() {
+                    baby.extra.tame = true;
+                    baby.extra.owner = owner;
+                }
+                self.spawn_mob_particles(
+                    ParticleType::HappyVillager,
+                    [pos.x, pos.y + 0.6, pos.z],
+                    0.5,
+                    8,
+                );
+            }
             self.emit_sound(spawn_sound, [pos.x, pos.y, pos.z], 0.9, 1.0);
             self.consume_held();
             self.swing_arm();

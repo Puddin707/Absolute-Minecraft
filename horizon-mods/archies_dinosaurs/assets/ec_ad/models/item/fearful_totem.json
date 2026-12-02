@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/fearful_totem"
+                 },
+    "parent":  "minecraft:item/generated"
+}

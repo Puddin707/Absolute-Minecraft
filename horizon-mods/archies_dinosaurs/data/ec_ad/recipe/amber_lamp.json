@@ -1,0 +1,21 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "misc",
+    "key":  {
+                "A":  {
+                          "item":  "ec_ad:amber"
+                      },
+                "G":  {
+                          "item":  "minecraft:glowstone_dust"
+                      }
+            },
+    "pattern":  [
+                    " A ",
+                    "AGA",
+                    " A "
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:amber_lamp"
+               }
+}

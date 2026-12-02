@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "ec_ad:item/burning_totem",
+                  "type":  "minecraft:model"
+              }
+}

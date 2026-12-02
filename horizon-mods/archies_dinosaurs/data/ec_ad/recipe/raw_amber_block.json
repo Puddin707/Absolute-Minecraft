@@ -1,0 +1,17 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "building",
+    "key":  {
+                "A":  {
+                          "item":  "ec_ad:amber"
+                      }
+            },
+    "pattern":  [
+                    "AA",
+                    "AA"
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:raw_amber_block"
+               }
+}

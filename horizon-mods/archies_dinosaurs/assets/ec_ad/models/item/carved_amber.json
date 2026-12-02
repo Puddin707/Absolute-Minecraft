@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/carved_amber"
+                 },
+    "parent":  "minecraft:item/generated"
+}

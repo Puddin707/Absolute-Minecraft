@@ -1,0 +1,20 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "equipment",
+    "key":  {
+                "I":  {
+                          "item":  "minecraft:gold_ingot"
+                      },
+                "W":  {
+                          "item":  "ec_ad:obsidian_horn"
+                      }
+            },
+    "pattern":  [
+                    "W ",
+                    "IW"
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:scorching_horn"
+               }
+}

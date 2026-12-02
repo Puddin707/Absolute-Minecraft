@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/polished_amber_stairs"
+                 },
+    "parent":  "minecraft:item/generated"
+}

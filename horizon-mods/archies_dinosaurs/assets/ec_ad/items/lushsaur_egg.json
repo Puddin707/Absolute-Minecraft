@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "ec_ad:item/lushsaur_egg",
+                  "type":  "minecraft:model"
+              }
+}

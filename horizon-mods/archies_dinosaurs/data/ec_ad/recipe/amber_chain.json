@@ -1,0 +1,21 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "misc",
+    "key":  {
+                "A":  {
+                          "item":  "ec_ad:amber"
+                      },
+                "N":  {
+                          "item":  "minecraft:iron_nugget"
+                      }
+            },
+    "pattern":  [
+                    "N",
+                    "A",
+                    "N"
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:amber_chain"
+               }
+}

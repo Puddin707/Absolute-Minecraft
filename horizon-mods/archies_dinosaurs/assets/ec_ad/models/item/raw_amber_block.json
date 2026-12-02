@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/raw_amber_block"
+                 },
+    "parent":  "minecraft:item/generated"
+}

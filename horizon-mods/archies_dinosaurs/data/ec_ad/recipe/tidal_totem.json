@@ -1,0 +1,21 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "misc",
+    "key":  {
+                "A":  {
+                          "item":  "ec_ad:amber"
+                      },
+                "W":  {
+                          "tag":  "ec_ad:tidal_totem_fuel"
+                      }
+            },
+    "pattern":  [
+                    "AAA",
+                    "AWA",
+                    "A A"
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:tidal_totem"
+               }
+}

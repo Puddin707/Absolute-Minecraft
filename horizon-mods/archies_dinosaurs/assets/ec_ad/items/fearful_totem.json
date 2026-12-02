@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "ec_ad:item/fearful_totem",
+                  "type":  "minecraft:model"
+              }
+}

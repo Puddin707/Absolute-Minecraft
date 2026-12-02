@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/scorching_horn"
+                 },
+    "parent":  "minecraft:item/generated"
+}

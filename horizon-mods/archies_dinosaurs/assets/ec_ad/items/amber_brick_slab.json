@@ -1,0 +1,6 @@
+{
+    "model":  {
+                  "model":  "ec_ad:item/amber_brick_slab",
+                  "type":  "minecraft:model"
+              }
+}
