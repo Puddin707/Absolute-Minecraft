@@ -1665,10 +1665,10 @@ impl Game<'_> {
                 };
                 st.has_cap = self.mobs[idx].extra.flag2;
                 st.bird_pitch = self.mobs[idx].extra.ints[2] as f32 / 100.0;
-                st.flap = if self.mobs[idx].extra.flag {
-                    1.0
+                st.flap = if self.mobs[idx].extra.flag && !sit_flag {
+                    (st.flap + 0.2).min(1.0)
                 } else {
-                    0.0
+                    (st.flap - 0.2).max(0.0)
                 };
                 st.attack = if self.mobs[idx].extra.ints[1] > 0 {
                     (st.attack + 1.0).min(5.0)
@@ -1948,13 +1948,29 @@ impl Game<'_> {
                 } else {
                     (st.attack - 1.0).max(0.0)
                 };
-                st.crest = if self.mobs[idx].ai.target.is_some() {
+                let flying = self.mobs[idx].extra.flag && !self.mobs[idx].extra.passenger;
+                st.flap = if flying {
+                    (st.flap + 0.2).min(1.0)
+                } else {
+                    (st.flap - 0.2).max(0.0)
+                };
+                st.bird_pitch = if flying {
+                    ((-self.mobs[idx].velocity.y as f32) * 35.0).clamp(-45.0, 45.0)
+                } else {
+                    0.0
+                };
+                let target_crest = if self.mobs[idx].ai.target.is_some() {
                     1.0
                 } else if bond_id != 0 {
                     0.5
                 } else {
                     0.0
                 };
+                if st.crest < target_crest {
+                    st.crest = (st.crest + 0.2).min(target_crest);
+                } else if st.crest > target_crest {
+                    st.crest = (st.crest - 0.2).max(target_crest);
+                }
             }
             "alexsmobs:blobfish" => {
                 // Check 10 water blocks overhead (`isDepressurized` check) unless slimed (`flag2`)
@@ -2125,7 +2141,11 @@ impl Game<'_> {
                 st.tackle = if (m.extra.ints[0] & 1) != 0 { (st.tackle + 1.0).min(5.0) } else { (st.tackle - 1.0).max(0.0) };
                 st.has_cap = m.extra.flag2;
                 st.bird_pitch = m.extra.ints[2] as f32 / 100.0;
-                st.flap = if m.extra.flag { 1.0 } else { 0.0 };
+                st.flap = if m.extra.flag && !sit_flag {
+                    (st.flap + 0.2).min(1.0)
+                } else {
+                    (st.flap - 0.2).max(0.0)
+                };
                 st.attack = if m.extra.ints[1] > 0 { (st.attack + 1.0).min(5.0) } else { (st.attack - 1.0).max(0.0) };
             }
             "alexsmobs:jerboa" => {
@@ -2135,6 +2155,11 @@ impl Game<'_> {
                     st.jump = (st.jump + 1.0).min(5.0);
                     st.rebound = 0.0;
                 } else {
+                    if st.jump > 0.5 && m.on_ground {
+                        st.rebound = (st.rebound + 1.0).min(5.0);
+                    } else {
+                        st.rebound = (st.rebound - 1.0).max(0.0);
+                    }
                     st.jump = (st.jump - 1.0).max(0.0);
                 }
             }
@@ -2145,7 +2170,16 @@ impl Game<'_> {
                 if !m.on_ground { st.wing_flap = 10; } else if st.wing_flap > 0 { st.wing_flap -= 1; }
             }
             "alexsmobs:blue_jay" => {
-                st.fly = if m.extra.flag && !m.extra.passenger { (st.fly + 1.0).min(5.0) } else { (st.fly - 1.0).max(0.0) };
+                let flying = m.extra.flag && !m.extra.passenger;
+                st.fly = if flying { (st.fly + 1.0).min(5.0) } else { (st.fly - 1.0).max(0.0) };
+                st.flap = if flying { (st.flap + 0.2).min(1.0) } else { (st.flap - 0.2).max(0.0) };
+                st.bird_pitch = if flying { ((-m.velocity.y as f32) * 35.0).clamp(-45.0, 45.0) } else { 0.0 };
+                let target_crest = if m.extra.ints[4] != 0 { 0.5 } else if m.extra.ints[1] > 0 { 1.0 } else { 0.0 };
+                if st.crest < target_crest {
+                    st.crest = (st.crest + 0.2).min(target_crest);
+                } else if st.crest > target_crest {
+                    st.crest = (st.crest - 0.2).max(target_crest);
+                }
                 st.is_shiny = m.extra.variant == 1;
                 st.feed_time = m.extra.ints[0];
                 st.sing_time = m.extra.ints[2];
@@ -2154,6 +2188,11 @@ impl Game<'_> {
             "alexsmobs:blobfish" => {
                 st.depressurized = m.extra.flag;
                 st.blobfish_scale = if m.extra.ints[0] > 0 { m.extra.ints[0] as f32 / 1000.0 } else { 1.0 };
+                if !m.on_ground && !m.fluids.in_water {
+                    st.squish = (st.squish + 0.2).min(1.0);
+                } else {
+                    st.squish = (st.squish - 0.1).max(0.0);
+                }
             }
             "alexsmobs:crimson_mosquito" => {
                 st.fly = if m.extra.flag && !m.extra.passenger { (st.fly + 1.0).min(5.0) } else { (st.fly - 1.0).max(0.0) };
