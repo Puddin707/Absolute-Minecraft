@@ -128,7 +128,7 @@ jobs:
         env:
           ABI: ${{ matrix.abi }}
           HORIZON_ANDROID_KEY_ALIAS: horizon-debug
-          PROFILE: ${{ github.event.inputs.profile || (startsWith(github.ref, 'refs/tags/v') && 'fast' || 'quick') }}
+          PROFILE: ${{ github.event.inputs.profile || 'fast' }}
         run: |
           python3 packaging/android/build_apk.py \
             --abi "$ABI" \
