@@ -1,0 +1,13 @@
+{
+  "template": "minecraft:warden",
+  "width": 2.4,
+  "height": 3.4,
+  "baby_scale": 1.0,
+  "attributes": {
+    "minecraft:max_health": 200.0,
+    "minecraft:movement_speed": 0.28,
+    "minecraft:attack_damage": 16.0,
+    "minecraft:knockback_resistance": 0.85,
+    "minecraft:follow_range": 48.0
+  }
+}

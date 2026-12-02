@@ -1,0 +1,6 @@
+{
+    "textures":  {
+                     "layer0":  "ec_ad:item/sculksaur_chestplate"
+                 },
+    "parent":  "minecraft:item/generated"
+}

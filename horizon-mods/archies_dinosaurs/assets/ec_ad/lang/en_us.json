@@ -30,5 +30,11 @@
     "item.ec_ad.raptor_talon":  "Raptor Talon",
     "entity.ec_ad.sculkraptor":  "Sculkraptor",
     "item.ec_ad.sculk_toxin":  "Sculk Toxin",
-    "item.ec_ad.sculkraptor_spawn_egg":  "Sculkraptor Spawn Egg"
+    "item.ec_ad.sculkraptor_spawn_egg":  "Sculkraptor Spawn Egg",
+    "item.ec_ad.sculksaur_boots":  "Sculksaur Boots",
+    "item.ec_ad.sculksaur_leggings":  "Sculksaur Leggings",
+    "item.ec_ad.sculksaur_helmet":  "Sculksaur Helmet",
+    "item.ec_ad.sculksaur_spawn_egg":  "Sculksaur Spawn Egg",
+    "entity.ec_ad.sculksaur":  "Sculksaur",
+    "item.ec_ad.sculksaur_chestplate":  "Sculksaur Chestplate"
 }

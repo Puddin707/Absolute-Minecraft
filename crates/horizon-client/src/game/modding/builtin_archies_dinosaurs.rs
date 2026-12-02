@@ -14,6 +14,7 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) theri_throw_cooldown: HashMap<u32, u16>,
     pub(crate) obsidi_charge_cooldown: HashMap<u32, u16>,
     pub(crate) sculkraptor_spit_cooldown: HashMap<u32, u16>,
+    pub(crate) sculksaur_burst_cooldown: HashMap<u32, u16>,
     pub(crate) prev_sneak_held: bool,
     pub(crate) last_sneak_tap_tick: i64,
 }
@@ -162,6 +163,7 @@ impl Game<'_> {
                 ("ec_ad:obsidiceratops", "ec_ad:obsidiceratops.idle")
             }
             "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:sculkraptor.idle"),
+            "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:sculksaur.spawn"),
             _ => return Ok(false),
         };
         let Some(hit) = block_hit else {
@@ -678,6 +680,81 @@ impl Game<'_> {
                 }
             }
         }
+        // 5. Sculksaur full armor set bonus: quiet stealth + double-tap Sneak Sonic Explosion (16-block AOE, 20s CD).
+        let full_sculksaur = self.armor[0]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "ec_ad:sculksaur_helmet")
+            && self.armor[1]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:sculksaur_chestplate")
+            && self.armor[2]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:sculksaur_leggings")
+            && self.armor[3]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:sculksaur_boots");
+        if full_sculksaur {
+            if self.remote.is_none() && let Some(p) = self.player.as_ref() {
+                let ppos = p.position;
+                for m in &mut self.mobs {
+                    if matches!(
+                        m.kind.id.as_str(),
+                        "minecraft:warden" | "ec_ad:sculkraptor" | "ec_ad:sculksaur"
+                    ) && m.ai.target.is_some()
+                        && m.position.distance_squared(ppos) > 36.0
+                    {
+                        m.ai.target = None;
+                    }
+                }
+            }
+            if sneak_edge {
+                let now = self.world.game_time;
+                if now - self.archies_dinosaurs.last_sneak_tap_tick <= 8
+                    && !self.cooldowns.is_on_cooldown("ec_ad:sculksaur_armor")
+                    && let Some(p) = self.player.as_ref()
+                {
+                    let ppos = p.position;
+                    let pat = [ppos.x, ppos.y + 1.0, ppos.z];
+                    self.add_cooldown("ec_ad:sculksaur_armor".into(), 400);
+                    self.emit_sound("ec_ad:sculksaur.explosion", pat, 2.5, 1.0);
+                    self.spawn_mob_particles(ParticleType::SonicBoom, pat, 2.0, 5);
+                    if self.remote.is_none() {
+                        let mut blasted: Vec<(u32, f64, f64)> = Vec::new();
+                        for m in &self.mobs {
+                            if !m.alive() || m.removed || m.extra.tame {
+                                continue;
+                            }
+                            let dx = m.position.x - ppos.x;
+                            let dy = m.position.y - ppos.y;
+                            let dz = m.position.z - ppos.z;
+                            let d2 = dx * dx + dy * dy + dz * dz;
+                            if d2 <= 256.0 {
+                                let hd = (dx * dx + dz * dz).sqrt().max(1e-4);
+                                blasted.push((m.id, dx / hd, dz / hd));
+                            }
+                        }
+                        for (tid, nx, nz) in blasted {
+                            let hit = self.mob_hits_mob(
+                                tid,
+                                10.0,
+                                Damage {
+                                    kind: DamageKind::SonicBoom,
+                                    attacker: Some(Who::Player),
+                                    from: Some(pat),
+                                    attacker_species: None,
+                                },
+                            );
+                            if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
+                                t.velocity.x += nx * 1.4;
+                                t.velocity.y += 0.45;
+                                t.velocity.z += nz * 1.4;
+                            }
+                        }
+                    }
+                }
+                self.archies_dinosaurs.last_sneak_tap_tick = now;
+            }
+        }
     }
 
     fn is_mob_against_wall(&self, pos: Vec3) -> bool {
@@ -721,6 +798,7 @@ impl Game<'_> {
                     | "ec_ad:therimoss"
                     | "ec_ad:obsidiceratops"
                     | "ec_ad:sculkraptor"
+                    | "ec_ad:sculksaur"
             ) && m.alive()
                 && !m.removed
             {
@@ -782,25 +860,44 @@ impl Game<'_> {
             let is_theri = m.kind.id == "ec_ad:therimoss";
             let is_obsidi = m.kind.id == "ec_ad:obsidiceratops";
             let is_raptor = m.kind.id == "ec_ad:sculkraptor";
-            if !is_lush && !is_theri && !is_obsidi && !is_raptor {
+            let is_sculksaur = m.kind.id == "ec_ad:sculksaur";
+            if !is_lush && !is_theri && !is_obsidi && !is_raptor && !is_sculksaur {
                 continue;
             }
             if !m.alive() || m.removed {
                 if !m.removed {
-                    let count = 1 + self.world.random.next_int_bound(3).unwrap_or(0) as u32;
-                    let drop_id = if is_lush {
-                        "ec_ad:lush_core"
-                    } else if is_theri {
-                        "ec_ad:mossy_claw"
-                    } else if is_obsidi {
-                        "ec_ad:obsidian_horn"
+                    let at = [m.position.x, m.position.y + 0.5, m.position.z];
+                    if is_sculksaur {
+                        let toxin = 5 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
+                        let shards = 2 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
+                        drops.push((ItemStack::new("ec_ad:sculk_toxin", toxin), at));
+                        drops.push((ItemStack::new("minecraft:echo_shard", shards), at));
+                        let ore_roll = self.world.random.next_int_bound(15).unwrap_or(0);
+                        if ore_roll < 2 {
+                            drops.push((ItemStack::new("minecraft:netherite_scrap", 2), at));
+                        } else if ore_roll < 7 {
+                            drops.push((ItemStack::new("minecraft:diamond", 4), at));
+                        } else {
+                            drops.push((ItemStack::new("minecraft:gold_ingot", 7), at));
+                        }
+                        if self.world.random.next_int_bound(12).unwrap_or(1) == 0 {
+                            drops.push((ItemStack::new("ec_ad:sculk_bow", 1), at));
+                        } else {
+                            drops.push((ItemStack::new("minecraft:experience_bottle", 24), at));
+                        }
                     } else {
-                        "ec_ad:raptor_talon"
-                    };
-                    drops.push((
-                        ItemStack::new(drop_id, count),
-                        [m.position.x, m.position.y + 0.5, m.position.z],
-                    ));
+                        let count = 1 + self.world.random.next_int_bound(3).unwrap_or(0) as u32;
+                        let drop_id = if is_lush {
+                            "ec_ad:lush_core"
+                        } else if is_theri {
+                            "ec_ad:mossy_claw"
+                        } else if is_obsidi {
+                            "ec_ad:obsidian_horn"
+                        } else {
+                            "ec_ad:raptor_talon"
+                        };
+                        drops.push((ItemStack::new(drop_id, count), at));
+                    }
                 }
                 dead_ids.push(m.id);
                 continue;
@@ -960,7 +1057,7 @@ impl Game<'_> {
                     st.attack = (st.attack - 1.0).max(0.0);
                 }
                 citadel::set_anim_progress(m.id, *st);
-            } else {
+            } else if is_raptor {
                 // Sculkraptor ranged sculk spit + sonic scream
                 let spit_cd = self.archies_dinosaurs.sculkraptor_spit_cooldown.entry(m.id).or_insert(0);
                 if *spit_cd > 0 {
@@ -991,6 +1088,27 @@ impl Game<'_> {
                     }
                 } else if m.hurt_time >= 8 {
                     st.attack = 3.0;
+                } else {
+                    st.attack = (st.attack - 1.0).max(0.0);
+                }
+                citadel::set_anim_progress(m.id, *st);
+            } else {
+                // Sculksaur boss sonic explosion + roar
+                let burst_cd = self.archies_dinosaurs.sculksaur_burst_cooldown.entry(m.id).or_insert(0);
+                if *burst_cd > 0 {
+                    *burst_cd -= 1;
+                }
+                let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
+                st.begin_tick();
+                if self.remote.is_none() && m.ai.target.is_some() && *burst_cd == 0 {
+                    *burst_cd = 160;
+                    st.attack = 10.0;
+                    sounds.push(("ec_ad:sculksaur.roar", [m.position.x, m.position.y + 2.0, m.position.z], 2.2, 1.0));
+                    sounds.push(("ec_ad:sculksaur.explosion", [m.position.x, m.position.y + 1.5, m.position.z], 2.0, 1.0));
+                    particles.push((ParticleType::SonicBoom, [m.position.x, m.position.y + 1.5, m.position.z], 1.6, 5));
+                    roar_impulses.push((m.id, m.position));
+                } else if m.hurt_time >= 8 {
+                    st.attack = 5.0;
                 } else {
                     st.attack = (st.attack - 1.0).max(0.0);
                 }
@@ -1064,6 +1182,7 @@ impl Game<'_> {
             self.archies_dinosaurs.theri_throw_cooldown.remove(&id);
             self.archies_dinosaurs.obsidi_charge_cooldown.remove(&id);
             self.archies_dinosaurs.sculkraptor_spit_cooldown.remove(&id);
+            self.archies_dinosaurs.sculksaur_burst_cooldown.remove(&id);
             citadel::remove_anim_progress(id);
         }
         for (kind, at, spread, count) in particles {
@@ -1091,6 +1210,7 @@ impl Game<'_> {
                     | "ec_ad:therimoss"
                     | "ec_ad:obsidiceratops"
                     | "ec_ad:sculkraptor"
+                    | "ec_ad:sculksaur"
             ) || !m.alive()
                 || m.removed
             {
@@ -1139,8 +1259,13 @@ impl Game<'_> {
             .iter()
             .filter(|m| m.alive() && m.kind.id == "ec_ad:sculkraptor" && m.position.distance_squared(ppos) < 96.0 * 96.0)
             .count();
+        let sculksaur_nearby = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive() && m.kind.id == "ec_ad:sculksaur" && m.position.distance_squared(ppos) < 96.0 * 96.0)
+            .count();
 
-        if self.dim == Dim::Overworld && lush_nearby >= 4 && theri_nearby >= 4 && raptor_nearby >= 4 {
+        if self.dim == Dim::Overworld && lush_nearby >= 4 && theri_nearby >= 4 && raptor_nearby >= 4 && sculksaur_nearby >= 1 {
             return;
         }
         if self.dim == Dim::Nether && obsidi_nearby >= 4 {
@@ -1215,11 +1340,15 @@ impl Game<'_> {
                 && self.spawn_alexs_mob_at("ec_ad:therimoss", pos, baby)
             {
                 break;
-            } else if raptor_nearby < 4
-                && biome.contains("deep_dark")
-                && self.spawn_alexs_mob_at("ec_ad:sculkraptor", pos, baby)
-            {
-                break;
+            } else if biome.contains("deep_dark") {
+                if raptor_nearby < 4 && self.spawn_alexs_mob_at("ec_ad:sculkraptor", pos, baby) {
+                    break;
+                } else if sculksaur_nearby == 0
+                    && self.world.random.next_int_bound(12).unwrap_or(1) == 0
+                    && self.spawn_alexs_mob_at("ec_ad:sculksaur", pos, false)
+                {
+                    break;
+                }
             }
         }
     }

@@ -290,5 +290,66 @@
                                             "ec_ad:mob/sculkraptor/idle2",
                                             "ec_ad:mob/sculkraptor/idle3"
                                         ]
+                         },
+    "sculksaur.explosion":  {
+                                "sounds":  [
+                                               "ec_ad:mob/sculksaur/explosion"
+                                           ]
+                            },
+    "sculksaur.idle":  {
+                           "sounds":  [
+                                          "ec_ad:mob/sculksaur/idle1",
+                                          "ec_ad:mob/sculksaur/idle2",
+                                          "ec_ad:mob/sculksaur/idle3"
+                                      ]
+                       },
+    "sculksaur.hurt":  {
+                           "sounds":  [
+                                          "ec_ad:mob/sculksaur/hurt1",
+                                          "ec_ad:mob/sculksaur/hurt2"
+                                      ]
+                       },
+    "sculksaur.roar":  {
+                           "sounds":  [
+                                          "ec_ad:mob/sculksaur/roar"
+                                      ]
+                       },
+    "sculksaur.step":  {
+                           "sounds":  [
+                                          "ec_ad:mob/sculksaur/step1",
+                                          "ec_ad:mob/sculksaur/step2",
+                                          "ec_ad:mob/sculksaur/step3",
+                                          "ec_ad:mob/sculksaur/step4"
+                                      ]
+                       },
+    "sculksaur.sniff":  {
+                            "sounds":  [
+                                           "ec_ad:mob/sculksaur/sniff"
+                                       ]
+                        },
+    "sculksaur.charge_bite":  {
+                                  "sounds":  [
+                                                 "ec_ad:mob/sculksaur/charge_bite"
+                                             ]
+                              },
+    "sculksaur.spawn":  {
+                            "sounds":  [
+                                           "ec_ad:mob/sculksaur/spawn"
+                                       ]
+                        },
+    "sculksaur.death":  {
+                            "sounds":  [
+                                           "ec_ad:mob/sculksaur/death"
+                                       ]
+                        },
+    "sculksaur.tail_attack":  {
+                                  "sounds":  [
+                                                 "ec_ad:mob/sculksaur/tail_attack"
+                                             ]
+                              },
+    "sculksaur.attack":  {
+                             "sounds":  [
+                                            "ec_ad:mob/sculksaur/attack"
+                                        ]
                          }
 }

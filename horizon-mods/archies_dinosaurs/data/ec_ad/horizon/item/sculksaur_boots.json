@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:netherite_boots",
+  "components": {
+    "minecraft:max_damage": 400,
+    "minecraft:repairable": { "items": "ec_ad:sculk_toxin" },
+    "minecraft:equippable": { "slot": "feet", "asset_id": "ec_ad:sculksaur" },
+    "minecraft:attribute_modifiers": [
+      { "id": "minecraft:armor.feet", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "feet" }
+    ]
+  }
+}

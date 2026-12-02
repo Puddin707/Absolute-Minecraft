@@ -552,3 +552,54 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
+
+fn sculksaur_compiled() -> &'static CompiledAstemir {
+    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
+    ADULT.get_or_init(|| {
+        compile_astemir(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/sculksaur.json"
+        ))
+    })
+}
+
+pub fn sculksaur_model() -> Arc<Part> {
+    sculksaur_compiled().part.clone()
+}
+
+pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
+    let compiled = sculksaur_compiled();
+    let st = anim_progress(m);
+    let age_sec = s.age / 20.0;
+
+    if s.speed > 0.08 {
+        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("animation.ec_ad.sculksaur.run1") {
+            "animation.ec_ad.sculksaur.run1"
+        } else {
+            "animation.ec_ad.sculksaur.walk"
+        };
+        if let Some(anim) = compiled.anims.get(run_name) {
+            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+        }
+    } else if let Some(anim) = compiled.anims.get("animation.ec_ad.sculksaur.idle") {
+        apply_astemir_anim(anim, age_sec, 1.0, p);
+    }
+
+    if st.attack > 0.0 {
+        let atk_name = if st.attack > 7.0 {
+            "animation.ec_ad.sculksaur.explosion"
+        } else if st.attack > 4.0 {
+            "animation.ec_ad.sculksaur.roar"
+        } else {
+            "animation.ec_ad.sculksaur.attack"
+        };
+        if let Some(anim) = compiled
+            .anims
+            .get(atk_name)
+            .or_else(|| compiled.anims.get("animation.ec_ad.sculksaur.attack"))
+        {
+            apply_astemir_anim(anim, (5.0 - st.attack.min(5.0)) * 0.12, (st.attack / 5.0).min(1.0), p);
+        }
+    }
+
+    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+}

@@ -35,6 +35,7 @@ pub enum Species {
     Therimoss,
     Obsidiceratops,
     Sculkraptor,
+    Sculksaur,
     Tadpole,
     ZombieHorse,
     SkeletonHorse,
@@ -1649,6 +1650,20 @@ pub const BUILTIN: &[Def] = &[
         ],
         Some("ec_ad:sculkraptor.step"),
         Baby::Scale(1.0, None)
+    ),
+    def!(
+        Sculksaur,
+        "ec_ad:sculksaur",
+        "",
+        "ec_ad:textures/entity/sculksaur.png",
+        A::Quadruped,
+        [
+            "ec_ad:sculksaur.idle",
+            "ec_ad:sculksaur.hurt",
+            "ec_ad:sculksaur.death"
+        ],
+        Some("ec_ad:sculksaur.step"),
+        Baby::None
     ),
 ];
 /// The vanilla entity type of a species (`minecraft:<name>`), or the built-in id (`alexsmobs:<name>`).

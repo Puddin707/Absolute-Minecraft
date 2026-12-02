@@ -1,0 +1,17 @@
+{
+    "type":  "minecraft:crafting_shaped",
+    "category":  "equipment",
+    "key":  {
+                "O":  {
+                          "item":  "ec_ad:sculk_toxin"
+                      }
+            },
+    "pattern":  [
+                    "O O",
+                    "O O"
+                ],
+    "result":  {
+                   "count":  1,
+                   "id":  "ec_ad:sculksaur_boots"
+               }
+}
