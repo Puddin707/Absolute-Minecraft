@@ -1799,6 +1799,8 @@ impl Game<'_> {
                         | "minecraft:soul_soil"
                         | "minecraft:blackstone"
                         | "minecraft:sculk"
+                        | "minecraft:sand"
+                        | "minecraft:gravel"
                         | "minecraft:end_stone"
                 ) {
                     continue;
