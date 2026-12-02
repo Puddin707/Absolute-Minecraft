@@ -134,6 +134,9 @@ impl Game<'_> {
                 if self.interact_alexs_mob(mob_id)? {
                     return Ok(true);
                 }
+                if self.interact_archies_dinosaurs_mob(mob_id)? {
+                    return Ok(true);
+                }
             }
             // The point clicked, measured from the entity's position: a
             // guest's packet carries it, and the local player's is where the

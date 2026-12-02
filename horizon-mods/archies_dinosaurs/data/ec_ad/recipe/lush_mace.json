@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": ["W", "S", "S"],
+  "key": { "W": "ec_ad:lush_core", "S": "minecraft:dripstone_block" },
+  "result": { "id": "ec_ad:lush_mace", "count": 1 }
+}

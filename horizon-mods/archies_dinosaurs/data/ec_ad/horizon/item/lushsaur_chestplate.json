@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:diamond_chestplate",
+  "components": {
+    "minecraft:max_damage": 512,
+    "minecraft:enchantable": { "value": 15 },
+    "minecraft:repairable": { "items": "ec_ad:lush_core" },
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "ec_ad:lushsaur",
+      "equip_sound": "minecraft:item.armor.equip_turtle"
+    },
+    "minecraft:attribute_modifiers": [
+      { "id": "minecraft:armor.lushsaur_chestplate", "type": "minecraft:armor", "amount": 8, "operation": "add_value", "slot": "chest" },
+      { "id": "minecraft:armor_toughness.lushsaur_chestplate", "type": "minecraft:armor_toughness", "amount": 2, "operation": "add_value", "slot": "chest" },
+      { "id": "minecraft:armor_kb.lushsaur_chestplate", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "chest" }
+    ]
+  }
+}

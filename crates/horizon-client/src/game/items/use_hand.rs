@@ -31,6 +31,9 @@ impl Game<'_> {
             if self.try_use_alexs_mobs_item(block_hit, &stack)? {
                 return Ok(true);
             }
+            if self.try_use_archies_dinosaurs_item(block_hit, &stack)? {
+                return Ok(true);
+            }
             if self.is_waystone_item(&stack) {
                 if self.try_use_waystone_item(&stack)? {
                     self.swing_arm();

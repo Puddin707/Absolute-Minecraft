@@ -97,6 +97,7 @@ impl Game<'_> {
         let pushed_after = self.remote_pushes(false);
         self.tick_remote_entities(running);
         self.tick_alexs_mobs_client(running);
+        self.tick_archies_dinosaurs_client(running);
         self.tick_remote_arm_poses();
         self.tick_random_textures();
         // Breeze.tick's block dust: drawn by each client for the breezes it sees.

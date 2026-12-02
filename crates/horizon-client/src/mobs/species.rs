@@ -31,6 +31,7 @@ pub enum Species {
     BlueJay,
     Blobfish,
     CrimsonMosquito,
+    Lushsaur,
     Tadpole,
     ZombieHorse,
     SkeletonHorse,
@@ -1589,6 +1590,20 @@ pub const BUILTIN: &[Def] = &[
         ],
         Some("entity.bee.loop"),
         Baby::None
+    ),
+    def!(
+        Lushsaur,
+        "ec_ad:lushsaur",
+        "",
+        "ec_ad:textures/entity/lushsaur.png",
+        A::Quadruped,
+        [
+            "ec_ad:lushsaur.idle",
+            "ec_ad:lushsaur.hurt",
+            "ec_ad:lushsaur.death"
+        ],
+        Some("entity.polar_bear.step"),
+        Baby::Scale(1.0, None)
     ),
 ];
 /// The vanilla entity type of a species (`minecraft:<name>`), or the built-in id (`alexsmobs:<name>`).

@@ -143,10 +143,10 @@ pub(crate) struct AlexsMobsState {
 }
 
 #[derive(Clone)]
-struct LivePlayerInfo {
+pub(crate) struct LivePlayerInfo {
     conn: Option<u32>,
-    uuid: [i32; 4],
-    pos: Vec3,
+    pub(crate) uuid: [i32; 4],
+    pub(crate) pos: Vec3,
     crouching: bool,
     fall_flying: bool,
     survival: bool,
@@ -217,7 +217,7 @@ impl Game<'_> {
             .unwrap_or([0, 0, 0, 1])
     }
 
-    fn collect_live_players(&self) -> Vec<LivePlayerInfo> {
+    pub(crate) fn collect_live_players(&self) -> Vec<LivePlayerInfo> {
         let mut out = Vec::new();
         if let Some(p) = self.player.as_ref() {
             let looting = self
@@ -271,7 +271,7 @@ impl Game<'_> {
         out
     }
 
-    fn emit_sound(&mut self, sound: &str, at: [f64; 3], volume: f32, pitch: f32) {
+    pub(crate) fn emit_sound(&mut self, sound: &str, at: [f64; 3], volume: f32, pitch: f32) {
         if self.lan.is_some() {
             let level = self.level_ref(self.lend_epoch(), self.dim.key());
             let _ = self.level_play_sound(
@@ -431,7 +431,7 @@ impl Game<'_> {
         true
     }
 
-    fn spawn_mob_particles(&mut self, kind: ParticleType, center: [f64; 3], spread: f64, count: usize) {
+    pub(crate) fn spawn_mob_particles(&mut self, kind: ParticleType, center: [f64; 3], spread: f64, count: usize) {
         self.emit_particle(
             kind,
             center,

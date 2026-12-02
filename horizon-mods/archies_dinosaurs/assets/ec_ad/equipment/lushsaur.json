@@ -1,0 +1,6 @@
+{
+  "layers": {
+    "humanoid": [{ "texture": "ec_ad:lushsaur" }],
+    "humanoid_leggings": [{ "texture": "ec_ad:lushsaur" }]
+  }
+}

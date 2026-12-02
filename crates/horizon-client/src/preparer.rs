@@ -318,11 +318,11 @@ pub fn put_shader_pack(game_folder: &Path) {
     }
 }
 
-/// Built-in Absolute Minecraft features (`waystones`, `alexsmobs`) bundled in the APK
+/// Built-in Absolute Minecraft features (`waystones`, `alexsmobs`, `archies_dinosaurs`) bundled in the APK
 /// (`assets/builtin-mods.zip`), unpacked into app-private storage so they stay always active
 /// without cluttering the user's `horizon-mods/` folder or Mods menu.
 pub fn put_builtin_mods(game_folder: &Path) {
-    for legacy in ["waystones", "alexsmobs"] {
+    for legacy in ["waystones", "alexsmobs", "archies_dinosaurs"] {
         let old = game_folder.join(crate::mod_list::DIR).join(legacy);
         if old.is_dir() {
             let _ = std::fs::remove_dir_all(old);

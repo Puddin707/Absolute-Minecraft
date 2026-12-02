@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": ["OOO", "O O", "O O"],
+  "key": { "O": "ec_ad:lush_core" },
+  "result": { "id": "ec_ad:lushsaur_leggings", "count": 1 }
+}

@@ -1336,6 +1336,8 @@ struct Game<'a> {
     pub(crate) apple_skin: builtin_apple_skin::AppleSkinState,
     /// Native Alex's Mobs: animation progress, shedding, honey timers, boots boost & biome spawning.
     pub(crate) alexs_mobs: builtin_alexs_mobs::AlexsMobsState,
+    /// Native Archie's Dinosaurs: Lushsaur animation progress & cave spawning.
+    pub(crate) archies_dinosaurs: builtin_archies_dinosaurs::ArchiesDinosaursState,
     /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
     use_duration: i32,
     /// What that use began with (`useItem`) and whether a mod set its ticks left
@@ -6246,6 +6248,7 @@ impl Game<'_> {
         self.sync_mob_death_protection();
         self.tick_creatures()?;
         self.tick_alexs_mobs()?;
+        self.tick_archies_dinosaurs()?;
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();
         }
@@ -10873,6 +10876,7 @@ impl<'a> Game<'a> {
             waystone_ui: None,
             apple_skin: builtin_apple_skin::AppleSkinState::default(),
             alexs_mobs: builtin_alexs_mobs::AlexsMobsState::default(),
+            archies_dinosaurs: builtin_archies_dinosaurs::ArchiesDinosaursState::default(),
             use_duration: 0,
             use_start: Default::default(),
             crossbow_sounds: [false; 2],

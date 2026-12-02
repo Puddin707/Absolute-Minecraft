@@ -14,6 +14,8 @@ use std::sync::{Mutex, OnceLock};
 pub mod pack1_models;
 #[path = "citadel/pack1_ai.rs"]
 pub mod pack1_ai;
+#[path = "citadel/astemir.rs"]
+pub mod astemir;
 pub use pack1_models::{build_frontier_cap, pose_extra_armor_parts, setup_hand_bald_eagle};
 
 /// Keyframe animation active on a Grizzly Bear (`EntityGrizzlyBear.ANIMATION_*`).
@@ -152,7 +154,7 @@ static ANIM_STATE: OnceLock<Mutex<HashMap<u32, AnimProgress>>> = OnceLock::new()
 pub fn is_citadel_type(id: &str) -> bool {
     matches!(
         id,
-        "alexsmobs:grizzly_bear" | "alexsmobs:roadrunner" | "alexsmobs:crow"
+        "alexsmobs:grizzly_bear" | "alexsmobs:roadrunner" | "alexsmobs:crow" | "ec_ad:lushsaur"
     ) || pack1_models::is_pack1_citadel_type(id)
 }
 
@@ -751,6 +753,8 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         "alexsmobs:grizzly_bear" => Some(GRIZZLY.get_or_init(|| build_grizzly_bear_model().into()).clone()),
         "alexsmobs:roadrunner" => Some(ROADRUNNER.get_or_init(|| build_roadrunner_model().into()).clone()),
         "alexsmobs:crow" => Some(CROW.get_or_init(|| build_crow_model().into()).clone()),
+        "ec_ad:lushsaur" => Some(astemir::lushsaur_model(false)),
+        "ec_ad:lushsaur_baby" => Some(astemir::lushsaur_model(true)),
         _ => pack1_models::model(id),
     }
 }
@@ -776,6 +780,11 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             Some(("alexsmobs:roadrunner#main", tex))
         }
         "alexsmobs:crow" => Some(("alexsmobs:crow#main", "alexsmobs:entity/crow")),
+        "ec_ad:lushsaur" => Some(if m.is_baby() {
+            ("ec_ad:lushsaur_baby#main", "ec_ad:entity/lushsaur_baby")
+        } else {
+            ("ec_ad:lushsaur#main", "ec_ad:entity/lushsaur")
+        }),
         _ => pack1_models::body(m),
     }
 }
@@ -1122,6 +1131,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "alexsmobs:grizzly_bear" => anim_grizzly_bear(m, s, p),
         "alexsmobs:roadrunner" => anim_roadrunner(m, s, p),
         "alexsmobs:crow" => anim_crow(m, s, p),
+        "ec_ad:lushsaur" => astemir::anim_lushsaur(m, s, p),
         _ => {
             pack1_models::setup_anim(m, s, p);
         }
