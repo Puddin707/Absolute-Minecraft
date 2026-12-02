@@ -335,7 +335,193 @@ impl Game<'_> {
             }
         });
 
-        let mimic_pos = Vec3::new(bx as f64 - 0.5, by as f64, bz as f64 - 0.5);
-        let _ = self.spawn_alexs_mob_at("artifacts:mimic", mimic_pos, false);
+        if (h >> 24) & 1 == 0 {
+            let mimic_pos = Vec3::new(bx as f64 - 0.5, by as f64, bz as f64 - 0.5);
+            let _ = self.spawn_alexs_mob_at("artifacts:mimic", mimic_pos, false);
+        } else if let Some(chest_state) = self.pack.assets.registry.default_state("minecraft:chest") {
+            let cpos = [bx - 1, by, bz - 1];
+            self.with_level(|b, level, ticks| {
+                b.set_block(level, ticks, BlockPos::new(cpos[0], cpos[1], cpos[2]), chest_state, 276);
+            });
+            let mut chest = horizon_client::containers::BlockEntity::Chest(Default::default());
+            let mut rolled = Vec::new();
+            self.inject_artifacts_and_relics_chest_loot(
+                "minecraft:chests/simple_dungeon",
+                [cpos[0] as f64, cpos[1] as f64, cpos[2] as f64],
+                &mut rolled,
+            );
+            let slots = chest.slots_mut();
+            for (idx, l) in rolled.into_iter().take(slots.len()).enumerate() {
+                slots[idx] = Some(ItemStack::new(&l.item, l.count.max(1) as u32));
+            }
+            self.world.block_entities.insert((cpos[0], cpos[1], cpos[2]), chest);
+        }
+    }
+
+    /// Injects Artifacts & Relics into vanilla structure chests (just like Java LootTableLoadEvent / GLM).
+    pub(in crate::game) fn inject_artifacts_and_relics_chest_loot(
+        &self,
+        table: &str,
+        origin: [f64; 3],
+        drops: &mut Vec<horizon_world::loot::LootStack>,
+    ) {
+        if !table.starts_with("minecraft:chests/") {
+            return;
+        }
+        let mut h = (origin[0].floor() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (origin[1].floor() as i64 as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            ^ (origin[2].floor() as i64 as u64).wrapping_mul(0x94D0_49BB_1331_11EB)
+            ^ (self.level.seed as u64);
+        for b in table.bytes() {
+            h = h.rotate_left(5) ^ u64::from(b);
+        }
+        h ^= h >> 30;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 27;
+
+        let art_pool: &[&str] = if table.contains("nether") || table.contains("bastion") {
+            &[
+                "artifacts:obsidian_skull",
+                "artifacts:fire_gauntlet",
+                "artifacts:flame_pendant",
+                "artifacts:strider_shoes",
+                "artifacts:withered_bracelet",
+                "artifacts:power_glove",
+                "artifacts:vampiric_glove",
+            ]
+        } else if table.contains("end_city") {
+            &[
+                "artifacts:chorus_totem",
+                "artifacts:warp_drive",
+                "artifacts:helium_flamingo",
+                "artifacts:cloud_in_a_bottle",
+                "artifacts:scarf_of_invisibility",
+                "artifacts:eternal_steak",
+            ]
+        } else if table.contains("buried_treasure")
+            || table.contains("shipwreck")
+            || table.contains("underwater")
+        {
+            &[
+                "artifacts:snorkel",
+                "artifacts:flippers",
+                "artifacts:aqua_dashers",
+                "artifacts:charm_of_sinking",
+                "artifacts:anglers_hat",
+                "artifacts:lucky_scarf",
+            ]
+        } else if table.contains("igloo") || table.contains("snowy") {
+            &[
+                "artifacts:snowshoes",
+                "artifacts:scarf_of_invisibility",
+                "artifacts:plastic_drinking_hat",
+                "artifacts:antidote_vessel",
+            ]
+        } else {
+            &[
+                "artifacts:cloud_in_a_bottle",
+                "artifacts:running_shoes",
+                "artifacts:bunny_hoppers",
+                "artifacts:digging_claws",
+                "artifacts:feral_claws",
+                "artifacts:pocket_piston",
+                "artifacts:universal_attractor",
+                "artifacts:crystal_heart",
+                "artifacts:night_vision_goggles",
+                "artifacts:cross_necklace",
+                "artifacts:panic_necklace",
+                "artifacts:shock_pendant",
+                "artifacts:thorn_pendant",
+                "artifacts:kitty_slippers",
+                "artifacts:steadfast_spikes",
+                "artifacts:rooted_boots",
+                "artifacts:umbrella",
+                "artifacts:everlasting_beef",
+                "artifacts:pickaxe_heater",
+                "artifacts:golden_hook",
+                "artifacts:villager_hat",
+                "artifacts:superstitious_hat",
+                "artifacts:cowboy_hat",
+                "artifacts:novelty_drinking_hat",
+                "artifacts:onion_ring",
+                "artifacts:charm_of_shrinking",
+                "artifacts:whoopee_cushion",
+            ]
+        };
+
+        let rel_pool: &[&str] = if table.contains("nether") || table.contains("bastion") {
+            &[
+                "relics:bastion_ring",
+                "relics:magma_walker",
+                "relics:blazing_flask",
+                "relics:rage_glove",
+                "relics:holy_locket",
+            ]
+        } else if table.contains("end_city") {
+            &[
+                "relics:chorus_inhibitor",
+                "relics:elytra_booster",
+                "relics:enders_hand",
+                "relics:spatial_sign",
+                "relics:shadow_glaive",
+            ]
+        } else if table.contains("buried_treasure")
+            || table.contains("shipwreck")
+            || table.contains("underwater")
+        {
+            &[
+                "relics:amphibian_boot",
+                "relics:aqua_walker",
+                "relics:drowned_belt",
+                "relics:jellyfish_necklace",
+            ]
+        } else if table.contains("igloo") || table.contains("snowy") {
+            &[
+                "relics:ice_breaker",
+                "relics:ice_skates",
+                "relics:wool_mitten",
+            ]
+        } else {
+            &[
+                "relics:arrow_quiver",
+                "relics:horse_flute",
+                "relics:hunter_belt",
+                "relics:leather_belt",
+                "relics:midnight_robe",
+                "relics:reflection_necklace",
+                "relics:roller_skates",
+                "relics:spore_sack",
+                "relics:springy_boot",
+                "relics:infinity_ham",
+                "relics:spatial_sign",
+            ]
+        };
+
+        let make_loot = |id: &str, count: i32| horizon_world::loot::LootStack {
+            item: id.to_owned(),
+            count,
+            damage: 0,
+            enchantments: Vec::new(),
+            potion: None,
+            map: false,
+            exploration: None,
+            ominous_amplifier: None,
+            stew_effects: Vec::new(),
+            names: Vec::new(),
+            components: Vec::new(),
+        };
+
+        // ~35% chance for an Artifact, ~35% chance for a Relic, ~40% chance for Relic XP Bottle
+        if (h % 100) < 35 && !art_pool.is_empty() {
+            let pick = art_pool[((h >> 8) as usize) % art_pool.len()];
+            drops.push(make_loot(pick, 1));
+        }
+        if ((h >> 16) % 100) < 35 && !rel_pool.is_empty() {
+            let pick = rel_pool[((h >> 24) as usize) % rel_pool.len()];
+            drops.push(make_loot(pick, 1));
+        }
+        if ((h >> 32) % 100) < 40 {
+            drops.push(make_loot("relics:relic_experience_bottle", 1 + ((h >> 40) % 3) as i32));
+        }
     }
 }

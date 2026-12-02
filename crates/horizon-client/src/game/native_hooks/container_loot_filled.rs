@@ -26,6 +26,7 @@ impl Game<'_> {
         player: Option<mod_api::PlayerRef>,
         drops: &mut Vec<LootStack>,
     ) {
+        self.inject_artifacts_and_relics_chest_loot(table, origin, drops);
         if !mod_api::__private::listened(mod_api::HookId::ContainerLootFilled) {
             return;
         }
