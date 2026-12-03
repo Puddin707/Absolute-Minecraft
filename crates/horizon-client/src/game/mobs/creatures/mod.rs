@@ -5854,8 +5854,38 @@ impl Game<'_> {
                     self.particles
                         .llama_spit_burst(atp, [p.velocity.x, p.velocity.y, p.velocity.z]);
                 } else if t.id == "ec_ad:therimoss_projectile" {
-                    self.item_burst(atp, "minecraft:moss_block");
-                    self.spawn_mob_particles(ParticleType::Composter, atp, 0.45, 8);
+                    for i in 0..8 {
+                        let a = f64::from(i) * 0.785_398;
+                        let u0 = f32::from((i % 4) as u8) * 0.125;
+                        let v0 = f32::from(((i / 4) % 4) as u8) * 0.125;
+                        self.particles.spawn_astemir_particle(
+                            "ec_ad:entity/projectiles/therimoss_projectile",
+                            atp,
+                            [a.cos() * 0.12, 0.18, a.sin() * 0.12],
+                            0.1,
+                            20,
+                            1.0,
+                            None,
+                            Some([u0, v0, u0 + 0.125, v0 + 0.125]),
+                            [1.0; 4],
+                        );
+                    }
+                    self.particles.spawn_astemir_particle(
+                        "ec_ad:emitter/smoke",
+                        atp,
+                        [0.0, 0.04, 0.0],
+                        0.45,
+                        14,
+                        0.0,
+                        Some(horizon_client_render::particles::Flipbook {
+                            cols: 10,
+                            rows: 1,
+                            step_x: true,
+                            frames: 9,
+                        }),
+                        None,
+                        [0.85, 0.95, 0.85, 1.0],
+                    );
                 } else {
                     self.item_burst(atp, t.item);
                 }

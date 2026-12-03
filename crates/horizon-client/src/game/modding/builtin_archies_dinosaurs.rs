@@ -1655,12 +1655,22 @@ impl Game<'_> {
                     st.attack = (st.attack - 1.0).max(0.0);
                 }
                 if m.age % 25 == 0 && !m.fluids.in_water {
-                    particles.push((
-                        ParticleType::SporeBlossomAir,
+                    self.particles.spawn_astemir_particle(
+                        "ec_ad:emitter/flies",
                         [m.position.x, m.position.y + 1.8, m.position.z],
-                        0.9,
-                        2,
-                    ));
+                        [0.0, 0.02, 0.0],
+                        0.1,
+                        50,
+                        -0.01,
+                        Some(horizon_client_render::particles::Flipbook {
+                            cols: 1,
+                            rows: 3,
+                            step_x: false,
+                            frames: 3,
+                        }),
+                        None,
+                        [1.0; 4],
+                    );
                 }
                 citadel::set_anim_progress(m.id, *st);
             } else if is_obsidi {
@@ -1970,8 +1980,27 @@ impl Game<'_> {
                         bpos[2] as f64 + 0.5,
                     ],
                     0.5,
-                    8,
+                    4,
                 );
+                for i in 0..6 {
+                    let u0 = f32::from((i % 4) as u8) * 0.25;
+                    let a = f64::from(i) * 1.047;
+                    self.particles.spawn_astemir_particle(
+                        "ec_ad:emitter/leaves",
+                        [
+                            bpos[0] as f64 + 0.5,
+                            bpos[1] as f64 + 0.6,
+                            bpos[2] as f64 + 0.5,
+                        ],
+                        [a.cos() * 0.08, 0.12, a.sin() * 0.08],
+                        0.15,
+                        32,
+                        0.35,
+                        None,
+                        Some([u0, 0.0, u0 + 0.25, 1.0]),
+                        [1.0; 4],
+                    );
+                }
             }
         }
 
@@ -2008,6 +2037,22 @@ impl Game<'_> {
                 ));
             proj.shoot(&mut rng, [dx, dy + horiz * 0.2, dz], 1.5, 1.0);
             self.add_projectile(proj);
+            self.particles.spawn_astemir_particle(
+                "ec_ad:emitter/claw",
+                [from.x, from.y + 1.8, from.z],
+                [0.0, 0.02, 0.0],
+                1.5,
+                4,
+                0.0,
+                Some(horizon_client_render::particles::Flipbook {
+                    cols: 8,
+                    rows: 2,
+                    step_x: true,
+                    frames: 8,
+                }),
+                None,
+                [1.0; 4],
+            );
         }
         for (attacker_id, tid, from) in obsidi_charges {
             let hit = self.mob_hits_mob(

@@ -302,6 +302,38 @@ pub struct Particle {
     additive: bool,
     /// The registered render group this particle belongs to, none for the built-in group.
     group: Option<u32>,
+    /// AstemirLib / Bedrock `.particle.json` flipbook grid animation.
+    flipbook: Option<Flipbook>,
+}
+
+/// Grid flipbook parameters for `.particle.json` animated sprites.
+#[derive(Clone, Copy, Debug)]
+pub struct Flipbook {
+    pub cols: u16,
+    pub rows: u16,
+    pub step_x: bool,
+    pub frames: u16,
+}
+
+impl Flipbook {
+    fn uv(self, frame: u16) -> [f32; 4] {
+        let cols = self.cols.max(1);
+        let rows = self.rows.max(1);
+        let idx = frame.min(self.frames.saturating_sub(1));
+        let (col, row) = if self.step_x {
+            (idx % cols, idx / cols)
+        } else {
+            (idx / rows, idx % rows)
+        };
+        let cw = 1.0 / f32::from(cols);
+        let rh = 1.0 / f32::from(rows);
+        [
+            f32::from(col) * cw,
+            f32::from(row) * rh,
+            f32::from(col + 1) * cw,
+            f32::from(row + 1) * rh,
+        ]
+    }
 }
 fn aabb_at(p: [f64; 3], w: f32, h: f32) -> Aabb {
     let w = f64::from(w) / 2.0;
@@ -661,6 +693,7 @@ impl Particle {
             orientation: polytone_gpu::Orientation::Camera,
             additive: false,
             group: None,
+            flipbook: None,
         }
     }
     /// The normal age/removal test and previous pose, without vanilla motion.
@@ -833,6 +866,12 @@ impl Particle {
         if age >= self.lifetime {
             self.removed = true;
             return;
+        }
+        if let Some(fb) = self.flipbook {
+            let idx = ((self.age.max(0) as usize * fb.frames as usize)
+                / self.lifetime.max(1) as usize)
+                .min(fb.frames.saturating_sub(1) as usize) as u16;
+            self.uv = fb.uv(idx);
         }
         self.velocity[1] -= 0.04 * f64::from(self.gravity);
         self.move_by(level, self.velocity);
@@ -1621,6 +1660,44 @@ impl ParticleEngine {
     /// `ParticleEngine.add` (via `particlesToAdd`, applied on the next tick).
     pub fn push(&mut self, particle: Particle) {
         self.pending.push(PendingParticle::Ordinary(particle));
+    }
+    /// Spawns a named mod particle with optional `.particle.json` flipbook animation or sub-UV.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_astemir_particle(
+        &mut self,
+        sprite: &str,
+        position: [f64; 3],
+        velocity: [f64; 3],
+        size: f32,
+        lifetime: i32,
+        gravity: f32,
+        flipbook: Option<Flipbook>,
+        fixed_uv: Option<[f32; 4]>,
+        rgba: [f32; 4],
+    ) {
+        let minimal = self.calculate_particle_level(false) == 2;
+        let distance: f64 = position
+            .iter()
+            .zip(self.camera)
+            .map(|(p, c)| (p - c).powi(2))
+            .sum();
+        if minimal || !distance.is_finite() || distance > 1024.0 {
+            return;
+        }
+        let mut random = LegacyRandom::new(self.seeds.next_long());
+        let mut particle = Particle::moving(&mut random, ParticleType::Smoke, position, velocity);
+        particle.random = random;
+        particle.sprite = Sprite::Named(sprite.to_owned());
+        particle.size = size;
+        particle.lifetime = lifetime.max(1);
+        particle.gravity = gravity;
+        particle.rgba = rgba;
+        particle.flipbook = flipbook;
+        particle.uv = flipbook
+            .map(|fb| fb.uv(0))
+            .or(fixed_uv)
+            .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        self.push(particle);
     }
     /// Create a named billboard with custom compiled behavior and no vanilla
     /// motion. Like `add`, respects camera distance and the Particles setting.
