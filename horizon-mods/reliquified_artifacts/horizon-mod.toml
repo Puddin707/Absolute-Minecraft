@@ -3,5 +3,5 @@ name = "Reliquified Artifacts"
 version = "1.0.0"
 api = "0.2"
 side = "both"
-namespaces = ["reliquified_artifacts", "ramcompat"]
+namespaces = ["ramcompat"]
 capabilities = ["registries"]

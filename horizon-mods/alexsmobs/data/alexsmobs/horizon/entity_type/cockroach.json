@@ -1,5 +1,5 @@
 {
-    "template":  "minecraft:bat",
+    "template":  "minecraft:cat",
     "shadow_radius":  0.3,
     "attributes":  {
                        "minecraft:max_health":  6,

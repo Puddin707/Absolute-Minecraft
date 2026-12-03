@@ -7537,3 +7537,48 @@ fn structure_modifiers_bundle_spawns_without_modifier_preserve_individual_files(
     );
     fs::remove_dir_all(base.parent().unwrap()).unwrap();
 }
+
+#[test]
+#[ignore]
+fn all_builtin_horizon_mods_load_cleanly() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let res_root = repo_root.join(".local/horizon-client/26.3");
+    if !res_root.is_dir() {
+        return;
+    }
+    let known = crate::mod_content::known_components(&res_root).unwrap();
+    let mut mods = Vec::new();
+    for id in [
+        "waystones",
+        "alexsmobs",
+        "archies_dinosaurs",
+        "curios",
+        "artifacts",
+        "relics",
+        "reliquified_artifacts",
+    ] {
+        let dir = repo_root.join("horizon-mods").join(id);
+        let manifest_raw = fs::read_to_string(dir.join("horizon-mod.toml")).unwrap();
+        let manifest = horizon_mod_package::Manifest::parse(&manifest_raw).unwrap();
+        let content = horizon_mod_package::Content::read_declaring(&dir, &manifest, &[])
+            .unwrap_or_else(|e| {
+                panic!("builtin mod {id} failed read_declaring: {e}");
+            });
+        crate::mod_content::accept_mod(
+            &mut mods,
+            crate::mod_content::ContentMod {
+                id: id.to_owned(),
+                content,
+                jars: Vec::new(),
+            },
+            &known,
+        )
+        .unwrap_or_else(|e| {
+            panic!("builtin mod {id} failed accept_mod: {e}");
+        });
+    }
+}
