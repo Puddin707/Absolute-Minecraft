@@ -729,6 +729,14 @@ pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64
         "alexsmobs:grizzly_bear" => (1.7, 1.9, 1.4),
         "alexsmobs:roadrunner" => (0.65, 0.9, 0.75),
         "alexsmobs:crow" => (0.45, 0.55, 0.45),
+        "artifacts:mimic" => (1.0, 1.0, 0.85),
+        "ec_ad:lushsaur" => (3.2, 3.0, 2.2),
+        "ec_ad:obsidiceratops" => (3.2, 3.0, 2.2),
+        "ec_ad:therimoss" => (2.4, 3.5, 2.8),
+        "ec_ad:chorusoatl" => (3.6, 5.2, 3.8),
+        "ec_ad:sculkraptor" => (0.8, 1.2, 1.0),
+        "ec_ad:sculksaur" => (2.8, 4.8, 3.6),
+        "ec_ad:coralosaur" => (3.6, 3.6, 2.4),
         _ => pack1_models::override_dimensions_pack1(id).unwrap_or((w, h, eye)),
     }
 }
