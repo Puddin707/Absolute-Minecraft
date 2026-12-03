@@ -466,6 +466,26 @@ impl Game<'_> {
             }
 
             if self.mobs[idx].extra.tame {
+                if is_theri_claws(&held_item) {
+                    let tier = match held_item.as_str() {
+                        "ec_ad:theri_claw_copper" => 1,
+                        "ec_ad:theri_claw_iron" => 2,
+                        "ec_ad:theri_claw_gold" => 3,
+                        "ec_ad:theri_claw_diamond" => 4,
+                        "ec_ad:theri_claw_netherite" => 5,
+                        _ => 0,
+                    };
+                    if tier > 0 && self.mobs[idx].extra.ints[2] != tier {
+                        self.mobs[idx].extra.ints[2] = tier;
+                        if !self.creative {
+                            self.consume_held();
+                        }
+                        self.emit_sound("minecraft:item.armor.equip_iron", at, 0.9, 1.0);
+                        self.spawn_mob_particles(ParticleType::Crit, at, 0.6, 8);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                }
                 if sneaking || self.mobs[idx].is_baby() {
                     let sit = !self.mobs[idx].extra.sitting;
                     self.mobs[idx].extra.sitting = sit;
@@ -532,6 +552,26 @@ impl Game<'_> {
             }
 
             if self.mobs[idx].extra.tame {
+                if is_theri_claws(&held_item) {
+                    let tier = match held_item.as_str() {
+                        "ec_ad:theri_claw_copper" => 1,
+                        "ec_ad:theri_claw_iron" => 2,
+                        "ec_ad:theri_claw_gold" => 3,
+                        "ec_ad:theri_claw_diamond" => 4,
+                        "ec_ad:theri_claw_netherite" => 5,
+                        _ => 0,
+                    };
+                    if tier > 0 && self.mobs[idx].extra.ints[2] != tier {
+                        self.mobs[idx].extra.ints[2] = tier;
+                        if !self.creative {
+                            self.consume_held();
+                        }
+                        self.emit_sound("minecraft:item.armor.equip_iron", at, 0.9, 1.0);
+                        self.spawn_mob_particles(ParticleType::Crit, at, 0.6, 8);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                }
                 if sneaking || self.mobs[idx].is_baby() {
                     let sit = !self.mobs[idx].extra.sitting;
                     self.mobs[idx].extra.sitting = sit;
@@ -670,6 +710,26 @@ impl Game<'_> {
             }
 
             if self.mobs[idx].extra.tame {
+                if is_theri_claws(&held_item) {
+                    let tier = match held_item.as_str() {
+                        "ec_ad:theri_claw_copper" => 1,
+                        "ec_ad:theri_claw_iron" => 2,
+                        "ec_ad:theri_claw_gold" => 3,
+                        "ec_ad:theri_claw_diamond" => 4,
+                        "ec_ad:theri_claw_netherite" => 5,
+                        _ => 0,
+                    };
+                    if tier > 0 && self.mobs[idx].extra.ints[2] != tier {
+                        self.mobs[idx].extra.ints[2] = tier;
+                        if !self.creative {
+                            self.consume_held();
+                        }
+                        self.emit_sound("minecraft:item.armor.equip_iron", at, 0.9, 1.0);
+                        self.spawn_mob_particles(ParticleType::Crit, at, 0.6, 8);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                }
                 if sneaking || self.mobs[idx].is_baby() {
                     let sit = !self.mobs[idx].extra.sitting;
                     self.mobs[idx].extra.sitting = sit;
@@ -741,6 +801,26 @@ impl Game<'_> {
             }
 
             if self.mobs[idx].extra.tame {
+                if is_theri_claws(&held_item) {
+                    let tier = match held_item.as_str() {
+                        "ec_ad:theri_claw_copper" => 1,
+                        "ec_ad:theri_claw_iron" => 2,
+                        "ec_ad:theri_claw_gold" => 3,
+                        "ec_ad:theri_claw_diamond" => 4,
+                        "ec_ad:theri_claw_netherite" => 5,
+                        _ => 0,
+                    };
+                    if tier > 0 && self.mobs[idx].extra.ints[2] != tier {
+                        self.mobs[idx].extra.ints[2] = tier;
+                        if !self.creative {
+                            self.consume_held();
+                        }
+                        self.emit_sound("minecraft:item.armor.equip_iron", at, 0.9, 1.0);
+                        self.spawn_mob_particles(ParticleType::Crit, at, 0.6, 8);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                }
                 if sneaking || self.mobs[idx].is_baby() {
                     let sit = !self.mobs[idx].extra.sitting;
                     self.mobs[idx].extra.sitting = sit;
@@ -1782,10 +1862,94 @@ impl Game<'_> {
                 }
             }
         }
+        let mut theri_eat_blocks: Vec<(usize, [i32; 3], Vec3)> = Vec::new();
+        if self.remote.is_none() && self.world.game_time % 100 == 0 {
+            for (idx, m) in self.mobs.iter().enumerate() {
+                if m.kind.id == "ec_ad:therimoss"
+                    && m.alive()
+                    && !m.removed
+                    && !m.extra.sitting
+                    && m.health < m.kind.max_health
+                {
+                    let bx = m.position.x.floor() as i32;
+                    let by = m.position.y.floor() as i32;
+                    let bz = m.position.z.floor() as i32;
+                    'scan: for dx in -3..=3 {
+                        for dy in -1..=2 {
+                            for dz in -3..=3 {
+                                let name = &*self
+                                    .res
+                                    .facts()
+                                    .get(self.world.block(bx + dx, by + dy, bz + dz))
+                                    .name;
+                                if matches!(
+                                    name,
+                                    "minecraft:melon"
+                                        | "minecraft:pumpkin"
+                                        | "minecraft:cake"
+                                        | "minecraft:bamboo_block"
+                                        | "minecraft:flowering_azalea_leaves"
+                                        | "minecraft:brown_mushroom_block"
+                                        | "minecraft:red_mushroom_block"
+                                        | "minecraft:mushroom_stem"
+                                ) {
+                                    theri_eat_blocks.push((
+                                        idx,
+                                        [bx + dx, by + dy, bz + dz],
+                                        m.position,
+                                    ));
+                                    break 'scan;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !theri_eat_blocks.is_empty()
+            && let Some(air) = self.pack.assets.registry.default_state("minecraft:air")
+        {
+            for (idx, bpos, mpos) in theri_eat_blocks {
+                self.with_level(|b, level, ticks| {
+                    b.set_block(
+                        level,
+                        ticks,
+                        BlockPos::new(bpos[0], bpos[1], bpos[2]),
+                        air,
+                        276,
+                    );
+                });
+                if let Some(m) = self.mobs.get_mut(idx) {
+                    m.health = (m.health + 4.0).min(m.kind.max_health);
+                }
+                self.emit_sound(
+                    "ec_ad:therimoss.eat",
+                    [mpos.x, mpos.y + 1.2, mpos.z],
+                    0.9,
+                    1.0,
+                );
+                self.spawn_mob_particles(
+                    ParticleType::HappyVillager,
+                    [
+                        bpos[0] as f64 + 0.5,
+                        bpos[1] as f64 + 0.5,
+                        bpos[2] as f64 + 0.5,
+                    ],
+                    0.5,
+                    8,
+                );
+            }
+        }
+
         for (attacker_id, tid, from) in theri_throws {
+            let claw_bonus = self
+                .mobs
+                .iter()
+                .find(|m| m.id == attacker_id)
+                .map_or(0.0, |m| 1.5 * f32::from(m.extra.ints[2] as i16));
             let hit = self.mob_hits_mob(
                 tid,
-                6.0,
+                6.0 + claw_bonus,
                 Damage {
                     kind: DamageKind::MobAttack,
                     attacker: Some(Who::Mob(attacker_id)),
