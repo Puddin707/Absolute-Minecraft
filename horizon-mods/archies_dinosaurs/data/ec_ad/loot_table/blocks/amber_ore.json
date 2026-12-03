@@ -2,14 +2,13 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "rolls": 1.0,
+      "bonus_rolls": 0.0,
       "entries": [
         {
           "type": "minecraft:alternatives",
           "children": [
             {
               "type": "minecraft:item",
-              "name": "ec_ad:amber_ore",
               "conditions": [
                 {
                   "condition": "minecraft:match_tool",
@@ -18,31 +17,45 @@
                       "minecraft:enchantments": [
                         {
                           "enchantments": "minecraft:silk_touch",
-                          "levels": { "min": 1 }
+                          "levels": {
+                            "min": 1
+                          }
                         }
                       ]
                     }
                   }
                 }
-              ]
+              ],
+              "name": "ec_ad:amber_ore"
             },
             {
               "type": "minecraft:item",
-              "name": "ec_ad:amber",
               "functions": [
                 {
-                  "function": "minecraft:apply_bonus",
+                  "add": false,
+                  "count": {
+                    "type": "minecraft:uniform",
+                    "max": 3.0,
+                    "min": 2.0
+                  },
+                  "function": "minecraft:set_count"
+                },
+                {
                   "enchantment": "minecraft:fortune",
-                  "formula": "minecraft:ore_drops"
+                  "formula": "minecraft:ore_drops",
+                  "function": "minecraft:apply_bonus"
                 },
                 {
                   "function": "minecraft:explosion_decay"
                 }
-              ]
+              ],
+              "name": "ec_ad:amber"
             }
           ]
         }
-      ]
+      ],
+      "rolls": 1.0
     }
-  ]
+  ],
+  "random_sequence": "ec_ad:blocks/amber_ore"
 }
