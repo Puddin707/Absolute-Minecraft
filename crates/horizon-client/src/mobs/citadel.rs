@@ -164,6 +164,7 @@ pub fn is_citadel_type(id: &str) -> bool {
             | "ec_ad:sculksaur"
             | "ec_ad:coralosaur"
             | "ec_ad:chorusoatl"
+            | "artifacts:mimic"
     ) || pack1_models::is_pack1_citadel_type(id)
 }
 
@@ -789,10 +790,123 @@ pub fn build_roadrunner_boots(base: &Part) -> Part {
     cloned
 }
 
+fn build_mimic_model() -> Part {
+    let mut bottom_polys = Vec::new();
+    add_box(
+        &mut bottom_polys,
+        [64.0, 32.0],
+        [-6.0, -4.0, -13.0],
+        [12.0, 3.0, 12.0],
+        [0.0, 15.0],
+        0.0,
+        false,
+    );
+    add_box(
+        &mut bottom_polys,
+        [64.0, 32.0],
+        [-6.0, -1.0, -13.0],
+        [12.0, 0.0, 12.0],
+        [36.0, 15.0],
+        0.02,
+        false,
+    );
+    let mut lid_polys = Vec::new();
+    add_box(
+        &mut lid_polys,
+        [64.0, 32.0],
+        [-6.0, 0.0, -13.0],
+        [12.0, 3.0, 12.0],
+        [0.0, 0.0],
+        0.0,
+        false,
+    );
+    add_box(
+        &mut lid_polys,
+        [64.0, 32.0],
+        [-6.0, 0.0, -13.0],
+        [12.0, 0.0, 12.0],
+        [24.0, 0.0],
+        0.02,
+        false,
+    );
+    Part {
+        name: "root".to_owned(),
+        pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        polygons: Vec::new(),
+        children: vec![
+            Part {
+                name: "bottom".to_owned(),
+                pose: [0.0, 15.0, 7.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                polygons: bottom_polys,
+                children: Vec::new(),
+            },
+            Part {
+                name: "lid".to_owned(),
+                pose: [0.0, 15.0, 7.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                polygons: lid_polys,
+                children: Vec::new(),
+            },
+        ],
+    }
+}
+
+fn build_mimic_chest_model() -> Part {
+    let mut bottom_polys = Vec::new();
+    add_box(
+        &mut bottom_polys,
+        [64.0, 64.0],
+        [-7.0, -9.0, -14.0],
+        [14.0, 10.0, 14.0],
+        [0.0, 19.0],
+        0.0,
+        false,
+    );
+    let mut lid_polys = Vec::new();
+    add_box(
+        &mut lid_polys,
+        [64.0, 64.0],
+        [-7.0, 0.0, -14.0],
+        [14.0, 5.0, 14.0],
+        [0.0, 0.0],
+        0.0,
+        false,
+    );
+    add_box(
+        &mut lid_polys,
+        [64.0, 64.0],
+        [-1.0, -2.0, -15.0],
+        [2.0, 4.0, 1.0],
+        [0.0, 0.0],
+        0.0,
+        false,
+    );
+    Part {
+        name: "root".to_owned(),
+        pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        polygons: Vec::new(),
+        children: vec![
+            Part {
+                name: "bottom".to_owned(),
+                pose: [0.0, 15.0, 7.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                polygons: bottom_polys,
+                children: Vec::new(),
+            },
+            Part {
+                name: "lid".to_owned(),
+                pose: [0.0, 15.0, 7.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                polygons: lid_polys,
+                children: Vec::new(),
+            },
+        ],
+    }
+}
+
 pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
     static GRIZZLY: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
     static ROADRUNNER: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
     static CROW: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+    static MIMIC: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+    static MIMIC_CHEST: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
 
     match id {
         "alexsmobs:grizzly_bear" => Some(
@@ -819,6 +933,12 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         "ec_ad:coralosaur_baby" => Some(astemir::coralosaur_model(true)),
         "ec_ad:chorusoatl" => Some(astemir::chorusoatl_model(false)),
         "ec_ad:chorusoatl_baby" => Some(astemir::chorusoatl_model(true)),
+        "artifacts:mimic" => Some(MIMIC.get_or_init(|| build_mimic_model().into()).clone()),
+        "artifacts:mimic_chest" => Some(
+            MIMIC_CHEST
+                .get_or_init(|| build_mimic_chest_model().into())
+                .clone(),
+        ),
         _ => pack1_models::model(id),
     }
 }
@@ -881,6 +1001,7 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         } else {
             ("ec_ad:chorusoatl#main", "ec_ad:entity/chorusoatl")
         }),
+        "artifacts:mimic" => Some(("artifacts:mimic#main", "artifacts:entity/mimic")),
         _ => pack1_models::body(m),
     }
 }
@@ -888,6 +1009,16 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
 /// Citadel/Alex's Mobs overlay render layers (`LayerGrizzlyHoney`, `RenderGrizzlyBear.LayerSnow`).
 pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
     let mut out = Vec::new();
+    if m.kind.id == "artifacts:mimic" {
+        out.push(super::render::Layer {
+            model: "artifacts:mimic_chest#main".into(),
+            texture: "minecraft:entity/chest/normal".into(),
+            color: 0xFFFF_FFFF,
+            full_bright: false,
+            scroll: 0.0,
+        });
+        return out;
+    }
     if m.kind.id == "alexsmobs:grizzly_bear" {
         let st = anim_progress(m);
         if st.honey {
@@ -1237,6 +1368,17 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "ec_ad:sculksaur" => astemir::anim_sculksaur(m, s, p),
         "ec_ad:coralosaur" => astemir::anim_coralosaur(m, s, p),
         "ec_ad:chorusoatl" => astemir::anim_chorusoatl(m, s, p),
+        "artifacts:mimic" => {
+            let open = if !m.on_ground {
+                1.0
+            } else if s.speed > 0.05 {
+                (s.pos * 1.2).sin().abs()
+            } else {
+                0.0
+            };
+            p.get("lid")[3] = -60.0_f32.to_radians() * open;
+            p.get("bottom")[3] = 30.0_f32.to_radians() * open;
+        }
         _ => {
             pack1_models::setup_anim(m, s, p);
         }
@@ -2128,6 +2270,19 @@ pub fn register_goals(m: &mut Mob) {
         Float, FollowParent, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic,
         RandomLookAround, Stroll, Tempt,
     };
+    if m.kind.id == "artifacts:mimic" {
+        let g = &mut m.ai.goals;
+        let t = &mut m.ai.targets;
+        m.ai.nav.can_float = true;
+        g.add(0, Float);
+        g.add(2, MeleeAttack::new(1.3, true));
+        g.add(5, Stroll::avoiding_water(1.0));
+        g.add(6, LookAtPlayer::new(8.0));
+        g.add(7, RandomLookAround::default());
+        t.add(1, HurtByTarget::new().alert());
+        t.add(2, NearestTarget::player(true).interval(10));
+        return;
+    }
     if m.kind.id.starts_with("ec_ad:") {
         let g = &mut m.ai.goals;
         let t = &mut m.ai.targets;
@@ -2294,6 +2449,9 @@ pub fn register_goals(m: &mut Mob) {
 
 /// Per-tick physics/AI hook for Alex's Mobs creatures (skips vanilla template ai_step).
 pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEvent>) {
+    if m.kind.id == "artifacts:mimic" {
+        return;
+    }
     if m.kind.id.starts_with("ec_ad:") {
         if m.kind.id == "ec_ad:chorusoatl"
             && !m.extra.sitting

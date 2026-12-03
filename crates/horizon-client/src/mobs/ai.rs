@@ -802,7 +802,10 @@ pub fn set_brain_target(mob: &mut Mob, target: Option<Who>) -> bool {
 
 pub fn register(m: &mut Mob) {
     constructor_maluses(m);
-    if m.kind.id.starts_with("alexsmobs:") || m.kind.id.starts_with("ec_ad:") {
+    if m.kind.id.starts_with("alexsmobs:")
+        || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id == "artifacts:mimic"
+    {
         super::citadel::register_goals(m);
         if m.ai.goals.has("Float") || m.kind.id == "alexsmobs:crow" {
             m.ai.nav.can_float = true;
@@ -3132,7 +3135,10 @@ fn species_ai_step(
     if family(m.species()) == Family::Aquatic {
         aquatic::ai_step(m, w, level, events);
     }
-    if m.kind.id.starts_with("alexsmobs:") || m.kind.id.starts_with("ec_ad:") {
+    if m.kind.id.starts_with("alexsmobs:")
+        || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id == "artifacts:mimic"
+    {
         super::citadel::ai_step(m, w, events);
         return;
     }
