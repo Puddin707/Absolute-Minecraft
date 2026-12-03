@@ -246,8 +246,9 @@ impl Game<'_> {
         let attack = self.attack_of(self.player.as_ref().map_or(0, |p| p.entity_id));
         let target_kind = self.mobs[index].kind.id.clone();
         let target_kind = format!("minecraft:{}", target_kind.trim_start_matches("minecraft:"));
-        let ((amount, scale, crit, magic), admitted) =
+        let ((mut amount, scale, crit, magic), admitted) =
             self.melee_damage_with_admission(&target_kind, true, Some(self.mobs[index].id));
+        amount += self.relics_melee_damage_bonus(index, amount);
         // Player.onAttack: the hit starts the attack strength again, hurt or not.
         self.attack_ticks = 0;
         if !admitted {
@@ -283,6 +284,7 @@ impl Game<'_> {
                 None,
                 amount,
             );
+            self.on_artifacts_melee_hit(index, amount);
         }
         if let Some(p) = self.player.as_mut() {
             if p.attack_log.len() >= 64 {
@@ -460,7 +462,10 @@ impl Game<'_> {
             let hit = self.legacy_melee_damage(target_kind, living);
             return (hit, hit.0 > 0.0);
         }
-        let hand_damage = self.attack_damage();
+        let mut hand_damage = self.attack_damage();
+        if self.has_curio("artifacts:power_glove") {
+            hand_damage += 4.0;
+        }
         // Riptide's spin replaces the attack damage attribute.
         let spin = self.player.as_ref().map_or(0.0, |p| p.auto_spin_attack_dmg);
         let damage = if spin > 0.0 { spin } else { hand_damage };

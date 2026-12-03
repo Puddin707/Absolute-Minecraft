@@ -15,6 +15,7 @@ pub(crate) struct RelicsState {
     pub spatial_anchor: Option<[f64; 3]>,
     pub progress: HashMap<String, super::builtin_relics_ui::RelicProgress>,
     pub ui: super::builtin_relics_ui::RelicUiState,
+    pub roller_skate_ticks: i32,
 }
 
 impl Game<'_> {
@@ -364,10 +365,14 @@ impl Game<'_> {
         if self.has_curio("relics:jellyfish_necklace") {
             self.potions
                 .effects
-                .add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
-            self.potions
-                .effects
-                .add(EffectInstance::new("resistance", 25, 0).with_flags(false, false));
+                .add(EffectInstance::new("health_boost", 25, 0).with_flags(false, false));
+            if in_water && (self.world.game_time % 40 == 0) {
+                if let Some(pl) = self.player.as_mut() {
+                    let max_hp = pl.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+                    let next = (pl.health.health() + 1.0).min(max_hp);
+                    let _ = pl.set_health(next, false);
+                }
+            }
         }
         if self.has_curio("relics:midnight_robe") || self.has_curio("relics:midnight_mantle") {
             let tod = self.world.day_time % 24000;
@@ -430,27 +435,20 @@ impl Game<'_> {
             }
         }
         if self.has_curio("relics:piglin_mask") {
-            self.potions
-                .effects
-                .add(EffectInstance::new("fire_resistance", 25, 0).with_flags(false, false));
-            if self.relic_ability_multiplier("relics:piglin_mask", "looting") > 0.0 {
-                self.potions
-                    .effects
-                    .add(EffectInstance::new("luck", 25, 0).with_flags(false, false));
+            for m in &mut self.mobs {
+                if m.alive()
+                    && !m.removed
+                    && m.kind.id == "minecraft:piglin"
+                    && m.distance_sqr(ppos) < 256.0
+                {
+                    m.ai.target = None;
+                }
             }
         }
         if self.has_curio("relics:chef_hat") {
             self.potions
                 .effects
                 .add(EffectInstance::new("saturation", 25, 0).with_flags(false, false));
-        }
-        if self.has_curio("relics:ring_of_the_seven_deadly_sins") {
-            self.potions
-                .effects
-                .add(EffectInstance::new("strength", 25, 0).with_flags(false, false));
-            self.potions
-                .effects
-                .add(EffectInstance::new("luck", 25, 0).with_flags(false, false));
         }
         if self.has_curio("relics:experience_disperser") && (self.world.game_time % 40 == 0) {
             let equipped: Vec<String> = self
@@ -495,13 +493,25 @@ impl Game<'_> {
                 .effects
                 .add(EffectInstance::new("resistance", 25, 0).with_flags(false, false));
         }
-        if (self.has_curio("relics:roller_skates") || self.has_curio("relics:roller_skate"))
-            && sprinting
-            && on_ground
-        {
-            self.potions
-                .effects
-                .add(EffectInstance::new("speed", 25, 1).with_flags(false, false));
+        if self.has_curio("relics:roller_skates") || self.has_curio("relics:roller_skate") {
+            if sprinting && on_ground && !in_water {
+                self.relics.roller_skate_ticks = (self.relics.roller_skate_ticks + 1).min(100);
+                let amp = if self.relics.roller_skate_ticks >= 60 {
+                    1
+                } else {
+                    0
+                };
+                self.potions
+                    .effects
+                    .add(EffectInstance::new("speed", 15, amp).with_flags(false, false));
+                if self.world.game_time % 20 == 0 {
+                    self.grant_relic_xp_full("relics:roller_skate", 1);
+                }
+            } else {
+                self.relics.roller_skate_ticks = (self.relics.roller_skate_ticks - 2).max(0);
+            }
+        } else {
+            self.relics.roller_skate_ticks = 0;
         }
         if self.has_curio("relics:cut_glass_boot")
             && (below_name.contains("ice") || below_name.contains("snow"))
@@ -510,13 +520,18 @@ impl Game<'_> {
                 .effects
                 .add(EffectInstance::new("speed", 25, 2).with_flags(false, false));
         }
-        if self.has_curio("relics:hunting_belt") {
-            self.potions
-                .effects
-                .add(EffectInstance::new("strength", 25, 0).with_flags(false, false));
-            self.potions
-                .effects
-                .add(EffectInstance::new("luck", 25, 0).with_flags(false, false));
+        if self.has_curio("relics:hunting_belt") || self.has_curio("relics:hunter_belt") {
+            let pets = self
+                .mobs
+                .iter()
+                .filter(|m| m.alive() && !m.removed && m.extra.tame && m.distance_sqr(ppos) <= 25.0)
+                .count();
+            if pets > 0 {
+                let amp = (pets as i32 - 1).min(2);
+                self.potions
+                    .effects
+                    .add(EffectInstance::new("resistance", 25, amp).with_flags(false, false));
+            }
         }
         if self.has_curio("relics:shadow_glaive") {
             self.potions
@@ -524,9 +539,21 @@ impl Game<'_> {
                 .add(EffectInstance::new("night_vision", 240, 0).with_flags(false, false));
         }
         if self.has_curio("relics:springy_boot") {
-            self.potions
-                .effects
-                .add(EffectInstance::new("jump_boost", 25, 1).with_flags(false, false));
+            let fall = self.player.as_ref().map_or(0.0, |pl| pl.fall_distance);
+            if on_ground && fall >= 3.0 && !sneaking {
+                let bounce_y = (fall * 0.14).clamp(0.42, 0.95);
+                if let Some(pl) = self.player.as_mut() {
+                    pl.velocity.y = bounce_y;
+                    pl.fall_distance = 0.0;
+                }
+                self.spawn_mob_particles(ParticleType::Cloud, [ppos.x, ppos.y, ppos.z], 0.5, 12);
+                self.emit_sound(
+                    "minecraft:entity.slime.jump",
+                    [ppos.x, ppos.y, ppos.z],
+                    0.8,
+                    1.2,
+                );
+            }
         }
         if self.has_curio("relics:wool_mitten") {
             self.potions
@@ -539,31 +566,196 @@ impl Game<'_> {
                 .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
         }
         if self.has_curio("ramcompat:frost_robe") {
-            if self.relic_ability_multiplier("ramcompat:frost_robe", "warming") > 0.0 {
-                self.potions
-                    .effects
-                    .add(EffectInstance::new("fire_resistance", 25, 0).with_flags(false, false));
+            if let Some(pl) = self.player.as_mut() {
+                pl.ticks_frozen = 0;
             }
-            if below_name.contains("ice") || below_name.contains("snow") {
-                self.potions
-                    .effects
-                    .add(EffectInstance::new("speed", 25, 1).with_flags(false, false));
-            }
-        }
-        if self.has_curio("ramcompat:stink_gland") {
-            self.potions
-                .effects
-                .add(EffectInstance::new("resistance", 25, 0).with_flags(false, false));
         }
         if self.has_curio("ramcompat:tendon_lump") {
-            self.potions
-                .effects
-                .add(EffectInstance::new("strength", 25, 0).with_flags(false, false));
-            self.potions
-                .effects
-                .add(EffectInstance::new("jump_boost", 25, 0).with_flags(false, false));
+            let mult = self
+                .relic_ability_multiplier("ramcompat:tendon_lump", "tendon")
+                .max(1.0);
+            let cd = (240.0 / mult).round().clamp(100.0, 300.0) as i64;
+            if self.world.game_time % cd == 0 {
+                let range2 = (4.0 * f64::from(mult)).powi(2).min(64.0);
+                let target_idx = self
+                    .mobs
+                    .iter()
+                    .enumerate()
+                    .find(|(_, m)| {
+                        m.alive()
+                            && !m.removed
+                            && m.kind.category == "monster"
+                            && m.distance_sqr(ppos) <= range2
+                    })
+                    .map(|(i, _)| i);
+                if let Some(idx) = target_idx {
+                    let pos = self.mobs[idx].position;
+                    let dmg = 3.0 * mult.min(2.0);
+                    let source = horizon_client::mobs::Damage::of(
+                        horizon_client::mobs::DamageKind::MobAttack,
+                    );
+                    let _ = self.hurt_by_player(idx, dmg, source);
+                    self.spawn_mob_particles(
+                        ParticleType::Crit,
+                        [pos.x, pos.y + 1.0, pos.z],
+                        0.4,
+                        10,
+                    );
+                    self.grant_relic_xp_full("ramcompat:tendon_lump", 5);
+                }
+            }
         }
 
         Ok(())
+    }
+
+    /// Relics outgoing melee damage modifiers (`RingOfTheSevenDeadlySins`: Pride & Envy).
+    pub(in crate::game) fn relics_melee_damage_bonus(&self, mob_index: usize, base: f32) -> f32 {
+        if mob_index >= self.mobs.len() || !self.has_curio("relics:ring_of_the_seven_deadly_sins") {
+            return 0.0;
+        }
+        let Some(p) = self.player.as_ref() else {
+            return 0.0;
+        };
+        let m = &self.mobs[mob_index];
+        let mut bonus = 0.0;
+        // Pride: height advantage
+        let dy = (p.position.y - m.position.y).max(0.0) as f32;
+        if dy > 0.5 {
+            let mult = 0.05
+                * self
+                    .relic_ability_multiplier("relics:ring_of_the_seven_deadly_sins", "pride")
+                    .max(1.0);
+            bonus += base * (dy * mult).min(0.50);
+        }
+        // Envy: target has more HP than player
+        let p_hp = p.health.health();
+        if m.health > p_hp {
+            let gap = (m.health - p_hp).min(40.0);
+            bonus += base * (gap * 0.015);
+        }
+        bonus
+    }
+
+    /// Relics pre-damage checks (`SpringyBoot` fall negation).
+    pub(in crate::game) fn relics_cancel_player_hurt(&self, damage_type: &str) -> bool {
+        damage_type == "minecraft:fall" && self.has_curio("relics:springy_boot")
+    }
+
+    /// Relics post-hurt hooks (`ReflectiveNecklace`, `JellyfishNecklace` shockwave).
+    pub(in crate::game) fn on_relics_player_hurt(&mut self, attacker_id: Option<u32>, dealt: f32) {
+        if dealt < 1.0 {
+            return;
+        }
+        if (self.has_curio("relics:reflective_necklace")
+            || self.has_curio("relics:reflection_necklace"))
+            && let Some(aid) = attacker_id
+            && let Some(idx) = self.mobs.iter().position(|m| m.id == aid)
+        {
+            let chance = 0.25_f32.min(
+                0.15 * self
+                    .relic_ability_multiplier("relics:reflective_necklace", "reflection")
+                    .max(1.0),
+            );
+            if self.world.random.next_float() < chance {
+                let orb_dmg = (dealt * 0.40).max(1.0);
+                let pos = self.mobs[idx].position;
+                let source =
+                    horizon_client::mobs::Damage::of(horizon_client::mobs::DamageKind::Magic);
+                let _ = self.hurt_by_player(idx, orb_dmg, source);
+                self.mobs[idx].add_effect("minecraft:slowness", 10, 4);
+                self.spawn_mob_particles(
+                    ParticleType::Portal,
+                    [pos.x, pos.y + 1.0, pos.z],
+                    0.4,
+                    12,
+                );
+                self.grant_relic_xp_full("relics:reflective_necklace", 5);
+            }
+        }
+
+        if self.has_curio("relics:jellyfish_necklace")
+            && !self.cooldowns.is_on_cooldown("relics:jellyfish_necklace")
+            && let Some(p) = self.player.as_ref()
+        {
+            let ppos = p.position;
+            let targets: Vec<usize> = self
+                .mobs
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.alive() && !m.removed && m.distance_sqr(ppos) <= 12.25)
+                .map(|(i, _)| i)
+                .collect();
+            if !targets.is_empty() {
+                for idx in targets {
+                    let source =
+                        horizon_client::mobs::Damage::of(horizon_client::mobs::DamageKind::Magic);
+                    let _ = self.hurt_by_player(idx, 3.0, source);
+                }
+                self.spawn_mob_particles(
+                    ParticleType::ElectricSpark,
+                    [ppos.x, ppos.y + 0.8, ppos.z],
+                    1.5,
+                    20,
+                );
+                self.add_cooldown("relics:jellyfish_necklace".into(), 60 * 20);
+                self.grant_relic_xp_full("relics:jellyfish_necklace", 5);
+            }
+        }
+        if self.has_curio("ramcompat:frost_robe")
+            && let Some(aid) = attacker_id
+            && let Some(idx) = self.mobs.iter().position(|m| m.id == aid)
+        {
+            let freeze_chance = 0.15_f32
+                * self
+                    .relic_ability_multiplier("ramcompat:frost_robe", "freeze")
+                    .max(1.0);
+            if self.world.random.next_float() < freeze_chance.min(0.5) {
+                self.mobs[idx].add_effect("minecraft:slowness", 20, 2);
+                let pos = self.mobs[idx].position;
+                self.spawn_mob_particles(
+                    ParticleType::Snowflake,
+                    [pos.x, pos.y + 1.0, pos.z],
+                    0.4,
+                    12,
+                );
+                self.grant_relic_xp_full("ramcompat:frost_robe", 5);
+            }
+        }
+
+        if self.has_curio("ramcompat:stink_gland")
+            && !self.cooldowns.is_on_cooldown("ramcompat:stink_gland")
+            && let Some(p) = self.player.as_ref()
+        {
+            let ppos = p.position;
+            let mult = self
+                .relic_ability_multiplier("ramcompat:stink_gland", "defense")
+                .max(1.0);
+            let r2 = (2.5 * f64::from(mult)).powi(2).min(36.0);
+            let mut hit_any = false;
+            for m in &mut self.mobs {
+                if m.alive() && !m.removed && m.distance_sqr(ppos) <= r2 {
+                    m.ai.target = None;
+                    m.add_effect("minecraft:poison", 60, 0);
+                    hit_any = true;
+                }
+            }
+            if hit_any {
+                self.spawn_mob_particles(
+                    ParticleType::Cloud,
+                    [ppos.x, ppos.y + 0.6, ppos.z],
+                    1.2,
+                    16,
+                );
+                self.emit_sound(
+                    "minecraft:entity.puffer_fish.blow_up",
+                    [ppos.x, ppos.y, ppos.z],
+                    0.8,
+                    0.7,
+                );
+                self.add_cooldown("ramcompat:stink_gland".into(), 15 * 20);
+                self.grant_relic_xp_full("ramcompat:stink_gland", 5);
+            }
+        }
     }
 }

@@ -15,6 +15,8 @@ pub(crate) struct ArtifactsState {
     pub prev_sneaking: bool,
     pub prev_hurt_cooldown: i32,
     pub chorus_cooldown: i32,
+    pub flamingo_ticks: i32,
+    pub flamingo_cooldown: i32,
 }
 
 impl Game<'_> {
@@ -107,7 +109,7 @@ impl Game<'_> {
         let ppos = p.position;
         let on_ground = p.ground.on_ground;
         let hurt_cd = p.health.hurt.cooldown as i32;
-        let cur_hp = p.health.health();
+        let _cur_hp = p.health.health();
         let sneaking = self.keys.held(Mapping::Sneak);
         let jumping = self.keys.held(Mapping::Jump);
         let sprinting = self.keys.held(Mapping::Sprint);
@@ -266,7 +268,7 @@ impl Game<'_> {
                     .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
             }
         }
-        if self.has_curio("artifacts:rooted_boots") && (self.world.game_time % 80 == 0) {
+        if self.has_curio("artifacts:rooted_boots") && (self.world.game_time % 200 == 0) {
             let gname = &*self
                 .res
                 .facts()
@@ -286,8 +288,8 @@ impl Game<'_> {
         }
 
         if self.has_curio("artifacts:antidote_vessel") {
-            self.potions.effects.list.retain(|e| {
-                !matches!(
+            for e in &mut self.potions.effects.list {
+                if matches!(
                     &*e.id,
                     "poison"
                         | "wither"
@@ -297,8 +299,11 @@ impl Game<'_> {
                         | "hunger"
                         | "nausea"
                         | "blindness"
-                )
-            });
+                ) && e.duration > 100
+                {
+                    e.duration = 100;
+                }
+            }
         }
 
         let holding_umbrella = self
@@ -315,11 +320,23 @@ impl Game<'_> {
                 .add(EffectInstance::new("slow_falling", 15, 0).with_flags(false, false));
         }
 
+        if self.artifacts.flamingo_cooldown > 0 {
+            self.artifacts.flamingo_cooldown -= 1;
+        }
         if on_ground {
             self.artifacts.was_in_air = false;
             self.artifacts.used_double_jump = false;
+            if self.artifacts.flamingo_ticks > 0 {
+                // Recharges over 15s (300 ticks) for 8s (160 ticks) of flight.
+                if self.world.game_time % 2 == 0 {
+                    self.artifacts.flamingo_ticks = (self.artifacts.flamingo_ticks - 1).max(0);
+                }
+            }
         } else if !jumping {
             self.artifacts.was_in_air = true;
+            if self.artifacts.flamingo_ticks > 0 && self.world.game_time % 2 == 0 {
+                self.artifacts.flamingo_ticks = (self.artifacts.flamingo_ticks - 1).max(0);
+            }
         } else if self.artifacts.was_in_air
             && !self.artifacts.used_double_jump
             && self.has_curio("artifacts:cloud_in_a_bottle")
@@ -341,10 +358,42 @@ impl Game<'_> {
                 0.5,
                 1.4,
             );
-        } else if self.has_curio("artifacts:helium_flamingo") {
-            self.potions
-                .effects
-                .add(EffectInstance::new("slow_falling", 10, 0).with_flags(false, false));
+        } else if self.artifacts.was_in_air
+            && self.artifacts.flamingo_cooldown == 0
+            && self.artifacts.flamingo_ticks < 160
+            && self.has_curio("artifacts:helium_flamingo")
+        {
+            self.artifacts.flamingo_ticks += 1;
+            if let Some(pl) = self.player.as_mut() {
+                let yaw = pl.yaw.to_radians();
+                pl.velocity.y = 0.08;
+                pl.velocity.x += f64::from(-yaw.sin()) * 0.025;
+                pl.velocity.z += f64::from(yaw.cos()) * 0.025;
+                pl.fall_distance = 0.0;
+            }
+            if self.artifacts.flamingo_ticks >= 160 {
+                self.artifacts.flamingo_cooldown = 60;
+            }
+        }
+
+        if self.has_curio("artifacts:kitty_slippers") {
+            for m in &mut self.mobs {
+                if !m.alive() || m.removed {
+                    continue;
+                }
+                let is_creeper = m.kind.id == "minecraft:creeper";
+                let is_phantom = m.kind.id == "minecraft:phantom";
+                if (is_creeper || is_phantom) && m.distance_sqr(ppos) < 256.0 {
+                    m.ai.target = None;
+                    if is_creeper && m.distance_sqr(ppos) < 64.0 {
+                        let dx = m.position.x - ppos.x;
+                        let dz = m.position.z - ppos.z;
+                        let d = (dx * dx + dz * dz).sqrt().max(0.1);
+                        m.velocity.x = (dx / d) * 0.25;
+                        m.velocity.z = (dz / d) * 0.25;
+                    }
+                }
+            }
         }
 
         if sneaking && !self.artifacts.prev_sneaking && self.has_curio("artifacts:whoopee_cushion")
@@ -392,7 +441,7 @@ impl Game<'_> {
         }
 
         if self.artifacts.chorus_cooldown == 0
-            && (ppos.y < -60.0 || cur_hp <= 2.0)
+            && ppos.y < -60.0
             && self.has_curio("artifacts:chorus_totem")
         {
             self.artifacts.chorus_cooldown = 200;
@@ -713,5 +762,207 @@ impl Game<'_> {
                 1 + ((h >> 40) % 3) as i32,
             ));
         }
+    }
+
+    /// Faithful melee hit hooks from `artifacts.registry.ModItems`:
+    /// Fire Gauntlet (8s fire), Vampiric Glove (20% lifesteal, max 6 HP),
+    /// Withered Bracelet (30% chance Wither II 8s, 2s cooldown).
+    pub(in crate::game) fn on_artifacts_melee_hit(&mut self, mob_index: usize, dealt: f32) {
+        if mob_index >= self.mobs.len() || dealt <= 0.0 {
+            return;
+        }
+        if self.has_curio("artifacts:fire_gauntlet") {
+            let m = &mut self.mobs[mob_index];
+            m.fire_ticks = m.fire_ticks.max(8 * 20);
+        }
+        if self.has_curio("artifacts:vampiric_glove") {
+            let heal = (dealt * 0.20).min(6.0);
+            if heal > 0.0
+                && let Some(p) = self.player.as_mut()
+            {
+                let max_hp = p.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+                let next = (p.health.health() + heal).min(max_hp);
+                let _ = p.set_health(next, false);
+                self.add_relic_xp("artifacts:vampiric_glove", 5);
+            }
+        }
+        if self.has_curio("artifacts:withered_bracelet")
+            && !self.cooldowns.is_on_cooldown("artifacts:withered_bracelet")
+            && self.world.random.next_float() < 0.30
+        {
+            self.mobs[mob_index].add_effect("minecraft:wither", 8 * 20, 1);
+            self.add_cooldown("artifacts:withered_bracelet".into(), 2 * 20);
+            self.add_relic_xp("artifacts:withered_bracelet", 5);
+        }
+    }
+
+    /// Pre-damage immunities & fall-damage cancellation from `ModItems.java`:
+    /// Shock Pendant (lightning), Strider Shoes (hot_floor),
+    /// Charm of Sinking (fall underwater), Warp Drive (ender_pearl),
+    /// Bunny Hoppers (fallDamageMultiplier = 0), Cloud in a Bottle (double-jump fall).
+    pub(in crate::game) fn artifacts_cancel_player_hurt(&mut self, damage_type: &str) -> bool {
+        if damage_type.contains("lightning") && self.has_curio("artifacts:shock_pendant") {
+            return true;
+        }
+        if damage_type == "minecraft:hot_floor" && self.has_curio("artifacts:strider_shoes") {
+            return true;
+        }
+        if damage_type == "minecraft:ender_pearl" && self.has_curio("artifacts:warp_drive") {
+            return true;
+        }
+        if damage_type == "minecraft:fall" {
+            if self.has_curio("artifacts:bunny_hoppers") {
+                return true;
+            }
+            if self.artifacts.used_double_jump && self.has_curio("artifacts:cloud_in_a_bottle") {
+                return true;
+            }
+            if self.has_curio("artifacts:charm_of_sinking")
+                && let Some(p) = self.player.as_ref()
+            {
+                let bx = p.position.x.floor() as i32;
+                let by = p.position.y.floor() as i32;
+                let bz = p.position.z.floor() as i32;
+                if self.res.facts().get(self.world.block(bx, by, bz)).fluid == Fluid::Water {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Post-hurt hooks from `ModItems.java`:
+    /// Cross Necklace (+20 i-frames, 2s cd), Panic Necklace (Speed I 8s, 2s cd),
+    /// Obsidian Skull (Fire Res 30s on fire dmg, 60s cd),
+    /// Flame Pendant (40% ignite 10s + Fire Res 10s, 2s cd),
+    /// Shock Pendant (25% lightning strike, 2s cd),
+    /// Thorn Pendant (50% 2..=6 thorns dmg, 2s cd).
+    pub(in crate::game) fn on_artifacts_player_hurt(
+        &mut self,
+        damage_type: &str,
+        attacker_id: Option<u32>,
+        _dealt: f32,
+    ) {
+        if self.has_curio("artifacts:cross_necklace")
+            && !self.cooldowns.is_on_cooldown("artifacts:cross_necklace")
+        {
+            if let Some(p) = self.player.as_mut() {
+                p.health.hurt.cooldown = p.health.hurt.cooldown.saturating_add(20);
+            }
+            self.add_cooldown("artifacts:cross_necklace".into(), 2 * 20);
+        }
+        if self.has_curio("artifacts:panic_necklace")
+            && !self.cooldowns.is_on_cooldown("artifacts:panic_necklace")
+        {
+            self.potions
+                .effects
+                .add(EffectInstance::new("speed", 8 * 20, 0).with_flags(false, false));
+            self.add_cooldown("artifacts:panic_necklace".into(), 2 * 20);
+        }
+        let is_fire = matches!(
+            damage_type,
+            "minecraft:in_fire"
+                | "minecraft:on_fire"
+                | "minecraft:lava"
+                | "minecraft:hot_floor"
+                | "minecraft:campfire"
+                | "minecraft:fireball"
+                | "minecraft:unattributed_fireball"
+        );
+        if is_fire
+            && self.has_curio("artifacts:obsidian_skull")
+            && !self.cooldowns.is_on_cooldown("artifacts:obsidian_skull")
+        {
+            self.potions
+                .effects
+                .add(EffectInstance::new("fire_resistance", 30 * 20, 0).with_flags(false, false));
+            self.add_cooldown("artifacts:obsidian_skull".into(), 60 * 20);
+        }
+
+        let Some(aid) = attacker_id else {
+            return;
+        };
+        let Some(idx) = self.mobs.iter().position(|m| m.id == aid) else {
+            return;
+        };
+
+        if self.has_curio("artifacts:flame_pendant")
+            && !self.cooldowns.is_on_cooldown("artifacts:flame_pendant")
+            && self.world.random.next_float() < 0.40
+        {
+            self.mobs[idx].fire_ticks = self.mobs[idx].fire_ticks.max(10 * 20);
+            self.potions
+                .effects
+                .add(EffectInstance::new("fire_resistance", 10 * 20, 0).with_flags(false, false));
+            self.add_cooldown("artifacts:flame_pendant".into(), 2 * 20);
+        }
+        if self.has_curio("artifacts:shock_pendant")
+            && !self.cooldowns.is_on_cooldown("artifacts:shock_pendant")
+            && self.world.random.next_float() < 0.25
+        {
+            let pos = self.mobs[idx].position;
+            let source =
+                horizon_client::mobs::Damage::of(horizon_client::mobs::DamageKind::LightningBolt);
+            let _ = self.hurt_by_player(idx, 5.0, source);
+            self.emit_sound(
+                "minecraft:entity.lightning_bolt.thunder",
+                [pos.x, pos.y, pos.z],
+                1.0,
+                1.0,
+            );
+            self.spawn_mob_particles(
+                ParticleType::ElectricSpark,
+                [pos.x, pos.y + 1.0, pos.z],
+                0.5,
+                16,
+            );
+            self.add_cooldown("artifacts:shock_pendant".into(), 2 * 20);
+        }
+        if self.has_curio("artifacts:thorn_pendant")
+            && !self.cooldowns.is_on_cooldown("artifacts:thorn_pendant")
+            && self.world.random.next_float() < 0.50
+        {
+            let dmg = 2 + self.world.random.next_int_bound(5).unwrap_or(0);
+            let source = horizon_client::mobs::Damage::of(horizon_client::mobs::DamageKind::Thorns);
+            let _ = self.hurt_by_player(idx, dmg as f32, source);
+            self.add_cooldown("artifacts:thorn_pendant".into(), 2 * 20);
+        }
+    }
+
+    /// Faithful `ChorusTotem` (`DEATH_PROTECTION`): restores 9 HP, clears effects,
+    /// teleports randomly within 32 blocks, and consumes the equipped totem.
+    pub(in crate::game) fn try_artifacts_chorus_totem(&mut self) -> bool {
+        let Some(slot_idx) = self.curios.slots.iter().position(|s| {
+            s.as_ref()
+                .is_some_and(|st| &*st.item == "artifacts:chorus_totem")
+        }) else {
+            return false;
+        };
+        let Some(p) = self.player.as_mut() else {
+            return false;
+        };
+        if !p.health.dead_or_dying() {
+            return false;
+        }
+        let _ = p.set_health(9.0, false);
+        p.health.hurt.cooldown = 40;
+        let dx = (self.world.random.next_double() - 0.5) * 32.0;
+        let dz = (self.world.random.next_double() - 0.5) * 32.0;
+        let tx = p.position.x + dx;
+        let tz = p.position.z + dz;
+        let ty = (p.position.y + 4.0).max(64.0);
+        p.position = Vec3::new(tx, ty, tz);
+        p.velocity = Vec3::ZERO;
+        self.potions.effects.list.clear();
+        self.curios.slots[slot_idx] = None;
+        self.save_curios_to_disk();
+        self.emit_sound(
+            "minecraft:item.chorus_fruit.teleport",
+            [tx, ty, tz],
+            1.0,
+            1.0,
+        );
+        self.spawn_mob_particles(ParticleType::Portal, [tx, ty + 1.0, tz], 0.8, 24);
+        true
     }
 }

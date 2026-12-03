@@ -148,11 +148,16 @@ impl Game<'_> {
     /// `Player.getDestroySpeed`'s final `Attributes.BLOCK_BREAK_SPEED` factor:
     /// 1.0 by default, so a missing player or attribute changes nothing.
     pub(super) fn block_break_speed(&mut self) -> f32 {
-        block_break_speed_factor(
+        let base = block_break_speed_factor(
             self.player
                 .as_mut()
                 .and_then(|p| p.attribute("minecraft:block_break_speed").ok()),
-        )
+        );
+        if self.has_curio("artifacts:digging_claws") {
+            base * 1.30
+        } else {
+            base
+        }
     }
     /// `Attributes.SUBMERGED_MINING_SPEED` (0.2, raised by aqua affinity).
     pub(super) fn submerged_mining_speed(&self) -> f32 {
@@ -349,11 +354,14 @@ impl Game<'_> {
         let sprinting = self.player.as_ref().is_some_and(|p| p.sprinting);
         // LivingEntity.getKnockback: `(float)getAttributeValue(ATTACK_KNOCKBACK)`, which
         // the weapon's knockback enchantment then adds to (EnchantmentHelper.modifyKnockback).
-        let base = self
+        let mut base = self
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:attack_knockback").ok())
             .unwrap_or(0.0) as f32;
+        if self.has_curio("artifacts:pocket_piston") {
+            base += 0.75;
+        }
         let enchanted = match self.held().cloned() {
             Some(held) => {
                 let ctx = EffectContext {

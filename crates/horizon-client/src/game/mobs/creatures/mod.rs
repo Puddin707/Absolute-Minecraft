@@ -3429,9 +3429,9 @@ impl Game<'_> {
                 | MobEvent::SchoolSize { .. }
                 | MobEvent::PufferfishSting { .. } => {}
                 e @ MobEvent::LeashBreak { at: Some(_), .. } => self.leash_break_event(e),
-                MobEvent::LeashBreak { mob, drop, sound, .. } => {
-                    self.tick_break_leash(mob, drop, sound)
-                }
+                MobEvent::LeashBreak {
+                    mob, drop, sound, ..
+                } => self.tick_break_leash(mob, drop, sound),
                 MobEvent::NotifyLeashHolder { holder } => {
                     if let Some(m) = self.mobs.iter_mut().find(|m| m.id == holder) {
                         horizon_client::mobs::happy_ghast::notify_leash_holder(m);
@@ -4170,6 +4170,11 @@ impl Game<'_> {
         // The hit's own push, held back until after the shield's (`hurtServer`
         // runs `applyItemBlocking` before `dealDefaultKnockback`).
         let mut default_push: Option<([f64; 2], HurtSource<'_>)> = None;
+        if self.artifacts_cancel_player_hurt(damage_type)
+            || self.relics_cancel_player_hurt(damage_type)
+        {
+            return false;
+        }
         let events_before = self.player.as_ref().map_or(0, |p| p.events.len());
         let damage_outcome = if let Some(id) = self.health_resources.damage.id(damage_type) {
             let weapon = self.player_armor_weapon(attacker, projectile);
@@ -4223,6 +4228,18 @@ impl Game<'_> {
                 && damage_type != "minecraft:thorns"
             {
                 self.thorns(a);
+            }
+            if self.has_curio("artifacts:steadfast_spikes") {
+                default_push = None;
+            }
+            self.on_artifacts_player_hurt(damage_type, attacker.or(owner), o.dealt);
+            self.on_relics_player_hurt(attacker.or(owner), o.dealt);
+            if self
+                .player
+                .as_ref()
+                .is_some_and(|p| p.health.dead_or_dying())
+            {
+                let _ = self.try_artifacts_chorus_totem();
             }
         }
         // LivingEntity.playSecondaryHurtSound: a thorns hit that landed whole

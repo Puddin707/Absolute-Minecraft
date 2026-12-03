@@ -932,7 +932,12 @@ impl Game<'_> {
             || !self.potions.applied.is_empty())
         {
             // The computed value is already inside the attribute's bounds.
-            return speed;
+            let feral = if self.has_curio("artifacts:feral_claws") {
+                1.30
+            } else {
+                1.0
+            };
+            return self.sanitize_attack_speed(speed * feral);
         }
         // The base comes from the player's attribute map so `/attribute ... base set` applies.
         let base = self
@@ -956,6 +961,11 @@ impl Game<'_> {
             .into_iter()
             .filter(|m| m.0 == "minecraft:attack_speed")
             .fold(value, |v, m| v * (1.0 + m.2));
+        let value = if self.has_curio("artifacts:feral_claws") {
+            value * 1.30
+        } else {
+            value
+        };
         self.sanitize_attack_speed(value)
     }
     /// `Attributes.ATTACK_SPEED`'s sanitizer, from the attribute catalog: the
