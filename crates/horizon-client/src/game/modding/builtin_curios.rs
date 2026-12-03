@@ -199,12 +199,35 @@ impl Game<'_> {
     }
 
     fn curios_screen_open(&self) -> bool {
-        self.screen == Screen::Creative
+        self.creative_inventory_open()
             || (self.screen == Screen::Inventory
                 && self.container.is_none()
                 && self.station.is_none()
                 && self.craft_size != 3
                 && !self.mount_active())
+    }
+
+    pub(crate) fn curios_wants_touch_at(&self, batch: &HudBatch, x: f32, y: f32) -> bool {
+        if self.relics.ui.open_item.is_some() {
+            return true;
+        }
+        if let Some(btn) = self.curios_button_rect(batch)
+            && x >= btn[0]
+            && x < btn[0] + btn[2]
+            && y >= btn[1]
+            && y < btn[1] + btn[3]
+        {
+            return true;
+        }
+        if let Some(panel) = self.curios_panel_rect(batch)
+            && x >= panel[0]
+            && x < panel[0] + panel[2]
+            && y >= panel[1]
+            && y < panel[1] + panel[3]
+        {
+            return true;
+        }
+        false
     }
 
     fn curios_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
@@ -532,7 +555,7 @@ impl Game<'_> {
                 && self.cursor.1 >= sy
                 && self.cursor.1 < sy + SLOT_SIZE
             {
-                let shift = self.has_shift_down();
+                let shift = self.has_shift_down() || (self.has_touch() && self.carried.is_none());
                 if shift {
                     if let Some(st) = self.curios.slots[idx].take() {
                         let leftover = self.add_stack_to_inventory(st);

@@ -218,8 +218,17 @@ impl Game<'_> {
                     self.interface_point([t.location.x as f32, t.location.y as f32], batch.scale);
                 self.bedrock_side(x, batch.width);
                 self.cursor = (x, y);
-                if self.try_click_curios(&batch, false) {
-                    return true;
+                if self.curios_wants_touch_at(&batch, x, y) {
+                    if let Some(p) = self.touch.slots.picked.take() {
+                        self.touch_grab(event_loop, id, t.device_id, p);
+                    }
+                    if self.try_click_curios(&batch, false) {
+                        if let Some(leftover) = self.carried.take() {
+                            let rem = self.add_stack_to_inventory(leftover);
+                            self.carried = rem;
+                        }
+                        return true;
+                    }
                 }
                 if self.touch_on_player(t.location) {
                     self.touch.slots.turning = Some((t.id, t.location.x));
