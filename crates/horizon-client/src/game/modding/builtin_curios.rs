@@ -4,12 +4,7 @@
 //! accessory mods like Artifacts.
 
 use crate::game::{Game, Screen};
-use horizon_client::{
-    hud::HudBatch,
-    items::ItemStack,
-    lang,
-    text::Text,
-};
+use horizon_client::{hud::HudBatch, items::ItemStack, lang, text::Text};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -72,17 +67,20 @@ fn is_curio_item(item: &str) -> bool {
 
 impl Game<'_> {
     pub(crate) fn has_curio(&self, item_id: &str) -> bool {
-        self.curios
-            .slots
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|st| &*st.item == item_id && st.count > 0))
+        self.curios.slots.iter().any(|s| {
+            s.as_ref()
+                .is_some_and(|st| &*st.item == item_id && st.count > 0)
+        })
     }
 
     pub(crate) fn count_curio(&self, item_id: &str) -> usize {
         self.curios
             .slots
             .iter()
-            .filter(|s| s.as_ref().is_some_and(|st| &*st.item == item_id && st.count > 0))
+            .filter(|s| {
+                s.as_ref()
+                    .is_some_and(|st| &*st.item == item_id && st.count > 0)
+            })
             .count()
     }
 
@@ -161,12 +159,14 @@ impl Game<'_> {
             .iter()
             .enumerate()
             .filter_map(|(slot, s)| {
-                s.as_ref().filter(|st| st.count > 0).map(|st| SavedCurioEntry {
-                    slot,
-                    item: st.item.to_string(),
-                    count: st.count,
-                    damage: st.damage,
-                })
+                s.as_ref()
+                    .filter(|st| st.count > 0)
+                    .map(|st| SavedCurioEntry {
+                        slot,
+                        item: st.item.to_string(),
+                        count: st.count,
+                        damage: st.damage,
+                    })
             })
             .collect();
         if let Ok(json) = serde_json::to_string_pretty(&entries) {
@@ -180,8 +180,17 @@ impl Game<'_> {
         }
     }
 
+    fn curios_screen_open(&self) -> bool {
+        self.screen == Screen::Creative
+            || (self.screen == Screen::Inventory
+                && self.container.is_none()
+                && self.station.is_none()
+                && self.craft_size != 3
+                && !self.mount_active())
+    }
+
     fn curios_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
-        if !matches!(self.screen, Screen::Inventory | Screen::Creative) {
+        if !self.curios_screen_open() {
             return None;
         }
         let img = self.container_image(batch);
@@ -194,7 +203,7 @@ impl Game<'_> {
     }
 
     fn curios_panel_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
-        if !self.curios.open || !matches!(self.screen, Screen::Inventory | Screen::Creative) {
+        if !self.curios.open || !self.curios_screen_open() {
             return None;
         }
         let img = self.container_image(batch);
@@ -248,14 +257,7 @@ impl Game<'_> {
             6.0,
             rgba(255, 212, 72, 255),
         );
-        batch.fill(
-            atlas,
-            btn[0] + 5.0,
-            btn[1] + 5.0,
-            4.0,
-            4.0,
-            bg_col,
-        );
+        batch.fill(atlas, btn[0] + 5.0, btn[1] + 5.0, 4.0, 4.0, bg_col);
 
         let Some(panel) = self.curios_panel_rect(batch) else {
             if hovered_btn {
@@ -276,9 +278,30 @@ impl Game<'_> {
         };
 
         // Panel background & vanilla-style border
-        batch.fill(atlas, panel[0], panel[1], panel[2], panel[3], rgba(25, 25, 30, 235));
-        batch.fill(atlas, panel[0], panel[1], panel[2], 1.0, rgba(200, 200, 210, 220));
-        batch.fill(atlas, panel[0], panel[1], 1.0, panel[3], rgba(200, 200, 210, 220));
+        batch.fill(
+            atlas,
+            panel[0],
+            panel[1],
+            panel[2],
+            panel[3],
+            rgba(25, 25, 30, 235),
+        );
+        batch.fill(
+            atlas,
+            panel[0],
+            panel[1],
+            panel[2],
+            1.0,
+            rgba(200, 200, 210, 220),
+        );
+        batch.fill(
+            atlas,
+            panel[0],
+            panel[1],
+            1.0,
+            panel[3],
+            rgba(200, 200, 210, 220),
+        );
         batch.fill(
             atlas,
             panel[0],
@@ -330,9 +353,23 @@ impl Game<'_> {
 
             let atlas = &self.gui.atlas;
             batch.fill(atlas, sx, sy, 17.0, 17.0, rgba(55, 55, 62, 230));
-            batch.fill(atlas, sx + 1.0, sy + 1.0, 15.0, 15.0, rgba(139, 139, 139, 200));
+            batch.fill(
+                atlas,
+                sx + 1.0,
+                sy + 1.0,
+                15.0,
+                15.0,
+                rgba(139, 139, 139, 200),
+            );
             if hovered {
-                batch.fill(atlas, sx + 1.0, sy + 1.0, 15.0, 15.0, rgba(255, 255, 255, 80));
+                batch.fill(
+                    atlas,
+                    sx + 1.0,
+                    sy + 1.0,
+                    15.0,
+                    15.0,
+                    rgba(255, 255, 255, 80),
+                );
             }
 
             if let Some(stack) = self.curios.slots[idx].clone() {

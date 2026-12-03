@@ -214,9 +214,13 @@ impl Game<'_> {
                     return true;
                 }
                 let batch = self.touch_gui_batch();
-                let (x, _) =
+                let (x, y) =
                     self.interface_point([t.location.x as f32, t.location.y as f32], batch.scale);
                 self.bedrock_side(x, batch.width);
+                self.cursor = (x, y);
+                if self.try_click_curios(&batch, false) {
+                    return true;
+                }
                 if self.touch_on_player(t.location) {
                     self.touch.slots.turning = Some((t.id, t.location.x));
                     return true;

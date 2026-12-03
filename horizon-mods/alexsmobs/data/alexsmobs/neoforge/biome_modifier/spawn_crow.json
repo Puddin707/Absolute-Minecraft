@@ -1,7 +1,7 @@
 {
     "spawners":  {
-                     "maxCount":  3,
-                     "weight":  12,
+                     "maxCount":  2,
+                     "weight":  3,
                      "minCount":  1,
                      "type":  "alexsmobs:crow"
                  },
