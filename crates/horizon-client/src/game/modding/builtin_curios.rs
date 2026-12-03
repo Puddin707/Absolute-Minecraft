@@ -61,7 +61,12 @@ fn is_curio_item(item: &str) -> bool {
     (item.starts_with("artifacts:") && item != "artifacts:mimic_spawn_egg")
         || (item.starts_with("relics:")
             && item != "relics:infinity_ham"
-            && item != "relics:relic_experience_bottle")
+            && item != "relics:relic_experience_bottle"
+            && item != "relics:golden_tooth"
+            && item != "relics:pet_bone"
+            && item != "relics:raw_meatball"
+            && item != "relics:cooked_meatball")
+        || item.starts_with("ramcompat:")
         || item.starts_with("curios:")
 }
 
@@ -131,6 +136,13 @@ impl Game<'_> {
         {
             self.curios.relic_xp = map;
         }
+        if let Ok(raw) = std::fs::read_to_string(dir.join("relics_progress.json"))
+            && let Ok(map) = serde_json::from_str::<
+                HashMap<String, super::builtin_relics_ui::RelicProgress>,
+            >(&raw)
+        {
+            self.relics.progress = map;
+        }
         let Some(path) = self.curios_save_path() else {
             return;
         };
@@ -177,6 +189,12 @@ impl Game<'_> {
             && let Ok(json) = serde_json::to_string_pretty(&self.curios.relic_xp)
         {
             let _ = std::fs::write(xp_path, json);
+        }
+        let prog_path = self.world_save_root().join("relics_progress.json");
+        if !self.world_save_root().as_os_str().is_empty()
+            && let Ok(json) = serde_json::to_string_pretty(&self.relics.progress)
+        {
+            let _ = std::fs::write(prog_path, json);
         }
     }
 
@@ -333,6 +351,18 @@ impl Game<'_> {
             rgba(255, 220, 110, 255),
             false,
         );
+        // Relic Research/Abilities [★] button in Curios header
+        let star_x = panel[0] + panel[2] - PAD - 12.0;
+        let star_y = panel[1] + PAD - 1.0;
+        batch.fill(atlas, star_x, star_y, 12.0, 12.0, rgba(165, 125, 30, 235));
+        batch.text(
+            atlas,
+            "*",
+            star_x + 3.0,
+            star_y + 2.0,
+            rgba(255, 240, 160, 255),
+            false,
+        );
 
         let grid_x = panel[0] + PAD;
         let grid_y = panel[1] + PAD + HEADER_H;
@@ -407,9 +437,13 @@ impl Game<'_> {
                 self.cursor.1,
             );
         }
+        self.draw_relic_ui(batch);
     }
 
     pub(crate) fn try_click_curios(&mut self, batch: &HudBatch, right_click: bool) -> bool {
+        if self.try_click_relic_ui(batch) {
+            return true;
+        }
         self.ensure_curios_loaded();
         if let Some(btn) = self.curios_button_rect(batch)
             && self.cursor.0 >= btn[0]
@@ -431,6 +465,27 @@ impl Game<'_> {
             || self.cursor.1 >= panel[1] + panel[3]
         {
             return false;
+        }
+
+        let star_x = panel[0] + panel[2] - PAD - 12.0;
+        let star_y = panel[1] + PAD - 1.0;
+        if self.cursor.0 >= star_x
+            && self.cursor.0 < star_x + 12.0
+            && self.cursor.1 >= star_y
+            && self.cursor.1 < star_y + 12.0
+        {
+            if let Some(id) = self
+                .curios
+                .slots
+                .iter()
+                .flatten()
+                .find(|s| s.item.starts_with("relics:") || s.item.starts_with("artifacts:"))
+                .map(|s| s.item.to_string())
+            {
+                self.open_relic_ui(&id);
+                self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.1);
+            }
+            return true;
         }
 
         let grid_x = panel[0] + PAD;

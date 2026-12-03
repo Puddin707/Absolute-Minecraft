@@ -1,0 +1,9 @@
+{
+    "title":  "Reliquified Artifacts",
+    "icon":  "ramcompat:frost_robe",
+    "items":  [
+                  "ramcompat:frost_robe",
+                  "ramcompat:stink_gland",
+                  "ramcompat:tendon_lump"
+              ]
+}
