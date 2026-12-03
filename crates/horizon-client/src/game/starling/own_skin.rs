@@ -34,6 +34,7 @@ const LOCATION: &str = "horizon/own_skin";
 /// How far the title screen's player is turned toward the menu, in degrees, as Bedrock's stands.
 const TITLE_TURN: f32 = 25.0;
 /// Degrees the title screen's player turns per GUI pixel dragged.
+#[allow(dead_code)]
 const TITLE_TURN_PER_PIXEL: f32 = 2.0;
 
 /// The chosen skin and its image, read on first use.
@@ -59,6 +60,7 @@ pub(in crate::game) struct OwnSkin {
     title_visible: bool,
     /// How far a drag turned it, and the drag going on: where it began and the turn then.
     title_turn: f32,
+    #[allow(dead_code)]
     title_drag: Option<(f32, f32)>,
     /// Ely.by's skins by name, kept in `assets/skins/elyby.json` once read, and whether Skin
     /// Customization has them on (read on first use).
@@ -214,6 +216,7 @@ impl Game<'_> {
     }
 
     /// `name`'s skin on Ely.by, where Skin Customization has Ely.by Skins on and it answered.
+    #[allow(dead_code)]
     pub(in crate::game) fn elyby_textures(
         &mut self,
         name: &str,
@@ -227,6 +230,7 @@ impl Game<'_> {
     /// The playing Ely.by account's own skin: the one Ely.by named with the account, else its
     /// name's once Ely.by answered. Ely.by is where that account keeps it, whether or not Skin
     /// Customization looks other names up there. None for another account or none.
+    #[allow(dead_code)]
     pub(in crate::game) fn own_elyby_textures(
         &mut self,
     ) -> Option<horizon_client::skins::Textures> {
@@ -274,6 +278,7 @@ impl Game<'_> {
     /// the file Skin Customization chose for the playing profile, else a Microsoft account's own,
     /// else, playing offline or as Ely.by, the one the name worlds open with has on Ely.by. None
     /// for the default skin.
+    #[allow(dead_code)]
     pub(in crate::game) fn worn_skin(&mut self) -> Option<(String, bool)> {
         match self.own_worn() {
             Worn::Skin(skin, slim) => Some((skin, slim)),
@@ -509,6 +514,7 @@ impl Game<'_> {
     }
 
     /// Whether `cursor` is on the title screen's player or its Customize... button.
+    #[allow(dead_code)]
     pub(in crate::game) fn title_player_at(&self, cursor: (f32, f32)) -> bool {
         self.on_title_player(cursor)
             || self.title_layout_now().is_some_and(|l| {
@@ -519,6 +525,7 @@ impl Game<'_> {
 
     /// A press on the title screen's player: Customize... opens Skin Customization, the player
     /// itself only turns while dragged (a tap there does nothing, so a drag never opens it).
+    #[allow(dead_code)]
     pub(in crate::game) fn press_title_player(&mut self) {
         if self.on_title_player(self.cursor) {
             self.own_skin.title_drag = Some((self.cursor.0, self.own_skin.title_turn));
@@ -529,6 +536,7 @@ impl Game<'_> {
     }
 
     /// The pointer moved: a drag on the title screen's player turns it, rightward to its left.
+    #[allow(dead_code)]
     pub(in crate::game) fn drag_title_player(&mut self) {
         if let Some((x, turn)) = self.own_skin.title_drag {
             self.own_skin.title_turn = turn - (self.cursor.0 - x) * TITLE_TURN_PER_PIXEL;
@@ -536,6 +544,7 @@ impl Game<'_> {
     }
 
     /// The pointer let go: the drag ends where it turned the player.
+    #[allow(dead_code)]
     pub(in crate::game) fn release_title_player(&mut self) {
         self.own_skin.title_drag = None;
     }

@@ -78,6 +78,7 @@ impl Game<'_> {
         })
     }
 
+    #[allow(dead_code)]
     pub(crate) fn count_curio(&self, item_id: &str) -> usize {
         self.curios
             .slots

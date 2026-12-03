@@ -1711,7 +1711,7 @@ impl Loading {
             horizon_client::level_loading::draw_loading_overlay(
                 batch,
                 &gui.atlas,
-                &self.progress.line(),
+                self.progress.line(),
                 self.progress.fraction(),
                 self.settings.file.bool("darkMojangStudiosBackground"),
             );
@@ -1892,6 +1892,7 @@ mod tests {
                 96, 110, 111, 255,
             ])),
             splashes: Arc::from(""),
+            source: None,
         }
     }
 
@@ -1899,6 +1900,8 @@ mod tests {
         Loading {
             window: None,
             renderer: None,
+            boot_renderer: None,
+            world_renderer: None,
             boot: horizon_client::hud::HudAtlas::boot(),
             gui: None,
             settings: Settings::default(),
@@ -1919,6 +1922,13 @@ mod tests {
             title_drawn: false,
             menu: StartupMenu::default(),
             error: None,
+            failure: None,
+            setup: Default::default(),
+            touch_pointer: Default::default(),
+            imports: Default::default(),
+            audio: None,
+            sound_registry: None,
+            suspended: false,
         }
     }
 

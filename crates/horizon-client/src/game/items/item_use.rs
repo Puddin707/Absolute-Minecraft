@@ -288,11 +288,10 @@ impl Game<'_> {
     pub(super) fn item_on_use_tick(&mut self, stack: &ItemStack, ticks: u32) -> bool {
         let using = self.using;
         let remaining = ticks_left(self.use_duration, ticks);
-        if remaining > 0 {
-            if !self.tick_blood_sprayer_use(stack, remaining as u32) {
+        if remaining > 0
+            && !self.tick_blood_sprayer_use(stack, remaining as u32) {
                 self.native_on_use_tick(stack, None, remaining);
             }
-        }
         self.using == using
     }
     /// How long `stack`, used `ticks`, counts as held: `getUseDuration` less

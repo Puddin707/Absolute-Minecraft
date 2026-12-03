@@ -663,6 +663,7 @@ impl Game<'_> {
     /// The look along [`Game::touch_aim_dir`] (yaw near the player's own): what the server is
     /// told the player looks at and places with while a finger aims, so a block or mob acted on
     /// off the crosshair is in view to it (and its anticheat).
+    #[allow(dead_code)]
     pub(super) fn touch_aim_rotation(&self) -> Option<(f32, f32)> {
         let [x, y, z] = self.touch_aim_dir()?;
         let yaw = (-x).atan2(z).to_degrees() as f32;

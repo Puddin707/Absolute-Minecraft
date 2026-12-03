@@ -1,4 +1,4 @@
-//! Native in-engine implementation of Alex's Mobs (`AlexModGuy/AlexsMobs`) â€” Phase 0 + Pack 1 + cross-linked mobs (1:1 parity):
+//! Native in-engine implementation of Alex's Mobs (`AlexModGuy/AlexsMobs`) — Phase 0 + Pack 1 + cross-linked mobs (1:1 parity):
 //! - Animal Dictionary (`alexsmobs:animal_dictionary`): clickable chapter links & right-click creature lookup
 //! - Phase 0: Grizzly Bear, Roadrunner, Crow
 //! - Pack 1 & Cross-linked: Rattlesnake, Fly, Raccoon, Bald Eagle (full Falconry), Jerboa, Cockroach, Blue Jay, Blobfish, Crimson Mosquito
@@ -522,15 +522,15 @@ impl Game<'_> {
                         self.mobs[idx].extra.sitting_pose = sit;
                         let msg = if vi {
                             match cmd {
-                                1 => "Â§aGáº¥u XÃ¡m Ä‘ang Ä‘i theo",
-                                2 => "Â§eGáº¥u XÃ¡m Ä‘ang ngá»“i yÃªn",
-                                _ => "Â§7Gáº¥u XÃ¡m Ä‘ang Ä‘i tá»± do",
+                                1 => "§aGấu Xám đang đi theo",
+                                2 => "§eGấu Xám đang ngồi yên",
+                                _ => "§7Gấu Xám đang đi tự do",
                             }
                         } else {
                             match cmd {
-                                1 => "Â§aGrizzly Bear is Following",
-                                2 => "Â§eGrizzly Bear is Staying",
-                                _ => "Â§7Grizzly Bear is Wandering",
+                                1 => "§aGrizzly Bear is Following",
+                                2 => "§eGrizzly Bear is Staying",
+                                _ => "§7Grizzly Bear is Wandering",
                             }
                         };
                         self.send_overlay_message(Text::legacy(msg));
@@ -651,24 +651,24 @@ impl Game<'_> {
                     let msg = match cmd {
                         1 => {
                             if vi {
-                                format!("Â§a{name} Ä‘ang Ä‘i theo")
+                                format!("§a{name} đang đi theo")
                             } else {
-                                format!("Â§a{name} is following")
+                                format!("§a{name} is following")
                             }
                         }
                         2 => {
                             if vi {
-                                format!("Â§e{name} Ä‘ang ngá»“i yÃªn")
+                                format!("§e{name} đang ngồi yên")
                             } else {
-                                format!("Â§e{name} is sitting")
+                                format!("§e{name} is sitting")
                             }
                         }
                         3 => horizon_client::lang::tr("entity.alexsmobs.crow.command_3", &[&name]),
                         _ => {
                             if vi {
-                                format!("Â§7{name} Ä‘ang bay tá»± do")
+                                format!("§7{name} đang bay tự do")
                             } else {
-                                format!("Â§7{name} is wandering")
+                                format!("§7{name} is wandering")
                             }
                         }
                     };
@@ -785,6 +785,7 @@ impl Game<'_> {
         let mut matched_love_pairs: HashSet<u32> = HashSet::new();
 
         let mut idx = 0usize;
+        #[allow(clippy::explicit_counter_loop)]
         for m in &mut self.mobs {
             let cur_idx = idx;
             idx += 1;
@@ -911,8 +912,8 @@ impl Game<'_> {
                     }
 
                     // FollowParent for bear cubs.
-                    if self.remote.is_none() && m.is_baby() && !m.extra.sitting {
-                        if let Some((_, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, ..)| {
+                    if self.remote.is_none() && m.is_baby() && !m.extra.sitting
+                        && let Some((_, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, ..)| {
                             *id != m.id && k == "alexsmobs:grizzly_bear" && !baby && pos.distance_squared(m.position) < 256.0
                         }) {
                             let d2 = ppos.distance_squared(m.position);
@@ -920,7 +921,6 @@ impl Game<'_> {
                                 m.ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.15);
                             }
                         }
-                    }
 
                     // BreedGoal for adult tamed bears in love.
                     if self.remote.is_none()
@@ -928,8 +928,7 @@ impl Game<'_> {
                         && !m.extra.sitting
                         && m.extra.in_love > 0
                         && !matched_love_pairs.contains(&m.id)
-                    {
-                        if let Some((partner_id, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+                        && let Some((partner_id, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
                             *id != m.id
                                 && k == "alexsmobs:grizzly_bear"
                                 && !baby
@@ -951,12 +950,11 @@ impl Game<'_> {
                                 m.ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.0);
                             }
                         }
-                    }
 
                     // GrizzlyBearAIFleeBees: wild, non-sitting bears flee angry bees.
                     let mut fleeing_bees = false;
-                    if self.remote.is_none() && !m.extra.tame && !m.extra.sitting {
-                        if let Some((_, _, bpos, ..)) = mob_snap.iter().find(|(_, k, pos, _, anger, ..)| {
+                    if self.remote.is_none() && !m.extra.tame && !m.extra.sitting
+                        && let Some((_, _, bpos, ..)) = mob_snap.iter().find(|(_, k, pos, _, anger, ..)| {
                             k == "minecraft:bee" && *anger > 0 && pos.distance_squared(m.position) < 100.0
                         }) {
                             let away = m.position.subtract(*bpos);
@@ -970,7 +968,6 @@ impl Game<'_> {
                             m.ai.target = None;
                             fleeing_bees = true;
                         }
-                    }
 
                     // Exact `GrizzlyBearAIAprilFools`: 5-phase Freddy sequence on April 1st or `"Freddy"` nametag.
                     if self.remote.is_none() && !m.is_baby() && !m.extra.tame && (april_fools || custom_freddy) {
@@ -1180,7 +1177,7 @@ impl Game<'_> {
                             && let Some(t) = active_combat_target
                         {
                             let dmg = if m.attrs.attack_damage > 0.0 {
-                                m.attrs.attack_damage as f32
+                                m.attrs.attack_damage
                             } else {
                                 8.0
                             };
@@ -1266,7 +1263,7 @@ impl Game<'_> {
                             self.alexs_mobs.stand_until_tick.insert(m.id, now + i64::from(max_s));
                         }
                     } else if self.remote.is_none()
-                        && self.alexs_mobs.bear_eating.get(&m.id).is_none()
+                        && !self.alexs_mobs.bear_eating.contains_key(&m.id)
                         && !freddy_mode
                         && self.world.random.next_int_bound(if m.extra.ints[0] != 0 { 350 } else { 2500 }).unwrap_or(1) == 0
                     {
@@ -1403,8 +1400,8 @@ impl Game<'_> {
                             if dx * dx + dz * dz < 4.8 && (m.position.y - center.y).abs() <= 3.0 {
                                 m.ai.nav.stop();
                                 self.alexs_mobs.stand_until_tick.insert(m.id, now + 25);
-                                if !self.alexs_mobs.bear_anim_timer.contains_key(&m.id) {
-                                    self.alexs_mobs.bear_anim_timer.insert(m.id, (BearAnim::SwipeR, 0));
+                                if let std::collections::hash_map::Entry::Vacant(e) = self.alexs_mobs.bear_anim_timer.entry(m.id) {
+                                    e.insert((BearAnim::SwipeR, 0));
                                     self.alexs_mobs.next_anim_seq =
                                         self.alexs_mobs.next_anim_seq.wrapping_add(1).max(1);
                                     m.extra.ints[2] = (BearAnim::SwipeR.as_i32())
@@ -1474,7 +1471,7 @@ impl Game<'_> {
                         } else if m.extra.sitting && !forced_sit {
                             timers.0 += 1;
                             if timers.0 > timers.1
-                                && self.alexs_mobs.bear_eating.get(&m.id).is_none()
+                                && !self.alexs_mobs.bear_eating.contains_key(&m.id)
                             {
                                 m.extra.sitting = false;
                                 timers.0 = 0;
@@ -1485,7 +1482,7 @@ impl Game<'_> {
                             && !should_stand
                             && !freddy_mode
                             && active_combat_target.is_none()
-                            && self.alexs_mobs.bear_anim_timer.get(&m.id).is_none()
+                            && !self.alexs_mobs.bear_anim_timer.contains_key(&m.id)
                             && self.world.random.next_int_bound(1500).unwrap_or(1) == 0
                         {
                             timers.1 = 300 + self.world.random.next_int_bound(250).unwrap_or(100);
@@ -1573,21 +1570,18 @@ impl Game<'_> {
                     }
 
                     // FollowParent & BreedGoal for Roadrunner.
-                    if self.remote.is_none() && m.is_baby() {
-                        if let Some((_, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, ..)| {
+                    if self.remote.is_none() && m.is_baby()
+                        && let Some((_, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, ..)| {
                             *id != m.id && k == "alexsmobs:roadrunner" && !baby && pos.distance_squared(m.position) < 256.0
-                        }) {
-                            if ppos.distance_squared(m.position) > 6.25 {
+                        })
+                            && ppos.distance_squared(m.position) > 6.25 {
                                 m.ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.1);
                             }
-                        }
-                    }
                     if self.remote.is_none()
                         && !m.is_baby()
                         && m.extra.in_love > 0
                         && !matched_love_pairs.contains(&m.id)
-                    {
-                        if let Some((partner_id, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+                        && let Some((partner_id, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
                             *id != m.id
                                 && k == "alexsmobs:roadrunner"
                                 && !baby
@@ -1605,7 +1599,6 @@ impl Game<'_> {
                                 m.ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.0);
                             }
                         }
-                    }
 
                     // `AnimalAIWanderRanged(this, 50, 1.0, 25, 7)`: wide desert sprint bursts when idle.
                     if self.remote.is_none()
@@ -1665,8 +1658,8 @@ impl Game<'_> {
                     }
 
                     // Hunt spiders / silverfish / endermites nearby.
-                    if self.remote.is_none() && m.ai.target.is_none() && now % 15 == 0 {
-                        if let Some((prey_id, ..)) = mob_snap.iter().find(|(id, kind, pos, ..)| {
+                    if self.remote.is_none() && m.ai.target.is_none() && now % 15 == 0
+                        && let Some((prey_id, ..)) = mob_snap.iter().find(|(id, kind, pos, ..)| {
                             *id != m.id
                                 && matches!(
                                     kind.as_str(),
@@ -1680,7 +1673,6 @@ impl Game<'_> {
                         }) {
                             m.ai.target = Some(Who::Mob(*prey_id));
                         }
-                    }
 
                     // `timeUntilNextFeather = 24000 + nextInt(24000)` (`FeatherTime` persisted).
                     if self.remote.is_none() && !m.is_baby() {
@@ -1817,7 +1809,7 @@ impl Game<'_> {
                         if gather_mode {
                             if let Some((chest_pos, frame_pos, _)) = frames_snap
                                 .iter()
-                                .filter(|(_, _, item_id)| *item_id == &*held.item)
+                                .filter(|(_, _, item_id)| *item_id == *held.item)
                                 .min_by_key(|(_, fp, _)| {
                                     let dx = fp[0] as f64 - m.position.x;
                                     let dy = fp[1] as f64 - m.position.y;
@@ -2393,13 +2385,12 @@ impl Game<'_> {
                     attacker_species: None,
                 },
             );
-            if hit && let Some([kx, kz]) = knockback {
-                if let Some(t) = self.mobs.iter_mut().find(|m| m.id == target_id) {
+            if hit && let Some([kx, kz]) = knockback
+                && let Some(t) = self.mobs.iter_mut().find(|m| m.id == target_id) {
                     t.velocity.x += kx;
                     t.velocity.y += 0.2;
                     t.velocity.z += kz;
                 }
-            }
         }
         for (kind, pos) in bred_babies {
             let _ = self.spawn_alexs_mob_at(kind, pos, true);
@@ -2634,11 +2625,10 @@ impl Game<'_> {
 
     fn tick_power_down(&mut self) {
         let active = self.potions.effects.get("alexsmobs:power_down").is_some();
-        if active && let Some(p) = self.player.as_mut() {
-            if p.velocity.y > 0.0 && !p.fluids.was_touching_water {
+        if active && let Some(p) = self.player.as_mut()
+            && p.velocity.y > 0.0 && !p.fluids.was_touching_water {
                 p.velocity.y = 0.0;
             }
-        }
         if active != self.alexs_mobs.power_down_speed_active {
             if let Some(p) = self.player.as_mut() {
                 let _ = p.set_modifier(

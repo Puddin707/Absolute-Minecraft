@@ -5855,7 +5855,7 @@ impl Game<'_> {
                         .llama_spit_burst(atp, [p.velocity.x, p.velocity.y, p.velocity.z]);
                 } else if t.id == "ec_ad:therimoss_projectile" {
                     for i in 0..8 {
-                        let a = f64::from(i) * 0.785_398;
+                        let a = f64::from(i) * std::f64::consts::FRAC_PI_4;
                         let u0 = f32::from((i % 4) as u8) * 0.125;
                         let v0 = f32::from(((i / 4) % 4) as u8) * 0.125;
                         self.particles.spawn_astemir_particle(

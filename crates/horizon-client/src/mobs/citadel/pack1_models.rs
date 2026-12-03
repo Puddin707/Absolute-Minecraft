@@ -3,11 +3,11 @@
 //! Crimson Mosquito, plus Frontier Cap & Cockroach Sombrero armor meshes).
 
 use super::{
-    BoxBuilder, ModelAnimator, Poses, State, add_box, anim_progress, bob, chain_swing,
-    face_target, flap, lerp, progress_position_prev, progress_rotation_prev, rad, swing, walk,
+    BoxBuilder, ModelAnimator, Poses, State, add_box, anim_progress, bob, chain_swing, face_target,
+    flap, lerp, progress_position_prev, progress_rotation_prev, rad, swing, walk,
 };
 use crate::mobs::{Mob, Part};
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
 use std::sync::OnceLock;
 
 pub fn is_pack1_citadel_type(id: &str) -> bool {
@@ -54,20 +54,34 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
     static SOMBRERO: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
 
     match id {
-        "alexsmobs:rattlesnake" => {
-            Some(RATTLESNAKE.get_or_init(|| build_rattlesnake_model().into()).clone())
-        }
+        "alexsmobs:rattlesnake" => Some(
+            RATTLESNAKE
+                .get_or_init(|| build_rattlesnake_model().into())
+                .clone(),
+        ),
         "alexsmobs:fly" => Some(FLY.get_or_init(|| build_fly_model().into()).clone()),
         "alexsmobs:raccoon" => Some(RACCOON.get_or_init(|| build_raccoon_model().into()).clone()),
-        "alexsmobs:bald_eagle" => {
-            Some(BALD_EAGLE.get_or_init(|| build_bald_eagle_model().into()).clone())
-        }
+        "alexsmobs:bald_eagle" => Some(
+            BALD_EAGLE
+                .get_or_init(|| build_bald_eagle_model().into())
+                .clone(),
+        ),
         "alexsmobs:jerboa" => Some(JERBOA.get_or_init(|| build_jerboa_model().into()).clone()),
-        "alexsmobs:cockroach" => {
-            Some(COCKROACH.get_or_init(|| build_cockroach_model().into()).clone())
-        }
-        "alexsmobs:blue_jay" => Some(BLUE_JAY.get_or_init(|| build_blue_jay_model().into()).clone()),
-        "alexsmobs:blobfish" => Some(BLOBFISH.get_or_init(|| build_blobfish_model().into()).clone()),
+        "alexsmobs:cockroach" => Some(
+            COCKROACH
+                .get_or_init(|| build_cockroach_model().into())
+                .clone(),
+        ),
+        "alexsmobs:blue_jay" => Some(
+            BLUE_JAY
+                .get_or_init(|| build_blue_jay_model().into())
+                .clone(),
+        ),
+        "alexsmobs:blobfish" => Some(
+            BLOBFISH
+                .get_or_init(|| build_blobfish_model().into())
+                .clone(),
+        ),
         "alexsmobs:blobfish_depressurized" => Some(
             BLOBFISH_DEP
                 .get_or_init(|| build_blobfish_depressurized_model().into())
@@ -86,7 +100,9 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
 pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
     let st = anim_progress(m);
     match m.kind.id.as_str() {
-        "alexsmobs:rattlesnake" => Some(("alexsmobs:rattlesnake#main", "alexsmobs:entity/rattlesnake")),
+        "alexsmobs:rattlesnake" => {
+            Some(("alexsmobs:rattlesnake#main", "alexsmobs:entity/rattlesnake"))
+        }
         "alexsmobs:fly" => Some(("alexsmobs:fly#main", "alexsmobs:entity/fly")),
         "alexsmobs:raccoon" => {
             let tex = if st.is_rigby {
@@ -96,7 +112,9 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             };
             Some(("alexsmobs:raccoon#main", tex))
         }
-        "alexsmobs:bald_eagle" => Some(("alexsmobs:bald_eagle#main", "alexsmobs:entity/bald_eagle")),
+        "alexsmobs:bald_eagle" => {
+            Some(("alexsmobs:bald_eagle#main", "alexsmobs:entity/bald_eagle"))
+        }
         "alexsmobs:jerboa" => {
             let tex = if st.sleep > 0.0 || m.extra.sitting {
                 "alexsmobs:entity/jerboa_sleeping"
@@ -177,21 +195,19 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 });
             }
         }
-        "alexsmobs:crimson_mosquito" => {
-            if st.blood_level > 0 {
-                let tex = if st.sick {
-                    "alexsmobs:entity/crimson_mosquito_blood_blue"
-                } else {
-                    "alexsmobs:entity/crimson_mosquito_blood"
-                };
-                out.push(crate::mobs::render::Layer {
-                    model: "alexsmobs:crimson_mosquito#main".into(),
-                    texture: tex.into(),
-                    color: 0xFFFF_FFFF,
-                    full_bright: true,
-                    scroll: 0.0,
-                });
-            }
+        "alexsmobs:crimson_mosquito" if st.blood_level > 0 => {
+            let tex = if st.sick {
+                "alexsmobs:entity/crimson_mosquito_blood_blue"
+            } else {
+                "alexsmobs:entity/crimson_mosquito_blood"
+            };
+            out.push(crate::mobs::render::Layer {
+                model: "alexsmobs:crimson_mosquito#main".into(),
+                texture: tex.into(),
+                color: 0xFFFF_FFFF,
+                full_bright: true,
+                scroll: 0.0,
+            });
         }
         _ => {}
     }
@@ -275,19 +291,25 @@ pub fn build_frontier_cap(base: &Part) -> Part {
 }
 
 /// Applies `ModelFrontierCap.withAnimations(entity)` tail swing onto `Poses` for any worn Frontier Cap.
-pub fn pose_extra_armor_parts(extra: &[(&Part, [f32; 4], u32, u32, bool)], s: &State, p: &mut Poses) {
+pub fn pose_extra_armor_parts(
+    extra: &[(&Part, [f32; 4], u32, u32, bool)],
+    s: &State,
+    p: &mut Poses,
+) {
     fn has_part(part: &Part, target: &str) -> bool {
         part.name == target || part.children.iter().any(|c| has_part(c, target))
     }
-    if extra.iter().any(|(part, ..)| has_part(part, "frontierhat_tail")) {
+    if extra
+        .iter()
+        .any(|(part, ..)| has_part(part, "frontierhat_tail"))
+    {
         let limb_swing = s.pos + s.partial;
         let limb_swing_amount = s.speed;
         let tail = p.get("frontierhat_tail");
         tail[3] = 0.195_651_41
             + limb_swing_amount * rad(80.0)
             + (limb_swing * 0.3).cos() * 0.2 * limb_swing_amount;
-        tail[4] = -0.039_095_376
-            + limb_swing_amount * rad(10.0)
+        tail[4] = -0.039_095_376 + limb_swing_amount * rad(10.0)
             - (limb_swing * 0.4).cos() * 0.3 * limb_swing_amount;
         tail[5] = -0.117_286_12 + limb_swing_amount * rad(10.0);
     }
@@ -300,8 +322,20 @@ fn build_sombrero() -> Part {
         [0.0, 0.0, 0.0],
         [0.0, 0.0, 0.0],
         &[
-            ([-4.0, -11.0, -4.0], [8.0, 6.0, 8.0], [0.0, 64.0], 0.0, false),
-            ([-11.0, -8.0, -11.0], [22.0, 3.0, 22.0], [22.0, 73.0], 0.0, false),
+            (
+                [-4.0, -11.0, -4.0],
+                [8.0, 6.0, 8.0],
+                [0.0, 64.0],
+                0.0,
+                false,
+            ),
+            (
+                [-11.0, -8.0, -11.0],
+                [22.0, 3.0, 22.0],
+                [22.0, 73.0],
+                0.0,
+                false,
+            ),
         ],
         vec![],
     )
@@ -324,7 +358,13 @@ fn build_rattlesnake_model() -> Part {
         "tail1",
         [0.0, -1.75, 2.95],
         [0.0, 0.0, 0.0],
-        &[([-1.5, -1.25, 0.05], [3.0, 3.0, 7.0], [0.0, 11.0], 0.0, false)],
+        &[(
+            [-1.5, -1.25, 0.05],
+            [3.0, 3.0, 7.0],
+            [0.0, 11.0],
+            0.0,
+            false,
+        )],
         vec![tail2],
     );
     let tongue = b.part(
@@ -345,7 +385,13 @@ fn build_rattlesnake_model() -> Part {
         "neck2",
         [0.0, 0.0, -4.9],
         [0.0, 0.0, 0.0],
-        &[([-1.0, -1.5, -5.1], [2.0, 3.0, 5.0], [12.0, 25.0], 0.0, false)],
+        &[(
+            [-1.0, -1.5, -5.1],
+            [2.0, 3.0, 5.0],
+            [12.0, 25.0],
+            0.0,
+            false,
+        )],
         vec![head],
     );
     let neck1 = b.part(
@@ -391,7 +437,15 @@ fn anim_rattlesnake(m: &Mob, s: &State, p: &mut Poses) {
     progress_rotation_prev(p, "tail1", curl_progress, rad(-10.0), rad(-70.0), 0.0, 5.0);
     progress_rotation_prev(p, "neck1", curl_progress, rad(-20.0), rad(60.0), 0.0, 5.0);
     progress_rotation_prev(p, "neck2", curl_progress, rad(-20.0), rad(60.0), 0.0, 5.0);
-    progress_rotation_prev(p, "head", curl_progress, rad(20.0), rad(-30.0), rad(10.0), 5.0);
+    progress_rotation_prev(
+        p,
+        "head",
+        curl_progress,
+        rad(20.0),
+        rad(-30.0),
+        rad(10.0),
+        5.0,
+    );
 
     p.visible("tongue", st.tongue_ticks > 0);
     walk(p, "tongue", 1.0, 0.5, false, 1.0, 0.0, s.age, 1.0);
@@ -405,7 +459,15 @@ fn anim_rattlesnake(m: &Mob, s: &State, p: &mut Poses) {
     }
 
     face_target(p, s.y_rot, s.x_rot, 2.0, &["neck2", "head"]);
-    chain_swing(p, &["neck1", "neck2", "body", "tail1", "tail2"], 1.0, 0.4, -5.0, limb_swing, limb_amount);
+    chain_swing(
+        p,
+        &["neck1", "neck2", "body", "tail1", "tail2"],
+        1.0,
+        0.4,
+        -5.0,
+        limb_swing,
+        limb_amount,
+    );
 
     if m.is_baby() {
         p.get("head")[6..9].copy_from_slice(&[1.75, 1.75, 1.75]);
@@ -463,17 +525,77 @@ fn anim_fly(m: &Mob, s: &State, p: &mut Poses) {
     let st = anim_progress(m);
     let fly_speed = 1.4;
     let fly_degree = 0.8;
-    walk(p, "mouth", fly_speed * 0.2, fly_degree * 0.1, false, -1.0, 0.2, s.age, 1.0);
-    flap(p, "mouth", fly_speed * 0.2, fly_degree * 0.05, false, -2.0, 0.0, s.age, 1.0);
+    walk(
+        p,
+        "mouth",
+        fly_speed * 0.2,
+        fly_degree * 0.1,
+        false,
+        -1.0,
+        0.2,
+        s.age,
+        1.0,
+    );
+    flap(
+        p,
+        "mouth",
+        fly_speed * 0.2,
+        fly_degree * 0.05,
+        false,
+        -2.0,
+        0.0,
+        s.age,
+        1.0,
+    );
     let grounded = m.on_ground && s.speed < 0.05;
     if grounded {
         p.get("left_wing")[5] += rad(-35.0);
         p.get("right_wing")[5] += rad(35.0);
-        swing(p, "legs", fly_speed * 0.6, fly_degree * 0.2, false, 1.0, 0.0, s.pos, s.speed);
+        swing(
+            p,
+            "legs",
+            fly_speed * 0.6,
+            fly_degree * 0.2,
+            false,
+            1.0,
+            0.0,
+            s.pos,
+            s.speed,
+        );
     } else {
-        flap(p, "left_wing", fly_speed * 1.3, fly_degree, true, 0.0, 0.2, s.age, 1.0);
-        flap(p, "right_wing", fly_speed * 1.3, fly_degree, false, 0.0, 0.2, s.age, 1.0);
-        walk(p, "legs", fly_speed * 0.2, fly_degree * 0.2, false, 1.0, 0.2, s.age, 1.0);
+        flap(
+            p,
+            "left_wing",
+            fly_speed * 1.3,
+            fly_degree,
+            true,
+            0.0,
+            0.2,
+            s.age,
+            1.0,
+        );
+        flap(
+            p,
+            "right_wing",
+            fly_speed * 1.3,
+            fly_degree,
+            false,
+            0.0,
+            0.2,
+            s.age,
+            1.0,
+        );
+        walk(
+            p,
+            "legs",
+            fly_speed * 0.2,
+            fly_degree * 0.2,
+            false,
+            1.0,
+            0.2,
+            s.age,
+            1.0,
+        );
     }
     if st.in_nether {
         p.get("root")[4] += (s.age * 7.0).cos() * PI * 0.15;
@@ -549,14 +671,26 @@ fn build_raccoon_model() -> Part {
         "head",
         [0.0, 0.5, -8.5],
         [0.0, 0.0, 0.0],
-        &[([-4.5, -4.0, -4.0], [9.0, 7.0, 5.0], [30.0, 30.0], 0.0, false)],
+        &[(
+            [-4.5, -4.0, -4.0],
+            [9.0, 7.0, 5.0],
+            [30.0, 30.0],
+            0.0,
+            false,
+        )],
         vec![ear_left, ear_right, snout],
     );
     let body = b.part(
         "body",
         [0.0, -11.0, 0.5],
         [0.0, 0.0, 0.0],
-        &[([-5.5, -4.0, -7.5], [11.0, 8.0, 15.0], [0.0, 0.0], 0.0, false)],
+        &[(
+            [-5.5, -4.0, -7.5],
+            [11.0, 8.0, 15.0],
+            [0.0, 0.0],
+            0.0,
+            false,
+        )],
         vec![tail, arm_left, arm_right, leg_left, leg_right, head],
     );
     b.part("root", [0.0, 24.0, 0.0], [0.0, 0.0, 0.0], &[], vec![body])
@@ -610,8 +744,24 @@ fn anim_raccoon(m: &Mob, s: &State, p: &mut Poses) {
     progress_rotation_prev(p, "tail", sit_progress, rad(10.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "arm_left", sit_progress, rad(-75.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "arm_right", sit_progress, rad(-75.0), 0.0, 0.0, 5.0);
-    progress_rotation_prev(p, "leg_left", sit_progress, rad(-80.0), rad(-20.0), 0.0, 5.0);
-    progress_rotation_prev(p, "leg_right", sit_progress, rad(-80.0), rad(20.0), 0.0, 5.0);
+    progress_rotation_prev(
+        p,
+        "leg_left",
+        sit_progress,
+        rad(-80.0),
+        rad(-20.0),
+        0.0,
+        5.0,
+    );
+    progress_rotation_prev(
+        p,
+        "leg_right",
+        sit_progress,
+        rad(-80.0),
+        rad(20.0),
+        0.0,
+        5.0,
+    );
     progress_position_prev(p, "body", sit_progress, 0.0, 4.0, 0.0, 5.0);
     progress_position_prev(p, "leg_left", sit_progress, 1.5, 1.0, 0.0, 5.0);
     progress_position_prev(p, "leg_right", sit_progress, -1.5, 1.0, 0.0, 5.0);
@@ -647,11 +797,61 @@ fn anim_raccoon(m: &Mob, s: &State, p: &mut Poses) {
     progress_rotation_prev(p, "arm_left", beg_progress, rad(-25.0), 0.0, 0.0, 5.0);
 
     if beg_progress > 0.0 {
-        walk(p, "head", 0.7, 0.2, false, 2.0, -0.2, s.age, beg_progress * 0.2);
-        walk(p, "arm_right", 0.7, 1.2, false, 0.0, -1.0, s.age, beg_progress * 0.2);
-        flap(p, "arm_right", 0.7, 0.25, false, -1.0, 0.2, s.age, beg_progress * 0.2);
-        walk(p, "arm_left", 0.7, 1.2, false, 0.0, -1.0, s.age, beg_progress * 0.2);
-        flap(p, "arm_left", 0.7, 0.25, true, -1.0, 0.2, s.age, beg_progress * 0.2);
+        walk(
+            p,
+            "head",
+            0.7,
+            0.2,
+            false,
+            2.0,
+            -0.2,
+            s.age,
+            beg_progress * 0.2,
+        );
+        walk(
+            p,
+            "arm_right",
+            0.7,
+            1.2,
+            false,
+            0.0,
+            -1.0,
+            s.age,
+            beg_progress * 0.2,
+        );
+        flap(
+            p,
+            "arm_right",
+            0.7,
+            0.25,
+            false,
+            -1.0,
+            0.2,
+            s.age,
+            beg_progress * 0.2,
+        );
+        walk(
+            p,
+            "arm_left",
+            0.7,
+            1.2,
+            false,
+            0.0,
+            -1.0,
+            s.age,
+            beg_progress * 0.2,
+        );
+        flap(
+            p,
+            "arm_left",
+            0.7,
+            0.25,
+            true,
+            -1.0,
+            0.2,
+            s.age,
+            beg_progress * 0.2,
+        );
     }
 
     progress_rotation_prev(p, "body", wash_progress, rad(15.0), 0.0, 0.0, 5.0);
@@ -684,14 +884,84 @@ fn anim_raccoon(m: &Mob, s: &State, p: &mut Poses) {
     }
 
     if stand_progress <= 0.0 {
-        walk(p, "arm_right", walk_speed, walk_degree * 1.1, true, 0.0, 0.0, limb_swing, limb_amount);
-        walk(p, "arm_left", walk_speed, walk_degree * 1.1, false, 0.0, 0.0, limb_swing, limb_amount);
+        walk(
+            p,
+            "arm_right",
+            walk_speed,
+            walk_degree * 1.1,
+            true,
+            0.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "arm_left",
+            walk_speed,
+            walk_degree * 1.1,
+            false,
+            0.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
     }
-    swing(p, "tail", idle_speed, idle_degree, false, 2.0, 0.0, s.age, 1.0);
-    swing(p, "body", walk_speed, walk_degree * 0.3, false, 3.0, 0.0, limb_swing, limb_amount);
-    swing(p, "tail", walk_speed, walk_degree, false, 4.0, 0.0, limb_swing, limb_amount);
-    walk(p, "leg_right", walk_speed, walk_degree * 1.1, false, 0.0, 0.0, limb_swing, limb_amount);
-    walk(p, "leg_left", walk_speed, walk_degree * 1.1, true, 0.0, 0.0, limb_swing, limb_amount);
+    swing(
+        p,
+        "tail",
+        idle_speed,
+        idle_degree,
+        false,
+        2.0,
+        0.0,
+        s.age,
+        1.0,
+    );
+    swing(
+        p,
+        "body",
+        walk_speed,
+        walk_degree * 0.3,
+        false,
+        3.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    swing(
+        p,
+        "tail",
+        walk_speed,
+        walk_degree,
+        false,
+        4.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    walk(
+        p,
+        "leg_right",
+        walk_speed,
+        walk_degree * 1.1,
+        false,
+        0.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    walk(
+        p,
+        "leg_left",
+        walk_speed,
+        walk_degree * 1.1,
+        true,
+        0.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
 
     if m.is_baby() {
         p.get("head")[6..9].copy_from_slice(&[1.65, 1.65, 1.65]);
@@ -758,7 +1028,13 @@ fn build_bald_eagle_model() -> Part {
         "beak1",
         [0.0, -3.5, -0.7],
         [-0.1745, 0.0, 0.0],
-        &[([-0.5, -1.0, -1.94], [1.0, 2.0, 2.0], [21.0, 9.0], 0.0, false)],
+        &[(
+            [-0.5, -1.0, -1.94],
+            [1.0, 2.0, 2.0],
+            [21.0, 9.0],
+            0.0,
+            false,
+        )],
         vec![beak2],
     );
     let hood_tie = b.part(
@@ -783,7 +1059,13 @@ fn build_bald_eagle_model() -> Part {
         &[([-1.5, -4.4, -1.0], [3.0, 6.0, 3.0], [1.0, 3.0], 0.0, false)],
         vec![top_head, beak1, hood_tie, hood],
     );
-    let head_pivot = b.part("headPivot", [0.0, -0.51, 0.64], [-0.576, 0.0, 0.0], &[], vec![head]);
+    let head_pivot = b.part(
+        "headPivot",
+        [0.0, -0.51, 0.64],
+        [-0.576, 0.0, 0.0],
+        &[],
+        vec![head],
+    );
     let feathers_r = b.part(
         "feathersR",
         [-0.5, 0.8, 1.6],
@@ -802,28 +1084,52 @@ fn build_bald_eagle_model() -> Part {
         "wingR",
         [-1.9, 0.0, 2.0],
         [0.576, 0.1571, 0.1396],
-        &[([-0.5, -1.0, -4.5], [1.0, 12.0, 5.0], [20.0, 14.0], 0.0, true)],
+        &[(
+            [-0.5, -1.0, -4.5],
+            [1.0, 12.0, 5.0],
+            [20.0, 14.0],
+            0.0,
+            true,
+        )],
         vec![feathers_r, tip_r],
     );
     let feathers_l = b.part(
         "feathersL",
         [0.5, 0.8, 1.6],
         [0.0, 0.0, 0.0],
-        &[([-0.5, -1.5, -3.1], [0.0, 16.0, 2.0], [52.0, 10.0], 0.0, false)],
+        &[(
+            [-0.5, -1.5, -3.1],
+            [0.0, 16.0, 2.0],
+            [52.0, 10.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let tip_l = b.part(
         "tipL",
         [0.51, 11.8, 0.5],
         [0.0, 0.0, -0.0873],
-        &[([-0.5, -6.0, -6.0], [0.0, 13.0, 8.0], [36.0, 10.0], 0.0, false)],
+        &[(
+            [-0.5, -6.0, -6.0],
+            [0.0, 13.0, 8.0],
+            [36.0, 10.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let wing_l = b.part(
         "wingL",
         [1.9, 0.0, 2.0],
         [0.576, -0.1571, -0.1396],
-        &[([-0.5, -1.0, -4.5], [1.0, 12.0, 5.0], [20.0, 14.0], 0.0, false)],
+        &[(
+            [-0.5, -1.0, -4.5],
+            [1.0, 12.0, 5.0],
+            [20.0, 14.0],
+            0.0,
+            false,
+        )],
         vec![feathers_l, tip_l],
     );
     let body = b.part(
@@ -856,7 +1162,11 @@ fn set_hand_eagle_poses(m: &Mob, s: &State, p: &mut Poses, hand_perch: bool) {
     p.visible("hood", cap);
     p.visible("hood_tie", cap);
 
-    let fly_progress = if hand_perch { 0.0 } else { lerp(st.prev_fly, st.fly, s.partial) };
+    let fly_progress = if hand_perch {
+        0.0
+    } else {
+        lerp(st.prev_fly, st.fly, s.partial)
+    };
     let perch_progress = if hand_perch {
         5.0
     } else {
@@ -866,11 +1176,8 @@ fn set_hand_eagle_poses(m: &Mob, s: &State, p: &mut Poses, hand_perch: bool) {
     let swoop_progress = lerp(st.prev_swoop, st.swoop, s.partial).min(fly_progress);
     let fly_feet_progress = (fly_progress - tackle_progress).max(0.0);
     let bite_progress = lerp(st.prev_attack, st.attack, s.partial).max(s.swing * 2.5);
-    let flap_amount = lerp(st.prev_flap, st.flap, s.partial)
-        * fly_progress
-        * 0.2
-        * (5.0 - swoop_progress)
-        * 0.2;
+    let flap_amount =
+        lerp(st.prev_flap, st.flap, s.partial) * fly_progress * 0.2 * (5.0 - swoop_progress) * 0.2;
 
     progress_rotation_prev(p, "body", fly_progress, rad(40.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "tail", fly_progress, rad(-20.0), 0.0, 0.0, 5.0);
@@ -909,10 +1216,46 @@ fn set_hand_eagle_poses(m: &Mob, s: &State, p: &mut Poses, hand_perch: bool) {
     progress_rotation_prev(p, "head", bite_progress, rad(70.0), 0.0, 0.0, 2.5);
 
     if fly_progress > 0.0 {
-        bob(p, "body", flap_speed * 0.5, flap_degree * 4.0, true, s.age, 1.0);
-        swing(p, "wingL", flap_speed, flap_degree * 3.0, true, 0.0, 0.0, s.age, flap_amount);
-        swing(p, "wingR", flap_speed, flap_degree * 3.0, false, 0.0, 0.0, s.age, flap_amount);
-        bob(p, "body", flap_speed * 0.5, flap_degree * 4.0, true, s.age, flap_amount);
+        bob(
+            p,
+            "body",
+            flap_speed * 0.5,
+            flap_degree * 4.0,
+            true,
+            s.age,
+            1.0,
+        );
+        swing(
+            p,
+            "wingL",
+            flap_speed,
+            flap_degree * 3.0,
+            true,
+            0.0,
+            0.0,
+            s.age,
+            flap_amount,
+        );
+        swing(
+            p,
+            "wingR",
+            flap_speed,
+            flap_degree * 3.0,
+            false,
+            0.0,
+            0.0,
+            s.age,
+            flap_amount,
+        );
+        bob(
+            p,
+            "body",
+            flap_speed * 0.5,
+            flap_degree * 4.0,
+            true,
+            s.age,
+            flap_amount,
+        );
     } else if !hand_perch {
         let walk_p = limb_amount.min(1.0);
         progress_rotation_prev(p, "body", walk_p, rad(15.0), 0.0, 0.0, 1.0);
@@ -921,17 +1264,115 @@ fn set_hand_eagle_poses(m: &Mob, s: &State, p: &mut Poses, hand_perch: bool) {
         progress_rotation_prev(p, "wingL", walk_p, rad(-15.0), 0.0, 0.0, 1.0);
         progress_rotation_prev(p, "wingR", walk_p, rad(-15.0), 0.0, 0.0, 1.0);
         progress_position_prev(p, "body", walk_p, 0.0, 1.0, 0.0, 1.0);
-        bob(p, "body", walk_speed, walk_degree * 1.3, true, limb_swing, limb_amount);
-        walk(p, "legL", walk_speed, walk_degree * 1.85, false, 0.0, 0.2, limb_swing, limb_amount);
-        walk(p, "legR", walk_speed, walk_degree * 1.85, true, 0.0, 0.2, limb_swing, limb_amount);
-        walk(p, "footL", walk_speed, walk_degree * 0.4, true, 2.0, 0.2, limb_swing, limb_amount);
-        walk(p, "footR", walk_speed, walk_degree * 0.4, false, 2.0, 0.2, limb_swing, limb_amount);
-        walk(p, "head", walk_speed, walk_degree * 0.3, false, 1.0, -0.2, limb_swing, limb_amount);
-        flap(p, "tail", walk_speed, walk_degree * 0.2, false, 1.0, 0.0, limb_swing, limb_amount);
-        flap(p, "body", walk_speed, walk_degree * 0.2, false, 0.0, 0.0, limb_swing, limb_amount);
+        bob(
+            p,
+            "body",
+            walk_speed,
+            walk_degree * 1.3,
+            true,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "legL",
+            walk_speed,
+            walk_degree * 1.85,
+            false,
+            0.0,
+            0.2,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "legR",
+            walk_speed,
+            walk_degree * 1.85,
+            true,
+            0.0,
+            0.2,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "footL",
+            walk_speed,
+            walk_degree * 0.4,
+            true,
+            2.0,
+            0.2,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "footR",
+            walk_speed,
+            walk_degree * 0.4,
+            false,
+            2.0,
+            0.2,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "head",
+            walk_speed,
+            walk_degree * 0.3,
+            false,
+            1.0,
+            -0.2,
+            limb_swing,
+            limb_amount,
+        );
+        flap(
+            p,
+            "tail",
+            walk_speed,
+            walk_degree * 0.2,
+            false,
+            1.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
+        flap(
+            p,
+            "body",
+            walk_speed,
+            walk_degree * 0.2,
+            false,
+            0.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
     }
-    walk(p, "head", idle_speed * 0.7, idle_degree, false, -1.0, 0.05, s.age, 1.0);
-    walk(p, "tail", idle_speed * 0.7, idle_degree, false, 1.0, 0.05, s.age, 1.0);
+    walk(
+        p,
+        "head",
+        idle_speed * 0.7,
+        idle_degree,
+        false,
+        -1.0,
+        0.05,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "tail",
+        idle_speed * 0.7,
+        idle_degree,
+        false,
+        1.0,
+        0.05,
+        s.age,
+        1.0,
+    );
     p.get("head")[4] += rad(s.y_rot);
     p.get("head")[5] += rad(s.x_rot);
     let pitch = lerp(st.prev_bird_pitch, st.bird_pitch, s.partial);
@@ -987,14 +1428,14 @@ fn build_jerboa_model() -> Part {
     let feet = b.part(
         "feet",
         [0.0, 3.0, -5.0],
-        [-0.5236, 0.0, 0.0],
+        [-FRAC_PI_6, 0.0, 0.0],
         &[([-2.0, 0.0, -2.0], [4.0, 0.0, 2.0], [19.0, 9.0], 0.0, false)],
         vec![],
     );
     let legs = b.part(
         "legs",
         [0.0, 1.9, 2.8],
-        [0.5236, 0.0, 0.0],
+        [FRAC_PI_6, 0.0, 0.0],
         &[([-2.0, 0.0, -5.0], [4.0, 3.0, 5.0], [19.0, 0.0], 0.0, false)],
         vec![feet],
     );
@@ -1016,11 +1457,61 @@ fn anim_jerboa(m: &Mob, s: &State, p: &mut Poses) {
     let jump_progress = (lerp(st.prev_jump, st.jump, s.partial) - rebound_progress).max(0.0);
     let beg_progress = lerp(st.prev_beg, st.beg, s.partial);
 
-    walk(p, "leftArm", idle_speed, idle_degree, true, 2.0, 0.3, s.age, 1.0);
-    walk(p, "rightArm", idle_speed, idle_degree, true, 2.0, 0.3, s.age, 1.0);
-    walk(p, "tail", idle_speed, idle_degree * 0.5, true, 1.0, -0.05, s.age, 1.0);
-    walk(p, "leftEar", idle_speed, idle_degree * 0.5, false, 0.0, 0.0, s.age, 1.0);
-    walk(p, "rightEar", idle_speed, idle_degree * 0.5, false, 0.0, 0.0, s.age, 1.0);
+    walk(
+        p,
+        "leftArm",
+        idle_speed,
+        idle_degree,
+        true,
+        2.0,
+        0.3,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "rightArm",
+        idle_speed,
+        idle_degree,
+        true,
+        2.0,
+        0.3,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "tail",
+        idle_speed,
+        idle_degree * 0.5,
+        true,
+        1.0,
+        -0.05,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "leftEar",
+        idle_speed,
+        idle_degree * 0.5,
+        false,
+        0.0,
+        0.0,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "rightEar",
+        idle_speed,
+        idle_degree * 0.5,
+        false,
+        0.0,
+        0.0,
+        s.age,
+        1.0,
+    );
 
     progress_rotation_prev(p, "legs", jump_progress, rad(65.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "body", jump_progress, rad(-5.0), 0.0, 0.0, 5.0);
@@ -1101,14 +1592,14 @@ fn build_cockroach_model() -> Part {
     let l_leg_b = b.part(
         "left_leg_back",
         [1.5, 0.6, 3.0],
-        [-0.0436, -0.5236, 0.1745],
+        [-0.0436, -FRAC_PI_6, 0.1745],
         &[([0.0, 0.0, 0.0], [7.0, 0.0, 5.0], [18.0, 12.0], 0.0, false)],
         vec![],
     );
     let r_leg_b = b.part(
         "right_leg_back",
         [-1.5, 0.6, 3.0],
-        [-0.0436, 0.5236, -0.1745],
+        [-0.0436, FRAC_PI_6, -0.1745],
         &[([-7.0, 0.0, 0.0], [7.0, 0.0, 5.0], [18.0, 12.0], 0.0, true)],
         vec![],
     );
@@ -1165,7 +1656,13 @@ fn build_cockroach_model() -> Part {
         "neck",
         [0.0, 0.0, -2.0],
         [0.0, 0.0, 0.0],
-        &[([-2.5, -1.6, -2.0], [5.0, 3.0, 2.0], [21.0, 25.0], 0.0, false)],
+        &[(
+            [-2.5, -1.6, -2.0],
+            [5.0, 3.0, 2.0],
+            [21.0, 25.0],
+            0.0,
+            false,
+        )],
         vec![head],
     );
     let abdomen = b.part(
@@ -1173,9 +1670,17 @@ fn build_cockroach_model() -> Part {
         [0.0, -1.6, -1.0],
         [0.0, 0.0, 0.0],
         &[([-2.0, -0.9, -2.0], [4.0, 2.0, 9.0], [0.0, 12.0], 0.0, false)],
-        vec![l_leg_f, r_leg_f, l_leg_b, r_leg_b, l_leg_m, r_leg_m, l_wing, r_wing, neck],
+        vec![
+            l_leg_f, r_leg_f, l_leg_b, r_leg_b, l_leg_m, r_leg_m, l_wing, r_wing, neck,
+        ],
     );
-    b.part("root", [0.0, 24.0, 0.0], [0.0, 0.0, 0.0], &[], vec![abdomen])
+    b.part(
+        "root",
+        [0.0, 24.0, 0.0],
+        [0.0, 0.0, 0.0],
+        &[],
+        vec![abdomen],
+    )
 }
 
 fn anim_cockroach(m: &Mob, s: &State, p: &mut Poses) {
@@ -1186,8 +1691,24 @@ fn anim_cockroach(m: &Mob, s: &State, p: &mut Poses) {
     let dance_progress = lerp(st.prev_dance, st.dance, s.partial);
 
     progress_rotation_prev(p, "abdomen", dance_progress, rad(-70.0), 0.0, 0.0, 5.0);
-    progress_rotation_prev(p, "left_leg_front", dance_progress, 0.0, rad(-10.0), 0.0, 5.0);
-    progress_rotation_prev(p, "right_leg_front", dance_progress, 0.0, rad(10.0), 0.0, 5.0);
+    progress_rotation_prev(
+        p,
+        "left_leg_front",
+        dance_progress,
+        0.0,
+        rad(-10.0),
+        0.0,
+        5.0,
+    );
+    progress_rotation_prev(
+        p,
+        "right_leg_front",
+        dance_progress,
+        0.0,
+        rad(10.0),
+        0.0,
+        5.0,
+    );
     progress_rotation_prev(p, "left_leg_mid", dance_progress, 0.0, rad(-10.0), 0.0, 5.0);
     progress_rotation_prev(p, "right_leg_mid", dance_progress, 0.0, rad(10.0), 0.0, 5.0);
     progress_position_prev(p, "abdomen", dance_progress, 0.0, -15.0, 2.0, 5.0);
@@ -1199,7 +1720,17 @@ fn anim_cockroach(m: &Mob, s: &State, p: &mut Poses) {
             swing(p, "abdomen", 0.5, 0.15, false, 0.0, 0.0, s.age, 1.0);
             flap(p, "abdomen", 0.5, 0.15, false, 1.0, 0.0, s.age, 1.0);
             bob(p, "abdomen", 0.25, 10.0, true, s.age, 1.0);
-            swing(p, "right_leg_front", 0.5, 0.5, false, 0.0, -0.05, s.age, 1.0);
+            swing(
+                p,
+                "right_leg_front",
+                0.5,
+                0.5,
+                false,
+                0.0,
+                -0.05,
+                s.age,
+                1.0,
+            );
             swing(p, "left_leg_front", 0.5, 0.5, false, 0.0, -0.05, s.age, 1.0);
             swing(p, "right_leg_mid", 0.5, 0.5, false, 2.0, -0.05, s.age, 1.0);
             swing(p, "left_leg_mid", 0.5, 0.5, false, 2.0, -0.05, s.age, 1.0);
@@ -1210,23 +1741,161 @@ fn anim_cockroach(m: &Mob, s: &State, p: &mut Poses) {
         }
     }
 
-    swing(p, "left_antenna", idle_speed, idle_degree, true, 1.0, -0.1, s.age, 1.0);
-    swing(p, "right_antenna", idle_speed, idle_degree, false, 1.0, -0.1, s.age, 1.0);
-    walk(p, "left_antenna", idle_speed, idle_degree * 0.25, false, -1.0, -0.05, s.age, 1.0);
-    walk(p, "right_antenna", idle_speed, idle_degree * 0.25, false, -1.0, -0.05, s.age, 1.0);
-    walk(p, "head", idle_speed * 0.5, idle_degree * 0.5, false, 0.0, 0.1, s.age, 1.0);
+    swing(
+        p,
+        "left_antenna",
+        idle_speed,
+        idle_degree,
+        true,
+        1.0,
+        -0.1,
+        s.age,
+        1.0,
+    );
+    swing(
+        p,
+        "right_antenna",
+        idle_speed,
+        idle_degree,
+        false,
+        1.0,
+        -0.1,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "left_antenna",
+        idle_speed,
+        idle_degree * 0.25,
+        false,
+        -1.0,
+        -0.05,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "right_antenna",
+        idle_speed,
+        idle_degree * 0.25,
+        false,
+        -1.0,
+        -0.05,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "head",
+        idle_speed * 0.5,
+        idle_degree * 0.5,
+        false,
+        0.0,
+        0.1,
+        s.age,
+        1.0,
+    );
 
     if st.wing_flap > 0 {
-        swing(p, "left_wing", fly_speed * 3.3, fly_degree * 0.6, true, 0.0, -0.2, s.age, 1.0);
-        swing(p, "right_wing", fly_speed * 3.3, fly_degree * 0.6, false, 0.0, -0.2, s.age, 1.0);
+        swing(
+            p,
+            "left_wing",
+            fly_speed * 3.3,
+            fly_degree * 0.6,
+            true,
+            0.0,
+            -0.2,
+            s.age,
+            1.0,
+        );
+        swing(
+            p,
+            "right_wing",
+            fly_speed * 3.3,
+            fly_degree * 0.6,
+            false,
+            0.0,
+            -0.2,
+            s.age,
+            1.0,
+        );
     }
-    swing(p, "right_leg_front", walk_speed, walk_degree, false, -1.0, 0.0, s.pos, s.speed);
-    swing(p, "right_leg_back", walk_speed, walk_degree, false, 1.0, 0.0, s.pos, s.speed);
-    swing(p, "left_leg_mid", walk_speed, walk_degree, false, 0.0, 0.0, s.pos, s.speed);
-    bob(p, "abdomen", walk_speed, walk_degree * 2.5, true, s.pos, s.speed);
-    swing(p, "left_leg_front", walk_speed, walk_degree, true, 1.0, 0.0, s.pos, s.speed);
-    swing(p, "left_leg_back", walk_speed, walk_degree, true, -1.0, 0.0, s.pos, s.speed);
-    swing(p, "right_leg_mid", walk_speed, walk_degree, true, 0.0, 0.0, s.pos, s.speed);
+    swing(
+        p,
+        "right_leg_front",
+        walk_speed,
+        walk_degree,
+        false,
+        -1.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
+    swing(
+        p,
+        "right_leg_back",
+        walk_speed,
+        walk_degree,
+        false,
+        1.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
+    swing(
+        p,
+        "left_leg_mid",
+        walk_speed,
+        walk_degree,
+        false,
+        0.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
+    bob(
+        p,
+        "abdomen",
+        walk_speed,
+        walk_degree * 2.5,
+        true,
+        s.pos,
+        s.speed,
+    );
+    swing(
+        p,
+        "left_leg_front",
+        walk_speed,
+        walk_degree,
+        true,
+        1.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
+    swing(
+        p,
+        "left_leg_back",
+        walk_speed,
+        walk_degree,
+        true,
+        -1.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
+    swing(
+        p,
+        "right_leg_mid",
+        walk_speed,
+        walk_degree,
+        true,
+        0.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
     face_target(p, s.y_rot, s.x_rot, 1.0, &["head"]);
 
     p.visible("head", !st.headless);
@@ -1285,7 +1954,13 @@ fn build_blue_jay_model() -> Part {
         "crest",
         [0.0, -2.0, -1.0],
         [0.3491, 0.0, 0.0],
-        &[([-2.5, -1.0, 0.0], [5.0, 3.0, 6.0], [0.0, 12.0], -0.01, false)],
+        &[(
+            [-2.5, -1.0, 0.0],
+            [5.0, 3.0, 6.0],
+            [0.0, 12.0],
+            -0.01,
+            false,
+        )],
         vec![],
     );
     let head = b.part(
@@ -1294,7 +1969,13 @@ fn build_blue_jay_model() -> Part {
         [0.2182, 0.0, 0.0],
         &[
             ([-2.5, -3.0, -3.0], [5.0, 4.0, 5.0], [23.0, 0.0], 0.0, false),
-            ([-1.0, -1.0, -6.0], [2.0, 2.0, 3.0], [26.0, 16.0], 0.0, false),
+            (
+                [-1.0, -1.0, -6.0],
+                [2.0, 2.0, 3.0],
+                [26.0, 16.0],
+                0.0,
+                false,
+            ),
         ],
         vec![crest],
     );
@@ -1319,8 +2000,24 @@ fn anim_blue_jay(m: &Mob, s: &State, p: &mut Poses) {
     let bite_progress = lerp(st.prev_attack, st.attack, s.partial).max(s.swing * 5.0);
     let bird_pitch = lerp(st.prev_bird_pitch, st.bird_pitch, s.partial);
 
-    progress_rotation_prev(p, "rightWing", fly_progress, rad(-20.0), 0.0, rad(20.0), 5.0);
-    progress_rotation_prev(p, "leftWing", fly_progress, rad(-20.0), 0.0, rad(-20.0), 5.0);
+    progress_rotation_prev(
+        p,
+        "rightWing",
+        fly_progress,
+        rad(-20.0),
+        0.0,
+        rad(20.0),
+        5.0,
+    );
+    progress_rotation_prev(
+        p,
+        "leftWing",
+        fly_progress,
+        rad(-20.0),
+        0.0,
+        rad(-20.0),
+        5.0,
+    );
     progress_rotation_prev(p, "body", fly_progress, rad(10.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "leftLeg", fly_progress, rad(40.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "rightLeg", fly_progress, rad(40.0), 0.0, 0.0, 5.0);
@@ -1340,25 +2037,179 @@ fn anim_blue_jay(m: &Mob, s: &State, p: &mut Poses) {
     p.get("leftWing")[6..9].copy_from_slice(&[ws, ws, ws]);
     p.get("rightWing")[6..9].copy_from_slice(&[ws, ws, ws]);
 
-    flap(p, "leftWing", flap_speed, flap_degree * 5.0, true, -1.0, 0.0, s.age, flap_amount);
-    flap(p, "rightWing", flap_speed, flap_degree * 5.0, false, -1.0, 0.0, s.age, flap_amount);
-    swing(p, "leftWing", flap_speed, flap_degree * 2.0, false, 0.0, 0.0, s.age, flap_amount);
-    swing(p, "rightWing", flap_speed, flap_degree * 2.0, false, 0.0, 0.0, s.age, flap_amount);
-    walk(p, "leftWing", flap_speed, flap_degree * 2.0, false, 1.0, 0.0, s.age, flap_amount);
-    walk(p, "rightWing", flap_speed, flap_degree * 2.0, false, 1.0, 0.0, s.age, flap_amount);
-    walk(p, "tail", flap_speed, flap_degree * 0.3, false, -3.0, -0.1, s.age, flap_amount);
-    bob(p, "body", flap_speed, flap_degree * 10.0, false, s.age, flap_amount);
-    bob(p, "head", flap_speed, flap_degree * -6.0, false, s.age, flap_amount);
+    flap(
+        p,
+        "leftWing",
+        flap_speed,
+        flap_degree * 5.0,
+        true,
+        -1.0,
+        0.0,
+        s.age,
+        flap_amount,
+    );
+    flap(
+        p,
+        "rightWing",
+        flap_speed,
+        flap_degree * 5.0,
+        false,
+        -1.0,
+        0.0,
+        s.age,
+        flap_amount,
+    );
+    swing(
+        p,
+        "leftWing",
+        flap_speed,
+        flap_degree * 2.0,
+        false,
+        0.0,
+        0.0,
+        s.age,
+        flap_amount,
+    );
+    swing(
+        p,
+        "rightWing",
+        flap_speed,
+        flap_degree * 2.0,
+        false,
+        0.0,
+        0.0,
+        s.age,
+        flap_amount,
+    );
+    walk(
+        p,
+        "leftWing",
+        flap_speed,
+        flap_degree * 2.0,
+        false,
+        1.0,
+        0.0,
+        s.age,
+        flap_amount,
+    );
+    walk(
+        p,
+        "rightWing",
+        flap_speed,
+        flap_degree * 2.0,
+        false,
+        1.0,
+        0.0,
+        s.age,
+        flap_amount,
+    );
+    walk(
+        p,
+        "tail",
+        flap_speed,
+        flap_degree * 0.3,
+        false,
+        -3.0,
+        -0.1,
+        s.age,
+        flap_amount,
+    );
+    bob(
+        p,
+        "body",
+        flap_speed,
+        flap_degree * 10.0,
+        false,
+        s.age,
+        flap_amount,
+    );
+    bob(
+        p,
+        "head",
+        flap_speed,
+        flap_degree * -6.0,
+        false,
+        s.age,
+        flap_amount,
+    );
 
     if fly_progress <= 0.0 {
-        bob(p, "body", walk_speed, walk_degree * 1.3, true, s.pos, s.speed);
-        walk(p, "rightLeg", walk_speed, walk_degree * 1.85, false, 0.0, 0.2, s.pos, s.speed);
-        walk(p, "leftLeg", walk_speed, walk_degree * 1.85, true, 0.0, 0.2, s.pos, s.speed);
-        walk(p, "head", walk_speed, walk_degree * 0.2, false, 2.0, -0.01, s.pos, s.speed);
-        walk(p, "tail", walk_speed, walk_degree * 0.5, false, 1.0, 0.0, s.pos, s.speed);
+        bob(
+            p,
+            "body",
+            walk_speed,
+            walk_degree * 1.3,
+            true,
+            s.pos,
+            s.speed,
+        );
+        walk(
+            p,
+            "rightLeg",
+            walk_speed,
+            walk_degree * 1.85,
+            false,
+            0.0,
+            0.2,
+            s.pos,
+            s.speed,
+        );
+        walk(
+            p,
+            "leftLeg",
+            walk_speed,
+            walk_degree * 1.85,
+            true,
+            0.0,
+            0.2,
+            s.pos,
+            s.speed,
+        );
+        walk(
+            p,
+            "head",
+            walk_speed,
+            walk_degree * 0.2,
+            false,
+            2.0,
+            -0.01,
+            s.pos,
+            s.speed,
+        );
+        walk(
+            p,
+            "tail",
+            walk_speed,
+            walk_degree * 0.5,
+            false,
+            1.0,
+            0.0,
+            s.pos,
+            s.speed,
+        );
     }
-    walk(p, "tail", idle_speed, idle_degree, false, 1.0, 0.0, s.age, 1.0);
-    walk(p, "crest", idle_speed, idle_degree, false, 2.0, 0.0, s.age, 1.0);
+    walk(
+        p,
+        "tail",
+        idle_speed,
+        idle_degree,
+        false,
+        1.0,
+        0.0,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "crest",
+        idle_speed,
+        idle_degree,
+        false,
+        2.0,
+        0.0,
+        s.age,
+        1.0,
+    );
     bob(p, "head", idle_speed, idle_degree * 1.5, true, s.age, 1.0);
     face_target(p, s.y_rot, s.x_rot, 1.3, &["head"]);
     p.get("body")[3] += rad(bird_pitch * fly_progress * 0.2);
@@ -1403,7 +2254,13 @@ fn build_blobfish_model() -> Part {
         "tail",
         [0.0, 0.25, 0.0],
         [0.0, 0.0, 0.0],
-        &[([-2.0, -2.25, 0.0], [4.0, 4.0, 4.0], [11.0, 14.0], 0.0, false)],
+        &[(
+            [-2.0, -2.25, 0.0],
+            [4.0, 4.0, 4.0],
+            [11.0, 14.0],
+            0.0,
+            false,
+        )],
         vec![tail_fin],
     );
     let fin_left = b.part(
@@ -1456,14 +2313,14 @@ fn build_blobfish_depressurized_model() -> Part {
     let fin_left = b.part(
         "fin_left",
         [4.0, 2.0, -4.0],
-        [-1.5708, 0.0, 0.0],
+        [-FRAC_PI_2, 0.0, 0.0],
         &[([0.0, -1.5, 0.0], [3.0, 3.0, 0.0], [0.0, 4.0], 0.0, false)],
         vec![],
     );
     let fin_right = b.part(
         "fin_right",
         [-4.0, 2.0, -4.0],
-        [-1.5708, 0.0, 0.0],
+        [-FRAC_PI_2, 0.0, 0.0],
         &[([-3.0, -1.5, 0.0], [3.0, 3.0, 0.0], [0.0, 4.0], 0.0, true)],
         vec![],
     );
@@ -1486,19 +2343,99 @@ fn anim_blobfish(m: &Mob, s: &State, p: &mut Poses) {
         p.get("body")[3] += rad(s.x_rot);
     }
     if dep {
-        swing(p, "tail", swim_speed, swim_degree * 0.5, false, 0.0, 0.0, s.pos, s.speed);
-        swing(p, "tail_fin", swim_speed, swim_degree * 0.5, false, 0.0, 0.0, s.pos, s.speed);
-        flap(p, "fin_left", swim_speed, swim_degree, false, 3.0, -0.3, s.pos, s.speed);
-        flap(p, "fin_right", swim_speed, swim_degree, true, 3.0, -0.3, s.pos, s.speed);
+        swing(
+            p,
+            "tail",
+            swim_speed,
+            swim_degree * 0.5,
+            false,
+            0.0,
+            0.0,
+            s.pos,
+            s.speed,
+        );
+        swing(
+            p,
+            "tail_fin",
+            swim_speed,
+            swim_degree * 0.5,
+            false,
+            0.0,
+            0.0,
+            s.pos,
+            s.speed,
+        );
+        flap(
+            p,
+            "fin_left",
+            swim_speed,
+            swim_degree,
+            false,
+            3.0,
+            -0.3,
+            s.pos,
+            s.speed,
+        );
+        flap(
+            p,
+            "fin_right",
+            swim_speed,
+            swim_degree,
+            true,
+            3.0,
+            -0.3,
+            s.pos,
+            s.speed,
+        );
         let squish = lerp(st.prev_squish, st.squish, s.partial);
         let sy = squish + 1.0;
         p.get("body")[6..9].copy_from_slice(&[1.0, sy, 1.0]);
         p.get("body")[1] += squish * -5.0;
     } else {
-        swing(p, "tail", swim_speed, swim_degree, false, 0.0, 0.0, s.pos, s.speed);
-        swing(p, "tail_fin", swim_speed, swim_degree * 0.3, false, 0.0, 0.0, s.pos, s.speed);
-        swing(p, "fin_left", swim_speed, swim_degree, false, 3.0, -0.3, s.pos, s.speed);
-        swing(p, "fin_right", swim_speed, swim_degree, true, 3.0, -0.3, s.pos, s.speed);
+        swing(
+            p,
+            "tail",
+            swim_speed,
+            swim_degree,
+            false,
+            0.0,
+            0.0,
+            s.pos,
+            s.speed,
+        );
+        swing(
+            p,
+            "tail_fin",
+            swim_speed,
+            swim_degree * 0.3,
+            false,
+            0.0,
+            0.0,
+            s.pos,
+            s.speed,
+        );
+        swing(
+            p,
+            "fin_left",
+            swim_speed,
+            swim_degree,
+            false,
+            3.0,
+            -0.3,
+            s.pos,
+            s.speed,
+        );
+        swing(
+            p,
+            "fin_right",
+            swim_speed,
+            swim_degree,
+            true,
+            3.0,
+            -0.3,
+            s.pos,
+            s.speed,
+        );
     }
     let scale = st.blobfish_scale.max(0.4);
     p.get("root")[6..9].copy_from_slice(&[scale, scale, scale]);
@@ -1521,13 +2458,19 @@ fn build_crimson_mosquito_model() -> Part {
         "wingR",
         [-2.7, -3.2, -0.75],
         [0.0, 0.0, 0.0],
-        &[([-18.0, 0.0, -1.0], [18.0, 0.0, 5.0], [37.0, 53.0], 0.0, false)],
+        &[(
+            [-18.0, 0.0, -1.0],
+            [18.0, 0.0, 5.0],
+            [37.0, 53.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let leg_l1 = b.part(
         "legL1",
         [0.0, 0.0, 0.0],
-        [0.0, 0.5236, 0.0],
+        [0.0, FRAC_PI_6, 0.0],
         &[([0.0, -8.0, 0.0], [18.0, 15.0, 0.0], [0.0, 51.0], 0.0, false)],
         vec![],
     );
@@ -1535,7 +2478,13 @@ fn build_crimson_mosquito_model() -> Part {
         "legL2",
         [0.0, 0.0, 0.4],
         [0.0, 0.0, 0.0],
-        &[([0.0, -8.0, 0.0], [18.0, 15.0, 0.0], [37.0, 16.0], 0.0, false)],
+        &[(
+            [0.0, -8.0, 0.0],
+            [18.0, 15.0, 0.0],
+            [37.0, 16.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let leg_l3 = b.part(
@@ -1545,36 +2494,72 @@ fn build_crimson_mosquito_model() -> Part {
         &[([0.0, -8.0, 0.0], [18.0, 15.0, 0.0], [37.0, 0.0], 0.0, false)],
         vec![],
     );
-    let legs_l = b.part("legsL", [3.0, 2.5, -2.75], [0.0, 0.0, 0.0], &[], vec![leg_l1, leg_l2, leg_l3]);
+    let legs_l = b.part(
+        "legsL",
+        [3.0, 2.5, -2.75],
+        [0.0, 0.0, 0.0],
+        &[],
+        vec![leg_l1, leg_l2, leg_l3],
+    );
 
     let leg_r1 = b.part(
         "legR1",
         [0.0, 0.0, 0.0],
-        [0.0, -0.5236, 0.0],
-        &[([-18.0, -8.0, 0.0], [18.0, 15.0, 0.0], [37.0, 37.0], 0.0, false)],
+        [0.0, -FRAC_PI_6, 0.0],
+        &[(
+            [-18.0, -8.0, 0.0],
+            [18.0, 15.0, 0.0],
+            [37.0, 37.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let leg_r2 = b.part(
         "legR2",
         [0.0, 0.0, 0.4],
         [0.0, 0.0, 0.0],
-        &[([-18.0, -8.0, 0.0], [18.0, 15.0, 0.0], [0.0, 35.0], 0.0, false)],
+        &[(
+            [-18.0, -8.0, 0.0],
+            [18.0, 15.0, 0.0],
+            [0.0, 35.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let leg_r3 = b.part(
         "legR3",
         [0.0, 0.0, 0.9],
         [0.0, 0.8727, 0.0],
-        &[([-18.0, -8.0, 0.0], [18.0, 15.0, 0.0], [0.0, 19.0], 0.0, false)],
+        &[(
+            [-18.0, -8.0, 0.0],
+            [18.0, 15.0, 0.0],
+            [0.0, 19.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
-    let legs_r = b.part("legsR", [-3.0, 2.5, -2.75], [0.0, 0.0, 0.0], &[], vec![leg_r1, leg_r2, leg_r3]);
+    let legs_r = b.part(
+        "legsR",
+        [-3.0, 2.5, -2.75],
+        [0.0, 0.0, 0.0],
+        &[],
+        vec![leg_r1, leg_r2, leg_r3],
+    );
 
     let tail = b.part(
         "tail",
         [0.0, -1.5, 2.25],
         [0.0, 0.0, 0.0],
-        &[([-2.0, -1.4, 0.0], [4.0, 4.0, 16.0], [48.0, 83.0], 0.0, false)],
+        &[(
+            [-2.0, -1.4, 0.0],
+            [4.0, 4.0, 16.0],
+            [48.0, 83.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let ant_l = b.part(
@@ -1602,14 +2587,26 @@ fn build_crimson_mosquito_model() -> Part {
         "head",
         [0.0, 0.5, -3.75],
         [0.0, 0.0, 0.0],
-        &[([-2.0, -2.0, -4.0], [4.0, 4.0, 4.0], [56.0, 65.0], 0.0, false)],
+        &[(
+            [-2.0, -2.0, -4.0],
+            [4.0, 4.0, 4.0],
+            [56.0, 65.0],
+            0.0,
+            false,
+        )],
         vec![ant_l, ant_r, mouth],
     );
     let body = b.part(
         "body",
         [0.0, -9.5, -0.25],
         [0.0, 0.0, 0.0],
-        &[([-3.0, -3.5, -3.75], [6.0, 6.0, 6.0], [31.0, 65.0], 0.0, false)],
+        &[(
+            [-3.0, -3.5, -3.75],
+            [6.0, 6.0, 6.0],
+            [31.0, 65.0],
+            0.0,
+            false,
+        )],
         vec![wing_l, wing_r, legs_l, legs_r, tail, head],
     );
     b.part("root", [0.0, 24.0, 0.0], [0.0, 0.0, 0.0], &[], vec![body])
@@ -1621,8 +2618,28 @@ fn anim_crimson_mosquito(m: &Mob, s: &State, p: &mut Poses) {
     let fly_progress = lerp(st.prev_fly, st.fly, s.partial);
     let shoot_progress = lerp(st.prev_shoot, st.shoot, s.partial);
 
-    walk(p, "antennaR", fly_speed, fly_degree * 0.15, false, 0.0, 0.1, s.age, 1.0);
-    walk(p, "antennaL", fly_speed, fly_degree * 0.15, false, 0.0, 0.1, s.age, 1.0);
+    walk(
+        p,
+        "antennaR",
+        fly_speed,
+        fly_degree * 0.15,
+        false,
+        0.0,
+        0.1,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "antennaL",
+        fly_speed,
+        fly_degree * 0.15,
+        false,
+        0.0,
+        0.1,
+        s.age,
+        1.0,
+    );
     progress_rotation_prev(p, "head", shoot_progress, rad(-10.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "mouth", shoot_progress, rad(-20.0), 0.0, 0.0, 5.0);
 
@@ -1646,8 +2663,28 @@ fn anim_crimson_mosquito(m: &Mob, s: &State, p: &mut Poses) {
     }
 
     if fly_progress > 0.0 || st.wing_flap > 0 {
-        flap(p, "wingL", fly_speed * 3.3, fly_degree, true, 0.0, 0.2, s.age, 1.0);
-        flap(p, "wingR", fly_speed * 3.3, fly_degree, false, 0.0, 0.2, s.age, 1.0);
+        flap(
+            p,
+            "wingL",
+            fly_speed * 3.3,
+            fly_degree,
+            true,
+            0.0,
+            0.2,
+            s.age,
+            1.0,
+        );
+        flap(
+            p,
+            "wingR",
+            fly_speed * 3.3,
+            fly_degree,
+            false,
+            0.0,
+            0.2,
+            s.age,
+            1.0,
+        );
     } else {
         p.get("wingR")[3] += rad(30.0);
         p.get("wingR")[4] += rad(70.0);
@@ -1663,14 +2700,92 @@ fn anim_crimson_mosquito(m: &Mob, s: &State, p: &mut Poses) {
         progress_rotation_prev(p, "legR2", fly_progress, 0.0, rad(20.0), rad(-60.0), 5.0);
         progress_rotation_prev(p, "legL3", fly_progress, 0.0, rad(-5.0), rad(60.0), 5.0);
         progress_rotation_prev(p, "legR3", fly_progress, 0.0, rad(5.0), rad(-60.0), 5.0);
-        bob(p, "body", fly_speed * 0.5, fly_degree * 5.0, false, s.age, 1.0);
-        flap(p, "legL1", fly_speed, fly_degree * 0.5, true, 1.0, 0.1, s.age, 1.0);
-        flap(p, "legR1", fly_speed, fly_degree * 0.5, false, 1.0, 0.1, s.age, 1.0);
-        flap(p, "legL2", fly_speed, fly_degree * 0.5, true, 2.0, 0.1, s.age, 1.0);
-        flap(p, "legR2", fly_speed, fly_degree * 0.5, false, 2.0, 0.1, s.age, 1.0);
-        flap(p, "legL3", fly_speed, fly_degree * 0.5, true, 2.0, 0.1, s.age, 1.0);
-        flap(p, "legR3", fly_speed, fly_degree * 0.5, false, 2.0, 0.1, s.age, 1.0);
-        walk(p, "tail", fly_speed, fly_degree * 0.15, false, 0.0, -0.1, s.age, 1.0);
+        bob(
+            p,
+            "body",
+            fly_speed * 0.5,
+            fly_degree * 5.0,
+            false,
+            s.age,
+            1.0,
+        );
+        flap(
+            p,
+            "legL1",
+            fly_speed,
+            fly_degree * 0.5,
+            true,
+            1.0,
+            0.1,
+            s.age,
+            1.0,
+        );
+        flap(
+            p,
+            "legR1",
+            fly_speed,
+            fly_degree * 0.5,
+            false,
+            1.0,
+            0.1,
+            s.age,
+            1.0,
+        );
+        flap(
+            p,
+            "legL2",
+            fly_speed,
+            fly_degree * 0.5,
+            true,
+            2.0,
+            0.1,
+            s.age,
+            1.0,
+        );
+        flap(
+            p,
+            "legR2",
+            fly_speed,
+            fly_degree * 0.5,
+            false,
+            2.0,
+            0.1,
+            s.age,
+            1.0,
+        );
+        flap(
+            p,
+            "legL3",
+            fly_speed,
+            fly_degree * 0.5,
+            true,
+            2.0,
+            0.1,
+            s.age,
+            1.0,
+        );
+        flap(
+            p,
+            "legR3",
+            fly_speed,
+            fly_degree * 0.5,
+            false,
+            2.0,
+            0.1,
+            s.age,
+            1.0,
+        );
+        walk(
+            p,
+            "tail",
+            fly_speed,
+            fly_degree * 0.15,
+            false,
+            0.0,
+            -0.1,
+            s.age,
+            1.0,
+        );
     }
 
     let blood = st.blood_level as f32;

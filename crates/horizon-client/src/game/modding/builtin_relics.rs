@@ -282,14 +282,12 @@ impl Game<'_> {
             && sprinting
             && !sneaking
             && below_fluid == Fluid::Water
-        {
-            if let Some(pl) = self.player.as_mut() {
+            && let Some(pl) = self.player.as_mut() {
                 if pl.velocity.y < 0.0 {
                     pl.velocity.y = 0.0;
                 }
                 pl.ground.on_ground = true;
             }
-        }
         if self.has_curio("relics:magma_walker") && below_fluid == Fluid::Lava {
             self.potions
                 .effects
@@ -366,19 +364,18 @@ impl Game<'_> {
             self.potions
                 .effects
                 .add(EffectInstance::new("health_boost", 25, 0).with_flags(false, false));
-            if in_water && (self.world.game_time % 40 == 0) {
-                if let Some(pl) = self.player.as_mut() {
+            if in_water && (self.world.game_time % 40 == 0)
+                && let Some(pl) = self.player.as_mut() {
                     let max_hp = pl.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
                     let next = (pl.health.health() + 1.0).min(max_hp);
                     let _ = pl.set_health(next, false);
                 }
-            }
         }
         if self.has_curio("relics:midnight_robe") || self.has_curio("relics:midnight_mantle") {
             let tod = self.world.day_time % 24000;
-            if tod >= 13000 {
-                if self.relic_ability_multiplier("relics:midnight_mantle", "invisibility") > 0.0
-                    || self.has_curio("relics:midnight_robe")
+            if tod >= 13000
+                && (self.relic_ability_multiplier("relics:midnight_mantle", "invisibility") > 0.0
+                    || self.has_curio("relics:midnight_robe"))
                 {
                     self.potions
                         .effects
@@ -387,7 +384,6 @@ impl Game<'_> {
                         .effects
                         .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
                 }
-            }
         }
         if self.has_curio("relics:leafy_mantle") {
             if self.relic_ability_multiplier("relics:leafy_mantle", "camouflage") > 0.0 && sneaking
@@ -565,11 +561,10 @@ impl Game<'_> {
                 .effects
                 .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
         }
-        if self.has_curio("ramcompat:frost_robe") {
-            if let Some(pl) = self.player.as_mut() {
+        if self.has_curio("ramcompat:frost_robe")
+            && let Some(pl) = self.player.as_mut() {
                 pl.ticks_frozen = 0;
             }
-        }
         if self.has_curio("ramcompat:tendon_lump") {
             let mult = self
                 .relic_ability_multiplier("ramcompat:tendon_lump", "tendon")

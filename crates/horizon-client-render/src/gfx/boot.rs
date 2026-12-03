@@ -210,13 +210,7 @@ impl BootRenderer {
             hud,
             panorama,
             textures,
-        } = Drawing::new(
-            &self.device,
-            &self.queue,
-            self.config.format,
-            atlas,
-            faces,
-        )?;
+        } = Drawing::new(&self.device, &self.queue, self.config.format, atlas, faces)?;
         self.hud = hud;
         self.panorama = panorama;
         self.textures = textures;

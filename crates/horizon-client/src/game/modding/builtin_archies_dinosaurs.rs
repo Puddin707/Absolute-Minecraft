@@ -981,8 +981,8 @@ impl Game<'_> {
                 .offhand
                 .as_ref()
                 .is_some_and(|s| is_theri_claws(&s.item));
-        if holding_claws && let Some(p) = self.player.as_mut() {
-            if !p.ground.on_ground && p.velocity.y < -0.12 {
+        if holding_claws && let Some(p) = self.player.as_mut()
+            && !p.ground.on_ground && p.velocity.y < -0.12 {
                 let px = p.position.x;
                 let py = (p.position.y + 0.9).floor() as i32;
                 let pz = p.position.z;
@@ -1003,7 +1003,6 @@ impl Game<'_> {
                     p.fall_distance = 0.0;
                 }
             }
-        }
 
         // 2. Lushsaur full armor set bonus.
         let full_lush = self.armor[0]

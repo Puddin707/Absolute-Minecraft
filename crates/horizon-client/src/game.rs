@@ -918,6 +918,7 @@ struct Game<'a> {
     /// again only when the feet block (or the dimension) changes.
     debug_density: RefCell<debug_keys::DensityCache>,
     pending_pack_reload: bool,
+    #[allow(dead_code)]
     shader_choice: Option<(String, String)>,
     /// The touch controls (game/starling/touch/mod.rs).
     touch: touch::Touch,
@@ -2288,6 +2289,7 @@ impl Game<'_> {
     }
     /// The look a use acts with (BlockPlaceContext's rotation) and the server
     /// is told: the view's, or the finger's with tap to interact.
+    #[allow(dead_code)]
     fn interaction_rotation(&self) -> (f32, f32) {
         self.touch_aim_rotation().unwrap_or((self.yaw, self.pitch))
     }
@@ -11953,6 +11955,7 @@ impl Game<'_> {
         #[cfg(not(target_os = "android"))]
         false
     }
+    #[allow(dead_code)]
     fn platform_keypad_event(
         &mut self,
         _events: &dyn EventLoopCtl,
@@ -11971,6 +11974,7 @@ impl Game<'_> {
         }
         false
     }
+    #[allow(dead_code)]
     fn platform_held_modifiers(&mut self, _event: &WindowEvent) {
         #[cfg(target_os = "android")]
         if matches!(
@@ -11990,6 +11994,7 @@ impl Game<'_> {
         #[cfg(target_os = "android")]
         self.diagnostic_heartbeat();
     }
+    #[allow(dead_code)]
     fn platform_first_frame(&self) {
         #[cfg(target_os = "android")]
         crate::android::first_frame_shown();

@@ -623,7 +623,7 @@ impl Game<'_> {
                 .curios
                 .slots
                 .iter_mut()
-                .find(|s| s.as_ref().is_some_and(|st| &*st.item == item_id))
+                .find(|s| s.as_ref().is_some_and(|st| *st.item == item_id))
             {
                 *slot = None;
                 self.save_curios_to_disk();

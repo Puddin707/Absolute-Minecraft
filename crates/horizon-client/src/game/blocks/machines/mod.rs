@@ -910,9 +910,7 @@ impl Game<'_> {
         let view = self.containers().view(pos, false)?;
         let len = view.len();
         for slot in 0..len {
-            let Some(rest) = self.try_move_in_item(None, &view, stack, slot) else {
-                return None;
-            };
+            let rest = self.try_move_in_item(None, &view, stack, slot)?;
             stack = rest;
         }
         Some(stack)

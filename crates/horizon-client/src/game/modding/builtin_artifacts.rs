@@ -108,7 +108,7 @@ impl Game<'_> {
         };
         let ppos = p.position;
         let on_ground = p.ground.on_ground;
-        let hurt_cd = p.health.hurt.cooldown as i32;
+        let hurt_cd = p.health.hurt.cooldown;
         let _cur_hp = p.health.health();
         let sneaking = self.keys.held(Mapping::Sneak);
         let jumping = self.keys.held(Mapping::Jump);
@@ -248,14 +248,12 @@ impl Game<'_> {
             && sprinting
             && !sneaking
             && below_fluid == Fluid::Water
-        {
-            if let Some(pl) = self.player.as_mut() {
+            && let Some(pl) = self.player.as_mut() {
                 if pl.velocity.y < 0.0 {
                     pl.velocity.y = 0.0;
                 }
                 pl.ground.on_ground = true;
             }
-        }
         if self.has_curio("artifacts:snowshoes") {
             let gname = &*self
                 .res
@@ -290,7 +288,7 @@ impl Game<'_> {
         if self.has_curio("artifacts:antidote_vessel") {
             for e in &mut self.potions.effects.list {
                 if matches!(
-                    &*e.id,
+                    e.id,
                     "poison"
                         | "wither"
                         | "slowness"

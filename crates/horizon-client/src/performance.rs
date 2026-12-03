@@ -236,7 +236,7 @@ mod tests {
         assert!(export(&home).is_err());
         for _ in 0..4 {
             start(&home, json!({"renderer":"test"})).unwrap();
-            spans::job("mesh_section", || {
+            spans::time("mesh_section", || {
                 std::thread::sleep(Duration::from_millis(3))
             });
             slow_frame(

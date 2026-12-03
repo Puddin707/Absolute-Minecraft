@@ -147,11 +147,15 @@ static CURRENT: std::sync::RwLock<Option<Arc<AuthSession>>> = std::sync::RwLock:
 
 /// The account this game was started with (set once at start, or renewed on Android).
 pub fn set_current(session: AuthSession) {
-    *CURRENT.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(session));
+    *CURRENT
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(session));
 }
 /// Signed out: the game plays offline from now on.
 pub fn clear_current() {
-    *CURRENT.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *CURRENT
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 pub fn current() -> Option<Arc<AuthSession>> {
     CURRENT

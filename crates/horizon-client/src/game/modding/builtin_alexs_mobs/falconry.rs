@@ -193,7 +193,7 @@ impl Game<'_> {
             eagle.previous.x + (eagle.position.x - eagle.previous.x) * a,
             eagle.previous.y
                 + (eagle.position.y - eagle.previous.y) * a
-                + f64::from(eagle.kind.height) * 0.68,
+                + eagle.kind.height * 0.68,
             eagle.previous.z + (eagle.position.z - eagle.previous.z) * a,
         );
         let yaw = self.alexs_mobs.falconry_yaw;
@@ -405,7 +405,7 @@ impl Game<'_> {
         {
             let eye = Vec3::new(
                 self.mobs[idx].position.x,
-                self.mobs[idx].position.y + f64::from(self.mobs[idx].kind.height) * 0.68,
+                self.mobs[idx].position.y + self.mobs[idx].kind.height * 0.68,
                 self.mobs[idx].position.z,
             );
             let dir = look_vec(self.alexs_mobs.falconry_yaw, self.alexs_mobs.falconry_pitch);

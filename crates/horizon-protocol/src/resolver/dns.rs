@@ -12,8 +12,7 @@ const TYPE_SRV: u16 = 33;
 /// JNDI's `com.sun.jndi.dns.timeout.initial`, per name server.
 pub(super) const SERVER_TIMEOUT: Duration = Duration::from_secs(1);
 
-static OVERRIDE_SERVERS: std::sync::OnceLock<fn() -> Vec<SocketAddr>> =
-    std::sync::OnceLock::new();
+static OVERRIDE_SERVERS: std::sync::OnceLock<fn() -> Vec<SocketAddr>> = std::sync::OnceLock::new();
 
 pub(super) fn set_name_servers(provider: fn() -> Vec<SocketAddr>) {
     let _ = OVERRIDE_SERVERS.set(provider);

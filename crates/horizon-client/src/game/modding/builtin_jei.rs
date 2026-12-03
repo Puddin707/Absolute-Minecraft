@@ -97,7 +97,7 @@ pub(crate) fn recipe_to_view(
             } else if n <= 4 {
                 (2, 2)
             } else {
-                (3, (n + 2) / 3)
+                (3, n.div_ceil(3))
             };
             (
                 NativeRecipeLayout::Grid,
@@ -414,12 +414,11 @@ impl Game<'_> {
     }
 
     pub(crate) fn jei_select_tab(&mut self, tab_idx: usize) {
-        if let Some(query) = self.panel.jei.query.as_mut() {
-            if tab_idx < query.tabs.len() {
+        if let Some(query) = self.panel.jei.query.as_mut()
+            && tab_idx < query.tabs.len() {
                 query.active_tab = tab_idx;
                 self.jei_apply_active_tab();
             }
-        }
     }
 
     pub(crate) fn jei_back(&mut self) {
@@ -441,11 +440,10 @@ impl Game<'_> {
                 let item_opt = self
                     .panel_shown()
                     .and_then(|shown| shown.items.get(index as usize).cloned());
-                if let Some(stack) = item_opt {
-                    if let Some(item_id) = mod_api::__private::item_key_id(stack.item) {
+                if let Some(stack) = item_opt
+                    && let Some(item_id) = mod_api::__private::item_key_id(stack.item) {
                         self.jei_show_recipes(item_id, right);
                     }
-                }
             }
             BrowserEvent::Key { key, stack } => {
                 if key == "key.keyboard.r" || key.ends_with(".r") {
@@ -476,12 +474,10 @@ impl Game<'_> {
                     let active_tab = query.active_tab.min(query.tabs.len().saturating_sub(1));
                     if let Some(&book_id) =
                         query.tabs[active_tab].recipe_book_ids.get(index as usize)
-                    {
-                        if book_id >= 0 {
+                        && book_id >= 0 {
                             let shift = self.has_shift_down();
                             let _ = self.recipe_place(book_id, shift);
                         }
-                    }
                 }
             }
             BrowserEvent::Page(_) => {}

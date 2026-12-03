@@ -12,10 +12,13 @@ use std::{
 };
 use wgpu::util::DeviceExt;
 
-use model_reducing::reducible_model_sprites;
+use model_reducing::{full_size_sprites, mod_namespaces, reducible_model_sprites};
 
 mod animate;
+#[cfg(test)]
+mod atlas_32x_tests;
 pub mod cit_glint;
+mod clip_corner;
 mod gui_sprite;
 mod menu_pictures;
 mod model_reducing;
@@ -416,15 +419,85 @@ pub fn decode_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
 }
 
 /// Starts decoding a PNG in memory, returning its reader and output buffer.
+/// The header is checked before `read_info`, whose own row-size arithmetic trusts it too:
+/// only the pixel count is bounded, by a full [`MAX_ATLAS_SIZE`] atlas (1 GiB of RGBA), since
+/// a sheet may be far longer than any texture side (an animation strip of small frames).
 pub fn read_png<T: AsRef<[u8]>>(
     data: T,
 ) -> std::result::Result<(png::Reader<std::io::Cursor<T>>, Vec<u8>), String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
     decoder.ignore_checksums(true);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let (width, height) = decoder
+        .read_header_info()
+        .map_err(|e| e.to_string())?
+        .size();
+    check_png_size(width, height)?;
     let reader = decoder.read_info().map_err(|e| e.to_string())?;
     let bytes = vec![0; reader.output_buffer_size().ok_or("image too large")?];
     Ok((reader, bytes))
+}
+/// A PNG that claims more pixels than a full atlas could ever hold: refused from its header,
+/// before memory for its pixels is reserved.
+fn check_png_size(width: u32, height: u32) -> std::result::Result<(), String> {
+    let atlas = u64::from(MAX_ATLAS_SIZE);
+    if u64::from(width) * u64::from(height) > atlas * atlas {
+        return Err(format!(
+            "a {width}x{height} PNG is larger than any texture it could fill"
+        ));
+    }
+    Ok(())
+}
+/// A PNG whose header claims `width` x `height` RGBA pixels and whose image data is empty: a
+/// few dozen bytes that ask a decoder to reserve memory for every claimed pixel.
+#[cfg(test)]
+pub(crate) fn claimed_size_png(width: u32, height: u32) -> Vec<u8> {
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in bytes {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |kind: &[u8; 4], data: &[u8]| {
+        png.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+        let start = png.len();
+        png.extend_from_slice(kind);
+        png.extend_from_slice(data);
+        let crc = crc32(&png[start..]);
+        png.extend_from_slice(&crc.to_be_bytes());
+    };
+    let mut ihdr = [0; 13];
+    ihdr[..4].copy_from_slice(&width.to_be_bytes());
+    ihdr[4..8].copy_from_slice(&height.to_be_bytes());
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    chunk(b"IHDR", &ihdr);
+    // An empty zlib stream.
+    chunk(b"IDAT", &[0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    chunk(b"IEND", &[]);
+    png
+}
+/// A real `width` x `height` RGBA PNG, every pixel opaque grey.
+#[cfg(test)]
+pub(crate) fn grey_png(width: u32, height: u32) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    let mut encoder = png::Encoder::new(&mut encoded, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let pixels = [128, 128, 128, 255].repeat(width as usize * height as usize);
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    encoded
 }
 /// The most texels of OptiFine random entity variants the entity atlas packs: 2048 rows of
 /// its 4096, which keeps the default atlas (4096x5120) under the 8192 rows many GPUs take.
@@ -2116,8 +2189,7 @@ impl HudAtlas {
             let (width, height, rgba) =
                 decode_bytes(include_bytes!("jei_recipes/config_button.png"))?;
             images.push(("horizon/recipes/settings".to_owned(), width, height, rgba));
-            let (width, height, rgba) =
-                decode_bytes(include_bytes!("appleskin_icons.png"))?;
+            let (width, height, rgba) = decode_bytes(include_bytes!("appleskin_icons.png"))?;
             images.push(("appleskin/icons".to_owned(), width, height, rgba));
         }
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
@@ -2131,10 +2203,45 @@ impl HudAtlas {
         )
         .or_else(|error| -> Result<_> {
             let models = reducible_model_sprites(root, &images, &bordered);
-            let layout =
-                Self::layout_reducing_models(&mut images, &mut gui_sizes, &models, MAX_ATLAS_SIZE)?;
-            log::warn!("reduced HUD model texture resolution to keep the resource pack: {error}");
-            Ok(layout)
+            let reduced =
+                Self::layout_reducing_models(&mut images, &mut gui_sizes, &models, MAX_ATLAS_SIZE);
+            match reduced {
+                Ok(layout) => {
+                    log::warn!("reduced HUD model texture resolution to keep the resource pack: {error}");
+                    Ok(layout)
+                }
+                Err(_) => {
+                    // A modpack's GUI and entity textures: cap what the mods own, then
+                    // the pack's own high-resolution sprites toward their logical sizes.
+                    let keep = full_size_sprites(root, &images, &bordered);
+                    let capped = Self::layout_capping_mod_textures(
+                        &mut images,
+                        &mut gui_sizes,
+                        &keep,
+                        &mod_namespaces(),
+                        MAX_ATLAS_SIZE,
+                    );
+                    match capped {
+                        Ok(layout) => {
+                            log::warn!(
+                                "reduced the resolution of mods' HUD textures to keep the resource packs: {error}"
+                            );
+                            Ok(layout)
+                        }
+                        Err(_) => {
+                            let layout = Self::layout_reducing_hires(
+                                &mut images,
+                                &gui_sizes,
+                                MAX_ATLAS_SIZE,
+                            )?;
+                            log::warn!(
+                                "reduced the pack's high-resolution sprites toward their logical sizes to keep the resource pack: {error}"
+                            );
+                            Ok(layout)
+                        }
+                    }
+                }
+            }
         })?;
         // A multiple of 1024 rather than a power of two: the default resources
         // need 4096x5120 (8192 rows before), Faithful 32x 4096x12288 (16384).
@@ -2760,23 +2867,20 @@ impl HudBatch {
                 continue;
             }
             let t = |p: f32, lo: f32, hi: f32| if hi == lo { 0.0 } else { (p - lo) / (hi - lo) };
-            let uv = |x: f32, y: f32| {
-                let (s, r) = (t(x, x_lo, x_hi), t(y, y_lo, y_hi));
-                std::array::from_fn(|i| {
-                    let top = tl.uv[i] + (tr.uv[i] - tl.uv[i]) * s;
-                    let bottom = bl.uv[i] + (br.uv[i] - bl.uv[i]) * s;
-                    top + (bottom - top) * r
-                })
+            let corner = |x, y| {
+                clip_corner::clip_corner(
+                    [tl, tr, br, bl],
+                    [x, y],
+                    [t(x, x_lo, x_hi), t(y, y_lo, y_hi)],
+                )
             };
-            self.quad(
-                [[cx0, cy0], [cx1, cy0], [cx1, cy1], [cx0, cy1]],
-                [uv(cx0, cy0), uv(cx1, cy0), uv(cx1, cy1), uv(cx0, cy1)],
-                tl.color,
-            );
-            let end = self.vertices.len();
-            for v in &mut self.vertices[end - 6..] {
-                v.text = tl.text;
-            }
+            let c = [
+                corner(cx0, cy0),
+                corner(cx1, cy0),
+                corner(cx1, cy1),
+                corner(cx0, cy1),
+            ];
+            self.vertices.extend([0, 1, 2, 0, 2, 3].map(|i| c[i]));
         }
         moved.push(self.vertices.len() as u32);
         let at = |v: u32| moved[((v as usize).saturating_sub(start) / 6).min(moved.len() - 1)];

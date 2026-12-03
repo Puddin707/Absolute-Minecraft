@@ -265,13 +265,12 @@ impl Game<'_> {
                 let place = hit.beside();
                 if self.world.shape.contains_y(place[1]) {
                     let bstate = self.world.block(place[0], place[1], place[2]);
-                    if self.res.facts().is_air(bstate) {
-                        if let Some(water) =
+                    if self.res.facts().is_air(bstate)
+                        && let Some(water) =
                             self.pack.assets.registry.default_state("minecraft:water")
                         {
                             let _ = self.level_set(place, water);
                         }
-                    }
                     let pos = Vec3::new(
                         f64::from(place[0]) + 0.5,
                         f64::from(place[1]) + 0.2,
@@ -284,11 +283,10 @@ impl Game<'_> {
                         1.0,
                         1.0,
                     );
-                    if !self.creative {
-                        if let Some(held) = self.held_mut().as_mut() {
+                    if !self.creative
+                        && let Some(held) = self.held_mut().as_mut() {
                             *held = ItemStack::new("minecraft:bucket", 1);
                         }
-                    }
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -352,14 +350,13 @@ impl Game<'_> {
                     self.emit_sound("minecraft:entity.llama.spit", eye, 0.75, 1.2);
                 }
             }
-            if !self.creative {
-                if let Some(held) = self.held_mut().as_mut() {
+            if !self.creative
+                && let Some(held) = self.held_mut().as_mut() {
                     held.damage = (held.damage + 1).min(99);
                     if held.damage >= 99 {
                         self.using = None;
                     }
                 }
-            }
         }
         true
     }
@@ -423,8 +420,8 @@ impl Game<'_> {
             let bp = BlockPos::new(pos.x.floor() as i32, pos.y.floor() as i32, pos.z.floor() as i32);
             let raining = self.world.weather.rain_level.1 > 0.2
                 && (self.world.light(bp.x, bp.y + 1, bp.z) >> 4 == 15);
-            if let Some(p) = self.player.as_mut() {
-                if p.fluids.was_touching_water || raining {
+            if let Some(p) = self.player.as_mut()
+                && (p.fluids.was_touching_water || raining) {
                     p.fall_distance = 0.0;
                     if !sneaking {
                         p.velocity.y += 0.1;
@@ -432,7 +429,6 @@ impl Game<'_> {
                         p.velocity.y *= 0.9;
                     }
                 }
-            }
         }
     }
 
@@ -692,7 +688,7 @@ impl Game<'_> {
                     let msg = if vi {
                         match cmd {
                             1 => "Â§aÄáº¡i BÃ ng Ä‘ang Ä‘i theo",
-                            2 => "Â§eÄáº¡i BÃ ng Ä‘ang Ä‘áº­u yÃªn",
+                            2 => "Â§eÄáº¡i BÃ ng Ä‘ang Ä‘áº\u{AD}u yÃªn",
                             _ => "Â§7Äáº¡i BÃ ng Ä‘ang bay tá»± do",
                         }
                     } else {
@@ -951,21 +947,18 @@ impl Game<'_> {
                 kind.as_str(),
                 "alexsmobs:rattlesnake" | "alexsmobs:fly" | "alexsmobs:raccoon" | "alexsmobs:blue_jay"
             )
-        {
-            if let Some((_, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, ..)| {
+            && let Some((_, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, ..)| {
                 *id != mid && *k == kind && !baby && pos.distance_squared(mpos) < 256.0
             }) && ppos.distance_squared(mpos) > 6.25
             {
                 self.mobs[idx].ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.1);
             }
-        }
         if self.remote.is_none()
             && !is_baby
             && self.mobs[idx].extra.in_love > 0
             && !matched_love_pairs.contains(&mid)
             && !matches!(kind.as_str(), "alexsmobs:blobfish" | "alexsmobs:crimson_mosquito")
-        {
-            if let Some((pid, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+            && let Some((pid, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
                 *id != mid
                     && *k == kind
                     && !baby
@@ -994,7 +987,6 @@ impl Game<'_> {
                     self.mobs[idx].ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.05);
                 }
             }
-        }
 
         match kind.as_str() {
             "alexsmobs:rattlesnake" => {
@@ -1027,8 +1019,9 @@ impl Game<'_> {
                     .copied()
                     .unwrap_or_default();
                 let biting = rt.bite_tick > 0;
-                if self.mobs[idx].ai.target.is_none() && threat.is_some() && !biting {
-                    let (twho, tpos, _) = threat.unwrap();
+                if self.mobs[idx].ai.target.is_none() && !biting
+                    && let Some((twho, tpos, _)) = threat
+                {
                     self.mobs[idx].extra.flag = true; // curled
                     self.mobs[idx].extra.flag2 = true; // rattling
                     rt.curl_time = 60;
@@ -1065,8 +1058,8 @@ impl Game<'_> {
                 }
                 // `ANIMATION_BITE`: 15-tick animation, deals 2 dmg + Poison (300t amp 2, except Roadrunner 1.0 no poison) at tick 5
                 if rt.bite_tick > 0 {
-                    if rt.bite_tick == 5 {
-                        if let Some(target) = self.mobs[idx].ai.target {
+                    if rt.bite_tick == 5
+                        && let Some(target) = self.mobs[idx].ai.target {
                             match target {
                                 Who::Player => {
                                     if let Some(p) = live_players
@@ -1112,7 +1105,6 @@ impl Game<'_> {
                                 }
                             }
                         }
-                    }
                     rt.bite_tick += 1;
                     if rt.bite_tick > 15 {
                         rt.bite_tick = 0;

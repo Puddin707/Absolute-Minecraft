@@ -135,6 +135,7 @@ impl Game<'_> {
 
     /// How far a finger turned the inventory's player, in degrees, while using direct touch.
     /// Virtual Mouse uses the same cursor-following preview as a physical mouse.
+    #[allow(dead_code)]
     pub(in crate::game) fn player_spin(&self) -> Option<f32> {
         #[cfg(target_os = "android")]
         if self.mobile.ui.virtual_mouse {

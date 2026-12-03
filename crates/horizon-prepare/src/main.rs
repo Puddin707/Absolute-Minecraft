@@ -135,7 +135,8 @@ fn main() -> ExitCode {
             "--prepare" | "--server-jar" | "--check"
                 if assets
                     .as_deref()
-                    .is_some_and(|kind| kind != "compile-exporters" || flag == "--check") => {
+                    .is_some_and(|kind| kind != "compile-exporters" || flag == "--check") =>
+            {
                 Err(format!("{flag} is for preparing, not for asset copying"))
             }
             "--prepare" if inline.is_none() => {

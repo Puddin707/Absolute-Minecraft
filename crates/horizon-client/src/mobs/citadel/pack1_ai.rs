@@ -94,7 +94,10 @@ pub fn register_goals_pack1(m: &mut Mob) {
                 .into_iter()
                 .map(str::to_owned)
                 .collect();
-            g.add(2, WildTempt(crate::mobs::goals::Tempt::new(1.25, tempt, false)));
+            g.add(
+                2,
+                WildTempt(crate::mobs::goals::Tempt::new(1.25, tempt, false)),
+            );
             g.add(3, FollowParent::new(1.25));
             g.add(
                 3,
@@ -130,7 +133,10 @@ pub fn register_goals_pack1(m: &mut Mob) {
             g.add(0, Float);
             g.add(1, CitadelSit);
             g.add(3, MeleeAttack::new(1.2, true).no_hit());
-            g.add(6, WildTempt(crate::mobs::goals::Tempt::new(1.1, tempt, false)));
+            g.add(
+                6,
+                WildTempt(crate::mobs::goals::Tempt::new(1.1, tempt, false)),
+            );
             g.add(8, LookAtPlayer::new(6.0));
             g.add(9, RandomLookAround::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
@@ -164,7 +170,10 @@ pub fn register_goals_pack1(m: &mut Mob) {
             .map(str::to_owned)
             .collect();
             g.add(0, Float);
-            g.add(1, WildTempt(crate::mobs::goals::Tempt::new(1.0, tempt, false)));
+            g.add(
+                1,
+                WildTempt(crate::mobs::goals::Tempt::new(1.0, tempt, false)),
+            );
             g.add(
                 4,
                 AvoidEntity::new(Avoid::Species(vec![Species::Cat]), 9.0, 1.3, 1.0),
@@ -189,7 +198,10 @@ pub fn register_goals_pack1(m: &mut Mob) {
                 .collect();
             g.add(0, Float);
             g.add(1, Panic::new(1.1));
-            g.add(3, WildTempt(crate::mobs::goals::Tempt::new(1.0, tempt, false)));
+            g.add(
+                3,
+                WildTempt(crate::mobs::goals::Tempt::new(1.0, tempt, false)),
+            );
             g.add(6, Stroll::avoiding_water(1.0));
             g.add(7, LookAtPlayer::new(6.0));
             g.add(8, RandomLookAround::default());
@@ -210,7 +222,10 @@ pub fn register_goals_pack1(m: &mut Mob) {
             g.add(0, Float);
             g.add(2, MeleeAttack::new(1.1, true).no_hit());
             g.add(3, FollowParent::new(1.0));
-            g.add(4, WildTempt(crate::mobs::goals::Tempt::new(1.0, tempt, false)));
+            g.add(
+                4,
+                WildTempt(crate::mobs::goals::Tempt::new(1.0, tempt, false)),
+            );
             g.add(8, LookAtPlayer::new(6.0));
             g.add(10, RandomLookAround::default());
             t.add(4, HurtByTarget::new().alert());
@@ -307,7 +322,10 @@ pub fn ai_step_pack1(m: &mut Mob, w: &MobWorld, _events: &mut Vec<MobEvent>) -> 
             let launched = (m.extra.ints[0] & 2) != 0;
             let has_cap = m.extra.flag2;
             let should_return = (m.extra.ints[0] & 4) != 0;
-            if m.extra.passenger || m.extra.sitting || (has_cap && m.extra.tame && !should_return && !launched) {
+            if m.extra.passenger
+                || m.extra.sitting
+                || (has_cap && m.extra.tame && !should_return && !launched)
+            {
                 m.nav_stop();
                 m.velocity.x = 0.0;
                 m.velocity.z = 0.0;

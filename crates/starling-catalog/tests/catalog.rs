@@ -37,6 +37,7 @@ fn project(kind: Kind, source: SourceId, game_versions: &[&str], loaders: &[&str
         kind,
         game_versions: game_versions.iter().map(|v| v.to_string()).collect(),
         loaders: loaders.iter().map(|l| l.to_string()).collect(),
+        blocked: None,
     }
 }
 

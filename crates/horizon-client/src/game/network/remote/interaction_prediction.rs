@@ -143,8 +143,8 @@ impl Game<'_> {
             } else if matches!(
                 self.carried_object,
                 Some(crate::game::builtin_carry_on::CarriedObject::Mob { .. })
-            ) {
-                if self.try_carry_on_stack_mob(mob_id) {
+            )
+                && self.try_carry_on_stack_mob(mob_id) {
                     self.send(S::Interact(play::Interact {
                         id,
                         hand: hand_id(hand),
@@ -154,7 +154,6 @@ impl Game<'_> {
                     self.with_hand(hand, Game::swing_arm);
                     return true;
                 }
-            }
             self.send(S::Interact(play::Interact {
                 id,
                 hand: hand_id(hand),
@@ -253,8 +252,8 @@ impl Game<'_> {
             }
 
             // Native Waystones: Right-clicking directly on a Waystone / Sharestone / Portstone / Warp Plate first
-            if self.resolve_waystone_pos(hit.pos).is_some() {
-                if let Ok(true) = self.with_hand(hand, |g| g.try_interact_waystone(&hit)) {
+            if self.resolve_waystone_pos(hit.pos).is_some()
+                && let Ok(true) = self.with_hand(hand, |g| g.try_interact_waystone(&hit)) {
                     let seq = self.next_sequence();
                     let cursor = [
                         (hit.point[0] - f64::from(hit.pos[0])) as f32,
@@ -273,12 +272,11 @@ impl Game<'_> {
                     self.with_hand(hand, Game::swing_arm);
                     return true;
                 }
-            }
 
             // Native Waystones: Bound Scroll / Return Scroll / Warp Scroll / Warp Stone check when hitting another block
-            if let Some(stack) = held.as_ref() {
-                if self.is_waystone_item(stack) {
-                    if let Ok(true) = self.with_hand(hand, |g| g.try_use_waystone_item(stack)) {
+            if let Some(stack) = held.as_ref()
+                && self.is_waystone_item(stack)
+                    && let Ok(true) = self.with_hand(hand, |g| g.try_use_waystone_item(stack)) {
                         let seq = self.next_sequence();
                         self.send(S::UseItem(play::UseItem {
                             hand: hand_id(hand),
@@ -289,8 +287,6 @@ impl Game<'_> {
                         self.with_hand(hand, Game::swing_arm);
                         return true;
                     }
-                }
-            }
 
             use mod_api::InteractionResult as Answer;
             use mod_api::TriState;

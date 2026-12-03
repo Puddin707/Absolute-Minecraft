@@ -339,6 +339,7 @@ impl Game<'_> {
         self.modifiers.control_key()
     }
     /// Starling: `Screen.hasAltDown`, beside the two above, which native mods made for Horizon call.
+    #[allow(dead_code)]
     pub(crate) fn has_alt_down(&self) -> bool {
         self.modifiers.alt_key()
     }

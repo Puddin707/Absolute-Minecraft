@@ -7,7 +7,7 @@ use super::{
     anim::{Poses, State},
 };
 use std::collections::HashMap;
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_6, PI};
 use std::sync::{Mutex, OnceLock};
 
 #[path = "citadel/astemir.rs"]
@@ -391,7 +391,7 @@ impl BoxBuilder {
 }
 
 // ---------------------------------------------------------------------------
-// Citadel Models (Đợt 0: Grizzly Bear, Roadrunner, Crow)
+// Citadel Models (??t 0: Grizzly Bear, Roadrunner, Crow)
 // ---------------------------------------------------------------------------
 
 fn build_grizzly_bear_model() -> Part {
@@ -592,14 +592,14 @@ fn build_roadrunner_model() -> Part {
     let right_spin = b.part(
         "right_spin",
         [-1.5, 4.5, 1.5],
-        [0.5236, 0.0, 0.0],
+        [FRAC_PI_6, 0.0, 0.0],
         &[([-1.0, -2.5, -2.5], [2.0, 5.0, 5.0], [42.0, 9.0], 0.0, true)],
         vec![],
     );
     let left_spin = b.part(
         "left_spin",
         [1.5, 4.5, 1.5],
-        [0.5236, 0.0, 0.0],
+        [FRAC_PI_6, 0.0, 0.0],
         &[([-1.0, -2.5, -2.5], [2.0, 5.0, 5.0], [42.0, 9.0], 0.0, false)],
         vec![],
     );

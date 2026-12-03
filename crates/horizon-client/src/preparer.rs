@@ -322,7 +322,15 @@ pub fn put_shader_pack(game_folder: &Path) {
 /// (`assets/builtin-mods.zip`), unpacked into app-private storage so they stay always active
 /// without cluttering the user's `horizon-mods/` folder or Mods menu.
 pub fn put_builtin_mods(game_folder: &Path) {
-    for legacy in ["waystones", "alexsmobs", "archies_dinosaurs", "curios", "artifacts", "relics", "reliquified_artifacts"] {
+    for legacy in [
+        "waystones",
+        "alexsmobs",
+        "archies_dinosaurs",
+        "curios",
+        "artifacts",
+        "relics",
+        "reliquified_artifacts",
+    ] {
         let old = game_folder.join(crate::mod_list::DIR).join(legacy);
         if old.is_dir() {
             let _ = std::fs::remove_dir_all(old);
@@ -339,7 +347,10 @@ pub fn put_builtin_mods(game_folder: &Path) {
     }
     let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = unpack(&bytes, &dir) {
-        log::warn!("Horizon: built-in features could not unpack into {}: {e}", dir.display());
+        log::warn!(
+            "Horizon: built-in features could not unpack into {}: {e}",
+            dir.display()
+        );
         return;
     }
     if let Err(e) = std::fs::write(&marker, &stamp) {

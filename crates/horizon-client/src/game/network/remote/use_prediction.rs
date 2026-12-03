@@ -210,9 +210,7 @@ impl Game<'_> {
                 horizon_world::level::PlaceOutcome::Failed => None,
             }
         });
-        let Some((pos, state, mut changed)) = placed else {
-            return None;
-        };
+        let (pos, state, mut changed) = placed?;
         if is_two_block_ws {
             let top_pos = horizon_core::position::BlockPos::new(pos.x, pos.y + 1, pos.z);
             let top_state = self.world.block(pos.x, pos.y + 1, pos.z);

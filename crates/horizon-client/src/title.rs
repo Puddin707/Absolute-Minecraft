@@ -2177,10 +2177,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     ),
                     None => get("selectWorld.access_failure", "Failed to access world"),
                 };
-                ScreenInfo::new(
-                    "world_error",
-                    join(&[&title, message]),
-                )
+                ScreenInfo::new("world_error", join(&[&title, message]))
             }
             Mode::Account(_) => ScreenInfo::new("account", lang::get("starling.account.title")),
             // SafetyScreen: WarningScreen's narration, the header and the

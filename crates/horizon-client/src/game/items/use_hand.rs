@@ -19,12 +19,11 @@ impl Game<'_> {
     pub(in crate::game) fn use_hand(&mut self, block_hit: Option<&Hit>) -> Result<bool> {
         // Native Waystones: right-clicking directly on a Waystone / Sharestone / Portstone / Warp Plate first
         // (handles activation, opening UI, binding Blank Scroll, inserting/extracting Shards, Shift+rename).
-        if let Some(hit) = block_hit {
-            if self.try_interact_waystone(hit)? {
+        if let Some(hit) = block_hit
+            && self.try_interact_waystone(hit)? {
                 self.swing_arm();
                 return Ok(true);
             }
-        }
 
         // Native Waystones: right-clicking with a Bound/Return/Warp Scroll or Warp Stone in hand
         if let Some(stack) = self.held().cloned() {
@@ -40,12 +39,11 @@ impl Game<'_> {
             if self.try_use_relics_item(block_hit, &stack)? {
                 return Ok(true);
             }
-            if self.is_waystone_item(&stack) {
-                if self.try_use_waystone_item(&stack)? {
+            if self.is_waystone_item(&stack)
+                && self.try_use_waystone_item(&stack)? {
                     self.swing_arm();
                     return Ok(true);
                 }
-            }
         }
 
         if self.guest_use.is_none()
@@ -71,13 +69,11 @@ impl Game<'_> {
         }
 
         // Native Carry On: pick up block with empty hands + sneak (Shift + Right-Click)
-        if self.carried_object.is_none() && self.hand == Hand::Main && sneaking && !hands_full {
-            if let Some(hit) = block_hit {
-                if self.try_carry_on_pick_up_block(hit) {
+        if self.carried_object.is_none() && self.hand == Hand::Main && sneaking && !hands_full
+            && let Some(hit) = block_hit
+                && self.try_carry_on_pick_up_block(hit) {
                     return Ok(true);
                 }
-            }
-        }
         let mut anchor_passed = false;
         // Native mods, where ServerPlayerGameMode.useItemOn starts
         // (RightClickBlock): a cancel answers for the block and the item, and

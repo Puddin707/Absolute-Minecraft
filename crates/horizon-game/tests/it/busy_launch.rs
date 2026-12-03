@@ -20,7 +20,7 @@ fn invalid_options_keep_usage_status_even_when_the_managed_install_is_busy() {
     } else {
         "horizon-client"
     });
-    fs::copy(env!("CARGO_BIN_EXE_horizon-client"), &executable).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_absolute-minecraft"), &executable).unwrap();
     fs::write(install.join(".installed"), b"").unwrap();
     let registry = Registry::with_release(&data, Release::Close).unwrap();
     let directory = horizon_mod_package::runtime_leases::open_directory(&install).unwrap();

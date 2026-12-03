@@ -521,8 +521,8 @@ impl Game<'_> {
     /// Saves the current waystones list to `waystones.json` and notifies peer client/server threads.
     pub fn save_waystones_to_disk(&mut self) {
         let root = self.world_save_root();
-        if !root.as_os_str().is_empty() && root.exists() {
-            if let Ok(bytes) = serde_json::to_vec_pretty(&self.waystone_state.waystones) {
+        if !root.as_os_str().is_empty() && root.exists()
+            && let Ok(bytes) = serde_json::to_vec_pretty(&self.waystone_state.waystones) {
                 let primary = self.waystones_save_path();
                 if !primary.as_os_str().is_empty() {
                     let _ = std::fs::write(&primary, &bytes);
@@ -532,7 +532,6 @@ impl Game<'_> {
                     let _ = std::fs::write(dim_dir.join("waystones.json"), &bytes);
                 }
             }
-        }
         let next = WAYSTONE_SYNC_EPOCH.fetch_add(1, Ordering::AcqRel) + 1;
         self.waystone_state.sync_epoch = next;
     }
@@ -598,8 +597,8 @@ impl Game<'_> {
 
     fn bound_waystone_from_stack(&self, stack: &ItemStack) -> Option<WaystoneEntry> {
         if let Some(data) = stack.custom_data() {
-            if let Some(Tag::Long(id)) = data.get(&JavaString::from("waystone_id")) {
-                if let Some(found) = self
+            if let Some(Tag::Long(id)) = data.get(&JavaString::from("waystone_id"))
+                && let Some(found) = self
                     .waystone_state
                     .waystones
                     .iter()
@@ -607,13 +606,12 @@ impl Game<'_> {
                 {
                     return Some(found.clone());
                 }
-            }
             if let (Some(Tag::Int(x)), Some(Tag::Int(y)), Some(Tag::Int(z))) = (
                 data.get(&JavaString::from("waystone_x")),
                 data.get(&JavaString::from("waystone_y")),
                 data.get(&JavaString::from("waystone_z")),
-            ) {
-                if let Some(found) = self
+            )
+                && let Some(found) = self
                     .waystone_state
                     .waystones
                     .iter()
@@ -621,7 +619,6 @@ impl Game<'_> {
                 {
                     return Some(found.clone());
                 }
-            }
         }
         // Fallback: check custom_name parentheses from earlier bindings.
         if let Some(custom) = stack.custom_name()
@@ -1182,7 +1179,7 @@ impl Game<'_> {
         let is_stone = item_id == "waystones:warp_stone" || item_id.ends_with("_warp_stone");
         if is_stone && self.waystone_state.warp_stone_cooldown > 0 {
             if is_window {
-                let seconds = ((self.waystone_state.warp_stone_cooldown + 19) / 20).to_string();
+                let seconds = self.waystone_state.warp_stone_cooldown.div_ceil(20).to_string();
                 let msg = Self::tr_waystone(
                     "tooltip.waystones.cooldown_left",
                     &[&seconds],
@@ -1412,8 +1409,8 @@ impl Game<'_> {
             return;
         }
 
-        let from_item = self.waystone_ui.as_ref().map_or(false, |u| u.from_item);
-        let item_offhand = self.waystone_ui.as_ref().map_or(false, |u| u.item_offhand);
+        let from_item = self.waystone_ui.as_ref().is_some_and(|u| u.from_item);
+        let item_offhand = self.waystone_ui.as_ref().is_some_and(|u| u.item_offhand);
 
         self.teleport_to_waystone_direct(dest.clone());
 
@@ -1528,11 +1525,10 @@ impl Game<'_> {
         }
 
         // Drop the exact block item on server side when broken in survival
-        if !self.creative && (!is_window || self.remote.is_none()) {
-            if let Some(item_id) = Self::waystone_block_item_id(&block_name) {
+        if !self.creative && (!is_window || self.remote.is_none())
+            && let Some(item_id) = Self::waystone_block_item_id(&block_name) {
                 self.drop_item_stack_containers(base_pos, ItemStack::new(&item_id, 1));
             }
-        }
 
         // Remove companion half for 2-block pillars (NOT for 1-block Warp Plate)
         if !matches!(kind, WaystoneKind::WarpPlate) {
@@ -1592,7 +1588,7 @@ impl Game<'_> {
                 });
             }
             WaystoneSortMode::Name => {
-                list.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+                list.sort_by_key(|a| a.name.to_ascii_lowercase());
             }
             WaystoneSortMode::Manual => {}
         }
@@ -2363,7 +2359,7 @@ impl Game<'_> {
         }
         self.waystone_state.warp_plate_charge_ticks += 1;
 
-        if self.waystone_state.warp_plate_charge_ticks % 4 == 0 {
+        if self.waystone_state.warp_plate_charge_ticks.is_multiple_of(4) {
             self.enderman_teleport_particles(plate_pos, 0);
         }
 

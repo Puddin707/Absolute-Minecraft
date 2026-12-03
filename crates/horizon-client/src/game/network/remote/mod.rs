@@ -956,6 +956,7 @@ impl Game<'_> {
         self.hashed_stack_body(s)
     }
 
+    #[allow(dead_code)]
     pub(super) fn touch_mining_progress(&self) -> f32 {
         self.remote
             .as_ref()

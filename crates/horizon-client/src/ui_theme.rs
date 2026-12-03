@@ -751,15 +751,7 @@ impl<'a> Ui<'a> {
         width / self.density
     }
     /// Text in a `1.45 × size` line box whose top is `y`.
-    pub fn text(
-        &mut self,
-        face: Face,
-        size: f32,
-        x: f32,
-        y: f32,
-        color: u32,
-        text: &str,
-    ) -> f32 {
+    pub fn text(&mut self, face: Face, size: f32, x: f32, y: f32, color: u32, text: &str) -> f32 {
         self.text_line(face, size, (size * 1.45).round(), x, y, color, text)
     }
     pub fn text_centered(

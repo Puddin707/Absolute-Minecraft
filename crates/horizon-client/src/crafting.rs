@@ -1950,9 +1950,15 @@ impl Recipes {
                 width: 3,
                 height: 3,
                 cells: vec![
-                    Some(sb.clone()), Some(sb.clone()), Some(sb.clone()),
-                    Some(sb.clone()), Some(ep.clone()), Some(sb.clone()),
-                    Some(obs.clone()), Some(obs.clone()), Some(obs),
+                    Some(sb.clone()),
+                    Some(sb.clone()),
+                    Some(sb.clone()),
+                    Some(sb.clone()),
+                    Some(ep.clone()),
+                    Some(sb.clone()),
+                    Some(obs.clone()),
+                    Some(obs.clone()),
+                    Some(obs),
                 ],
                 result: if ws_item == "waystones:waystone" {
                     Template {
@@ -1995,9 +2001,15 @@ impl Recipes {
                 width: 3,
                 height: 3,
                 cells: vec![
-                    Some(ep.clone()),       Some(amethyst.clone()), Some(ep.clone()),
-                    Some(amethyst.clone()), Some(emerald),          Some(amethyst.clone()),
-                    Some(ep.clone()),       Some(amethyst),         Some(ep),
+                    Some(ep.clone()),
+                    Some(amethyst.clone()),
+                    Some(ep.clone()),
+                    Some(amethyst.clone()),
+                    Some(emerald),
+                    Some(amethyst.clone()),
+                    Some(ep.clone()),
+                    Some(amethyst),
+                    Some(ep),
                 ],
                 result: if stone_item == "waystones:warp_stone" {
                     Template {

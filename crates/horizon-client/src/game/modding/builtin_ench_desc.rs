@@ -287,11 +287,10 @@ pub(in crate::game) fn resolve_description(game: &Game<'_>, ench_id: &str) -> Op
     let t = tables();
     let code = horizon_client::lang::code();
     let prefer_vi = code.starts_with("vi");
-    if prefer_vi {
-        if let Some(vi) = t.vi_vn.get(base_key.as_str()) {
+    if prefer_vi
+        && let Some(vi) = t.vi_vn.get(base_key.as_str()) {
             return Some((*vi).to_owned());
         }
-    }
     t.en_us.get(base_key.as_str()).map(|s| (*s).to_owned())
 }
 

@@ -354,7 +354,11 @@ fn description(item: Item, s: &Settings, screens: &[PackScreen]) -> String {
             });
             format!("{kind} {what} ({})", pack.file)
         }
-        Item::Folder => lang::get("Put shader pack .zip files or folders in it."),
+        Item::Folder => {
+            lang::get("Put shader pack .zip files or folders in it.")
+                + " "
+                + &crate::options_ui::shader_folder_note()
+        }
         Item::Reset => lang::get("Puts every option of this pack back to its default."),
         Item::ShadowCache => {
             lang::get("Reuses the pack shadow map when sun, view and world match. Off by default.")

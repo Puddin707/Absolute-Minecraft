@@ -19,6 +19,7 @@ fn project(id: &str) -> Project {
         kind: Kind::ResourcePack,
         game_versions: Vec::new(),
         loaders: Vec::new(),
+        blocked: None,
     }
 }
 

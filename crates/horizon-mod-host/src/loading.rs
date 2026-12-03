@@ -73,8 +73,7 @@ pub fn load_code(
     launch: &horizon_mod_package::selection::LaunchArguments,
 ) -> (Vec<&'static str>, LoadedCode) {
     #[cfg(not(target_os = "android"))]
-    let mut wasm =
-        horizon_mod_wasm::load_installed(launch, &horizon_client::logging::player_dir());
+    let mut wasm = horizon_mod_wasm::load_installed(launch, &horizon_client::logging::player_dir());
     #[cfg(not(target_os = "android"))]
     let mut mods = mods;
     #[cfg(not(target_os = "android"))]
@@ -134,7 +133,9 @@ pub fn load_code(
             .map(|manifest| manifest.id.clone())
             .collect();
         for id in &wasm {
-            log::warn!("Horizon: {id} is a WebAssembly mod, which Android no longer runs; left out");
+            log::warn!(
+                "Horizon: {id} is a WebAssembly mod, which Android no longer runs; left out"
+            );
         }
         let _ = WASM_REFUSED.set(wasm);
     }

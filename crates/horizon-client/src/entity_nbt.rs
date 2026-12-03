@@ -1217,7 +1217,10 @@ pub fn mob_to_nbt(
             }
             map.insert("BearSitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
             map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
-            map.insert("ForcedToSit".into(), Tag::Byte(i8::from(m.extra.ints[4] != 0)));
+            map.insert(
+                "ForcedToSit".into(),
+                Tag::Byte(i8::from(m.extra.ints[4] != 0)),
+            );
             map.insert("Standing".into(), Tag::Byte(i8::from(m.extra.ints[0] != 0)));
             map.insert("Honeyed".into(), Tag::Byte(i8::from(m.extra.flag)));
             map.insert("Snowy".into(), Tag::Byte(i8::from(m.extra.flag2)));
@@ -1261,9 +1264,16 @@ pub fn mob_to_nbt(
             }
             map.insert("RacSitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
             map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
-            map.insert("ForcedToSit".into(), Tag::Byte(i8::from(m.extra.ints[4] != 0)));
+            map.insert(
+                "ForcedToSit".into(),
+                Tag::Byte(i8::from(m.extra.ints[4] != 0)),
+            );
             map.insert("RacCommand".into(), Tag::Int(m.extra.counter));
-            let carpet = if m.extra.variant > 0 { i32::from(m.extra.variant) - 1 } else { -1 };
+            let carpet = if m.extra.variant > 0 {
+                i32::from(m.extra.variant) - 1
+            } else {
+                -1
+            };
             map.insert("Carpet".into(), Tag::Int(carpet));
         }
         "alexsmobs:bald_eagle" => {
@@ -1277,17 +1287,29 @@ pub fn mob_to_nbt(
             map.insert("Flying".into(), Tag::Byte(i8::from(m.extra.flag)));
             map.insert("HasCap".into(), Tag::Byte(i8::from(m.extra.flag2)));
             map.insert("Command".into(), Tag::Int(m.extra.counter));
-            map.insert("Launched".into(), Tag::Byte(i8::from((m.extra.ints[0] & 2) != 0)));
+            map.insert(
+                "Launched".into(),
+                Tag::Byte(i8::from((m.extra.ints[0] & 2) != 0)),
+            );
             map.insert("FeatherTime".into(), Tag::Int(m.extra.ints[5]));
         }
         "alexsmobs:jerboa" => {
             map.insert("Sleeping".into(), Tag::Byte(i8::from(m.extra.sitting)));
-            map.insert("Befriended".into(), Tag::Byte(i8::from(m.extra.ints[1] != 0)));
+            map.insert(
+                "Befriended".into(),
+                Tag::Byte(i8::from(m.extra.ints[1] != 0)),
+            );
         }
         "alexsmobs:cockroach" => {
-            map.insert("Maracas".into(), Tag::Byte(i8::from((m.extra.variant & 1) != 0)));
+            map.insert(
+                "Maracas".into(),
+                Tag::Byte(i8::from((m.extra.variant & 1) != 0)),
+            );
             map.insert("Headless".into(), Tag::Byte(i8::from(m.extra.flag2)));
-            map.insert("Breaded".into(), Tag::Byte(i8::from((m.extra.variant & 2) != 0)));
+            map.insert(
+                "Breaded".into(),
+                Tag::Byte(i8::from((m.extra.variant & 2) != 0)),
+            );
             map.insert("EggLayTime".into(), Tag::Int(m.extra.ints[5]));
         }
         "alexsmobs:blue_jay" => {
@@ -1297,15 +1319,26 @@ pub fn mob_to_nbt(
         "alexsmobs:blobfish" => {
             map.insert("Depressurized".into(), Tag::Byte(i8::from(m.extra.flag)));
             map.insert("Slimed".into(), Tag::Byte(i8::from(m.extra.flag2)));
-            let scale = if m.extra.ints[0] > 0 { m.extra.ints[0] as f32 / 1000.0 } else { 1.0 };
+            let scale = if m.extra.ints[0] > 0 {
+                m.extra.ints[0] as f32 / 1000.0
+            } else {
+                1.0
+            };
             map.insert("BlobfishScale".into(), Tag::Float(scale.to_bits()));
         }
         "alexsmobs:crimson_mosquito" => {
             map.insert("Flying".into(), Tag::Byte(i8::from(m.extra.flag)));
             map.insert("FromFly".into(), Tag::Byte(i8::from(m.extra.flag2)));
             map.insert("BloodLevel".into(), Tag::Int(i32::from(m.extra.variant)));
-            map.insert("Sick".into(), Tag::Byte(i8::from((m.extra.ints[1] & 2) != 0)));
-            let scale = if m.extra.ints[2] > 0 { m.extra.ints[2] as f32 / 1000.0 } else { 1.0 };
+            map.insert(
+                "Sick".into(),
+                Tag::Byte(i8::from((m.extra.ints[1] & 2) != 0)),
+            );
+            let scale = if m.extra.ints[2] > 0 {
+                m.extra.ints[2] as f32 / 1000.0
+            } else {
+                1.0
+            };
             map.insert("MosquitoScale".into(), Tag::Float(scale.to_bits()));
         }
         "minecraft:salmon" => {
@@ -2475,7 +2508,11 @@ fn mob_from_nbt_at(
                 .or_else(|| number(tag.get("Command")))
                 .unwrap_or(0) as i32;
             let carpet = number(tag.get("Carpet")).unwrap_or(-1) as i32;
-            m.extra.variant = if (0..=15).contains(&carpet) { (carpet + 1) as u8 } else { 0 };
+            m.extra.variant = if (0..=15).contains(&carpet) {
+                (carpet + 1) as u8
+            } else {
+                0
+            };
         }
         crate::mobs::Species::BaldEagle => {
             m.extra.owner = crate::save::uuid_from_tag(tag.get("Owner"));

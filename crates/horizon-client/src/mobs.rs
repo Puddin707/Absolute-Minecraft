@@ -1170,7 +1170,9 @@ pub struct Extra {
     /// ends (`tick` clears it).
     pub stand_sliding: bool,
     /// Species scratch values (the wither's head targets and clocks, a ghast's power).
-    pub ints: [i32; 6],
+    /// Slots 6 and 7 are the local player's therimoss riding pose and claw pose
+    /// (Archie's Dinosaurs), set by the perspective's player model.
+    pub ints: [i32; 8],
     pub counter: i32,
     /// Nautilus ATTACK_TARGET_COOLDOWN saved slot: None is absent,
     /// Some(MAX) is permanent, otherwise the remaining lifetime. The value is `counter`.
@@ -3963,7 +3965,11 @@ impl Mob {
             && source.attacker.is_some_and(|a| a != Who::Player)
             && source.kind != DamageKind::Arrow
         {
-            let divisor = if self.species() == Species::Crow { 4.0 } else { 3.0 };
+            let divisor = if self.species() == Species::Crow {
+                4.0
+            } else {
+                3.0
+            };
             amount = (amount + 1.0) / divisor;
         }
         // LivingEntity.hurtServer, past its guards: the hit's damage sequence starts, and

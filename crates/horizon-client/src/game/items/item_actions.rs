@@ -115,21 +115,18 @@ impl Game<'_> {
             let sneaking = self.keys.held(Mapping::Sneak);
             let hands_full = self.stack_in(self.selected).is_some() || self.offhand.is_some();
             if self.carried_object.is_none() && sneaking && !hands_full {
-                if let commands::Target::Mob(mob_id) = entity {
-                    if self.try_carry_on_pick_up_mob(mob_id) {
+                if let commands::Target::Mob(mob_id) = entity
+                    && self.try_carry_on_pick_up_mob(mob_id) {
                         return Ok(true);
                     }
-                }
             } else if matches!(
                 self.carried_object,
                 Some(crate::game::builtin_carry_on::CarriedObject::Mob { .. })
-            ) {
-                if let commands::Target::Mob(mob_id) = entity {
-                    if self.try_carry_on_stack_mob(mob_id) {
+            )
+                && let commands::Target::Mob(mob_id) = entity
+                    && self.try_carry_on_stack_mob(mob_id) {
                         return Ok(true);
                     }
-                }
-            }
             if let commands::Target::Mob(mob_id) = entity {
                 if self.interact_alexs_mob(mob_id)? {
                     return Ok(true);

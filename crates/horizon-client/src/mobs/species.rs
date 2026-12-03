@@ -1575,11 +1575,7 @@ pub const BUILTIN: &[Def] = &[
         "",
         "alexsmobs:textures/entity/blobfish.png",
         A::Fish,
-        [
-            "entity.cod.ambient",
-            "entity.cod.hurt",
-            "entity.cod.death"
-        ],
+        ["entity.cod.ambient", "entity.cod.hurt", "entity.cod.death"],
         Some("entity.cod.flop"),
         Baby::None
     ),

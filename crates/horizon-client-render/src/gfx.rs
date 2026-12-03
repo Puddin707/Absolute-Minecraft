@@ -5277,7 +5277,10 @@ impl Renderer {
         Ok(())
     }
     /// The world's depth, which occlusion culling's test and post effects may read.
-    pub(super) fn depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::TextureView {
+    pub(super) fn depth(
+        device: &wgpu::Device,
+        config: &wgpu::SurfaceConfiguration,
+    ) -> wgpu::TextureView {
         device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("Horizon depth"),

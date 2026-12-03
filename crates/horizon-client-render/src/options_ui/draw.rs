@@ -61,7 +61,7 @@ impl OptionsUi {
         atlas: &HudAtlas,
     ) {
         self.discard_draw();
-        self.output = output;
+        self.output = output.shown(self.in_world);
         let (w, h) = (batch.width, batch.height);
         let page = self.page();
         if self.resource_error.is_some() {

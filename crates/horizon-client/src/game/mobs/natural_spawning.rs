@@ -379,7 +379,7 @@ fn alexs_mobs_spawn_roll(
     h ^= h >> 30;
     h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
     h ^= h >> 27;
-    (h % denom) == 0
+    h.is_multiple_of(denom)
 }
 
 fn alexs_mobs_placement_check(

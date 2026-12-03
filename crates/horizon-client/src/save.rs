@@ -197,10 +197,15 @@ impl SessionLock {
         match file.try_lock() {
             Ok(()) => {}
             Err(fs::TryLockError::WouldBlock) => {
-                return Err(format!("{} is already open in another instance", world.display()).into());
+                return Err(
+                    format!("{} is already open in another instance", world.display()).into(),
+                );
             }
             Err(fs::TryLockError::Error(e)) if cfg!(target_os = "android") => {
-                log::warn!("Horizon: session.lock unavailable on {}: {e}", world.display());
+                log::warn!(
+                    "Horizon: session.lock unavailable on {}: {e}",
+                    world.display()
+                );
             }
             Err(fs::TryLockError::Error(e)) => return Err(e.into()),
         }
