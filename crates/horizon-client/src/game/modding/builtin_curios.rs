@@ -295,51 +295,61 @@ impl Game<'_> {
             return;
         };
 
-        // Panel background & vanilla-style border
+        // Panel background & authentic vanilla Minecraft #C6C6C6 beveled frame
         batch.fill(
             atlas,
-            panel[0],
-            panel[1],
-            panel[2],
-            panel[3],
-            rgba(25, 25, 30, 235),
+            panel[0] - 1.0,
+            panel[1] - 1.0,
+            panel[2] + 2.0,
+            panel[3] + 2.0,
+            rgba(0, 0, 0, 255),
         );
         batch.fill(
             atlas,
             panel[0],
             panel[1],
             panel[2],
-            1.0,
-            rgba(200, 200, 210, 220),
+            panel[3],
+            rgba(198, 198, 198, 255),
+        );
+        // Top/left white highlight
+        batch.fill(
+            atlas,
+            panel[0],
+            panel[1],
+            panel[2] - 1.0,
+            2.0,
+            rgba(255, 255, 255, 255),
         );
         batch.fill(
             atlas,
             panel[0],
             panel[1],
-            1.0,
-            panel[3],
-            rgba(200, 200, 210, 220),
+            2.0,
+            panel[3] - 1.0,
+            rgba(255, 255, 255, 255),
+        );
+        // Bottom/right dark gray shadow
+        batch.fill(
+            atlas,
+            panel[0] + 1.0,
+            panel[1] + panel[3] - 2.0,
+            panel[2] - 1.0,
+            2.0,
+            rgba(85, 85, 85, 255),
         );
         batch.fill(
             atlas,
-            panel[0],
-            panel[1] + panel[3] - 1.0,
-            panel[2],
-            1.0,
-            rgba(60, 60, 70, 240),
-        );
-        batch.fill(
-            atlas,
-            panel[0] + panel[2] - 1.0,
-            panel[1],
-            1.0,
-            panel[3],
-            rgba(60, 60, 70, 240),
+            panel[0] + panel[2] - 2.0,
+            panel[1] + 1.0,
+            2.0,
+            panel[3] - 1.0,
+            rgba(85, 85, 85, 255),
         );
 
         let title = lang::get("curios.name");
         let title_str = if title == "curios.name" {
-            "Curios (30)"
+            "Curios"
         } else {
             &title
         };
@@ -348,25 +358,35 @@ impl Game<'_> {
             title_str,
             panel[0] + PAD,
             panel[1] + PAD,
-            rgba(255, 220, 110, 255),
+            rgba(64, 64, 64, 255),
             false,
         );
-        // Relic Research/Abilities [★] button in Curios header
+        // Relic Research/Abilities [*] button in Curios header
         let star_x = panel[0] + panel[2] - PAD - 12.0;
         let star_y = panel[1] + PAD - 1.0;
-        batch.fill(atlas, star_x, star_y, 12.0, 12.0, rgba(165, 125, 30, 235));
+        batch.fill(atlas, star_x, star_y, 12.0, 12.0, rgba(55, 55, 55, 255));
+        batch.fill(atlas, star_x, star_y, 11.0, 11.0, rgba(255, 255, 255, 255));
+        batch.fill(
+            atlas,
+            star_x + 1.0,
+            star_y + 1.0,
+            10.0,
+            10.0,
+            rgba(198, 198, 198, 255),
+        );
         batch.text(
             atlas,
             "*",
             star_x + 3.0,
             star_y + 2.0,
-            rgba(255, 240, 160, 255),
+            rgba(180, 120, 15, 255),
             false,
         );
 
         let grid_x = panel[0] + PAD;
         let grid_y = panel[1] + PAD + HEADER_H;
         let mut hovered_slot: Option<usize> = None;
+        const SLOT_GLYPHS: [&str; 5] = ["H", "N", "B", "R", "C"];
 
         for idx in 0..CURIOS_SLOT_COUNT {
             let col = idx % CURIOS_COLS;
@@ -382,15 +402,27 @@ impl Game<'_> {
             }
 
             let atlas = &self.gui.atlas;
-            batch.fill(atlas, sx, sy, 17.0, 17.0, rgba(55, 55, 62, 230));
+            // Vanilla recessed slot (#373737 top/left, #FFFFFF bottom/right, #8B8B8B center)
+            batch.fill(atlas, sx, sy, 18.0, 18.0, rgba(255, 255, 255, 255));
+            batch.fill(atlas, sx, sy, 17.0, 17.0, rgba(55, 55, 55, 255));
             batch.fill(
                 atlas,
                 sx + 1.0,
                 sy + 1.0,
-                15.0,
-                15.0,
-                rgba(139, 139, 139, 200),
+                16.0,
+                16.0,
+                rgba(139, 139, 139, 255),
             );
+            if self.curios.slots[idx].is_none() {
+                batch.text(
+                    atlas,
+                    SLOT_GLYPHS[row.min(SLOT_GLYPHS.len() - 1)],
+                    sx + 6.0,
+                    sy + 5.0,
+                    rgba(105, 105, 105, 180),
+                    false,
+                );
+            }
             if hovered {
                 batch.fill(
                     atlas,
