@@ -5853,6 +5853,9 @@ impl Game<'_> {
                 if t.id == "alexsmobs:mosquito_spit" {
                     self.particles
                         .llama_spit_burst(atp, [p.velocity.x, p.velocity.y, p.velocity.z]);
+                } else if t.id == "ec_ad:therimoss_projectile" {
+                    self.item_burst(atp, "minecraft:moss_block");
+                    self.spawn_mob_particles(ParticleType::Composter, atp, 0.45, 8);
                 } else {
                     self.item_burst(atp, t.item);
                 }

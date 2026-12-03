@@ -568,6 +568,40 @@ pub fn therimoss_model(baby: bool) -> Arc<Part> {
     therimoss_compiled(baby).part.clone()
 }
 
+fn therimoss_projectile_compiled() -> &'static CompiledAstemir {
+    static MODEL: OnceLock<CompiledAstemir> = OnceLock::new();
+    MODEL.get_or_init(|| {
+        compile_astemir(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/therimoss_projectile.json"
+        ))
+    })
+}
+
+/// 3D model for `ec_ad:therimoss_projectile`.
+pub fn therimoss_projectile_model() -> Arc<Part> {
+    therimoss_projectile_compiled().part.clone()
+}
+
+/// Applies the spinning `"thrown"` animation of `therimoss_projectile.json`.
+pub fn anim_therimoss_projectile(age_sec: f32, p: &mut Poses) {
+    if let Some(anim) = therimoss_projectile_compiled().anims.get("thrown") {
+        apply_astemir_anim(anim, age_sec, 1.0, p);
+    }
+}
+
+/// 3D attachable model for player-held `ec_ad:theri_claw_*` (`therimoss_claws.json`).
+pub fn therimoss_claws_model() -> Arc<Part> {
+    static MODEL: OnceLock<CompiledAstemir> = OnceLock::new();
+    MODEL
+        .get_or_init(|| {
+            compile_astemir(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/therimoss_claws.json"
+            ))
+        })
+        .part
+        .clone()
+}
+
 pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = therimoss_compiled(m.is_baby());
     let st = anim_progress(m);

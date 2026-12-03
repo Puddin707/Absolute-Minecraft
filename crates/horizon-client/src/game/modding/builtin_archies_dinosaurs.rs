@@ -1636,10 +1636,16 @@ impl Game<'_> {
                             1.0,
                         ));
                         particles.push((
-                            ParticleType::Poof,
-                            [tpos.x, tpos.y + 0.8, tpos.z],
-                            0.5,
-                            6,
+                            ParticleType::SweepAttack,
+                            [m.position.x, m.position.y + 1.8, m.position.z],
+                            0.8,
+                            2,
+                        ));
+                        particles.push((
+                            ParticleType::Composter,
+                            [m.position.x, m.position.y + 1.8, m.position.z],
+                            0.6,
+                            8,
                         ));
                         theri_throws.push((m.id, tid, m.position));
                     }
@@ -1647,6 +1653,14 @@ impl Game<'_> {
                     st.attack = 5.0;
                 } else {
                     st.attack = (st.attack - 1.0).max(0.0);
+                }
+                if m.age % 25 == 0 && !m.fluids.in_water {
+                    particles.push((
+                        ParticleType::SporeBlossomAir,
+                        [m.position.x, m.position.y + 1.8, m.position.z],
+                        0.9,
+                        2,
+                    ));
                 }
                 citadel::set_anim_progress(m.id, *st);
             } else if is_obsidi {

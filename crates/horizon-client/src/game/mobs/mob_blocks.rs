@@ -622,6 +622,50 @@ impl Game<'_> {
                 }
             }
         }
+        // Archie's Dinosaurs player attachable: 3D `therimoss_claws.json` on the player's hand.
+        if mob.kind.id == "minecraft:player"
+            && let Some(item_id) = mob.extra.main_hand_id()
+            && let Some(tex_name) = match item_id {
+                "ec_ad:theri_claw_copper" => Some("ec_ad:attachable/theri_claw_copper"),
+                "ec_ad:theri_claw_iron" => Some("ec_ad:attachable/theri_claw_iron"),
+                "ec_ad:theri_claw_gold" => Some("ec_ad:attachable/theri_claw_gold"),
+                "ec_ad:theri_claw_diamond" => Some("ec_ad:attachable/theri_claw_diamond"),
+                "ec_ad:theri_claw_netherite" => Some("ec_ad:attachable/theri_claw_netherite"),
+                _ => None,
+            }
+            && let Some(r) = self.gui.atlas.sprites.get(tex_name).copied()
+        {
+            let alpha32 = alpha as f32;
+            let base = render::base_transform(mob, alpha32, camera);
+            let (player_model, player_poses, _) =
+                render::posed_body(mob, alpha32, self.res.mob_data());
+            let arm_name = if mob.main_arm_left() {
+                "left_arm"
+            } else {
+                "right_arm"
+            };
+            if let Some(arm_mat) =
+                render::part_matrix(&player_model, base, &player_poses, arm_name, 0.0)
+            {
+                let claw_model = horizon_client::mobs::citadel::astemir::therimoss_claws_model();
+                let mut claw_poses = horizon_client::mobs::anim::Poses::new(&claw_model);
+                claw_poses.visible("root_off_hand", false);
+                claw_poses.visible("off_hand_first_person", false);
+                let claw_base = arm_mat
+                    * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.55, 0.0))
+                    * glam::Mat4::from_rotation_x(90.0_f32.to_radians());
+                render::draw(
+                    &claw_model,
+                    claw_base,
+                    &claw_poses,
+                    [r.u0, r.v0, r.u1, r.v1],
+                    0xFFFF_FFFF,
+                    light,
+                    0,
+                    out,
+                );
+            }
+        }
         // ItemInHandLayer submits with OverlayTexture.NO_OVERLAY: no hurt tint.
         for (slot, off_hand) in [
             (horizon_items::equipment::MAINHAND, false),

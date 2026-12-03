@@ -22,6 +22,34 @@ impl Game<'_> {
         out: &mut Vec<Vertex>,
     ) -> bool {
         if let ProjectileKind::Thrown(t) = &a.kind
+            && t.id == "ec_ad:therimoss_projectile"
+            && let Some(r) = self
+                .gui
+                .atlas
+                .sprites
+                .get("ec_ad:entity/projectiles/therimoss_projectile")
+                .copied()
+        {
+            let model = horizon_client::mobs::citadel::astemir::therimoss_projectile_model();
+            let mut poses = horizon_client::mobs::anim::Poses::new(&model);
+            let age_sec = (a.age as f32 + alpha as f32) / 20.0;
+            horizon_client::mobs::citadel::astemir::anim_therimoss_projectile(age_sec, &mut poses);
+            let base = glam::Mat4::from_translation(c)
+                * glam::Mat4::from_rotation_y(a.yaw.to_radians())
+                * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
+            horizon_client::mobs::render::draw(
+                &model,
+                base,
+                &poses,
+                [r.u0, r.v0, r.u1, r.v1],
+                0xFFFF_FFFF,
+                packed,
+                0,
+                out,
+            );
+            return true;
+        }
+        if let ProjectileKind::Thrown(t) = &a.kind
             && let Some(resolved) = super::native_entity_renderers::thrown_renderer(t)
         {
             let partial = alpha as f32;
