@@ -98,6 +98,8 @@ struct AstemirBoneAnim {
     rotation: Vec<AstemirKeyframe>,
     #[serde(default)]
     position: Vec<AstemirKeyframe>,
+    #[serde(default)]
+    scale: Vec<AstemirKeyframe>,
 }
 
 #[derive(Deserialize)]
@@ -127,12 +129,7 @@ struct CompiledAstemir {
     anims: HashMap<String, AstemirAnim>,
 }
 
-fn add_per_face_box(
-    out: &mut Vec<Polygon>,
-    tex: [f32; 2],
-    pivot: [f32; 3],
-    cube: &AstemirCube,
-) {
+fn add_per_face_box(out: &mut Vec<Polygon>, tex: [f32; 2], pivot: [f32; 3], cube: &AstemirCube) {
     let inf = cube.inflate;
     let [ox, oy, oz] = cube.origin;
     let [sx, sy, sz] = cube.size;
@@ -219,12 +216,21 @@ fn build_part_tree(
     }
     if let Some(kids) = children_map.get(&bone.name) {
         for &ki in kids {
-            children.push(build_part_tree(ki, bones, children_map, bone.pivot, tex, false));
+            children.push(build_part_tree(
+                ki,
+                bones,
+                children_map,
+                bone.pivot,
+                tex,
+                false,
+            ));
         }
     }
     Part {
         name: bone.name.clone(),
-        pose: [pos[0], pos[1], pos[2], rot[0], rot[1], rot[2], 1.0, 1.0, 1.0],
+        pose: [
+            pos[0], pos[1], pos[2], rot[0], rot[1], rot[2], 1.0, 1.0, 1.0,
+        ],
         polygons,
         children,
     }
@@ -318,6 +324,29 @@ fn apply_astemir_anim(anim: &AstemirAnim, age_sec: f32, weight: f32, p: &mut Pos
             pose[1] -= pos[1] * weight;
             pose[2] += pos[2] * weight;
         }
+        if !ba.scale.is_empty() {
+            let sc = sample_keyframes(&ba.scale, t);
+            let pose = p.get(bone);
+            pose[6] *= 1.0 + (sc[0] - 1.0) * weight;
+            pose[7] *= 1.0 + (sc[1] - 1.0) * weight;
+            pose[8] *= 1.0 + (sc[2] - 1.0) * weight;
+        }
+    }
+}
+
+fn hide_state_bones(m: &Mob, p: &mut Poses) {
+    p.visible("vfx", false);
+    if !m.extra.saddled() {
+        for bone in [
+            "saddle",
+            "saddle_seat",
+            "saddle_head",
+            "saddle_body",
+            "saddle_neck1",
+            "saddle_neck2",
+        ] {
+            p.visible(bone, false);
+        }
     }
 }
 
@@ -347,28 +376,49 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = lushsaur_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
+    hide_state_bones(m, p);
+
+    if m.death_time > 0
+        && let Some(anim) = compiled.anims.get("death")
+    {
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        return;
+    }
 
     if m.extra.sitting {
-        if let Some(anim) = compiled.anims.get("lushsaur.rest").or_else(|| compiled.anims.get("lushsaur.idle")) {
+        if let Some(anim) = compiled
+            .anims
+            .get("rest")
+            .or_else(|| compiled.anims.get("idle"))
+        {
             apply_astemir_anim(anim, age_sec, 1.0, p);
         }
     } else if s.speed > 0.08 {
-        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("lushsaur.run") {
-            "lushsaur.run"
+        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("run") {
+            "run"
         } else {
-            "lushsaur.walk"
+            "walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+            let w = (s.speed * 3.0).clamp(0.45, 1.0);
+            apply_astemir_anim(anim, s.pos * 0.25, w, p);
         }
-    } else if let Some(anim) = compiled.anims.get("lushsaur.idle") {
+    } else if let Some(anim) = compiled.anims.get("idle") {
         apply_astemir_anim(anim, age_sec, 1.0, p);
     }
 
     if st.attack > 0.0
-        && let Some(anim) = compiled.anims.get("lushsaur.attack").or_else(|| compiled.anims.get("lushsaur.roar"))
+        && let Some(anim) = compiled
+            .anims
+            .get("attack1")
+            .or_else(|| compiled.anims.get("roar"))
     {
-        apply_astemir_anim(anim, (5.0 - st.attack) * 0.12, (st.attack / 5.0).min(1.0), p);
+        apply_astemir_anim(
+            anim,
+            (5.0 - st.attack) * 0.12,
+            (st.attack / 5.0).min(1.0),
+            p,
+        );
     }
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
@@ -400,9 +450,21 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = therimoss_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
+    hide_state_bones(m, p);
+
+    if m.death_time > 0
+        && let Some(anim) = compiled.anims.get("death")
+    {
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        return;
+    }
 
     if m.extra.sitting {
-        if let Some(anim) = compiled.anims.get("resting").or_else(|| compiled.anims.get("idle")) {
+        if let Some(anim) = compiled
+            .anims
+            .get("resting")
+            .or_else(|| compiled.anims.get("idle"))
+        {
             apply_astemir_anim(anim, age_sec, 1.0, p);
         }
     } else if m.extra.flag2 {
@@ -413,11 +475,19 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
         } else {
             "climb_idle"
         };
-        if let Some(anim) = compiled.anims.get(climb_name).or_else(|| compiled.anims.get("climb_idle")) {
+        if let Some(anim) = compiled
+            .anims
+            .get(climb_name)
+            .or_else(|| compiled.anims.get("climb_idle"))
+        {
             apply_astemir_anim(anim, age_sec, 1.0, p);
         }
     } else if !m.on_ground && m.velocity.y < -0.15 {
-        if let Some(anim) = compiled.anims.get("fall_idle").or_else(|| compiled.anims.get("idle")) {
+        if let Some(anim) = compiled
+            .anims
+            .get("fall_idle")
+            .or_else(|| compiled.anims.get("idle"))
+        {
             apply_astemir_anim(anim, age_sec, 1.0, p);
         }
     } else if s.speed > 0.08 {
@@ -427,7 +497,7 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             "walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
         apply_astemir_anim(anim, age_sec, 1.0, p);
@@ -440,7 +510,12 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             .or_else(|| compiled.anims.get("attack2"))
             .or_else(|| compiled.anims.get("attack3"))
     {
-        apply_astemir_anim(anim, (5.0 - st.attack) * 0.12, (st.attack / 5.0).min(1.0), p);
+        apply_astemir_anim(
+            anim,
+            (5.0 - st.attack) * 0.12,
+            (st.attack / 5.0).min(1.0),
+            p,
+        );
     }
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
@@ -472,9 +547,21 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = obsidiceratops_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
+    hide_state_bones(m, p);
+
+    if m.death_time > 0
+        && let Some(anim) = compiled.anims.get("death")
+    {
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        return;
+    }
 
     if m.extra.sitting {
-        if let Some(anim) = compiled.anims.get("eat").or_else(|| compiled.anims.get("idle")) {
+        if let Some(anim) = compiled
+            .anims
+            .get("eat")
+            .or_else(|| compiled.anims.get("idle"))
+        {
             apply_astemir_anim(anim, age_sec, 1.0, p);
         }
     } else if s.speed > 0.08 {
@@ -486,7 +573,7 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
             "walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
         apply_astemir_anim(anim, age_sec, 1.0, p);
@@ -499,7 +586,12 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
             .or_else(|| compiled.anims.get("attack2"))
             .or_else(|| compiled.anims.get("agro"))
     {
-        apply_astemir_anim(anim, (5.0 - st.attack) * 0.12, (st.attack / 5.0).min(1.0), p);
+        apply_astemir_anim(
+            anim,
+            (5.0 - st.attack) * 0.12,
+            (st.attack / 5.0).min(1.0),
+            p,
+        );
     }
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
@@ -531,6 +623,14 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = sculkraptor_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
+    hide_state_bones(m, p);
+
+    if m.death_time > 0
+        && let Some(anim) = compiled.anims.get("animation.ec_ad.sculkraptor.death")
+    {
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        return;
+    }
 
     if m.extra.sitting {
         if let Some(anim) = compiled
@@ -541,13 +641,17 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
             apply_astemir_anim(anim, age_sec, 1.0, p);
         }
     } else if s.speed > 0.08 {
-        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("animation.ec_ad.sculkraptor.run") {
+        let run_name = if s.speed > 0.45
+            && compiled
+                .anims
+                .contains_key("animation.ec_ad.sculkraptor.run")
+        {
             "animation.ec_ad.sculkraptor.run"
         } else {
             "animation.ec_ad.sculkraptor.walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
         }
     } else if let Some(anim) = compiled.anims.get("animation.ec_ad.sculkraptor.idle") {
         apply_astemir_anim(anim, age_sec, 1.0, p);
@@ -566,7 +670,12 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
             .get(atk_name)
             .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.bite"))
         {
-            apply_astemir_anim(anim, (5.0 - st.attack.min(5.0)) * 0.12, (st.attack / 5.0).min(1.0), p);
+            apply_astemir_anim(
+                anim,
+                (5.0 - st.attack.min(5.0)) * 0.12,
+                (st.attack / 5.0).min(1.0),
+                p,
+            );
         }
     }
 
@@ -590,15 +699,27 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = sculksaur_compiled();
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
+    hide_state_bones(m, p);
+
+    if m.death_time > 0
+        && let Some(anim) = compiled.anims.get("animation.ec_ad.sculksaur.death")
+    {
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        return;
+    }
 
     if s.speed > 0.08 {
-        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("animation.ec_ad.sculksaur.run1") {
+        let run_name = if s.speed > 0.45
+            && compiled
+                .anims
+                .contains_key("animation.ec_ad.sculksaur.run1")
+        {
             "animation.ec_ad.sculksaur.run1"
         } else {
             "animation.ec_ad.sculksaur.walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
         }
     } else if let Some(anim) = compiled.anims.get("animation.ec_ad.sculksaur.idle") {
         apply_astemir_anim(anim, age_sec, 1.0, p);
@@ -617,7 +738,12 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
             .get(atk_name)
             .or_else(|| compiled.anims.get("animation.ec_ad.sculksaur.attack"))
         {
-            apply_astemir_anim(anim, (5.0 - st.attack.min(5.0)) * 0.12, (st.attack / 5.0).min(1.0), p);
+            apply_astemir_anim(
+                anim,
+                (5.0 - st.attack.min(5.0)) * 0.12,
+                (st.attack / 5.0).min(1.0),
+                p,
+            );
         }
     }
 
@@ -650,23 +776,47 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = coralosaur_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
+    hide_state_bones(m, p);
+
+    if m.death_time > 0
+        && let Some(anim) = compiled.anims.get("death")
+    {
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        return;
+    }
 
     if m.extra.sitting {
-        if let Some(anim) = compiled.anims.get("sleep").or_else(|| compiled.anims.get("idle")) {
+        if let Some(anim) = compiled
+            .anims
+            .get("sleep")
+            .or_else(|| compiled.anims.get("idle"))
+        {
             apply_astemir_anim(anim, age_sec, 1.0, p);
         }
     } else if s.speed > 0.08 {
-        if let Some(anim) = compiled.anims.get("swim").or_else(|| compiled.anims.get("idle")) {
-            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+        if let Some(anim) = compiled
+            .anims
+            .get("swim")
+            .or_else(|| compiled.anims.get("idle"))
+        {
+            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
         apply_astemir_anim(anim, age_sec, 1.0, p);
     }
 
     if st.attack > 0.0
-        && let Some(anim) = compiled.anims.get("bite").or_else(|| compiled.anims.get("grab"))
+        && let Some(anim) = compiled
+            .anims
+            .get("bite")
+            .or_else(|| compiled.anims.get("grab"))
     {
-        apply_astemir_anim(anim, (5.0 - st.attack.min(5.0)) * 0.12, (st.attack / 5.0).min(1.0), p);
+        apply_astemir_anim(
+            anim,
+            (5.0 - st.attack.min(5.0)) * 0.12,
+            (st.attack / 5.0).min(1.0),
+            p,
+        );
     }
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
@@ -698,6 +848,14 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = chorusoatl_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
+    hide_state_bones(m, p);
+
+    if m.death_time > 0
+        && let Some(anim) = compiled.anims.get("death_ground")
+    {
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        return;
+    }
 
     if !m.on_ground && !m.extra.sitting {
         let fly_name = if s.speed > 0.15 && compiled.anims.contains_key("fly1") {
@@ -705,12 +863,20 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
         } else {
             "fly_idle"
         };
-        if let Some(anim) = compiled.anims.get(fly_name).or_else(|| compiled.anims.get("idle")) {
+        if let Some(anim) = compiled
+            .anims
+            .get(fly_name)
+            .or_else(|| compiled.anims.get("idle"))
+        {
             apply_astemir_anim(anim, age_sec, 1.0, p);
         }
     } else if s.speed > 0.08 {
-        if let Some(anim) = compiled.anims.get("walk").or_else(|| compiled.anims.get("idle")) {
-            apply_astemir_anim(anim, s.pos * 0.25, s.speed.min(1.0), p);
+        if let Some(anim) = compiled
+            .anims
+            .get("walk")
+            .or_else(|| compiled.anims.get("idle"))
+        {
+            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
         apply_astemir_anim(anim, age_sec, 1.0, p);
@@ -724,14 +890,22 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
         } else {
             "attack1"
         };
-        if let Some(anim) = compiled.anims.get(atk_name).or_else(|| compiled.anims.get("attack1")) {
-            apply_astemir_anim(anim, (5.0 - st.attack.min(5.0)) * 0.12, (st.attack / 5.0).min(1.0), p);
+        if let Some(anim) = compiled
+            .anims
+            .get(atk_name)
+            .or_else(|| compiled.anims.get("attack1"))
+        {
+            apply_astemir_anim(
+                anim,
+                (5.0 - st.attack.min(5.0)) * 0.12,
+                (st.attack / 5.0).min(1.0),
+                p,
+            );
         }
     }
 
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
-
 
 #[cfg(test)]
 mod tests {
