@@ -1,10 +1,4 @@
 {
-    "spawners":  {
-                     "maxCount":  2,
-                     "weight":  3,
-                     "minCount":  1,
-                     "type":  "alexsmobs:blue_jay"
-                 },
     "type":  "neoforge:add_spawns",
     "biomes":  [
                    "minecraft:forest",
@@ -12,15 +6,12 @@
                    "minecraft:birch_forest",
                    "minecraft:old_growth_birch_forest",
                    "minecraft:dark_forest",
-                   "minecraft:pale_garden",
-                   "minecraft:taiga",
-                   "minecraft:snowy_taiga",
-                   "minecraft:old_growth_pine_taiga",
-                   "minecraft:old_growth_spruce_taiga",
-                   "minecraft:jungle",
-                   "minecraft:sparse_jungle",
-                   "minecraft:bamboo_jungle",
-                   "minecraft:plains",
-                   "minecraft:swamp"
-               ]
+                   "minecraft:pale_garden"
+               ],
+    "spawners":  {
+                     "type":  "alexsmobs:blue_jay",
+                     "weight":  16,
+                     "minCount":  2,
+                     "maxCount":  4
+                 }
 }

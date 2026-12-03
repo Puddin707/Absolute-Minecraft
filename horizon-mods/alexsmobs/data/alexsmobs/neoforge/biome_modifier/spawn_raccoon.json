@@ -1,12 +1,9 @@
 {
-    "spawners":  {
-                     "maxCount":  2,
-                     "weight":  3,
-                     "minCount":  1,
-                     "type":  "alexsmobs:raccoon"
-                 },
     "type":  "neoforge:add_spawns",
     "biomes":  [
+                   "minecraft:plains",
+                   "minecraft:sunflower_plains",
+                   "minecraft:meadow",
                    "minecraft:forest",
                    "minecraft:flower_forest",
                    "minecraft:birch_forest",
@@ -17,13 +14,12 @@
                    "minecraft:snowy_taiga",
                    "minecraft:old_growth_pine_taiga",
                    "minecraft:old_growth_spruce_taiga",
-                   "minecraft:jungle",
-                   "minecraft:sparse_jungle",
-                   "minecraft:bamboo_jungle",
-                   "minecraft:plains",
-                   "minecraft:swamp",
-                   "minecraft:mangrove_swamp",
-                   "minecraft:river",
-                   "minecraft:frozen_river"
-               ]
+                   "minecraft:cherry_grove"
+               ],
+    "spawners":  {
+                     "type":  "alexsmobs:raccoon",
+                     "weight":  10,
+                     "minCount":  2,
+                     "maxCount":  4
+                 }
 }

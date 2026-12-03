@@ -1,12 +1,9 @@
 {
-    "spawners":  {
-                     "maxCount":  2,
-                     "weight":  3,
-                     "minCount":  1,
-                     "type":  "alexsmobs:crow"
-                 },
     "type":  "neoforge:add_spawns",
     "biomes":  [
+                   "minecraft:plains",
+                   "minecraft:sunflower_plains",
+                   "minecraft:meadow",
                    "minecraft:forest",
                    "minecraft:flower_forest",
                    "minecraft:birch_forest",
@@ -16,13 +13,12 @@
                    "minecraft:taiga",
                    "minecraft:snowy_taiga",
                    "minecraft:old_growth_pine_taiga",
-                   "minecraft:old_growth_spruce_taiga",
-                   "minecraft:savanna",
-                   "minecraft:savanna_plateau",
-                   "minecraft:windswept_savanna",
-                   "minecraft:plains",
-                   "minecraft:swamp",
-                   "minecraft:beach",
-                   "minecraft:snowy_beach"
-               ]
+                   "minecraft:old_growth_spruce_taiga"
+               ],
+    "spawners":  {
+                     "type":  "alexsmobs:crow",
+                     "weight":  10,
+                     "minCount":  3,
+                     "maxCount":  5
+                 }
 }

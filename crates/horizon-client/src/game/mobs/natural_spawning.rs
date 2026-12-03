@@ -1,11 +1,7 @@
 //! The game's side of `NaturalSpawner` (`mobs::spawn_selection`): the level
 //! it reads, the spawning chunks and caps of `ServerChunkCache.tickChunks`,
 //! and the mobs it adds (finalized with the game's `finalizeSpawn`).
-use super::{
-    Dim, Game,
-    creatures::Finalized,
-    structures::reaches_in,
-};
+use super::{Dim, Game, creatures::Finalized, structures::reaches_in};
 use horizon_client::vanillagen::VanillaTerrain;
 use horizon_client::{
     biome::{BiomeInfo, SpawnEntry},
@@ -363,6 +359,84 @@ pub(super) trait LevelHost: Sized {
         SpawnCheck::Default
     }
 }
+
+fn alexs_mobs_spawn_roll(
+    level: &Level<'_, &Game<'_>>,
+    at: [i32; 3],
+    entity: &str,
+    denom: u64,
+) -> bool {
+    if denom <= 1 {
+        return true;
+    }
+    let mut h = (at[0] as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (at[1] as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+        ^ (at[2] as u64).wrapping_mul(0x94D0_49BB_1331_11EB)
+        ^ (level.game.world.game_time as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+    for b in entity.bytes() {
+        h = h.wrapping_mul(0x1000_0000_01B3) ^ u64::from(b);
+    }
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    (h % denom) == 0
+}
+
+fn alexs_mobs_placement_check(
+    level: &Level<'_, &Game<'_>>,
+    entity: &str,
+    at: [i32; 3],
+    vanilla: bool,
+) -> bool {
+    let [x, y, z] = at;
+    let facts = level.facts();
+    let below_state = level.state(x, y - 1, z);
+    let below_facts = facts.get(below_state);
+    let below_name = &below_facts.name;
+    let block_light = level.block_light(x, y, z);
+    let raw_brightness = (level.sky_light(x, y, z) - level.sky_darken()).max(block_light);
+    let can_see_sky = y >= level.world_surface(x, z);
+
+    match entity {
+        "alexsmobs:blobfish" => {
+            y <= 25
+                && facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
+                && facts.get(level.state(x, y + 1, z)).fluid == horizon_client::blocks::Fluid::Water
+        }
+        "alexsmobs:cockroach" => {
+            !can_see_sky
+                && y <= 64
+                && block_light == 0
+                && raw_brightness <= 7
+                && below_facts.can_occlude
+        }
+        "alexsmobs:fly" => {
+            y > 63
+                && raw_brightness > 8
+                && block_light == 0
+                && below_facts.can_occlude
+                && (level.block_tag("alexsmobs:am_spawns", below_name)
+                    || level.block_tag("minecraft:dirt", below_name))
+                && alexs_mobs_spawn_roll(level, at, entity, 4)
+        }
+        "alexsmobs:jerboa" => {
+            can_see_sky
+                && block_light == 0
+                && raw_brightness <= 7
+                && below_facts.can_occlude
+                && alexs_mobs_spawn_roll(level, at, entity, 2)
+        }
+        "alexsmobs:roadrunner" | "alexsmobs:rattlesnake" => {
+            raw_brightness > 8
+                && (level.block_tag("alexsmobs:am_spawns", below_name)
+                    || level.block_tag("minecraft:sand", below_name)
+                    || level.block_tag("minecraft:terracotta", below_name))
+        }
+        "alexsmobs:crow" | "alexsmobs:bald_eagle" => vanilla && raw_brightness > 8,
+        _ => vanilla,
+    }
+}
+
 impl LevelHost for &Game<'_> {
     fn mobs(&self) -> &[Mob] {
         &self.mobs
@@ -381,6 +455,11 @@ impl LevelHost for &Game<'_> {
         at: [i32; 3],
         vanilla: bool,
     ) -> bool {
+        let vanilla = if entity.starts_with("alexsmobs:") {
+            alexs_mobs_placement_check(level, entity, at, vanilla)
+        } else {
+            vanilla
+        };
         if !mod_api::__private::listened(mod_api::HookId::MobSpawnPlacementCheck) {
             return vanilla;
         }
@@ -683,7 +762,8 @@ impl<'g, 'a> GameLevel<'g, 'a> {
                     created: Vec::new(),
                     jockey_rider: None,
                 };
-                group = horizon_client::mobs::finalize::finalize(&mut cx, &mut mob, r.reason, group);
+                group =
+                    horizon_client::mobs::finalize::finalize(&mut cx, &mut mob, r.reason, group);
                 for m in cx.created {
                     let bounds = m.bounds();
                     self.pending.borrow_mut().push(bounds);

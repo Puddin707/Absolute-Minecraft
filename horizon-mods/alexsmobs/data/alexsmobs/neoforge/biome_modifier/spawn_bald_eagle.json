@@ -1,21 +1,19 @@
 {
-    "spawners":  {
-                     "maxCount":  1,
-                     "weight":  2,
-                     "minCount":  1,
-                     "type":  "alexsmobs:bald_eagle"
-                 },
     "type":  "neoforge:add_spawns",
     "biomes":  [
-                   "minecraft:windswept_hills",
-                   "minecraft:windswept_forest",
-                   "minecraft:windswept_gravelly_hills",
-                   "minecraft:meadow",
+                   "minecraft:taiga",
+                   "minecraft:snowy_taiga",
+                   "minecraft:old_growth_pine_taiga",
+                   "minecraft:old_growth_spruce_taiga",
                    "minecraft:grove",
-                   "minecraft:cherry_grove",
-                   "minecraft:snowy_slopes",
-                   "minecraft:jagged_peaks",
-                   "minecraft:frozen_peaks",
-                   "minecraft:stony_peaks"
-               ]
+                   "minecraft:windswept_hills",
+                   "minecraft:windswept_gravelly_hills",
+                   "minecraft:windswept_forest"
+               ],
+    "spawners":  {
+                     "type":  "alexsmobs:bald_eagle",
+                     "weight":  15,
+                     "minCount":  2,
+                     "maxCount":  4
+                 }
 }

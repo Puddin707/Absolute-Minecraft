@@ -1,10 +1,12 @@
 {
-    "spawners":  {
-                     "maxCount":  1,
-                     "weight":  3,
-                     "minCount":  1,
-                     "type":  "alexsmobs:crimson_mosquito"
-                 },
     "type":  "neoforge:add_spawns",
-    "biomes":  "minecraft:crimson_forest"
+    "biomes":  [
+                   "minecraft:crimson_forest"
+               ],
+    "spawners":  {
+                     "type":  "alexsmobs:crimson_mosquito",
+                     "weight":  15,
+                     "minCount":  4,
+                     "maxCount":  4
+                 }
 }

@@ -1,18 +1,15 @@
 {
-    "spawners":  {
-                     "maxCount":  2,
-                     "weight":  3,
-                     "minCount":  1,
-                     "type":  "alexsmobs:jerboa"
-                 },
     "type":  "neoforge:add_spawns",
     "biomes":  [
                    "minecraft:desert",
-                   "minecraft:badlands",
-                   "minecraft:eroded_badlands",
-                   "minecraft:wooded_badlands",
                    "minecraft:savanna",
                    "minecraft:savanna_plateau",
                    "minecraft:windswept_savanna"
-               ]
+               ],
+    "spawners":  {
+                     "type":  "alexsmobs:jerboa",
+                     "weight":  12,
+                     "minCount":  1,
+                     "maxCount":  3
+                 }
 }

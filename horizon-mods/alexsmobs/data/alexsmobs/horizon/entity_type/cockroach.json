@@ -1,14 +1,15 @@
 {
-  "template": "minecraft:cat",
-  "shadow_radius": 0.3,
-  "attributes": {
-    "minecraft:max_health": 6,
-    "minecraft:movement_speed": 0.35
-  },
-  "sounds": {
-    "ambient": "alexsmobs:cockroach_hurt",
-    "hurt": "alexsmobs:cockroach_hurt",
-    "death": "alexsmobs:cockroach_hurt",
-    "step": "minecraft:entity.silverfish.step"
-  }
+    "template":  "minecraft:cat",
+    "shadow_radius":  0.3,
+    "attributes":  {
+                       "minecraft:max_health":  6,
+                       "minecraft:movement_speed":  0.35
+                   },
+    "sounds":  {
+                   "ambient":  "alexsmobs:cockroach_hurt",
+                   "hurt":  "alexsmobs:cockroach_hurt",
+                   "death":  "alexsmobs:cockroach_hurt",
+                   "step":  "minecraft:entity.silverfish.step"
+               },
+    "category":  "ambient"
 }
