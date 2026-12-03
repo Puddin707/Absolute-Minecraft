@@ -1045,6 +1045,12 @@ fn vanilla_setup(
             humanoid(p, s, &h);
             if player {
                 player_model_visibility(p, m.extra.hidden_model_parts, m.extra.spectator);
+                if m.extra.ints[6] > 0 {
+                    super::citadel::astemir::anim_player_therimoss(m, s, p);
+                }
+                if m.extra.ints[7] > 0 {
+                    super::citadel::astemir::anim_player_theri_claws(m, s, p);
+                }
             }
             if m.ai.aggressive && !bow {
                 // SkeletonModel melee pose.

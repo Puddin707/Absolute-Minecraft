@@ -236,6 +236,128 @@ fn build_part_tree(
     }
 }
 
+fn compile_player_anims(json_src: &str) -> HashMap<String, AstemirAnim> {
+    let list: Vec<AstemirNamedAnim> =
+        serde_json::from_str(json_src).expect("valid player astemiranim json");
+    list.into_iter()
+        .map(|na| {
+            let r#loop = match na.r#loop {
+                Some(serde_json::Value::Bool(true)) => Some("loop".to_string()),
+                Some(serde_json::Value::String(s)) => Some(s),
+                _ => None,
+            };
+            (
+                na.name,
+                AstemirAnim {
+                    length: na.length,
+                    r#loop,
+                    bones: na.bones,
+                },
+            )
+        })
+        .collect()
+}
+
+fn map_player_bone(bone: &str) -> Option<&'static str> {
+    match bone {
+        "waist" => Some("body"),
+        "head" => Some("head"),
+        "rightArm" => Some("right_arm"),
+        "leftArm" => Some("left_arm"),
+        "rightLeg" => Some("right_leg"),
+        "leftLeg" => Some("left_leg"),
+        _ => None,
+    }
+}
+
+fn apply_player_astemir_anim(anim: &AstemirAnim, age_sec: f32, weight: f32, p: &mut Poses) {
+    if weight <= 0.0 || anim.length <= 0.0 {
+        return;
+    }
+    let t = if anim.r#loop.as_deref() == Some("loop") {
+        age_sec.rem_euclid(anim.length)
+    } else {
+        age_sec.min(anim.length)
+    };
+    for (bone, ba) in &anim.bones {
+        let Some(target) = map_player_bone(bone) else {
+            continue;
+        };
+        if !ba.rotation.is_empty() {
+            let r = sample_keyframes(&ba.rotation, t);
+            let pose = p.get(target);
+            pose[3] += r[0].to_radians() * weight;
+            pose[4] -= r[1].to_radians() * weight;
+            pose[5] -= r[2].to_radians() * weight;
+        }
+        if !ba.position.is_empty() {
+            let pos = sample_keyframes(&ba.position, t);
+            let pose = p.get(target);
+            pose[0] += pos[0] * weight;
+            pose[1] -= pos[1] * weight;
+            pose[2] += pos[2] * weight;
+        }
+    }
+}
+
+/// Applies Archie's Dinosaurs `player/riding/therimoss.astemiranim` onto a riding player's `Poses`.
+pub fn anim_player_therimoss(m: &Mob, s: &State, p: &mut Poses) {
+    static ANIMS: OnceLock<HashMap<String, AstemirAnim>> = OnceLock::new();
+    let anims = ANIMS.get_or_init(|| {
+        compile_player_anims(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/riding/therimoss.astemiranim"
+        ))
+    });
+    let anim_name = match m.extra.ints[6] {
+        2 => "therimoss.walk",
+        3 => "therimoss.run",
+        4 => "therimoss.climb_up",
+        5 => "therimoss.jump",
+        6 => "therimoss.fall_idle",
+        7 => "therimoss.player_melee_auto",
+        8 => "therimoss.death",
+        _ => "therimoss.idle",
+    };
+    // Clear vanilla humanoid riding offsets so Astemir's riding pose drives torso/limbs cleanly.
+    for part in ["body", "right_arm", "left_arm", "right_leg", "left_leg"] {
+        let pose = p.get(part);
+        pose[3] = 0.0;
+        pose[4] = 0.0;
+        pose[5] = 0.0;
+    }
+    if let Some(anim) = anims.get(anim_name).or_else(|| anims.get("therimoss.idle")) {
+        apply_player_astemir_anim(anim, s.age / 20.0, 1.0, p);
+    }
+}
+
+/// Applies Archie's Dinosaurs `player/attachable/therimoss_claws.astemiranim` onto a player's `Poses`.
+pub fn anim_player_theri_claws(m: &Mob, s: &State, p: &mut Poses) {
+    static ANIMS: OnceLock<HashMap<String, AstemirAnim>> = OnceLock::new();
+    let anims = ANIMS.get_or_init(|| {
+        compile_player_anims(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/therimoss_claws.astemiranim"
+        ))
+    });
+    match m.extra.ints[7] {
+        1 => {
+            if let Some(anim) = anims.get("theri_claws.attack_third_person") {
+                let time = if s.swing > 0.0 {
+                    s.swing * anim.length
+                } else {
+                    s.age / 20.0
+                };
+                apply_player_astemir_anim(anim, time, 1.0, p);
+            }
+        }
+        2 => {
+            if let Some(anim) = anims.get("theri_claws.slide_third_person") {
+                apply_player_astemir_anim(anim, s.age / 20.0, 1.0, p);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn compile_astemir(json_src: &str) -> CompiledAstemir {
     let file: AstemirFile = serde_json::from_str(json_src).expect("valid astemir model json");
     let tex = [file.texture_width.max(1.0), file.texture_height.max(1.0)];

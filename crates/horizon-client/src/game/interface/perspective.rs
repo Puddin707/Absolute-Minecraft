@@ -563,10 +563,49 @@ impl Game<'_> {
         let bed = self.sleeping.map_or(0, |head| self.bed_facing(head));
         let spectator = self.spectator();
         let ridden = self.ridden_body();
+        let theri_ride_pose = self
+            .riding
+            .and_then(|id| self.mobs.iter().find(|v| v.id == id))
+            .filter(|v| v.kind.id == "ec_ad:therimoss")
+            .map_or(0, |v| {
+                if v.death_time > 0 {
+                    8
+                } else if v.extra.ints[1] > 0 {
+                    7
+                } else if v.extra.flag2 {
+                    4
+                } else if !v.on_ground && v.velocity.y > 0.05 {
+                    5
+                } else if !v.on_ground && v.velocity.y < -0.05 {
+                    6
+                } else if (v.velocity.x * v.velocity.x + v.velocity.z * v.velocity.z) > 0.04 {
+                    3
+                } else if (v.velocity.x * v.velocity.x + v.velocity.z * v.velocity.z) > 0.002 {
+                    2
+                } else {
+                    1
+                }
+            });
+        let theri_claw_pose = if main
+            .as_ref()
+            .is_some_and(|s| s.item.starts_with("ec_ad:theri_claw_"))
+        {
+            if swinging {
+                1
+            } else if crouching && (velocity.x * velocity.x + velocity.z * velocity.z) > 0.01 {
+                2
+            } else {
+                0
+            }
+        } else {
+            0
+        };
         let Some(m) = self.player_model.as_mut() else {
             return;
         };
         m.extra.ints[1] = bed;
+        m.extra.ints[6] = theri_ride_pose;
+        m.extra.ints[7] = theri_claw_pose;
         m.extra.model_scale = scale;
         m.set_nameplate(nameplate);
         // The crouch flag is still last tick's here.
@@ -702,8 +741,7 @@ impl Game<'_> {
                 carried,
                 crate::game::builtin_carry_on::CarriedObject::Mob { .. }
             );
-            let x: f32 =
-                1.0 + if crouching { -0.2 } else { 0.0 } + if is_mob { 0.3 } else { 0.0 };
+            let x: f32 = 1.0 + if crouching { -0.2 } else { 0.0 } + if is_mob { 0.3 } else { 0.0 };
             let z: f32 = 0.05;
             let width = self.carried_render_width();
             let offset = ((width - 1.0) / 1.5).min(0.2);
