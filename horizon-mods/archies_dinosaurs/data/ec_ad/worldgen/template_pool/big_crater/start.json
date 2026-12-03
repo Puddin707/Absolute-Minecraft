@@ -1,0 +1,50 @@
+{
+    "fallback":  "minecraft:empty",
+    "elements":  [
+                     {
+                         "weight":  1,
+                         "element":  {
+                                         "element_type":  "minecraft:single_pool_element",
+                                         "location":  "ec_ad:crater/big_crater_1",
+                                         "projection":  "rigid",
+                                         "processors":  "minecraft:empty"
+                                     }
+                     },
+                     {
+                         "weight":  1,
+                         "element":  {
+                                         "element_type":  "minecraft:single_pool_element",
+                                         "location":  "ec_ad:crater/big_crater_2",
+                                         "projection":  "rigid",
+                                         "processors":  "minecraft:empty"
+                                     }
+                     },
+                     {
+                         "weight":  1,
+                         "element":  {
+                                         "element_type":  "minecraft:single_pool_element",
+                                         "location":  "ec_ad:crater/big_crater_3",
+                                         "projection":  "rigid",
+                                         "processors":  "minecraft:empty"
+                                     }
+                     },
+                     {
+                         "weight":  1,
+                         "element":  {
+                                         "element_type":  "minecraft:single_pool_element",
+                                         "location":  "ec_ad:crater/big_crater_4",
+                                         "projection":  "rigid",
+                                         "processors":  "minecraft:empty"
+                                     }
+                     },
+                     {
+                         "weight":  1,
+                         "element":  {
+                                         "element_type":  "minecraft:single_pool_element",
+                                         "location":  "ec_ad:crater/big_crater_5",
+                                         "projection":  "rigid",
+                                         "processors":  "minecraft:empty"
+                                     }
+                     }
+                 ]
+}

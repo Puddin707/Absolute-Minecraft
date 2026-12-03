@@ -1,0 +1,23 @@
+{
+    "fallback":  "minecraft:empty",
+    "elements":  [
+                     {
+                         "weight":  9,
+                         "element":  {
+                                         "element_type":  "minecraft:single_pool_element",
+                                         "location":  "ec_ad:lushsaur",
+                                         "projection":  "rigid",
+                                         "processors":  "minecraft:empty"
+                                     }
+                     },
+                     {
+                         "weight":  1,
+                         "element":  {
+                                         "element_type":  "minecraft:single_pool_element",
+                                         "location":  "ec_ad:lushsaur_kid",
+                                         "projection":  "rigid",
+                                         "processors":  "minecraft:empty"
+                                     }
+                     }
+                 ]
+}
