@@ -259,7 +259,9 @@ impl CitadelBookState {
     }
 
     pub(crate) fn entry_name(&self) -> &str {
-        self.current_json.strip_suffix(".json").unwrap_or(&self.current_json)
+        self.current_json
+            .strip_suffix(".json")
+            .unwrap_or(&self.current_json)
     }
 
     pub(crate) fn page_count(&self) -> usize {
@@ -368,9 +370,13 @@ impl Game<'_> {
                 return Some(p);
             }
         }
+        let folder = match ns {
+            "ec_ad" => "archies_dinosaurs",
+            other => other,
+        };
         let private_builtin = horizon_client::logging::private_home()
             .join("builtin-mods")
-            .join(ns)
+            .join(folder)
             .join("assets")
             .join(ns);
         if private_builtin.is_dir() {
@@ -383,7 +389,11 @@ impl Game<'_> {
             }
         }
         for base in bases {
-            let p = base.join("horizon-mods").join(ns).join("assets").join(ns);
+            let p = base
+                .join("horizon-mods")
+                .join(folder)
+                .join("assets")
+                .join(ns);
             if p.is_dir() {
                 return Some(p);
             }
@@ -546,7 +556,8 @@ impl Game<'_> {
                     if ws.page != cur_page {
                         continue;
                     }
-                    let same_col = (ws.x < 90.0 && x_index < 90.0) || (ws.x >= 90.0 && x_index >= 90.0);
+                    let same_col =
+                        (ws.x < 90.0 && x_index < 90.0) || (ws.x >= 90.0 && x_index >= 90.0);
                     if !same_col {
                         continue;
                     }
@@ -662,7 +673,8 @@ impl Game<'_> {
         let (w, h) = (batch.width, batch.height);
         let (k, l) = book_origin(w, h);
         let (mx, my) = self.cursor;
-        let hover = |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+        let hover =
+            |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
         let accent = rgb_abgr(state.binding_rgb);
         let title_color = rgb_abgr(0xBAAC98);
         let text_color = rgb_abgr(0x303030);
@@ -983,7 +995,8 @@ impl Game<'_> {
         let b = HudBatch::new(size, self.settings.gui_scale_inputs());
         let (k, l) = book_origin(b.width, b.height);
         let (mx, my) = self.cursor;
-        let inside = |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+        let inside =
+            |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
 
         let mut action_turn: Option<bool> = None;
         let mut action_nav: Option<String> = None;
