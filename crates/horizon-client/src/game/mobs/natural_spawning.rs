@@ -437,6 +437,27 @@ fn alexs_mobs_placement_check(
     }
 }
 
+fn ec_ad_placement_check(
+    level: &Level<'_, &Game<'_>>,
+    entity: &str,
+    at: [i32; 3],
+    vanilla: bool,
+) -> bool {
+    let [x, y, z] = at;
+    let facts = level.facts();
+    let below_facts = facts.get(level.state(x, y - 1, z));
+    match entity {
+        "ec_ad:coralosaur" => {
+            facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
+                && facts.get(level.state(x, y + 1, z)).fluid == horizon_client::blocks::Fluid::Water
+        }
+        "ec_ad:lushsaur" | "ec_ad:obsidiceratops" | "ec_ad:sculkraptor" | "ec_ad:chorusoatl" => {
+            below_facts.can_occlude
+        }
+        _ => vanilla,
+    }
+}
+
 impl LevelHost for &Game<'_> {
     fn mobs(&self) -> &[Mob] {
         &self.mobs
@@ -457,6 +478,8 @@ impl LevelHost for &Game<'_> {
     ) -> bool {
         let vanilla = if entity.starts_with("alexsmobs:") {
             alexs_mobs_placement_check(level, entity, at, vanilla)
+        } else if entity.starts_with("ec_ad:") {
+            ec_ad_placement_check(level, entity, at, vanilla)
         } else {
             vanilla
         };
