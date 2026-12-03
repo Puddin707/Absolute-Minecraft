@@ -355,6 +355,93 @@ fn scale_vertices_around(batch: &mut HudBatch, start: usize, ox: f32, oy: f32, s
     }
 }
 
+fn embedded_ec_ad_book_file(rel: &str) -> Option<&'static str> {
+    match rel {
+        "root.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/root.json"
+        )),
+        "amber_and_totems.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/amber_and_totems.json"
+        )),
+        "chorusoatl.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/chorusoatl.json"
+        )),
+        "coralosaur.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/coralosaur.json"
+        )),
+        "lushsaur.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/lushsaur.json"
+        )),
+        "obsidiceratops.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/obsidiceratops.json"
+        )),
+        "sculkraptor.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/sculkraptor.json"
+        )),
+        "sculksaur.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/sculksaur.json"
+        )),
+        "therimoss.json" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/therimoss.json"
+        )),
+        "en_us/root.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/root.txt"
+        )),
+        "en_us/amber_and_totems.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/amber_and_totems.txt"
+        )),
+        "en_us/chorusoatl.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/chorusoatl.txt"
+        )),
+        "en_us/coralosaur.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/coralosaur.txt"
+        )),
+        "en_us/lushsaur.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/lushsaur.txt"
+        )),
+        "en_us/obsidiceratops.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/obsidiceratops.txt"
+        )),
+        "en_us/sculkraptor.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/sculkraptor.txt"
+        )),
+        "en_us/sculksaur.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/sculksaur.txt"
+        )),
+        "en_us/therimoss.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/en_us/therimoss.txt"
+        )),
+        "vi_vn/root.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/root.txt"
+        )),
+        "vi_vn/amber_and_totems.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/amber_and_totems.txt"
+        )),
+        "vi_vn/chorusoatl.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/chorusoatl.txt"
+        )),
+        "vi_vn/coralosaur.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/coralosaur.txt"
+        )),
+        "vi_vn/lushsaur.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/lushsaur.txt"
+        )),
+        "vi_vn/obsidiceratops.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/obsidiceratops.txt"
+        )),
+        "vi_vn/sculkraptor.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/sculkraptor.txt"
+        )),
+        "vi_vn/sculksaur.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/sculksaur.txt"
+        )),
+        "vi_vn/therimoss.txt" => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/book/dinosaur_guidebook/vi_vn/therimoss.txt"
+        )),
+        _ => None,
+    }
+}
+
 impl Game<'_> {
     /// Locates the mod asset directory containing `assets/<ns>/book/...`.
     fn citadel_asset_root(&self, ns: &str) -> Option<PathBuf> {
@@ -413,13 +500,22 @@ impl Game<'_> {
         state.active_entity_links.clear();
         state.max_pages = 0;
 
-        let Some(root) = self.citadel_asset_root(&state.namespace) else {
+        let book_root = self
+            .citadel_asset_root(&state.namespace)
+            .map(|r| r.join(&state.book_dir));
+        let raw_json = book_root
+            .as_ref()
+            .and_then(|br| std::fs::read_to_string(br.join(&state.current_json)).ok())
+            .or_else(|| {
+                (state.namespace == "ec_ad")
+                    .then(|| embedded_ec_ad_book_file(&state.current_json).map(str::to_owned))
+                    .flatten()
+            })
+            .unwrap_or_default();
+        if raw_json.is_empty() {
             state.page_data = Some(BookPage::default());
             return;
-        };
-        let book_root = root.join(&state.book_dir);
-        let json_path = book_root.join(&state.current_json);
-        let raw_json = std::fs::read_to_string(&json_path).unwrap_or_default();
+        }
         let page: BookPage = serde_json::from_str(&raw_json).unwrap_or_default();
 
         // Filter `entity_buttons` to creatures currently registered in the game.
@@ -527,10 +623,24 @@ impl Game<'_> {
 
         // Read localized `.txt`, falling back to `en_us/`.
         if !page.text.is_empty() {
-            let localized = book_root.join(&lang).join(&page.text);
-            let fallback = book_root.join("en_us").join(&page.text);
-            let raw_txt = std::fs::read_to_string(&localized)
-                .or_else(|_| std::fs::read_to_string(&fallback))
+            let loc_rel = format!("{lang}/{}", page.text);
+            let en_rel = format!("en_us/{}", page.text);
+            let raw_txt = book_root
+                .as_ref()
+                .and_then(|br| {
+                    std::fs::read_to_string(br.join(&lang).join(&page.text))
+                        .or_else(|_| std::fs::read_to_string(br.join("en_us").join(&page.text)))
+                        .ok()
+                })
+                .or_else(|| {
+                    (state.namespace == "ec_ad")
+                        .then(|| {
+                            embedded_ec_ad_book_file(&loc_rel)
+                                .or_else(|| embedded_ec_ad_book_file(&en_rel))
+                                .map(str::to_owned)
+                        })
+                        .flatten()
+                })
                 .unwrap_or_default();
             let font = &self.gui.atlas.font;
             let mut words: Vec<&str> = Vec::new();
