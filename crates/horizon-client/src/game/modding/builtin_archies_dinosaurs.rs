@@ -578,7 +578,20 @@ impl Game<'_> {
                     }
                 }
                 if sneaking && !self.mobs[idx].is_baby() {
-                    self.open_mount_menu(idx);
+                    if held_item == "minecraft:stick" {
+                        let sit = !self.mobs[idx].extra.sitting;
+                        self.mobs[idx].extra.sitting = sit;
+                        self.mobs[idx].extra.sitting_pose = sit;
+                        self.mobs[idx].nav_stop();
+                        self.emit_sound(
+                            "ec_ad:therimoss.idle",
+                            at,
+                            0.85,
+                            if sit { 0.85 } else { 1.1 },
+                        );
+                    } else {
+                        self.open_mount_menu(idx);
+                    }
                 } else if self.mobs[idx].is_baby() {
                     let sit = !self.mobs[idx].extra.sitting;
                     self.mobs[idx].extra.sitting = sit;
@@ -1949,29 +1962,38 @@ impl Game<'_> {
         }
 
         for (attacker_id, tid, from) in theri_throws {
-            let claw_bonus = self
+            let claw_tier = self
                 .mobs
                 .iter()
                 .find(|m| m.id == attacker_id)
-                .map_or(0.0, |m| 1.5 * f32::from(m.extra.ints[2] as i16));
-            let hit = self.mob_hits_mob(
-                tid,
-                6.0 + claw_bonus,
-                Damage {
-                    kind: DamageKind::MobAttack,
-                    attacker: Some(Who::Mob(attacker_id)),
-                    from: Some([from.x, from.y, from.z]),
-                    attacker_species: None,
-                },
+                .map_or(0, |m| m.extra.ints[2]);
+            let Some(target_pos) = self
+                .mobs
+                .iter()
+                .find(|m| m.id == tid && m.alive() && !m.removed)
+                .map(|m| m.position)
+            else {
+                continue;
+            };
+            let start = Vec3::new(from.x, from.y + 2.2, from.z);
+            let dx = target_pos.x - start.x;
+            let dy = (target_pos.y + 0.8) - start.y;
+            let dz = target_pos.z - start.z;
+            let horiz = (dx * dx + dz * dz).sqrt();
+            let mut proj = horizon_client::projectiles::Projectile::new(
+                horizon_client::projectiles::ProjectileKind::Thrown(
+                    horizon_client::projectiles::therimoss_projectile(claw_tier),
+                ),
+                start,
+                Some(Who::Mob(attacker_id)),
             );
-            if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
-                let dx = t.position.x - from.x;
-                let dz = t.position.z - from.z;
-                let d = (dx * dx + dz * dz).sqrt().max(1e-4);
-                t.velocity.x += (dx / d) * 0.5;
-                t.velocity.y += 0.25;
-                t.velocity.z += (dz / d) * 0.5;
-            }
+            proj.item = Some(ItemStack::new("ec_ad:mossy_claw", 1));
+            let mut rng =
+                horizon_core::random::EntityRandom::own(horizon_core::random::LegacyRandom::new(
+                    self.world.game_time ^ i64::from(attacker_id),
+                ));
+            proj.shoot(&mut rng, [dx, dy + horiz * 0.2, dz], 1.5, 1.0);
+            self.add_projectile(proj);
         }
         for (attacker_id, tid, from) in obsidi_charges {
             let hit = self.mob_hits_mob(

@@ -1994,7 +1994,7 @@ fn paints_with_jem(layers: &[Layer], i: usize, body: [&str; 2]) -> bool {
 /// the body draws it (the vanilla animation, then the pack's own), with the `attachments`
 /// anchors its bones declare. Everything that anchors to a mob — an item in its hand, a
 /// block on its head — walks the same tree the player saw.
-fn posed_body(
+pub fn posed_body(
     m: &Mob,
     alpha: f32,
     data: &MobData,
@@ -2337,7 +2337,16 @@ fn render_visible(
                 * glam::Mat4::from_rotation_x((60.0 * dance * 0.2).to_radians())
                 * glam::Mat4::from_scale(glam::Vec3::splat(0.8));
             let sombrero_poses = Poses::new(&sombrero);
-            draw(&sombrero, t, &sombrero_poses, uv, 0xFFFF_FFFF, light, overlay, out);
+            draw(
+                &sombrero,
+                t,
+                &sombrero_poses,
+                uv,
+                0xFFFF_FFFF,
+                light,
+                overlay,
+                out,
+            );
         }
     }
     // One Poses refilled for every layer (armour draws up to seven): it keeps
@@ -2357,10 +2366,12 @@ fn render_visible(
             Some(custom) => custom.model.clone(),
             None => match m.kind.layer(&layer.model) {
                 Some(part) => part.clone(),
-                None if layer.model.starts_with("alexsmobs:") => match super::citadel::model(&m.kind.id) {
-                    Some(part) => part,
-                    None => continue,
-                },
+                None if layer.model.starts_with("alexsmobs:") => {
+                    match super::citadel::model(&m.kind.id) {
+                        Some(part) => part,
+                        None => continue,
+                    }
+                }
                 None => continue,
             },
         };

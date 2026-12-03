@@ -432,12 +432,11 @@ impl Game<'_> {
                     block_name,
                     ..
                 } => {
-                    let visual_id = match crate::game::builtin_carry_on::carry_on_model_override(
-                        block_name,
-                    ) {
-                        Some((_, id)) => id.to_owned(),
-                        None => block_name.clone(),
-                    };
+                    let visual_id =
+                        match crate::game::builtin_carry_on::carry_on_model_override(block_name) {
+                            Some((_, id)) => id.to_owned(),
+                            None => block_name.clone(),
+                        };
                     let render_stack = ItemStack::new(&visual_id, 1);
                     let rot_y = if carried.is_chest() {
                         std::f32::consts::PI
@@ -445,7 +444,11 @@ impl Game<'_> {
                         0.0
                     };
                     let t = world_base
-                        * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.88 + crouch_y, -0.52))
+                        * glam::Mat4::from_translation(glam::Vec3::new(
+                            0.0,
+                            0.88 + crouch_y,
+                            -0.52,
+                        ))
                         * glam::Mat4::from_rotation_y(rot_y)
                         * glam::Mat4::from_scale(glam::Vec3::splat(0.58));
                     let state = self.resolve_item_in_hand(
@@ -500,11 +503,8 @@ impl Game<'_> {
                         * glam::Mat4::from_rotation_y(std::f32::consts::PI)
                         * glam::Mat4::from_scale(glam::Vec3::splat(scale));
                     let atlas_sprites = &self.gui.atlas.sprites;
-                    let lookup = |name: &str| {
-                        atlas_sprites
-                            .get(name)
-                            .map(|r| [r.u0, r.v0, r.u1, r.v1])
-                    };
+                    let lookup =
+                        |name: &str| atlas_sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
                     render::render_posed(
                         &cmob,
                         alpha as f32,
@@ -555,6 +555,58 @@ impl Game<'_> {
                             * glam::Mat4::from_scale(glam::Vec3::splat(1.4))
                             * glam::Mat4::from_rotation_x(rx.to_radians())
                             * glam::Mat4::from_rotation_z(rz.to_radians());
+                        if lit
+                            && let Some(skinned) = skin.as_deref_mut()
+                            && self.skin_item_into(&state, t, light, skinned)
+                        {
+                            continue;
+                        }
+                        if lit {
+                            self.submit_item_world(&state, t, light, out);
+                        } else {
+                            self.submit_item_unlit(&state, t, light, out);
+                        }
+                    }
+                }
+            }
+        }
+        // Archie's Dinosaurs `ec_ad:therimoss`: equipped claws rendered on `hand_left` and `hand_right`.
+        if mob.kind.id == "ec_ad:therimoss" && mob.extra.ints[2] > 0 {
+            let claw_id = match mob.extra.ints[2] {
+                1 => Some("ec_ad:theri_claw_copper"),
+                2 => Some("ec_ad:theri_claw_iron"),
+                3 => Some("ec_ad:theri_claw_gold"),
+                4 => Some("ec_ad:theri_claw_diamond"),
+                5 => Some("ec_ad:theri_claw_netherite"),
+                _ => None,
+            };
+            if let Some(claw_id) = claw_id {
+                let alpha32 = alpha as f32;
+                let base = render::base_transform(mob, alpha32, camera);
+                let (model, poses, _) = render::posed_body(mob, alpha32, self.res.mob_data());
+                let claw_stack = ItemStack::new(claw_id, 1);
+                let owner = super::item_draw::owner_at(
+                    [mob.position.x, mob.position.y, mob.position.z],
+                    mob.body_yaw,
+                    &mob.kind.id,
+                );
+                let state = self.resolve_item_in_hand(
+                    &claw_stack,
+                    horizon_assets::item_model::DisplayContext::ThirdPersonRightHand,
+                    Some(&owner),
+                    mob.id as i32 + 23,
+                    horizon_client::cit::Hand::Main,
+                );
+                for (part_name, rx, ry) in [
+                    ("hand_right", -90.0_f32, 0.0_f32),
+                    ("hand_left", -90.0_f32, 180.0_f32),
+                ] {
+                    if let Some(hm) = render::part_matrix(&model, base, &poses, part_name, 0.0) {
+                        let t = hm
+                            * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.9, -0.05))
+                            * glam::Mat4::from_rotation_x(rx.to_radians())
+                            * glam::Mat4::from_rotation_y(ry.to_radians())
+                            * glam::Mat4::from_scale(glam::Vec3::splat(1.8));
                         if lit
                             && let Some(skinned) = skin.as_deref_mut()
                             && self.skin_item_into(&state, t, light, skinned)
@@ -667,7 +719,8 @@ impl Game<'_> {
                 _ if matches!(
                     mob.kind.id.as_str(),
                     "alexsmobs:crow" | "alexsmobs:grizzly_bear" | "alexsmobs:raccoon"
-                ) => {
+                ) =>
+                {
                     (Context::Ground, 7)
                 }
                 (Species::Panda | Species::Fox | Species::Witch | Species::Dolphin, _) => {

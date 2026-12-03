@@ -159,20 +159,49 @@ static MOSQUITO_SPIT_PROJ: ThrownType = ThrownType {
     damage: 4.0,
     slot: usize::MAX,
 };
+const THERIMOSS_PROJ_0: ThrownType = ThrownType {
+    id: "ec_ad:therimoss_projectile",
+    item: "ec_ad:mossy_claw",
+    damage: 6.0,
+    slot: usize::MAX,
+};
+static THERIMOSS_PROJS: [ThrownType; 6] = [
+    THERIMOSS_PROJ_0,
+    ThrownType {
+        damage: 7.5,
+        ..THERIMOSS_PROJ_0
+    },
+    ThrownType {
+        damage: 9.0,
+        ..THERIMOSS_PROJ_0
+    },
+    ThrownType {
+        damage: 10.5,
+        ..THERIMOSS_PROJ_0
+    },
+    ThrownType {
+        damage: 12.0,
+        ..THERIMOSS_PROJ_0
+    },
+    ThrownType {
+        damage: 13.5,
+        ..THERIMOSS_PROJ_0
+    },
+];
+/// Built-in `ec_ad:therimoss_projectile` thrown type scaled by equipped claw tier (`0..=5`).
+pub fn therimoss_projectile(claw_tier: i32) -> &'static ThrownType {
+    &THERIMOSS_PROJS[claw_tier.clamp(0, 5) as usize]
+}
 /// the mod type with entity type `id`; out of line, as vanilla's never are.
 #[cold]
 #[inline(never)]
 pub fn thrown_type(id: &str) -> Option<&'static ThrownType> {
-    thrown_types()
-        .iter()
-        .find(|t| t.id == id)
-        .or(match id {
-            "alexsmobs:cockroach_ootheca" | "alexsmobs:cockroach_egg" => {
-                Some(&COCKROACH_OOTHECA_PROJ)
-            }
-            "alexsmobs:mosquito_spit" => Some(&MOSQUITO_SPIT_PROJ),
-            _ => None,
-        })
+    thrown_types().iter().find(|t| t.id == id).or(match id {
+        "alexsmobs:cockroach_ootheca" | "alexsmobs:cockroach_egg" => Some(&COCKROACH_OOTHECA_PROJ),
+        "alexsmobs:mosquito_spit" => Some(&MOSQUITO_SPIT_PROJ),
+        "ec_ad:therimoss_projectile" => Some(&THERIMOSS_PROJS[0]),
+        _ => None,
+    })
 }
 /// the mod type `item` throws (the first in registry order).
 #[cold]
