@@ -58,7 +58,7 @@ impl Game<'_> {
         let kinetic =
             horizon_client::spear::UseTiming::of_stack(stack, info.and_then(|i| i.kinetic_timing));
         let fixed = match &*stack.item {
-            "minecraft:bow" => Some(UseAnimation::Bow),
+            "minecraft:bow" | "ec_ad:rib_bow" | "ec_ad:sculk_bow" => Some(UseAnimation::Bow),
             "minecraft:crossbow" => Some(UseAnimation::Crossbow),
             "minecraft:trident" => Some(UseAnimation::Trident),
             "minecraft:brush" => Some(UseAnimation::Brush),
@@ -133,7 +133,12 @@ impl Game<'_> {
         let info = self.items().get(&stack.item);
         let (patched_ticks, patched_blocks) = horizon_client::item_sync::patched_use(stack);
         let mut duration = match &*stack.item {
-            "minecraft:bow" | "minecraft:crossbow" | "minecraft:trident" | "alexsmobs:blood_sprayer" => 72_000,
+            "minecraft:bow"
+            | "ec_ad:rib_bow"
+            | "ec_ad:sculk_bow"
+            | "minecraft:crossbow"
+            | "minecraft:trident"
+            | "alexsmobs:blood_sprayer" => 72_000,
             "minecraft:spyglass" => 1200,
             "minecraft:brush" => 200,
             _ if info.is_some_and(|i| i.bundle) => 200,
@@ -1638,13 +1643,8 @@ mod finish_remainder_tests {
         assert_eq!(&*left.item, "minecraft:bowl");
 
         let plain = ItemStack::new("minecraft:mushroom_stew", 1);
-        let left = finish_remaining(
-            &plain,
-            Some("minecraft:glass_bottle".into()),
-            false,
-            true,
-        )
-        .unwrap();
+        let left =
+            finish_remaining(&plain, Some("minecraft:glass_bottle".into()), false, true).unwrap();
         assert_eq!(&*left.item, "minecraft:glass_bottle");
 
         let mut removed = plain.clone();
@@ -1653,7 +1653,8 @@ mod finish_remainder_tests {
             Some(Tag::compound(Vec::<(&str, Tag)>::new())),
         );
         assert!(
-            finish_remaining(&removed, Some("minecraft:glass_bottle".into()), false, true).is_none()
+            finish_remaining(&removed, Some("minecraft:glass_bottle".into()), false, true)
+                .is_none()
         );
     }
 }

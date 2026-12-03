@@ -70,7 +70,7 @@ impl Game<'_> {
         let using = self.using.and_then(|(slot, ticks)| {
             let stack = self.stack_in(slot)?;
             let item = match &*stack.item {
-                "minecraft:bow" => UseItem::Bow,
+                "minecraft:bow" | "ec_ad:rib_bow" | "ec_ad:sculk_bow" => UseItem::Bow,
                 "minecraft:spyglass" => UseItem::Spyglass,
                 _ => UseItem::Other,
             };

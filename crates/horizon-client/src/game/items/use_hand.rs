@@ -71,11 +71,7 @@ impl Game<'_> {
         }
 
         // Native Carry On: pick up block with empty hands + sneak (Shift + Right-Click)
-        if self.carried_object.is_none()
-            && self.hand == Hand::Main
-            && sneaking
-            && !hands_full
-        {
+        if self.carried_object.is_none() && self.hand == Hand::Main && sneaking && !hands_full {
             if let Some(hit) = block_hit {
                 if self.try_carry_on_pick_up_block(hit) {
                     return Ok(true);
@@ -596,7 +592,12 @@ impl Game<'_> {
             self.use_instrument(&stack);
             return Ok(true);
         }
-        if !on_block && &*stack.item == "minecraft:bow" {
+        if !on_block
+            && matches!(
+                &*stack.item,
+                "minecraft:bow" | "ec_ad:rib_bow" | "ec_ad:sculk_bow"
+            )
+        {
             // BowItem.use: ArrowNockEvent, then FAIL without ammunition.
             let found_projectile = self.get_projectile(&stack).is_some();
             let has_ammo = found_projectile || self.creative;
@@ -706,8 +707,8 @@ impl Game<'_> {
         if Self::is_two_block_waystone_item(&stack.item) {
             let top_pos = BlockPos::new(pos.x, pos.y + 1, pos.z);
             let top_state = self.world.block(pos.x, pos.y + 1, pos.z);
-            let can_place_top = self.res.facts().is_air(top_state)
-                || self.res.facts().get(top_state).replaceable;
+            let can_place_top =
+                self.res.facts().is_air(top_state) || self.res.facts().get(top_state).replaceable;
             if !can_place_top {
                 // Not enough room for 2-block tall pillar: remove base and cancel
                 let air = self.world.air;
@@ -755,15 +756,18 @@ impl Game<'_> {
                     });
                     self.set_block([pos.x, pos.y, pos.z], lower_state.0 as i32, false);
                 }
-                self.with_level(|b, level, ticks| b.set_block(level, ticks, top_pos, upper_state, 3));
+                self.with_level(|b, level, ticks| {
+                    b.set_block(level, ticks, top_pos, upper_state, 3)
+                });
                 self.set_block(
                     [top_pos.x, top_pos.y, top_pos.z],
                     upper_state.0 as i32,
                     false,
                 );
                 let _ = self.process_level_events();
-                if let Some(kind @ crate::game::builtin_waystones::WaystoneKind::Sharestone { .. }) =
-                    Self::classify_waystone_block_name(&stack.item)
+                if let Some(
+                    kind @ crate::game::builtin_waystones::WaystoneKind::Sharestone { .. },
+                ) = Self::classify_waystone_block_name(&stack.item)
                 {
                     self.ensure_special_waystone_registered([pos.x, pos.y, pos.z], &kind);
                 }

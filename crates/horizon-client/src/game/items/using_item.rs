@@ -145,7 +145,10 @@ impl Game<'_> {
         if self.tick_drinking(slot, ticks, &stack) {
             return;
         }
-        if &*stack.item == "minecraft:bow" {
+        if matches!(
+            &*stack.item,
+            "minecraft:bow" | "ec_ad:rib_bow" | "ec_ad:sculk_bow"
+        ) {
             self.using = Some((slot, ticks + 1));
             return;
         }
@@ -251,7 +254,9 @@ impl Game<'_> {
         let canceled = !hand_changed && !self.use_item_stopped(stack, ticks);
         let (release, spyglass) = item_use::release_parts(canceled, hand_changed);
         match &*stack.item {
-            "minecraft:bow" if release => self.release_bow(stack, self.ticks_held(stack, ticks)),
+            "minecraft:bow" | "ec_ad:rib_bow" | "ec_ad:sculk_bow" if release => {
+                self.release_bow(stack, self.ticks_held(stack, ticks))
+            }
             "minecraft:trident" if release => self.release_trident(self.ticks_held(stack, ticks)),
             "minecraft:spyglass" if spyglass => self.stop_spyglass(),
             _ => {}

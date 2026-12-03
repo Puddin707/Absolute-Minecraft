@@ -10,12 +10,12 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::{Mutex, OnceLock};
 
-#[path = "citadel/pack1_models.rs"]
-pub mod pack1_models;
-#[path = "citadel/pack1_ai.rs"]
-pub mod pack1_ai;
 #[path = "citadel/astemir.rs"]
 pub mod astemir;
+#[path = "citadel/pack1_ai.rs"]
+pub mod pack1_ai;
+#[path = "citadel/pack1_models.rs"]
+pub mod pack1_models;
 pub use pack1_models::{build_frontier_cap, pose_extra_armor_parts, setup_hand_bald_eagle};
 
 /// Keyframe animation active on a Grizzly Bear (`EntityGrizzlyBear.ANIMATION_*`).
@@ -217,8 +217,7 @@ fn anim_progress(m: &Mob) -> AnimProgress {
                 | "alexsmobs:bald_eagle"
                 | "alexsmobs:blue_jay"
                 | "alexsmobs:crimson_mosquito"
-        )
-    {
+        ) {
         5.0
     } else {
         0.0
@@ -244,7 +243,9 @@ fn anim_progress(m: &Mob) -> AnimProgress {
         meep: m.extra.flag && m.kind.id == "alexsmobs:roadrunner",
         carpet_color,
         is_rigby: m.kind.id == "alexsmobs:raccoon"
-            && m.custom_name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case("rigby")),
+            && m.custom_name
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case("rigby")),
         has_cap: m.kind.id == "alexsmobs:bald_eagle" && m.extra.flag2,
         depressurized: m.kind.id == "alexsmobs:blobfish" && m.extra.flag,
         blobfish_scale: if m.kind.id == "alexsmobs:blobfish" {
@@ -379,7 +380,9 @@ impl BoxBuilder {
         }
         Part {
             name: name.to_owned(),
-            pose: [pos[0], pos[1], pos[2], rot[0], rot[1], rot[2], 1.0, 1.0, 1.0],
+            pose: [
+                pos[0], pos[1], pos[2], rot[0], rot[1], rot[2], 1.0, 1.0, 1.0,
+            ],
             polygons,
             children,
         }
@@ -403,7 +406,13 @@ fn build_grizzly_bear_model() -> Part {
         "left_ear",
         [3.5, -5.0, -3.0],
         [0.0, 0.0, 0.0],
-        &[([-1.5, -2.0, -1.0], [3.0, 2.0, 2.0], [14.0, 17.0], 0.0, false)],
+        &[(
+            [-1.5, -2.0, -1.0],
+            [3.0, 2.0, 2.0],
+            [14.0, 17.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let right_ear = b.part(
@@ -427,14 +436,26 @@ fn build_grizzly_bear_model() -> Part {
         "head",
         [0.0, -0.8, -21.0],
         [0.0, 0.0, 0.0],
-        &[([-5.0, -5.0, -6.0], [10.0, 10.0, 8.0], [57.0, 0.0], 0.0, false)],
+        &[(
+            [-5.0, -5.0, -6.0],
+            [10.0, 10.0, 8.0],
+            [57.0, 0.0],
+            0.0,
+            false,
+        )],
         vec![snout, left_ear, right_ear, hat],
     );
     let midbody = b.part(
         "midbody",
         [0.0, 0.5, -4.0],
         [0.0, 0.0, 0.0],
-        &[([-8.0, -8.5, -6.0], [16.0, 17.0, 12.0], [27.0, 99.0], 0.1, false)],
+        &[(
+            [-8.0, -8.5, -6.0],
+            [16.0, 17.0, 12.0],
+            [27.0, 99.0],
+            0.1,
+            false,
+        )],
         vec![],
     );
     let left_leg = b.part(
@@ -455,7 +476,13 @@ fn build_grizzly_bear_model() -> Part {
         "left_arm",
         [4.5, 4.0, -13.0],
         [0.0, 0.0, 0.0],
-        &[([-3.0, -3.0, -3.0], [6.0, 18.0, 7.0], [74.0, 78.0], 0.0, false)],
+        &[(
+            [-3.0, -3.0, -3.0],
+            [6.0, 18.0, 7.0],
+            [74.0, 78.0],
+            0.0,
+            false,
+        )],
         vec![],
     );
     let microphone = b.part(
@@ -472,7 +499,13 @@ fn build_grizzly_bear_model() -> Part {
         "right_arm",
         [-4.5, 4.0, -13.0],
         [0.0, 0.0, 0.0],
-        &[([-3.0, -3.0, -3.0], [6.0, 18.0, 7.0], [74.0, 78.0], 0.0, true)],
+        &[(
+            [-3.0, -3.0, -3.0],
+            [6.0, 18.0, 7.0],
+            [74.0, 78.0],
+            0.0,
+            true,
+        )],
         vec![microphone],
     );
     let body = b.part(
@@ -480,8 +513,20 @@ fn build_grizzly_bear_model() -> Part {
         [0.0, -19.0, 6.0],
         [0.0, 0.0, 0.0],
         &[
-            ([-7.0, -7.0, -19.0], [14.0, 15.0, 28.0], [0.0, 0.0], 0.0, false),
-            ([-6.0, 8.0, -19.0], [12.0, 3.0, 28.0], [0.0, 44.0], 0.0, false),
+            (
+                [-7.0, -7.0, -19.0],
+                [14.0, 15.0, 28.0],
+                [0.0, 0.0],
+                0.0,
+                false,
+            ),
+            (
+                [-6.0, 8.0, -19.0],
+                [12.0, 3.0, 28.0],
+                [0.0, 44.0],
+                0.0,
+                false,
+            ),
         ],
         vec![midbody, head, left_leg, right_leg, left_arm, right_arm],
     );
@@ -516,8 +561,20 @@ fn build_roadrunner_model() -> Part {
         [0.0, -4.5, -0.8],
         [-0.3491, 0.0, 0.0],
         &[
-            ([-0.5, -0.5, -4.2], [1.0, 1.0, 4.0], [12.0, 14.0], 0.0, false),
-            ([-1.0, -0.1, -2.1], [2.0, 1.0, 2.0], [47.0, 22.0], 0.0, false),
+            (
+                [-0.5, -0.5, -4.2],
+                [1.0, 1.0, 4.0],
+                [12.0, 14.0],
+                0.0,
+                false,
+            ),
+            (
+                [-1.0, -0.1, -2.1],
+                [2.0, 1.0, 2.0],
+                [47.0, 22.0],
+                0.0,
+                false,
+            ),
         ],
         vec![],
     );
@@ -591,16 +648,15 @@ fn build_roadrunner_model() -> Part {
         "body",
         [0.0, -7.0, 0.0],
         [0.0, 0.0, 0.0],
-        &[([-2.0, -2.0, -3.0], [4.0, 4.0, 7.0], [23.0, 14.0], 0.0, false)],
+        &[(
+            [-2.0, -2.0, -3.0],
+            [4.0, 4.0, 7.0],
+            [23.0, 14.0],
+            0.0,
+            false,
+        )],
         vec![
-            left_wing,
-            right_wing,
-            tail,
-            neck,
-            right_spin,
-            left_spin,
-            left_leg,
-            right_leg,
+            left_wing, right_wing, tail, neck, right_spin, left_spin, left_leg, right_leg,
         ],
     );
     b.part("root", [0.0, 24.0, 0.0], [0.0, 0.0, 0.0], &[], vec![body])
@@ -702,17 +758,7 @@ pub fn build_roadrunner_boots(base: &Part) -> Part {
             );
             part.children.push(Part {
                 name: "featherr".to_owned(),
-                pose: [
-                    -1.5,
-                    9.5,
-                    0.4,
-                    0.0,
-                    0.977_384_4,
-                    -0.312_763,
-                    1.0,
-                    1.0,
-                    1.0,
-                ],
+                pose: [-1.5, 9.5, 0.4, 0.0, 0.977_384_4, -0.312_763, 1.0, 1.0, 1.0],
                 polygons,
                 children: Vec::new(),
             });
@@ -729,17 +775,7 @@ pub fn build_roadrunner_boots(base: &Part) -> Part {
             );
             part.children.push(Part {
                 name: "featherl".to_owned(),
-                pose: [
-                    1.5,
-                    9.5,
-                    -0.4,
-                    0.0,
-                    -0.977_384_4,
-                    0.312_763,
-                    1.0,
-                    1.0,
-                    1.0,
-                ],
+                pose: [1.5, 9.5, -0.4, 0.0, -0.977_384_4, 0.312_763, 1.0, 1.0, 1.0],
                 polygons,
                 children: Vec::new(),
             });
@@ -759,8 +795,16 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
     static CROW: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
 
     match id {
-        "alexsmobs:grizzly_bear" => Some(GRIZZLY.get_or_init(|| build_grizzly_bear_model().into()).clone()),
-        "alexsmobs:roadrunner" => Some(ROADRUNNER.get_or_init(|| build_roadrunner_model().into()).clone()),
+        "alexsmobs:grizzly_bear" => Some(
+            GRIZZLY
+                .get_or_init(|| build_grizzly_bear_model().into())
+                .clone(),
+        ),
+        "alexsmobs:roadrunner" => Some(
+            ROADRUNNER
+                .get_or_init(|| build_roadrunner_model().into())
+                .clone(),
+        ),
         "alexsmobs:crow" => Some(CROW.get_or_init(|| build_crow_model().into()).clone()),
         "ec_ad:lushsaur" => Some(astemir::lushsaur_model(false)),
         "ec_ad:lushsaur_baby" => Some(astemir::lushsaur_model(true)),
@@ -811,12 +855,18 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             ("ec_ad:therimoss#main", "ec_ad:entity/therimoss")
         }),
         "ec_ad:obsidiceratops" => Some(if m.is_baby() {
-            ("ec_ad:obsidiceratops_baby#main", "ec_ad:entity/obsidiceratops_baby")
+            (
+                "ec_ad:obsidiceratops_baby#main",
+                "ec_ad:entity/obsidiceratops_baby",
+            )
         } else {
             ("ec_ad:obsidiceratops#main", "ec_ad:entity/obsidiceratops")
         }),
         "ec_ad:sculkraptor" => Some(if m.is_baby() {
-            ("ec_ad:sculkraptor_baby#main", "ec_ad:entity/sculkraptor_baby")
+            (
+                "ec_ad:sculkraptor_baby#main",
+                "ec_ad:entity/sculkraptor_baby",
+            )
         } else {
             ("ec_ad:sculkraptor#main", "ec_ad:entity/sculkraptor")
         }),
@@ -978,7 +1028,8 @@ pub fn chain_wave(
     f1: f32,
 ) {
     let number_of_segments = parts.len() as f32;
-    let offset = ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
+    let offset =
+        ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
     for (i, part) in parts.iter().enumerate() {
         p.get(part)[3] += calculate_rotation(speed, degree, false, offset * i as f32, 0.0, f, f1);
     }
@@ -997,7 +1048,8 @@ pub fn chain_swing(
     f1: f32,
 ) {
     let number_of_segments = parts.len() as f32;
-    let offset = ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
+    let offset =
+        ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
     for (i, part) in parts.iter().enumerate() {
         p.get(part)[4] += calculate_rotation(speed, degree, false, offset * i as f32, 0.0, f, f1);
     }
@@ -1016,7 +1068,8 @@ pub fn chain_flap(
     f1: f32,
 ) {
     let number_of_segments = parts.len() as f32;
-    let offset = ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
+    let offset =
+        ((root_offset * std::f64::consts::PI) / f64::from(2.0 * number_of_segments)) as f32;
     for (i, part) in parts.iter().enumerate() {
         p.get(part)[5] += calculate_rotation(speed, degree, false, offset * i as f32, 0.0, f, f1);
     }
@@ -1287,10 +1340,34 @@ fn anim_grizzly_bear(m: &Mob, s: &State, p: &mut Poses) {
     progress_rotation_prev(p, "body", sit_progress, rad(-80.0), 0.0, 0.0, 10.0);
     progress_rotation_prev(p, "head", sit_progress, rad(80.0), 0.0, 0.0, 10.0);
     progress_position_prev(p, "body", sit_progress, 0.0, 10.0, 0.0, 10.0);
-    progress_rotation_prev(p, "left_leg", sit_progress, 0.0, rad(10.0), rad(-30.0), 10.0);
-    progress_rotation_prev(p, "right_leg", sit_progress, 0.0, rad(-10.0), rad(30.0), 10.0);
+    progress_rotation_prev(
+        p,
+        "left_leg",
+        sit_progress,
+        0.0,
+        rad(10.0),
+        rad(-30.0),
+        10.0,
+    );
+    progress_rotation_prev(
+        p,
+        "right_leg",
+        sit_progress,
+        0.0,
+        rad(-10.0),
+        rad(30.0),
+        10.0,
+    );
     progress_rotation_prev(p, "left_arm", sit_progress, rad(25.0), rad(10.0), 0.0, 10.0);
-    progress_rotation_prev(p, "right_arm", sit_progress, rad(25.0), rad(-10.0), 0.0, 10.0);
+    progress_rotation_prev(
+        p,
+        "right_arm",
+        sit_progress,
+        rad(25.0),
+        rad(-10.0),
+        0.0,
+        10.0,
+    );
     progress_position_prev(p, "head", sit_progress, 0.0, 4.0, -1.0, 10.0);
 
     if stand_progress.max(sit_progress) > 5.0 {
@@ -1302,8 +1379,28 @@ fn anim_grizzly_bear(m: &Mob, s: &State, p: &mut Poses) {
 
     if st.freddy {
         if stand_progress > 0.0 {
-            walk(p, "right_arm", walk_speed, walk_degree, false, 0.0, 0.0, limb_swing, limb_amount);
-            walk(p, "left_arm", walk_speed, walk_degree, true, 0.0, 0.0, limb_swing, limb_amount);
+            walk(
+                p,
+                "right_arm",
+                walk_speed,
+                walk_degree,
+                false,
+                0.0,
+                0.0,
+                limb_swing,
+                limb_amount,
+            );
+            walk(
+                p,
+                "left_arm",
+                walk_speed,
+                walk_degree,
+                true,
+                0.0,
+                0.0,
+                limb_swing,
+                limb_amount,
+            );
         }
         p.get("head")[6..9].copy_from_slice(&[1.2, 1.2, 1.2]);
         p.get("snout")[6..9].copy_from_slice(&[1.4, 1.0, 1.0]);
@@ -1312,8 +1409,24 @@ fn anim_grizzly_bear(m: &Mob, s: &State, p: &mut Poses) {
         progress_position_prev(p, "body", stand_progress, 0.0, 0.0, -5.0, 10.0);
         progress_rotation_prev(p, "body", stand_progress, rad(-90.0), 0.0, 0.0, 10.0);
         progress_rotation_prev(p, "head", stand_progress, rad(90.0), 0.0, 0.0, 10.0);
-        progress_rotation_prev(p, "left_arm", stand_progress, rad(80.0), rad(15.0), 0.0, 10.0);
-        progress_rotation_prev(p, "right_arm", stand_progress, rad(80.0), rad(-15.0), 0.0, 10.0);
+        progress_rotation_prev(
+            p,
+            "left_arm",
+            stand_progress,
+            rad(80.0),
+            rad(15.0),
+            0.0,
+            10.0,
+        );
+        progress_rotation_prev(
+            p,
+            "right_arm",
+            stand_progress,
+            rad(80.0),
+            rad(-15.0),
+            0.0,
+            10.0,
+        );
         progress_position_prev(p, "left_arm", stand_progress, 2.0, 0.0, 0.0, 10.0);
         progress_position_prev(p, "right_arm", stand_progress, -2.0, 0.0, 0.0, 10.0);
         progress_rotation_prev(p, "left_leg", stand_progress, rad(90.0), 0.0, 0.0, 10.0);
@@ -1330,32 +1443,194 @@ fn anim_grizzly_bear(m: &Mob, s: &State, p: &mut Poses) {
         progress_position_prev(p, "head", stand_progress, 0.0, 1.0, -3.0, 10.0);
         progress_rotation_prev(p, "body", stand_progress, rad(-80.0), 0.0, 0.0, 10.0);
         progress_rotation_prev(p, "head", stand_progress, rad(80.0), 0.0, 0.0, 10.0);
-        progress_rotation_prev(p, "left_arm", stand_progress, rad(35.0), rad(-10.0), 0.0, 10.0);
-        progress_rotation_prev(p, "right_arm", stand_progress, rad(35.0), rad(10.0), 0.0, 10.0);
+        progress_rotation_prev(
+            p,
+            "left_arm",
+            stand_progress,
+            rad(35.0),
+            rad(-10.0),
+            0.0,
+            10.0,
+        );
+        progress_rotation_prev(
+            p,
+            "right_arm",
+            stand_progress,
+            rad(35.0),
+            rad(10.0),
+            0.0,
+            10.0,
+        );
     }
 
-    walk(p, "left_leg", walk_speed, walk_degree, false, 0.0, 0.0, limb_swing, limb_amount);
-    bob(p, "left_leg", walk_speed, walk_degree, false, limb_swing, limb_amount);
-    walk(p, "right_leg", walk_speed, walk_degree, true, 0.0, 0.0, limb_swing, limb_amount);
-    bob(p, "left_leg", walk_speed, walk_degree, false, limb_swing, limb_amount);
+    walk(
+        p,
+        "left_leg",
+        walk_speed,
+        walk_degree,
+        false,
+        0.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    bob(
+        p,
+        "left_leg",
+        walk_speed,
+        walk_degree,
+        false,
+        limb_swing,
+        limb_amount,
+    );
+    walk(
+        p,
+        "right_leg",
+        walk_speed,
+        walk_degree,
+        true,
+        0.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    bob(
+        p,
+        "left_leg",
+        walk_speed,
+        walk_degree,
+        false,
+        limb_swing,
+        limb_amount,
+    );
 
     if stand_progress == 0.0 && sit_progress == 0.0 {
-        walk(p, "right_arm", walk_speed, walk_degree, false, 0.0, 0.0, limb_swing, limb_amount);
-        walk(p, "left_arm", walk_speed, walk_degree, true, 0.0, 0.0, limb_swing, limb_amount);
-        flap(p, "midbody", walk_speed, walk_degree * 0.2, false, 1.0, 0.0, limb_swing, limb_amount);
-        flap(p, "body", walk_speed, walk_degree * 0.2, false, 2.0, 0.0, limb_swing, limb_amount);
+        walk(
+            p,
+            "right_arm",
+            walk_speed,
+            walk_degree,
+            false,
+            0.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "left_arm",
+            walk_speed,
+            walk_degree,
+            true,
+            0.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
+        flap(
+            p,
+            "midbody",
+            walk_speed,
+            walk_degree * 0.2,
+            false,
+            1.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
+        flap(
+            p,
+            "body",
+            walk_speed,
+            walk_degree * 0.2,
+            false,
+            2.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
     } else {
-        walk(p, "right_arm", walk_speed, walk_degree * 0.1, false, 0.0, 0.0, limb_swing, limb_amount);
-        walk(p, "left_arm", walk_speed, walk_degree * 0.1, true, 0.0, 0.0, limb_swing, limb_amount);
+        walk(
+            p,
+            "right_arm",
+            walk_speed,
+            walk_degree * 0.1,
+            false,
+            0.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "left_arm",
+            walk_speed,
+            walk_degree * 0.1,
+            true,
+            0.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
         if st.eating {
-            walk(p, "right_arm", eat_speed, eat_degree, true, 1.0, 0.6, s.age, 1.0);
-            walk(p, "left_arm", eat_speed, eat_degree, true, 1.0, 0.6, s.age, 1.0);
-            walk(p, "body", eat_speed, eat_degree * 0.1, true, 2.0, 0.1, s.age, 1.0);
-            walk(p, "head", eat_speed, eat_degree * 0.3, false, 1.0, 0.3, s.age, 1.0);
+            walk(
+                p,
+                "right_arm",
+                eat_speed,
+                eat_degree,
+                true,
+                1.0,
+                0.6,
+                s.age,
+                1.0,
+            );
+            walk(
+                p, "left_arm", eat_speed, eat_degree, true, 1.0, 0.6, s.age, 1.0,
+            );
+            walk(
+                p,
+                "body",
+                eat_speed,
+                eat_degree * 0.1,
+                true,
+                2.0,
+                0.1,
+                s.age,
+                1.0,
+            );
+            walk(
+                p,
+                "head",
+                eat_speed,
+                eat_degree * 0.3,
+                false,
+                1.0,
+                0.3,
+                s.age,
+                1.0,
+            );
         }
     }
-    flap(p, "head", walk_speed, walk_degree * -0.1, false, 2.0, 0.0, limb_swing, limb_amount);
-    bob(p, "body", walk_speed, walk_degree, true, limb_swing, limb_amount);
+    flap(
+        p,
+        "head",
+        walk_speed,
+        walk_degree * -0.1,
+        false,
+        2.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    bob(
+        p,
+        "body",
+        walk_speed,
+        walk_degree,
+        true,
+        limb_swing,
+        limb_amount,
+    );
 
     if m.is_baby() {
         p.get("head")[6..9].copy_from_slice(&[1.75, 1.75, 1.75]);
@@ -1383,17 +1658,113 @@ fn anim_roadrunner(m: &Mob, s: &State, p: &mut Poses) {
     progress_rotation_prev(p, "right_leg", run_progress, rad(-15.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "left_leg", run_progress, rad(-15.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "tail", run_progress, rad(-10.0), 0.0, 0.0, 5.0);
-    progress_rotation_prev(p, "right_wing", run_progress, rad(-10.0), rad(-30.0), rad(40.0), 5.0);
-    progress_rotation_prev(p, "left_wing", run_progress, rad(-10.0), rad(30.0), rad(-40.0), 5.0);
+    progress_rotation_prev(
+        p,
+        "right_wing",
+        run_progress,
+        rad(-10.0),
+        rad(-30.0),
+        rad(40.0),
+        5.0,
+    );
+    progress_rotation_prev(
+        p,
+        "left_wing",
+        run_progress,
+        rad(-10.0),
+        rad(30.0),
+        rad(-40.0),
+        5.0,
+    );
 
-    swing(p, "tail", idle_speed, idle_degree, false, 0.0, 0.0, s.age, 1.0);
-    walk(p, "neck", idle_speed, idle_degree * 0.2, false, 0.0, -0.1, s.age, 1.0);
-    walk(p, "right_leg", walk_speed, walk_degree * 1.2, false, 0.0, 0.0, limb_swing, limb_amount);
-    walk(p, "left_leg", walk_speed, walk_degree * 1.2, true, 0.0, 0.0, limb_swing, limb_amount);
-    walk(p, "right_knee", walk_speed, walk_degree * 0.5, false, 0.0, 0.0, limb_swing, limb_amount);
-    walk(p, "left_knee", walk_speed, walk_degree * 0.5, true, 0.0, 0.0, limb_swing, limb_amount);
-    flap(p, "left_wing", walk_speed, walk_degree, true, 2.0, 0.1, limb_swing, limb_amount);
-    flap(p, "right_wing", walk_speed, walk_degree, false, 2.0, 0.1, limb_swing, limb_amount);
+    swing(
+        p,
+        "tail",
+        idle_speed,
+        idle_degree,
+        false,
+        0.0,
+        0.0,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "neck",
+        idle_speed,
+        idle_degree * 0.2,
+        false,
+        0.0,
+        -0.1,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "right_leg",
+        walk_speed,
+        walk_degree * 1.2,
+        false,
+        0.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    walk(
+        p,
+        "left_leg",
+        walk_speed,
+        walk_degree * 1.2,
+        true,
+        0.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    walk(
+        p,
+        "right_knee",
+        walk_speed,
+        walk_degree * 0.5,
+        false,
+        0.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    walk(
+        p,
+        "left_knee",
+        walk_speed,
+        walk_degree * 0.5,
+        true,
+        0.0,
+        0.0,
+        limb_swing,
+        limb_amount,
+    );
+    flap(
+        p,
+        "left_wing",
+        walk_speed,
+        walk_degree,
+        true,
+        2.0,
+        0.1,
+        limb_swing,
+        limb_amount,
+    );
+    flap(
+        p,
+        "right_wing",
+        walk_speed,
+        walk_degree,
+        false,
+        2.0,
+        0.1,
+        limb_swing,
+        limb_amount,
+    );
 
     let body_rx = p.get("body")[3];
     let ll_rx = p.get("left_leg")[3];
@@ -1403,18 +1774,40 @@ fn anim_roadrunner(m: &Mob, s: &State, p: &mut Poses) {
     let rk_rx = p.get("right_knee")[3];
     p.get("right_foot")[3] = -(rl_rx + rk_rx + body_rx) - PI * 0.5;
 
-    p.get("left_leg")[1] +=
-        1.5 * (((limb_swing * walk_speed) + 2.0).sin() * limb_amount * walk_degree - (limb_amount * walk_degree));
-    p.get("right_leg")[1] +=
-        1.5 * (((-(limb_swing * walk_speed)) - 2.0).sin() * limb_amount * walk_degree - (limb_amount * walk_degree));
+    p.get("left_leg")[1] += 1.5
+        * (((limb_swing * walk_speed) + 2.0).sin() * limb_amount * walk_degree
+            - (limb_amount * walk_degree));
+    p.get("right_leg")[1] += 1.5
+        * (((-(limb_swing * walk_speed)) - 2.0).sin() * limb_amount * walk_degree
+            - (limb_amount * walk_degree));
 
     // Exact `ModelRoadrunner.java:156-162`: airborne wing flutter (`oFlap`/`wingRotation`).
     let f = lerp(m.anim.flap_o, m.anim.flap, s.partial);
     let f1 = lerp(m.anim.flap_speed_o, m.anim.flap_speed, s.partial);
     let wing_swing = (f.sin() + 1.0) * f1;
     let wing_amt = if wing_swing > 0.0 { 1.0 } else { 0.0 };
-    flap(p, "left_wing", 0.95, 0.9, true, 0.0, 0.2, wing_swing, wing_amt);
-    flap(p, "right_wing", 0.95, 0.9, false, 0.0, 0.2, wing_swing, wing_amt);
+    flap(
+        p,
+        "left_wing",
+        0.95,
+        0.9,
+        true,
+        0.0,
+        0.2,
+        wing_swing,
+        wing_amt,
+    );
+    flap(
+        p,
+        "right_wing",
+        0.95,
+        0.9,
+        false,
+        0.0,
+        0.2,
+        wing_swing,
+        wing_amt,
+    );
     face_target(p, s.y_rot, s.x_rot, 1.0, &["neck"]);
 
     if spinny_legs {
@@ -1428,15 +1821,51 @@ fn anim_roadrunner(m: &Mob, s: &State, p: &mut Poses) {
         p.get("left_spin")[6..9].copy_from_slice(&[1.0, wobble_y, wobble_xz]);
         p.get("right_spin")[3] += limb_amount * s.age * 2.0;
         p.get("left_spin")[3] += limb_amount * s.age * 2.0;
-        bob(p, "body", walk_speed, walk_degree * 5.0, true, limb_swing, limb_amount);
+        bob(
+            p,
+            "body",
+            walk_speed,
+            walk_degree * 5.0,
+            true,
+            limb_swing,
+            limb_amount,
+        );
     } else {
         p.visible("right_spin", false);
         p.visible("left_spin", false);
         p.visible("right_leg", true);
         p.visible("left_leg", true);
-        walk(p, "tail", walk_speed, walk_degree, false, 2.0, 0.0, limb_swing, limb_amount);
-        walk(p, "neck", walk_speed, walk_degree * 0.7, false, 1.0, -0.2, limb_swing, limb_amount);
-        bob(p, "body", walk_speed * 2.0, walk_degree * 2.0, false, limb_swing, limb_amount);
+        walk(
+            p,
+            "tail",
+            walk_speed,
+            walk_degree,
+            false,
+            2.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "neck",
+            walk_speed,
+            walk_degree * 0.7,
+            false,
+            1.0,
+            -0.2,
+            limb_swing,
+            limb_amount,
+        );
+        bob(
+            p,
+            "body",
+            walk_speed * 2.0,
+            walk_degree * 2.0,
+            false,
+            limb_swing,
+            limb_amount,
+        );
     }
 
     if m.is_baby() {
@@ -1469,15 +1898,51 @@ fn anim_crow(m: &Mob, s: &State, p: &mut Poses) {
     progress_rotation_prev(p, "leg_left", bite_progress, rad(-25.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "leg_right", bite_progress, rad(-25.0), 0.0, 0.0, 5.0);
 
-    walk(p, "head", idle_speed * 0.7, idle_degree, false, -1.0, 0.05, s.age, 1.0);
-    walk(p, "tail", idle_speed * 0.7, idle_degree, false, 1.0, 0.05, s.age, 1.0);
+    walk(
+        p,
+        "head",
+        idle_speed * 0.7,
+        idle_degree,
+        false,
+        -1.0,
+        0.05,
+        s.age,
+        1.0,
+    );
+    walk(
+        p,
+        "tail",
+        idle_speed * 0.7,
+        idle_degree,
+        false,
+        1.0,
+        0.05,
+        s.age,
+        1.0,
+    );
 
     progress_rotation_prev(p, "body", fly_progress, rad(20.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "head", fly_progress, rad(-15.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "leg_left", fly_progress, rad(55.0), 0.0, 0.0, 5.0);
     progress_rotation_prev(p, "leg_right", fly_progress, rad(55.0), 0.0, 0.0, 5.0);
-    progress_rotation_prev(p, "wing_right", fly_progress, rad(-90.0), rad(90.0), 0.0, 5.0);
-    progress_rotation_prev(p, "wing_left", fly_progress, rad(-90.0), rad(-90.0), 0.0, 5.0);
+    progress_rotation_prev(
+        p,
+        "wing_right",
+        fly_progress,
+        rad(-90.0),
+        rad(90.0),
+        0.0,
+        5.0,
+    );
+    progress_rotation_prev(
+        p,
+        "wing_left",
+        fly_progress,
+        rad(-90.0),
+        rad(-90.0),
+        0.0,
+        5.0,
+    );
     progress_position_prev(p, "wing_right", fly_progress, 0.0, 2.0, 1.0, 5.0);
     progress_position_prev(p, "wing_left", fly_progress, 0.0, 2.0, 1.0, 5.0);
 
@@ -1487,16 +1952,102 @@ fn anim_crow(m: &Mob, s: &State, p: &mut Poses) {
     progress_rotation_prev(p, "leg_right", run_progress, rad(-15.0), 0.0, 0.0, 5.0);
 
     if fly_progress > 0.0 {
-        swing(p, "wing_right", flap_speed, flap_degree * 5.0, true, 0.0, 0.0, s.age, 1.0);
-        swing(p, "wing_left", flap_speed, flap_degree * 5.0, false, 0.0, 0.0, s.age, 1.0);
-        bob(p, "body", flap_speed * 0.5, flap_degree * 4.0, true, s.age, 1.0);
-        walk(p, "head", flap_speed, flap_degree * 0.2, true, 2.0, -0.1, s.age, 1.0);
+        swing(
+            p,
+            "wing_right",
+            flap_speed,
+            flap_degree * 5.0,
+            true,
+            0.0,
+            0.0,
+            s.age,
+            1.0,
+        );
+        swing(
+            p,
+            "wing_left",
+            flap_speed,
+            flap_degree * 5.0,
+            false,
+            0.0,
+            0.0,
+            s.age,
+            1.0,
+        );
+        bob(
+            p,
+            "body",
+            flap_speed * 0.5,
+            flap_degree * 4.0,
+            true,
+            s.age,
+            1.0,
+        );
+        walk(
+            p,
+            "head",
+            flap_speed,
+            flap_degree * 0.2,
+            true,
+            2.0,
+            -0.1,
+            s.age,
+            1.0,
+        );
     } else {
-        bob(p, "body", walk_speed, walk_degree * 1.3, true, limb_swing, limb_amount);
-        walk(p, "leg_right", walk_speed, walk_degree * 1.85, false, 0.0, 0.2, limb_swing, limb_amount);
-        walk(p, "leg_left", walk_speed, walk_degree * 1.85, true, 0.0, 0.2, limb_swing, limb_amount);
-        walk(p, "head", walk_speed, walk_degree * 0.4, false, 2.0, -0.01, limb_swing, limb_amount);
-        flap(p, "tail", walk_speed, walk_degree * 0.2, false, 1.0, 0.0, limb_swing, limb_amount);
+        bob(
+            p,
+            "body",
+            walk_speed,
+            walk_degree * 1.3,
+            true,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "leg_right",
+            walk_speed,
+            walk_degree * 1.85,
+            false,
+            0.0,
+            0.2,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "leg_left",
+            walk_speed,
+            walk_degree * 1.85,
+            true,
+            0.0,
+            0.2,
+            limb_swing,
+            limb_amount,
+        );
+        walk(
+            p,
+            "head",
+            walk_speed,
+            walk_degree * 0.4,
+            false,
+            2.0,
+            -0.01,
+            limb_swing,
+            limb_amount,
+        );
+        flap(
+            p,
+            "tail",
+            walk_speed,
+            walk_degree * 0.2,
+            false,
+            1.0,
+            0.0,
+            limb_swing,
+            limb_amount,
+        );
     }
 
     progress_rotation_prev(p, "body", sit_progress, rad(-25.0), 0.0, 0.0, 5.0);
@@ -1577,6 +2128,58 @@ pub fn register_goals(m: &mut Mob) {
         Float, FollowParent, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic,
         RandomLookAround, Stroll, Tempt,
     };
+    if m.kind.id.starts_with("ec_ad:") {
+        let g = &mut m.ai.goals;
+        let t = &mut m.ai.targets;
+        match m.kind.id.as_str() {
+            "ec_ad:coralosaur" => {
+                m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
+                    max_turn_x: 85.0,
+                    max_turn_y: 10.0,
+                    in_water: 0.02,
+                    outside: 0.1,
+                    gravity: false,
+                };
+                m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
+                m.no_gravity = true;
+                g.add(2, MeleeAttack::new(1.25, true));
+                g.add(5, Stroll::new(1.0));
+                g.add(6, LookAtPlayer::new(8.0));
+                g.add(7, RandomLookAround::default());
+                t.add(1, HurtByTarget::new().alert());
+            }
+            "ec_ad:chorusoatl" => {
+                m.ai.mov.kind = super::control::MoveKind::Custom;
+                m.ai.nav.kind = super::nav::NavKind::Flying;
+                m.no_gravity = true;
+                g.add(2, MeleeAttack::new(1.25, true));
+                g.add(5, Stroll::new(1.0));
+                g.add(6, LookAtPlayer::new(8.0));
+                g.add(7, RandomLookAround::default());
+                t.add(1, HurtByTarget::new().alert());
+            }
+            "ec_ad:sculkraptor" | "ec_ad:sculksaur" => {
+                m.ai.nav.can_float = true;
+                g.add(0, Float);
+                g.add(2, MeleeAttack::new(1.25, true));
+                g.add(5, Stroll::avoiding_water(1.0));
+                g.add(6, LookAtPlayer::new(8.0));
+                g.add(7, RandomLookAround::default());
+                t.add(1, HurtByTarget::new().alert());
+                t.add(2, NearestTarget::player(true).interval(10));
+            }
+            _ => {
+                m.ai.nav.can_float = true;
+                g.add(0, Float);
+                g.add(2, MeleeAttack::new(1.2, true));
+                g.add(5, Stroll::avoiding_water(1.0));
+                g.add(6, LookAtPlayer::new(8.0));
+                g.add(7, RandomLookAround::default());
+                t.add(1, HurtByTarget::new().alert());
+            }
+        }
+        return;
+    }
     if m.species() == Species::Crow {
         m.ai.mov.kind = super::control::MoveKind::Ground;
         m.ai.nav.kind = super::nav::NavKind::Ground;
@@ -1691,6 +2294,33 @@ pub fn register_goals(m: &mut Mob) {
 
 /// Per-tick physics/AI hook for Alex's Mobs creatures (skips vanilla template ai_step).
 pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEvent>) {
+    if m.kind.id.starts_with("ec_ad:") {
+        if m.kind.id == "ec_ad:chorusoatl"
+            && !m.extra.sitting
+            && m.rider.is_none()
+            && m.ai.mov.has_wanted()
+        {
+            let dx = m.ai.mov.wanted[0] - m.position.x;
+            let dy = m.ai.mov.wanted[1] - m.position.y;
+            let dz = m.ai.mov.wanted[2] - m.position.z;
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+            if dist < 0.8 {
+                m.ai.mov.operation = super::control::Operation::Wait;
+                m.velocity.x *= 0.6;
+                m.velocity.y *= 0.6;
+                m.velocity.z *= 0.6;
+            } else {
+                let scale = m.ai.mov.speed_modifier * 0.04 / dist;
+                m.velocity.x += dx * scale;
+                m.velocity.y += dy * scale;
+                m.velocity.z += dz * scale;
+                let yaw = (-dx.atan2(dz)).to_degrees() as f32;
+                m.yaw = yaw;
+                m.body_yaw = yaw;
+            }
+        }
+        return;
+    }
     match m.species() {
         super::Species::GrizzlyBear => {
             if m.ai.target.is_none() && m.extra.anger > 0 {

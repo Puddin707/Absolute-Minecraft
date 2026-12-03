@@ -399,7 +399,8 @@ pub fn humanoid_arm_poses(m: &Mob, declared: [Option<ArmPose>; 2], swing: f32) -
         } else {
             match declared[1] {
                 Some(d @ ArmPose::Custom { .. }) => d,
-                _ => m.extra
+                _ => m
+                    .extra
                     .off_hand_id()
                     .and(declared[1])
                     .unwrap_or(ArmPose::Empty),
@@ -926,7 +927,7 @@ fn vanilla_setup(
     p: &mut Poses,
     w_anims: &HashMap<String, super::keyframes::Animation>,
 ) {
-    if m.kind.id.starts_with("alexsmobs:") {
+    if m.kind.id.starts_with("alexsmobs:") || m.kind.id.starts_with("ec_ad:") {
         super::citadel::setup_anim(m, s, p);
         return;
     }
