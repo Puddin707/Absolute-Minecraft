@@ -563,6 +563,11 @@ impl Game<'_> {
                     };
                     if tier > 0 && self.mobs[idx].extra.ints[2] != tier {
                         self.mobs[idx].extra.ints[2] = tier;
+                        let claw_stack = self.held().cloned().map(|mut s| {
+                            s.count = 1;
+                            s
+                        });
+                        self.mobs[idx].extra.set_body_stack(claw_stack);
                         if !self.creative {
                             self.consume_held();
                         }
@@ -572,7 +577,9 @@ impl Game<'_> {
                         return Ok(true);
                     }
                 }
-                if sneaking || self.mobs[idx].is_baby() {
+                if sneaking && !self.mobs[idx].is_baby() {
+                    self.open_mount_menu(idx);
+                } else if self.mobs[idx].is_baby() {
                     let sit = !self.mobs[idx].extra.sitting;
                     self.mobs[idx].extra.sitting = sit;
                     self.mobs[idx].extra.sitting_pose = sit;

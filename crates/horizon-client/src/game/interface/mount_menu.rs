@@ -25,6 +25,9 @@ const COLUMNS: usize = 5;
 /// `AbstractHorse.getInventoryColumns`: five for a donkey's or mule's chest,
 /// a llama's strength for its chest, else none.
 pub(super) fn mount_columns(m: &Mob) -> usize {
+    if m.kind.id == "ec_ad:therimoss" {
+        return COLUMNS;
+    }
     let species = m.species();
     if llama::is_llama(species) {
         llama::inventory_columns(m).clamp(0, 5) as usize
@@ -37,6 +40,9 @@ pub(super) fn mount_columns(m: &Mob) -> usize {
 /// Whether the mount has a horse inventory (`AbstractHorse`, `AbstractNautilus`).
 pub(super) fn has_mount_menu(species: Species) -> bool {
     equine::is_equine(species) || llama::is_llama(species) || nautilus::is_nautilus(species)
+}
+pub(super) fn has_mount_menu_mob(m: &Mob) -> bool {
+    has_mount_menu(m.species()) || m.kind.id == "ec_ad:therimoss"
 }
 /// The saddle slot is active (`canUseSlot(SADDLE)` and `CAN_EQUIP_SADDLE`):
 /// not on llamas.
@@ -62,6 +68,7 @@ impl MountMenu {
 struct Open {
     mob: u32,
     species: Species,
+    is_therimoss: bool,
     columns: usize,
     saddle: Option<ItemStack>,
     armor: Option<ItemStack>,
@@ -99,22 +106,24 @@ impl Game<'_> {
     pub(super) fn open_mount_menu(&mut self, index: usize) {
         let m = &self.mobs[index];
         let species = m.species();
-        if !has_mount_menu(species) {
+        let is_therimoss = m.kind.id == "ec_ad:therimoss";
+        if !has_mount_menu_mob(m) {
             return;
         }
         let mut items = m.extra.items.clone();
         items.resize(CHEST_SIZE, None);
-        let show_armor = shows_body(species);
+        let show_armor = shows_body(species) || is_therimoss;
         self.mount_menu.open = Some(Open {
             mob: m.id,
             species,
+            is_therimoss,
             columns: mount_columns(m),
             saddle: m.saddle_item(),
             armor: show_armor
                 .then(|| m.equipment_stacks()[6].clone())
                 .flatten(),
             items,
-            show_saddle: shows_saddle(species),
+            show_saddle: shows_saddle(species) || is_therimoss,
             show_armor,
         });
         self.show_mount_menu();
@@ -122,24 +131,25 @@ impl Game<'_> {
     /// `ClientPacketListener.handleMountScreenOpen`: a server's horse
     /// inventory over mount `entity`, its slots to come in the menu's content.
     pub(super) fn open_remote_mount_menu(&mut self, entity: u32, columns: usize) -> bool {
-        let Some(species) = self
+        let Some((species, is_therimoss)) = self
             .mobs
             .iter()
             .find(|m| m.id == entity)
-            .map(Mob::species)
-            .filter(|s| has_mount_menu(*s))
+            .filter(|m| has_mount_menu_mob(m))
+            .map(|m| (m.species(), m.kind.id == "ec_ad:therimoss"))
         else {
             return false;
         };
         self.mount_menu.open = Some(Open {
             mob: entity,
             species,
+            is_therimoss,
             columns: columns.min(COLUMNS),
             saddle: None,
             armor: None,
             items: vec![None; CHEST_SIZE],
-            show_saddle: shows_saddle(species),
-            show_armor: shows_body(species),
+            show_saddle: shows_saddle(species) || is_therimoss,
+            show_armor: shows_body(species) || is_therimoss,
         });
         self.show_mount_menu();
         true
@@ -163,7 +173,7 @@ impl Game<'_> {
             return false;
         };
         let m = &self.mobs[index];
-        if !has_mount_menu(m.species()) || !m.extra.tame || !m.alive() {
+        if !has_mount_menu_mob(m) || !m.extra.tame || !m.alive() {
             return false;
         }
         self.open_mount_menu(index);
@@ -173,7 +183,7 @@ impl Game<'_> {
     pub(super) fn riding_mount_with_menu(&self) -> bool {
         self.riding
             .and_then(|id| self.mount_mob_index(id))
-            .is_some_and(|i| has_mount_menu(self.mobs[i].species()))
+            .is_some_and(|i| has_mount_menu_mob(&self.mobs[i]))
     }
     /// A server closed its window: the screen's copy goes.
     pub(super) fn mount_menu_reset(&mut self) {
@@ -300,6 +310,16 @@ impl Game<'_> {
             .is_some_and(|b| b.is_some() && m.extra.body_id().is_none());
         m.set_saddle(saddle);
         if let Some(body) = body {
+            if m.kind.id == "ec_ad:therimoss" {
+                m.extra.ints[2] = match body.as_ref().map(|s| &*s.item) {
+                    Some("ec_ad:theri_claw_copper") => 1,
+                    Some("ec_ad:theri_claw_iron") => 2,
+                    Some("ec_ad:theri_claw_gold") => 3,
+                    Some("ec_ad:theri_claw_diamond") => 4,
+                    Some("ec_ad:theri_claw_netherite") => 5,
+                    _ => 0,
+                };
+            }
             m.extra.set_body_stack(body);
         }
         let mut items = items;
@@ -394,7 +414,21 @@ impl Game<'_> {
         };
         match slot {
             SADDLE => (&*stack.item == "minecraft:saddle", 1),
-            ARMOR => (body_armor_fits(open.species, &stack.item), 1),
+            ARMOR => (
+                if open.is_therimoss {
+                    matches!(
+                        &*stack.item,
+                        "ec_ad:theri_claw_copper"
+                            | "ec_ad:theri_claw_iron"
+                            | "ec_ad:theri_claw_gold"
+                            | "ec_ad:theri_claw_diamond"
+                            | "ec_ad:theri_claw_netherite"
+                    )
+                } else {
+                    body_armor_fits(open.species, &stack.item)
+                },
+                1,
+            ),
             _ => (true, 64),
         }
     }

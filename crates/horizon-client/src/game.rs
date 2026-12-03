@@ -4,11 +4,11 @@ use key_codes::{
     container_key_clones, drop_held_behind_dialog, follow_named_keymap, gameplay_has_keyboard,
     glfw_button, glfw_modifiers, keyboard_button,
 };
+#[cfg(not(target_os = "android"))]
+use loading_screen::missing_resources;
 use loading_screen::{
     App, Loading, event_loop, leave_fullscreen_after, run_event_loop, unclean_start_recovery,
 };
-#[cfg(not(target_os = "android"))]
-use loading_screen::missing_resources;
 use motion_ids::{motion_at, motion_block_entity};
 use resource_load::{
     Progress, launch_world, load_resources, named_scope, owns_device_loss_marker,
@@ -4867,7 +4867,10 @@ impl Game<'_> {
         // rest of the HUD.
         let subtitles = subtitles(
             show_hud,
-            in_game_ui(self.screen, self.book.is_some() || self.sign_edit.is_some() || self.waystone_ui.is_some()),
+            in_game_ui(
+                self.screen,
+                self.book.is_some() || self.sign_edit.is_some() || self.waystone_ui.is_some(),
+            ),
         );
         // The mods' layers (`register_gui_layers`) draw among vanilla's while the HUD shows.
         self.hud_layer_next = show_hud.then_some(0);
@@ -6165,7 +6168,25 @@ impl Game<'_> {
             if m.removed || Some(m.id) == self.riding || Some(m.id) == self.remote_camera_id() {
                 continue;
             }
-            if let Some(t) = ray_box(eye, dir, reach, m.bounds())
+            let mut hit_t = ray_box(eye, dir, reach, m.bounds());
+            if m.kind.id == "ec_ad:therimoss" && !m.is_baby() {
+                let yaw = f64::from(m.body_yaw.to_radians());
+                let fx = -yaw.sin();
+                let fz = yaw.cos();
+                for (dist, y_off, half_w, h) in [(1.4, 1.8, 0.55, 1.2), (2.2, 2.8, 0.5, 1.2)] {
+                    let cx = m.position.x + fx * dist;
+                    let cy = m.position.y + y_off;
+                    let cz = m.position.z + fz * dist;
+                    let part_box = horizon_core::geometry::Aabb::new(
+                        Vec3::new(cx - half_w, cy, cz - half_w),
+                        Vec3::new(cx + half_w, cy + h, cz + half_w),
+                    );
+                    if let Some(pt) = ray_box(eye, dir, reach, part_box) {
+                        hit_t = Some(hit_t.map_or(pt, |cur| cur.min(pt)));
+                    }
+                }
+            }
+            if let Some(t) = hit_t
                 && best.is_none_or(|b| t < b.1)
             {
                 let point = Vec3::new(
