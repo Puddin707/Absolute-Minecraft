@@ -279,9 +279,21 @@ impl Game<'_> {
             "ec_ad:chorusoatl_spawn_egg" => ("ec_ad:chorusoatl", "ec_ad:chorusoatl.idle", false),
             "ec_ad:lushsaur_egg" => ("ec_ad:lushsaur", "minecraft:entity.turtle.egg_hatch", true),
             "ec_ad:therimoss_egg" => ("ec_ad:therimoss", "minecraft:entity.turtle.egg_hatch", true),
-            "ec_ad:obsidiceratops_egg" => ("ec_ad:obsidiceratops", "minecraft:entity.turtle.egg_hatch", true),
-            "ec_ad:sculkraptor_egg" => ("ec_ad:sculkraptor", "minecraft:entity.turtle.egg_hatch", true),
-            "ec_ad:chorusoatl_egg" => ("ec_ad:chorusoatl", "minecraft:entity.turtle.egg_hatch", true),
+            "ec_ad:obsidiceratops_egg" => (
+                "ec_ad:obsidiceratops",
+                "minecraft:entity.turtle.egg_hatch",
+                true,
+            ),
+            "ec_ad:sculkraptor_egg" => (
+                "ec_ad:sculkraptor",
+                "minecraft:entity.turtle.egg_hatch",
+                true,
+            ),
+            "ec_ad:chorusoatl_egg" => (
+                "ec_ad:chorusoatl",
+                "minecraft:entity.turtle.egg_hatch",
+                true,
+            ),
             _ => {
                 // Check right-clicking placed Totem blocks for passive blessing!
                 if let Some(hit) = block_hit {
@@ -304,7 +316,11 @@ impl Game<'_> {
                     };
                     if let Some(eff) = effect {
                         self.potions.effects.add(EffectInstance::new(eff, 1200, 0));
-                        let at = [bpos[0] as f64 + 0.5, bpos[1] as f64 + 1.0, bpos[2] as f64 + 0.5];
+                        let at = [
+                            bpos[0] as f64 + 0.5,
+                            bpos[1] as f64 + 1.0,
+                            bpos[2] as f64 + 0.5,
+                        ];
                         self.emit_sound("minecraft:block.amethyst_block.chime", at, 1.0, 1.0);
                         self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.5, 8);
                         self.swing_arm();
@@ -521,7 +537,12 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting = sit;
                     self.mobs[idx].extra.sitting_pose = sit;
                     self.mobs[idx].nav_stop();
-                    self.emit_sound("ec_ad:therimoss.idle", at, 0.85, if sit { 0.85 } else { 1.1 });
+                    self.emit_sound(
+                        "ec_ad:therimoss.idle",
+                        at,
+                        0.85,
+                        if sit { 0.85 } else { 1.1 },
+                    );
                 } else {
                     self.mobs[idx].extra.sitting = false;
                     self.mobs[idx].extra.sitting_pose = false;
@@ -654,7 +675,12 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting = sit;
                     self.mobs[idx].extra.sitting_pose = sit;
                     self.mobs[idx].nav_stop();
-                    self.emit_sound("ec_ad:chorusoatl.idle", at, 0.85, if sit { 0.85 } else { 1.15 });
+                    self.emit_sound(
+                        "ec_ad:chorusoatl.idle",
+                        at,
+                        0.85,
+                        if sit { 0.85 } else { 1.15 },
+                    );
                 } else {
                     self.mobs[idx].extra.sitting = false;
                     self.mobs[idx].extra.sitting_pose = false;
@@ -721,7 +747,11 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting_pose = sit;
                     self.mobs[idx].nav_stop();
                     self.emit_sound(
-                        if sit { "ec_ad:coralosaur.sleep" } else { "ec_ad:coralosaur.wake" },
+                        if sit {
+                            "ec_ad:coralosaur.sleep"
+                        } else {
+                            "ec_ad:coralosaur.wake"
+                        },
                         at,
                         0.9,
                         1.0,
@@ -754,7 +784,9 @@ impl Game<'_> {
         }
 
         // 2. Empty bucket harvests lava from an adult Obsidiceratops!
-        if held_item == "minecraft:bucket" && !self.mobs[idx].is_baby() && !self.mobs[idx].extra.flag
+        if held_item == "minecraft:bucket"
+            && !self.mobs[idx].is_baby()
+            && !self.mobs[idx].extra.flag
         {
             self.mobs[idx].extra.flag = true;
             if !self.creative {
@@ -844,9 +876,7 @@ impl Game<'_> {
     /// Applies Lushsaur, Therimoss, and Obsidiceratops armor set bonuses + Theri Claws wall sliding.
     fn tick_archies_gear_effects(&mut self) {
         // 1. Theri Claws wall-sliding when airborne against a solid block.
-        let holding_claws = self
-            .held()
-            .is_some_and(|s| is_theri_claws(&s.item))
+        let holding_claws = self.held().is_some_and(|s| is_theri_claws(&s.item))
             || self
                 .offhand
                 .as_ref()
@@ -1000,7 +1030,9 @@ impl Game<'_> {
                 .as_ref()
                 .is_some_and(|s| &*s.item == "ec_ad:sculksaur_boots");
         if full_sculksaur {
-            if self.remote.is_none() && let Some(p) = self.player.as_ref() {
+            if self.remote.is_none()
+                && let Some(p) = self.player.as_ref()
+            {
                 let ppos = p.position;
                 for m in &mut self.mobs {
                     if matches!(
@@ -1176,10 +1208,12 @@ impl Game<'_> {
         let by = (pos.y + 0.6).floor() as i32;
         let bz = pos.z.floor() as i32;
         let facts = self.res.facts();
-        [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(|(dx, dz)| {
-            let b = self.world.block(bx + dx, by, bz + dz);
-            !facts.is_air(b) && facts.get(b).fluid == Fluid::None
-        })
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .any(|(dx, dz)| {
+                let b = self.world.block(bx + dx, by, bz + dz);
+                !facts.is_air(b) && facts.get(b).fluid == Fluid::None
+            })
     }
 
     /// Ticks Archie's Dinosaurs (`lushsaur`, `therimoss`, `obsidiceratops`).
@@ -1219,7 +1253,8 @@ impl Game<'_> {
                     let bx = m.position.x.floor() as i32;
                     let by = (m.position.y - 0.15).floor() as i32;
                     let bz = m.position.z.floor() as i32;
-                    let on_lava = self.res.facts().get(self.world.block(bx, by, bz)).fluid == Fluid::Lava;
+                    let on_lava =
+                        self.res.facts().get(self.world.block(bx, by, bz)).fluid == Fluid::Lava;
                     lava_check.insert(m.id, on_lava.then_some(by as f64 + 0.9));
                 }
                 if !m.is_baby() && m.extra.in_love > 0 {
@@ -1235,7 +1270,9 @@ impl Game<'_> {
                 continue;
             }
             for (id_b, kind_b, pos_b) in &love_pairs[i + 1..] {
-                if kind_a == kind_b && !mated.contains(id_b) && pos_a.distance_squared(*pos_b) <= 12.25
+                if kind_a == kind_b
+                    && !mated.contains(id_b)
+                    && pos_a.distance_squared(*pos_b) <= 12.25
                 {
                     mated.push(id_a);
                     mated.push(*id_b);
@@ -1275,7 +1312,14 @@ impl Game<'_> {
             let is_sculksaur = m.kind.id == "ec_ad:sculksaur";
             let is_coral = m.kind.id == "ec_ad:coralosaur";
             let is_chorus = m.kind.id == "ec_ad:chorusoatl";
-            if !is_lush && !is_theri && !is_obsidi && !is_raptor && !is_sculksaur && !is_coral && !is_chorus {
+            if !is_lush
+                && !is_theri
+                && !is_obsidi
+                && !is_raptor
+                && !is_sculksaur
+                && !is_coral
+                && !is_chorus
+            {
                 continue;
             }
             if !m.alive() || m.removed {
@@ -1286,19 +1330,35 @@ impl Game<'_> {
                         let shards = 2 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
                         drops.push((ItemStack::new("ec_ad:sculk_toxin", toxin), at));
                         drops.push((ItemStack::new("minecraft:echo_shard", shards), at));
-                        let ore_roll = self.world.random.next_int_bound(15).unwrap_or(0);
-                        if ore_roll < 2 {
-                            drops.push((ItemStack::new("minecraft:netherite_scrap", 2), at));
-                        } else if ore_roll < 7 {
-                            drops.push((ItemStack::new("minecraft:diamond", 4), at));
-                        } else {
-                            drops.push((ItemStack::new("minecraft:gold_ingot", 7), at));
+                        for _ in 0..2 {
+                            let ore_roll = self.world.random.next_int_bound(15).unwrap_or(0);
+                            if ore_roll < 2 {
+                                let c = 1 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
+                                drops.push((ItemStack::new("minecraft:netherite_scrap", c), at));
+                            } else if ore_roll < 7 {
+                                let c = 3 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
+                                drops.push((ItemStack::new("minecraft:diamond", c), at));
+                            } else {
+                                let c = 5 + self.world.random.next_int_bound(5).unwrap_or(0) as u32;
+                                drops.push((ItemStack::new("minecraft:gold_ingot", c), at));
+                            }
                         }
-                        if self.world.random.next_int_bound(12).unwrap_or(1) == 0 {
+                        let rare_roll = self.world.random.next_int_bound(39).unwrap_or(0);
+                        if rare_roll == 0 {
                             drops.push((ItemStack::new("ec_ad:sculk_bow", 1), at));
-                        } else {
-                            drops.push((ItemStack::new("minecraft:experience_bottle", 24), at));
+                        } else if rare_roll <= 4 {
+                            let xp = 20 + self.world.random.next_int_bound(13).unwrap_or(0) as u32;
+                            drops.push((ItemStack::new("minecraft:experience_bottle", xp), at));
+                        } else if rare_roll <= 8 {
+                            drops.push((ItemStack::new("minecraft:enchanted_book", 1), at));
                         }
+                        let bonus = match self.world.random.next_int_bound(4).unwrap_or(0) {
+                            0 => "minecraft:disc_fragment_5",
+                            1 => "minecraft:ender_pearl",
+                            2 => "minecraft:saddle",
+                            _ => "minecraft:name_tag",
+                        };
+                        drops.push((ItemStack::new(bonus, 1), at));
                     } else {
                         let count = 1 + self.world.random.next_int_bound(3).unwrap_or(0) as u32;
                         let drop_id = if is_lush {
@@ -1391,7 +1451,9 @@ impl Game<'_> {
                     m.velocity.x = (fx * fwd + rx * strf) * speed;
                     m.velocity.z = (fz * fwd + rz * strf) * speed;
                 }
-                if rider.jump > 0.0 && (m.on_ground || is_coral || is_chorus || (is_theri && m.extra.flag2)) {
+                if rider.jump > 0.0
+                    && (m.on_ground || is_coral || is_chorus || (is_theri && m.extra.flag2))
+                {
                     m.velocity.y = if is_theri {
                         0.62
                     } else if is_coral || is_chorus {
@@ -1405,18 +1467,36 @@ impl Game<'_> {
             }
 
             if is_lush {
-                let roar_cd = self.archies_dinosaurs.roar_cooldown.entry(m.id).or_insert(0);
+                let roar_cd = self
+                    .archies_dinosaurs
+                    .roar_cooldown
+                    .entry(m.id)
+                    .or_insert(0);
                 if *roar_cd > 0 {
                     *roar_cd -= 1;
                 }
                 let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
                 st.begin_tick();
-                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                st.sit = if m.extra.sitting {
+                    (st.sit + 1.0).min(10.0)
+                } else {
+                    (st.sit - 1.0).max(0.0)
+                };
                 if self.remote.is_none() && m.ai.target.is_some() && *roar_cd == 0 {
                     *roar_cd = 160;
                     st.attack = 10.0;
-                    sounds.push(("ec_ad:lushsaur.roar", [m.position.x, m.position.y + 1.5, m.position.z], 1.6, 1.0));
-                    sounds.push(("ec_ad:lushsaur.ear_ringing", [m.position.x, m.position.y + 1.5, m.position.z], 0.8, 1.0));
+                    sounds.push((
+                        "ec_ad:lushsaur.roar",
+                        [m.position.x, m.position.y + 1.5, m.position.z],
+                        1.6,
+                        1.0,
+                    ));
+                    sounds.push((
+                        "ec_ad:lushsaur.ear_ringing",
+                        [m.position.x, m.position.y + 1.5, m.position.z],
+                        0.8,
+                        1.0,
+                    ));
                     roar_impulses.push((m.id, m.position));
                 } else if m.hurt_time >= 8 {
                     st.attack = 5.0;
@@ -1425,13 +1505,21 @@ impl Game<'_> {
                 }
                 citadel::set_anim_progress(m.id, *st);
             } else if is_theri {
-                let throw_cd = self.archies_dinosaurs.theri_throw_cooldown.entry(m.id).or_insert(0);
+                let throw_cd = self
+                    .archies_dinosaurs
+                    .theri_throw_cooldown
+                    .entry(m.id)
+                    .or_insert(0);
                 if *throw_cd > 0 {
                     *throw_cd -= 1;
                 }
                 let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
                 st.begin_tick();
-                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                st.sit = if m.extra.sitting {
+                    (st.sit + 1.0).min(10.0)
+                } else {
+                    (st.sit - 1.0).max(0.0)
+                };
                 if self.remote.is_none()
                     && let Some(Who::Mob(tid)) = m.ai.target
                     && *throw_cd == 0
@@ -1441,8 +1529,18 @@ impl Game<'_> {
                     if (25.0..=256.0).contains(&d2) {
                         *throw_cd = 90;
                         st.attack = 5.0;
-                        sounds.push(("ec_ad:therimoss.throw", [m.position.x, m.position.y + 1.4, m.position.z], 1.2, 1.0));
-                        particles.push((ParticleType::Poof, [tpos.x, tpos.y + 0.8, tpos.z], 0.5, 6));
+                        sounds.push((
+                            "ec_ad:therimoss.throw",
+                            [m.position.x, m.position.y + 1.4, m.position.z],
+                            1.2,
+                            1.0,
+                        ));
+                        particles.push((
+                            ParticleType::Poof,
+                            [tpos.x, tpos.y + 0.8, tpos.z],
+                            0.5,
+                            6,
+                        ));
                         theri_throws.push((m.id, tid, m.position));
                     }
                 } else if m.hurt_time >= 8 {
@@ -1453,13 +1551,21 @@ impl Game<'_> {
                 citadel::set_anim_progress(m.id, *st);
             } else if is_obsidi {
                 // Obsidiceratops charge attack
-                let charge_cd = self.archies_dinosaurs.obsidi_charge_cooldown.entry(m.id).or_insert(0);
+                let charge_cd = self
+                    .archies_dinosaurs
+                    .obsidi_charge_cooldown
+                    .entry(m.id)
+                    .or_insert(0);
                 if *charge_cd > 0 {
                     *charge_cd -= 1;
                 }
                 let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
                 st.begin_tick();
-                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                st.sit = if m.extra.sitting {
+                    (st.sit + 1.0).min(10.0)
+                } else {
+                    (st.sit - 1.0).max(0.0)
+                };
                 if self.remote.is_none()
                     && let Some(Who::Mob(tid)) = m.ai.target
                     && *charge_cd == 0
@@ -1474,7 +1580,12 @@ impl Game<'_> {
                         let d = d2.sqrt();
                         m.velocity.x += (dx / d) * 1.1;
                         m.velocity.z += (dz / d) * 1.1;
-                        sounds.push(("ec_ad:obsidiceratops.charge_attack", [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 1.0));
+                        sounds.push((
+                            "ec_ad:obsidiceratops.charge_attack",
+                            [m.position.x, m.position.y + 1.2, m.position.z],
+                            1.4,
+                            1.0,
+                        ));
                         obsidi_charges.push((m.id, tid, m.position));
                     }
                 } else if m.hurt_time >= 8 {
@@ -1485,13 +1596,21 @@ impl Game<'_> {
                 citadel::set_anim_progress(m.id, *st);
             } else if is_raptor {
                 // Sculkraptor ranged sculk spit + sonic scream
-                let spit_cd = self.archies_dinosaurs.sculkraptor_spit_cooldown.entry(m.id).or_insert(0);
+                let spit_cd = self
+                    .archies_dinosaurs
+                    .sculkraptor_spit_cooldown
+                    .entry(m.id)
+                    .or_insert(0);
                 if *spit_cd > 0 {
                     *spit_cd -= 1;
                 }
                 let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
                 st.begin_tick();
-                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                st.sit = if m.extra.sitting {
+                    (st.sit + 1.0).min(10.0)
+                } else {
+                    (st.sit - 1.0).max(0.0)
+                };
                 if self.remote.is_none()
                     && let Some(Who::Mob(tid)) = m.ai.target
                     && *spit_cd == 0
@@ -1501,15 +1620,40 @@ impl Game<'_> {
                     if (25.0..=256.0).contains(&d2) {
                         *spit_cd = 75;
                         st.attack = 5.0;
-                        sounds.push(("ec_ad:sculkraptor.ranged_attack", [m.position.x, m.position.y + 1.0, m.position.z], 1.2, 1.0));
-                        sounds.push(("ec_ad:sculkraptor.sculk_projectile", [tpos.x, tpos.y + 0.8, tpos.z], 1.0, 1.0));
-                        particles.push((ParticleType::SculkSoul, [tpos.x, tpos.y + 0.8, tpos.z], 0.5, 8));
+                        sounds.push((
+                            "ec_ad:sculkraptor.ranged_attack",
+                            [m.position.x, m.position.y + 1.0, m.position.z],
+                            1.2,
+                            1.0,
+                        ));
+                        sounds.push((
+                            "ec_ad:sculkraptor.sculk_projectile",
+                            [tpos.x, tpos.y + 0.8, tpos.z],
+                            1.0,
+                            1.0,
+                        ));
+                        particles.push((
+                            ParticleType::SculkSoul,
+                            [tpos.x, tpos.y + 0.8, tpos.z],
+                            0.5,
+                            8,
+                        ));
                         theri_throws.push((m.id, tid, m.position));
                     } else if d2 <= 25.0 {
                         *spit_cd = 100;
                         st.attack = 9.0;
-                        sounds.push(("ec_ad:sculkraptor.scream", [m.position.x, m.position.y + 1.0, m.position.z], 1.4, 1.0));
-                        particles.push((ParticleType::SonicBoom, [tpos.x, tpos.y + 0.8, tpos.z], 0.4, 2));
+                        sounds.push((
+                            "ec_ad:sculkraptor.scream",
+                            [m.position.x, m.position.y + 1.0, m.position.z],
+                            1.4,
+                            1.0,
+                        ));
+                        particles.push((
+                            ParticleType::SonicBoom,
+                            [tpos.x, tpos.y + 0.8, tpos.z],
+                            0.4,
+                            2,
+                        ));
                         obsidi_charges.push((m.id, tid, m.position));
                     }
                 } else if m.hurt_time >= 8 {
@@ -1520,7 +1664,11 @@ impl Game<'_> {
                 citadel::set_anim_progress(m.id, *st);
             } else if is_sculksaur {
                 // Sculksaur boss sonic explosion + roar
-                let burst_cd = self.archies_dinosaurs.sculksaur_burst_cooldown.entry(m.id).or_insert(0);
+                let burst_cd = self
+                    .archies_dinosaurs
+                    .sculksaur_burst_cooldown
+                    .entry(m.id)
+                    .or_insert(0);
                 if *burst_cd > 0 {
                     *burst_cd -= 1;
                 }
@@ -1529,9 +1677,24 @@ impl Game<'_> {
                 if self.remote.is_none() && m.ai.target.is_some() && *burst_cd == 0 {
                     *burst_cd = 160;
                     st.attack = 10.0;
-                    sounds.push(("ec_ad:sculksaur.roar", [m.position.x, m.position.y + 2.0, m.position.z], 2.2, 1.0));
-                    sounds.push(("ec_ad:sculksaur.explosion", [m.position.x, m.position.y + 1.5, m.position.z], 2.0, 1.0));
-                    particles.push((ParticleType::SonicBoom, [m.position.x, m.position.y + 1.5, m.position.z], 1.6, 5));
+                    sounds.push((
+                        "ec_ad:sculksaur.roar",
+                        [m.position.x, m.position.y + 2.0, m.position.z],
+                        2.2,
+                        1.0,
+                    ));
+                    sounds.push((
+                        "ec_ad:sculksaur.explosion",
+                        [m.position.x, m.position.y + 1.5, m.position.z],
+                        2.0,
+                        1.0,
+                    ));
+                    particles.push((
+                        ParticleType::SonicBoom,
+                        [m.position.x, m.position.y + 1.5, m.position.z],
+                        1.6,
+                        5,
+                    ));
                     roar_impulses.push((m.id, m.position));
                 } else if m.hurt_time >= 8 {
                     st.attack = 5.0;
@@ -1543,7 +1706,11 @@ impl Game<'_> {
                 // Coralosaur animation progress
                 let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
                 st.begin_tick();
-                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                st.sit = if m.extra.sitting {
+                    (st.sit + 1.0).min(10.0)
+                } else {
+                    (st.sit - 1.0).max(0.0)
+                };
                 if m.hurt_time >= 8 {
                     st.attack = 5.0;
                 } else {
@@ -1552,13 +1719,21 @@ impl Game<'_> {
                 citadel::set_anim_progress(m.id, *st);
             } else {
                 // Chorusoatl ranged chorus spit + flight anim
-                let spit_cd = self.archies_dinosaurs.chorus_spit_cooldown.entry(m.id).or_insert(0);
+                let spit_cd = self
+                    .archies_dinosaurs
+                    .chorus_spit_cooldown
+                    .entry(m.id)
+                    .or_insert(0);
                 if *spit_cd > 0 {
                     *spit_cd -= 1;
                 }
                 let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
                 st.begin_tick();
-                st.sit = if m.extra.sitting { (st.sit + 1.0).min(10.0) } else { (st.sit - 1.0).max(0.0) };
+                st.sit = if m.extra.sitting {
+                    (st.sit + 1.0).min(10.0)
+                } else {
+                    (st.sit - 1.0).max(0.0)
+                };
                 if self.remote.is_none()
                     && let Some(Who::Mob(tid)) = m.ai.target
                     && *spit_cd == 0
@@ -1568,8 +1743,18 @@ impl Game<'_> {
                     if (16.0..=256.0).contains(&d2) {
                         *spit_cd = 80;
                         st.attack = 5.0;
-                        sounds.push(("ec_ad:chorusoatl.spit", [m.position.x, m.position.y + 1.2, m.position.z], 1.2, 1.0));
-                        particles.push((ParticleType::Portal, [tpos.x, tpos.y + 0.8, tpos.z], 0.6, 12));
+                        sounds.push((
+                            "ec_ad:chorusoatl.spit",
+                            [m.position.x, m.position.y + 1.2, m.position.z],
+                            1.2,
+                            1.0,
+                        ));
+                        particles.push((
+                            ParticleType::Portal,
+                            [tpos.x, tpos.y + 0.8, tpos.z],
+                            0.6,
+                            12,
+                        ));
                         theri_throws.push((m.id, tid, m.position));
                     }
                 } else if m.hurt_time >= 8 {
