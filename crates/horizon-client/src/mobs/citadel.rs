@@ -1369,10 +1369,8 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "ec_ad:coralosaur" => astemir::anim_coralosaur(m, s, p),
         "ec_ad:chorusoatl" => astemir::anim_chorusoatl(m, s, p),
         "artifacts:mimic" => {
-            let open = if !m.on_ground {
+            let open = if !m.on_ground && !m.extra.flag {
                 1.0
-            } else if s.speed > 0.05 {
-                (s.pos * 1.2).sin().abs()
             } else {
                 0.0
             };
@@ -2450,6 +2448,54 @@ pub fn register_goals(m: &mut Mob) {
 /// Per-tick physics/AI hook for Alex's Mobs creatures (skips vanilla template ai_step).
 pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEvent>) {
     if m.kind.id == "artifacts:mimic" {
+        let pos = [m.position.x, m.position.y, m.position.z];
+        if m.extra.flag {
+            let near_player = w.nearest_player.is_some_and(|p| m.distance_sqr(p) <= 40.96);
+            let provoked = m.ai.last_hurt_by_player > 0 || m.invulnerable > 0;
+            if near_player || provoked {
+                m.extra.flag = false;
+                m.ai.jump = true;
+                events.push(super::MobEvent::Sound(
+                    "minecraft:block.chest.open",
+                    pos,
+                    0.9,
+                    0.9,
+                ));
+            } else {
+                m.ai.target = None;
+                m.velocity.x = 0.0;
+                m.velocity.z = 0.0;
+                m.ai.nav.path = None;
+                m.body_yaw = m.yaw;
+                m.head_yaw = m.yaw;
+                return;
+            }
+        }
+        if !m.on_ground && m.extra.ints[0] == 0 {
+            m.extra.ints[0] = 1;
+            events.push(super::MobEvent::Sound(
+                "minecraft:block.chest.open",
+                pos,
+                0.8,
+                1.0,
+            ));
+        } else if m.on_ground && m.extra.ints[0] != 0 {
+            m.extra.ints[0] = 0;
+            events.push(super::MobEvent::Sound(
+                "minecraft:block.chest.close",
+                pos,
+                0.8,
+                1.0,
+            ));
+        }
+        if m.on_ground && (m.ai.target.is_some() || m.ai.nav.path.is_some()) {
+            if m.extra.ints[1] <= 0 {
+                m.ai.jump = true;
+                m.extra.ints[1] = 14;
+            } else {
+                m.extra.ints[1] -= 1;
+            }
+        }
         return;
     }
     if m.kind.id.starts_with("ec_ad:") {

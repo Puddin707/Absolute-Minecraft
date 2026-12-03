@@ -30,7 +30,12 @@ impl Game<'_> {
             let sp = hit.beside();
             let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.05, sp[2] as f64 + 0.5);
             if self.spawn_alexs_mob_at("artifacts:mimic", pos, false) {
-                self.emit_sound("minecraft:entity.zombie.ambient", [pos.x, pos.y, pos.z], 0.8, 0.9);
+                self.emit_sound(
+                    "minecraft:entity.zombie.ambient",
+                    [pos.x, pos.y, pos.z],
+                    0.8,
+                    0.9,
+                );
                 self.swing_arm();
                 if !self.creative {
                     self.consume_held();
@@ -40,7 +45,8 @@ impl Game<'_> {
             return Ok(false);
         }
 
-        if &*stack.item == "artifacts:everlasting_beef" || &*stack.item == "artifacts:eternal_steak" {
+        if &*stack.item == "artifacts:everlasting_beef" || &*stack.item == "artifacts:eternal_steak"
+        {
             if self.cooldowns.is_on_cooldown(&stack.item) {
                 return Ok(true);
             }
@@ -110,7 +116,11 @@ impl Game<'_> {
         let by = ppos.y.floor() as i32;
         let bz = ppos.z.floor() as i32;
         let feet_fluid = self.res.facts().get(self.world.block(bx, by, bz)).fluid;
-        let below_fluid = self.res.facts().get(self.world.block(bx, (ppos.y - 0.2).floor() as i32, bz)).fluid;
+        let below_fluid = self
+            .res
+            .facts()
+            .get(self.world.block(bx, (ppos.y - 0.2).floor() as i32, bz))
+            .fluid;
         let in_water = feet_fluid == Fluid::Water;
         let in_lava = feet_fluid == Fluid::Lava || below_fluid == Fluid::Lava;
 
@@ -139,32 +149,50 @@ impl Game<'_> {
         }
 
         if self.has_curio("artifacts:snorkel") {
-            self.potions.effects.add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
         }
         if self.has_curio("artifacts:night_vision_goggles") {
-            self.potions.effects.add(EffectInstance::new("night_vision", 240, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("night_vision", 240, 0).with_flags(false, false));
         }
         if self.has_curio("artifacts:charm_of_sinking") {
-            self.potions.effects.add(EffectInstance::new("conduit_power", 25, 0).with_flags(false, false));
-            self.potions.effects.add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("conduit_power", 25, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
         }
         if self.has_curio("artifacts:scarf_of_invisibility") {
-            self.potions.effects.add(EffectInstance::new("invisibility", 25, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("invisibility", 25, 0).with_flags(false, false));
         }
         if self.has_curio("artifacts:crystal_heart") {
             let amp = 2 + tier(self.relic_level("artifacts:crystal_heart"));
-            self.potions.effects.add(EffectInstance::new("health_boost", 40, amp).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("health_boost", 40, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:bunny_hoppers") {
             let amp = 1 + tier(self.relic_level("artifacts:bunny_hoppers"));
-            self.potions.effects.add(EffectInstance::new("jump_boost", 25, amp).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("jump_boost", 25, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:running_shoes") && sprinting {
             let amp = 1 + tier(self.relic_level("artifacts:running_shoes"));
-            self.potions.effects.add(EffectInstance::new("speed", 25, amp).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("speed", 25, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:flippers") && in_water {
-            self.potions.effects.add(EffectInstance::new("dolphins_grace", 25, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("dolphins_grace", 25, 0).with_flags(false, false));
         }
         if self.has_curio("artifacts:digging_claws")
             || self.has_curio("artifacts:feral_claws")
@@ -173,11 +201,15 @@ impl Game<'_> {
             let lvl = self
                 .relic_level("artifacts:digging_claws")
                 .max(self.relic_level("artifacts:feral_claws"));
-            self.potions.effects.add(EffectInstance::new("haste", 25, tier(lvl)).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("haste", 25, tier(lvl)).with_flags(false, false));
         }
         if self.has_curio("artifacts:power_glove") {
             let amp = tier(self.relic_level("artifacts:power_glove"));
-            self.potions.effects.add(EffectInstance::new("strength", 25, amp).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("strength", 25, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:lucky_scarf")
             || self.has_curio("artifacts:novelty_drinking_hat")
@@ -185,16 +217,24 @@ impl Game<'_> {
             || self.has_curio("artifacts:superstitious_hat")
         {
             let amp = tier(self.relic_level("artifacts:lucky_scarf"));
-            self.potions.effects.add(EffectInstance::new("luck", 25, amp).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("luck", 25, amp).with_flags(false, false));
         }
         if self.has_curio("artifacts:villager_hat") {
-            self.potions.effects.add(EffectInstance::new("hero_of_the_village", 25, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("hero_of_the_village", 25, 0).with_flags(false, false));
         }
         if self.has_curio("artifacts:obsidian_skull") && in_lava {
-            self.potions.effects.add(EffectInstance::new("fire_resistance", 100, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("fire_resistance", 100, 0).with_flags(false, false));
         }
         if self.has_curio("artifacts:strider_shoes") && below_fluid == Fluid::Lava {
-            self.potions.effects.add(EffectInstance::new("fire_resistance", 40, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("fire_resistance", 40, 0).with_flags(false, false));
             if let Some(pl) = self.player.as_mut() {
                 if pl.velocity.y < 0.0 {
                     pl.velocity.y = 0.0;
@@ -202,7 +242,11 @@ impl Game<'_> {
                 pl.ground.on_ground = true;
             }
         }
-        if self.has_curio("artifacts:aqua_dashers") && sprinting && !sneaking && below_fluid == Fluid::Water {
+        if self.has_curio("artifacts:aqua_dashers")
+            && sprinting
+            && !sneaking
+            && below_fluid == Fluid::Water
+        {
             if let Some(pl) = self.player.as_mut() {
                 if pl.velocity.y < 0.0 {
                     pl.velocity.y = 0.0;
@@ -211,15 +255,30 @@ impl Game<'_> {
             }
         }
         if self.has_curio("artifacts:snowshoes") {
-            let gname = &*self.res.facts().get(self.world.block(bx, (ppos.y - 0.2).floor() as i32, bz)).name;
+            let gname = &*self
+                .res
+                .facts()
+                .get(self.world.block(bx, (ppos.y - 0.2).floor() as i32, bz))
+                .name;
             if gname.contains("snow") || gname.contains("ice") {
-                self.potions.effects.add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
+                self.potions
+                    .effects
+                    .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
             }
         }
         if self.has_curio("artifacts:rooted_boots") && (self.world.game_time % 80 == 0) {
-            let gname = &*self.res.facts().get(self.world.block(bx, (ppos.y - 0.2).floor() as i32, bz)).name;
-            if matches!(gname, "minecraft:grass_block" | "minecraft:dirt" | "minecraft:moss_block" | "minecraft:podzol")
-                && let Some(pl) = self.player.as_mut()
+            let gname = &*self
+                .res
+                .facts()
+                .get(self.world.block(bx, (ppos.y - 0.2).floor() as i32, bz))
+                .name;
+            if matches!(
+                gname,
+                "minecraft:grass_block"
+                    | "minecraft:dirt"
+                    | "minecraft:moss_block"
+                    | "minecraft:podzol"
+            ) && let Some(pl) = self.player.as_mut()
                 && pl.health.food.food < 20
             {
                 pl.health.food.food = (pl.health.food.food + 1).min(20);
@@ -242,11 +301,18 @@ impl Game<'_> {
             });
         }
 
-        let holding_umbrella = self.held().is_some_and(|s| &*s.item == "artifacts:umbrella")
-            || self.offhand.as_ref().is_some_and(|s| &*s.item == "artifacts:umbrella")
+        let holding_umbrella = self
+            .held()
+            .is_some_and(|s| &*s.item == "artifacts:umbrella")
+            || self
+                .offhand
+                .as_ref()
+                .is_some_and(|s| &*s.item == "artifacts:umbrella")
             || self.has_curio("artifacts:umbrella");
         if holding_umbrella && !on_ground {
-            self.potions.effects.add(EffectInstance::new("slow_falling", 15, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("slow_falling", 15, 0).with_flags(false, false));
         }
 
         if on_ground {
@@ -269,13 +335,26 @@ impl Game<'_> {
             }
             self.add_relic_xp("artifacts:cloud_in_a_bottle", 10);
             self.spawn_mob_particles(ParticleType::Cloud, [ppos.x, ppos.y, ppos.z], 0.4, 12);
-            self.emit_sound("minecraft:entity.ender_dragon.flap", [ppos.x, ppos.y, ppos.z], 0.5, 1.4);
+            self.emit_sound(
+                "minecraft:entity.ender_dragon.flap",
+                [ppos.x, ppos.y, ppos.z],
+                0.5,
+                1.4,
+            );
         } else if self.has_curio("artifacts:helium_flamingo") {
-            self.potions.effects.add(EffectInstance::new("slow_falling", 10, 0).with_flags(false, false));
+            self.potions
+                .effects
+                .add(EffectInstance::new("slow_falling", 10, 0).with_flags(false, false));
         }
 
-        if sneaking && !self.artifacts.prev_sneaking && self.has_curio("artifacts:whoopee_cushion") {
-            self.emit_sound("minecraft:entity.puffer_fish.blow_up", [ppos.x, ppos.y, ppos.z], 0.9, 0.6);
+        if sneaking && !self.artifacts.prev_sneaking && self.has_curio("artifacts:whoopee_cushion")
+        {
+            self.emit_sound(
+                "minecraft:entity.puffer_fish.blow_up",
+                [ppos.x, ppos.y, ppos.z],
+                0.9,
+                0.6,
+            );
             self.spawn_mob_particles(ParticleType::Cloud, [ppos.x, ppos.y + 0.3, ppos.z], 0.25, 6);
         }
         self.artifacts.prev_sneaking = sneaking;
@@ -317,18 +396,37 @@ impl Game<'_> {
             && self.has_curio("artifacts:chorus_totem")
         {
             self.artifacts.chorus_cooldown = 200;
-            self.potions.effects.add(EffectInstance::new("regeneration", 100, 1));
-            self.potions.effects.add(EffectInstance::new("absorption", 100, 1));
+            self.potions
+                .effects
+                .add(EffectInstance::new("regeneration", 100, 1));
+            self.potions
+                .effects
+                .add(EffectInstance::new("absorption", 100, 1));
             if let Some(pl) = self.player.as_mut() {
                 pl.position.y = pl.position.y.max(68.0);
                 pl.velocity = Vec3::ZERO;
             }
-            self.emit_sound("minecraft:item.chorus_fruit.teleport", [ppos.x, ppos.y, ppos.z], 1.0, 1.0);
-            self.spawn_mob_particles(ParticleType::Portal, [ppos.x, ppos.y + 1.0, ppos.z], 0.8, 24);
+            self.emit_sound(
+                "minecraft:item.chorus_fruit.teleport",
+                [ppos.x, ppos.y, ppos.z],
+                1.0,
+                1.0,
+            );
+            self.spawn_mob_particles(
+                ParticleType::Portal,
+                [ppos.x, ppos.y + 1.0, ppos.z],
+                0.8,
+                24,
+            );
         }
 
-        if hurt_cd > 0 && self.artifacts.prev_hurt_cooldown == 0 && self.has_curio("artifacts:panic_necklace") {
-            self.potions.effects.add(EffectInstance::new("speed", 160, 1));
+        if hurt_cd > 0
+            && self.artifacts.prev_hurt_cooldown == 0
+            && self.has_curio("artifacts:panic_necklace")
+        {
+            self.potions
+                .effects
+                .add(EffectInstance::new("speed", 160, 1));
         }
         self.artifacts.prev_hurt_cooldown = hurt_cd;
 
@@ -358,19 +456,41 @@ impl Game<'_> {
         let by = -16 + ((h >> 8) % 48) as i32;
         let bz = cz * 16 + 8;
 
-        let Some(air) = self.pack.assets.registry.default_state("minecraft:air") else { return };
-        let cobble = self.pack.assets.registry.default_state("minecraft:cobblestone");
+        let Some(air) = self.pack.assets.registry.default_state("minecraft:air") else {
+            return;
+        };
+        let cobble = self
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:cobblestone");
         let lantern = self.pack.assets.registry.default_state("minecraft:lantern");
-        let crafting = self.pack.assets.registry.default_state("minecraft:crafting_table");
+        let crafting = self
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:crafting_table");
 
         self.with_level(|b, level, ticks| {
             for dx in -2..=2 {
                 for dz in -2..=2 {
                     if let Some(cs) = cobble {
-                        b.set_block(level, ticks, BlockPos::new(bx + dx, by - 1, bz + dz), cs, 276);
+                        b.set_block(
+                            level,
+                            ticks,
+                            BlockPos::new(bx + dx, by - 1, bz + dz),
+                            cs,
+                            276,
+                        );
                     }
                     for dy in 0..=2 {
-                        b.set_block(level, ticks, BlockPos::new(bx + dx, by + dy, bz + dz), air, 276);
+                        b.set_block(
+                            level,
+                            ticks,
+                            BlockPos::new(bx + dx, by + dy, bz + dz),
+                            air,
+                            276,
+                        );
                     }
                 }
             }
@@ -384,11 +504,29 @@ impl Game<'_> {
 
         if (h >> 24) & 1 == 0 {
             let mimic_pos = Vec3::new(bx as f64 - 0.5, by as f64, bz as f64 - 0.5);
-            let _ = self.spawn_alexs_mob_at("artifacts:mimic", mimic_pos, false);
-        } else if let Some(chest_state) = self.pack.assets.registry.default_state("minecraft:chest") {
+            if self.spawn_alexs_mob_at("artifacts:mimic", mimic_pos, false)
+                && let Some(mimic) = self.mobs.last_mut()
+            {
+                let cardinal = (((h >> 26) % 4) as f32) * 90.0;
+                mimic.yaw = cardinal;
+                mimic.body_yaw = cardinal;
+                mimic.head_yaw = cardinal;
+                mimic.previous_yaw = cardinal;
+                mimic.previous_body_yaw = cardinal;
+                mimic.previous_head_yaw = cardinal;
+                mimic.extra.flag = true; // MimicEntity.isDormant = true in Campsite
+            }
+        } else if let Some(chest_state) = self.pack.assets.registry.default_state("minecraft:chest")
+        {
             let cpos = [bx - 1, by, bz - 1];
             self.with_level(|b, level, ticks| {
-                b.set_block(level, ticks, BlockPos::new(cpos[0], cpos[1], cpos[2]), chest_state, 276);
+                b.set_block(
+                    level,
+                    ticks,
+                    BlockPos::new(cpos[0], cpos[1], cpos[2]),
+                    chest_state,
+                    276,
+                );
             });
             let mut chest = horizon_client::containers::BlockEntity::Chest(Default::default());
             let mut rolled = Vec::new();
@@ -401,7 +539,9 @@ impl Game<'_> {
             for (idx, l) in rolled.into_iter().take(slots.len()).enumerate() {
                 slots[idx] = Some(ItemStack::new(&l.item, l.count.max(1) as u32));
             }
-            self.world.block_entities.insert((cpos[0], cpos[1], cpos[2]), chest);
+            self.world
+                .block_entities
+                .insert((cpos[0], cpos[1], cpos[2]), chest);
         }
     }
 
@@ -568,7 +708,10 @@ impl Game<'_> {
             drops.push(make_loot(pick, 1));
         }
         if ((h >> 32) % 100) < 40 {
-            drops.push(make_loot("relics:relic_experience_bottle", 1 + ((h >> 40) % 3) as i32));
+            drops.push(make_loot(
+                "relics:relic_experience_bottle",
+                1 + ((h >> 40) % 3) as i32,
+            ));
         }
     }
 }
