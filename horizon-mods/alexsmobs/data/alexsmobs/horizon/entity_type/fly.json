@@ -1,5 +1,5 @@
 {
-    "template":  "minecraft:parrot",
+    "template":  "minecraft:bat",
     "shadow_radius":  0.2,
     "attributes":  {
                        "minecraft:max_health":  2,
@@ -12,6 +12,5 @@
                    "hurt":  "alexsmobs:fly_hurt",
                    "death":  "alexsmobs:fly_hurt",
                    "step":  "minecraft:entity.bee.loop"
-               },
-    "category":  "ambient"
+               }
 }

@@ -1,5 +1,5 @@
 {
-    "template":  "minecraft:wolf",
+    "template":  "minecraft:dolphin",
     "passenger_attachments":  [
                                   [
                                       0.0,
@@ -13,6 +13,5 @@
                        "minecraft:attack_damage":  11.0,
                        "minecraft:knockback_resistance":  0.6,
                        "minecraft:follow_range":  32.0
-                   },
-    "category":  "water_creature"
+                   }
 }

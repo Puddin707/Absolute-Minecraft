@@ -1,10 +1,9 @@
 {
-    "template":  "minecraft:wolf",
+    "template":  "minecraft:zombie",
     "attributes":  {
                        "minecraft:max_health":  34.0,
                        "minecraft:movement_speed":  0.4,
                        "minecraft:attack_damage":  3.0,
                        "minecraft:follow_range":  48.0
-                   },
-    "category":  "monster"
+                   }
 }

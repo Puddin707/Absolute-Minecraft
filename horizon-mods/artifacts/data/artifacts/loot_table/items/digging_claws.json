@@ -1,0 +1,24 @@
+{
+    "pools":  [
+                  {
+                      "bonus_rolls":  0.0,
+                      "entries":  [
+                                      {
+                                          "type":  "minecraft:alternatives",
+                                          "children":  [
+                                                           {
+                                                               "type":  "minecraft:item",
+                                                               "name":  "artifacts:digging_claws"
+                                                           },
+                                                           {
+                                                               "type":  "minecraft:empty"
+                                                           }
+                                                       ]
+                                      }
+                                  ],
+                      "name":  "main",
+                      "rolls":  1.0
+                  }
+              ],
+    "random_sequence":  "artifacts:items/digging_claws"
+}

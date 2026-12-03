@@ -1,5 +1,5 @@
 {
-    "template":  "minecraft:parrot",
+    "template":  "minecraft:zombie",
     "shadow_radius":  0.6,
     "attributes":  {
                        "minecraft:max_health":  10,
@@ -13,6 +13,5 @@
                    "hurt":  "alexsmobs:mosquito_hurt",
                    "death":  "alexsmobs:mosquito_die",
                    "step":  "minecraft:entity.bee.loop"
-               },
-    "category":  "monster"
+               }
 }
