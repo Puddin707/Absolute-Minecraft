@@ -6,5 +6,11 @@
                        "minecraft:attack_damage":  8,
                        "minecraft:knockback_resistance":  0.85,
                        "minecraft:follow_range":  48.0
-                   }
+                   },
+    "sounds":  {
+                   "ambient":  "ec_ad:mob.sculksaur.idle",
+                   "step":  "ec_ad:mob.sculksaur.step",
+                   "hurt":  "ec_ad:mob.sculksaur.hurt",
+                   "death":  "ec_ad:mob.sculksaur.death"
+               }
 }

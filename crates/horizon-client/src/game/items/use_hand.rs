@@ -26,11 +26,20 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        // Archie's Dinosaurs two-handed weapons (Lushsaur Mace, Chorus Scythe) lock offhand usage.
+        // Archie's Dinosaurs two-handed weapons (Lushsaur Mace, Chorus Scythe, Theri Claws) lock offhand usage.
         if self.hand == Hand::Off
-            && self
-                .stack_in(self.selected)
-                .is_some_and(|s| matches!(&*s.item, "ec_ad:lushsaur_mace" | "ec_ad:chorus_scythe"))
+            && self.stack_in(self.selected).is_some_and(|s| {
+                matches!(
+                    &*s.item,
+                    "ec_ad:lush_mace"
+                        | "ec_ad:chorus_scythe"
+                        | "ec_ad:theri_claw_copper"
+                        | "ec_ad:theri_claw_iron"
+                        | "ec_ad:theri_claw_gold"
+                        | "ec_ad:theri_claw_diamond"
+                        | "ec_ad:theri_claw_netherite"
+                )
+            })
         {
             return Ok(true);
         }

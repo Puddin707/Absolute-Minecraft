@@ -702,6 +702,55 @@ impl Game<'_> {
             return Ok(true);
         }
 
+        // RaptorTalonItem.useOn: rally owned tamed Sculkraptors to the clicked block (`WALK_COMMAND`, 600t CD).
+        if &*stack.item == "ec_ad:raptor_talon"
+            && let Some(hit) = block_hit
+        {
+            if self.cooldowns.is_on_cooldown("ec_ad:raptor_talon") {
+                return Ok(true);
+            }
+            let target = Vec3::new(
+                hit.pos[0] as f64 + 0.5,
+                hit.pos[1] as f64 + 1.0,
+                hit.pos[2] as f64 + 0.5,
+            );
+            let at = [target.x, target.y, target.z];
+            self.add_cooldown("ec_ad:raptor_talon".into(), 600);
+            self.emit_sound("ec_ad:mob.sculkraptor.tendril_clicks", at, 1.3, 1.15);
+            self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.5, 8);
+            self.swing_arm();
+            self.award_stat("used", "ec_ad:raptor_talon", 1);
+            if self.remote.is_none() {
+                let owner = self
+                    .collect_live_players()
+                    .first()
+                    .map(|lp| lp.uuid)
+                    .or(self.level.player_uuid);
+                for m in &mut self.mobs {
+                    if m.kind.id == "ec_ad:sculkraptor"
+                        && m.alive()
+                        && !m.removed
+                        && m.extra.tame
+                        && m.extra.owner == owner
+                    {
+                        m.extra.sitting = false;
+                        m.extra.sitting_pose = false;
+                        let dx = target.x - m.position.x;
+                        let dz = target.z - m.position.z;
+                        let d = (dx * dx + dz * dz).sqrt().max(1e-4);
+                        if d <= 64.0 {
+                            m.velocity.x += (dx / d) * 0.45;
+                            m.velocity.z += (dz / d) * 0.45;
+                            m.yaw = (-dx).atan2(dz).to_degrees() as f32;
+                            m.body_yaw = m.yaw;
+                            m.head_yaw = m.yaw;
+                        }
+                    }
+                }
+            }
+            return Ok(true);
+        }
+
         if &*stack.item == "ec_ad:obsidian_horn" {
             if self.cooldowns.is_on_cooldown("ec_ad:obsidian_horn") {
                 return Ok(true);
@@ -715,17 +764,28 @@ impl Game<'_> {
             self.emit_sound("minecraft:item.goat_horn.sound.0", pat, 3.0, 0.75);
             self.swing_arm();
             self.award_stat("used", "ec_ad:obsidian_horn", 1);
+            // ObsidiceratopsHornItem: grants Speed + Strength to player & nearby allies/dinos within 10 blocks.
+            self.potions
+                .effects
+                .add(EffectInstance::new("speed", 160, 1));
+            self.potions
+                .effects
+                .add(EffectInstance::new("strength", 160, 0));
 
             if self.remote.is_none() {
                 let mut buffed: Vec<[f64; 3]> = Vec::new();
                 for m in &mut self.mobs {
-                    if m.kind.id == "ec_ad:obsidiceratops"
+                    if (m.kind.id == "ec_ad:obsidiceratops" || m.extra.tame)
                         && m.alive()
                         && !m.removed
                         && m.position.distance_squared(ppos) <= 100.0
                     {
-                        m.health = (m.health + 10.0).min(m.kind.max_health);
-                        m.extra.ints[1] = 120; // Strength & Speed II boost (40-120 ticks)
+                        m.add_effect("speed", 160, 1);
+                        m.add_effect("strength", 160, 0);
+                        if m.kind.id == "ec_ad:obsidiceratops" {
+                            m.health = (m.health + 10.0).min(m.kind.max_health);
+                            m.extra.ints[1] = 160;
+                        }
                         buffed.push([m.position.x, m.position.y + 1.4, m.position.z]);
                     }
                 }
@@ -747,7 +807,7 @@ impl Game<'_> {
             let r = p.yaw.to_radians();
             let look = (-f64::from(r.sin()), f64::from(r.cos()));
             let pat = [ppos.x, ppos.y + 1.0, ppos.z];
-            self.add_cooldown("ec_ad:chorus_scythe".into(), 600);
+            self.add_cooldown("ec_ad:chorus_scythe".into(), 400);
             self.emit_sound("ec_ad:item.chorus_scythe.spin", pat, 3.0, 1.0);
             self.spawn_mob_particles(ParticleType::SweepAttack, pat, 2.5, 16);
             self.swing_arm();
@@ -792,9 +852,9 @@ impl Game<'_> {
                         },
                     );
                     if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
-                        t.velocity.x += nx * 1.2;
-                        t.velocity.y += 0.9;
-                        t.velocity.z += nz * 1.2;
+                        t.velocity.x += nx * 3.2;
+                        t.velocity.y += 1.35;
+                        t.velocity.z += nz * 3.2;
                     }
                 }
             }
@@ -1976,7 +2036,7 @@ impl Game<'_> {
                 {
                     let ppos = p.position;
                     let pat = [ppos.x, ppos.y + 1.0, ppos.z];
-                    self.add_cooldown("ec_ad:sculksaur_armor".into(), 400);
+                    self.add_cooldown("ec_ad:sculksaur_armor".into(), 600);
                     self.emit_sound("ec_ad:item.armor.explosion", pat, 2.5, 1.0);
                     self.spawn_mob_particles(ParticleType::SonicBoom, pat, 2.0, 5);
                     if self.remote.is_none() {
@@ -2058,7 +2118,7 @@ impl Game<'_> {
                     } else {
                         let ppos = p.position;
                         let pat = [ppos.x, ppos.y + 1.0, ppos.z];
-                        self.add_cooldown("ec_ad:coralosaur_armor".into(), 600);
+                        self.add_cooldown("ec_ad:coralosaur_armor".into(), 300);
                         self.emit_sound("minecraft:entity.guardian.ambient", pat, 1.5, 1.1);
                         if self.remote.is_none() {
                             let owner = self

@@ -16,9 +16,9 @@
                        "minecraft:knockback_resistance":  0.7
                    },
     "sounds":  {
-                   "ambient":  "ec_ad:lushsaur_idle",
-                   "hurt":  "ec_ad:lushsaur_hurt",
-                   "death":  "ec_ad:lushsaur_death",
-                   "step":  "ec_ad:lushsaur_step"
+                   "ambient":  "ec_ad:mob.lushsaur.idle",
+                   "step":  "ec_ad:mob.lushsaur.step",
+                   "hurt":  "ec_ad:mob.lushsaur.hurt",
+                   "death":  "ec_ad:mob.lushsaur.death"
                }
 }

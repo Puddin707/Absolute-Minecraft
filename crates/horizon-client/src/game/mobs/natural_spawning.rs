@@ -446,14 +446,18 @@ fn ec_ad_placement_check(
     let [x, y, z] = at;
     let facts = level.facts();
     let below_facts = facts.get(level.state(x, y - 1, z));
+    let below_name = &*below_facts.name;
     match entity {
         "ec_ad:coralosaur" => {
             facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
                 && facts.get(level.state(x, y + 1, z)).fluid == horizon_client::blocks::Fluid::Water
         }
-        "ec_ad:lushsaur" | "ec_ad:obsidiceratops" | "ec_ad:sculkraptor" | "ec_ad:chorusoatl" => {
-            below_facts.can_occlude
-        }
+        "ec_ad:therimoss" => level.block_tag("ec_ad:therimoss_valid_spawn", below_name),
+        "ec_ad:lushsaur" => level.block_tag("ec_ad:lushsaur_valid_spawn", below_name),
+        "ec_ad:obsidiceratops" => level.block_tag("ec_ad:obsidiceratops_valid_spawn", below_name),
+        "ec_ad:sculkraptor" => level.block_tag("ec_ad:sculkraptor_valid_spawn", below_name),
+        "ec_ad:chorusoatl" => level.block_tag("ec_ad:chorusoatl_valid_spawn", below_name),
+        "ec_ad:sculksaur" => below_facts.can_occlude,
         _ => vanilla,
     }
 }

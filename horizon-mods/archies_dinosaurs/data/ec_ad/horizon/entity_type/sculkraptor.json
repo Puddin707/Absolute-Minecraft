@@ -5,5 +5,11 @@
                        "minecraft:movement_speed":  0.4,
                        "minecraft:attack_damage":  3,
                        "minecraft:follow_range":  48.0
-                   }
+                   },
+    "sounds":  {
+                   "ambient":  "ec_ad:mob.sculkraptor.idle",
+                   "step":  "ec_ad:mob.sculkraptor.step",
+                   "hurt":  "ec_ad:mob.sculkraptor.hurt",
+                   "death":  "ec_ad:mob.sculkraptor.death"
+               }
 }

@@ -552,6 +552,8 @@ pub fn is_citadel_type(id: &str) -> bool {
             | "ec_ad:sculksaur"
             | "ec_ad:coralosaur"
             | "ec_ad:chorusoatl"
+            | "ec_ad:archie"
+            | "ec_ad:sculkraptor_nest"
             | "artifacts:mimic"
     ) || pack1_models::is_pack1_citadel_type(id)
 }

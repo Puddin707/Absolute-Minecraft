@@ -13,5 +13,11 @@
                        "minecraft:attack_damage":  10,
                        "minecraft:knockback_resistance":  0.4,
                        "minecraft:follow_range":  24.0
-                   }
+                   },
+    "sounds":  {
+                   "ambient":  "ec_ad:mob.therimoss.idle",
+                   "step":  "ec_ad:mob.therimoss.step",
+                   "hurt":  "ec_ad:mob.therimoss.hurt",
+                   "death":  "ec_ad:mob.therimoss.death"
+               }
 }

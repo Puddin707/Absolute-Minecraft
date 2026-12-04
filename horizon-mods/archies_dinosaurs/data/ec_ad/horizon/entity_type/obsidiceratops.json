@@ -13,5 +13,11 @@
                        "minecraft:attack_damage":  8,
                        "minecraft:knockback_resistance":  0.85,
                        "minecraft:follow_range":  24.0
-                   }
+                   },
+    "sounds":  {
+                   "ambient":  "ec_ad:mob.obsidiceratops.idle",
+                   "step":  "ec_ad:mob.obsidiceratops.step",
+                   "hurt":  "ec_ad:mob.obsidiceratops.hurt",
+                   "death":  "ec_ad:mob.obsidiceratops.death"
+               }
 }

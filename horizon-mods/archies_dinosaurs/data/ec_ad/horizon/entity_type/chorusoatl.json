@@ -12,5 +12,11 @@
                        "minecraft:movement_speed":  0.3,
                        "minecraft:attack_damage":  6,
                        "minecraft:follow_range":  40.0
-                   }
+                   },
+    "sounds":  {
+                   "ambient":  "ec_ad:mob.chorusoatl.idle",
+                   "step":  "ec_ad:mob.chorusoatl.step_heavy",
+                   "hurt":  "ec_ad:mob.chorusoatl.hurt",
+                   "death":  "ec_ad:mob.chorusoatl.death_ground"
+               }
 }
