@@ -27,11 +27,24 @@ pub(crate) struct ScorchingHornPet {
     pub(crate) health: f32,
     pub(crate) max_health: f32,
     pub(crate) distance: i32,
+    pub(crate) dim_label: Option<&'static str>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct ScorchingHornState {
     pub(crate) pets: Vec<ScorchingHornPet>,
+}
+
+/// Persistent cross-dimension pet snapshot for `ScorchingHornScreen` / `TeleportPetMessage`.
+#[derive(Clone, Debug)]
+pub(crate) struct CrossDimPet {
+    pub(crate) mob_id: u32,
+    pub(crate) species: String,
+    pub(crate) health: f32,
+    pub(crate) max_health: f32,
+    pub(crate) claw_tier: i32,
+    pub(crate) is_baby: bool,
+    pub(crate) age: i32,
 }
 
 #[derive(Default)]
@@ -50,11 +63,26 @@ pub(crate) struct ArchiesDinosaursState {
     /// `SculksaurHandler`: ticks a Warden has been active near the player & spawn cooldown.
     pub(crate) warden_bait_ticks: u32,
     pub(crate) sculksaur_spawn_cooldown: u32,
+    /// `SculksaurEmerging`: active ground-eruption animations `mob_id -> (remaining_ticks, surface_y, target_warden)`.
+    pub(crate) sculksaur_emerging: HashMap<u32, (u16, f64, Option<u32>)>,
     /// `ArchieHandler`: natural spawn timer and ambient speech cooldown.
     pub(crate) archie_spawn_timer: u32,
     pub(crate) archie_chatter_cooldown: u32,
     /// Fueled placed Totems: block pos -> (totem_block_id, remaining_ticks).
     pub(crate) active_totems: HashMap<[i32; 3], (String, u32)>,
+    /// Cross-dimension registry of owned tamed `ec_ad` pets for `ScorchingHorn`.
+    pub(crate) known_pets: HashMap<(Dim, u32), CrossDimPet>,
+    /// Old `(dim, mob_id)` copies already summoned to another dimension, pruned on return.
+    pub(crate) pending_dim_removals: HashSet<(Dim, u32)>,
+}
+
+fn ec_ad_dim_label(dim: Dim) -> &'static str {
+    match dim {
+        Dim::Overworld => "Overworld",
+        Dim::Nether => "Nether",
+        Dim::End => "End",
+        Dim::Extra(_) => "Dimension",
+    }
 }
 
 /// Returns `(species_short, dino_id, fuel_item, aura_a, aura_b, sound_id, required_stamps)`.
@@ -511,7 +539,8 @@ impl Game<'_> {
         newly_earned
     }
 
-    /// Teleports a single tamed `ec_ad` pet (or all owned `ec_ad` pets when `target_id` is `None`).
+    /// Teleports a single tamed `ec_ad` pet (or all owned `ec_ad` pets when `target_id` is `None`),
+    /// supporting cross-dimension summoning from `known_pets` (Overworld / Nether / End).
     pub(crate) fn scorching_horn_teleport(&mut self, target_id: Option<u32>) {
         let Some(p) = self.player.as_ref() else {
             return;
@@ -531,8 +560,10 @@ impl Game<'_> {
                 .or(self.level.player_uuid);
             let mut summoned: Vec<[f64; 3]> = Vec::new();
             let mut last_name: Option<String> = None;
+            // 1. Teleport matching live pets in the current dimension.
             for m in &mut self.mobs {
                 if m.kind.id.starts_with("ec_ad:")
+                    && m.kind.id != "ec_ad:sculkraptor_nest"
                     && m.alive()
                     && !m.removed
                     && m.extra.tame
@@ -552,9 +583,53 @@ impl Game<'_> {
                     summoned.push([m.position.x, m.position.y + 0.8, m.position.z]);
                 }
             }
+            // 2. Cross-dimension transfer for matching pets recorded in another dimension.
+            let cur_dim = self.dim;
+            let remote_keys: Vec<(Dim, u32)> = self
+                .archies_dinosaurs
+                .known_pets
+                .iter()
+                .filter(|&(&(d, id), _)| d != cur_dim && target_id.is_none_or(|want| id == want))
+                .map(|(&k, _)| k)
+                .collect();
+            for key in remote_keys {
+                if let Some(pet) = self.archies_dinosaurs.known_pets.remove(&key) {
+                    let idx = summoned.len() as f64;
+                    let angle = idx * 1.25;
+                    let spawn_pos = Vec3::new(
+                        ppos.x + angle.cos() * 1.8,
+                        ppos.y + 0.05,
+                        ppos.z + angle.sin() * 1.8,
+                    );
+                    if self.spawn_alexs_mob_at(&pet.species, spawn_pos, pet.is_baby)
+                        && let Some(m) = self.mobs.last_mut()
+                    {
+                        m.extra.tame = true;
+                        m.extra.owner = owner;
+                        m.extra.sitting = false;
+                        m.extra.sitting_pose = false;
+                        m.extra.ints[2] = pet.claw_tier;
+                        m.extra.age = pet.age;
+                        m.health = pet.health.clamp(1.0, m.kind.max_health);
+                        let new_id = m.id;
+                        self.archies_dinosaurs.pending_dim_removals.insert(key);
+                        self.archies_dinosaurs.known_pets.insert(
+                            (cur_dim, new_id),
+                            CrossDimPet {
+                                mob_id: new_id,
+                                ..pet.clone()
+                            },
+                        );
+                        last_name =
+                            Some(pet.species.trim_start_matches("ec_ad:").replace('_', " "));
+                        summoned.push([spawn_pos.x, spawn_pos.y + 0.8, spawn_pos.z]);
+                    }
+                }
+            }
             if let Some(pet_label) = last_name {
                 for at in summoned {
                     self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
+                    self.spawn_mob_particles(ParticleType::Portal, at, 0.6, 10);
                 }
                 self.send_overlay_message(horizon_client::text::Text::tr(
                     "message.ec_ad.pet_teleport_success",
@@ -690,6 +765,20 @@ impl Game<'_> {
                         health: m.health,
                         max_health: m.kind.max_health,
                         distance: dist,
+                        dim_label: None,
+                    });
+                }
+            }
+            // Include owned tamed pets recorded in other dimensions (`ADPetData` cross-dim list).
+            for (&(d, _), pet) in &self.archies_dinosaurs.known_pets {
+                if d != self.dim {
+                    pets.push(ScorchingHornPet {
+                        mob_id: pet.mob_id,
+                        species: pet.species.clone(),
+                        health: pet.health,
+                        max_health: pet.max_health,
+                        distance: 0,
+                        dim_label: Some(ec_ad_dim_label(d)),
                     });
                 }
             }
@@ -3645,27 +3734,156 @@ impl Game<'_> {
         };
         let gt = self.world.game_time;
 
-        // 0. Sync `tame_*` stamps for any tamed `ec_ad` dinos owned by the player.
-        if gt % 40 == 0 {
+        // 0. Sync `tame_*` stamps + cross-dimension `known_pets` registry + prune transferred copies.
+        if gt % 20 == 0 {
+            let cur_dim = self.dim;
             let owner = self
                 .collect_live_players()
                 .first()
                 .map(|lp| lp.uuid)
                 .or(self.level.player_uuid);
-            let tamed_species: Vec<&'static str> = self
-                .mobs
-                .iter()
-                .filter(|m| m.alive() && !m.removed && m.extra.tame && m.extra.owner == owner)
-                .filter_map(|m| ec_ad_species_short(&m.kind.id))
-                .collect();
-            for sp in tamed_species {
-                if sp != "sculksaur" {
-                    self.grant_ec_ad_stamp(&format!("tame_{sp}"));
+            // Prune any old pet copy that was already summoned to another dimension.
+            for m in &mut self.mobs {
+                if self
+                    .archies_dinosaurs
+                    .pending_dim_removals
+                    .remove(&(cur_dim, m.id))
+                {
+                    m.removed = true;
+                }
+            }
+            let mut live_ids: HashSet<u32> = HashSet::new();
+            let mut tamed_species: Vec<&'static str> = Vec::new();
+            for m in &self.mobs {
+                if m.kind.id.starts_with("ec_ad:")
+                    && m.kind.id != "ec_ad:sculkraptor_nest"
+                    && m.alive()
+                    && !m.removed
+                    && m.extra.tame
+                    && m.extra.owner == owner
+                {
+                    live_ids.insert(m.id);
+                    self.archies_dinosaurs.known_pets.insert(
+                        (cur_dim, m.id),
+                        CrossDimPet {
+                            mob_id: m.id,
+                            species: m.kind.id.clone(),
+                            health: m.health,
+                            max_health: m.kind.max_health,
+                            claw_tier: m.extra.ints[2],
+                            is_baby: m.is_baby(),
+                            age: m.extra.age,
+                        },
+                    );
+                    if let Some(sp) = ec_ad_species_short(&m.kind.id) {
+                        tamed_species.push(sp);
+                    }
+                }
+            }
+            // Remove entries in the current dimension that died or were dismissed.
+            self.archies_dinosaurs
+                .known_pets
+                .retain(|&(d, id), _| d != cur_dim || live_ids.contains(&id));
+            if gt % 40 == 0 {
+                for sp in tamed_species {
+                    if sp != "sculksaur" {
+                        self.grant_ec_ad_stamp(&format!("tame_{sp}"));
+                    }
                 }
             }
         }
 
-        // 1. SculksaurHandler: Warden baiting -> emerge Boss Sculksaur to hunt the Warden.
+        // 0b. SculksaurEmerging: 60-tick (3s) ground-burrowing eruption sequence.
+        if !self.archies_dinosaurs.sculksaur_emerging.is_empty() {
+            let ids: Vec<u32> = self
+                .archies_dinosaurs
+                .sculksaur_emerging
+                .keys()
+                .copied()
+                .collect();
+            let mut finished: Vec<(u32, Vec3, Option<u32>)> = Vec::new();
+            let mut dig_fx: Vec<[f64; 3]> = Vec::new();
+            for id in ids {
+                let Some(&(rem, surface_y, target_warden)) =
+                    self.archies_dinosaurs.sculksaur_emerging.get(&id)
+                else {
+                    continue;
+                };
+                let Some(m) = self.mobs.iter_mut().find(|m| m.id == id && m.alive()) else {
+                    self.archies_dinosaurs.sculksaur_emerging.remove(&id);
+                    continue;
+                };
+                if rem > 1 {
+                    let next = rem - 1;
+                    let frac = f64::from(next) / 60.0;
+                    m.position.y = surface_y - 3.2 * frac;
+                    m.velocity = Vec3::ZERO;
+                    m.fall_distance = 0.0;
+                    m.nav_stop();
+                    let st = self.archies_dinosaurs.anim.entry(id).or_default();
+                    st.attack = 8.0;
+                    citadel::set_anim_progress(id, *st);
+                    if next % 6 == 0 {
+                        dig_fx.push([m.position.x, surface_y + 0.3, m.position.z]);
+                    }
+                    self.archies_dinosaurs
+                        .sculksaur_emerging
+                        .insert(id, (next, surface_y, target_warden));
+                } else {
+                    m.position.y = surface_y + 0.05;
+                    m.velocity.y = 0.25;
+                    if let Some(wid) = target_warden {
+                        m.ai.target = Some(Who::Mob(wid));
+                    }
+                    let pos = m.position;
+                    self.archies_dinosaurs.sculksaur_emerging.remove(&id);
+                    finished.push((id, pos, target_warden));
+                }
+            }
+            for at in dig_fx {
+                self.emit_sound("minecraft:block.sculk.break", at, 1.3, 0.75);
+                self.emit_sound("ec_ad:mob.sculksaur.step", at, 1.4, 0.8);
+                self.spawn_mob_particles(ParticleType::SculkSoul, at, 1.0, 8);
+                self.particles.spawn_astemir_particle(
+                    "ec_ad:emitter/smoke",
+                    at,
+                    [0.0, 0.08, 0.0],
+                    1.2,
+                    18,
+                    0.0,
+                    Some(horizon_client_render::particles::Flipbook {
+                        cols: 10,
+                        rows: 1,
+                        step_x: true,
+                        frames: 9,
+                    }),
+                    None,
+                    [0.15, 0.35, 0.45, 0.9],
+                );
+            }
+            for (boss_id, bpos, _wid) in finished {
+                let at = [bpos.x, bpos.y + 1.6, bpos.z];
+                self.emit_sound("ec_ad:mob.sculksaur.roar", at, 2.5, 0.95);
+                self.emit_sound("ec_ad:mob.sculksaur.explosion", at, 2.2, 1.0);
+                self.spawn_mob_particles(ParticleType::SonicBoom, at, 2.0, 6);
+                self.spawn_mob_particles(ParticleType::SculkSoul, at, 1.6, 20);
+                for m in &mut self.mobs {
+                    if m.id != boss_id && m.alive() && !m.removed {
+                        let dx = m.position.x - bpos.x;
+                        let dz = m.position.z - bpos.z;
+                        let d2 = dx * dx + dz * dz;
+                        if d2 > 0.01 && d2 <= 64.0 {
+                            let d = d2.sqrt();
+                            m.velocity.x += (dx / d) * 0.9;
+                            m.velocity.y += 0.35;
+                            m.velocity.z += (dz / d) * 0.9;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. SculksaurHandler: Warden baiting -> emerge Boss Sculksaur from underground to hunt the Warden.
         if self.archies_dinosaurs.sculksaur_spawn_cooldown > 0 {
             self.archies_dinosaurs.sculksaur_spawn_cooldown -= 1;
         }
@@ -3694,17 +3912,20 @@ impl Game<'_> {
                 if self.archies_dinosaurs.warden_bait_ticks >= 200 {
                     self.archies_dinosaurs.warden_bait_ticks = 0;
                     self.archies_dinosaurs.sculksaur_spawn_cooldown = 6000;
-                    let spawn_pos = Vec3::new(wpos.x + 6.0, wpos.y + 0.1, wpos.z + 6.0);
+                    let surface_y = wpos.y;
+                    let spawn_pos = Vec3::new(wpos.x + 6.0, surface_y - 3.2, wpos.z + 6.0);
                     if self.spawn_alexs_mob_at("ec_ad:sculksaur", spawn_pos, false)
                         && let Some(boss) = self.mobs.last_mut()
                     {
+                        let boss_id = boss.id;
                         boss.ai.target = Some(Who::Mob(warden_id));
+                        self.archies_dinosaurs
+                            .sculksaur_emerging
+                            .insert(boss_id, (60, surface_y, Some(warden_id)));
                     }
-                    let at = [spawn_pos.x, spawn_pos.y + 1.5, spawn_pos.z];
+                    let at = [spawn_pos.x, surface_y + 0.5, spawn_pos.z];
                     self.emit_sound("ec_ad:mob.sculksaur.spawn", at, 2.5, 1.0);
-                    self.emit_sound("ec_ad:mob.sculksaur.roar", at, 2.5, 0.9);
-                    self.spawn_mob_particles(ParticleType::SonicBoom, at, 1.8, 6);
-                    self.spawn_mob_particles(ParticleType::SculkSoul, at, 1.4, 20);
+                    self.spawn_mob_particles(ParticleType::SculkSoul, at, 1.4, 16);
                 }
             } else {
                 self.archies_dinosaurs.warden_bait_ticks = 0;
@@ -4215,15 +4436,19 @@ impl Game<'_> {
         let panel_h = 204.0_f32;
         let px = ((w - panel_w) / 2.0).floor();
         let py = ((h - panel_h) / 2.0).max(8.0).floor();
-        batch.fill(
-            atlas,
-            px - 2.0,
-            py - 2.0,
-            panel_w + 4.0,
-            panel_h + 4.0,
-            rgba(0xC8, 0x9B, 0x3C, 240),
-        );
-        batch.fill(atlas, px, py, panel_w, panel_h, rgba(0x1B, 0x17, 0x13, 242));
+        if let Some(r) = atlas.sprites.get("ec_ad:gui/talk").copied() {
+            batch.rect_uv(px, py, panel_w, panel_h, r, u32::MAX);
+        } else {
+            batch.fill(
+                atlas,
+                px - 2.0,
+                py - 2.0,
+                panel_w + 4.0,
+                panel_h + 4.0,
+                rgba(0xC8, 0x9B, 0x3C, 240),
+            );
+            batch.fill(atlas, px, py, panel_w, panel_h, rgba(0x1B, 0x17, 0x13, 242));
+        }
 
         let title = Text::tr("entity.ec_ad.archie", &[]).plain();
         let tw = horizon_client::hud::HudBatch::text_width(atlas, &title);
@@ -4576,15 +4801,19 @@ impl Game<'_> {
         let panel_h = (74.0 + visible as f32 * 24.0).max(116.0);
         let px = ((w - panel_w) / 2.0).floor();
         let py = ((h - panel_h) / 2.0).max(8.0).floor();
-        batch.fill(
-            atlas,
-            px - 2.0,
-            py - 2.0,
-            panel_w + 4.0,
-            panel_h + 4.0,
-            rgba(0xE0, 0x6A, 0x24, 240),
-        );
-        batch.fill(atlas, px, py, panel_w, panel_h, rgba(0x1D, 0x13, 0x10, 242));
+        if let Some(r) = atlas.sprites.get("ec_ad:gui/scorching_horn").copied() {
+            batch.rect_uv(px, py, panel_w, panel_h, r, u32::MAX);
+        } else {
+            batch.fill(
+                atlas,
+                px - 2.0,
+                py - 2.0,
+                panel_w + 4.0,
+                panel_h + 4.0,
+                rgba(0xE0, 0x6A, 0x24, 240),
+            );
+            batch.fill(atlas, px, py, panel_w, panel_h, rgba(0x1D, 0x13, 0x10, 242));
+        }
 
         let title = Text::tr("gui.ec_ad.scorching_horn.title", &[]).plain();
         let tw = horizon_client::hud::HudBatch::text_width(atlas, &title);
@@ -4602,9 +4831,13 @@ impl Game<'_> {
             let y = py + 28.0 + i as f32 * 24.0;
             let short = pet.species.trim_start_matches("ec_ad:");
             let name = Text::tr(&format!("entity.ec_ad.{short}"), &[]).plain();
+            let loc = match pet.dim_label {
+                Some(dim) => format!("[{dim}]"),
+                None => format!("{}m", pet.distance),
+            };
             let info = format!(
-                "{name}  ({:.0}/{:.0} HP, {}m)",
-                pet.health, pet.max_health, pet.distance
+                "{name}  ({:.0}/{:.0} HP, {loc})",
+                pet.health, pet.max_health
             );
             batch.text(
                 atlas,

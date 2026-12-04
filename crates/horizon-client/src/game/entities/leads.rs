@@ -865,7 +865,22 @@ impl Game<'_> {
             }
         }
         for b in &self.boats {
-            if let Some(holder) = b.leash {
+            let holder = b.leash.or_else(|| {
+                // Archie's Dinosaurs `BoatLeadLayer`: draw 3D catenary tow rope from any swimming
+                // tamed Coralosaur towing this boat within 10 blocks.
+                self.mobs
+                    .iter()
+                    .find(|m| {
+                        m.kind.id == "ec_ad:coralosaur"
+                            && m.alive()
+                            && !m.removed
+                            && m.extra.tame
+                            && m.fluids.in_water
+                            && (4.0..=100.0).contains(&b.position.distance_squared(m.position))
+                    })
+                    .map(|m| Holder::Mob(m.id))
+            });
+            if let Some(holder) = holder {
                 ropes.push(Rope {
                     holder,
                     here: lerp3(b.previous, b.position),

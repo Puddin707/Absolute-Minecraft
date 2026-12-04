@@ -209,6 +209,9 @@ pub(crate) struct CitadelBookState {
     pub max_pages: usize,
     /// Cached preview `Mob` instances by entity id (`renderedEntites` in Citadel).
     preview_mobs: HashMap<String, Mob>,
+    /// Start time & direction of the 3D-shaded page-turn curl animation (`PageCurlMesh`).
+    page_curl_start: Option<std::time::Instant>,
+    page_curl_forward: bool,
 }
 
 impl CitadelBookState {
@@ -232,6 +235,8 @@ impl CitadelBookState {
             lines: Vec::new(),
             max_pages: 0,
             preview_mobs: HashMap::new(),
+            page_curl_start: None,
+            page_curl_forward: true,
         }
     }
 
@@ -255,6 +260,8 @@ impl CitadelBookState {
             lines: Vec::new(),
             max_pages: 0,
             preview_mobs: HashMap::new(),
+            page_curl_start: None,
+            page_curl_forward: true,
         }
     }
 
@@ -269,12 +276,13 @@ impl CitadelBookState {
     }
 
     pub(crate) fn turn_page(&mut self, forward: bool) -> bool {
-        if forward {
+        let turned = if forward {
             if self.page < self.max_pages {
                 self.page += 1;
-                return true;
+                true
+            } else {
+                false
             }
-            false
         } else if self.page > 0 {
             self.page -= 1;
             true
@@ -291,7 +299,12 @@ impl CitadelBookState {
             true
         } else {
             false
+        };
+        if turned {
+            self.page_curl_start = Some(std::time::Instant::now());
+            self.page_curl_forward = forward;
         }
+        turned
     }
 
     fn navigate_to(&mut self, linked_page: &str) {
@@ -299,6 +312,8 @@ impl CitadelBookState {
         self.current_json = linked_page.to_owned();
         self.page = 0;
         self.loaded_key.clear();
+        self.page_curl_start = Some(std::time::Instant::now());
+        self.page_curl_forward = true;
     }
 }
 
@@ -809,23 +824,36 @@ impl Game<'_> {
             .get("alexsmobs:gui/book/widgets")
             .copied();
 
-        // 1. Citadel book binding (tinted 0x606B26) + crisp parchment pages overlay.
-        if let Some(r) = binding_sprite {
-            batch.rect_uv(k, l, X_SIZE, Y_SIZE, r, accent);
+        // 1. Book binding & parchment pages (use authentic Archie's Guidebook background when loaded).
+        let ec_ad_bg = (state.namespace == "ec_ad")
+            .then(|| {
+                self.gui
+                    .atlas
+                    .sprites
+                    .get("ec_ad:gui/guidebook/background")
+                    .copied()
+            })
+            .flatten();
+        if let Some(r) = ec_ad_bg {
+            batch.rect_uv(k, l, X_SIZE, 206.0, r, u32::MAX);
         } else {
-            batch.fill(&self.gui.atlas, k, l, X_SIZE, 206.0, accent);
-        }
-        if let Some(r) = pages_sprite {
-            batch.rect_uv(k, l, X_SIZE, Y_SIZE, r, u32::MAX);
-        } else {
-            batch.fill(
-                &self.gui.atlas,
-                k + 8.0,
-                l + 8.0,
-                X_SIZE - 16.0,
-                190.0,
-                rgba(0xFD, 0xF8, 0xED, 255),
-            );
+            if let Some(r) = binding_sprite {
+                batch.rect_uv(k, l, X_SIZE, Y_SIZE, r, accent);
+            } else {
+                batch.fill(&self.gui.atlas, k, l, X_SIZE, 206.0, accent);
+            }
+            if let Some(r) = pages_sprite {
+                batch.rect_uv(k, l, X_SIZE, Y_SIZE, r, u32::MAX);
+            } else {
+                batch.fill(
+                    &self.gui.atlas,
+                    k + 8.0,
+                    l + 8.0,
+                    X_SIZE - 16.0,
+                    190.0,
+                    rgba(0xFD, 0xF8, 0xED, 255),
+                );
+            }
         }
 
         // 2. Page title on spread 0 (exact Citadel scale & 0xBAAC98 color).
@@ -1156,6 +1184,80 @@ impl Game<'_> {
                 rgba(0xFF, 0xD8, 0x6B, 255),
                 true,
             );
+        }
+
+        // 8c. 3D-shaded animated page-turn curl mesh (`PageCurlMesh` parity).
+        if let Some(start) = state.page_curl_start {
+            let elapsed = start.elapsed().as_secs_f32();
+            const CURL_DURATION: f32 = 0.32;
+            if elapsed >= CURL_DURATION {
+                state.page_curl_start = None;
+            } else {
+                let raw = (elapsed / CURL_DURATION).clamp(0.0, 1.0);
+                // Smooth cubic ease-in-out sweep across the open spread.
+                let t = raw * raw * (3.0 - 2.0 * raw);
+                let progress = if state.page_curl_forward { 1.0 - t } else { t };
+                let page_left = k + 12.0;
+                let page_w = X_SIZE - 24.0;
+                let page_top = l + 10.0;
+                let page_h = 186.0;
+                let fold_x = page_left + progress * page_w;
+                let arc = (std::f32::consts::PI * progress).sin();
+                let curl_w = (26.0 + 38.0 * arc).min(page_w * 0.45);
+                // Soft drop shadow cast underneath the turning sheet.
+                let shadow_w = 14.0 * arc;
+                if shadow_w > 1.0 {
+                    let sx = if state.page_curl_forward {
+                        fold_x - shadow_w
+                    } else {
+                        fold_x
+                    };
+                    batch.fill(
+                        &self.gui.atlas,
+                        sx,
+                        page_top,
+                        shadow_w,
+                        page_h,
+                        rgba(0x18, 0x10, 0x08, (110.0 * arc) as u8),
+                    );
+                }
+                // Multi-strip curved turning parchment sheet with cylindrical lighting.
+                const STRIPS: usize = 10;
+                for i in 0..STRIPS {
+                    let u0 = i as f32 / STRIPS as f32;
+                    let u1 = (i + 1) as f32 / STRIPS as f32;
+                    let mid = (u0 + u1) * 0.5;
+                    let angle = mid * std::f32::consts::PI;
+                    let shade = 0.72 + 0.28 * angle.sin();
+                    let lift = angle.sin() * 6.0 * arc;
+                    let x0 = if state.page_curl_forward {
+                        fold_x + u0 * curl_w
+                    } else {
+                        fold_x - u1 * curl_w
+                    };
+                    let sw = (u1 - u0) * curl_w;
+                    let r = (248.0 * shade) as u8;
+                    let g = (238.0 * shade) as u8;
+                    let b = (214.0 * shade) as u8;
+                    batch.fill(
+                        &self.gui.atlas,
+                        x0,
+                        page_top - lift * 0.5,
+                        sw + 0.5,
+                        page_h + lift,
+                        rgba(r, g, b, (225.0 * (0.4 + 0.6 * arc)) as u8),
+                    );
+                }
+                // Crisp fold crease highlight along the curled edge.
+                batch.fill(
+                    &self.gui.atlas,
+                    fold_x - 1.0,
+                    page_top,
+                    2.0,
+                    page_h,
+                    rgba(0xFF, 0xFA, 0xEE, (180.0 * arc) as u8),
+                );
+            }
         }
 
         // 9. Entity tooltip on hover (drawn last on top of everything).

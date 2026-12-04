@@ -75,6 +75,7 @@ impl MountMenu {
 }
 struct Open {
     mob: u32,
+    mob_kind: String,
     species: Species,
     is_therimoss: bool,
     columns: usize,
@@ -123,6 +124,7 @@ impl Game<'_> {
         let show_armor = shows_body(species) || is_therimoss;
         self.mount_menu.open = Some(Open {
             mob: m.id,
+            mob_kind: m.kind.id.clone(),
             species,
             is_therimoss,
             columns: mount_columns(m),
@@ -139,17 +141,24 @@ impl Game<'_> {
     /// `ClientPacketListener.handleMountScreenOpen`: a server's horse
     /// inventory over mount `entity`, its slots to come in the menu's content.
     pub(super) fn open_remote_mount_menu(&mut self, entity: u32, columns: usize) -> bool {
-        let Some((species, is_therimoss)) = self
+        let Some((mob_kind, species, is_therimoss)) = self
             .mobs
             .iter()
             .find(|m| m.id == entity)
             .filter(|m| has_mount_menu_mob(m))
-            .map(|m| (m.species(), m.kind.id == "ec_ad:therimoss"))
+            .map(|m| {
+                (
+                    m.kind.id.clone(),
+                    m.species(),
+                    m.kind.id == "ec_ad:therimoss",
+                )
+            })
         else {
             return false;
         };
         self.mount_menu.open = Some(Open {
             mob: entity,
+            mob_kind,
             species,
             is_therimoss,
             columns: columns.min(COLUMNS),
@@ -516,11 +525,18 @@ impl Game<'_> {
             return;
         };
         let atlas = &self.gui.atlas;
-        // NautilusInventoryScreen draws its own background.
-        let background = if nautilus::is_nautilus(open.species) {
-            "gui/container/nautilus"
-        } else {
-            "gui/container/horse"
+        // NautilusInventoryScreen & Archie's Dinosaurs (`TherimossScreen`, `CoralosaurScreen`, `DinoScreen`)
+        // draw their own species-themed GUI backgrounds when present in the GUI atlas.
+        let custom_bg = match open.mob_kind.as_str() {
+            "ec_ad:therimoss" => Some("ec_ad:gui/therimoss"),
+            "ec_ad:coralosaur" => Some("ec_ad:gui/coralo"),
+            id if id.starts_with("ec_ad:") => Some("ec_ad:gui/dino"),
+            _ => None,
+        };
+        let background = match custom_bg {
+            Some(tex) if atlas.sprites.contains_key(tex) => tex,
+            _ if nautilus::is_nautilus(open.species) => "gui/container/nautilus",
+            _ => "gui/container/horse",
         };
         batch.sprite_region(atlas, background, [ox, oy, 176.0, 166.0], 256.0, 256.0);
         if open.columns > 0 {
@@ -560,10 +576,10 @@ impl Game<'_> {
         let grey = rgba(64, 64, 64, 255);
         let title = match self.mobs.iter().find(|m| m.id == open.mob) {
             Some(m) => m.custom_name.clone().unwrap_or_else(|| {
-                let key = format!(
-                    "entity.minecraft.{}",
-                    m.kind.id.trim_start_matches("minecraft:")
-                );
+                let key = match m.kind.id.split_once(':') {
+                    Some((ns, path)) => format!("entity.{ns}.{path}"),
+                    None => format!("entity.minecraft.{}", m.kind.id),
+                };
                 self.translate_with_fallback(&key, &key)
             }),
             None => String::new(),
