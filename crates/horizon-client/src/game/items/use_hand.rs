@@ -26,6 +26,15 @@ impl Game<'_> {
             return Ok(true);
         }
 
+        // Archie's Dinosaurs two-handed weapons (Lushsaur Mace, Chorus Scythe) lock offhand usage.
+        if self.hand == Hand::Off
+            && self
+                .stack_in(self.selected)
+                .is_some_and(|s| matches!(&*s.item, "ec_ad:lushsaur_mace" | "ec_ad:chorus_scythe"))
+        {
+            return Ok(true);
+        }
+
         // Native Waystones: right-clicking with a Bound/Return/Warp Scroll or Warp Stone in hand
         if let Some(stack) = self.held().cloned() {
             if self.try_use_alexs_mobs_item(block_hit, &stack)? {

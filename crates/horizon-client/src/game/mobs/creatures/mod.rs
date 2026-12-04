@@ -5882,7 +5882,55 @@ impl Game<'_> {
                         .find(|m| m.id == id)
                         .map(|m| m.kind.id.clone()),
                 };
-                let amount = self.shot_damage(&mut arrow, victim.as_deref(), who);
+                let mut amount = self.shot_damage(&mut arrow, victim.as_deref(), who);
+                // Archie's Dinosaurs multipart weak-spot hit detection (AskShooterIfHitBone parity):
+                // - Hitting Sculksaur's upper-back warts pops a wart (drops sculk_toxin + bonus dmg).
+                // - Hitting large dinosaurs in the head zone deals +25% headshot bonus.
+                if let Who::Mob(id) = who
+                    && let Some(midx) = self.mobs.iter().position(|m| m.id == id && m.alive())
+                {
+                    let m_id = self.mobs[midx].kind.id.as_str();
+                    let m_y = self.mobs[midx].position.y;
+                    let m_h = f64::from(self.mobs[midx].kind.height);
+                    if m_id == "ec_ad:sculksaur"
+                        && p.position.y >= m_y + 1.8
+                        && self.mobs[midx].extra.ints[2] < 3
+                    {
+                        self.mobs[midx].extra.ints[2] += 1;
+                        amount += 6.0;
+                        let at = [p.position.x, p.position.y, p.position.z];
+                        self.spawn_item(
+                            ItemStack::new("ec_ad:sculk_toxin", 1),
+                            at,
+                            [0.0, 0.25, 0.0],
+                            10,
+                        );
+                        self.emit_sound("ec_ad:mob.sculksaur.wart_pop", at, 1.4, 1.0);
+                        self.spawn_mob_particles(
+                            horizon_client::particles::ParticleType::SculkSoul,
+                            at,
+                            0.6,
+                            8,
+                        );
+                    } else if matches!(
+                        m_id,
+                        "ec_ad:therimoss"
+                            | "ec_ad:lushsaur"
+                            | "ec_ad:obsidiceratops"
+                            | "ec_ad:coralosaur"
+                            | "ec_ad:chorusoatl"
+                            | "ec_ad:sculksaur"
+                    ) && p.position.y >= m_y + m_h * 0.72
+                    {
+                        amount *= 1.25;
+                        self.spawn_mob_particles(
+                            horizon_client::particles::ParticleType::Crit,
+                            [p.position.x, p.position.y, p.position.z],
+                            0.4,
+                            6,
+                        );
+                    }
+                }
                 let player_fire = self.player.as_ref().map(|pl| pl.fire_ticks);
                 // AbstractArrow.onHitEntity saves the fire, ignites, then puts
                 // it back when hurtOrSimulate fails and the target still takes

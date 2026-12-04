@@ -74,6 +74,10 @@ pub(crate) enum BookScreen {
     },
     /// Citadel / Alex's Mobs 2-page `GUIAnimalDictionary` encyclopedia UI.
     AnimalDictionary(Box<crate::game::citadel_book::CitadelBookState>),
+    /// Archie's Dinosaurs interactive Archie dialogue screen (Info / Trade / Follow).
+    ArchieDialog(crate::game::builtin_archies_dinosaurs::ArchieDialogState),
+    /// Archie's Dinosaurs Scorching Horn pet selector screen.
+    ScorchingHorn(crate::game::builtin_archies_dinosaurs::ScorchingHornState),
 }
 impl BookScreen {
     fn begin_signing(&mut self) {
@@ -100,6 +104,8 @@ impl BookScreen {
             } => "lectern",
             Self::View { .. } => "book_view",
             Self::AnimalDictionary(_) => "alexsmobs:animal_dictionary",
+            Self::ArchieDialog(_) => "ec_ad:archie_dialog",
+            Self::ScorchingHorn(_) => "ec_ad:scorching_horn",
         }
     }
 }
@@ -384,6 +390,20 @@ impl Game<'_> {
             crate::game::citadel_book::CitadelBookState::archies_guidebook(entry),
         )));
     }
+    /// Opens Archie's interactive dialogue screen (`ArchieDialogScreen`).
+    pub(crate) fn open_archie_dialog_screen(
+        &mut self,
+        state: crate::game::builtin_archies_dinosaurs::ArchieDialogState,
+    ) {
+        self.open_book(BookScreen::ArchieDialog(state));
+    }
+    /// Opens the Scorching Horn pet selector screen (`ScorchingHornScreen`).
+    pub(crate) fn open_scorching_horn_screen(
+        &mut self,
+        state: crate::game::builtin_archies_dinosaurs::ScorchingHornState,
+    ) {
+        self.open_book(BookScreen::ScorchingHorn(state));
+    }
     /// `BookEditScreen` to `BookSignScreen` and back, each a
     /// `Minecraft.setScreen` (through `open_screen_overlay`).
     fn set_book_signing(&mut self, on: bool) {
@@ -561,6 +581,11 @@ impl Game<'_> {
                 Some(KeyCode::PageDown | KeyCode::ArrowRight) => self.turn_page(true),
                 _ => {}
             },
+            Some(BookScreen::ArchieDialog(_) | BookScreen::ScorchingHorn(_)) => {
+                if key == Some(KeyCode::Escape) {
+                    self.close_book();
+                }
+            }
             Some(BookScreen::Edit { signing: true, .. }) => match key {
                 // `BookSignScreen` overrides neither `onClose` nor
                 // `shouldCloseOnEsc`: Escape is `Screen.onClose`, which closes
@@ -922,6 +947,7 @@ impl Game<'_> {
                     return;
                 }
             }
+            Some(BookScreen::ArchieDialog(_) | BookScreen::ScorchingHorn(_)) => return,
             None => return,
         }
         // LecternScreen's page buttons click the menu's (1 back, 2 forward);
@@ -1152,7 +1178,12 @@ impl Game<'_> {
     ) -> horizon_client::Result<serde_json::Value> {
         let lectern = match &self.book {
             Some(BookScreen::View { lectern, .. }) => *lectern,
-            Some(BookScreen::Edit { .. } | BookScreen::AnimalDictionary(_)) => None,
+            Some(
+                BookScreen::Edit { .. }
+                | BookScreen::AnimalDictionary(_)
+                | BookScreen::ArchieDialog(_)
+                | BookScreen::ScorchingHorn(_),
+            ) => None,
             None => return Err("no book is open".into()),
         };
         match action {
@@ -1201,6 +1232,10 @@ impl Game<'_> {
                     "pages": state.page_count(),
                     "lectern": null
                 })
+            }
+            Some(BookScreen::ArchieDialog(_)) => serde_json::json!({ "archie_dialog": true }),
+            Some(BookScreen::ScorchingHorn(st)) => {
+                serde_json::json!({ "scorching_horn": true, "pets": st.pets.len() })
             }
             None => serde_json::json!({ "closed": true }),
         })
@@ -1415,6 +1450,12 @@ impl Game<'_> {
             Some(BookScreen::AnimalDictionary(_)) => {
                 self.click_citadel_book(size);
             }
+            Some(BookScreen::ArchieDialog(_)) => {
+                self.click_archie_dialog(size);
+            }
+            Some(BookScreen::ScorchingHorn(_)) => {
+                self.click_scorching_horn(size);
+            }
             None => {}
         }
     }
@@ -1425,6 +1466,16 @@ impl Game<'_> {
             };
             self.draw_citadel_book(batch, &mut state);
             self.book = Some(BookScreen::AnimalDictionary(state));
+            return;
+        }
+        if let Some(BookScreen::ArchieDialog(state)) = &self.book {
+            let st = state.clone();
+            self.draw_archie_dialog(batch, &st);
+            return;
+        }
+        if let Some(BookScreen::ScorchingHorn(state)) = &self.book {
+            let st = state.clone();
+            self.draw_scorching_horn(batch, &st);
             return;
         }
         let mut hovered = None;
@@ -1779,7 +1830,9 @@ impl Game<'_> {
                 // event, drawn as the chat draws it (componentHoverEffect).
                 hovered = pages.get(*page).and_then(|t| self.book_style_at(t, left));
             }
-            BookScreen::AnimalDictionary(_) => {
+            BookScreen::AnimalDictionary(_)
+            | BookScreen::ArchieDialog(_)
+            | BookScreen::ScorchingHorn(_) => {
                 return;
             }
         }
@@ -2248,7 +2301,10 @@ mod sign_tests {
     fn book_title_value(book: &BookScreen) -> String {
         match book {
             BookScreen::Edit { title_edit, .. } => title_edit.value.clone(),
-            BookScreen::View { .. } | BookScreen::AnimalDictionary { .. } => String::new(),
+            BookScreen::View { .. }
+            | BookScreen::AnimalDictionary { .. }
+            | BookScreen::ArchieDialog(_)
+            | BookScreen::ScorchingHorn(_) => String::new(),
         }
     }
 }

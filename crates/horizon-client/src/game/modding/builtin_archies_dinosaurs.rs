@@ -3,7 +3,36 @@ use horizon_client::effects::EffectInstance;
 use horizon_client::mobs::citadel::{self, AnimProgress};
 use horizon_client::mobs::{Damage, DamageKind, Who};
 use horizon_client::particles::ParticleType;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Debug)]
+pub(crate) enum ArchieDialogPage {
+    Main,
+    AskDino,
+    Lore(&'static str),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ArchieDialogState {
+    pub(crate) mob_id: u32,
+    pub(crate) page: ArchieDialogPage,
+    pub(crate) first_meet: bool,
+    pub(crate) following: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ScorchingHornPet {
+    pub(crate) mob_id: u32,
+    pub(crate) species: String,
+    pub(crate) health: f32,
+    pub(crate) max_health: f32,
+    pub(crate) distance: i32,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ScorchingHornState {
+    pub(crate) pets: Vec<ScorchingHornPet>,
+}
 
 #[derive(Default)]
 pub(crate) struct ArchiesDinosaursState {
@@ -16,6 +45,133 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) chorus_spit_cooldown: HashMap<u32, u16>,
     pub(crate) prev_sneak_held: bool,
     pub(crate) last_sneak_tap_tick: i64,
+    /// Collected stamps (`spot_*`, `tame_*`, `kill_*`, `master_*`).
+    pub(crate) stamps: HashSet<String>,
+    /// `SculksaurHandler`: ticks a Warden has been active near the player & spawn cooldown.
+    pub(crate) warden_bait_ticks: u32,
+    pub(crate) sculksaur_spawn_cooldown: u32,
+    /// `ArchieHandler`: natural spawn timer and ambient speech cooldown.
+    pub(crate) archie_spawn_timer: u32,
+    pub(crate) archie_chatter_cooldown: u32,
+    /// Fueled placed Totems: block pos -> (totem_block_id, remaining_ticks).
+    pub(crate) active_totems: HashMap<[i32; 3], (String, u32)>,
+}
+
+/// Returns `(species_short, dino_id, fuel_item, aura_a, aura_b, sound_id, required_stamps)`.
+fn totem_spec(
+    id: &str,
+) -> Option<(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+)> {
+    match id {
+        "ec_ad:lush_totem" => Some((
+            "lushsaur",
+            "ec_ad:lushsaur",
+            "ec_ad:lush_core",
+            "resistance",
+            "regeneration",
+            "ec_ad:mob.lushsaur.idle",
+            3,
+        )),
+        "ec_ad:tropic_totem" => Some((
+            "therimoss",
+            "ec_ad:therimoss",
+            "ec_ad:mossy_claw",
+            "speed",
+            "ec_ad:hunger_reduction",
+            "ec_ad:mob.therimoss.idle",
+            3,
+        )),
+        "ec_ad:burning_totem" => Some((
+            "obsidiceratops",
+            "ec_ad:obsidiceratops",
+            "ec_ad:obsidian_horn",
+            "fire_resistance",
+            "strength",
+            "ec_ad:mob.obsidiceratops.idle",
+            3,
+        )),
+        "ec_ad:tidal_totem" => Some((
+            "coralosaur",
+            "ec_ad:coralosaur",
+            "ec_ad:coral_rib",
+            "water_breathing",
+            "conduit_power",
+            "ec_ad:mob.coralosaur.idle",
+            3,
+        )),
+        "ec_ad:soaring_totem" => Some((
+            "chorusoatl",
+            "ec_ad:chorusoatl",
+            "ec_ad:chorus_fossil",
+            "slow_falling",
+            "ec_ad:fall_negation",
+            "ec_ad:mob.chorusoatl.idle",
+            3,
+        )),
+        "ec_ad:echo_totem" => Some((
+            "sculkraptor",
+            "ec_ad:sculkraptor",
+            "ec_ad:raptor_talon",
+            "night_vision",
+            "speed",
+            "ec_ad:mob.sculkraptor.idle",
+            3,
+        )),
+        "ec_ad:fearful_totem" => Some((
+            "sculksaur",
+            "ec_ad:sculksaur",
+            "ec_ad:sculk_toxin",
+            "strength",
+            "resistance",
+            "ec_ad:mob.sculksaur.idle",
+            2,
+        )),
+        _ => None,
+    }
+}
+
+fn ec_ad_species_short(entity_id: &str) -> Option<&'static str> {
+    match entity_id {
+        "ec_ad:therimoss" => Some("therimoss"),
+        "ec_ad:lushsaur" => Some("lushsaur"),
+        "ec_ad:obsidiceratops" => Some("obsidiceratops"),
+        "ec_ad:coralosaur" => Some("coralosaur"),
+        "ec_ad:chorusoatl" => Some("chorusoatl"),
+        "ec_ad:sculkraptor" => Some("sculkraptor"),
+        "ec_ad:sculksaur" => Some("sculksaur"),
+        _ => None,
+    }
+}
+
+fn archie_species_voice_key(species: &str) -> &'static str {
+    match species {
+        "therimoss" => "ec_ad:mob.archie.therimoss_1",
+        "lushsaur" => "ec_ad:mob.archie.lushsaur_1",
+        "obsidiceratops" => "ec_ad:mob.archie.obsidiceratops_1",
+        "coralosaur" => "ec_ad:mob.archie.coralosaur_1",
+        "chorusoatl" => "ec_ad:mob.archie.chorusoatl_1",
+        "sculkraptor" => "ec_ad:mob.archie.sculk_raptor_1",
+        _ => "ec_ad:mob.archie.sculksaur_1",
+    }
+}
+
+fn archie_species_talk_key(species: &str) -> &'static str {
+    match species {
+        "therimoss" => "gui.ec_ad.archie.talk.therimoss_1",
+        "lushsaur" => "gui.ec_ad.archie.talk.lushsaur_1",
+        "obsidiceratops" => "gui.ec_ad.archie.talk.obsidiceratops_1",
+        "coralosaur" => "gui.ec_ad.archie.talk.coralosaur_1",
+        "chorusoatl" => "gui.ec_ad.archie.talk.chorusoatl_1",
+        "sculkraptor" => "gui.ec_ad.archie.talk.sculk_raptor_1",
+        _ => "gui.ec_ad.archie.talk.sculksaur_1",
+    }
 }
 
 fn is_therimoss_food(item: &str) -> bool {
@@ -295,12 +451,210 @@ fn archie_merchant_offers() -> Vec<horizon_client::merchant::MerchantOffer> {
 }
 
 impl Game<'_> {
-    /// Right-click item handling for Archie's Dinosaurs (`*_spawn_egg`, `lush_mace`, `obsidian_horn`).
+    /// Grants a real `ec_ad:*` advancement by full id (e.g. `"ec_ad:spot_therimoss"`).
+    pub(crate) fn grant_ec_ad_advancement(&mut self, adv_id: &str) {
+        if let Some(idx) = self.adv.tree.list.iter().position(|a| a.id == adv_id) {
+            let _ = self.grant_advancement(idx, None);
+        }
+    }
+
+    /// Whether the player holds stamp `stamp_key` (e.g. `"spot_therimoss"`), checking both
+    /// runtime stamps and persistent advancement progress.
+    pub(crate) fn ec_ad_has_stamp(&self, stamp_key: &str) -> bool {
+        if self.archies_dinosaurs.stamps.contains(stamp_key) {
+            return true;
+        }
+        let adv_id = format!("ec_ad:{stamp_key}");
+        self.adv
+            .tree
+            .list
+            .iter()
+            .find(|a| a.id == adv_id)
+            .is_some_and(|a| self.adv.progress.done(a))
+    }
+
+    /// Number of stamps earned for a species (`spot`, `tame`, `kill`; Sculksaur has `spot` + `kill`).
+    pub(crate) fn ec_ad_species_stamp_count(&self, species: &str) -> usize {
+        let mut n = 0;
+        if self.ec_ad_has_stamp(&format!("spot_{species}")) {
+            n += 1;
+        }
+        if species != "sculksaur" && self.ec_ad_has_stamp(&format!("tame_{species}")) {
+            n += 1;
+        }
+        if self.ec_ad_has_stamp(&format!("kill_{species}")) {
+            n += 1;
+        }
+        n
+    }
+
+    /// Awards a dinosaur stamp (`spot_*`, `tame_*`, `kill_*`), grants its real advancement,
+    /// and automatically unlocks `master_<species>` once all stamps for that species are earned.
+    pub(crate) fn grant_ec_ad_stamp(&mut self, stamp_key: &str) -> bool {
+        let newly_earned = !self.ec_ad_has_stamp(stamp_key);
+        self.archies_dinosaurs.stamps.insert(stamp_key.to_owned());
+        self.grant_ec_ad_advancement(&format!("ec_ad:{stamp_key}"));
+        if let Some(species) = stamp_key
+            .strip_prefix("spot_")
+            .or_else(|| stamp_key.strip_prefix("tame_"))
+            .or_else(|| stamp_key.strip_prefix("kill_"))
+        {
+            let req = if species == "sculksaur" { 2 } else { 3 };
+            if self.ec_ad_species_stamp_count(species) >= req {
+                let master = format!("master_{species}");
+                if !self.ec_ad_has_stamp(&master) {
+                    self.archies_dinosaurs.stamps.insert(master.clone());
+                    self.grant_ec_ad_advancement(&format!("ec_ad:{master}"));
+                }
+            }
+        }
+        newly_earned
+    }
+
+    /// Teleports a single tamed `ec_ad` pet (or all owned `ec_ad` pets when `target_id` is `None`).
+    pub(crate) fn scorching_horn_teleport(&mut self, target_id: Option<u32>) {
+        let Some(p) = self.player.as_ref() else {
+            return;
+        };
+        let ppos = p.position;
+        let pat = [ppos.x, ppos.y + 1.0, ppos.z];
+        self.add_cooldown("ec_ad:scorching_horn".into(), 100);
+        self.emit_sound("ec_ad:item.scorching_horn", pat, 3.0, 1.0);
+        self.swing_arm();
+        self.award_stat("used", "ec_ad:scorching_horn", 1);
+
+        if self.remote.is_none() {
+            let owner = self
+                .collect_live_players()
+                .first()
+                .map(|lp| lp.uuid)
+                .or(self.level.player_uuid);
+            let mut summoned: Vec<[f64; 3]> = Vec::new();
+            let mut last_name: Option<String> = None;
+            for m in &mut self.mobs {
+                if m.kind.id.starts_with("ec_ad:")
+                    && m.alive()
+                    && !m.removed
+                    && m.extra.tame
+                    && m.extra.owner == owner
+                    && target_id.is_none_or(|id| m.id == id)
+                {
+                    let idx = summoned.len() as f64;
+                    let angle = idx * 1.25;
+                    m.position = Vec3::new(
+                        ppos.x + angle.cos() * 1.6,
+                        ppos.y,
+                        ppos.z + angle.sin() * 1.6,
+                    );
+                    m.extra.sitting = false;
+                    m.extra.sitting_pose = false;
+                    last_name = Some(m.kind.id.trim_start_matches("ec_ad:").replace('_', " "));
+                    summoned.push([m.position.x, m.position.y + 0.8, m.position.z]);
+                }
+            }
+            if let Some(pet_label) = last_name {
+                for at in summoned {
+                    self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
+                }
+                self.send_overlay_message(horizon_client::text::Text::tr(
+                    "message.ec_ad.pet_teleport_success",
+                    &[&pet_label],
+                ));
+            } else {
+                let mod_name = horizon_client::text::Text::tr("ec_ad", &[]).plain();
+                self.send_overlay_message(horizon_client::text::Text::tr(
+                    "message.ec_ad.pet_not_found",
+                    &[&mod_name],
+                ));
+            }
+        }
+    }
+
+    /// Right-click item handling for Archie's Dinosaurs (`*_spawn_egg`, `lush_mace`, `obsidian_horn`, `*_totem`, `scorching_horn`).
     pub(crate) fn try_use_archies_dinosaurs_item(
         &mut self,
         block_hit: Option<&Hit>,
         stack: &ItemStack,
     ) -> crate::Result<bool> {
+        // 1. Totem fuel activation: right-click a placed `ec_ad:*_totem` with its matching drop fuel.
+        if let Some(hit) = block_hit {
+            let block_name = self
+                .res
+                .facts()
+                .get(self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                .name
+                .to_string();
+            if let Some((_species, dino_id, fuel_item, aura_a, aura_b, sound_id, _req)) =
+                totem_spec(&block_name)
+                && &*stack.item == fuel_item
+            {
+                if !self.creative {
+                    self.consume_held();
+                }
+                let at = [
+                    hit.pos[0] as f64 + 0.5,
+                    hit.pos[1] as f64 + 1.0,
+                    hit.pos[2] as f64 + 0.5,
+                ];
+                self.archies_dinosaurs
+                    .active_totems
+                    .insert(hit.pos, (block_name.clone(), 2400));
+                self.potions.effects.add(EffectInstance {
+                    ambient: true,
+                    ..EffectInstance::new(aura_a, 1200, 0)
+                });
+                self.potions.effects.add(EffectInstance {
+                    ambient: true,
+                    ..EffectInstance::new(aura_b, 1200, 0)
+                });
+                self.emit_sound(sound_id, at, 1.3, 1.0);
+                self.emit_sound("minecraft:block.beacon.activate", at, 1.0, 1.15);
+                self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.8, 12);
+                self.spawn_mob_particles(ParticleType::Enchant, at, 1.0, 18);
+                // Attract & highlight nearby dinosaurs of this Totem's species.
+                if self.remote.is_none() {
+                    let tpos = Vec3::new(at[0], at[1], at[2]);
+                    for m in &mut self.mobs {
+                        if m.kind.id == dino_id
+                            && m.alive()
+                            && !m.removed
+                            && m.position.distance_squared(tpos) <= 4096.0
+                        {
+                            m.add_effect("glowing", 240, 0);
+                            let dx = tpos.x - m.position.x;
+                            let dz = tpos.z - m.position.z;
+                            let d = (dx * dx + dz * dz).sqrt().max(1.0);
+                            m.velocity.x += (dx / d) * 0.25;
+                            m.velocity.z += (dz / d) * 0.25;
+                        }
+                    }
+                }
+                self.swing_arm();
+                return Ok(true);
+            }
+        }
+
+        // 2. Totem placement stamp check (`TotemItem`): require all species stamps in survival.
+        if block_hit.is_some()
+            && !self.creative
+            && let Some((species, _dino_id, _fuel, _a, _b, _snd, req)) = totem_spec(&stack.item)
+            && self.ec_ad_species_stamp_count(species) < req
+        {
+            self.send_overlay_message(horizon_client::text::Text::tr(
+                "message.ec_ad.totem.cant_place",
+                &[&req],
+            ));
+            if let Some(p) = self.player.as_ref() {
+                self.emit_sound(
+                    "minecraft:block.note_block.bass",
+                    [p.position.x, p.position.y + 1.0, p.position.z],
+                    0.9,
+                    0.7,
+                );
+            }
+            return Ok(true);
+        }
+
         if &*stack.item == "ec_ad:dinosaur_guidebook" {
             self.open_archies_guidebook_screen("root");
             self.swing_arm();
@@ -315,55 +669,35 @@ impl Game<'_> {
                 return Ok(false);
             };
             let ppos = p.position;
-            let pat = [ppos.x, ppos.y + 1.0, ppos.z];
-            self.add_cooldown("ec_ad:scorching_horn".into(), 100);
-            self.emit_sound("ec_ad:item.scorching_horn", pat, 3.0, 1.0);
-            self.swing_arm();
-            self.award_stat("used", "ec_ad:scorching_horn", 1);
-
-            if self.remote.is_none() {
-                let owner = self
-                    .collect_live_players()
-                    .first()
-                    .map(|lp| lp.uuid)
-                    .or(self.level.player_uuid);
-                let mut summoned: Vec<[f64; 3]> = Vec::new();
-                let mut last_name: Option<String> = None;
-                for m in &mut self.mobs {
-                    if m.kind.id.starts_with("ec_ad:")
-                        && m.alive()
-                        && !m.removed
-                        && m.extra.tame
-                        && m.extra.owner == owner
-                    {
-                        let idx = summoned.len() as f64;
-                        let angle = idx * 1.25;
-                        m.position = Vec3::new(
-                            ppos.x + angle.cos() * 1.6,
-                            ppos.y,
-                            ppos.z + angle.sin() * 1.6,
-                        );
-                        m.extra.sitting = false;
-                        m.extra.sitting_pose = false;
-                        last_name = Some(m.kind.id.trim_start_matches("ec_ad:").replace('_', " "));
-                        summoned.push([m.position.x, m.position.y + 0.8, m.position.z]);
-                    }
+            let owner = self
+                .collect_live_players()
+                .first()
+                .map(|lp| lp.uuid)
+                .or(self.level.player_uuid);
+            let mut pets: Vec<ScorchingHornPet> = Vec::new();
+            for m in &self.mobs {
+                if m.kind.id.starts_with("ec_ad:")
+                    && m.kind.id != "ec_ad:sculkraptor_nest"
+                    && m.alive()
+                    && !m.removed
+                    && m.extra.tame
+                    && m.extra.owner == owner
+                {
+                    let dist = m.position.distance_squared(ppos).sqrt().round() as i32;
+                    pets.push(ScorchingHornPet {
+                        mob_id: m.id,
+                        species: m.kind.id.clone(),
+                        health: m.health,
+                        max_health: m.kind.max_health,
+                        distance: dist,
+                    });
                 }
-                if let Some(pet_label) = last_name {
-                    for at in summoned {
-                        self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
-                    }
-                    self.send_overlay_message(horizon_client::text::Text::tr(
-                        "message.ec_ad.pet_teleport_success",
-                        &[&pet_label],
-                    ));
-                } else {
-                    let mod_name = horizon_client::text::Text::tr("ec_ad", &[]).plain();
-                    self.send_overlay_message(horizon_client::text::Text::tr(
-                        "message.ec_ad.pet_not_found",
-                        &[&mod_name],
-                    ));
-                }
+            }
+            if pets.is_empty() {
+                self.scorching_horn_teleport(None);
+            } else {
+                self.open_scorching_horn_screen(ScorchingHornState { pets });
+                self.swing_arm();
             }
             return Ok(true);
         }
@@ -710,8 +1044,9 @@ impl Game<'_> {
             return Ok(false);
         }
 
-        // ec_ad:archie NPC: full Merchant Trading GUI + Shift+Right-click follow/stop toggle.
+        // ec_ad:archie NPC: interactive ArchieDialogScreen (Info / Trade / Follow) + Shift+Right-click quick follow/stop.
         if kind_id == "ec_ad:archie" {
+            self.grant_ec_ad_advancement("ec_ad:root");
             let owner = self
                 .collect_live_players()
                 .first()
@@ -740,19 +1075,19 @@ impl Game<'_> {
                 return Ok(true);
             }
 
-            self.mobs[idx].extra.sitting = false;
-            self.mobs[idx].extra.sitting_pose = false;
-            let (key, snd) = if !was_tame {
-                ("gui.ec_ad.archie.intro", "ec_ad:mob.archie.intro")
+            let following = !self.mobs[idx].extra.sitting;
+            let snd = if !was_tame {
+                "ec_ad:mob.archie.intro"
             } else {
-                ("gui.ec_ad.archie.on_trade", "ec_ad:mob.archie.friend")
+                "ec_ad:mob.archie.friend"
             };
-            self.send_overlay_message(horizon_client::text::Text::tr(key, &[]));
             self.emit_sound(snd, at, 1.0, 1.0);
-            self.open_custom_merchant(
-                archie_merchant_offers(),
-                horizon_client::text::Text::tr("entity.ec_ad.archie", &[]),
-            );
+            self.open_archie_dialog_screen(ArchieDialogState {
+                mob_id,
+                page: ArchieDialogPage::Main,
+                first_meet: !was_tame,
+                following,
+            });
             self.swing_arm();
             return Ok(true);
         }
@@ -1827,6 +2162,7 @@ impl Game<'_> {
         ensure_ec_ad_egg_renderers();
         ensure_ec_ad_structure_processors();
         self.tick_archies_gear_effects();
+        self.tick_archies_world_handlers();
 
         // Mounted active controls & ClimbController for Therimoss and rideable dinos.
         if self.remote.is_none()
@@ -2227,6 +2563,7 @@ impl Game<'_> {
         let mut roar_impulses: Vec<(u32, Vec3)> = Vec::new();
         let mut theri_throws: Vec<(u32, u32, Vec3, u8)> = Vec::new();
         let mut obsidi_charges: Vec<(u32, u32, Vec3)> = Vec::new();
+        let mut dead_species: Vec<&'static str> = Vec::new();
         let mut dead_ids: Vec<u32> = Vec::new();
         let mut bred_babies: Vec<(&'static str, Vec3)> = Vec::new();
         let mut love_pairs: Vec<(u32, String, Vec3)> = Vec::new();
@@ -2370,6 +2707,9 @@ impl Game<'_> {
             }
             if !m.alive() || m.removed {
                 if !m.removed {
+                    if let Some(sp) = ec_ad_species_short(&m.kind.id) {
+                        dead_species.push(sp);
+                    }
                     let at = [m.position.x, m.position.y + 0.5, m.position.z];
                     if is_sculksaur {
                         let toxin = 5 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
@@ -3123,6 +3463,9 @@ impl Game<'_> {
             }
             self.spawn_mob_particles(ParticleType::Heart, [pos.x, pos.y + 0.8, pos.z], 0.5, 6);
         }
+        for sp in dead_species {
+            self.grant_ec_ad_stamp(&format!("kill_{sp}"));
+        }
         for id in dead_ids {
             self.archies_dinosaurs.anim.remove(&id);
             self.archies_dinosaurs.roar_cooldown.remove(&id);
@@ -3224,5 +3567,1072 @@ impl Game<'_> {
                 b.set_block(level, ticks, BlockPos::new(px, py, pz), ore_state, 276);
             }
         });
+    }
+
+    /// World-level Archie's Dinosaurs handlers & deep AI goals:
+    /// - `SculksaurHandler`: Warden-baited Boss Sculksaur emergence & combat.
+    /// - `ArchieHandler`: Overworld natural spawning near player + contextual ambient dialogue.
+    /// - `SpottedEntityTrigger`: Line-of-sight / spyglass dinosaur spotting -> stamps & Archie commentary.
+    /// - `TotemBlockEntity`: Fueled & nearby placed Totem aura pulsing + species attraction.
+    /// - `ObsidiceratopsGoalDrinkLava`, `LushsaurGoalHideFromEntities`, `SculksaurListening`/`SculkraptorSniffing`.
+    /// - `Coralosaur` boat towing (`BoatMixin`) & `Archie` water hitching (`MultiPassengerLayer`).
+    fn tick_archies_world_handlers(&mut self) {
+        if self.remote.is_some() {
+            return;
+        }
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let gt = self.world.game_time;
+
+        // 0. Sync `tame_*` stamps for any tamed `ec_ad` dinos owned by the player.
+        if gt % 40 == 0 {
+            let owner = self
+                .collect_live_players()
+                .first()
+                .map(|lp| lp.uuid)
+                .or(self.level.player_uuid);
+            let tamed_species: Vec<&'static str> = self
+                .mobs
+                .iter()
+                .filter(|m| m.alive() && !m.removed && m.extra.tame && m.extra.owner == owner)
+                .filter_map(|m| ec_ad_species_short(&m.kind.id))
+                .collect();
+            for sp in tamed_species {
+                if sp != "sculksaur" {
+                    self.grant_ec_ad_stamp(&format!("tame_{sp}"));
+                }
+            }
+        }
+
+        // 1. SculksaurHandler: Warden baiting -> emerge Boss Sculksaur to hunt the Warden.
+        if self.archies_dinosaurs.sculksaur_spawn_cooldown > 0 {
+            self.archies_dinosaurs.sculksaur_spawn_cooldown -= 1;
+        }
+        if gt % 10 == 0 {
+            let warden = self
+                .mobs
+                .iter()
+                .find(|m| {
+                    m.kind.id == "minecraft:warden"
+                        && m.alive()
+                        && !m.removed
+                        && m.position.distance_squared(ppos) <= 4096.0
+                })
+                .map(|m| (m.id, m.position));
+            let has_sculksaur = self.mobs.iter().any(|m| {
+                m.kind.id == "ec_ad:sculksaur"
+                    && m.alive()
+                    && !m.removed
+                    && m.position.distance_squared(ppos) <= 6400.0
+            });
+            if let Some((warden_id, wpos)) = warden
+                && !has_sculksaur
+                && self.archies_dinosaurs.sculksaur_spawn_cooldown == 0
+            {
+                self.archies_dinosaurs.warden_bait_ticks += 10;
+                if self.archies_dinosaurs.warden_bait_ticks >= 200 {
+                    self.archies_dinosaurs.warden_bait_ticks = 0;
+                    self.archies_dinosaurs.sculksaur_spawn_cooldown = 6000;
+                    let spawn_pos = Vec3::new(wpos.x + 6.0, wpos.y + 0.1, wpos.z + 6.0);
+                    if self.spawn_alexs_mob_at("ec_ad:sculksaur", spawn_pos, false)
+                        && let Some(boss) = self.mobs.last_mut()
+                    {
+                        boss.ai.target = Some(Who::Mob(warden_id));
+                    }
+                    let at = [spawn_pos.x, spawn_pos.y + 1.5, spawn_pos.z];
+                    self.emit_sound("ec_ad:mob.sculksaur.spawn", at, 2.5, 1.0);
+                    self.emit_sound("ec_ad:mob.sculksaur.roar", at, 2.5, 0.9);
+                    self.spawn_mob_particles(ParticleType::SonicBoom, at, 1.8, 6);
+                    self.spawn_mob_particles(ParticleType::SculkSoul, at, 1.4, 20);
+                }
+            } else {
+                self.archies_dinosaurs.warden_bait_ticks = 0;
+            }
+        }
+
+        // 2. ArchieHandler: natural Overworld spawn near player + ambient contextual speech.
+        if self.archies_dinosaurs.archie_chatter_cooldown > 0 {
+            self.archies_dinosaurs.archie_chatter_cooldown -= 1;
+        }
+        if gt % 20 == 0 {
+            let archie_near = self
+                .mobs
+                .iter()
+                .find(|m| {
+                    m.kind.id == "ec_ad:archie"
+                        && m.alive()
+                        && !m.removed
+                        && m.position.distance_squared(ppos) <= 9216.0
+                })
+                .map(|m| (m.position, m.extra.tame, !m.extra.sitting));
+            if archie_near.is_none() && self.dim == Dim::Overworld {
+                self.archies_dinosaurs.archie_spawn_timer += 20;
+                if self.archies_dinosaurs.archie_spawn_timer >= 2400 {
+                    self.archies_dinosaurs.archie_spawn_timer = 0;
+                    let rad = f64::from((gt as f32 * 0.13).sin() * std::f32::consts::PI);
+                    let sx = (ppos.x + rad.cos() * 14.0).floor() as i32;
+                    let sz = (ppos.z + rad.sin() * 14.0).floor() as i32;
+                    let py = ppos.y.floor() as i32;
+                    let facts = self.res.facts();
+                    let mut chosen_y = None;
+                    for dy in -4..=4 {
+                        let y = py + dy;
+                        let floor_b = self.world.block(sx, y - 1, sz);
+                        let feet_b = self.world.block(sx, y, sz);
+                        let head_b = self.world.block(sx, y + 1, sz);
+                        if !facts.is_air(floor_b)
+                            && facts.get(floor_b).fluid == Fluid::None
+                            && facts.is_air(feet_b)
+                            && facts.is_air(head_b)
+                        {
+                            chosen_y = Some(y);
+                            break;
+                        }
+                    }
+                    if let Some(sy) = chosen_y {
+                        let apos = Vec3::new(sx as f64 + 0.5, sy as f64 + 0.05, sz as f64 + 0.5);
+                        if self.spawn_alexs_mob_at("ec_ad:archie", apos, false) {
+                            self.send_overlay_message(horizon_client::text::Text::tr(
+                                "message.ec_ad.archie.spawn",
+                                &[],
+                            ));
+                            self.emit_sound(
+                                "ec_ad:mob.archie.intro",
+                                [apos.x, apos.y + 1.2, apos.z],
+                                1.1,
+                                1.0,
+                            );
+                        }
+                    }
+                }
+            } else if let Some((apos, true, true)) = archie_near
+                && self.archies_dinosaurs.archie_chatter_cooldown == 0
+                && apos.distance_squared(ppos) <= 400.0
+            {
+                self.archies_dinosaurs.archie_chatter_cooldown = 1800;
+                let pick = (gt.unsigned_abs() % 2) as usize;
+                let (text_key, sound_key) = if self.dim != Dim::Overworld {
+                    if pick == 0 {
+                        (
+                            "gui.ec_ad.archie.talk.dimensions_1",
+                            "ec_ad:mob.archie.dimensions_1",
+                        )
+                    } else {
+                        (
+                            "gui.ec_ad.archie.talk.dimensions_2",
+                            "ec_ad:mob.archie.dimensions_2",
+                        )
+                    }
+                } else if ppos.y < 52.0 {
+                    if pick == 0 {
+                        (
+                            "gui.ec_ad.archie.talk.underground_1",
+                            "ec_ad:mob.archie.underground_1",
+                        )
+                    } else {
+                        (
+                            "gui.ec_ad.archie.talk.underground_2",
+                            "ec_ad:mob.archie.underground_2",
+                        )
+                    }
+                } else if pick == 0 {
+                    (
+                        "gui.ec_ad.archie.talk.aboveground_1",
+                        "ec_ad:mob.archie.aboveground_1",
+                    )
+                } else {
+                    (
+                        "gui.ec_ad.archie.talk.aboveground_2",
+                        "ec_ad:mob.archie.aboveground_2",
+                    )
+                };
+                self.send_overlay_message(horizon_client::text::Text::tr(text_key, &[]));
+                self.emit_sound(sound_key, [apos.x, apos.y + 1.4, apos.z], 1.0, 1.0);
+            }
+        }
+
+        // 3. SpottedEntityTrigger: ray/cone line-of-sight detection (extended when using Spyglass).
+        if gt % 20 == 0
+            && let Some(eye) = self.eye_position()
+        {
+            let yaw = self.yaw.to_radians();
+            let pitch = self.pitch.to_radians();
+            let lx = -f64::from(yaw.sin() * pitch.cos());
+            let ly = -f64::from(pitch.sin());
+            let lz = f64::from(yaw.cos() * pitch.cos());
+            let scoping = self.using.is_some()
+                && self
+                    .held()
+                    .is_some_and(|s| &*s.item == "minecraft:spyglass");
+            let max_d2 = if scoping { 6400.0 } else { 2304.0 };
+            let min_dot = if scoping { 0.98 } else { 0.93 };
+
+            let mut spotted_species: Vec<&'static str> = Vec::new();
+            let mut spotted_archie = false;
+            let archie_pos = self
+                .mobs
+                .iter()
+                .find(|m| {
+                    m.kind.id == "ec_ad:archie"
+                        && m.alive()
+                        && !m.removed
+                        && m.position.distance_squared(ppos) <= 1024.0
+                })
+                .map(|m| m.position);
+            for m in &self.mobs {
+                if !m.alive() || m.removed {
+                    continue;
+                }
+                let dx = m.position.x - eye[0];
+                let dy = (m.position.y + f64::from(m.kind.height) * 0.5) - eye[1];
+                let dz = m.position.z - eye[2];
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if d2 < 1.0 || d2 > max_d2 {
+                    continue;
+                }
+                let d = d2.sqrt();
+                let dot = (dx * lx + dy * ly + dz * lz) / d;
+                if dot >= min_dot {
+                    if m.kind.id == "ec_ad:archie" {
+                        spotted_archie = true;
+                    } else if let Some(sp) = ec_ad_species_short(&m.kind.id) {
+                        spotted_species.push(sp);
+                    }
+                }
+            }
+            if spotted_archie {
+                self.grant_ec_ad_advancement("ec_ad:root");
+            }
+            for sp in spotted_species {
+                if self.grant_ec_ad_stamp(&format!("spot_{sp}"))
+                    && let Some(apos) = archie_pos
+                {
+                    self.send_overlay_message(horizon_client::text::Text::tr(
+                        archie_species_talk_key(sp),
+                        &[],
+                    ));
+                    self.emit_sound(
+                        archie_species_voice_key(sp),
+                        [apos.x, apos.y + 1.4, apos.z],
+                        1.1,
+                        1.0,
+                    );
+                }
+            }
+        }
+
+        // 4. TotemBlockEntity: tick active fueled totems + passive aura from nearby placed totems.
+        if gt % 20 == 0 {
+            let mut expired: Vec<[i32; 3]> = Vec::new();
+            let mut active_auras: Vec<([i32; 3], &'static str, &'static str, &'static str)> =
+                Vec::new();
+            for (pos, (block_id, rem)) in &mut self.archies_dinosaurs.active_totems {
+                if *rem <= 20 {
+                    expired.push(*pos);
+                    continue;
+                }
+                *rem -= 20;
+                if let Some((_sp, dino_id, _fuel, aura_a, aura_b, _snd, _req)) =
+                    totem_spec(block_id)
+                {
+                    let tp = Vec3::new(
+                        pos[0] as f64 + 0.5,
+                        pos[1] as f64 + 0.5,
+                        pos[2] as f64 + 0.5,
+                    );
+                    if tp.distance_squared(ppos) <= 576.0 {
+                        active_auras.push((*pos, dino_id, aura_a, aura_b));
+                    }
+                }
+            }
+            for k in expired {
+                self.archies_dinosaurs.active_totems.remove(&k);
+            }
+            for (pos, _dino_id, aura_a, aura_b) in active_auras {
+                self.potions.effects.add(EffectInstance {
+                    ambient: true,
+                    ..EffectInstance::new(aura_a, 100, 0)
+                });
+                self.potions.effects.add(EffectInstance {
+                    ambient: true,
+                    ..EffectInstance::new(aura_b, 100, 0)
+                });
+                self.spawn_mob_particles(
+                    ParticleType::Enchant,
+                    [
+                        pos[0] as f64 + 0.5,
+                        pos[1] as f64 + 1.1,
+                        pos[2] as f64 + 0.5,
+                    ],
+                    0.4,
+                    3,
+                );
+            }
+            // Scan nearby placed `ec_ad:*_totem` blocks (every 60 ticks) for passive local aura.
+            if gt % 60 == 0 {
+                let px = ppos.x.floor() as i32;
+                let py = ppos.y.floor() as i32;
+                let pz = ppos.z.floor() as i32;
+                let mut found_auras: Vec<(&'static str, &'static str)> = Vec::new();
+                'totem_scan: for dx in -8..=8 {
+                    for dy in -3..=3 {
+                        for dz in -8..=8 {
+                            let name = &*self
+                                .res
+                                .facts()
+                                .get(self.world.block(px + dx, py + dy, pz + dz))
+                                .name;
+                            if let Some((_sp, _dino, _fuel, aura_a, aura_b, _snd, _req)) =
+                                totem_spec(name)
+                            {
+                                found_auras.push((aura_a, aura_b));
+                                if found_auras.len() >= 3 {
+                                    break 'totem_scan;
+                                }
+                            }
+                        }
+                    }
+                }
+                for (aura_a, aura_b) in found_auras {
+                    self.potions.effects.add(EffectInstance {
+                        ambient: true,
+                        ..EffectInstance::new(aura_a, 120, 0)
+                    });
+                    self.potions.effects.add(EffectInstance {
+                        ambient: true,
+                        ..EffectInstance::new(aura_b, 120, 0)
+                    });
+                }
+            }
+        }
+
+        // 5. ObsidiceratopsGoalDrinkLava: depleted Obsidiceratops seeks & drinks nearby lava.
+        if gt % 40 == 0 {
+            let mut drink_actions: Vec<(usize, Option<[f64; 3]>, bool)> = Vec::new();
+            for (idx, m) in self.mobs.iter().enumerate() {
+                if m.kind.id == "ec_ad:obsidiceratops"
+                    && m.alive()
+                    && !m.removed
+                    && !m.extra.sitting
+                    && m.rider.is_none()
+                    && m.extra.ints[2] > 0
+                {
+                    let mx = m.position.x.floor() as i32;
+                    let my = m.position.y.floor() as i32;
+                    let mz = m.position.z.floor() as i32;
+                    let facts = self.res.facts();
+                    let mut best: Option<([f64; 3], f64)> = None;
+                    for dx in -8..=8 {
+                        for dy in -2..=2 {
+                            for dz in -8..=8 {
+                                if facts.get(self.world.block(mx + dx, my + dy, mz + dz)).fluid
+                                    == Fluid::Lava
+                                {
+                                    let lp = [
+                                        (mx + dx) as f64 + 0.5,
+                                        (my + dy) as f64 + 0.5,
+                                        (mz + dz) as f64 + 0.5,
+                                    ];
+                                    let d2 = (lp[0] - m.position.x).powi(2)
+                                        + (lp[1] - m.position.y).powi(2)
+                                        + (lp[2] - m.position.z).powi(2);
+                                    if best.is_none_or(|(_, bd2)| d2 < bd2) {
+                                        best = Some((lp, d2));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some((lp, d2)) = best {
+                        drink_actions.push((idx, Some(lp), d2 <= 9.0));
+                    }
+                }
+            }
+            for (idx, lava_pos, close) in drink_actions {
+                if let (Some(m), Some(lp)) = (self.mobs.get_mut(idx), lava_pos) {
+                    if close {
+                        m.extra.ints[2] = 0;
+                        m.extra.flag = false;
+                        m.health = (m.health + 15.0).min(m.kind.max_health);
+                        let at = [m.position.x, m.position.y + 1.0, m.position.z];
+                        self.emit_sound("ec_ad:mob.obsidiceratops.drink", at, 1.1, 1.0);
+                        self.spawn_mob_particles(ParticleType::Flame, at, 0.7, 10);
+                    } else {
+                        let dx = lp[0] - m.position.x;
+                        let dz = lp[2] - m.position.z;
+                        let d = (dx * dx + dz * dz).sqrt().max(1e-4);
+                        m.velocity.x += (dx / d) * 0.22;
+                        m.velocity.z += (dz / d) * 0.22;
+                    }
+                }
+            }
+        }
+
+        // 6. LushsaurGoalHideFromEntities: untamed Lushsaur camouflages still on moss/lush blocks.
+        if gt % 20 == 0 {
+            let mut hide_sounds: Vec<(&'static str, [f64; 3])> = Vec::new();
+            for m in &mut self.mobs {
+                if m.kind.id == "ec_ad:lushsaur"
+                    && m.alive()
+                    && !m.removed
+                    && !m.extra.tame
+                    && m.ai.target.is_none()
+                    && m.hurt_time == 0
+                {
+                    let d2 = m.position.distance_squared(ppos);
+                    let bx = m.position.x.floor() as i32;
+                    let by = (m.position.y - 0.3).floor() as i32;
+                    let bz = m.position.z.floor() as i32;
+                    let ground = &*self.res.facts().get(self.world.block(bx, by, bz)).name;
+                    let on_lush = matches!(
+                        ground,
+                        "minecraft:moss_block"
+                            | "minecraft:moss_carpet"
+                            | "minecraft:grass_block"
+                            | "minecraft:clay"
+                            | "minecraft:rooted_dirt"
+                    );
+                    let should_hide = on_lush && (20.25..=324.0).contains(&d2);
+                    if should_hide && !m.extra.sitting_pose {
+                        m.extra.sitting_pose = true;
+                        m.nav_stop();
+                        hide_sounds.push((
+                            "ec_ad:mob.lushsaur.down",
+                            [m.position.x, m.position.y + 0.8, m.position.z],
+                        ));
+                    } else if !should_hide && m.extra.sitting_pose {
+                        m.extra.sitting_pose = false;
+                        hide_sounds.push((
+                            "ec_ad:mob.lushsaur.up",
+                            [m.position.x, m.position.y + 0.8, m.position.z],
+                        ));
+                    }
+                    if m.extra.sitting_pose {
+                        m.velocity.x *= 0.2;
+                        m.velocity.z *= 0.2;
+                    }
+                }
+            }
+            for (snd, at) in hide_sounds {
+                self.emit_sound(snd, at, 0.85, 1.0);
+            }
+        }
+
+        // 7. SculksaurListening & SculkraptorSniffing: vibration detection on loud player movement.
+        if gt % 10 == 0
+            && !self.creative
+            && let Some(p) = self.player.as_ref()
+        {
+            let full_sculk_armor = self.armor[0]
+                .as_ref()
+                .is_some_and(|s| &*s.item == "ec_ad:sculksaur_helmet")
+                && self.armor[1]
+                    .as_ref()
+                    .is_some_and(|s| &*s.item == "ec_ad:sculksaur_chestplate")
+                && self.armor[2]
+                    .as_ref()
+                    .is_some_and(|s| &*s.item == "ec_ad:sculksaur_leggings")
+                && self.armor[3]
+                    .as_ref()
+                    .is_some_and(|s| &*s.item == "ec_ad:sculksaur_boots");
+            let sneaking = self.keys.held(Mapping::Sneak);
+            let hspeed2 = p.velocity.x * p.velocity.x + p.velocity.z * p.velocity.z;
+            let loud = !sneaking
+                && !full_sculk_armor
+                && (hspeed2 > 0.03 || p.velocity.y > 0.12 || self.swing.swinging());
+            if loud {
+                let mut vib_sounds: Vec<(&'static str, [f64; 3])> = Vec::new();
+                for m in &mut self.mobs {
+                    if !m.alive() || m.removed || m.extra.tame || m.ai.target.is_some() {
+                        continue;
+                    }
+                    let range2 = match m.kind.id.as_str() {
+                        "ec_ad:sculksaur" => 576.0,
+                        "ec_ad:sculkraptor" => 324.0,
+                        _ => continue,
+                    };
+                    if m.position.distance_squared(ppos) <= range2 {
+                        m.ai.target = Some(Who::Player);
+                        let snd = if m.kind.id == "ec_ad:sculksaur" {
+                            "ec_ad:mob.sculksaur.tendril_clicks"
+                        } else {
+                            "ec_ad:mob.sculkraptor.tendril_clicks"
+                        };
+                        vib_sounds.push((snd, [m.position.x, m.position.y + 1.2, m.position.z]));
+                    }
+                }
+                for (snd, at) in vib_sounds {
+                    self.emit_sound(snd, at, 1.1, 1.0);
+                    self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.5, 4);
+                }
+            }
+        }
+
+        // 8. Coralosaur Boat Towing (`BoatMixin` / `BoatLeadLayer`) & `MultiPassengerLayer` Archie hitching.
+        let swimming_corals: Vec<(u32, Vec3, f32, Vec3)> = self
+            .mobs
+            .iter()
+            .filter(|m| {
+                m.kind.id == "ec_ad:coralosaur"
+                    && m.alive()
+                    && !m.removed
+                    && m.extra.tame
+                    && m.fluids.in_water
+            })
+            .map(|m| (m.id, m.position, m.yaw, m.velocity))
+            .collect();
+        for (_cid, cpos, cyaw, cvel) in &swimming_corals {
+            let rad = f64::from(cyaw.to_radians());
+            let back_x = rad.sin();
+            let back_z = -rad.cos();
+            let anchor = Vec3::new(cpos.x + back_x * 3.6, cpos.y, cpos.z + back_z * 3.6);
+            for i in 0..self.boats.len() {
+                let bpos = self.boats[i].position;
+                let d2 = bpos.distance_squared(*cpos);
+                if (4.0..=64.0).contains(&d2) {
+                    let dx = anchor.x - bpos.x;
+                    let dz = anchor.z - bpos.z;
+                    let dist = (dx * dx + dz * dz).sqrt();
+                    if dist > 0.6 {
+                        self.boats.update(i, |b| {
+                            b.velocity.x =
+                                (b.velocity.x * 0.6 + dx * 0.14 + cvel.x * 0.35).clamp(-0.6, 0.6);
+                            b.velocity.z =
+                                (b.velocity.z * 0.6 + dz * 0.14 + cvel.z * 0.35).clamp(-0.6, 0.6);
+                            b.yaw = *cyaw;
+                        });
+                    }
+                }
+            }
+        }
+        // When riding Coralosaur, tamed following Archie hitches right beside it over water.
+        if let Some(mount_id) = self.riding
+            && let Some((_, cpos, cyaw, _)) =
+                swimming_corals.iter().find(|(id, ..)| *id == mount_id)
+        {
+            let rad = f64::from(cyaw.to_radians());
+            let hitch = Vec3::new(
+                cpos.x + rad.sin() * 2.2,
+                cpos.y + 0.6,
+                cpos.z - rad.cos() * 2.2,
+            );
+            for m in &mut self.mobs {
+                if m.kind.id == "ec_ad:archie"
+                    && m.alive()
+                    && !m.removed
+                    && m.extra.tame
+                    && !m.extra.sitting
+                    && m.position.distance_squared(*cpos) <= 144.0
+                {
+                    m.position = hitch;
+                    m.velocity = Vec3::ZERO;
+                    m.fall_distance = 0.0;
+                }
+            }
+        }
+    }
+
+    /// Draws the interactive `ArchieDialogScreen` (Info / 7-Dino Lore + Voice / Trade / Follow).
+    pub(crate) fn draw_archie_dialog(
+        &self,
+        batch: &mut horizon_client::hud::HudBatch,
+        state: &ArchieDialogState,
+    ) {
+        use horizon_client::hud::rgba;
+        use horizon_client::text::Text;
+        use horizon_client::ui;
+
+        self.render_transparent_background("ec_ad:archie_dialog", batch);
+        let atlas = &self.gui.atlas;
+        let w = batch.width;
+        let h = batch.height;
+        let (mx, my) = self.cursor;
+        let hover =
+            |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+
+        let panel_w = 276.0_f32;
+        let panel_h = 204.0_f32;
+        let px = ((w - panel_w) / 2.0).floor();
+        let py = ((h - panel_h) / 2.0).max(8.0).floor();
+        batch.fill(
+            atlas,
+            px - 2.0,
+            py - 2.0,
+            panel_w + 4.0,
+            panel_h + 4.0,
+            rgba(0xC8, 0x9B, 0x3C, 240),
+        );
+        batch.fill(atlas, px, py, panel_w, panel_h, rgba(0x1B, 0x17, 0x13, 242));
+
+        let title = Text::tr("entity.ec_ad.archie", &[]).plain();
+        let tw = horizon_client::hud::HudBatch::text_width(atlas, &title);
+        batch.text(
+            atlas,
+            &title,
+            px + (panel_w - tw) * 0.5,
+            py + 10.0,
+            rgba(0xFF, 0xD8, 0x6B, 255),
+            true,
+        );
+
+        let body_key = match state.page {
+            ArchieDialogPage::Main => {
+                if state.first_meet {
+                    "gui.ec_ad.archie.intro"
+                } else {
+                    "gui.ec_ad.archie.friend"
+                }
+            }
+            ArchieDialogPage::AskDino => "gui.ec_ad.archie.info",
+            ArchieDialogPage::Lore(sp) => match sp {
+                "therimoss" => "gui.ec_ad.archie.on_therimoss",
+                "lushsaur" => "gui.ec_ad.archie.on_lushsaur",
+                "obsidiceratops" => "gui.ec_ad.archie.on_obsidiceratops",
+                "coralosaur" => "gui.ec_ad.archie.on_coralosaur",
+                "chorusoatl" => "gui.ec_ad.archie.on_chorusoatl",
+                "sculkraptor" => "gui.ec_ad.archie.on_sculkraptor",
+                _ => "gui.ec_ad.archie.on_sculksaur",
+            },
+        };
+        let body = Text::tr(body_key, &[]).plain();
+        let mut cy = py + 26.0;
+        let max_line_w = panel_w - 24.0;
+        for para in body.split('\n') {
+            if para.trim().is_empty() {
+                cy += 6.0;
+                continue;
+            }
+            let mut cur = String::new();
+            for word in para.split_whitespace() {
+                let candidate = if cur.is_empty() {
+                    word.to_owned()
+                } else {
+                    format!("{cur} {word}")
+                };
+                if horizon_client::hud::HudBatch::text_width(atlas, &candidate) > max_line_w
+                    && !cur.is_empty()
+                {
+                    batch.text(
+                        atlas,
+                        &cur,
+                        px + 12.0,
+                        cy,
+                        rgba(0xF0, 0xEA, 0xDC, 255),
+                        false,
+                    );
+                    cy += 10.0;
+                    cur = word.to_owned();
+                } else {
+                    cur = candidate;
+                }
+            }
+            if !cur.is_empty() {
+                batch.text(
+                    atlas,
+                    &cur,
+                    px + 12.0,
+                    cy,
+                    rgba(0xF0, 0xEA, 0xDC, 255),
+                    false,
+                );
+                cy += 10.0;
+            }
+        }
+
+        let bx = px + 18.0;
+        let bw = panel_w - 36.0;
+        match state.page {
+            ArchieDialogPage::Main => {
+                let y0 = py + 114.0;
+                ui::button(
+                    batch,
+                    atlas,
+                    bx,
+                    y0,
+                    bw,
+                    20.0,
+                    &Text::tr("gui.ec_ad.archie.on_trade", &[]),
+                    true,
+                    hover(bx, y0, bw, 20.0),
+                );
+                let y1 = y0 + 22.0;
+                ui::button(
+                    batch,
+                    atlas,
+                    bx,
+                    y1,
+                    bw,
+                    20.0,
+                    &Text::tr("gui.ec_ad.archie.a_question", &[]),
+                    true,
+                    hover(bx, y1, bw, 20.0),
+                );
+                let y2 = y1 + 22.0;
+                let follow_key = if state.following {
+                    "gui.ec_ad.archie.stop"
+                } else {
+                    "gui.ec_ad.archie.follow"
+                };
+                ui::button(
+                    batch,
+                    atlas,
+                    bx,
+                    y2,
+                    bw,
+                    20.0,
+                    &Text::tr(follow_key, &[]),
+                    true,
+                    hover(bx, y2, bw, 20.0),
+                );
+                let y3 = y2 + 22.0;
+                ui::button(
+                    batch,
+                    atlas,
+                    bx,
+                    y3,
+                    bw,
+                    20.0,
+                    &Text::tr("gui.done", &[]),
+                    true,
+                    hover(bx, y3, bw, 20.0),
+                );
+            }
+            ArchieDialogPage::AskDino => {
+                let dinos: &[(&str, &str)] = &[
+                    ("therimoss", "gui.ec_ad.archie.therimoss"),
+                    ("lushsaur", "gui.ec_ad.archie.lushsaur"),
+                    ("obsidiceratops", "gui.ec_ad.archie.obsidiceratops"),
+                    ("coralosaur", "gui.ec_ad.archie.coralosaur"),
+                    ("chorusoatl", "gui.ec_ad.archie.chorusoatl"),
+                    ("sculkraptor", "gui.ec_ad.archie.sculkraptor"),
+                    ("sculksaur", "gui.ec_ad.archie.sculksaur"),
+                ];
+                let col_w = (bw - 6.0) * 0.5;
+                let start_y = py + 84.0;
+                for (i, &(_sp, label_key)) in dinos.iter().enumerate() {
+                    let col = (i % 2) as f32;
+                    let row = (i / 2) as f32;
+                    let x = bx + col * (col_w + 6.0);
+                    let y = start_y + row * 22.0;
+                    ui::button(
+                        batch,
+                        atlas,
+                        x,
+                        y,
+                        col_w,
+                        20.0,
+                        &Text::tr(label_key, &[]),
+                        true,
+                        hover(x, y, col_w, 20.0),
+                    );
+                }
+                let back_x = bx + (col_w + 6.0);
+                let back_y = start_y + 3.0 * 22.0;
+                ui::button(
+                    batch,
+                    atlas,
+                    back_x,
+                    back_y,
+                    col_w,
+                    20.0,
+                    &Text::tr("gui.back", &[]),
+                    true,
+                    hover(back_x, back_y, col_w, 20.0),
+                );
+            }
+            ArchieDialogPage::Lore(_) => {
+                let y0 = py + 152.0;
+                ui::button(
+                    batch,
+                    atlas,
+                    bx,
+                    y0,
+                    bw,
+                    20.0,
+                    &Text::tr("gui.ec_ad.archie.a_question", &[]),
+                    true,
+                    hover(bx, y0, bw, 20.0),
+                );
+                let y1 = y0 + 24.0;
+                ui::button(
+                    batch,
+                    atlas,
+                    bx,
+                    y1,
+                    bw,
+                    20.0,
+                    &Text::tr("gui.done", &[]),
+                    true,
+                    hover(bx, y1, bw, 20.0),
+                );
+            }
+        }
+    }
+
+    /// Handles clicks inside `ArchieDialogScreen`.
+    pub(crate) fn click_archie_dialog(&mut self, size: [u32; 2]) {
+        let b = horizon_client::hud::HudBatch::new(size, self.settings.gui_scale_inputs());
+        let (w, h) = (b.width, b.height);
+        let (mx, my) = self.cursor;
+        let inside =
+            |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+        let panel_w = 276.0_f32;
+        let panel_h = 204.0_f32;
+        let px = ((w - panel_w) / 2.0).floor();
+        let py = ((h - panel_h) / 2.0).max(8.0).floor();
+        let bx = px + 18.0;
+        let bw = panel_w - 36.0;
+
+        let state = match self.book.as_ref() {
+            Some(super::books::BookScreen::ArchieDialog(st)) => st.clone(),
+            _ => return,
+        };
+        match state.page {
+            ArchieDialogPage::Main => {
+                let y0 = py + 114.0;
+                let y1 = y0 + 22.0;
+                let y2 = y1 + 22.0;
+                let y3 = y2 + 22.0;
+                if inside(bx, y0, bw, 20.0) {
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.close_book();
+                    self.open_custom_merchant(
+                        archie_merchant_offers(),
+                        horizon_client::text::Text::tr("entity.ec_ad.archie", &[]),
+                    );
+                } else if inside(bx, y1, bw, 20.0) {
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    if let Some(super::books::BookScreen::ArchieDialog(st)) = self.book.as_mut() {
+                        st.page = ArchieDialogPage::AskDino;
+                    }
+                } else if inside(bx, y2, bw, 20.0) {
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    if let Some(m) = self.mobs.iter_mut().find(|m| m.id == state.mob_id) {
+                        let sit = !m.extra.sitting;
+                        m.extra.sitting = sit;
+                        m.extra.sitting_pose = sit;
+                        if sit {
+                            m.nav_stop();
+                        }
+                        let at = [m.position.x, m.position.y + 1.2, m.position.z];
+                        let (key, snd) = if sit {
+                            ("gui.ec_ad.archie.on_stop", "ec_ad:mob.archie.deny")
+                        } else {
+                            ("gui.ec_ad.archie.on_follow", "ec_ad:mob.archie.accept")
+                        };
+                        self.emit_sound(snd, at, 1.0, 1.0);
+                        self.send_overlay_message(horizon_client::text::Text::tr(key, &[]));
+                    }
+                    self.close_book();
+                } else if inside(bx, y3, bw, 20.0) {
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.close_book();
+                }
+            }
+            ArchieDialogPage::AskDino => {
+                let dinos = [
+                    "therimoss",
+                    "lushsaur",
+                    "obsidiceratops",
+                    "coralosaur",
+                    "chorusoatl",
+                    "sculkraptor",
+                    "sculksaur",
+                ];
+                let col_w = (bw - 6.0) * 0.5;
+                let start_y = py + 84.0;
+                for (i, sp) in dinos.into_iter().enumerate() {
+                    let col = (i % 2) as f32;
+                    let row = (i / 2) as f32;
+                    let x = bx + col * (col_w + 6.0);
+                    let y = start_y + row * 22.0;
+                    if inside(x, y, col_w, 20.0) {
+                        self.audio
+                            .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                        if let Some(m) = self.mobs.iter().find(|m| m.id == state.mob_id) {
+                            let at = [m.position.x, m.position.y + 1.4, m.position.z];
+                            self.emit_sound(archie_species_voice_key(sp), at, 1.1, 1.0);
+                        }
+                        if let Some(super::books::BookScreen::ArchieDialog(st)) = self.book.as_mut()
+                        {
+                            st.page = ArchieDialogPage::Lore(sp);
+                        }
+                        return;
+                    }
+                }
+                let back_x = bx + (col_w + 6.0);
+                let back_y = start_y + 3.0 * 22.0;
+                if inside(back_x, back_y, col_w, 20.0) {
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    if let Some(super::books::BookScreen::ArchieDialog(st)) = self.book.as_mut() {
+                        st.page = ArchieDialogPage::Main;
+                    }
+                }
+            }
+            ArchieDialogPage::Lore(_) => {
+                let y0 = py + 152.0;
+                let y1 = y0 + 24.0;
+                if inside(bx, y0, bw, 20.0) {
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    if let Some(super::books::BookScreen::ArchieDialog(st)) = self.book.as_mut() {
+                        st.page = ArchieDialogPage::AskDino;
+                    }
+                } else if inside(bx, y1, bw, 20.0) {
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    self.close_book();
+                }
+            }
+        }
+    }
+
+    /// Draws the interactive `ScorchingHornScreen` pet selector UI.
+    pub(crate) fn draw_scorching_horn(
+        &self,
+        batch: &mut horizon_client::hud::HudBatch,
+        state: &ScorchingHornState,
+    ) {
+        use horizon_client::hud::rgba;
+        use horizon_client::text::Text;
+        use horizon_client::ui;
+
+        self.render_transparent_background("ec_ad:scorching_horn", batch);
+        let atlas = &self.gui.atlas;
+        let w = batch.width;
+        let h = batch.height;
+        let (mx, my) = self.cursor;
+        let hover =
+            |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+
+        let panel_w = 280.0_f32;
+        let visible = state.pets.len().min(6);
+        let panel_h = (74.0 + visible as f32 * 24.0).max(116.0);
+        let px = ((w - panel_w) / 2.0).floor();
+        let py = ((h - panel_h) / 2.0).max(8.0).floor();
+        batch.fill(
+            atlas,
+            px - 2.0,
+            py - 2.0,
+            panel_w + 4.0,
+            panel_h + 4.0,
+            rgba(0xE0, 0x6A, 0x24, 240),
+        );
+        batch.fill(atlas, px, py, panel_w, panel_h, rgba(0x1D, 0x13, 0x10, 242));
+
+        let title = Text::tr("gui.ec_ad.scorching_horn.title", &[]).plain();
+        let tw = horizon_client::hud::HudBatch::text_width(atlas, &title);
+        batch.text(
+            atlas,
+            &title,
+            px + (panel_w - tw) * 0.5,
+            py + 10.0,
+            rgba(0xFF, 0xB8, 0x60, 255),
+            true,
+        );
+
+        let tp_label = Text::tr("gui.ec_ad.scorching_horn.teleport", &[]);
+        for (i, pet) in state.pets.iter().take(6).enumerate() {
+            let y = py + 28.0 + i as f32 * 24.0;
+            let short = pet.species.trim_start_matches("ec_ad:");
+            let name = Text::tr(&format!("entity.ec_ad.{short}"), &[]).plain();
+            let info = format!(
+                "{name}  ({:.0}/{:.0} HP, {}m)",
+                pet.health, pet.max_health, pet.distance
+            );
+            batch.text(
+                atlas,
+                &info,
+                px + 12.0,
+                y + 6.0,
+                rgba(0xF5, 0xEC, 0xE2, 255),
+                false,
+            );
+            let bx = px + panel_w - 78.0;
+            ui::button(
+                batch,
+                atlas,
+                bx,
+                y,
+                68.0,
+                20.0,
+                &tp_label,
+                true,
+                hover(bx, y, 68.0, 20.0),
+            );
+        }
+
+        let foot_y = py + panel_h - 30.0;
+        let half = (panel_w - 30.0) * 0.5;
+        ui::button(
+            batch,
+            atlas,
+            px + 12.0,
+            foot_y,
+            half,
+            20.0,
+            &tp_label,
+            true,
+            hover(px + 12.0, foot_y, half, 20.0),
+        );
+        ui::button(
+            batch,
+            atlas,
+            px + 18.0 + half,
+            foot_y,
+            half,
+            20.0,
+            &Text::tr("gui.done", &[]),
+            true,
+            hover(px + 18.0 + half, foot_y, half, 20.0),
+        );
+    }
+
+    /// Handles clicks inside `ScorchingHornScreen`.
+    pub(crate) fn click_scorching_horn(&mut self, size: [u32; 2]) {
+        let b = horizon_client::hud::HudBatch::new(size, self.settings.gui_scale_inputs());
+        let (w, h) = (b.width, b.height);
+        let (mx, my) = self.cursor;
+        let inside =
+            |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+        let state = match self.book.as_ref() {
+            Some(super::books::BookScreen::ScorchingHorn(st)) => st.clone(),
+            _ => return,
+        };
+        let panel_w = 280.0_f32;
+        let visible = state.pets.len().min(6);
+        let panel_h = (74.0 + visible as f32 * 24.0).max(116.0);
+        let px = ((w - panel_w) / 2.0).floor();
+        let py = ((h - panel_h) / 2.0).max(8.0).floor();
+
+        for (i, pet) in state.pets.iter().take(6).enumerate() {
+            let y = py + 28.0 + i as f32 * 24.0;
+            let bx = px + panel_w - 78.0;
+            if inside(bx, y, 68.0, 20.0) {
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.close_book();
+                self.scorching_horn_teleport(Some(pet.mob_id));
+                return;
+            }
+        }
+        let foot_y = py + panel_h - 30.0;
+        let half = (panel_w - 30.0) * 0.5;
+        if inside(px + 12.0, foot_y, half, 20.0) {
+            self.audio
+                .play("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.close_book();
+            self.scorching_horn_teleport(None);
+        } else if inside(px + 18.0 + half, foot_y, half, 20.0) {
+            self.audio
+                .play("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.close_book();
+        }
     }
 }

@@ -299,7 +299,10 @@ impl Game<'_> {
                     1024,
                     SUGGEST | MULTILINE,
                 ),
-                BookScreen::View { .. } | BookScreen::AnimalDictionary(_) => return None,
+                BookScreen::View { .. }
+                | BookScreen::AnimalDictionary(_)
+                | BookScreen::ArchieDialog(_)
+                | BookScreen::ScorchingHorn(_) => return None,
             },
             "command" => {
                 let b = self.command_box()?;

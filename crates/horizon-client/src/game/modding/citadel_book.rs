@@ -1087,6 +1087,77 @@ impl Game<'_> {
             );
         }
 
+        // 8b. Archie's Dinosaurs live Stamps / Badges banner (root overview or per-species progress).
+        if state.namespace == "ec_ad" {
+            let entry = state.entry_name();
+            let banner = if matches!(
+                entry,
+                "therimoss"
+                    | "lushsaur"
+                    | "obsidiceratops"
+                    | "coralosaur"
+                    | "chorusoatl"
+                    | "sculkraptor"
+                    | "sculksaur"
+            ) {
+                let req = if entry == "sculksaur" { 2 } else { 3 };
+                let got = self.ec_ad_species_stamp_count(entry);
+                let spot = if self.ec_ad_has_stamp(&format!("spot_{entry}")) {
+                    "[x]"
+                } else {
+                    "[ ]"
+                };
+                let kill = if self.ec_ad_has_stamp(&format!("kill_{entry}")) {
+                    "[x]"
+                } else {
+                    "[ ]"
+                };
+                if entry == "sculksaur" {
+                    format!("Stamps {got}/{req}: {spot} Spot  {kill} Kill")
+                } else {
+                    let tame = if self.ec_ad_has_stamp(&format!("tame_{entry}")) {
+                        "[x]"
+                    } else {
+                        "[ ]"
+                    };
+                    format!("Stamps {got}/{req}: {spot} Spot  {tame} Tame  {kill} Kill")
+                }
+            } else {
+                let total: usize = [
+                    "therimoss",
+                    "lushsaur",
+                    "obsidiceratops",
+                    "coralosaur",
+                    "chorusoatl",
+                    "sculkraptor",
+                    "sculksaur",
+                ]
+                .into_iter()
+                .map(|sp| self.ec_ad_species_stamp_count(sp))
+                .sum();
+                format!("Dinosaur Stamps: {total}/20")
+            };
+            let bw = HudBatch::text_width(&self.gui.atlas, &banner);
+            let bx = k + (X_SIZE - bw) * 0.5;
+            let by = l + Y_SIZE - 26.0;
+            batch.fill(
+                &self.gui.atlas,
+                bx - 6.0,
+                by - 3.0,
+                bw + 12.0,
+                14.0,
+                rgba(0x28, 0x1E, 0x12, 210),
+            );
+            batch.text(
+                &self.gui.atlas,
+                &banner,
+                bx,
+                by,
+                rgba(0xFF, 0xD8, 0x6B, 255),
+                true,
+            );
+        }
+
         // 9. Entity tooltip on hover (drawn last on top of everything).
         if let Some(tip) = tooltip {
             let tw = HudBatch::text_width(&self.gui.atlas, &tip);
