@@ -138,6 +138,10 @@ impl Game<'_> {
         // AbstractContainerScreen starts a drag or chooses an outside slot.
         // Toggling it can move the inventory under the pointer before release.
         if self.recipe_book_click(right) {
+            if self.level.recipe_book.open[horizon_client::recipe_book::BookType::Crafting.index()]
+            {
+                self.curios.open = false;
+            }
             self.inv_clicks.skip_release();
             return;
         }
@@ -177,6 +181,16 @@ impl Game<'_> {
             return;
         }
         if self.tweak_press(slot, right, shift) {
+            return;
+        }
+        if let Some(slot) = slot
+            && shift
+            && !right
+            && self.carried.is_none()
+            && slot < 36
+            && self.try_shift_equip_inventory_slot(slot)
+        {
+            self.inv_clicks.skip_release();
             return;
         }
         if let Some(slot) = slot

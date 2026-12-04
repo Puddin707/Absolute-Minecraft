@@ -192,6 +192,7 @@ impl Game<'_> {
                     *cell = stack.clone();
                 }
             }
+            self.sync_local_curios_wearables();
         } else if let Some(r) = self.remote.as_mut() {
             let target = r.curios_by_entity.entry(entity_id).or_default();
             if replace {
@@ -203,6 +204,10 @@ impl Game<'_> {
                     target.resize(idx + 1, None);
                 }
                 target[idx] = stack.clone();
+            }
+            if entity_id >= 0 {
+                let wearables = super::builtin_curios::build_render_curios(target, None);
+                horizon_client::mobs::render::set_equipped_curios(entity_id as u32, wearables);
             }
         }
         let callbacks = {

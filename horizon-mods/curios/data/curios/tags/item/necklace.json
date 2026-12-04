@@ -2,11 +2,51 @@
     "replace":  false,
     "values":  [
                    {
+                       "id":  "artifacts:charm_of_sinking",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:cross_necklace",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:flame_pendant",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:lucky_scarf",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:panic_necklace",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:scarf_of_invisibility",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:shock_pendant",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:thorn_pendant",
+                       "required":  false
+                   },
+                   {
                        "id":  "relics:reflective_necklace",
                        "required":  false
                    },
                    {
+                       "id":  "relics:reflection_necklace",
+                       "required":  false
+                   },
+                   {
                        "id":  "relics:jellyfish_necklace",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:holy_locket",
                        "required":  false
                    }
                ]

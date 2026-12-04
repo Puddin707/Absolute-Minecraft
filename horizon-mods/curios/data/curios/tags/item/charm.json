@@ -2,7 +2,55 @@
     "replace":  false,
     "values":  [
                    {
+                       "id":  "artifacts:charm_of_shrinking",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:charm_of_sinking",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:chorus_totem",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:everlasting_beef",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:eternal_steak",
+                       "required":  false
+                   },
+                   {
                        "id":  "relics:experience_disperser",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:chorus_inhibitor",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:clot_of_time",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:spatial_sign",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:horse_flute",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:rider_flute",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:chorus_staff",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:shadow_glaive",
                        "required":  false
                    }
                ]

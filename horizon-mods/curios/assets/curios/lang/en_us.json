@@ -1,5 +1,6 @@
 {
-  "curios.name": "Curios (30 Slots)",
+  "curios.name": "Curios",
+  "curios.toggle": "Curios",
   "curios.slot.head": "Head",
   "curios.slot.necklace": "Necklace",
   "curios.slot.back": "Back",
@@ -9,5 +10,14 @@
   "curios.slot.ring": "Ring",
   "curios.slot.belt": "Belt",
   "curios.slot.feet": "Feet",
-  "curios.slot.charm": "Charm"
+  "curios.slot.charm": "Charm",
+  "curios.slot.curio": "Curio",
+  "curios.cosmetic.toggle": "Toggle Cosmetic Visibility",
+  "curios.cosmetic.show": "Visible on Player",
+  "curios.cosmetic.hide": "Hidden on Player",
+  "curios.relic_info": "Relic Research & Abilities",
+  "curios.tooltip.right_click_relic": "Right-click to view Relic abilities",
+  "curios.tooltip.level": "Relic Lv. %s (%s/%s XP)",
+  "key.curios.open": "Open Curios Inventory",
+  "key.categories.curios": "Curios"
 }

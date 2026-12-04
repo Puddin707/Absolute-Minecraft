@@ -1855,8 +1855,16 @@ impl HudAtlas {
             .into_iter()
             .filter(|namespace| namespace != "minecraft")
         {
-            for folder in ["entity", "mob_effect", "particle", "emitter", "gui"] {
-                if ((folder == "entity" || folder == "mob_effect") && folders.contains(&folder))
+            for folder in [
+                "entity",
+                "attachable",
+                "mob_effect",
+                "particle",
+                "emitter",
+                "gui",
+            ] {
+                if (((folder == "entity" || folder == "attachable") && folders.contains(&"entity"))
+                    || (folder == "mob_effect" && folders.contains(&"mob_effect")))
                     || ((folder == "particle" || folder == "emitter")
                         && (folders.contains(&"particle") || folders.contains(&folder)))
                     || (folder == "gui" && full)
@@ -1977,8 +1985,11 @@ impl HudAtlas {
             let mcmeta = root.read_to_string(&format!("{path}.mcmeta")).ok();
             let animation = animation_of(mcmeta.as_deref());
             // An animated strip keeps its first frame.
-            let frames =
-                animation.is_some() || name.starts_with("block/") || name.starts_with("item/");
+            let frames = animation.is_some()
+                || name.starts_with("block/")
+                || name.starts_with("item/")
+                || name.contains(":block/")
+                || name.contains(":item/");
             let (w, h, pixels) = if frames {
                 first_frame(image, animation.as_ref())
             } else {
@@ -2015,6 +2026,7 @@ impl HudAtlas {
                 .flatten();
             (gw <= 1024
                 && (gh <= 512
+                    || (gh <= 1024 && (name.starts_with("entity/") || name.contains(":entity/")))
                     || matches!(
                         name.as_str(),
                         "gui/title/background/panorama_0"

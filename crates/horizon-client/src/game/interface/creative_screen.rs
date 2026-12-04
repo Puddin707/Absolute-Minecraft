@@ -535,6 +535,7 @@ impl Game<'_> {
         };
         let batch = self.interface_batch(size);
         if self.try_click_curios(&batch, right) {
+            self.inv_clicks.skip_release();
             return;
         }
         self.bedrock_side(self.cursor.0, batch.width);

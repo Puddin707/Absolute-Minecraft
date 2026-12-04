@@ -1,7 +1,14 @@
 //! Curios inventory synchronization (`horizon:curios_sync`) and active ability
 //! network dispatch (`horizon:mod_ability`) between client (`Remote`) and LAN/dedicated server (`LanHost`).
 
-use crate::game::{Game, builtin_curios::CURIOS_SLOT_COUNT};
+use crate::game::{
+    Game,
+    builtin_curios::{
+        CURIOS_SLOT_COUNT, curio_slot_accepts, first_compatible_curio_slot, is_curio_item,
+        load_curios_slots_file, save_curios_slots_file,
+    },
+    lan::LanHost,
+};
 use horizon_client::items::ItemStack;
 use horizon_protocol::{
     curios_sync::{
@@ -11,8 +18,59 @@ use horizon_protocol::{
     mod_abilities::decode as decode_ability,
     packets::{configuration::CustomPayload, play::Clientbound as C},
 };
+use std::path::PathBuf;
 
 impl Game<'_> {
+    fn guest_curios_path(&self, host: &LanHost, uuid: u128) -> Option<PathBuf> {
+        let root = self.world_save_root();
+        if root.as_os_str().is_empty() {
+            return None;
+        }
+        if host.owner.as_ref().is_some_and(|o| o.uuid == uuid) {
+            Some(root.join("curios_slots.json"))
+        } else {
+            Some(root.join("curios").join(format!("{uuid:032x}.json")))
+        }
+    }
+
+    /// Loads saved Curios slots for a joining guest (singleplayer owner reads `curios_slots.json`,
+    /// LAN/dedicated guests read `curios/<uuid>.json`) and schedules initial sync.
+    pub(in crate::game) fn load_guest_curios(&mut self, conn: u32) {
+        let path = self.lan.as_ref().and_then(|host| {
+            let uuid = host.hub.guest(conn)?.uuid;
+            self.guest_curios_path(host, uuid)
+        });
+        let slots = path
+            .as_deref()
+            .map(load_curios_slots_file)
+            .unwrap_or_else(|| vec![None; CURIOS_SLOT_COUNT]);
+        if let Some(host) = self.lan.as_mut() {
+            host.guest_curios.insert(conn, slots);
+            host.sent_curios.remove(&conn);
+        }
+    }
+
+    /// Saves a specific guest's Curios slots to disk.
+    pub(in crate::game) fn save_guest_curios_for(&self, host: &LanHost, conn: u32, uuid: u128) {
+        let Some(path) = self.guest_curios_path(host, uuid) else {
+            return;
+        };
+        if let Some(slots) = host.guest_curios.get(&conn) {
+            save_curios_slots_file(&path, slots);
+        }
+    }
+
+    /// Saves the Curios slots of connected guest `conn` to disk if present.
+    pub(in crate::game) fn save_guest_curios_conn(&self, conn: u32) {
+        let Some(host) = self.lan.as_ref() else {
+            return;
+        };
+        let Some(uuid) = host.hub.guest(conn).map(|g| g.uuid) else {
+            return;
+        };
+        self.save_guest_curios_for(host, conn, uuid);
+    }
+
     /// Applies a `horizon:curios_sync` clientbound payload received from the server.
     pub(in crate::game) fn remote_curios_sync(&mut self, data: &[u8]) {
         let Ok(msg) = decode_clientbound(data) else {
@@ -118,7 +176,13 @@ impl Game<'_> {
                 } else {
                     let curio = curios[idx].take();
                     let hand = host.hub.guests[gi].carried.clone();
-                    if !right_click {
+                    let hand_ok = hand
+                        .as_ref()
+                        .is_none_or(|h| curio_slot_accepts(idx, &h.item));
+                    if !hand_ok {
+                        // Reject incompatible item placement without losing either stack.
+                        curios[idx] = curio;
+                    } else if !right_click {
                         curios[idx] = hand;
                         host.hub.guests.update(gi, |g| g.carried = curio);
                     } else if curio.is_none() {
@@ -131,13 +195,25 @@ impl Game<'_> {
                             host.hub.guests.update(gi, |g| g.carried = rem);
                         }
                     } else if hand.is_none() {
-                        host.hub.guests.update(gi, |g| g.carried = curio);
+                        if let Some(mut s) = curio {
+                            if s.count > 1 {
+                                let take = s.count.div_ceil(2);
+                                let mut picked = s.clone();
+                                picked.count = take;
+                                s.count -= take;
+                                curios[idx] = Some(s);
+                                host.hub.guests.update(gi, |g| g.carried = Some(picked));
+                            } else {
+                                host.hub.guests.update(gi, |g| g.carried = Some(s));
+                            }
+                        }
                     } else {
                         curios[idx] = hand;
                         host.hub.guests.update(gi, |g| g.carried = curio);
                     }
                 }
                 host.hub.send_inventory(gi);
+                self.save_guest_curios_conn(conn);
                 self.lan_sync_curios();
             }
             CuriosSyncServerbound::SetCreativeCurioSlot { slot, item } => {
@@ -147,7 +223,8 @@ impl Game<'_> {
                 }
                 let decoded = self.item_from_network(&item);
                 if let Some(ref stack) = decoded
-                    && !self.creative_stack_valid(gi, stack)
+                    && (!self.creative_stack_valid(gi, stack)
+                        || !curio_slot_accepts(idx, &stack.item))
                 {
                     return;
                 }
@@ -162,6 +239,7 @@ impl Game<'_> {
                     curios.resize(CURIOS_SLOT_COUNT, None);
                 }
                 curios[idx] = decoded;
+                self.save_guest_curios_conn(conn);
                 self.lan_sync_curios();
             }
             CuriosSyncServerbound::QuickEquip { inventory_slot } => {
@@ -172,6 +250,17 @@ impl Game<'_> {
                 let Some(host) = self.lan.as_mut() else {
                     return;
                 };
+                let Some(item_id) = host.hub.guests[gi]
+                    .inventory
+                    .get(inv_idx)
+                    .and_then(Option::as_ref)
+                    .map(|s| s.item.clone())
+                else {
+                    return;
+                };
+                if !is_curio_item(&item_id) {
+                    return;
+                }
                 let curios = host
                     .guest_curios
                     .entry(conn)
@@ -179,18 +268,27 @@ impl Game<'_> {
                 if curios.len() < CURIOS_SLOT_COUNT {
                     curios.resize(CURIOS_SLOT_COUNT, None);
                 }
-                let Some(empty_curio) = curios.iter().position(Option::is_none) else {
+                let Some(empty_curio) = first_compatible_curio_slot(curios, &item_id) else {
                     return;
                 };
-                let moved = host
-                    .hub
-                    .guests
-                    .update(gi, |g| g.inventory.get_mut(inv_idx).and_then(Option::take));
+                let moved = host.hub.guests.update(gi, |g| {
+                    let slot = g.inventory.get_mut(inv_idx)?;
+                    let st = slot.as_mut()?;
+                    if st.count > 1 {
+                        let mut one = st.clone();
+                        one.count = 1;
+                        st.count -= 1;
+                        Some(one)
+                    } else {
+                        slot.take()
+                    }
+                });
                 let Some(stack) = moved else {
                     return;
                 };
                 curios[empty_curio] = Some(stack);
                 host.hub.send_inventory(gi);
+                self.save_guest_curios_conn(conn);
                 self.lan_sync_curios();
             }
         }
@@ -490,7 +588,8 @@ mod tests {
             let host = game.lan.as_ref().unwrap();
             assert!(host.hub.guests[0].inventory[4].is_none());
             let curios = host.guest_curios.get(&7).unwrap();
-            let equipped = curios[0].as_ref().unwrap();
+            // `artifacts:cloud_in_a_bottle` is a Belt curio -> lands in Belt slot 16.
+            let equipped = curios[16].as_ref().unwrap();
             assert_eq!(&*equipped.item, "artifacts:cloud_in_a_bottle");
             assert_eq!(
                 stack_flags(equipped, None).and_then(|f| f.0.get("charged").copied()),

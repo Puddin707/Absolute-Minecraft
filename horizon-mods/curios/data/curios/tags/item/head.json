@@ -2,6 +2,38 @@
     "replace":  false,
     "values":  [
                    {
+                       "id":  "artifacts:anglers_hat",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:cowboy_hat",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:night_vision_goggles",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:novelty_drinking_hat",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:plastic_drinking_hat",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:snorkel",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:superstitious_hat",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:villager_hat",
+                       "required":  false
+                   },
+                   {
                        "id":  "relics:piglin_mask",
                        "required":  false
                    },

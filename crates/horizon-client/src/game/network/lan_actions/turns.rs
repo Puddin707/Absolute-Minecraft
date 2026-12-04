@@ -240,6 +240,16 @@ impl Game<'_> {
             std::mem::swap(&mut self.equipment, &mut g.equipment);
             std::mem::swap(&mut self.carried, &mut g.carried);
         });
+        let guest_curios_entry = host
+            .guest_curios
+            .entry(conn)
+            .or_insert_with(|| vec![None; crate::game::builtin_curios::CURIOS_SLOT_COUNT]);
+        if guest_curios_entry.len() < crate::game::builtin_curios::CURIOS_SLOT_COUNT {
+            guest_curios_entry.resize(crate::game::builtin_curios::CURIOS_SLOT_COUNT, None);
+        }
+        let curios_before = guest_curios_entry.clone();
+        let curios_slots =
+            std::mem::replace(&mut self.curios.slots, std::mem::take(guest_curios_entry));
         let g = &host.hub.guests[i];
         let selected = std::mem::replace(&mut self.selected, g.selected);
         let (mode, creative) = (self.mode, self.creative);
@@ -493,6 +503,8 @@ impl Game<'_> {
             block_sounds,
             combat: host_combat,
             building_boxes,
+            curios_slots,
+            curios_before,
         })
     }
 
@@ -621,6 +633,8 @@ impl Game<'_> {
             death_cause,
             combat,
             building_boxes,
+            curios_slots,
+            curios_before,
             acting,
             acting_fake,
             known_movement,
@@ -991,6 +1005,15 @@ impl Game<'_> {
             if self.player.is_some() {
                 self.totem_event(horizon_client::particles::TrackingTarget::Entity(id), body);
             }
+        }
+        let Some(host) = self.lan.as_mut() else {
+            unreachable!("LanHost dropped inside a guest turn; closes are deferred");
+        };
+        let guest_curios_after = std::mem::replace(&mut self.curios.slots, curios_slots);
+        let curios_changed = guest_curios_after != curios_before;
+        host.guest_curios.insert(conn, guest_curios_after);
+        if curios_changed {
+            self.save_guest_curios_conn(conn);
         }
         let Some(host) = self.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");

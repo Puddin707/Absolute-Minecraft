@@ -1609,6 +1609,7 @@ impl Game<'_> {
         }
         if let Some(host) = self.lan.as_ref() {
             self.save_guest_records(host, guest);
+            self.save_guest_curios_for(host, guest.conn, guest.uuid);
         }
     }
     /// The vehicles the other players in level `dim` ride, all but the
@@ -3153,6 +3154,7 @@ impl Game<'_> {
             return;
         };
         self.initialize_server_player(uuid, conn);
+        self.load_guest_curios(conn);
         self.native_player_load_from_file(uuid, &name, &playerdata::directory(&root));
         let Some(host) = self.lan.as_mut() else {
             return;

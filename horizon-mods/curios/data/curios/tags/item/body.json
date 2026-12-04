@@ -1,1 +1,17 @@
-{"replace":false,"values":[]}
+{
+    "replace":  false,
+    "values":  [
+                   {
+                       "id":  "artifacts:umbrella",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:shield_of_retaliation",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:sphere_of_self_sacrifice",
+                       "required":  false
+                   }
+               ]
+}

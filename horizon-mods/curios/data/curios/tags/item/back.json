@@ -6,6 +6,10 @@
                        "required":  false
                    },
                    {
+                       "id":  "relics:midnight_robe",
+                       "required":  false
+                   },
+                   {
                        "id":  "relics:leafy_mantle",
                        "required":  false
                    },
@@ -15,6 +19,18 @@
                    },
                    {
                        "id":  "relics:ghostly_mantle",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:arrow_quiver",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:elytra_booster",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:astral_satchel",
                        "required":  false
                    }
                ]

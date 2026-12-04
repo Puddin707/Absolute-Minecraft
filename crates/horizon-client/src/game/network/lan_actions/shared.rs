@@ -214,6 +214,10 @@ pub(super) struct GuestSwap {
     acting_fake: bool,
     /// That turn's other-player building boxes.
     building_boxes: BuildingPlayers,
+    /// Outer player's Curios slots while the guest's `guest_curios` are swapped in.
+    curios_slots: Vec<Option<ItemStack>>,
+    /// Snapshot of the guest's Curios slots at turn entry so mutations save promptly.
+    curios_before: Vec<Option<ItemStack>>,
     /// That turn's `known_movement`.
     known_movement: Vec3,
     /// The packets queued for that guest.
@@ -351,10 +355,7 @@ pub(super) fn built_bodies(guests: &GuestList) -> (u64, HubBodies) {
 
 /// The cached bodies, if they were built for these guests as they are laid out, else bodies
 /// built afresh from the guests.
-pub(super) fn bodies_of(
-    guests: &GuestList,
-    cache: Option<&(u64, HubBodies)>,
-) -> HubBodies {
+pub(super) fn bodies_of(guests: &GuestList, cache: Option<&(u64, HubBodies)>) -> HubBodies {
     match cache {
         Some((built_for, bodies)) if *built_for == guests.layout() => bodies.clone(),
         _ => shared(guests.simulation_iter().map(building_player)),
@@ -409,10 +410,7 @@ thread_local! {
 
 /// Test only: the refresh of every body, whatever was written.
 #[cfg(test)]
-fn refresh_every_guest(
-    guests: &GuestList,
-    (built_for, bodies): &(u64, HubBodies),
-) {
+fn refresh_every_guest(guests: &GuestList, (built_for, bodies): &(u64, HubBodies)) {
     if *built_for == guests.layout() {
         for (cell, g) in bodies.iter().zip(guests.simulation_iter()) {
             cell.set(building_player(g));

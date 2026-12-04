@@ -1209,8 +1209,11 @@ fn add_per_face_box(out: &mut Vec<Polygon>, tex: [f32; 2], pivot: [f32; 3], cube
     let [ox, oy, oz] = cube.origin;
     let [sx, sy, sz] = cube.size;
     let [px, py, pz] = pivot;
-    let lo = [ox - px - inf, py - (oy + sy) - inf, oz - pz - inf];
-    let hi = [ox + sx - px + inf, py - oy + inf, oz + sz - pz + inf];
+    // Blockbench / Bedrock / AstemirLib uses +X = entity's right, +Y = up, -Z = front.
+    // Mojang / Horizon ModelPart space (drawn under `scale(-1, -1, 1)`) uses -X = entity's right,
+    // +Y = down, -Z = front — a 180° rotation about +Z (`(x, y, z) -> (-x, -y, +z)`, det = +1).
+    let lo = [px - (ox + sx) - inf, py - (oy + sy) - inf, oz - pz - inf];
+    let hi = [px - ox + inf, py - oy + inf, oz + sz - pz + inf];
     let corner = |i: usize| -> [f32; 3] {
         std::array::from_fn(|a| if CORNER[i][a] { hi[a] } else { lo[a] })
     };
@@ -1223,19 +1226,28 @@ fn add_per_face_box(out: &mut Vec<Polygon>, tex: [f32; 2], pivot: [f32; 3], cube
             Some((f.uv, f.rotation))
         }
     };
+    // Because X is negated, Astemir `+X` (`east`) maps to Mojang `-X` (`FACES[2]`)
+    // and Astemir `-X` (`west`) maps to Mojang `+X` (`FACES[4]`).
     let face_uvs = [
         cube.faces.up.as_ref().and_then(valid_face),
         cube.faces.down.as_ref().and_then(valid_face),
-        cube.faces.west.as_ref().and_then(valid_face),
-        cube.faces.north.as_ref().and_then(valid_face),
         cube.faces.east.as_ref().and_then(valid_face),
+        cube.faces.north.as_ref().and_then(valid_face),
+        cube.faces.west.as_ref().and_then(valid_face),
         cube.faces.south.as_ref().and_then(valid_face),
     ];
-    for ((corners, base_normal), maybe_uv) in FACES.iter().zip(face_uvs) {
+    for (face_idx, ((corners, base_normal), maybe_uv)) in FACES.iter().zip(face_uvs).enumerate() {
         let Some(([u1, v1, u2, v2], rot_deg)) = maybe_uv else {
             continue;
         };
-        let mut uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
+        // Astemir/Blockbench stores `up` as `[u_right, v_back, u_left, v_front]` and `down` as
+        // `[u_right, v_front, u_left, v_back]`; reversing the U/V pair on top/bottom matches
+        // Mojang's `box_rects[0..2]` bit-for-bit, while side faces match directly.
+        let mut uvs = if face_idx < 2 {
+            [(u1, v2), (u2, v2), (u2, v1), (u1, v1)]
+        } else {
+            [(u2, v1), (u1, v1), (u1, v2), (u2, v2)]
+        };
         let steps = ((rot_deg / 90.0).round() as i32).rem_euclid(4) as usize;
         uvs.rotate_right(steps);
         let vertices: [[f32; 5]; 4] = std::array::from_fn(|k| {
@@ -1264,18 +1276,20 @@ fn build_part_tree(
     let bone = &bones[bone_idx];
     let chain_hidden = ancestor_hidden || !bone.visible;
     let pos = if is_root {
-        [bone.pivot[0], 24.0 - bone.pivot[1], bone.pivot[2]]
+        [-bone.pivot[0], 24.0 - bone.pivot[1], bone.pivot[2]]
     } else {
         [
-            bone.pivot[0] - parent_pivot[0],
+            -(bone.pivot[0] - parent_pivot[0]),
             -(bone.pivot[1] - parent_pivot[1]),
             bone.pivot[2] - parent_pivot[2],
         ]
     };
+    // Under `S = diag(-1, -1, +1)` (180° about +Z), `S * (Rz(rz) * Ry(ry) * Rx(rx)) * S^-1`
+    // equals `Rz(+rz) * Ry(-ry) * Rx(-rx)`.
     let rot = [
-        bone.rotation[0].to_radians(),
+        -bone.rotation[0].to_radians(),
         -bone.rotation[1].to_radians(),
-        -bone.rotation[2].to_radians(),
+        bone.rotation[2].to_radians(),
     ];
     let mut polygons = Vec::new();
     let mut children = Vec::new();
@@ -1292,12 +1306,12 @@ fn build_part_tree(
             children.push(Part {
                 name: child_name,
                 pose: [
-                    cp[0] - bone.pivot[0],
+                    -(cp[0] - bone.pivot[0]),
                     -(cp[1] - bone.pivot[1]),
                     cp[2] - bone.pivot[2],
-                    c_rot[0].to_radians(),
+                    -c_rot[0].to_radians(),
                     -c_rot[1].to_radians(),
-                    -c_rot[2].to_radians(),
+                    c_rot[2].to_radians(),
                     1.0,
                     1.0,
                     1.0,
@@ -1496,14 +1510,14 @@ fn apply_astemir_anim(
         if !ba.rotation.is_empty() {
             let r = sample_keyframes(&ba.rotation, t, &local_ctx);
             let pose = p.get(bone);
-            pose[3] += r[0].to_radians() * weight;
+            pose[3] -= r[0].to_radians() * weight;
             pose[4] -= r[1].to_radians() * weight;
-            pose[5] -= r[2].to_radians() * weight;
+            pose[5] += r[2].to_radians() * weight;
         }
         if !ba.position.is_empty() {
             let pos = sample_keyframes(&ba.position, t, &local_ctx);
             let pose = p.get(bone);
-            pose[0] += pos[0] * weight;
+            pose[0] -= pos[0] * weight;
             pose[1] -= pos[1] * weight;
             pose[2] += pos[2] * weight;
         }
@@ -2503,6 +2517,61 @@ fn mob_molang_ctx(m: &Mob, s: &State) -> MolangContext {
     }
 }
 
+/// Smoothly crossfades an Astemir mob's idle clip into its walk/run clip as limb speed ramps up.
+#[allow(clippy::too_many_arguments)]
+fn apply_locomotion(
+    compiled: &CompiledAstemir,
+    idle_name: &str,
+    walk_name: &str,
+    run_name: Option<&str>,
+    age_sec: f32,
+    s: &State,
+    ctx: &MolangContext,
+    p: &mut Poses,
+) {
+    let walk_w = if s.speed > 0.02 {
+        (s.speed * 4.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let idle_w = 1.0 - walk_w;
+    if idle_w > 0.01
+        && let Some(anim) = compiled.anims.get(idle_name)
+    {
+        apply_astemir_anim(anim, age_sec, idle_w, ctx, p);
+    }
+    if walk_w > 0.01 {
+        let move_name = if let Some(rn) = run_name
+            && s.speed > 0.45
+            && compiled.anims.contains_key(rn)
+        {
+            rn
+        } else {
+            walk_name
+        };
+        if let Some(anim) = compiled
+            .anims
+            .get(move_name)
+            .or_else(|| compiled.anims.get(idle_name))
+        {
+            // Vanilla `s.pos` increments by ~4.0 per block walked; 0.12 gives a natural dino gait
+            // cadence matching Blockbench clip lengths (~1–2s per cycle).
+            apply_astemir_anim(anim, s.pos * 0.12, walk_w, ctx, p);
+        }
+    }
+}
+
+/// Applies clamped look-at-target yaw/pitch distributed evenly across the bone chain
+/// (so parent + child neck/head bones sum to 1× look angle instead of over-rotating).
+fn apply_look_at(p: &mut Poses, s: &State, parts: &[&str]) {
+    if parts.is_empty() {
+        return;
+    }
+    let yaw = s.y_rot.clamp(-60.0, 60.0);
+    let pitch = s.x_rot.clamp(-45.0, 45.0);
+    super::face_target(p, yaw, pitch, parts.len() as f32, parts);
+}
+
 fn lushsaur_compiled(baby: bool) -> Arc<CompiledAstemir> {
     if baby {
         load_compiled_model(
@@ -2554,18 +2623,8 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
         {
             apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
-    } else if s.speed > 0.08 {
-        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("run") {
-            "run"
-        } else {
-            "walk"
-        };
-        if let Some(anim) = compiled.anims.get(run_name) {
-            let w = (s.speed * 3.0).clamp(0.45, 1.0);
-            apply_astemir_anim(anim, s.pos * 0.25, w, &ctx, p);
-        }
-    } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+    } else {
+        apply_locomotion(&compiled, "idle", "walk", Some("run"), age_sec, s, &ctx, p);
     }
 
     if st.attack > 0.0
@@ -2583,7 +2642,11 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
         );
     }
 
-    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+    if m.is_baby() {
+        apply_look_at(p, s, &["head"]);
+    } else {
+        apply_look_at(p, s, &["head", "neck"]);
+    }
 }
 
 fn therimoss_compiled(baby: bool) -> Arc<CompiledAstemir> {
@@ -2714,23 +2777,8 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
         {
             apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
-    } else if s.speed > 0.08 {
-        let run_name = if s.speed > 0.45 && compiled.anims.contains_key("run") {
-            "run"
-        } else {
-            "walk"
-        };
-        if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(
-                anim,
-                s.pos * 0.25,
-                (s.speed * 3.0).clamp(0.45, 1.0),
-                &ctx,
-                p,
-            );
-        }
-    } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+    } else {
+        apply_locomotion(&compiled, "idle", "walk", Some("run"), age_sec, s, &ctx, p);
     }
 
     if st.attack > 0.0 {
@@ -2755,7 +2803,7 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
         }
     }
 
-    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck1", "neck"]);
+    apply_look_at(p, s, &["head", "neck1", "neck"]);
 }
 
 fn archie_compiled() -> Arc<CompiledAstemir> {
@@ -2810,7 +2858,7 @@ pub fn anim_archie(m: &Mob, s: &State, p: &mut Poses) {
     {
         apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
-    super::face_target(p, s.y_rot, s.x_rot, 0.9, &["head"]);
+    apply_look_at(p, s, &["head"]);
 }
 
 fn sculkraptor_nest_compiled() -> Arc<CompiledAstemir> {
@@ -2896,25 +2944,13 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
         {
             apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
-    } else if s.speed > 0.08 {
-        let run_name = if st.attack > 5.0 && compiled.anims.contains_key("charge") {
-            "charge"
-        } else if s.speed > 0.45 && compiled.anims.contains_key("run") {
-            "run"
-        } else {
-            "walk"
-        };
-        if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(
-                anim,
-                s.pos * 0.25,
-                (s.speed * 3.0).clamp(0.45, 1.0),
-                &ctx,
-                p,
-            );
-        }
-    } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+    } else if st.attack > 5.0
+        && s.speed > 0.08
+        && let Some(anim) = compiled.anims.get("charge")
+    {
+        apply_astemir_anim(anim, s.pos * 0.12, 1.0, &ctx, p);
+    } else {
+        apply_locomotion(&compiled, "idle", "walk", Some("run"), age_sec, s, &ctx, p);
     }
 
     if st.attack > 0.0
@@ -2933,7 +2969,7 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
         );
     }
 
-    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+    apply_look_at(p, s, &["head"]);
 }
 
 fn sculkraptor_compiled(baby: bool) -> Arc<CompiledAstemir> {
@@ -2987,27 +3023,17 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
         {
             apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
-    } else if s.speed > 0.08 {
-        let run_name = if s.speed > 0.45
-            && compiled
-                .anims
-                .contains_key("animation.ec_ad.sculkraptor.run")
-        {
-            "animation.ec_ad.sculkraptor.run"
-        } else {
-            "animation.ec_ad.sculkraptor.walk"
-        };
-        if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(
-                anim,
-                s.pos * 0.25,
-                (s.speed * 3.0).clamp(0.45, 1.0),
-                &ctx,
-                p,
-            );
-        }
-    } else if let Some(anim) = compiled.anims.get("animation.ec_ad.sculkraptor.idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+    } else {
+        apply_locomotion(
+            &compiled,
+            "animation.ec_ad.sculkraptor.idle",
+            "animation.ec_ad.sculkraptor.walk",
+            Some("animation.ec_ad.sculkraptor.run"),
+            age_sec,
+            s,
+            &ctx,
+            p,
+        );
     }
 
     if st.attack > 0.0 {
@@ -3033,7 +3059,7 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
         }
     }
 
-    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+    apply_look_at(p, s, &["head", "neck"]);
 }
 
 fn sculksaur_compiled() -> Arc<CompiledAstemir> {
@@ -3069,28 +3095,16 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
         return;
     }
 
-    if s.speed > 0.08 {
-        let run_name = if s.speed > 0.45
-            && compiled
-                .anims
-                .contains_key("animation.ec_ad.sculksaur.run1")
-        {
-            "animation.ec_ad.sculksaur.run1"
-        } else {
-            "animation.ec_ad.sculksaur.walk"
-        };
-        if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(
-                anim,
-                s.pos * 0.25,
-                (s.speed * 3.0).clamp(0.45, 1.0),
-                &ctx,
-                p,
-            );
-        }
-    } else if let Some(anim) = compiled.anims.get("animation.ec_ad.sculksaur.idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
-    }
+    apply_locomotion(
+        &compiled,
+        "animation.ec_ad.sculksaur.idle",
+        "animation.ec_ad.sculksaur.walk",
+        Some("animation.ec_ad.sculksaur.run1"),
+        age_sec,
+        s,
+        &ctx,
+        p,
+    );
 
     if st.attack > 0.0 {
         let atk_name = if st.attack > 7.0 {
@@ -3115,7 +3129,7 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
         }
     }
 
-    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+    apply_look_at(p, s, &["head", "neck"]);
 }
 
 fn coralosaur_compiled(baby: bool) -> Arc<CompiledAstemir> {
@@ -3169,22 +3183,8 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
         {
             apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
-    } else if s.speed > 0.08 {
-        if let Some(anim) = compiled
-            .anims
-            .get("swim")
-            .or_else(|| compiled.anims.get("idle"))
-        {
-            apply_astemir_anim(
-                anim,
-                s.pos * 0.25,
-                (s.speed * 3.0).clamp(0.45, 1.0),
-                &ctx,
-                p,
-            );
-        }
-    } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+    } else {
+        apply_locomotion(&compiled, "idle", "swim", None, age_sec, s, &ctx, p);
     }
 
     if st.attack > 0.0
@@ -3202,7 +3202,9 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
         );
     }
 
-    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+    if !m.is_baby() {
+        apply_look_at(p, s, &["head"]);
+    }
 }
 
 fn chorusoatl_compiled(baby: bool) -> Arc<CompiledAstemir> {
@@ -3261,22 +3263,8 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
         {
             apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
-    } else if s.speed > 0.08 {
-        if let Some(anim) = compiled
-            .anims
-            .get("walk")
-            .or_else(|| compiled.anims.get("idle"))
-        {
-            apply_astemir_anim(
-                anim,
-                s.pos * 0.25,
-                (s.speed * 3.0).clamp(0.45, 1.0),
-                &ctx,
-                p,
-            );
-        }
-    } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+    } else {
+        apply_locomotion(&compiled, "idle", "walk", None, age_sec, s, &ctx, p);
     }
 
     if st.attack > 0.0 {
@@ -3302,7 +3290,7 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
         }
     }
 
-    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+    apply_look_at(p, s, &["head", "neck2", "neck1"]);
 }
 
 #[cfg(test)]
@@ -3950,5 +3938,84 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn find_part<'a>(part: &'a Part, name: &str) -> Option<&'a Part> {
+        if part.name == name {
+            return Some(part);
+        }
+        for child in &part.children {
+            if let Some(found) = find_part(child, name) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn astemir_coordinate_space_uvs_and_rotations_match_mojang_exact() {
+        // 1. Archie's head is a standard 8x8x8 humanoid head on a 64x128 sheet:
+        //    its compiled vertices and all 6 face UVs must match Mojang's `add_box([0, 0], [8, 8, 8])`.
+        let archie = archie_compiled();
+        let head = find_part(&archie.part, "head").expect("archie head bone");
+        assert!(head.polygons.len() >= 6);
+        let mut expected = Vec::new();
+        super::super::add_box(
+            &mut expected,
+            [64.0, 128.0],
+            [-4.0, -8.0, -4.0],
+            [8.0, 8.0, 8.0],
+            [0.0, 0.0],
+            0.0,
+            false,
+        );
+        for face in 0..6 {
+            let got = &head.polygons[face];
+            let exp = &expected[face];
+            assert_eq!(got.normal, exp.normal, "head face {face} normal");
+            for v in 0..4 {
+                for c in 0..5 {
+                    assert!(
+                        (got.vertices[v][c] - exp.vertices[v][c]).abs() < 1e-4,
+                        "head face {face} vert {v} comp {c}: got {}, expected {}",
+                        got.vertices[v][c],
+                        exp.vertices[v][c]
+                    );
+                }
+            }
+        }
+        // RightLeg pivot in Blockbench is (+1.9, 12, 0); in Mojang space it must be X = -1.9.
+        let right_leg = find_part(&archie.part, "RightLeg").expect("archie RightLeg");
+        assert!((right_leg.pose[0] - (-1.9)).abs() < 1e-3);
+
+        // 2. Therimoss torso leans forward (-60 deg in Blockbench -> +60 deg Rx in Mojang space).
+        let theri = therimoss_compiled(false);
+        let body = find_part(&theri.part, "body").expect("therimoss body");
+        assert!(
+            (body.pose[3] - 60.0_f32.to_radians()).abs() < 1e-4,
+            "therimoss body rx = {} deg",
+            body.pose[3].to_degrees()
+        );
+
+        // 3. Obsidiceratops right flank spikes tilt upward (+22.5 deg in Blockbench -> +22.5 deg Rz).
+        let obsi = obsidiceratops_compiled(false);
+        let spike_r = find_part(&obsi.part, "spike_right1").expect("spike_right1");
+        assert!(
+            (spike_r.pose[5] - 22.5_f32.to_radians()).abs() < 1e-4,
+            "spike_right1 rz = {} deg",
+            spike_r.pose[5].to_degrees()
+        );
+
+        // 4. Lushsaur roar opens jaw downward (rot.x = -65 deg at t=0.7917 -> +65 deg Rx in Mojang).
+        let lush = lushsaur_compiled(false);
+        let mut poses = Poses::new(&lush.part);
+        let roar = lush.anims.get("roar").expect("lushsaur roar anim");
+        apply_astemir_anim(roar, 0.7917, 1.0, &MolangContext::default(), &mut poses);
+        let jaw_rx = poses.pose_of("jaw").expect("lushsaur jaw")[3];
+        assert!(
+            (jaw_rx - 65.0_f32.to_radians()).abs() < 1e-2,
+            "lushsaur roar must rotate jaw downward (+65 deg Rx in Mojang), got {} deg",
+            jaw_rx.to_degrees()
+        );
     }
 }

@@ -2,11 +2,67 @@
     "replace":  false,
     "values":  [
                    {
+                       "id":  "artifacts:antidote_vessel",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:chorus_totem",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:cloud_in_a_bottle",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:crystal_heart",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:helium_flamingo",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:obsidian_skull",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:universal_attractor",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:warp_drive",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:whoopee_cushion",
+                       "required":  false
+                   },
+                   {
                        "id":  "relics:kinetic_belt",
                        "required":  false
                    },
                    {
                        "id":  "relics:hunting_belt",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:hunter_belt",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:drowned_belt",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:leather_belt",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:spore_sack",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:blazing_flask",
                        "required":  false
                    }
                ]

@@ -1,20 +1,323 @@
-//! Native in-engine Curios API (30 accessory slots) for Absolute Minecraft.
-//! Provides a 6x5 (30-slot) Curios panel toggled from the player's Inventory
-//! or Creative screen, persistent per-world storage, and helper queries for
-//! accessory mods like Artifacts.
+//! Native in-engine Curios API (30 typed accessory slots) for Absolute Minecraft.
+//!
+//! Matches PC Curios (`CuriosScreenV2`):
+//! - Toggle badge in the top-left corner of the Survival/Creative player doll
+//!   (and outside the top-right edge on Creative item/search tabs so it never
+//!   obscures tab titles or the search box).
+//! - Flush-attached 2-column scrollable left drawer matching the exact height of
+//!   the vanilla Survival Inventory (`166px`) and Creative window (`136px`).
+//! - Authentic typed slot categories (`head`, `necklace`, `back`, `body`,
+//!   `bracelet`, `hands`, `ring`, `belt`, `feet`, `charm`, plus universal `curio`
+//!   overflow slots) with pixel-art empty slot silhouettes and compatible-slot
+//!   highlights while carrying a curio item.
+//! - Per-slot cosmetic visibility toggle (`cosmetic_mode` + `hidden_cosmetics`)
+//!   wired into `horizon_client::mobs::render::set_equipped_curios`.
+//! - Full client-server sync via `horizon:curios_sync` (`ClickSlot`,
+//!   `SetCreativeCurioSlot`, `QuickEquip`) for both Integrated Server
+//!   singleplayer and LAN/dedicated multiplayer.
 
+use super::builtin_relics_ui::is_relic_item;
 use crate::game::{Game, Screen};
-use horizon_client::{hud::HudBatch, items::ItemStack, lang, text::Text};
+use horizon_client::{
+    hud::HudBatch,
+    items::ItemStack,
+    lang,
+    mobs::render::{CurioSlot as RenderCurioSlot, EquippedCurio},
+    text::Text,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub const CURIOS_SLOT_COUNT: usize = 30;
-const CURIOS_COLS: usize = 6;
-const CURIOS_ROWS: usize = 5;
+const DRAWER_COLS: usize = 2;
+const TOTAL_ROWS: usize = CURIOS_SLOT_COUNT / DRAWER_COLS; // 15 rows
+const SURVIVAL_VISIBLE_ROWS: usize = 7;
+const CREATIVE_VISIBLE_ROWS: usize = 5;
 const SLOT_SIZE: f32 = 18.0;
-const PAD: f32 = 7.0;
-const HEADER_H: f32 = 16.0;
+const DRAWER_W: f32 = 64.0;
+const PAD_X: f32 = 6.0;
+const HEADER_H: f32 = 22.0;
+const SCROLL_X_OFF: f32 = 45.0;
+const SCROLL_W: f32 = 12.0;
+const ARROW_H: f32 = 12.0;
+
+/// Authentic PC Curios slot categories mapped across the 30 accessory slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CurioSlotKind {
+    Head,
+    Necklace,
+    Back,
+    Body,
+    Bracelet,
+    Hands,
+    Ring,
+    Belt,
+    Feet,
+    Charm,
+    Curio,
+}
+
+impl CurioSlotKind {
+    pub(crate) const fn lang_key(self) -> &'static str {
+        match self {
+            Self::Head => "curios.slot.head",
+            Self::Necklace => "curios.slot.necklace",
+            Self::Back => "curios.slot.back",
+            Self::Body => "curios.slot.body",
+            Self::Bracelet => "curios.slot.bracelet",
+            Self::Hands => "curios.slot.hands",
+            Self::Ring => "curios.slot.ring",
+            Self::Belt => "curios.slot.belt",
+            Self::Feet => "curios.slot.feet",
+            Self::Charm => "curios.slot.charm",
+            Self::Curio => "curios.slot.curio",
+        }
+    }
+
+    pub(crate) const fn sprite_key(self) -> &'static str {
+        match self {
+            Self::Head => "curios:gui/curios/slot_head",
+            Self::Necklace => "curios:gui/curios/slot_necklace",
+            Self::Back => "curios:gui/curios/slot_back",
+            Self::Body => "curios:gui/curios/slot_body",
+            Self::Bracelet => "curios:gui/curios/slot_bracelet",
+            Self::Hands => "curios:gui/curios/slot_hands",
+            Self::Ring => "curios:gui/curios/slot_ring",
+            Self::Belt => "curios:gui/curios/slot_belt",
+            Self::Feet => "curios:gui/curios/slot_feet",
+            Self::Charm => "curios:gui/curios/slot_charm",
+            Self::Curio => "curios:gui/curios/slot_curio",
+        }
+    }
+
+    pub(crate) const fn fallback_glyph(self) -> &'static str {
+        match self {
+            Self::Head => "H",
+            Self::Necklace => "N",
+            Self::Back => "K",
+            Self::Body => "B",
+            Self::Bracelet => "W",
+            Self::Hands => "G",
+            Self::Ring => "R",
+            Self::Belt => "L",
+            Self::Feet => "F",
+            Self::Charm => "M",
+            Self::Curio => "C",
+        }
+    }
+
+    pub(crate) const fn to_render_slot(self) -> RenderCurioSlot {
+        match self {
+            Self::Head => RenderCurioSlot::Head,
+            Self::Necklace => RenderCurioSlot::Necklace,
+            Self::Back => RenderCurioSlot::Back,
+            Self::Body => RenderCurioSlot::Custom("body"),
+            Self::Bracelet => RenderCurioSlot::Bracelet,
+            Self::Hands => RenderCurioSlot::Hands,
+            Self::Ring => RenderCurioSlot::Ring,
+            Self::Belt => RenderCurioSlot::Belt,
+            Self::Feet => RenderCurioSlot::Feet,
+            Self::Charm => RenderCurioSlot::Charm,
+            Self::Curio => RenderCurioSlot::Custom("curio"),
+        }
+    }
+}
+
+/// Slot category for each of the 30 Curios indices (paired 2-per-row for the 2-column drawer).
+pub(crate) const fn curio_slot_kind(index: usize) -> CurioSlotKind {
+    match index {
+        0..=1 => CurioSlotKind::Head,
+        2..=3 => CurioSlotKind::Necklace,
+        4..=5 => CurioSlotKind::Back,
+        6..=7 => CurioSlotKind::Body,
+        8..=9 => CurioSlotKind::Bracelet,
+        10..=11 => CurioSlotKind::Hands,
+        12..=15 => CurioSlotKind::Ring,
+        16..=17 => CurioSlotKind::Belt,
+        18..=19 => CurioSlotKind::Feet,
+        20..=23 => CurioSlotKind::Charm,
+        _ => CurioSlotKind::Curio,
+    }
+}
+
+/// Returns whether an item can be equipped into Curios at all.
+pub(crate) fn is_curio_item(item: &str) -> bool {
+    (item.starts_with("artifacts:") && item != "artifacts:mimic_spawn_egg")
+        || (item.starts_with("relics:")
+            && item != "relics:infinity_ham"
+            && item != "relics:relic_experience_bottle"
+            && item != "relics:golden_tooth"
+            && item != "relics:pet_bone"
+            && item != "relics:raw_meatball"
+            && item != "relics:cooked_meatball")
+        || item.starts_with("ramcompat:")
+        || item.starts_with("curios:")
+}
+
+/// Preferred PC Curios slot categories for each Artifact / Relic item.
+/// Universal `Curio` slots (`24..30`) additionally accept every curio item as overflow.
+pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
+    use CurioSlotKind::*;
+    match item {
+        // Head
+        "artifacts:anglers_hat"
+        | "artifacts:cowboy_hat"
+        | "artifacts:night_vision_goggles"
+        | "artifacts:novelty_drinking_hat"
+        | "artifacts:plastic_drinking_hat"
+        | "artifacts:snorkel"
+        | "artifacts:superstitious_hat"
+        | "artifacts:villager_hat"
+        | "relics:piglin_mask"
+        | "relics:chef_hat" => &[Head],
+
+        // Necklace (and multi-slot necklace/charm)
+        "artifacts:charm_of_sinking" => &[Necklace, Charm],
+        "artifacts:cross_necklace"
+        | "artifacts:flame_pendant"
+        | "artifacts:lucky_scarf"
+        | "artifacts:panic_necklace"
+        | "artifacts:scarf_of_invisibility"
+        | "artifacts:shock_pendant"
+        | "artifacts:thorn_pendant"
+        | "relics:reflective_necklace"
+        | "relics:reflection_necklace"
+        | "relics:jellyfish_necklace"
+        | "relics:holy_locket" => &[Necklace],
+
+        // Back
+        "relics:midnight_mantle"
+        | "relics:midnight_robe"
+        | "relics:leafy_mantle"
+        | "relics:glitchy_mantle"
+        | "relics:ghostly_mantle"
+        | "relics:arrow_quiver"
+        | "relics:elytra_booster"
+        | "relics:astral_satchel" => &[Back],
+
+        // Body
+        "artifacts:umbrella"
+        | "relics:shield_of_retaliation"
+        | "relics:sphere_of_self_sacrifice" => &[Body],
+
+        // Bracelet
+        "artifacts:withered_bracelet" => &[Bracelet],
+
+        // Hands
+        "artifacts:digging_claws"
+        | "artifacts:feral_claws"
+        | "artifacts:fire_gauntlet"
+        | "artifacts:golden_hook"
+        | "artifacts:pickaxe_heater"
+        | "artifacts:pocket_piston"
+        | "artifacts:power_glove"
+        | "artifacts:vampiric_glove"
+        | "relics:enders_hand"
+        | "relics:rage_glove"
+        | "relics:wool_mitten" => &[Hands],
+
+        // Ring (Onion Ring fits Ring & Hands in Artifacts)
+        "artifacts:onion_ring" => &[Ring, Hands],
+        "relics:bastion_ring" | "relics:ring_of_the_seven_deadly_sins" => &[Ring],
+
+        // Belt
+        "artifacts:chorus_totem" => &[Belt, Charm],
+        "artifacts:antidote_vessel"
+        | "artifacts:cloud_in_a_bottle"
+        | "artifacts:crystal_heart"
+        | "artifacts:helium_flamingo"
+        | "artifacts:obsidian_skull"
+        | "artifacts:universal_attractor"
+        | "artifacts:warp_drive"
+        | "artifacts:whoopee_cushion"
+        | "relics:kinetic_belt"
+        | "relics:hunting_belt"
+        | "relics:hunter_belt"
+        | "relics:drowned_belt"
+        | "relics:leather_belt"
+        | "relics:spore_sack"
+        | "relics:blazing_flask" => &[Belt],
+
+        // Feet
+        "artifacts:aqua_dashers"
+        | "artifacts:bunny_hoppers"
+        | "artifacts:flippers"
+        | "artifacts:kitty_slippers"
+        | "artifacts:rooted_boots"
+        | "artifacts:running_shoes"
+        | "artifacts:snowshoes"
+        | "artifacts:steadfast_spikes"
+        | "artifacts:strider_shoes"
+        | "relics:roller_skate"
+        | "relics:roller_skates"
+        | "relics:springy_boot"
+        | "relics:cut_glass_boot"
+        | "relics:amphibian_boot"
+        | "relics:aqua_walker"
+        | "relics:ice_breaker"
+        | "relics:ice_skates"
+        | "relics:magma_walker" => &[Feet],
+
+        // Charm
+        "artifacts:charm_of_shrinking"
+        | "artifacts:everlasting_beef"
+        | "artifacts:eternal_steak"
+        | "relics:experience_disperser"
+        | "relics:chorus_inhibitor"
+        | "relics:clot_of_time"
+        | "relics:spatial_sign"
+        | "relics:horse_flute"
+        | "relics:rider_flute"
+        | "relics:chorus_staff"
+        | "relics:shadow_glaive" => &[Charm],
+
+        _ => &[Curio],
+    }
+}
+
+/// Whether `slot` accepts `item` according to PC Curios slot typing rules.
+pub(crate) fn curio_slot_accepts(slot: usize, item: &str) -> bool {
+    if slot >= CURIOS_SLOT_COUNT || !is_curio_item(item) {
+        return false;
+    }
+    let kind = curio_slot_kind(slot);
+    if kind == CurioSlotKind::Curio {
+        return true;
+    }
+    let allowed = item_curio_kinds(item);
+    allowed.contains(&kind) || allowed == [CurioSlotKind::Curio]
+}
+
+/// Picks the best empty slot for quick-equipping `item`:
+/// 1. First empty slot matching the item's preferred category (`Head`, `Belt`, `Feet`, ...).
+/// 2. Otherwise the first empty universal `Curio` overflow slot (`24..30`).
+pub(crate) fn first_compatible_curio_slot(
+    slots: &[Option<ItemStack>],
+    item: &str,
+) -> Option<usize> {
+    if !is_curio_item(item) {
+        return None;
+    }
+    let len = slots.len().min(CURIOS_SLOT_COUNT);
+    for &wanted in item_curio_kinds(item) {
+        if wanted == CurioSlotKind::Curio {
+            continue;
+        }
+        for (idx, cell) in slots.iter().enumerate().take(len) {
+            if cell.is_none() && curio_slot_kind(idx) == wanted {
+                return Some(idx);
+            }
+        }
+    }
+    for (idx, cell) in slots.iter().enumerate().take(len) {
+        if cell.is_none() && curio_slot_kind(idx) == CurioSlotKind::Curio {
+            return Some(idx);
+        }
+    }
+    None
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct SavedCurioEntry {
@@ -25,9 +328,60 @@ struct SavedCurioEntry {
     damage: u32,
 }
 
+/// Loads saved Curios slots from a JSON file, returning a 30-slot vector.
+pub(crate) fn load_curios_slots_file(path: &Path) -> Vec<Option<ItemStack>> {
+    let mut slots = vec![None; CURIOS_SLOT_COUNT];
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return slots;
+    };
+    let Ok(entries) = serde_json::from_str::<Vec<SavedCurioEntry>>(&raw) else {
+        return slots;
+    };
+    for e in entries {
+        if e.slot < CURIOS_SLOT_COUNT && e.count > 0 {
+            let mut st = ItemStack::new(&e.item, e.count);
+            st.damage = e.damage;
+            slots[e.slot] = Some(st);
+        }
+    }
+    slots
+}
+
+/// Saves a 30-slot Curios vector to a JSON file, creating parent directories if needed.
+pub(crate) fn save_curios_slots_file(path: &Path, slots: &[Option<ItemStack>]) {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let entries: Vec<SavedCurioEntry> = slots
+        .iter()
+        .enumerate()
+        .take(CURIOS_SLOT_COUNT)
+        .filter_map(|(slot, s)| {
+            s.as_ref()
+                .filter(|st| st.count > 0)
+                .map(|st| SavedCurioEntry {
+                    slot,
+                    item: st.item.to_string(),
+                    count: st.count,
+                    damage: st.damage,
+                })
+        })
+        .collect();
+    if let Ok(json) = serde_json::to_string_pretty(&entries) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
 pub(crate) struct CuriosState {
     pub slots: Vec<Option<ItemStack>>,
     pub open: bool,
+    pub scroll_row: usize,
+    pub cosmetic_mode: bool,
+    pub hidden_cosmetics: [bool; CURIOS_SLOT_COUNT],
+    pub dragging_scrollbar: bool,
+    pub last_selected_relic: Option<String>,
     pub relic_xp: HashMap<String, u32>,
     loaded_dir: Option<PathBuf>,
 }
@@ -37,6 +391,11 @@ impl Default for CuriosState {
         Self {
             slots: vec![None; CURIOS_SLOT_COUNT],
             open: false,
+            scroll_row: 0,
+            cosmetic_mode: false,
+            hidden_cosmetics: [false; CURIOS_SLOT_COUNT],
+            dragging_scrollbar: false,
+            last_selected_relic: None,
             relic_xp: HashMap::new(),
             loaded_dir: None,
         }
@@ -57,17 +416,81 @@ pub(crate) fn level_from_xp(xp: u32) -> (u8, u32, u32) {
     (10, rem, 1000)
 }
 
-fn is_curio_item(item: &str) -> bool {
-    (item.starts_with("artifacts:") && item != "artifacts:mimic_spawn_egg")
-        || (item.starts_with("relics:")
-            && item != "relics:infinity_ham"
-            && item != "relics:relic_experience_bottle"
-            && item != "relics:golden_tooth"
-            && item != "relics:pet_bone"
-            && item != "relics:raw_meatball"
-            && item != "relics:cooked_meatball")
-        || item.starts_with("ramcompat:")
-        || item.starts_with("curios:")
+fn tr_curios(key: &str, fallback: &str) -> String {
+    let v = lang::get(key);
+    if v == key { fallback.to_owned() } else { v }
+}
+
+fn tr_curios_level(lvl: u8, rem: u32, req: u32) -> String {
+    let tmpl = lang::get("curios.tooltip.level");
+    if tmpl == "curios.tooltip.level" {
+        return format!("Relic Lv. {lvl} ({rem}/{req} XP)");
+    }
+    let mut out = tmpl;
+    for arg in [lvl.to_string(), rem.to_string(), req.to_string()] {
+        if let Some(pos) = out.find("%s") {
+            out.replace_range(pos..pos + 2, &arg);
+        }
+    }
+    out
+}
+
+/// Converts equipped Curios slots into renderable 3D wearable entries for `mobs/render.rs`,
+/// filtering to registered wearables so GPU skinning remains active when none are worn.
+pub(crate) fn build_render_curios(
+    slots: &[Option<ItemStack>],
+    hidden: Option<&[bool; CURIOS_SLOT_COUNT]>,
+) -> Vec<EquippedCurio> {
+    let mut out = Vec::new();
+    for (idx, cell) in slots.iter().enumerate().take(CURIOS_SLOT_COUNT) {
+        if hidden.is_some_and(|h| h[idx]) {
+            continue;
+        }
+        let Some(stack) = cell.as_ref().filter(|s| s.count > 0) else {
+            continue;
+        };
+        if horizon_client::mobs::render::curio_wearable(&stack.item).is_none() {
+            continue;
+        }
+        let kind = curio_slot_kind(idx);
+        let render_slot = if kind == CurioSlotKind::Curio {
+            item_curio_kinds(&stack.item)
+                .first()
+                .copied()
+                .unwrap_or(CurioSlotKind::Curio)
+                .to_render_slot()
+        } else {
+            kind.to_render_slot()
+        };
+        out.push(EquippedCurio {
+            item_id: Arc::clone(&stack.item),
+            slot: render_slot,
+            slot_index: idx,
+            enchanted: stack
+                .extra
+                .as_ref()
+                .is_some_and(|e| !e.enchantments.is_empty()),
+            flawless: false,
+            active: true,
+            variant: 0,
+            color: None,
+        });
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+struct DrawerLayout {
+    panel: [f32; 4],
+    visible_rows: usize,
+    max_scroll: usize,
+    grid_x: f32,
+    grid_y: f32,
+    eye_btn: [f32; 4],
+    star_btn: [f32; 4],
+    up_btn: [f32; 4],
+    track: [f32; 4],
+    down_btn: [f32; 4],
 }
 
 impl Game<'_> {
@@ -119,18 +542,32 @@ impl Game<'_> {
         }
     }
 
+    /// Synchronizes the local player's equipped Curios to the 3D player wearable layer.
+    pub(crate) fn sync_local_curios_wearables(&self) {
+        if self.lan_acting.is_some() {
+            return;
+        }
+        let wearables =
+            build_render_curios(&self.curios.slots, Some(&self.curios.hidden_cosmetics));
+        horizon_client::mobs::render::set_equipped_curios(0, wearables);
+    }
+
     fn curios_save_path(&self) -> Option<PathBuf> {
         let root = self.world_save_root();
         (!root.as_os_str().is_empty()).then(|| root.join("curios_slots.json"))
     }
 
     pub(crate) fn ensure_curios_loaded(&mut self) {
+        if self.remote.is_some() || self.lan_acting.is_some() {
+            return;
+        }
         let dir = self.world_save_root();
         if dir.as_os_str().is_empty() || self.curios.loaded_dir.as_ref() == Some(&dir) {
             return;
         }
         self.curios.loaded_dir = Some(dir.clone());
         self.curios.slots = vec![None; CURIOS_SLOT_COUNT];
+        self.curios.hidden_cosmetics = [false; CURIOS_SLOT_COUNT];
         self.curios.relic_xp.clear();
         if let Ok(raw) = std::fs::read_to_string(dir.join("reliquified_xp.json"))
             && let Ok(map) = serde_json::from_str::<HashMap<String, u32>>(&raw)
@@ -144,91 +581,96 @@ impl Game<'_> {
         {
             self.relics.progress = map;
         }
-        let Some(path) = self.curios_save_path() else {
+        if let Ok(raw) = std::fs::read_to_string(dir.join("curios_cosmetics.json"))
+            && let Ok(hidden) = serde_json::from_str::<Vec<usize>>(&raw)
+        {
+            for idx in hidden {
+                if idx < CURIOS_SLOT_COUNT {
+                    self.curios.hidden_cosmetics[idx] = true;
+                }
+            }
+        }
+        if let Some(path) = self.curios_save_path() {
+            self.curios.slots = load_curios_slots_file(&path);
+        }
+        self.sync_local_curios_wearables();
+    }
+
+    pub(crate) fn save_curios_to_disk(&self) {
+        if self.lan_acting.is_some() {
+            // Persisted per-guest via `save_guest_curios_by_conn` after guest turns.
             return;
-        };
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            return;
-        };
-        let Ok(entries) = serde_json::from_str::<Vec<SavedCurioEntry>>(&raw) else {
-            return;
-        };
-        for e in entries {
-            if e.slot < CURIOS_SLOT_COUNT && e.count > 0 {
-                let mut st = ItemStack::new(&e.item, e.count);
-                st.damage = e.damage;
-                self.curios.slots[e.slot] = Some(st);
+        }
+        if let Some(path) = self.curios_save_path() {
+            save_curios_slots_file(&path, &self.curios.slots);
+        }
+        let root = self.world_save_root();
+        if !root.as_os_str().is_empty() {
+            let hidden: Vec<usize> = self
+                .curios
+                .hidden_cosmetics
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &h)| h.then_some(i))
+                .collect();
+            if let Ok(json) = serde_json::to_string(&hidden) {
+                let _ = std::fs::write(root.join("curios_cosmetics.json"), json);
+            }
+            if let Ok(json) = serde_json::to_string_pretty(&self.curios.relic_xp) {
+                let _ = std::fs::write(root.join("reliquified_xp.json"), json);
+            }
+            if let Ok(json) = serde_json::to_string_pretty(&self.relics.progress) {
+                let _ = std::fs::write(root.join("relics_progress.json"), json);
             }
         }
     }
 
-    pub(crate) fn save_curios_to_disk(&self) {
-        let Some(path) = self.curios_save_path() else {
+    /// Toggles the Curios panel open/closed from gameplay or inventory (`key.curios.open`, default K).
+    pub(crate) fn toggle_curios_hotkey(&mut self) {
+        if self.spectator() || self.in_portal_transition() {
             return;
-        };
-        let entries: Vec<SavedCurioEntry> = self
-            .curios
-            .slots
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, s)| {
-                s.as_ref()
-                    .filter(|st| st.count > 0)
-                    .map(|st| SavedCurioEntry {
-                        slot,
-                        item: st.item.to_string(),
-                        count: st.count,
-                        damage: st.damage,
-                    })
-            })
-            .collect();
-        if let Ok(json) = serde_json::to_string_pretty(&entries) {
-            let _ = std::fs::write(path, json);
         }
-        let xp_path = self.world_save_root().join("reliquified_xp.json");
-        if !self.world_save_root().as_os_str().is_empty()
-            && let Ok(json) = serde_json::to_string_pretty(&self.curios.relic_xp)
-        {
-            let _ = std::fs::write(xp_path, json);
-        }
-        let prog_path = self.world_save_root().join("relics_progress.json");
-        if !self.world_save_root().as_os_str().is_empty()
-            && let Ok(json) = serde_json::to_string_pretty(&self.relics.progress)
-        {
-            let _ = std::fs::write(prog_path, json);
+        match self.screen {
+            Screen::Playing => {
+                if self.creative {
+                    self.set_screen(Screen::Creative);
+                    self.refresh_creative_tabs();
+                    self.creative_screen.reopen();
+                    self.refresh_saved_hotbars();
+                } else {
+                    self.set_screen(Screen::Inventory);
+                }
+                self.set_curios_open(true);
+                self.capture(false);
+                self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
+            }
+            Screen::Inventory | Screen::Creative if self.curios_screen_open() => {
+                let next = !self.curios.open;
+                self.set_curios_open(next);
+                self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
+            }
+            _ => {}
         }
     }
 
-    fn curios_screen_open(&self) -> bool {
-        self.creative_inventory_open()
+    fn set_curios_open(&mut self, open: bool) {
+        self.curios.open = open;
+        self.curios.dragging_scrollbar = false;
+        if open {
+            // Match PC Curios: opening the left-side Curios drawer closes the Recipe Book so
+            // both left-side drawers never collide.
+            self.level.recipe_book.open[horizon_client::recipe_book::BookType::Crafting.index()] =
+                false;
+        }
+    }
+
+    pub(crate) fn curios_screen_open(&self) -> bool {
+        self.screen == Screen::Creative
             || (self.screen == Screen::Inventory
                 && self.container.is_none()
                 && self.station.is_none()
                 && self.craft_size != 3
                 && !self.mount_active())
-    }
-
-    pub(crate) fn curios_wants_touch_at(&self, batch: &HudBatch, x: f32, y: f32) -> bool {
-        if self.relics.ui.open_item.is_some() {
-            return true;
-        }
-        if let Some(btn) = self.curios_button_rect(batch)
-            && x >= btn[0]
-            && x < btn[0] + btn[2]
-            && y >= btn[1]
-            && y < btn[1] + btn[3]
-        {
-            return true;
-        }
-        if let Some(panel) = self.curios_panel_rect(batch)
-            && x >= panel[0]
-            && x < panel[0] + panel[2]
-            && y >= panel[1]
-            && y < panel[1] + panel[3]
-        {
-            return true;
-        }
-        false
     }
 
     fn curios_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
@@ -237,23 +679,189 @@ impl Game<'_> {
         }
         let img = self.container_image(batch);
         let (bx, by) = if self.screen == Screen::Creative {
-            (img.left as f32 + 73.0, img.top as f32 + 6.0)
+            if self.creative_inventory_open() {
+                // Exact PC Curios button position: top-left corner of Creative's player doll box.
+                (img.left as f32 + 73.0, img.top as f32 + 6.0)
+            } else {
+                // Inside Creative's top-right header strip (right of the search EditBox at
+                // x=82..162, above the scrollbar at y=18), clear on both PC and Android Bedrock.
+                (img.left as f32 + 174.0, img.top as f32 + 3.0)
+            }
         } else {
+            // Exact PC Curios button position: top-left corner of Survival's player doll box.
             (img.left as f32 + 26.0, img.top as f32 + 8.0)
         };
         Some([bx, by, 14.0, 14.0])
     }
 
-    fn curios_panel_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
+    fn curios_drawer_layout(&self, batch: &HudBatch) -> Option<DrawerLayout> {
         if !self.curios.open || !self.curios_screen_open() {
             return None;
         }
         let img = self.container_image(batch);
-        let panel_w = PAD * 2.0 + CURIOS_COLS as f32 * SLOT_SIZE;
-        let panel_h = PAD * 2.0 + HEADER_H + CURIOS_ROWS as f32 * SLOT_SIZE;
-        let x = (img.left as f32 - panel_w - 4.0).max(4.0);
-        let y = (img.top as f32).max(4.0);
-        Some([x, y, panel_w, panel_h])
+        let visible_rows = if self.screen == Screen::Creative {
+            CREATIVE_VISIBLE_ROWS
+        } else {
+            SURVIVAL_VISIBLE_ROWS
+        };
+        let panel_h = if self.screen == Screen::Creative {
+            136.0
+        } else {
+            166.0
+        };
+        // Attach seamlessly flush to the left edge of the Inventory/Creative window.
+        let x = (img.left as f32 - DRAWER_W + 2.0).max(2.0);
+        let y = (img.top as f32).max(2.0);
+        let grid_x = x + PAD_X;
+        let grid_y = y + HEADER_H;
+        let grid_h = visible_rows as f32 * SLOT_SIZE;
+        let scroll_x = x + SCROLL_X_OFF;
+        let eye_btn = [x + 37.0, y + 6.0, 11.0, 11.0];
+        let star_btn = [x + 49.0, y + 6.0, 11.0, 11.0];
+        let up_btn = [scroll_x, grid_y, SCROLL_W, ARROW_H];
+        let down_btn = [scroll_x, grid_y + grid_h - ARROW_H, SCROLL_W, ARROW_H];
+        let track = [
+            scroll_x,
+            grid_y + ARROW_H,
+            SCROLL_W,
+            (grid_h - ARROW_H * 2.0).max(12.0),
+        ];
+        Some(DrawerLayout {
+            panel: [x, y, DRAWER_W, panel_h],
+            visible_rows,
+            max_scroll: TOTAL_ROWS.saturating_sub(visible_rows),
+            grid_x,
+            grid_y,
+            eye_btn,
+            star_btn,
+            up_btn,
+            track,
+            down_btn,
+        })
+    }
+
+    fn curios_slot_at(&self, layout: &DrawerLayout, x: f32, y: f32) -> Option<usize> {
+        let scroll = self.curios.scroll_row.min(layout.max_scroll);
+        for vr in 0..layout.visible_rows {
+            let row = scroll + vr;
+            if row >= TOTAL_ROWS {
+                break;
+            }
+            for col in 0..DRAWER_COLS {
+                let idx = row * DRAWER_COLS + col;
+                let sx = layout.grid_x + col as f32 * SLOT_SIZE;
+                let sy = layout.grid_y + vr as f32 * SLOT_SIZE;
+                if point_in_rect(x, y, [sx, sy, SLOT_SIZE, SLOT_SIZE]) {
+                    return Some(idx);
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn curios_wants_touch_at(&self, batch: &HudBatch, x: f32, y: f32) -> bool {
+        if self.relics.ui.open_item.is_some() {
+            return true;
+        }
+        if let Some(btn) = self.curios_button_rect(batch)
+            && point_in_rect(x, y, btn)
+        {
+            return true;
+        }
+        if let Some(layout) = self.curios_drawer_layout(batch)
+            && point_in_rect(x, y, layout.panel)
+        {
+            return true;
+        }
+        false
+    }
+
+    /// True only when `(x, y)` hits an actual Curios item slot (not toggle/scroll/header buttons).
+    /// Used by Android touch so tapping scroll arrows or buttons never drops a picked inventory stack.
+    pub(crate) fn curios_touch_target_is_slot(&self, batch: &HudBatch, x: f32, y: f32) -> bool {
+        if self.relics.ui.open_item.is_some() {
+            return false;
+        }
+        let Some(layout) = self.curios_drawer_layout(batch) else {
+            return false;
+        };
+        self.curios_slot_at(&layout, x, y).is_some()
+    }
+
+    /// Handles mousewheel scrolling when hovering the open Curios drawer.
+    pub(crate) fn try_scroll_curios(&mut self, delta_y: f32) -> bool {
+        if !self.curios.open || !self.curios_screen_open() || delta_y == 0.0 {
+            return false;
+        }
+        let Some(size) = self
+            .renderer
+            .as_ref()
+            .map(|r| [r.config.width, r.config.height])
+        else {
+            return false;
+        };
+        let batch = self.interface_batch(size);
+        let Some(layout) = self.curios_drawer_layout(&batch) else {
+            return false;
+        };
+        if !point_in_rect(self.cursor.0, self.cursor.1, layout.panel) {
+            return false;
+        }
+        if delta_y > 0.0 {
+            self.curios.scroll_row = self.curios.scroll_row.saturating_sub(1);
+        } else {
+            self.curios.scroll_row = (self.curios.scroll_row + 1).min(layout.max_scroll);
+        }
+        true
+    }
+
+    /// Updates scrollbar drag position while the left mouse button is held on the Curios scrollbar.
+    pub(crate) fn curios_drag_scrollbar(&mut self) {
+        if !self.curios.dragging_scrollbar {
+            return;
+        }
+        let Some(size) = self
+            .renderer
+            .as_ref()
+            .map(|r| [r.config.width, r.config.height])
+        else {
+            self.curios.dragging_scrollbar = false;
+            return;
+        };
+        let batch = self.interface_batch(size);
+        let Some(layout) = self.curios_drawer_layout(&batch) else {
+            self.curios.dragging_scrollbar = false;
+            return;
+        };
+        self.set_curios_scroll_from_y(&layout, self.cursor.1);
+    }
+
+    pub(crate) fn curios_release_mouse(&mut self) {
+        self.curios.dragging_scrollbar = false;
+    }
+
+    fn set_curios_scroll_from_y(&mut self, layout: &DrawerLayout, y: f32) {
+        if layout.max_scroll == 0 {
+            self.curios.scroll_row = 0;
+            return;
+        }
+        let frac = ((y - layout.track[1]) / layout.track[3].max(1.0)).clamp(0.0, 1.0);
+        self.curios.scroll_row = (frac * layout.max_scroll as f32).round() as usize;
+    }
+
+    fn active_held_curio_item(&self) -> Option<String> {
+        if let Some(c) = self.carried.as_ref()
+            && is_curio_item(&c.item)
+        {
+            return Some(c.item.to_string());
+        }
+        if let Some(slot) = self.touch_picked_slot()
+            && let Some(st) = self.slot_view(slot)
+            && is_curio_item(&st.item)
+        {
+            return Some(st.item.to_string());
+        }
+        None
     }
 
     pub(crate) fn draw_curios_ui(&mut self, batch: &mut HudBatch) {
@@ -262,53 +870,52 @@ impl Game<'_> {
             return;
         };
 
-        let hovered_btn = self.cursor.0 >= btn[0]
-            && self.cursor.0 < btn[0] + btn[2]
-            && self.cursor.1 >= btn[1]
-            && self.cursor.1 < btn[1] + btn[3];
-
-        // Draw Curios toggle button (golden ring/gem badge)
-        let bg_col = if self.curios.open {
-            rgba(74, 54, 18, 240)
-        } else if hovered_btn {
-            rgba(120, 120, 120, 220)
+        let hovered_btn = point_in_rect(self.cursor.0, self.cursor.1, btn);
+        let sprite_key = if self.curios.open || hovered_btn {
+            "curios:gui/curios/button_hover"
         } else {
-            rgba(70, 70, 70, 200)
+            "curios:gui/curios/button"
         };
-        let border_col = if self.curios.open || hovered_btn {
-            rgba(255, 205, 64, 255)
+        if let Some(r) = self.gui.atlas.sprites.get(sprite_key).copied() {
+            batch.rect_uv(btn[0], btn[1], btn[2], btn[3], r, u32::MAX);
         } else {
-            rgba(180, 150, 60, 255)
-        };
-        let atlas = &self.gui.atlas;
-        batch.fill(atlas, btn[0], btn[1], btn[2], btn[3], border_col);
-        batch.fill(
-            atlas,
-            btn[0] + 1.0,
-            btn[1] + 1.0,
-            btn[2] - 2.0,
-            btn[3] - 2.0,
-            bg_col,
-        );
-        // Inner ring motif
-        batch.fill(
-            atlas,
-            btn[0] + 4.0,
-            btn[1] + 4.0,
-            6.0,
-            6.0,
-            rgba(255, 212, 72, 255),
-        );
-        batch.fill(atlas, btn[0] + 5.0, btn[1] + 5.0, 4.0, 4.0, bg_col);
+            // Crisp fallback if mod textures aren't packed yet
+            let atlas = &self.gui.atlas;
+            let bg_col = if self.curios.open {
+                rgba(74, 54, 18, 240)
+            } else if hovered_btn {
+                rgba(120, 120, 120, 220)
+            } else {
+                rgba(70, 70, 70, 200)
+            };
+            let border_col = if self.curios.open || hovered_btn {
+                rgba(255, 205, 64, 255)
+            } else {
+                rgba(180, 150, 60, 255)
+            };
+            batch.fill(atlas, btn[0], btn[1], btn[2], btn[3], border_col);
+            batch.fill(
+                atlas,
+                btn[0] + 1.0,
+                btn[1] + 1.0,
+                btn[2] - 2.0,
+                btn[3] - 2.0,
+                bg_col,
+            );
+            batch.fill(
+                atlas,
+                btn[0] + 4.0,
+                btn[1] + 4.0,
+                6.0,
+                6.0,
+                rgba(255, 212, 72, 255),
+            );
+            batch.fill(atlas, btn[0] + 5.0, btn[1] + 5.0, 4.0, 4.0, bg_col);
+        }
 
-        let Some(panel) = self.curios_panel_rect(batch) else {
+        let Some(layout) = self.curios_drawer_layout(batch) else {
             if hovered_btn {
-                let title = lang::get("curios.name");
-                let label = if title == "curios.name" {
-                    "Curios (30 Slots)"
-                } else {
-                    &title
-                };
+                let label = tr_curios("curios.toggle", "Curios");
                 self.draw_tooltip_lines(
                     batch,
                     &[(Text::literal(label), 0xFFFF_FFFF)],
@@ -319,7 +926,12 @@ impl Game<'_> {
             return;
         };
 
-        // Panel background & authentic vanilla Minecraft #C6C6C6 beveled frame
+        let scroll = self.curios.scroll_row.min(layout.max_scroll);
+        self.curios.scroll_row = scroll;
+        let panel = layout.panel;
+        let atlas = &self.gui.atlas;
+
+        // Authentic vanilla Minecraft #C6C6C6 container panel seamlessly flush on the right edge
         batch.fill(
             atlas,
             panel[0] - 1.0,
@@ -336,7 +948,7 @@ impl Game<'_> {
             panel[3],
             rgba(198, 198, 198, 255),
         );
-        // Top/left white highlight
+        // Top & left white highlight bevel
         batch.fill(
             atlas,
             panel[0],
@@ -353,7 +965,7 @@ impl Game<'_> {
             panel[3] - 1.0,
             rgba(255, 255, 255, 255),
         );
-        // Bottom/right dark gray shadow
+        // Bottom & right dark shadow bevel
         batch.fill(
             atlas,
             panel[0] + 1.0,
@@ -371,128 +983,323 @@ impl Game<'_> {
             rgba(85, 85, 85, 255),
         );
 
-        let title = lang::get("curios.name");
-        let title_str = if title == "curios.name" {
-            "Curios"
-        } else {
-            &title
-        };
+        // Header title ("Curios")
+        let title_str = tr_curios("curios.name", "Curios");
         batch.text(
             atlas,
-            title_str,
-            panel[0] + PAD,
-            panel[1] + PAD,
+            &title_str,
+            panel[0] + 5.0,
+            panel[1] + 7.0,
             rgba(64, 64, 64, 255),
             false,
         );
-        // Relic Research/Abilities [*] button in Curios header
-        let star_x = panel[0] + panel[2] - PAD - 12.0;
-        let star_y = panel[1] + PAD - 1.0;
-        batch.fill(atlas, star_x, star_y, 12.0, 12.0, rgba(55, 55, 55, 255));
-        batch.fill(atlas, star_x, star_y, 11.0, 11.0, rgba(255, 255, 255, 255));
-        batch.fill(
+
+        // Header button 1: Cosmetic visibility mode toggle (eye)
+        let hovered_eye = point_in_rect(self.cursor.0, self.cursor.1, layout.eye_btn);
+        draw_mini_button(
+            batch,
             atlas,
-            star_x + 1.0,
-            star_y + 1.0,
-            10.0,
-            10.0,
-            rgba(198, 198, 198, 255),
+            layout.eye_btn,
+            self.curios.cosmetic_mode,
+            hovered_eye,
         );
+        let eye_sprite = if self.curios.cosmetic_mode {
+            "curios:gui/curios/cosmetic_off"
+        } else {
+            "curios:gui/curios/cosmetic_on"
+        };
+        if let Some(r) = atlas.sprites.get(eye_sprite).copied() {
+            batch.rect_uv(
+                layout.eye_btn[0] + 1.0,
+                layout.eye_btn[1] + 1.0,
+                9.0,
+                9.0,
+                r,
+                u32::MAX,
+            );
+        } else {
+            batch.text(
+                atlas,
+                "o",
+                layout.eye_btn[0] + 3.0,
+                layout.eye_btn[1] + 1.0,
+                rgba(48, 48, 48, 255),
+                false,
+            );
+        }
+
+        // Header button 2: Relic Research & Abilities [*]
+        let hovered_star = point_in_rect(self.cursor.0, self.cursor.1, layout.star_btn);
+        draw_mini_button(batch, atlas, layout.star_btn, false, hovered_star);
         batch.text(
             atlas,
             "*",
-            star_x + 3.0,
-            star_y + 2.0,
-            rgba(180, 120, 15, 255),
+            layout.star_btn[0] + 3.0,
+            layout.star_btn[1] + 2.0,
+            rgba(185, 120, 12, 255),
             false,
         );
 
-        let grid_x = panel[0] + PAD;
-        let grid_y = panel[1] + PAD + HEADER_H;
+        // Scrollable 2-column typed slot grid
+        let held_curio = self.active_held_curio_item();
         let mut hovered_slot: Option<usize> = None;
-        const SLOT_GLYPHS: [&str; 5] = ["H", "N", "B", "R", "C"];
 
-        for idx in 0..CURIOS_SLOT_COUNT {
-            let col = idx % CURIOS_COLS;
-            let row = idx / CURIOS_COLS;
-            let sx = grid_x + col as f32 * SLOT_SIZE;
-            let sy = grid_y + row as f32 * SLOT_SIZE;
-            let hovered = self.cursor.0 >= sx
-                && self.cursor.0 < sx + SLOT_SIZE
-                && self.cursor.1 >= sy
-                && self.cursor.1 < sy + SLOT_SIZE;
-            if hovered {
-                hovered_slot = Some(idx);
+        for vr in 0..layout.visible_rows {
+            let row = scroll + vr;
+            if row >= TOTAL_ROWS {
+                break;
             }
+            for col in 0..DRAWER_COLS {
+                let idx = row * DRAWER_COLS + col;
+                let sx = layout.grid_x + col as f32 * SLOT_SIZE;
+                let sy = layout.grid_y + vr as f32 * SLOT_SIZE;
+                let hovered =
+                    point_in_rect(self.cursor.0, self.cursor.1, [sx, sy, SLOT_SIZE, SLOT_SIZE]);
+                if hovered {
+                    hovered_slot = Some(idx);
+                }
 
-            let atlas = &self.gui.atlas;
-            // Vanilla recessed slot (#373737 top/left, #FFFFFF bottom/right, #8B8B8B center)
-            batch.fill(atlas, sx, sy, 18.0, 18.0, rgba(255, 255, 255, 255));
-            batch.fill(atlas, sx, sy, 17.0, 17.0, rgba(55, 55, 55, 255));
-            batch.fill(
-                atlas,
-                sx + 1.0,
-                sy + 1.0,
-                16.0,
-                16.0,
-                rgba(139, 139, 139, 255),
-            );
-            if self.curios.slots[idx].is_none() {
-                batch.text(
-                    atlas,
-                    SLOT_GLYPHS[row.min(SLOT_GLYPHS.len() - 1)],
-                    sx + 6.0,
-                    sy + 5.0,
-                    rgba(105, 105, 105, 180),
-                    false,
-                );
-            }
-            if hovered {
+                let compatible_highlight = held_curio
+                    .as_deref()
+                    .is_some_and(|item| curio_slot_accepts(idx, item));
+
+                let atlas = &self.gui.atlas;
+                // Vanilla recessed 18x18 slot
+                batch.fill(atlas, sx, sy, 18.0, 18.0, rgba(255, 255, 255, 255));
+                batch.fill(atlas, sx, sy, 17.0, 17.0, rgba(55, 55, 55, 255));
                 batch.fill(
                     atlas,
                     sx + 1.0,
                     sy + 1.0,
-                    15.0,
-                    15.0,
-                    rgba(255, 255, 255, 80),
+                    16.0,
+                    16.0,
+                    if compatible_highlight {
+                        rgba(148, 166, 132, 255)
+                    } else {
+                        rgba(139, 139, 139, 255)
+                    },
+                );
+
+                // Subtle golden rim on compatible slots when carrying/picking a curio
+                if compatible_highlight {
+                    let rim = rgba(246, 214, 92, 185);
+                    batch.fill(atlas, sx + 1.0, sy + 1.0, 16.0, 1.0, rim);
+                    batch.fill(atlas, sx + 1.0, sy + 16.0, 16.0, 1.0, rim);
+                    batch.fill(atlas, sx + 1.0, sy + 1.0, 1.0, 16.0, rim);
+                    batch.fill(atlas, sx + 16.0, sy + 1.0, 1.0, 16.0, rim);
+                }
+
+                let kind = curio_slot_kind(idx);
+                if self.curios.slots[idx].is_none() {
+                    if let Some(r) = atlas.sprites.get(kind.sprite_key()).copied() {
+                        batch.rect_uv(sx + 1.0, sy + 1.0, 16.0, 16.0, r, u32::MAX);
+                    } else {
+                        batch.text(
+                            atlas,
+                            kind.fallback_glyph(),
+                            sx + 6.0,
+                            sy + 5.0,
+                            rgba(95, 95, 95, 200),
+                            false,
+                        );
+                    }
+                } else if let Some(stack) = self.curios.slots[idx].clone() {
+                    self.draw_item(batch, &stack, sx + 1.0, sy + 1.0);
+                    self.draw_item_decorations(batch, &stack, sx + 1.0, sy + 1.0, None);
+                }
+
+                // Cosmetic visibility indicator dot (matching PC Curios RenderButton)
+                if self.curios.cosmetic_mode || self.curios.hidden_cosmetics[idx] {
+                    let atlas = &self.gui.atlas;
+                    let dot_col = if self.curios.hidden_cosmetics[idx] {
+                        rgba(210, 62, 62, 240)
+                    } else {
+                        rgba(74, 210, 118, 230)
+                    };
+                    batch.fill(atlas, sx + 12.0, sy + 2.0, 4.0, 4.0, rgba(30, 30, 30, 230));
+                    batch.fill(atlas, sx + 13.0, sy + 3.0, 2.0, 2.0, dot_col);
+                }
+
+                if hovered {
+                    let atlas = &self.gui.atlas;
+                    batch.fill(
+                        atlas,
+                        sx + 1.0,
+                        sy + 1.0,
+                        16.0,
+                        16.0,
+                        rgba(255, 255, 255, 80),
+                    );
+                }
+            }
+        }
+
+        // Scrollbar: Up button, track + thumb, Down button
+        let atlas = &self.gui.atlas;
+        let can_up = scroll > 0;
+        let can_down = scroll < layout.max_scroll;
+        let hov_up = point_in_rect(self.cursor.0, self.cursor.1, layout.up_btn);
+        let hov_down = point_in_rect(self.cursor.0, self.cursor.1, layout.down_btn);
+        draw_mini_button(batch, atlas, layout.up_btn, !can_up, hov_up && can_up);
+        draw_arrow_up(
+            batch,
+            atlas,
+            layout.up_btn[0] + 3.0,
+            layout.up_btn[1] + 4.0,
+            if can_up {
+                rgba(48, 48, 48, 255)
+            } else {
+                rgba(130, 130, 130, 255)
+            },
+        );
+
+        // Recessed track
+        let tr = layout.track;
+        batch.fill(atlas, tr[0], tr[1], tr[2], tr[3], rgba(255, 255, 255, 255));
+        batch.fill(
+            atlas,
+            tr[0],
+            tr[1],
+            tr[2] - 1.0,
+            tr[3] - 1.0,
+            rgba(55, 55, 55, 255),
+        );
+        batch.fill(
+            atlas,
+            tr[0] + 1.0,
+            tr[1] + 1.0,
+            tr[2] - 2.0,
+            tr[3] - 2.0,
+            rgba(139, 139, 139, 255),
+        );
+
+        // Vanilla beveled scrollbar thumb
+        let inner_h = (tr[3] - 2.0).max(8.0);
+        let thumb_h =
+            ((layout.visible_rows as f32 / TOTAL_ROWS as f32) * inner_h).clamp(14.0, inner_h);
+        let travel = (inner_h - thumb_h).max(0.0);
+        let thumb_y = if layout.max_scroll > 0 {
+            tr[1] + 1.0 + (scroll as f32 / layout.max_scroll as f32) * travel
+        } else {
+            tr[1] + 1.0
+        };
+        let thumb_rect = [tr[0] + 1.0, thumb_y, tr[2] - 2.0, thumb_h];
+        let hov_thumb = self.curios.dragging_scrollbar
+            || point_in_rect(self.cursor.0, self.cursor.1, thumb_rect);
+        draw_mini_button(batch, atlas, thumb_rect, false, hov_thumb);
+
+        draw_mini_button(
+            batch,
+            atlas,
+            layout.down_btn,
+            !can_down,
+            hov_down && can_down,
+        );
+        draw_arrow_down(
+            batch,
+            atlas,
+            layout.down_btn[0] + 3.0,
+            layout.down_btn[1] + 4.0,
+            if can_down {
+                rgba(48, 48, 48, 255)
+            } else {
+                rgba(130, 130, 130, 255)
+            },
+        );
+
+        // Footer status strip: hovered slot type or equipped count ("4/30")
+        let equipped_count = self
+            .curios
+            .slots
+            .iter()
+            .filter(|s| s.as_ref().is_some_and(|st| st.count > 0))
+            .count();
+        let footer = if let Some(idx) = hovered_slot {
+            let kind = curio_slot_kind(idx);
+            tr_curios(kind.lang_key(), kind.fallback_glyph())
+        } else {
+            format!("{equipped_count}/{CURIOS_SLOT_COUNT}")
+        };
+        let fw = HudBatch::text_width(atlas, &footer);
+        let fx = panel[0] + ((panel[2] - fw) * 0.5).max(4.0);
+        let fy = panel[1] + panel[3] - 13.0;
+        batch.text(atlas, &footer, fx, fy, rgba(72, 72, 72, 255), false);
+
+        // Redraw carried stack above the Curios drawer so dragging items over Curios never hides them!
+        if self.carried.is_some() {
+            self.draw_carried(batch);
+        }
+
+        // Hover tooltips (only when not carrying an item)
+        if self.carried.is_none() {
+            if let Some(idx) = hovered_slot {
+                let kind = curio_slot_kind(idx);
+                let slot_label = tr_curios(kind.lang_key(), kind.fallback_glyph());
+                if let Some(stack) = self.curios.slots[idx].clone() {
+                    let mut lines = self.stack_tooltip_lines(&stack, false, false);
+                    lines.push((Text::literal(slot_label), 0xFFAA_AAAA));
+                    if is_relic_item(&stack.item) {
+                        let xp = self.curios.relic_xp.get(&*stack.item).copied().unwrap_or(0);
+                        let (lvl, rem, req) = level_from_xp(xp);
+                        lines.push((Text::literal(tr_curios_level(lvl, rem, req)), 0xFFFF_D455));
+                        lines.push((
+                            Text::literal(tr_curios(
+                                "curios.tooltip.right_click_relic",
+                                "Right-click to view Relic abilities",
+                            )),
+                            0xFF88_CCFF,
+                        ));
+                    }
+                    if self.curios.cosmetic_mode || self.curios.hidden_cosmetics[idx] {
+                        let vis = if self.curios.hidden_cosmetics[idx] {
+                            tr_curios("curios.cosmetic.hide", "Hidden on Player")
+                        } else {
+                            tr_curios("curios.cosmetic.show", "Visible on Player")
+                        };
+                        lines.push((Text::literal(vis), 0xFFCC_CCAA));
+                    }
+                    if !lines.is_empty() {
+                        self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
+                    }
+                } else {
+                    let mut lines = vec![(Text::literal(slot_label), 0xFFFF_FFFF)];
+                    if self.curios.cosmetic_mode {
+                        let vis = if self.curios.hidden_cosmetics[idx] {
+                            tr_curios("curios.cosmetic.hide", "Hidden on Player")
+                        } else {
+                            tr_curios("curios.cosmetic.show", "Visible on Player")
+                        };
+                        lines.push((Text::literal(vis), 0xFFAA_AAAA));
+                    }
+                    self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
+                }
+            } else if hovered_eye {
+                let label = tr_curios("curios.cosmetic.toggle", "Toggle Cosmetic Visibility");
+                self.draw_tooltip_lines(
+                    batch,
+                    &[(Text::literal(label), 0xFFFF_FFFF)],
+                    self.cursor.0,
+                    self.cursor.1,
+                );
+            } else if hovered_star {
+                let label = tr_curios("curios.relic_info", "Relic Research & Abilities");
+                self.draw_tooltip_lines(
+                    batch,
+                    &[(Text::literal(label), 0xFFFF_D455)],
+                    self.cursor.0,
+                    self.cursor.1,
+                );
+            } else if hovered_btn {
+                let label = tr_curios("curios.toggle", "Curios");
+                self.draw_tooltip_lines(
+                    batch,
+                    &[(Text::literal(label), 0xFFFF_FFFF)],
+                    self.cursor.0,
+                    self.cursor.1,
                 );
             }
-
-            if let Some(stack) = self.curios.slots[idx].clone() {
-                self.draw_item(batch, &stack, sx + 1.0, sy + 1.0);
-                self.draw_item_decorations(batch, &stack, sx + 1.0, sy + 1.0, None);
-            }
         }
 
-        if let Some(idx) = hovered_slot
-            && let Some(stack) = self.curios.slots[idx].clone()
-        {
-            let mut lines = self.stack_tooltip_lines(&stack, false, false);
-            if stack.item.starts_with("artifacts:") || stack.item.starts_with("relics:") {
-                let xp = self.curios.relic_xp.get(&*stack.item).copied().unwrap_or(0);
-                let (lvl, rem, req) = level_from_xp(xp);
-                lines.push((
-                    Text::literal(format!("Relic Lv. {lvl} ({rem}/{req} XP)")),
-                    0xFFFF_D455,
-                ));
-            }
-            if !lines.is_empty() {
-                self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
-            }
-        } else if hovered_btn {
-            let title = lang::get("curios.name");
-            let label = if title == "curios.name" {
-                "Curios (30 Slots)"
-            } else {
-                &title
-            };
-            self.draw_tooltip_lines(
-                batch,
-                &[(Text::literal(label), 0xFFFF_FFFF)],
-                self.cursor.0,
-                self.cursor.1,
-            );
-        }
         self.draw_relic_ui(batch);
     }
 
@@ -501,142 +1308,387 @@ impl Game<'_> {
             return true;
         }
         self.ensure_curios_loaded();
+
+        // 1. Toggle Curios button
         if let Some(btn) = self.curios_button_rect(batch)
-            && self.cursor.0 >= btn[0]
-            && self.cursor.0 < btn[0] + btn[2]
-            && self.cursor.1 >= btn[1]
-            && self.cursor.1 < btn[1] + btn[3]
+            && point_in_rect(self.cursor.0, self.cursor.1, btn)
         {
-            self.curios.open = !self.curios.open;
+            let next = !self.curios.open;
+            self.set_curios_open(next);
             self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
             return true;
         }
 
-        let Some(panel) = self.curios_panel_rect(batch) else {
+        let Some(layout) = self.curios_drawer_layout(batch) else {
             return false;
         };
-        if self.cursor.0 < panel[0]
-            || self.cursor.0 >= panel[0] + panel[2]
-            || self.cursor.1 < panel[1]
-            || self.cursor.1 >= panel[1] + panel[3]
-        {
+        if !point_in_rect(self.cursor.0, self.cursor.1, layout.panel) {
             return false;
         }
 
-        let star_x = panel[0] + panel[2] - PAD - 12.0;
-        let star_y = panel[1] + PAD - 1.0;
-        if self.cursor.0 >= star_x
-            && self.cursor.0 < star_x + 12.0
-            && self.cursor.1 >= star_y
-            && self.cursor.1 < star_y + 12.0
-        {
-            if let Some(id) = self
+        // 2. Cosmetic visibility mode toggle
+        if point_in_rect(self.cursor.0, self.cursor.1, layout.eye_btn) {
+            self.curios.cosmetic_mode = !self.curios.cosmetic_mode;
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.05);
+            return true;
+        }
+
+        // 3. Relic Research & Abilities [*] button
+        if point_in_rect(self.cursor.0, self.cursor.1, layout.star_btn) {
+            let target = self
                 .curios
-                .slots
-                .iter()
-                .flatten()
-                .find(|s| s.item.starts_with("relics:") || s.item.starts_with("artifacts:"))
-                .map(|s| s.item.to_string())
-            {
+                .last_selected_relic
+                .clone()
+                .filter(|id| self.has_curio(id))
+                .or_else(|| {
+                    self.curios
+                        .slots
+                        .iter()
+                        .flatten()
+                        .find(|s| is_relic_item(&s.item))
+                        .map(|s| s.item.to_string())
+                })
+                .or_else(|| {
+                    self.inventory
+                        .iter()
+                        .flatten()
+                        .find(|s| is_relic_item(&s.item))
+                        .map(|s| s.item.to_string())
+                });
+            if let Some(id) = target {
+                self.curios.last_selected_relic = Some(id.clone());
                 self.open_relic_ui(&id);
-                self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.1);
+                self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.15);
             }
             return true;
         }
 
-        let grid_x = panel[0] + PAD;
-        let grid_y = panel[1] + PAD + HEADER_H;
-        for idx in 0..CURIOS_SLOT_COUNT {
-            let col = idx % CURIOS_COLS;
-            let row = idx / CURIOS_COLS;
-            let sx = grid_x + col as f32 * SLOT_SIZE;
-            let sy = grid_y + row as f32 * SLOT_SIZE;
-            if self.cursor.0 >= sx
-                && self.cursor.0 < sx + SLOT_SIZE
-                && self.cursor.1 >= sy
-                && self.cursor.1 < sy + SLOT_SIZE
-            {
-                let shift = self.has_shift_down() || (self.has_touch() && self.carried.is_none());
-                if shift {
-                    if let Some(st) = self.curios.slots[idx].take() {
-                        let leftover = self.add_stack_to_inventory(st);
-                        self.curios.slots[idx] = leftover;
-                        self.save_curios_to_disk();
-                    }
-                    return true;
-                }
+        // 4. Scrollbar buttons & track
+        if point_in_rect(self.cursor.0, self.cursor.1, layout.up_btn) {
+            if self.curios.scroll_row > 0 {
+                self.curios.scroll_row -= 1;
+                self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.35, 1.1);
+            }
+            return true;
+        }
+        if point_in_rect(self.cursor.0, self.cursor.1, layout.down_btn) {
+            if self.curios.scroll_row < layout.max_scroll {
+                self.curios.scroll_row += 1;
+                self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.35, 0.95);
+            }
+            return true;
+        }
+        if point_in_rect(self.cursor.0, self.cursor.1, layout.track) {
+            self.set_curios_scroll_from_y(&layout, self.cursor.1);
+            self.curios.dragging_scrollbar = !right_click;
+            return true;
+        }
 
-                let cur = self.carried.take();
-                let slot_item = self.curios.slots[idx].take();
-                match (cur, slot_item) {
-                    (None, None) => {}
-                    (None, Some(mut s)) => {
-                        if right_click && s.count > 1 {
-                            let take = s.count.div_ceil(2);
-                            let mut hand = s.clone();
-                            hand.count = take;
-                            s.count -= take;
-                            self.curios.slots[idx] = Some(s);
-                            self.carried = Some(hand);
-                        } else {
-                            self.carried = Some(s);
-                        }
-                    }
-                    (Some(c), None) => {
-                        if is_curio_item(&c.item) {
-                            if right_click && c.count > 1 {
-                                let mut one = c.clone();
-                                one.count = 1;
-                                let mut rem = c;
-                                rem.count -= 1;
-                                self.curios.slots[idx] = Some(one);
-                                self.carried = Some(rem);
-                            } else {
-                                self.curios.slots[idx] = Some(c);
-                            }
-                        } else {
-                            self.carried = Some(c);
-                        }
-                    }
-                    (Some(c), Some(s)) => {
-                        if is_curio_item(&c.item) {
-                            self.curios.slots[idx] = Some(c);
-                            self.carried = Some(s);
-                        } else {
-                            self.curios.slots[idx] = Some(s);
-                            self.carried = Some(c);
-                        }
-                    }
-                }
-                self.save_curios_to_disk();
+        // 5. Slot grid click
+        let Some(idx) = self.curios_slot_at(&layout, self.cursor.0, self.cursor.1) else {
+            return true;
+        };
+
+        // In cosmetic visibility mode with empty hand, clicking a slot toggles its visibility.
+        if self.curios.cosmetic_mode && self.carried.is_none() && !right_click {
+            self.curios.hidden_cosmetics[idx] = !self.curios.hidden_cosmetics[idx];
+            self.save_curios_to_disk();
+            self.sync_local_curios_wearables();
+            self.emit_sound(
+                "minecraft:ui.button.click",
+                [0.0, 0.0, 0.0],
+                0.45,
+                if self.curios.hidden_cosmetics[idx] {
+                    0.8
+                } else {
+                    1.15
+                },
+            );
+            return true;
+        }
+
+        // Right-clicking an equipped Relic/Artifact with empty hand opens its Relic Research UI!
+        if right_click
+            && self.carried.is_none()
+            && let Some(st) = self.curios.slots[idx].as_ref()
+            && is_relic_item(&st.item)
+        {
+            let id = st.item.to_string();
+            self.curios.last_selected_relic = Some(id.clone());
+            self.open_relic_ui(&id);
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.15);
+            return true;
+        }
+
+        let shift = self.has_shift_down() || (self.has_touch() && self.carried.is_none());
+        let remote = self.remote.is_some();
+        let creative_screen = self.screen == Screen::Creative;
+
+        if shift {
+            if self.curios.slots[idx].is_none() {
                 return true;
             }
+            if remote && !creative_screen {
+                // Authoritative server moves the item to inventory and replies with
+                // `ContainerSetContent` + `horizon:curios_sync`.
+                self.curios_slot_click(idx as u16, false, true);
+            }
+            if let Some(st) = self.curios.slots[idx].take() {
+                let leftover = self.add_stack_to_inventory(st);
+                self.curios.slots[idx] = leftover;
+                if remote && creative_screen {
+                    self.curios_creative_set(idx as u16, self.curios.slots[idx].as_ref());
+                    self.send_creative_slots();
+                } else if !remote {
+                    self.save_curios_to_disk();
+                }
+                self.sync_local_curios_wearables();
+                self.emit_sound(
+                    "minecraft:item.armor.equip_generic",
+                    [0.0, 0.0, 0.0],
+                    0.5,
+                    0.85,
+                );
+            }
+            return true;
+        }
+
+        // Reject placing an incompatible item into this typed Curios slot without desyncing.
+        if let Some(ref c) = self.carried
+            && !curio_slot_accepts(idx, &c.item)
+        {
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.35, 0.6);
+            return true;
+        }
+
+        // Send Survival `ClickSlot` BEFORE mutating local `self.carried` so the packet's hashed
+        // carried stack matches the server's pre-click state.
+        if remote && !creative_screen {
+            self.curios_slot_click(idx as u16, right_click, false);
+        }
+
+        let cur = self.carried.take();
+        let slot_item = self.curios.slots[idx].take();
+        let mut equipped_now = false;
+        match (cur, slot_item) {
+            (None, None) => {}
+            (None, Some(mut s)) => {
+                if right_click && s.count > 1 {
+                    let take = s.count.div_ceil(2);
+                    let mut hand = s.clone();
+                    hand.count = take;
+                    s.count -= take;
+                    self.curios.slots[idx] = Some(s);
+                    self.carried = Some(hand);
+                } else {
+                    self.carried = Some(s);
+                }
+            }
+            (Some(c), None) => {
+                if curio_slot_accepts(idx, &c.item) {
+                    equipped_now = true;
+                    if is_relic_item(&c.item) {
+                        self.curios.last_selected_relic = Some(c.item.to_string());
+                    }
+                    if right_click && c.count > 1 {
+                        let mut one = c.clone();
+                        one.count = 1;
+                        let mut rem = c;
+                        rem.count -= 1;
+                        self.curios.slots[idx] = Some(one);
+                        self.carried = Some(rem);
+                    } else {
+                        self.curios.slots[idx] = Some(c);
+                    }
+                } else {
+                    self.carried = Some(c);
+                }
+            }
+            (Some(c), Some(s)) => {
+                if curio_slot_accepts(idx, &c.item) {
+                    equipped_now = true;
+                    if is_relic_item(&c.item) {
+                        self.curios.last_selected_relic = Some(c.item.to_string());
+                    }
+                    self.curios.slots[idx] = Some(c);
+                    self.carried = Some(s);
+                } else {
+                    self.curios.slots[idx] = Some(s);
+                    self.carried = Some(c);
+                }
+            }
+        }
+
+        if remote && creative_screen {
+            self.curios_creative_set(idx as u16, self.curios.slots[idx].as_ref());
+        } else if !remote {
+            self.save_curios_to_disk();
+        }
+        self.sync_local_curios_wearables();
+        if equipped_now {
+            self.emit_sound(
+                "minecraft:item.armor.equip_generic",
+                [0.0, 0.0, 0.0],
+                0.65,
+                1.1,
+            );
         }
         true
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn try_shift_move_to_curios(&mut self, stack: &mut Option<ItemStack>) -> bool {
-        if !self.curios.open {
+    /// Shift-clicking a curio item in plain Survival Inventory quick-equips it directly into the
+    /// first compatible empty Curios slot (on both local and remote/integrated server!).
+    pub(crate) fn try_shift_equip_inventory_slot(&mut self, inv_slot: usize) -> bool {
+        if inv_slot >= 36 || !self.curios_screen_open() || self.screen == Screen::Creative {
             return false;
         }
-        let Some(st) = stack.as_ref() else {
+        self.ensure_curios_loaded();
+        let Some(stack) = self.inventory.get(inv_slot).and_then(Option::as_ref) else {
             return false;
         };
-        if !is_curio_item(&st.item) {
+        if !is_curio_item(&stack.item) {
             return false;
         }
-        for idx in 0..CURIOS_SLOT_COUNT {
-            if self.curios.slots[idx].is_none() {
-                self.curios.slots[idx] = stack.take();
-                self.save_curios_to_disk();
-                return true;
-            }
+        let Some(target) = first_compatible_curio_slot(&self.curios.slots, &stack.item) else {
+            return false;
+        };
+        if self.remote.is_some() {
+            self.curios_quick_equip(inv_slot as u16);
         }
-        false
+        let Some(mut moved) = self.inventory[inv_slot].take() else {
+            return false;
+        };
+        if moved.count > 1 {
+            let mut one = moved.clone();
+            one.count = 1;
+            moved.count -= 1;
+            self.inventory[inv_slot] = Some(moved);
+            if is_relic_item(&one.item) {
+                self.curios.last_selected_relic = Some(one.item.to_string());
+            }
+            self.curios.slots[target] = Some(one);
+        } else {
+            if is_relic_item(&moved.item) {
+                self.curios.last_selected_relic = Some(moved.item.to_string());
+            }
+            self.curios.slots[target] = Some(moved);
+        }
+        if self.remote.is_none() {
+            self.save_curios_to_disk();
+        }
+        self.sync_local_curios_wearables();
+        self.emit_sound(
+            "minecraft:item.armor.equip_generic",
+            [0.0, 0.0, 0.0],
+            0.65,
+            1.1,
+        );
+        true
     }
+}
+
+fn point_in_rect(x: f32, y: f32, r: [f32; 4]) -> bool {
+    x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
+}
+
+fn draw_mini_button(
+    batch: &mut HudBatch,
+    atlas: &horizon_client::hud::HudAtlas,
+    r: [f32; 4],
+    active: bool,
+    hovered: bool,
+) {
+    let fill = if active {
+        rgba(154, 154, 154, 255)
+    } else if hovered {
+        rgba(222, 222, 222, 255)
+    } else {
+        rgba(198, 198, 198, 255)
+    };
+    let top_left = if active {
+        rgba(85, 85, 85, 255)
+    } else {
+        rgba(255, 255, 255, 255)
+    };
+    let bot_right = if active {
+        rgba(255, 255, 255, 255)
+    } else {
+        rgba(85, 85, 85, 255)
+    };
+    batch.fill(atlas, r[0], r[1], r[2], r[3], bot_right);
+    batch.fill(atlas, r[0], r[1], r[2] - 1.0, r[3] - 1.0, top_left);
+    batch.fill(
+        atlas,
+        r[0] + 1.0,
+        r[1] + 1.0,
+        (r[2] - 2.0).max(0.0),
+        (r[3] - 2.0).max(0.0),
+        fill,
+    );
+}
+
+fn draw_arrow_up(
+    batch: &mut HudBatch,
+    atlas: &horizon_client::hud::HudAtlas,
+    x: f32,
+    y: f32,
+    col: u32,
+) {
+    batch.fill(atlas, x + 2.0, y, 2.0, 1.0, col);
+    batch.fill(atlas, x + 1.0, y + 1.0, 4.0, 1.0, col);
+    batch.fill(atlas, x, y + 2.0, 6.0, 1.0, col);
+}
+
+fn draw_arrow_down(
+    batch: &mut HudBatch,
+    atlas: &horizon_client::hud::HudAtlas,
+    x: f32,
+    y: f32,
+    col: u32,
+) {
+    batch.fill(atlas, x, y, 6.0, 1.0, col);
+    batch.fill(atlas, x + 1.0, y + 1.0, 4.0, 1.0, col);
+    batch.fill(atlas, x + 2.0, y + 2.0, 2.0, 1.0, col);
 }
 
 fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
     u32::from_be_bytes([a, b, g, r])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_slots_match_artifacts_and_relics_with_curio_overflow() {
+        assert_eq!(curio_slot_kind(0), CurioSlotKind::Head);
+        assert_eq!(curio_slot_kind(16), CurioSlotKind::Belt);
+        assert_eq!(curio_slot_kind(18), CurioSlotKind::Feet);
+        assert_eq!(curio_slot_kind(24), CurioSlotKind::Curio);
+
+        assert!(curio_slot_accepts(0, "artifacts:cowboy_hat"));
+        assert!(!curio_slot_accepts(0, "artifacts:bunny_hoppers"));
+        assert!(curio_slot_accepts(18, "artifacts:bunny_hoppers"));
+        assert!(curio_slot_accepts(24, "artifacts:bunny_hoppers"));
+        assert!(!curio_slot_accepts(24, "minecraft:dirt"));
+        assert!(!curio_slot_accepts(0, "artifacts:mimic_spawn_egg"));
+
+        let mut slots = vec![None; CURIOS_SLOT_COUNT];
+        // First cloud_in_a_bottle goes into Belt slot 16
+        assert_eq!(
+            first_compatible_curio_slot(&slots, "artifacts:cloud_in_a_bottle"),
+            Some(16)
+        );
+        slots[16] = Some(ItemStack::new("artifacts:cloud_in_a_bottle", 1));
+        assert_eq!(
+            first_compatible_curio_slot(&slots, "artifacts:crystal_heart"),
+            Some(17)
+        );
+        slots[17] = Some(ItemStack::new("artifacts:crystal_heart", 1));
+        // When both Belt slots are full, falls back cleanly to universal Curio slot 24
+        assert_eq!(
+            first_compatible_curio_slot(&slots, "artifacts:warp_drive"),
+            Some(24)
+        );
+    }
 }

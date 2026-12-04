@@ -128,6 +128,50 @@ impl Game<'_> {
         {
             let id = self.mobs[i].id as i32;
             let mob_id = self.mobs[i].id;
+            let held = self.with_hand(hand, |g| g.held().cloned());
+            if let Some(stack) = held.as_ref() {
+                if &*stack.item == "ec_ad:dinosaur_guidebook" {
+                    let kind_id = self.mobs[i].kind.id.clone();
+                    let entry = kind_id
+                        .strip_prefix("ec_ad:")
+                        .filter(|s| {
+                            matches!(
+                                *s,
+                                "lushsaur"
+                                    | "therimoss"
+                                    | "obsidiceratops"
+                                    | "sculkraptor"
+                                    | "sculksaur"
+                                    | "coralosaur"
+                                    | "chorusoatl"
+                            )
+                        })
+                        .unwrap_or("root");
+                    self.open_archies_guidebook_screen(entry);
+                    self.send(S::Interact(play::Interact {
+                        id,
+                        hand: hand_id(hand),
+                        location,
+                        secondary: sneaking,
+                    }));
+                    self.with_hand(hand, Game::swing_arm);
+                    return true;
+                }
+                if &*stack.item == "alexsmobs:animal_dictionary" {
+                    let kind_id = self.mobs[i].kind.id.clone();
+                    if kind_id.starts_with("alexsmobs:") {
+                        self.open_animal_dictionary(Some(&kind_id));
+                        self.send(S::Interact(play::Interact {
+                            id,
+                            hand: hand_id(hand),
+                            location,
+                            secondary: sneaking,
+                        }));
+                        self.with_hand(hand, Game::swing_arm);
+                        return true;
+                    }
+                }
+            }
             let hands_empty = self.stack_in(self.selected).is_none() && self.offhand.is_none();
             if self.carried_object.is_none() && sneaking && hands_empty {
                 if self.try_carry_on_pick_up_mob(mob_id) {
@@ -279,6 +323,30 @@ impl Game<'_> {
                 && self.is_waystone_item(stack)
                 && let Ok(true) = self.with_hand(hand, |g| g.try_use_waystone_item(stack))
             {
+                let seq = self.next_sequence();
+                self.send(S::UseItem(play::UseItem {
+                    hand: hand_id(hand),
+                    sequence: seq,
+                    yaw: self.yaw,
+                    pitch: self.pitch,
+                }));
+                self.with_hand(hand, Game::swing_arm);
+                return true;
+            }
+
+            // Archie's Dinosaurs Guidebook & Alex's Mobs Animal Dictionary: open immediately
+            // even when clicking while looking at a block (very common on touch controls).
+            if let Some(stack) = held.as_ref()
+                && matches!(
+                    &*stack.item,
+                    "ec_ad:dinosaur_guidebook" | "alexsmobs:animal_dictionary"
+                )
+            {
+                if &*stack.item == "ec_ad:dinosaur_guidebook" {
+                    self.open_archies_guidebook_screen("root");
+                } else {
+                    self.open_animal_dictionary(None);
+                }
                 let seq = self.next_sequence();
                 self.send(S::UseItem(play::UseItem {
                     hand: hand_id(hand),

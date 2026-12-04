@@ -242,6 +242,14 @@ impl Game<'_> {
                 }
                 _ => {}
             },
+            KeyCode::KeyK
+                if self.screen == Screen::Creative && self.creative_screen.tab().search => {}
+            KeyCode::KeyK
+                if matches!(self.screen, Screen::Inventory | Screen::Creative)
+                    || (self.screen == Screen::Playing && self.remote.is_none()) =>
+            {
+                self.toggle_curios_hotkey();
+            }
             // key.swapOffhand: on a server, ServerboundPlayerActionPacket SWAP_ITEM_WITH_OFFHAND
             // (the server swaps the hands and sends both slots back; spectators can't).
             KeyCode::KeyF if self.screen == Screen::Playing && self.remote.is_some() => {

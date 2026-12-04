@@ -1,5 +1,6 @@
 {
-  "curios.name": "Phụ Kiện Curios (30 Ô)",
+  "curios.name": "Curios",
+  "curios.toggle": "Phụ Kiện Curios",
   "curios.slot.head": "Đầu",
   "curios.slot.necklace": "Vòng Cổ",
   "curios.slot.back": "Lưng",
@@ -9,5 +10,14 @@
   "curios.slot.ring": "Nhẫn",
   "curios.slot.belt": "Thắt Lưng",
   "curios.slot.feet": "Chân",
-  "curios.slot.charm": "Bùa"
+  "curios.slot.charm": "Bùa",
+  "curios.slot.curio": "Phụ Kiện",
+  "curios.cosmetic.toggle": "Bật/Tắt Hiển Thị Trang Phục",
+  "curios.cosmetic.show": "Đang hiện trên nhân vật",
+  "curios.cosmetic.hide": "Đang ẩn trên nhân vật",
+  "curios.relic_info": "Nghiên Cứu & Kỹ Năng Relic",
+  "curios.tooltip.right_click_relic": "Chuột phải để xem kỹ năng Relic",
+  "curios.tooltip.level": "Relic Cấp %s (%s/%s XP)",
+  "key.curios.open": "Mở Túi Curios",
+  "key.categories.curios": "Curios"
 }

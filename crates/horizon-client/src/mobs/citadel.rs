@@ -1209,258 +1209,1344 @@ pub fn build_roadrunner_boots(base: &Part) -> Part {
 
 /// Builds 128x128 3D custom armor geometry for Archie's Dinosaurs (`TherimossArmorModel`,
 /// `LushsaurArmorModel`, `ObsidiceratopsArmorModel`, `CoralosaurArmorModel`, `ChorusoatlArmorModel`,
-/// `SculksaurArmorModel`), replacing the default 64x32 vanilla armor UVs and adding each dino's
-/// sculpted 3D crest, horns, pauldrons, and greaves.
+/// `SculksaurArmorModel`), matching each Java `*ArmorModel.setupOuter` / `setupInner` box,
+/// child part hierarchy, UV offset, deformation, and mirror flag 1:1.
 pub fn build_ec_ad_dino_armor(base: &Part, dino: &str, slot: &str) -> Part {
-    fn rebuild_part(part: &mut Part, dino: &str, slot: &str) {
+    type ArmorBox = ([f32; 3], [f32; 3], [f32; 2], f32, bool);
+
+    fn add_boxes(out: &mut Vec<Polygon>, boxes: &[ArmorBox]) {
         let tex = [128.0, 128.0];
+        for &(origin, dims, uv, inflate, mirror) in boxes {
+            add_box(out, tex, origin, dims, uv, inflate, mirror);
+        }
+    }
+
+    fn rebuild_part(part: &mut Part, dino: &str, slot: &str) {
+        let b = BoxBuilder::new(128.0, 128.0);
         part.polygons.clear();
-        match (slot, part.name.as_str()) {
-            ("helmet", "head") => {
-                // Main 128x128 sculpted helm shell (matches ADArmorModel.setupOuter)
-                add_box(
+        for child in &mut part.children {
+            rebuild_part(child, dino, slot);
+        }
+        match (dino, slot, part.name.as_str()) {
+            // ---------------- ChorusoatlArmorModel ----------------
+            ("chorusoatl", "helmet", "head") => {
+                add_boxes(
                     &mut part.polygons,
-                    tex,
-                    [-4.5, -8.5, -4.5],
-                    [9.0, 9.0, 9.0],
-                    [0.0, 0.0],
-                    0.0,
-                    false,
+                    &[
+                        ([-4.5, -8.5, -4.5], [9.0, 9.0, 9.0], [0.0, 0.0], 0.0, false),
+                        ([0.0, -8.5, 4.5], [0.0, 9.0, 3.0], [52.0, 66.0], 0.0, false),
+                        ([-4.5, -8.5, -4.5], [9.0, 9.0, 9.0], [0.0, 18.0], 0.2, false),
+                        (
+                            [-4.5, -11.5, -4.5],
+                            [9.0, 3.0, 4.0],
+                            [44.0, 59.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
                 );
-                // Species-specific 3D helmet crest / horns / tendrils
-                match dino {
-                    "therimoss" => {
-                        // Therimoss leafy crest + brow ridge (`TherimossArmorModel`)
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [-3.5, -11.5, -3.5],
-                            [7.0, 3.0, 7.0],
-                            [36.0, 0.0],
+                part.children.push(b.part(
+                    "crest",
+                    [0.0, -8.5, -1.5],
+                    [0.0, 0.0, 0.0],
+                    &[
+                        (
+                            [-1.0, -4.0, -3.0],
+                            [2.0, 4.0, 9.0],
+                            [56.0, 36.0],
                             0.0,
                             false,
-                        );
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [-2.0, -12.5, -1.0],
-                            [4.0, 4.0, 6.0],
-                            [64.0, 0.0],
+                        ),
+                        ([-1.0, -4.0, 6.0], [2.0, 2.0, 2.0], [66.0, 66.0], 0.0, false),
+                        ([-1.0, -2.0, 0.0], [2.0, 2.0, 3.0], [20.0, 53.0], 0.0, false),
+                    ],
+                    Vec::new(),
+                ));
+                part.children.push(b.part(
+                    "beak",
+                    [0.0, -6.6, -5.5],
+                    [0.0, 0.0, 0.0],
+                    &[
+                        (
+                            [-2.0, -1.9, -7.0],
+                            [4.0, 2.0, 8.0],
+                            [56.0, 49.0],
                             0.0,
                             false,
-                        );
-                    }
-                    "obsidiceratops" => {
-                        // Twin obsidian brow horns + neck frill
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [-5.0, -11.5, -6.5],
-                            [2.0, 3.0, 4.0],
-                            [36.0, 0.0],
+                        ),
+                        ([-2.0, 0.1, -7.0], [4.0, 2.0, 8.0], [20.0, 59.0], 0.0, false),
+                    ],
+                    Vec::new(),
+                ));
+            }
+            ("chorusoatl", "chestplate", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        ([0.0, 0.0, 3.5], [0.0, 6.0, 4.0], [44.0, 66.0], 0.0, false),
+                        ([-5.0, 0.1, -3.0], [10.0, 8.0, 6.0], [36.0, 0.0], 0.0, false),
+                        (
+                            [-5.5, -0.5, -3.5],
+                            [11.0, 7.0, 7.0],
+                            [0.0, 36.0],
                             0.0,
                             false,
-                        );
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [3.0, -11.5, -6.5],
-                            [2.0, 3.0, 4.0],
-                            [36.0, 0.0],
+                        ),
+                    ],
+                );
+            }
+            ("chorusoatl", "chestplate", "left_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-1.5, -2.5, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [36.0, 24.0],
+                            0.01,
+                            false,
+                        ),
+                        ([3.5, 3.0, -1.0], [2.0, 5.0, 2.0], [58.0, 66.0], 0.0, false),
+                        ([3.5, 4.0, -1.0], [1.0, 3.0, 2.0], [30.0, 53.0], 0.0, false),
+                    ],
+                );
+            }
+            ("chorusoatl", "chestplate", "right_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-3.5, -2.5, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [36.0, 24.0],
+                            0.01,
+                            true,
+                        ),
+                        ([-5.5, 3.0, -1.0], [2.0, 5.0, 2.0], [58.0, 66.0], 0.0, true),
+                        ([-4.5, 4.0, -1.0], [1.0, 3.0, 2.0], [30.0, 53.0], 0.0, true),
+                    ],
+                );
+            }
+            ("chorusoatl", "boots", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-3.0, 6.35, -3.0],
+                            [6.0, 6.0, 6.0],
+                            [56.0, 24.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-3.0, 10.35, -4.0],
+                            [6.0, 2.0, 1.0],
+                            [20.0, 50.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("chorusoatl", "boots", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-3.0, 10.35, -4.0],
+                            [6.0, 2.0, 1.0],
+                            [20.0, 50.0],
                             0.0,
                             true,
-                        );
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [-6.0, -10.5, 2.5],
-                            [12.0, 9.0, 2.0],
-                            [52.0, 0.0],
+                        ),
+                        ([-3.0, 6.35, -3.0], [6.0, 6.0, 6.0], [56.0, 24.0], 0.0, true),
+                    ],
+                );
+            }
+            ("chorusoatl", "leggings", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-5.0, 8.1, -3.0],
+                        [10.0, 4.0, 6.0],
+                        [36.0, 14.0],
+                        0.0,
+                        false,
+                    )],
+                );
+            }
+            ("chorusoatl", "leggings", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-2.5, -0.1, -2.5],
+                        [5.0, 12.0, 5.0],
+                        [36.0, 42.0],
+                        0.0,
+                        false,
+                    )],
+                );
+            }
+            ("chorusoatl", "leggings", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-2.5, -0.1, -2.5],
+                        [5.0, 12.0, 5.0],
+                        [0.0, 50.0],
+                        0.0,
+                        false,
+                    )],
+                );
+            }
+
+            // ---------------- CoralosaurArmorModel ----------------
+            ("coralosaur", "helmet", "head") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        ([-4.5, -8.5, -4.5], [9.0, 9.0, 9.0], [0.0, 0.0], 0.0, false),
+                        (
+                            [-4.5, -7.5, -10.5],
+                            [9.0, 4.0, 6.0],
+                            [56.0, 43.0],
                             0.0,
                             false,
-                        );
-                    }
-                    "sculksaur" => {
-                        // Warden-style sculk sensor antlers
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [-7.5, -12.5, -1.0],
-                            [3.0, 6.0, 2.0],
-                            [36.0, 0.0],
+                        ),
+                        (
+                            [-1.5, -8.5, -6.5],
+                            [3.0, 1.0, 2.0],
+                            [68.0, 39.0],
                             0.0,
                             false,
-                        );
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [4.5, -12.5, -1.0],
-                            [3.0, 6.0, 2.0],
-                            [36.0, 0.0],
+                        ),
+                    ],
+                );
+                part.children.push(b.part(
+                    "head_coral1",
+                    [-2.5, -8.5, 3.5],
+                    [0.0, 0.0, 0.0],
+                    &[([-2.0, -4.0, 0.0], [4.0, 4.0, 0.0], [60.0, 26.0], 0.0, false)],
+                    Vec::new(),
+                ));
+                part.children.push(b.part(
+                    "head_coral2",
+                    [4.5, -8.5, 0.5],
+                    [0.0, -1.5708, 0.0],
+                    &[([-2.0, -4.0, 0.0], [4.0, 4.0, 0.0], [64.0, 71.0], 0.0, false)],
+                    Vec::new(),
+                ));
+            }
+            ("coralosaur", "chestplate", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-5.0, 0.0, -3.0],
+                            [10.0, 12.0, 6.0],
+                            [0.0, 33.0],
+                            -0.1,
+                            false,
+                        ),
+                        (
+                            [-5.5, -0.5, -3.5],
+                            [11.0, 8.0, 7.0],
+                            [0.0, 18.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+                part.children.push(b.part(
+                    "shell",
+                    [-2.5, 4.5, 7.5],
+                    [0.0, 0.0, 0.0],
+                    &[(
+                        [-3.0, -5.0, -4.0],
+                        [11.0, 11.0, 4.0],
+                        [36.0, 0.0],
+                        0.0,
+                        false,
+                    )],
+                    vec![
+                        b.part(
+                            "shell_coral1",
+                            [0.0, 0.0, 0.0],
+                            [0.0, 0.0, 0.0],
+                            &[([0.0, -3.0, 0.0], [0.0, 6.0, 4.0], [24.0, 51.0], 0.0, false)],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "shell_coral2",
+                            [6.0, 2.0, 0.0],
+                            [0.0, 0.0, 0.0],
+                            &[([0.0, -3.0, 0.0], [0.0, 6.0, 4.0], [56.0, 71.0], 0.0, false)],
+                            Vec::new(),
+                        ),
+                    ],
+                ));
+            }
+            ("coralosaur", "chestplate", "left_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-1.5, -2.5, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [56.0, 53.0],
                             0.0,
                             true,
-                        );
-                    }
-                    "chorusoatl" => {
-                        // Swept-back feathered End crest
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [-1.5, -12.0, -2.5],
-                            [3.0, 4.0, 9.0],
+                        ),
+                        (
+                            [-1.75, -2.75, -3.0],
+                            [6.0, 12.0, 6.0],
+                            [32.0, 43.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("coralosaur", "chestplate", "right_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-4.25, -2.75, -3.0],
+                            [6.0, 12.0, 6.0],
+                            [0.0, 51.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-3.5, -2.5, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [56.0, 53.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+                part.children.push(b.part(
+                    "arm_coral",
+                    [-4.25, -2.75, 0.0],
+                    [0.0, 0.0, 0.0],
+                    &[([0.0, -7.0, -3.0], [0.0, 7.0, 6.0], [44.0, 61.0], 0.0, false)],
+                    Vec::new(),
+                ));
+            }
+            ("coralosaur", "boots", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        ([-3.0, 5.35, -3.0], [6.0, 7.0, 6.0], [66.0, 0.0], 0.0, false),
+                        ([-2.5, 5.1, -2.5], [5.0, 7.0, 5.0], [0.0, 69.0], 0.0, false),
+                        (
+                            [-3.0, 12.35, -5.0],
+                            [8.0, 0.0, 10.0],
+                            [32.0, 33.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("coralosaur", "boots", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        ([-2.5, 5.1, -2.5], [5.0, 7.0, 5.0], [0.0, 69.0], 0.0, true),
+                        (
+                            [-3.0, 5.35, -3.0],
+                            [6.0, 7.0, 6.0],
+                            [68.0, 26.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-5.0, 12.35, -5.0],
+                            [8.0, 0.0, 10.0],
+                            [32.0, 33.0],
+                            0.0,
+                            true,
+                        ),
+                    ],
+                );
+            }
+            ("coralosaur", "leggings", "body") => {
+                let tail3 = b.part(
+                    "tail3",
+                    [0.0, 2.0, 0.0],
+                    [0.0, 0.0, 0.0],
+                    &[([-3.5, -2.0, 0.0], [7.0, 7.0, 0.0], [36.0, 26.0], 0.0, false)],
+                    Vec::new(),
+                );
+                let tail2 = b.part(
+                    "tail2",
+                    [0.0, 7.0, 1.0],
+                    [0.0, 0.0, 0.0],
+                    &[([-1.5, 0.0, -1.0], [3.0, 4.0, 2.0], [50.0, 26.0], 0.0, false)],
+                    vec![tail3],
+                );
+                let tail = b.part(
+                    "tail",
+                    [0.0, -25.0, -3.5],
+                    [0.0, 0.0, 0.0],
+                    &[([-2.5, -1.0, 0.0], [5.0, 8.0, 3.0], [70.0, 13.0], 0.0, false)],
+                    vec![tail2],
+                );
+                part.children.push(b.part(
+                    "lower_back",
+                    [0.0, 34.5, 7.0],
+                    [0.0, 0.0, 0.0],
+                    &[(
+                        [-5.0, -26.0, -10.51],
+                        [10.0, 4.0, 7.0],
+                        [36.0, 15.0],
+                        0.0,
+                        false,
+                    )],
+                    vec![tail],
+                ));
+            }
+            ("coralosaur", "leggings", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-2.5, -0.1, -2.5],
+                        [5.0, 12.0, 5.0],
+                        [24.0, 61.0],
+                        0.0,
+                        false,
+                    )],
+                );
+            }
+            ("coralosaur", "leggings", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-2.5, -0.1, -2.5],
+                        [5.0, 12.0, 5.0],
+                        [24.0, 61.0],
+                        0.0,
+                        true,
+                    )],
+                );
+            }
+
+            // ---------------- LushsaurArmorModel ----------------
+            ("lushsaur", "helmet", "head") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        ([-4.5, -8.5, -4.5], [9.0, 9.0, 9.0], [0.0, 0.0], 0.1, false),
+                        ([-4.5, -8.5, -4.5], [9.0, 9.0, 9.0], [0.0, 18.0], 0.5, false),
+                        (
+                            [-1.5, -7.5, -5.5],
+                            [3.0, 4.0, 2.0],
+                            [72.0, 73.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-2.0, -11.0, -2.0],
+                            [4.0, 3.0, 4.0],
+                            [72.0, 49.0],
+                            0.0,
+                            false,
+                        ),
+                        ([4.5, -5.5, -0.5], [2.0, 3.0, 3.0], [0.0, 79.0], 0.0, false),
+                        ([-6.5, -5.5, -0.5], [2.0, 3.0, 3.0], [0.0, 79.0], 0.0, true),
+                        (
+                            [-2.5, -8.5, -5.5],
+                            [5.0, 2.0, 0.0],
+                            [10.0, 79.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("lushsaur", "chestplate", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[([-5.0, 0.0, -3.0], [10.0, 7.0, 6.0], [36.0, 0.0], 0.1, false)],
+                );
+                part.children.push(b.part(
+                    "shell",
+                    [0.0, 24.0, 0.0],
+                    [0.0, 0.0, 0.0],
+                    &[
+                        (
+                            [-6.0, -23.0, 2.0],
+                            [12.0, 14.0, 2.0],
+                            [36.0, 13.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-6.0, -25.0, 4.0],
+                            [12.0, 16.0, 4.0],
+                            [0.0, 36.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                    vec![
+                        b.part(
+                            "spike",
+                            [3.0, -11.0, 9.0],
+                            [0.0, 0.0, 0.0],
+                            &[([-2.0, -3.0, -1.0], [4.0, 4.0, 2.0], [0.0, 73.0], 0.0, false)],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "spike2",
+                            [-3.0, -21.0, 8.0],
+                            [0.0, 0.0, 0.0],
+                            &[([-2.0, 7.0, 0.0], [4.0, 4.0, 2.0], [12.0, 73.0], 0.0, false)],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "spike3",
+                            [3.0, -16.0, 9.0],
+                            [0.0, 0.0, 0.0],
+                            &[(
+                                [-2.0, -3.0, -1.0],
+                                [4.0, 4.0, 2.0],
+                                [24.0, 73.0],
+                                0.0,
+                                false,
+                            )],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "spike4",
+                            [-3.0, -21.0, 8.0],
+                            [0.0, 0.0, 0.0],
+                            &[([-2.0, 2.0, 0.0], [4.0, 4.0, 2.0], [36.0, 73.0], 0.0, false)],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "spike5",
+                            [3.0, -21.0, 9.0],
+                            [0.0, 0.0, 0.0],
+                            &[(
+                                [-2.0, -3.0, -1.0],
+                                [4.0, 4.0, 2.0],
+                                [48.0, 73.0],
+                                0.0,
+                                false,
+                            )],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "spike6",
+                            [-3.0, -21.0, 8.0],
+                            [0.0, 0.0, 0.0],
+                            &[([-2.0, -3.0, 0.0], [4.0, 4.0, 2.0], [60.0, 73.0], 0.0, false)],
+                            Vec::new(),
+                        ),
+                    ],
+                ));
+            }
+            ("lushsaur", "chestplate", "left_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-1.5, -2.0, -2.5],
+                            [5.0, 12.0, 5.0],
+                            [32.0, 39.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-2.0, -2.5, -3.0],
+                            [6.0, 6.0, 6.0],
+                            [64.0, 13.0],
+                            0.0,
+                            false,
+                        ),
+                        ([-2.0, -2.5, -3.0], [6.0, 6.0, 6.0], [68.0, 0.0], 0.5, false),
+                    ],
+                );
+            }
+            ("lushsaur", "chestplate", "right_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-4.0, -2.5, -3.0],
+                            [6.0, 6.0, 6.0],
+                            [68.0, 25.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-3.5, -2.0, -2.5],
+                            [5.0, 12.0, 5.0],
+                            [52.0, 39.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("lushsaur", "boots", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-3.0, 6.35, -3.0],
+                            [6.0, 6.0, 6.0],
+                            [72.0, 37.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-1.0, 10.4, -3.75],
+                            [2.0, 2.0, 2.0],
+                            [20.0, 79.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-1.0, 10.4, 1.75],
+                            [2.0, 2.0, 2.0],
+                            [28.0, 79.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [1.75, 10.4, -1.0],
+                            [2.0, 2.0, 2.0],
+                            [36.0, 79.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-3.75, 10.4, -1.0],
+                            [2.0, 2.0, 2.0],
+                            [44.0, 79.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("lushsaur", "boots", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        ([-3.0, 6.35, -3.0], [6.0, 6.0, 6.0], [72.0, 37.0], 0.0, true),
+                        (
+                            [-1.0, 10.4, -3.75],
+                            [2.0, 2.0, 2.0],
+                            [20.0, 79.0],
+                            0.0,
+                            true,
+                        ),
+                        ([-1.0, 10.4, 1.75], [2.0, 2.0, 2.0], [28.0, 79.0], 0.0, true),
+                        (
+                            [-3.75, 10.4, -1.0],
+                            [2.0, 2.0, 2.0],
+                            [36.0, 79.0],
+                            0.0,
+                            true,
+                        ),
+                        ([1.75, 10.4, -1.0], [2.0, 2.0, 2.0], [44.0, 79.0], 0.0, true),
+                    ],
+                );
+            }
+            ("lushsaur", "leggings", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-5.0, 8.0, -3.0],
+                        [10.0, 4.0, 6.0],
+                        [36.0, 29.0],
+                        0.1,
+                        false,
+                    )],
+                );
+            }
+            ("lushsaur", "leggings", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-2.5, -0.1, -2.5],
+                            [5.0, 12.0, 5.0],
+                            [0.0, 56.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-2.5, 0.0, -2.5],
+                            [5.0, 12.0, 5.0],
+                            [20.0, 56.0],
+                            0.25,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("lushsaur", "leggings", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-2.5, 0.0, -2.5],
+                            [5.0, 12.0, 5.0],
+                            [40.0, 56.0],
+                            0.25,
+                            false,
+                        ),
+                        (
+                            [-2.5, -0.1, -2.5],
+                            [5.0, 12.0, 5.0],
+                            [60.0, 56.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+
+            // ---------------- ObsidiceratopsArmorModel ----------------
+            ("obsidiceratops", "helmet", "head") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        ([-4.5, -8.5, -4.5], [9.0, 9.0, 9.0], [0.0, 0.0], 0.0, false),
+                        (
+                            [-1.5, -12.5, -9.5],
+                            [3.0, 3.0, 3.0],
+                            [36.0, 27.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-1.5, -9.5, -9.5],
+                            [3.0, 3.0, 9.0],
+                            [44.0, 65.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+                let frill_body = b.part(
+                    "frill_body",
+                    [2.5, -9.5, 0.0],
+                    [0.0, 0.0, 0.0],
+                    &[
+                        (
+                            [-1.0, -2.0, -1.0],
+                            [2.0, 2.0, 2.0],
+                            [20.0, 60.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-6.0, -2.0, -1.0],
+                            [2.0, 2.0, 2.0],
+                            [62.0, 40.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-9.0, -4.0, -1.0],
+                            [13.0, 11.0, 2.0],
+                            [32.0, 34.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                    Vec::new(),
+                );
+                part.children.push(b.part(
+                    "frill",
+                    [0.0, 0.0, 0.5],
+                    [0.0, 0.0, 0.0],
+                    &[
+                        ([6.5, -5.5, -1.0], [2.0, 2.0, 2.0], [68.0, 0.0], 0.0, false),
+                        ([6.5, -9.5, -1.0], [2.0, 2.0, 2.0], [68.0, 0.0], 0.0, false),
+                        (
+                            [6.5, -13.5, -1.0],
+                            [3.0, 2.0, 2.0],
+                            [20.0, 52.0],
+                            0.0,
+                            false,
+                        ),
+                        ([7.5, -15.5, -1.0], [2.0, 2.0, 2.0], [68.0, 4.0], 0.0, false),
+                        (
+                            [1.5, -15.5, -1.0],
+                            [3.0, 2.0, 2.0],
+                            [20.0, 56.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-4.5, -15.5, -1.0],
+                            [3.0, 2.0, 2.0],
+                            [20.0, 56.0],
+                            0.0,
+                            true,
+                        ),
+                        ([-9.5, -15.5, -1.0], [2.0, 2.0, 2.0], [68.0, 4.0], 0.0, true),
+                        (
+                            [-9.5, -13.5, -1.0],
+                            [3.0, 2.0, 2.0],
+                            [20.0, 52.0],
+                            0.0,
+                            true,
+                        ),
+                        ([-8.5, -9.5, -1.0], [2.0, 2.0, 2.0], [68.0, 0.0], 0.0, true),
+                        ([-8.5, -5.5, -1.0], [2.0, 2.0, 2.0], [68.0, 0.0], 0.0, true),
+                    ],
+                    vec![frill_body],
+                ));
+            }
+            ("obsidiceratops", "chestplate", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-5.0, 0.0, -3.0],
+                            [10.0, 12.0, 6.0],
+                            [0.0, 34.0],
+                            -0.1,
+                            false,
+                        ),
+                        (
+                            [-5.5, -0.5, -3.5],
+                            [11.0, 9.0, 7.0],
+                            [0.0, 18.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("obsidiceratops", "chestplate", "left_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-1.5, -2.5, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [0.0, 52.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-1.75, -2.75, -3.1],
+                            [6.1, 11.0, 6.2],
+                            [36.0, 10.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("obsidiceratops", "chestplate", "right_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-4.35, -2.75, -3.1],
+                            [6.1, 11.0, 6.2],
+                            [32.0, 47.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-3.5, -2.5, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [56.0, 47.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+                part.children.push(b.part(
+                    "group3",
+                    [-4.25, -0.75, 0.0],
+                    [0.0, 0.0, 0.0],
+                    &[(
+                        [-2.0, -5.0, -1.0],
+                        [2.0, 5.0, 2.0],
+                        [48.0, 27.0],
+                        0.0,
+                        false,
+                    )],
+                    Vec::new(),
+                ));
+            }
+            ("obsidiceratops", "boots", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-3.1, 5.15, -3.0],
+                            [6.0, 7.0, 6.0],
+                            [62.0, 27.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-1.1, 0.15, -4.0],
+                            [2.0, 2.0, 1.0],
+                            [56.0, 27.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("obsidiceratops", "boots", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-2.9, 5.15, -3.0],
+                            [6.0, 7.0, 6.0],
+                            [20.0, 64.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-0.9, 0.15, -4.0],
+                            [2.0, 2.0, 1.0],
+                            [56.0, 30.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("obsidiceratops", "leggings", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[([-5.0, 8.1, -3.0], [10.0, 4.0, 6.0], [36.0, 0.0], 0.0, false)],
+                );
+            }
+            ("obsidiceratops", "leggings", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-2.6, 0.1, -2.5],
+                        [5.0, 12.0, 5.0],
+                        [60.0, 10.0],
+                        0.0,
+                        false,
+                    )],
+                );
+            }
+            ("obsidiceratops", "leggings", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[([-2.4, 0.1, -2.5], [5.0, 12.0, 5.0], [60.0, 10.0], 0.0, true)],
+                );
+            }
+
+            // ---------------- SculksaurArmorModel ----------------
+            ("sculksaur", "helmet", "head") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-4.5, -8.45, -4.5],
+                            [9.0, 9.0, 9.0],
+                            [0.0, 24.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-4.5, -14.425, -4.5],
+                            [9.0, 15.0, 9.0],
+                            [0.0, 0.0],
+                            0.25,
+                            false,
+                        ),
+                    ],
+                );
+                part.children.push(b.part(
+                    "jaws",
+                    [3.85, -1.65, -6.05],
+                    [0.0, 0.0, 0.0],
+                    &[
+                        (
+                            [-7.35, -6.8, -2.45],
+                            [7.0, 9.0, 4.0],
+                            [68.0, 16.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-7.35, -6.81, -2.45],
+                            [7.0, 9.0, 5.0],
+                            [72.0, 2.0],
+                            -0.1,
+                            false,
+                        ),
+                    ],
+                    vec![
+                        b.part(
+                            "lower_teeth_left",
+                            [0.0, 0.0, 0.0],
+                            [0.0, 0.0, 0.1309],
+                            &[(
+                                [-0.25, -3.75, -1.1],
+                                [0.0, 4.0, 2.0],
+                                [40.0, 58.0],
+                                0.0,
+                                false,
+                            )],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "lower_teeth_right",
+                            [-7.7, 0.0, 0.0],
+                            [0.0, 0.0, -0.1309],
+                            &[(
+                                [0.25, -3.75, -1.1],
+                                [0.0, 4.0, 2.0],
+                                [40.0, 58.0],
+                                0.0,
+                                true,
+                            )],
+                            Vec::new(),
+                        ),
+                    ],
+                ));
+                part.children.push(b.part(
+                    "tendrils",
+                    [0.0, -2.75, 4.95],
+                    [0.0, 0.0, 0.0],
+                    &[],
+                    vec![
+                        b.part(
+                            "tendril1",
+                            [0.0, 1.65, 0.0],
+                            [0.0, 0.0, 0.0],
+                            &[(
+                                [0.0, -1.35, -0.5],
+                                [0.0, 3.0, 3.0],
+                                [68.0, 29.0],
+                                0.0,
+                                false,
+                            )],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "tendril2",
+                            [0.0, -1.65, 0.0],
+                            [0.0, 0.0, 0.0],
+                            &[(
+                                [0.0, -1.35, -0.5],
+                                [0.0, 3.0, 3.0],
+                                [68.0, 35.0],
+                                0.0,
+                                false,
+                            )],
+                            Vec::new(),
+                        ),
+                        b.part(
+                            "tendril3",
+                            [0.0, -4.95, 0.0],
+                            [0.0, 0.0, 0.0],
+                            &[(
+                                [0.0, -1.35, -0.5],
+                                [0.0, 3.0, 3.0],
+                                [68.0, 41.0],
+                                0.0,
+                                false,
+                            )],
+                            Vec::new(),
+                        ),
+                    ],
+                ));
+            }
+            ("sculksaur", "chestplate", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-5.0, 9.2, -3.0],
+                            [10.0, 4.0, 6.0],
+                            [36.0, 34.0],
+                            0.1,
+                            false,
+                        ),
+                        (
+                            [-5.0, 1.19, -3.0],
+                            [10.0, 12.0, 6.0],
+                            [36.0, 16.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-5.5, 0.35, -3.5],
+                            [11.0, 9.0, 7.0],
                             [36.0, 0.0],
                             0.0,
                             false,
-                        );
-                    }
-                    "coralosaur" => {
-                        // Coral reef dorsal fin & side gills
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [-1.0, -11.5, -4.0],
-                            [2.0, 3.5, 9.0],
+                        ),
+                    ],
+                );
+            }
+            ("sculksaur", "chestplate", "left_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-1.5, -1.45, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [0.0, 42.0],
+                            0.2,
+                            false,
+                        ),
+                        (
+                            [-1.5, -2.325, -3.0],
+                            [6.0, 7.0, 6.0],
+                            [44.0, 44.0],
+                            0.2,
+                            false,
+                        ),
+                    ],
+                );
+            }
+            ("sculksaur", "chestplate", "right_arm") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-4.5, -2.325, -3.0],
+                            [6.0, 7.0, 6.0],
+                            [44.0, 57.0],
+                            0.2,
+                            false,
+                        ),
+                        (
+                            [-3.5, -1.45, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [0.0, 42.0],
+                            0.2,
+                            true,
+                        ),
+                    ],
+                );
+            }
+            ("sculksaur", "boots", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-3.0, 4.35, -3.0],
+                        [6.0, 8.0, 6.0],
+                        [20.0, 44.0],
+                        0.1,
+                        false,
+                    )],
+                );
+            }
+            ("sculksaur", "boots", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[([-3.0, 4.35, -3.0], [6.0, 8.0, 6.0], [20.0, 44.0], 0.1, true)],
+                );
+            }
+            ("sculksaur", "leggings", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-5.0, 9.2, -3.0],
+                        [10.0, 4.0, 6.0],
+                        [36.0, 34.0],
+                        0.1,
+                        false,
+                    )],
+                );
+            }
+            ("sculksaur", "leggings", "left_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-2.25, 0.09, -2.75],
+                        [5.0, 13.0, 5.0],
+                        [20.0, 58.0],
+                        0.1,
+                        false,
+                    )],
+                );
+            }
+            ("sculksaur", "leggings", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-2.25, 0.09, -2.75],
+                        [5.0, 13.0, 5.0],
+                        [0.0, 60.0],
+                        0.1,
+                        false,
+                    )],
+                );
+            }
+
+            // ---------------- TherimossArmorModel (and default fallback) ----------------
+            (_, "helmet", "head") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        ([-4.5, -8.5, -4.5], [9.0, 9.0, 9.0], [0.0, 0.0], 0.0, false),
+                        (
+                            [-4.5, -12.5, -4.5],
+                            [9.0, 4.0, 2.0],
+                            [60.0, 64.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-3.5, -8.5, -11.5],
+                            [7.0, 9.0, 7.0],
                             [36.0, 0.0],
                             0.0,
                             false,
-                        );
-                    }
-                    _ => {
-                        // Lushsaur mossy crown
-                        add_box(
-                            &mut part.polygons,
-                            tex,
-                            [-5.0, -10.0, -5.0],
-                            [10.0, 2.0, 10.0],
-                            [36.0, 0.0],
+                        ),
+                    ],
+                );
+            }
+            (_, "chestplate", "body") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[
+                        (
+                            [-5.0, -0.2, -3.0],
+                            [10.0, 12.0, 6.0],
+                            [0.0, 33.0],
+                            -0.1,
+                            false,
+                        ),
+                        (
+                            [-5.5, -0.5, -3.5],
+                            [11.0, 8.0, 7.0],
+                            [0.0, 18.0],
                             0.0,
                             false,
-                        );
-                    }
-                }
-            }
-            ("chestplate", "body") => {
-                add_box(
-                    &mut part.polygons,
-                    tex,
-                    [-5.0, -0.2, -3.0],
-                    [10.0, 12.0, 6.0],
-                    [0.0, 20.0],
-                    0.0,
-                    false,
-                );
-                // Sculpted dorsal / mantle shoulder plate
-                add_box(
-                    &mut part.polygons,
-                    tex,
-                    [-5.5, -0.5, -3.2],
-                    [11.0, 5.0, 6.5],
-                    [32.0, 20.0],
-                    0.0,
-                    false,
+                        ),
+                    ],
                 );
             }
-            ("chestplate", "left_arm") => {
-                add_box(
+            (_, "chestplate", "left_arm") => {
+                add_boxes(
                     &mut part.polygons,
-                    tex,
-                    [-1.5, -2.5, -2.5],
-                    [5.0, 13.0, 5.0],
-                    [0.0, 42.0],
-                    0.0,
-                    true,
-                );
-                // 3D pauldron
-                add_box(
-                    &mut part.polygons,
-                    tex,
-                    [-1.75, -2.75, -3.0],
-                    [5.5, 5.0, 6.0],
-                    [24.0, 42.0],
-                    0.0,
-                    true,
-                );
-            }
-            ("chestplate", "right_arm") => {
-                add_box(
-                    &mut part.polygons,
-                    tex,
-                    [-3.5, -2.5, -2.5],
-                    [5.0, 13.0, 5.0],
-                    [0.0, 42.0],
-                    0.0,
-                    false,
-                );
-                // 3D pauldron
-                add_box(
-                    &mut part.polygons,
-                    tex,
-                    [-3.75, -2.75, -3.0],
-                    [5.5, 5.0, 6.0],
-                    [24.0, 42.0],
-                    0.0,
-                    false,
+                    &[
+                        (
+                            [-1.5, -2.5, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [56.0, 46.0],
+                            0.0,
+                            true,
+                        ),
+                        (
+                            [-1.75, -2.75, -3.0],
+                            [6.0, 12.0, 6.0],
+                            [32.0, 46.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
                 );
             }
-            ("leggings", "body") => {
-                add_box(
+            (_, "chestplate", "right_arm") => {
+                add_boxes(
                     &mut part.polygons,
-                    tex,
-                    [-4.5, 0.0, -2.5],
-                    [9.0, 12.0, 5.0],
-                    [0.0, 20.0],
-                    0.0,
-                    false,
+                    &[
+                        (
+                            [-4.25, -2.75, -3.0],
+                            [6.0, 12.0, 6.0],
+                            [0.0, 51.0],
+                            0.0,
+                            false,
+                        ),
+                        (
+                            [-3.5, -2.5, -2.5],
+                            [5.0, 13.0, 5.0],
+                            [56.0, 46.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
                 );
             }
-            ("leggings", "left_leg") => {
-                add_box(
+            (_, "boots", "left_leg") => {
+                add_boxes(
                     &mut part.polygons,
-                    tex,
-                    [-2.2, 0.0, -2.5],
-                    [4.5, 11.0, 5.0],
-                    [0.0, 62.0],
-                    0.0,
-                    true,
+                    &[
+                        (
+                            [-3.0, 5.35, -3.0],
+                            [6.0, 7.0, 6.0],
+                            [36.0, 16.0],
+                            0.0,
+                            false,
+                        ),
+                        ([-2.5, 5.1, -2.5], [5.0, 7.0, 5.0], [64.0, 0.0], 0.0, false),
+                    ],
                 );
             }
-            ("leggings", "right_leg") => {
-                add_box(
+            (_, "boots", "right_leg") => {
+                add_boxes(
                     &mut part.polygons,
-                    tex,
-                    [-2.3, 0.0, -2.5],
-                    [4.5, 11.0, 5.0],
-                    [0.0, 62.0],
-                    0.0,
-                    false,
+                    &[
+                        ([-2.5, 5.1, -2.5], [5.0, 7.0, 5.0], [64.0, 0.0], 0.0, true),
+                        (
+                            [-3.0, 5.35, -3.0],
+                            [6.0, 7.0, 6.0],
+                            [60.0, 16.0],
+                            0.0,
+                            false,
+                        ),
+                    ],
                 );
             }
-            ("boots", "left_leg") => {
-                add_box(
+            (_, "leggings", "body") => {
+                add_boxes(
                     &mut part.polygons,
-                    tex,
-                    [-2.5, 5.35, -2.6],
-                    [5.0, 6.8, 5.2],
-                    [24.0, 62.0],
-                    0.0,
-                    true,
+                    &[(
+                        [-5.0, 8.5, -3.51],
+                        [10.0, 6.0, 7.0],
+                        [32.0, 33.0],
+                        0.0,
+                        false,
+                    )],
                 );
             }
-            ("boots", "right_leg") => {
-                add_box(
+            (_, "leggings", "left_leg") => {
+                add_boxes(
                     &mut part.polygons,
-                    tex,
-                    [-2.5, 5.35, -2.6],
-                    [5.0, 6.8, 5.2],
-                    [24.0, 62.0],
-                    0.0,
-                    false,
+                    &[(
+                        [-2.5, -0.25, -2.5],
+                        [5.0, 5.0, 5.0],
+                        [40.0, 64.0],
+                        0.0,
+                        false,
+                    )],
+                );
+            }
+            (_, "leggings", "right_leg") => {
+                add_boxes(
+                    &mut part.polygons,
+                    &[(
+                        [-2.5, -0.25, -2.5],
+                        [5.0, 5.0, 5.0],
+                        [40.0, 64.0],
+                        0.0,
+                        true,
+                    )],
                 );
             }
             _ => {}
-        }
-        for child in &mut part.children {
-            rebuild_part(child, dino, slot);
         }
     }
     let mut cloned = base.clone();
@@ -1732,36 +2818,46 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
         }
         return out;
     }
-    if m.kind.id == "ec_ad:obsidiceratops" && !m.is_baby() {
-        match m.extra.ints[2] {
-            1 => out.push(super::render::Layer {
-                model: "ec_ad:obsidiceratops#main".into(),
-                texture: "ec_ad:entity/lava_low".into(),
-                color: 0xFFFF_FFFF,
-                full_bright: false,
-                scroll: 0.0,
-            }),
-            2 => out.push(super::render::Layer {
-                model: "ec_ad:obsidiceratops#main".into(),
-                texture: "ec_ad:entity/lava_empty".into(),
-                color: 0xFFFF_FFFF,
-                full_bright: false,
-                scroll: 0.0,
-            }),
-            _ => out.push(super::render::Layer {
-                model: "ec_ad:obsidiceratops#main".into(),
-                texture: "ec_ad:entity/glow".into(),
+    if m.kind.id == "ec_ad:obsidiceratops" {
+        if m.is_baby() {
+            out.push(super::render::Layer {
+                model: "ec_ad:obsidiceratops_baby#main".into(),
+                texture: "ec_ad:entity/obsidiceratops_baby_glow".into(),
                 color: 0xFFFF_FFFF,
                 full_bright: true,
                 scroll: 0.0,
-            }),
+            });
+        } else {
+            match m.extra.ints[2] {
+                1 => out.push(super::render::Layer {
+                    model: "ec_ad:obsidiceratops#main".into(),
+                    texture: "ec_ad:entity/lava_low".into(),
+                    color: 0xFFFF_FFFF,
+                    full_bright: false,
+                    scroll: 0.0,
+                }),
+                2 => out.push(super::render::Layer {
+                    model: "ec_ad:obsidiceratops#main".into(),
+                    texture: "ec_ad:entity/lava_empty".into(),
+                    color: 0xFFFF_FFFF,
+                    full_bright: false,
+                    scroll: 0.0,
+                }),
+                _ => out.push(super::render::Layer {
+                    model: "ec_ad:obsidiceratops#main".into(),
+                    texture: "ec_ad:entity/obsidiceratops_glow".into(),
+                    color: 0xFFFF_FFFF,
+                    full_bright: true,
+                    scroll: 0.0,
+                }),
+            }
         }
         return out;
     }
     if m.kind.id == "ec_ad:sculksaur" {
         out.push(super::render::Layer {
             model: "ec_ad:sculksaur#main".into(),
-            texture: "ec_ad:entity/glow".into(),
+            texture: "ec_ad:entity/sculksaur_glow".into(),
             color: 0xFFFF_FFFF,
             full_bright: true,
             scroll: 0.0,

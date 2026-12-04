@@ -173,6 +173,11 @@ impl Game<'_> {
         items.get(first * 9 + slot - Creative::DISPLAY).cloned()
     }
 
+    /// The slot currently highlighted by touch inventory picking, if any.
+    pub(in crate::game) fn touch_picked_slot(&self) -> Option<usize> {
+        self.touch.slots.picked.map(|p| p.slot)
+    }
+
     /// A finger on a screen with slots: true when it is the touch inventory's (the pointer then
     /// leaves it alone).
     pub(in crate::game) fn slot_touch_event(
@@ -220,14 +225,25 @@ impl Game<'_> {
                 self.bedrock_side(x, batch.width);
                 self.cursor = (x, y);
                 if self.curios_wants_touch_at(&batch, x, y) {
-                    if let Some(p) = self.touch.slots.picked.take() {
+                    if self.curios_touch_target_is_slot(&batch, x, y)
+                        && let Some(p) = self.touch.slots.picked.take()
+                    {
                         self.touch_grab(event_loop, id, t.device_id, p);
+                        self.try_click_curios(&batch, false);
+                        if self.carried.is_some() {
+                            self.touch_slot_click(
+                                event_loop,
+                                id,
+                                t.device_id,
+                                p.slot,
+                                MouseButton::Left,
+                                false,
+                            );
+                        }
+                        self.touch_unpick(event_loop, id, t.device_id);
+                        return true;
                     }
                     if self.try_click_curios(&batch, false) {
-                        if let Some(leftover) = self.carried.take() {
-                            let rem = self.add_stack_to_inventory(leftover);
-                            self.carried = rem;
-                        }
                         return true;
                     }
                 }

@@ -1,6 +1,49 @@
 {
     "replace":  false,
     "values":  [
-
+                   {
+                       "id":  "artifacts:digging_claws",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:feral_claws",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:fire_gauntlet",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:golden_hook",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:pickaxe_heater",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:pocket_piston",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:power_glove",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:vampiric_glove",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:enders_hand",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:rage_glove",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:wool_mitten",
+                       "required":  false
+                   }
                ]
 }

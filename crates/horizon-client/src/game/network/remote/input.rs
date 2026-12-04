@@ -57,6 +57,10 @@ impl Game<'_> {
                 use horizon_client::keymapping::AbilityActivationStage as Stage;
                 use horizon_protocol::mod_abilities::{AbilityActionPacket, AbilityTriggerKind};
                 for event in events {
+                    if event.ability_id == "curios:open" {
+                        self.toggle_curios_hotkey();
+                        continue;
+                    }
                     let kind = match event.stage {
                         Stage::CastStart => AbilityTriggerKind::CastStart,
                         Stage::CastTick => AbilityTriggerKind::CastTick,

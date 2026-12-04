@@ -1,6 +1,3 @@
 {
-    "textures":  {
-                     "layer0":  "ec_ad:item/amber_ore"
-                 },
-    "parent":  "minecraft:item/generated"
+  "parent": "ec_ad:block/amber_ore"
 }

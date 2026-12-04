@@ -1,0 +1,7 @@
+{
+  "processors": [
+    {
+      "processor_type": "ec_ad:crater_processor"
+    }
+  ]
+}

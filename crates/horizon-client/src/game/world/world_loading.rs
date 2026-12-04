@@ -134,6 +134,7 @@ impl WorldRequest {
             owner,
         } = self;
         let name = name.as_deref();
+        crate::game::builtin_archies_dinosaurs::ensure_ec_ad_structure_processors();
         horizon_client::biome::Biomes::forget_missing_warnings();
         let create = create.map(|mut create| {
             create.set_additional_data_packs(pack.additional_data.clone());

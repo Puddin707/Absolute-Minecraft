@@ -25,6 +25,20 @@ impl Game<'_> {
             }));
             return true;
         }
+        if &*held.item == "ec_ad:dinosaur_guidebook" {
+            self.with_hand(hand, |g| {
+                g.open_archies_guidebook_screen("root");
+                g.swing_arm();
+            });
+            let seq = self.next_sequence();
+            self.send(S::UseItem(play::UseItem {
+                hand: hand_id(hand),
+                sequence: seq,
+                yaw: self.yaw,
+                pitch: self.pitch,
+            }));
+            return true;
+        }
         // Native Waystones: Right-clicking with Bound/Return/Warp Scroll or Warp Stone in hand
         if self.is_waystone_item(&held)
             && let Ok(true) = self.with_hand(hand, |g| g.try_use_waystone_item(&held))

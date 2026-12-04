@@ -74,14 +74,18 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        // Quick-equip any Artifact into an empty Curios slot on right-click
+        // Quick-equip any Artifact into its compatible Curios slot on right-click
         if stack.item.starts_with("artifacts:") && &*stack.item != "artifacts:mimic_spawn_egg" {
             self.ensure_curios_loaded();
-            if let Some(empty_idx) = self.curios.slots.iter().position(|s| s.is_none()) {
+            if let Some(empty_idx) = crate::game::builtin_curios::first_compatible_curio_slot(
+                &self.curios.slots,
+                &stack.item,
+            ) {
                 let mut eq = stack.clone();
                 eq.count = 1;
                 self.curios.slots[empty_idx] = Some(eq);
                 self.save_curios_to_disk();
+                self.sync_local_curios_wearables();
                 if !self.creative {
                     self.consume_held();
                 }
@@ -248,12 +252,13 @@ impl Game<'_> {
             && sprinting
             && !sneaking
             && below_fluid == Fluid::Water
-            && let Some(pl) = self.player.as_mut() {
-                if pl.velocity.y < 0.0 {
-                    pl.velocity.y = 0.0;
-                }
-                pl.ground.on_ground = true;
+            && let Some(pl) = self.player.as_mut()
+        {
+            if pl.velocity.y < 0.0 {
+                pl.velocity.y = 0.0;
             }
+            pl.ground.on_ground = true;
+        }
         if self.has_curio("artifacts:snowshoes") {
             let gname = &*self
                 .res

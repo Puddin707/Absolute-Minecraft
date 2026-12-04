@@ -2,7 +2,47 @@
     "replace":  false,
     "values":  [
                    {
+                       "id":  "artifacts:aqua_dashers",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:bunny_hoppers",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:flippers",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:kitty_slippers",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:rooted_boots",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:running_shoes",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:snowshoes",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:steadfast_spikes",
+                       "required":  false
+                   },
+                   {
+                       "id":  "artifacts:strider_shoes",
+                       "required":  false
+                   },
+                   {
                        "id":  "relics:roller_skate",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:roller_skates",
                        "required":  false
                    },
                    {
@@ -11,6 +51,26 @@
                    },
                    {
                        "id":  "relics:cut_glass_boot",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:amphibian_boot",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:aqua_walker",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:ice_breaker",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:ice_skates",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:magma_walker",
                        "required":  false
                    }
                ]

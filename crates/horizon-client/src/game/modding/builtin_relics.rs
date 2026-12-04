@@ -1075,14 +1075,17 @@ impl Game<'_> {
             }
         }
 
-        // Quick-equip any wearable Relic into an empty Curios slot on right-click
+        // Quick-equip any wearable Relic into its compatible Curios slot on right-click
         if is_relic_item(item) {
             self.ensure_curios_loaded();
-            if let Some(empty_idx) = self.curios.slots.iter().position(|s| s.is_none()) {
+            if let Some(empty_idx) =
+                crate::game::builtin_curios::first_compatible_curio_slot(&self.curios.slots, item)
+            {
                 let mut eq = stack.clone();
                 eq.count = 1;
                 self.curios.slots[empty_idx] = Some(eq);
                 self.save_curios_to_disk();
+                self.sync_local_curios_wearables();
                 if !self.creative {
                     self.consume_held();
                 }

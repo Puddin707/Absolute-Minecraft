@@ -317,10 +317,30 @@ impl CitadelBookState {
     }
 }
 
-fn book_origin(w: f32, h: f32) -> (f32, f32) {
-    let k = ((w - X_SIZE) / 2.0).floor();
-    let l = ((h - Y_SIZE + 128.0) / 2.0).max(6.0).floor();
-    (k, l)
+const BOOK_VISIBLE_H: f32 = 206.0;
+
+fn book_layout(w: f32, h: f32) -> (f32, f32, f32) {
+    let scale = ((w - 12.0) / X_SIZE)
+        .min((h - 12.0) / BOOK_VISIBLE_H)
+        .clamp(0.45, 1.0);
+    let k = ((w - X_SIZE * scale) / 2.0).floor();
+    let l = ((h - BOOK_VISIBLE_H * scale) / 2.0).max(6.0).floor();
+    (k, l, scale)
+}
+
+fn link_button_rect(
+    atlas: &horizon_client::hud::HudAtlas,
+    k: f32,
+    l: f32,
+    link: &LinkData,
+) -> (f32, f32, f32, f32) {
+    let label = horizon_client::lang::get(&link.text);
+    let tw = HudBatch::text_width(atlas, &label);
+    let bw = (tw + 16.0).clamp(84.0, 152.0);
+    let bh = 18.0;
+    let bx = (k + link.x).min(k + X_SIZE - bw - 12.0);
+    let by = l + link.y;
+    (bx, by, bw, bh)
 }
 
 fn rgb_abgr(rgb: u32) -> u32 {
@@ -796,8 +816,11 @@ impl Game<'_> {
         self.render_transparent_background("alexsmobs:animal_dictionary", batch);
 
         let (w, h) = (batch.width, batch.height);
-        let (k, l) = book_origin(w, h);
-        let (mx, my) = self.cursor;
+        let (k, l, book_scale) = book_layout(w, h);
+        let book_start = batch.vertices.len();
+        let (cx, cy) = self.cursor;
+        let mx = k + (cx - k) / book_scale;
+        let my = l + (cy - l) / book_scale;
         let hover =
             |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
         let accent = rgb_abgr(state.binding_rgb);
@@ -897,7 +920,8 @@ impl Game<'_> {
             }
         }
 
-        // 4. BookPageButton arrows (`widgets.png` 18x12 at (0/23, 0/13)).
+        // 4. BookPageButton arrows (`widgets.png` 18x12 at (0/23, 0/13)) + fallback arrows when
+        // Alex's Mobs widgets sheet is absent, plus a clickable Close button for touch/mouse users.
         let has_parent = state
             .page_data
             .as_ref()
@@ -945,6 +969,64 @@ impl Game<'_> {
                     if hov { accent } else { u32::MAX },
                 );
             }
+        } else {
+            if show_prev {
+                let px = k + 10.0;
+                let py = l + 180.0;
+                let hov = hover(px, py, 23.0, 13.0);
+                let bg = if hov {
+                    accent
+                } else {
+                    rgba(0x4A, 0x35, 0x1E, 220)
+                };
+                batch.fill(&self.gui.atlas, px, py, 23.0, 13.0, bg);
+                batch.text(&self.gui.atlas, "<", px + 8.0, py + 2.0, u32::MAX, true);
+            }
+            if show_next {
+                let nx = k + 365.0;
+                let ny = l + 180.0;
+                let hov = hover(nx, ny, 23.0, 13.0);
+                let bg = if hov {
+                    accent
+                } else {
+                    rgba(0x4A, 0x35, 0x1E, 220)
+                };
+                batch.fill(&self.gui.atlas, nx, ny, 23.0, 13.0, bg);
+                batch.text(&self.gui.atlas, ">", nx + 8.0, ny + 2.0, u32::MAX, true);
+            }
+        }
+        // Top-right Close (`X`) button so mobile/touch users can close the book easily.
+        {
+            let close_x = k + X_SIZE - 22.0;
+            let close_y = l + 5.0;
+            let hov = hover(close_x, close_y, 16.0, 16.0);
+            let border = if hov {
+                rgba(0xFF, 0xD8, 0x6B, 255)
+            } else {
+                rgba(0x5A, 0x42, 0x26, 230)
+            };
+            let bg = if hov {
+                rgba(0x8C, 0x2B, 0x24, 240)
+            } else {
+                rgba(0x3B, 0x29, 0x18, 220)
+            };
+            batch.fill(&self.gui.atlas, close_x, close_y, 16.0, 16.0, border);
+            batch.fill(
+                &self.gui.atlas,
+                close_x + 1.0,
+                close_y + 1.0,
+                14.0,
+                14.0,
+                bg,
+            );
+            batch.text(
+                &self.gui.atlas,
+                "X",
+                close_x + 5.0,
+                close_y + 4.0,
+                u32::MAX,
+                true,
+            );
         }
 
         // 5. EntityLinkButtons (real 3D clipped Citadel entity buttons on root.json!).
@@ -965,7 +1047,7 @@ impl Game<'_> {
             if hov {
                 tooltip = Some(horizon_client::lang::get(&link.hover_text));
             }
-            // Background frame (`widgets.png` 0, 30, 24, 24).
+            // Background frame (`widgets.png` 0, 30, 24, 24) with clean fallback when absent.
             if let Some(wr) = widgets_sprite {
                 blit_sub(
                     batch,
@@ -981,6 +1063,21 @@ impl Game<'_> {
                     24.0,
                     24.0,
                     u32::MAX,
+                );
+            } else {
+                let border = if hov {
+                    rgba(0xFF, 0xD8, 0x6B, 255)
+                } else {
+                    accent
+                };
+                batch.fill(&self.gui.atlas, bx, by, bw, bh, border);
+                batch.fill(
+                    &self.gui.atlas,
+                    bx + 1.5,
+                    by + 1.5,
+                    bw - 3.0,
+                    bh - 3.0,
+                    rgba(0xE8, 0xD9, 0xB8, 245),
                 );
             }
             // Live 3D entity preview centered and clipped inside the 22x22 button window.
@@ -1026,6 +1123,50 @@ impl Game<'_> {
                     if hov { u32::MAX } else { accent },
                 );
             }
+        }
+
+        // 5b. LinkedPageButtons (chapter jump buttons like "Amber, Eggs & Totems").
+        let page_links: Vec<LinkData> = state
+            .page_data
+            .as_ref()
+            .map(|p| {
+                p.linked_page_buttons
+                    .iter()
+                    .filter(|b| b.page == cur_page)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        for link in &page_links {
+            let (bx, by, bw, bh) = link_button_rect(&self.gui.atlas, k, l, link);
+            let hov = hover(bx, by, bw, bh);
+            let border = if hov {
+                rgba(0xFF, 0xD8, 0x6B, 255)
+            } else {
+                accent
+            };
+            let bg = if hov {
+                rgba(0x52, 0x3A, 0x1F, 240)
+            } else {
+                rgba(0x36, 0x26, 0x15, 225)
+            };
+            batch.fill(&self.gui.atlas, bx, by, bw, bh, border);
+            batch.fill(&self.gui.atlas, bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0, bg);
+            let label = horizon_client::lang::get(&link.text);
+            let tw = HudBatch::text_width(&self.gui.atlas, &label);
+            let tx = bx + ((bw - tw) * 0.5).max(4.0);
+            batch.text(
+                &self.gui.atlas,
+                &label,
+                tx,
+                by + 5.0,
+                if hov {
+                    rgba(0xFF, 0xEB, 0x99, 255)
+                } else {
+                    u32::MAX
+                },
+                true,
+            );
         }
 
         // 6. Recipes (`widgets.png` crafting frame 0, 88, 116, 53 + live recipe items).
@@ -1263,23 +1404,36 @@ impl Game<'_> {
         // 9. Entity tooltip on hover (drawn last on top of everything).
         if let Some(tip) = tooltip {
             let tw = HudBatch::text_width(&self.gui.atlas, &tip);
-            let tx = (mx + 10.0).min(w - tw - 12.0).max(4.0);
-            let ty = (my - 14.0).max(4.0);
+            let tx = (mx + 10.0).min(k + X_SIZE - tw - 8.0).max(k + 4.0);
+            let ty = (my - 14.0).max(l + 4.0);
             let bg = rgba(0x10, 0x00, 0x10, 240);
             let border = rgba(0x50, 0x00, 0xFF, 220);
             batch.fill(&self.gui.atlas, tx - 4.0, ty - 4.0, tw + 8.0, 16.0, border);
             batch.fill(&self.gui.atlas, tx - 3.0, ty - 3.0, tw + 6.0, 14.0, bg);
             batch.text(&self.gui.atlas, &tip, tx, ty, u32::MAX, true);
         }
+
+        if (book_scale - 1.0).abs() > 1e-4 {
+            scale_vertices_around(batch, book_start, k, l, book_scale);
+        }
     }
 
     /// Handles clicks inside Citadel's `GuiBasicBook`.
     pub(crate) fn click_citadel_book(&mut self, size: [u32; 2]) {
         let b = HudBatch::new(size, self.settings.gui_scale_inputs());
-        let (k, l) = book_origin(b.width, b.height);
-        let (mx, my) = self.cursor;
+        let (k, l, book_scale) = book_layout(b.width, b.height);
+        let (cx, cy) = self.cursor;
+        let mx = k + (cx - k) / book_scale;
+        let my = l + (cy - l) / book_scale;
         let inside =
             |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
+
+        if inside(k + X_SIZE - 22.0, l + 5.0, 16.0, 16.0) {
+            self.audio
+                .play("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.close_book();
+            return;
+        }
 
         let mut action_turn: Option<bool> = None;
         let mut action_nav: Option<String> = None;
@@ -1304,6 +1458,20 @@ impl Game<'_> {
                     if inside(bx, by, sz, sz) {
                         action_nav = Some(link.linked_page.clone());
                         break;
+                    }
+                }
+                if action_nav.is_none()
+                    && let Some(page_data) = state.page_data.as_ref()
+                {
+                    for link in &page_data.linked_page_buttons {
+                        if link.page != state.page {
+                            continue;
+                        }
+                        let (bx, by, bw, bh) = link_button_rect(&self.gui.atlas, k, l, link);
+                        if inside(bx, by, bw, bh) {
+                            action_nav = Some(link.linked_page.clone());
+                            break;
+                        }
                     }
                 }
             }

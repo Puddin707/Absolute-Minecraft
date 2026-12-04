@@ -9480,6 +9480,7 @@ impl Game<'_> {
                             self.recipe_book_drag();
                         }
                         if matches!(self.screen, Screen::Inventory | Screen::Creative) {
+                            self.curios_drag_scrollbar();
                             self.inventory_drag_move();
                         }
                         if self.title_input_active()
@@ -9616,15 +9617,18 @@ impl Game<'_> {
                     }
                     // AbstractContainerScreen.mouseScrolled: a bundle under the
                     // cursor takes the wheel before the screen's own scrolling.
-                    let bundle = bundles::takes_bundle_wheel(self.screen)
+                    let curios_wheel = d != 0.0 && self.try_scroll_curios(d);
+                    let bundle = !curios_wheel
+                        && bundles::takes_bundle_wheel(self.screen)
                         && d != 0.0
                         && self.bundle_scroll(scaled(raw_x), scaled(raw_y));
-                    if self.screen == Screen::Creative && d != 0.0 && !bundle {
+                    if self.screen == Screen::Creative && d != 0.0 && !bundle && !curios_wheel {
                         self.creative_screen.wheel(f64::from(d), &self.pack.names);
                     }
                     if self.screen == Screen::Inventory
                         && d != 0.0
                         && !bundle
+                        && !curios_wheel
                         && !self.tweak_scroll(d, self.inventory_target().0)
                     {
                         self.station_scroll(d);
@@ -9868,6 +9872,7 @@ impl Game<'_> {
                             }
                         }
                         Screen::Inventory => {
+                            self.curios_release_mouse();
                             self.inventory_mouse_release(button == MouseButton::Right);
                             self.station_release();
                             self.recipe_book_release();
@@ -9877,6 +9882,7 @@ impl Game<'_> {
                             self.click_creative(button == MouseButton::Right);
                         }
                         Screen::Creative => {
+                            self.curios_release_mouse();
                             if button == MouseButton::Left {
                                 self.creative_screen.release();
                             }

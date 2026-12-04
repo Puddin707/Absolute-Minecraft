@@ -561,7 +561,10 @@ pub fn body(m: &Mob) -> (Cow<'static, str>, Cow<'_, str>) {
 }
 /// LivingEntityRenderer.getModelTint (tropical fish base colour).
 pub fn body_color(m: &Mob, alpha: f32) -> u32 {
-    if m.kind.id.starts_with("alexsmobs:") {
+    if m.kind.id.starts_with("alexsmobs:")
+        || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id == "artifacts:mimic"
+    {
         return 0xFFFF_FFFF;
     }
     match m.species() {
@@ -580,7 +583,10 @@ pub fn body_color(m: &Mob, alpha: f32) -> u32 {
 pub fn layers(m: &Mob, age: f32, worn: &WornArmor) -> Vec<Layer> {
     use Species as S;
     let mut v = Vec::new();
-    if m.kind.id.starts_with("alexsmobs:") {
+    if m.kind.id.starts_with("alexsmobs:")
+        || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id == "artifacts:mimic"
+    {
         return super::citadel::layers(m);
     }
     if avatar(m) {
@@ -1260,7 +1266,10 @@ pub fn red_overlay(m: &Mob) -> bool {
     m.hurt_time > 0 || (m.death_time > 0 && !super::creaking::tearing_down(m))
 }
 fn species_scale(m: &Mob, alpha: f32) -> glam::Mat4 {
-    if m.kind.id.starts_with("alexsmobs:") {
+    if m.kind.id.starts_with("alexsmobs:")
+        || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id == "artifacts:mimic"
+    {
         return glam::Mat4::IDENTITY;
     }
     if avatar(m) {
@@ -2131,7 +2140,10 @@ fn render_visible(
     let cem_key = cem_key(&model_key);
     let custom_body = cem.layer(cem_key);
     let body_animation = custom_body.and_then(|c| c.animation.as_ref());
-    let custom_citadel = super::citadel::model(&m.kind.id);
+    let custom_citadel = model_key
+        .strip_suffix("#main")
+        .and_then(super::citadel::model)
+        .or_else(|| super::citadel::model(&m.kind.id));
     let model = match custom_citadel {
         Some(citadel_model) => citadel_model,
         None => match custom_body {
@@ -2217,6 +2229,8 @@ fn render_visible(
     let posable = match skin.as_deref_mut() {
         Some(skin) => {
             !m.kind.id.starts_with("alexsmobs:")
+                && !m.kind.id.starts_with("ec_ad:")
+                && m.kind.id != "artifacts:mimic"
                 && custom_body.is_none()
                 && extra.is_empty()
                 && !has_renderable_curios(m)
@@ -2373,8 +2387,12 @@ fn render_visible(
             Some(custom) => custom.model.clone(),
             None => match m.kind.layer(&layer.model) {
                 Some(part) => part.clone(),
-                None if layer.model.starts_with("alexsmobs:") => {
-                    match super::citadel::model(&m.kind.id) {
+                None if layer.model.starts_with("alexsmobs:")
+                    || layer.model.starts_with("ec_ad:")
+                    || layer.model.starts_with("artifacts:") =>
+                {
+                    let key = layer.model.strip_suffix("#main").unwrap_or(&layer.model);
+                    match super::citadel::model(key).or_else(|| super::citadel::model(&m.kind.id)) {
                         Some(part) => part,
                         None => continue,
                     }

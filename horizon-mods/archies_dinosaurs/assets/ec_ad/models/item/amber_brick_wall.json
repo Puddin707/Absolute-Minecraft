@@ -1,6 +1,6 @@
 {
-    "textures":  {
-                     "layer0":  "ec_ad:item/amber_brick_wall"
-                 },
-    "parent":  "minecraft:item/generated"
+  "parent": "minecraft:block/wall_inventory",
+  "textures": {
+    "wall": "ec_ad:block/amber_bricks"
+  }
 }

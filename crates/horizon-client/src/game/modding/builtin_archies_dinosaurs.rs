@@ -337,28 +337,60 @@ impl horizon_world::worldgen::structure::custom_processor::CustomStructureProces
     fn process_block(
         &self,
         ctx: &mut horizon_world::worldgen::structure::custom_processor::ProcessorContext<'_>,
-        _position: [i32; 3],
+        position: [i32; 3],
         _reference: [i32; 3],
         _relative: [i32; 3],
         _original: &horizon_world::worldgen::structure::BlockInfo,
-        current: horizon_world::worldgen::structure::BlockInfo,
+        mut current: horizon_world::worldgen::structure::BlockInfo,
     ) -> std::result::Result<
         Option<horizon_world::worldgen::structure::BlockInfo>,
         horizon_world::worldgen::placement::PlacementQueryError,
     > {
+        let block_name = ctx
+            .resources
+            .registry
+            .state(current.state)
+            .map(|s| s.name.as_str())
+            .unwrap_or("");
         match self.id {
-            "ec_ad:bone_processor" | "ec_ad:coral_processor" => {
-                // Weather fossil/coral structure blocks organically (~15% air erosion).
-                if ctx.random.float() < 0.15 {
-                    return Ok(None);
+            "ec_ad:bone_processor" => {
+                // Vanilla `BoneProcessor`: replace occasional `minecraft:bone_block` with `ec_ad:raw_amber_block`.
+                if block_name == "minecraft:bone_block"
+                    && ctx.random.float() < 0.08
+                    && let Some(amber) = ctx
+                        .resources
+                        .registry
+                        .default_state("ec_ad:raw_amber_block")
+                {
+                    current.state = amber;
                 }
                 Ok(Some(current))
             }
+            "ec_ad:coral_processor" => Ok(Some(current)),
             "ec_ad:crater_processor" => {
-                // Carve irregular crater rims (~10% drop).
-                if ctx.random.float() < 0.10 {
-                    return Ok(None);
+                if block_name == "minecraft:air" {
+                    // Never carve weird rectangular air pockets underwater; keep water filled.
+                    if ctx.world.water_at(position)?
+                        && let Some(water) = ctx.resources.registry.default_state("minecraft:water")
+                    {
+                        current.state = water;
+                    }
+                    return Ok(Some(current));
                 }
+                // Avoid floating scorched dirt overhangs on steep slopes/cliffs.
+                if matches!(
+                    block_name,
+                    "minecraft:coarse_dirt" | "minecraft:rooted_dirt"
+                ) {
+                    let here = ctx.world.block_state(position)?;
+                    let below =
+                        ctx.world
+                            .block_state([position[0], position[1] - 1, position[2]])?;
+                    if !ctx.world.can_occlude(here)? && !ctx.world.can_occlude(below)? {
+                        return Ok(None);
+                    }
+                }
+                // Always keep meteor core (`obsidian`, `amber_ore`, `raw_amber_block`) solid and intact.
                 Ok(Some(current))
             }
             _ => Ok(Some(current)),
@@ -386,7 +418,7 @@ impl horizon_world::worldgen::structure::custom_processor::CustomProcessorFactor
     }
 }
 
-fn ensure_ec_ad_structure_processors() {
+pub(crate) fn ensure_ec_ad_structure_processors() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
         for id in [
@@ -731,7 +763,15 @@ impl Game<'_> {
         }
 
         if &*stack.item == "ec_ad:dinosaur_guidebook" {
-            self.open_archies_guidebook_screen("root");
+            if self.lan_acting.is_some() {
+                let hand = i32::from(self.hand == crate::game::Hand::Off);
+                self.guest_packets
+                    .push(horizon_protocol::packets::play::Clientbound::OpenBook(
+                        horizon_protocol::packets::play::OpenBook { hand },
+                    ));
+            } else {
+                self.open_archies_guidebook_screen("root");
+            }
             self.swing_arm();
             self.award_stat("used", &stack.item, 1);
             return Ok(true);

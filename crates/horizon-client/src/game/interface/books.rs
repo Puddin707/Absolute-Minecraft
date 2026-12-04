@@ -350,7 +350,10 @@ impl Game<'_> {
     /// `MultiPlayerGameMode.useItem`'s own use of a book and quill on a
     /// server's client: its editor opens here at once.
     pub(super) fn remote_use_book(&mut self, stack: &ItemStack) -> bool {
-        if &*stack.item != "minecraft:writable_book" {
+        if !matches!(
+            &*stack.item,
+            "minecraft:writable_book" | "alexsmobs:animal_dictionary" | "ec_ad:dinosaur_guidebook"
+        ) {
             return false;
         }
         if let Some(screen) = self.book_screen(stack) {
@@ -362,7 +365,23 @@ impl Game<'_> {
     pub(super) fn remote_open_book(&mut self, hand: i32) {
         let hand = if hand == 1 { Hand::Off } else { Hand::Main };
         let screen = self.with_hand(hand, |g| {
-            let stack = g.held().filter(|s| &*s.item == "minecraft:written_book")?;
+            let stack = g.held().filter(|s| {
+                matches!(
+                    &*s.item,
+                    "minecraft:written_book"
+                        | "alexsmobs:animal_dictionary"
+                        | "ec_ad:dinosaur_guidebook"
+                )
+            })?;
+            // Avoid resetting an already-open Citadel guidebook when both client prediction
+            // and the server's `OpenBook` packet arrive for the same click.
+            if let Some(BookScreen::AnimalDictionary(open)) = g.book.as_ref()
+                && ((&*stack.item == "ec_ad:dinosaur_guidebook" && open.namespace == "ec_ad")
+                    || (&*stack.item == "alexsmobs:animal_dictionary"
+                        && open.namespace == "alexsmobs"))
+            {
+                return None;
+            }
             g.book_screen(&stack.clone())
         });
         if let Some(screen) = screen {

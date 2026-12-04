@@ -2,6 +2,14 @@
     "replace":  false,
     "values":  [
                    {
+                       "id":  "artifacts:onion_ring",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:bastion_ring",
+                       "required":  false
+                   },
+                   {
                        "id":  "relics:ring_of_the_seven_deadly_sins",
                        "required":  false
                    }
