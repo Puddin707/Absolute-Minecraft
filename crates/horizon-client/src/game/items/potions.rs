@@ -1017,6 +1017,13 @@ impl Game<'_> {
                 let ticks = p.arrow.as_ref().map_or(200, |a| a.spectral_duration);
                 vec![("glowing", ticks, 0)]
             }
+            Some(s) if &*s.item == "ec_ad:ooze_tipped_arrow" => {
+                vec![
+                    ("slowness", 300, 0),
+                    ("poison", 100, 0),
+                    ("ec_ad:tracked", 300, 0),
+                ]
+            }
             Some(s) => {
                 let scale = s.potion_duration_scale();
                 brewing::contents_effects(s)
@@ -1036,6 +1043,14 @@ impl Game<'_> {
             && let Some(e) = brewing::effect(id)
         {
             effects.push((e.id, ticks, 0));
+        }
+        if p.arrow
+            .as_ref()
+            .and_then(|a| a.fired_from_weapon.as_ref())
+            .is_some_and(|w| &*w.item == "ec_ad:sculk_bow")
+        {
+            effects.push(("ec_ad:tracked", 200, 0));
+            effects.push(("glowing", 200, 0));
         }
         if effects.is_empty() {
             return;

@@ -837,8 +837,17 @@ impl Ticker<'_, '_, '_, '_> {
         self.st.in_ground_time = 0;
         let original = self.position();
         if self.st.was_touching_water {
-            // getWaterInertia (0.99 for a trident), then the bubbles behind it.
-            let inertia = if self.trident() { 0.99f32 } else { 0.6f32 };
+            // getWaterInertia (0.99 for a trident or Rib Bow arrow), then the bubbles behind it.
+            let rib_bow = self
+                .st
+                .fired_from_weapon
+                .as_ref()
+                .is_some_and(|w| &*w.item == "ec_ad:rib_bow");
+            let inertia = if self.trident() || rib_bow {
+                0.99f32
+            } else {
+                0.6f32
+            };
             self.p.velocity = self.p.velocity.scale(f64::from(inertia));
             let v = self.p.velocity;
             for _ in 0..4 {

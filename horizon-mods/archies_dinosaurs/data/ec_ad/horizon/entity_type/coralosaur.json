@@ -8,9 +8,9 @@
                                   ]
                               ],
     "attributes":  {
-                       "minecraft:max_health":  90.0,
+                       "minecraft:max_health":  224,
                        "minecraft:movement_speed":  0.25,
-                       "minecraft:attack_damage":  11.0,
+                       "minecraft:attack_damage":  10,
                        "minecraft:knockback_resistance":  0.6,
                        "minecraft:follow_range":  32.0
                    }

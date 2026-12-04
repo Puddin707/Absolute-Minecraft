@@ -1205,6 +1205,267 @@ pub fn build_roadrunner_boots(base: &Part) -> Part {
     cloned
 }
 
+/// Builds 128x128 3D custom armor geometry for Archie's Dinosaurs (`TherimossArmorModel`,
+/// `LushsaurArmorModel`, `ObsidiceratopsArmorModel`, `CoralosaurArmorModel`, `ChorusoatlArmorModel`,
+/// `SculksaurArmorModel`), replacing the default 64x32 vanilla armor UVs and adding each dino's
+/// sculpted 3D crest, horns, pauldrons, and greaves.
+pub fn build_ec_ad_dino_armor(base: &Part, dino: &str, slot: &str) -> Part {
+    fn rebuild_part(part: &mut Part, dino: &str, slot: &str) {
+        let tex = [128.0, 128.0];
+        part.polygons.clear();
+        match (slot, part.name.as_str()) {
+            ("helmet", "head") => {
+                // Main 128x128 sculpted helm shell (matches ADArmorModel.setupOuter)
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-4.5, -8.5, -4.5],
+                    [9.0, 9.0, 9.0],
+                    [0.0, 0.0],
+                    0.0,
+                    false,
+                );
+                // Species-specific 3D helmet crest / horns / tendrils
+                match dino {
+                    "therimoss" => {
+                        // Therimoss leafy crest + brow ridge (`TherimossArmorModel`)
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [-3.5, -11.5, -3.5],
+                            [7.0, 3.0, 7.0],
+                            [36.0, 0.0],
+                            0.0,
+                            false,
+                        );
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [-2.0, -12.5, -1.0],
+                            [4.0, 4.0, 6.0],
+                            [64.0, 0.0],
+                            0.0,
+                            false,
+                        );
+                    }
+                    "obsidiceratops" => {
+                        // Twin obsidian brow horns + neck frill
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [-5.0, -11.5, -6.5],
+                            [2.0, 3.0, 4.0],
+                            [36.0, 0.0],
+                            0.0,
+                            false,
+                        );
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [3.0, -11.5, -6.5],
+                            [2.0, 3.0, 4.0],
+                            [36.0, 0.0],
+                            0.0,
+                            true,
+                        );
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [-6.0, -10.5, 2.5],
+                            [12.0, 9.0, 2.0],
+                            [52.0, 0.0],
+                            0.0,
+                            false,
+                        );
+                    }
+                    "sculksaur" => {
+                        // Warden-style sculk sensor antlers
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [-7.5, -12.5, -1.0],
+                            [3.0, 6.0, 2.0],
+                            [36.0, 0.0],
+                            0.0,
+                            false,
+                        );
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [4.5, -12.5, -1.0],
+                            [3.0, 6.0, 2.0],
+                            [36.0, 0.0],
+                            0.0,
+                            true,
+                        );
+                    }
+                    "chorusoatl" => {
+                        // Swept-back feathered End crest
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [-1.5, -12.0, -2.5],
+                            [3.0, 4.0, 9.0],
+                            [36.0, 0.0],
+                            0.0,
+                            false,
+                        );
+                    }
+                    "coralosaur" => {
+                        // Coral reef dorsal fin & side gills
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [-1.0, -11.5, -4.0],
+                            [2.0, 3.5, 9.0],
+                            [36.0, 0.0],
+                            0.0,
+                            false,
+                        );
+                    }
+                    _ => {
+                        // Lushsaur mossy crown
+                        add_box(
+                            &mut part.polygons,
+                            tex,
+                            [-5.0, -10.0, -5.0],
+                            [10.0, 2.0, 10.0],
+                            [36.0, 0.0],
+                            0.0,
+                            false,
+                        );
+                    }
+                }
+            }
+            ("chestplate", "body") => {
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-5.0, -0.2, -3.0],
+                    [10.0, 12.0, 6.0],
+                    [0.0, 20.0],
+                    0.0,
+                    false,
+                );
+                // Sculpted dorsal / mantle shoulder plate
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-5.5, -0.5, -3.2],
+                    [11.0, 5.0, 6.5],
+                    [32.0, 20.0],
+                    0.0,
+                    false,
+                );
+            }
+            ("chestplate", "left_arm") => {
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-1.5, -2.5, -2.5],
+                    [5.0, 13.0, 5.0],
+                    [0.0, 42.0],
+                    0.0,
+                    true,
+                );
+                // 3D pauldron
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-1.75, -2.75, -3.0],
+                    [5.5, 5.0, 6.0],
+                    [24.0, 42.0],
+                    0.0,
+                    true,
+                );
+            }
+            ("chestplate", "right_arm") => {
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-3.5, -2.5, -2.5],
+                    [5.0, 13.0, 5.0],
+                    [0.0, 42.0],
+                    0.0,
+                    false,
+                );
+                // 3D pauldron
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-3.75, -2.75, -3.0],
+                    [5.5, 5.0, 6.0],
+                    [24.0, 42.0],
+                    0.0,
+                    false,
+                );
+            }
+            ("leggings", "body") => {
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-4.5, 0.0, -2.5],
+                    [9.0, 12.0, 5.0],
+                    [0.0, 20.0],
+                    0.0,
+                    false,
+                );
+            }
+            ("leggings", "left_leg") => {
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-2.2, 0.0, -2.5],
+                    [4.5, 11.0, 5.0],
+                    [0.0, 62.0],
+                    0.0,
+                    true,
+                );
+            }
+            ("leggings", "right_leg") => {
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-2.3, 0.0, -2.5],
+                    [4.5, 11.0, 5.0],
+                    [0.0, 62.0],
+                    0.0,
+                    false,
+                );
+            }
+            ("boots", "left_leg") => {
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-2.5, 5.35, -2.6],
+                    [5.0, 6.8, 5.2],
+                    [24.0, 62.0],
+                    0.0,
+                    true,
+                );
+            }
+            ("boots", "right_leg") => {
+                add_box(
+                    &mut part.polygons,
+                    tex,
+                    [-2.5, 5.35, -2.6],
+                    [5.0, 6.8, 5.2],
+                    [24.0, 62.0],
+                    0.0,
+                    false,
+                );
+            }
+            _ => {}
+        }
+        for child in &mut part.children {
+            rebuild_part(child, dino, slot);
+        }
+    }
+    let mut cloned = base.clone();
+    rebuild_part(&mut cloned, dino, slot);
+    cloned
+}
+
 fn build_mimic_model() -> Part {
     let mut bottom_polys = Vec::new();
     add_box(

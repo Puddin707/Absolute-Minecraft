@@ -20,10 +20,11 @@ impl Game<'_> {
         // Native Waystones: right-clicking directly on a Waystone / Sharestone / Portstone / Warp Plate first
         // (handles activation, opening UI, binding Blank Scroll, inserting/extracting Shards, Shift+rename).
         if let Some(hit) = block_hit
-            && self.try_interact_waystone(hit)? {
-                self.swing_arm();
-                return Ok(true);
-            }
+            && self.try_interact_waystone(hit)?
+        {
+            self.swing_arm();
+            return Ok(true);
+        }
 
         // Native Waystones: right-clicking with a Bound/Return/Warp Scroll or Warp Stone in hand
         if let Some(stack) = self.held().cloned() {
@@ -39,11 +40,10 @@ impl Game<'_> {
             if self.try_use_relics_item(block_hit, &stack)? {
                 return Ok(true);
             }
-            if self.is_waystone_item(&stack)
-                && self.try_use_waystone_item(&stack)? {
-                    self.swing_arm();
-                    return Ok(true);
-                }
+            if self.is_waystone_item(&stack) && self.try_use_waystone_item(&stack)? {
+                self.swing_arm();
+                return Ok(true);
+            }
         }
 
         if self.guest_use.is_none()
@@ -69,11 +69,15 @@ impl Game<'_> {
         }
 
         // Native Carry On: pick up block with empty hands + sneak (Shift + Right-Click)
-        if self.carried_object.is_none() && self.hand == Hand::Main && sneaking && !hands_full
+        if self.carried_object.is_none()
+            && self.hand == Hand::Main
+            && sneaking
+            && !hands_full
             && let Some(hit) = block_hit
-                && self.try_carry_on_pick_up_block(hit) {
-                    return Ok(true);
-                }
+            && self.try_carry_on_pick_up_block(hit)
+        {
+            return Ok(true);
+        }
         let mut anchor_passed = false;
         // Native mods, where ServerPlayerGameMode.useItemOn starts
         // (RightClickBlock): a cancel answers for the block and the item, and
@@ -971,8 +975,13 @@ impl Game<'_> {
         let effect = dispenser::tipped_effect(&ammo).or_else(|| {
             (&*ammo.item == "minecraft:spectral_arrow").then_some(("minecraft:glowing", 200))
         });
+        let bow_bonus = match &*stack.item {
+            "ec_ad:sculk_bow" => 2.0,
+            "ec_ad:rib_bow" => 0.5,
+            _ => 0.0,
+        };
         let kind = horizon_client::projectiles::ProjectileKind::Arrow {
-            base_damage: 2.0 + power_bonus,
+            base_damage: 2.0 + power_bonus + bow_bonus,
             critical: power >= 1.0,
             effect,
         };

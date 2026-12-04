@@ -1,18 +1,24 @@
 {
-  "template": "minecraft:wolf",
-  "shadow_radius": 1.35,
-  "passenger_attachments": [[0.0, 2.25, 0.0]],
-  "attributes": {
-    "minecraft:max_health": 80.0,
-    "minecraft:movement_speed": 0.23,
-    "minecraft:follow_range": 24.0,
-    "minecraft:attack_damage": 10.0,
-    "minecraft:knockback_resistance": 0.7
-  },
-  "sounds": {
-    "ambient": "ec_ad:lushsaur_idle",
-    "hurt": "ec_ad:lushsaur_hurt",
-    "death": "ec_ad:lushsaur_death",
-    "step": "ec_ad:lushsaur_step"
-  }
+    "template":  "minecraft:wolf",
+    "shadow_radius":  1.35,
+    "passenger_attachments":  [
+                                  [
+                                      0.0,
+                                      2.25,
+                                      0.0
+                                  ]
+                              ],
+    "attributes":  {
+                       "minecraft:max_health":  120,
+                       "minecraft:movement_speed":  0.23,
+                       "minecraft:follow_range":  24.0,
+                       "minecraft:attack_damage":  6,
+                       "minecraft:knockback_resistance":  0.7
+                   },
+    "sounds":  {
+                   "ambient":  "ec_ad:lushsaur_idle",
+                   "hurt":  "ec_ad:lushsaur_hurt",
+                   "death":  "ec_ad:lushsaur_death",
+                   "step":  "ec_ad:lushsaur_step"
+               }
 }

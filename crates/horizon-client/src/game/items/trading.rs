@@ -518,6 +518,27 @@ impl Game<'_> {
             name,
         });
     }
+    /// Opens a custom non-villager merchant window (e.g. `ec_ad:archie`).
+    pub(in crate::game) fn open_custom_merchant(
+        &mut self,
+        offers: Vec<merchant::MerchantOffer>,
+        name: Text,
+    ) {
+        let origin = self
+            .player
+            .as_ref()
+            .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
+        let mut session = merchant::Session::new(offers, false);
+        session.origin = origin;
+        self.open_merchant_state(MerchantState {
+            session: Box::new(session),
+            scroll: 0,
+            dragging: false,
+            focused: None,
+            mob: None,
+            name: Some(name),
+        });
+    }
     fn open_merchant_state(&mut self, state: MerchantState) {
         let mut s = Station::new_kind(Kind::Merchant, [0, 0, 0]);
         s.merchant = Some(Box::new(state));

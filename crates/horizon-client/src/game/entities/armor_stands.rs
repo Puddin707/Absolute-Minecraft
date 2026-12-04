@@ -169,6 +169,8 @@ pub(super) struct ArmorStandAssets {
     pub roadrunner_boots: Option<Part>,
     /// Alex's Mobs `ModelFrontierCap` (`player#helmet` + `frontierhat` + `frontierhat_tail`).
     pub frontier_cap: Option<Part>,
+    /// Archie's Dinosaurs 128x128 3D armor models: `(asset_id, slot_layer) -> Part`.
+    pub ec_ad_armor: HashMap<(&'static str, &'static str), Part>,
     /// asset id -> layer kind (humanoid / humanoid_leggings) -> each layer's (texture, undyed colour), in order.
     pub equipment: HashMap<String, HashMap<String, Vec<(String, Option<u32>)>>>,
     /// asset id -> `trim_overrides`.
@@ -258,6 +260,24 @@ impl ArmorStandAssets {
         let frontier_cap = player
             .get("helmet")
             .map(horizon_client::mobs::citadel::build_frontier_cap);
+        let mut ec_ad_armor = HashMap::new();
+        for &(asset, dino) in &[
+            ("ec_ad:therimoss", "therimoss"),
+            ("ec_ad:lushsaur", "lushsaur"),
+            ("ec_ad:obsidiceratops", "obsidiceratops"),
+            ("ec_ad:coralosaur", "coralosaur"),
+            ("ec_ad:chorusoatl", "chorusoatl"),
+            ("ec_ad:sculksaur", "sculksaur"),
+        ] {
+            for slot in ["helmet", "chestplate", "leggings", "boots"] {
+                if let Some(base) = player.get(slot) {
+                    ec_ad_armor.insert(
+                        (asset, slot),
+                        horizon_client::mobs::citadel::build_ec_ad_dino_armor(base, dino, slot),
+                    );
+                }
+            }
+        }
         Self {
             main: load("minecraft:armor_stand#main").map(Arc::new),
             small: load("minecraft:armor_stand_small#main").map(Arc::new),
@@ -265,6 +285,7 @@ impl ArmorStandAssets {
             player,
             roadrunner_boots,
             frontier_cap,
+            ec_ad_armor,
             equipment,
             trim_overrides,
             trims: TrimRegistry::load(root),
@@ -412,9 +433,28 @@ impl Game<'_> {
                 continue;
             };
             let part = if asset == "alexsmobs:roadrunner_boots" {
-                assets.roadrunner_boots.as_ref().or_else(|| assets.player.get(layer))
+                assets
+                    .roadrunner_boots
+                    .as_ref()
+                    .or_else(|| assets.player.get(layer))
             } else if asset == "alexsmobs:frontier_cap" {
-                assets.frontier_cap.as_ref().or_else(|| assets.player.get(layer))
+                assets
+                    .frontier_cap
+                    .as_ref()
+                    .or_else(|| assets.player.get(layer))
+            } else if let Some(ec_ad_key) = match asset.as_str() {
+                "ec_ad:therimoss" => Some("ec_ad:therimoss"),
+                "ec_ad:lushsaur" => Some("ec_ad:lushsaur"),
+                "ec_ad:obsidiceratops" => Some("ec_ad:obsidiceratops"),
+                "ec_ad:coralosaur" => Some("ec_ad:coralosaur"),
+                "ec_ad:chorusoatl" => Some("ec_ad:chorusoatl"),
+                "ec_ad:sculksaur" => Some("ec_ad:sculksaur"),
+                _ => None,
+            } {
+                assets
+                    .ec_ad_armor
+                    .get(&(ec_ad_key, layer))
+                    .or_else(|| assets.player.get(layer))
             } else {
                 assets.player.get(layer)
             };
@@ -2121,9 +2161,9 @@ pub(super) fn hand_equip_slot(
         matches!(tag, horizon_core::nbt::Tag::Compound(map)
             if map.keys().all(|key| matches!(key.to_string_lossy().as_str(), "slot" | "swappable")))
             && matches!(tag.get("slot"), Some(horizon_core::nbt::Tag::String(_)))
-            && tag.get("swappable").is_none_or(|flag| {
-                horizon_client::item_data::component_bool(flag).is_some()
-            })
+            && tag
+                .get("swappable")
+                .is_none_or(|flag| horizon_client::item_data::component_bool(flag).is_some())
     });
     let (slot, swappable) = if supported {
         (equippable.slot.as_str(), equippable.swappable)
@@ -2731,9 +2771,7 @@ mod worn_equipment_tests {
     /// and leather's dyeable pair.
     fn assets() -> ArmorStandAssets {
         use horizon_assets::resource_source::Resource;
-        let json = |layers: &str| {
-            Resource::bytes(format!(r#"{{"layers":{layers}}}"#).into_bytes())
-        };
+        let json = |layers: &str| Resource::bytes(format!(r#"{{"layers":{layers}}}"#).into_bytes());
         ArmorStandAssets::load(
             &horizon_assets::resource_source::ResourceSource::indexed(
                 std::collections::BTreeMap::from([
@@ -2822,12 +2860,7 @@ mod worn_equipment_tests {
             passenger_attachments: Default::default(),
         };
         kind.layers.insert("husk_baby#main".into(), model);
-        Mob::new(
-            1,
-            Arc::new(kind),
-            horizon_core::geometry::Vec3::ZERO,
-            0.0,
-        )
+        Mob::new(1, Arc::new(kind), horizon_core::geometry::Vec3::ZERO, 0.0)
     }
     /// A stack wearing `asset` in `slot` when it has one (`None`: the component
     /// names the slot but no asset, as `carved_pumpkin`'s does).
@@ -2859,26 +2892,29 @@ mod worn_equipment_tests {
         use horizon_items::equipment::CHEST;
         let mut m = husk();
         let mut red = husk();
-        red.extra
-            .equipment
-            .set(CHEST, Some(worn("minecraft:iron_chestplate", "chest", Some("minecraft:red"))));
-        let mut blue = husk();
-        blue.extra
-            .equipment
-            .set(CHEST, Some(worn("minecraft:iron_chestplate", "chest", Some("minecraft:blue"))));
-        assert_eq!(
-            textures(&red, &assets),
-            ["entity/equipment/humanoid/red"]
-        );
-        assert_eq!(
-            textures(&blue, &assets),
-            ["entity/equipment/humanoid/blue"]
-        );
-        // `HumanoidArmorLayer.shouldRender`: an asset is required.
-        m.extra.equipment.set(
+        red.extra.equipment.set(
             CHEST,
-            Some(worn("minecraft:carved_pumpkin", "chest", None)),
+            Some(worn(
+                "minecraft:iron_chestplate",
+                "chest",
+                Some("minecraft:red"),
+            )),
         );
+        let mut blue = husk();
+        blue.extra.equipment.set(
+            CHEST,
+            Some(worn(
+                "minecraft:iron_chestplate",
+                "chest",
+                Some("minecraft:blue"),
+            )),
+        );
+        assert_eq!(textures(&red, &assets), ["entity/equipment/humanoid/red"]);
+        assert_eq!(textures(&blue, &assets), ["entity/equipment/humanoid/blue"]);
+        // `HumanoidArmorLayer.shouldRender`: an asset is required.
+        m.extra
+            .equipment
+            .set(CHEST, Some(worn("minecraft:carved_pumpkin", "chest", None)));
         assert!(textures(&m, &assets).is_empty());
     }
     /// `HumanoidArmorLayer.renderArmorPiece`: a baby wears the `humanoid_baby`
@@ -2892,15 +2928,27 @@ mod worn_equipment_tests {
         m.extra.age = -24000;
         m.extra.equipment.set(
             HEAD,
-            Some(worn("minecraft:iron_helmet", "head", Some("minecraft:iron"))),
+            Some(worn(
+                "minecraft:iron_helmet",
+                "head",
+                Some("minecraft:iron"),
+            )),
         );
         m.extra.equipment.set(
             LEGS,
-            Some(worn("minecraft:iron_leggings", "legs", Some("minecraft:iron"))),
+            Some(worn(
+                "minecraft:iron_leggings",
+                "legs",
+                Some("minecraft:iron"),
+            )),
         );
         m.extra.equipment.set(
             FEET,
-            Some(worn("minecraft:leather_boots", "feet", Some("minecraft:leather"))),
+            Some(worn(
+                "minecraft:leather_boots",
+                "feet",
+                Some("minecraft:leather"),
+            )),
         );
         assert_eq!(
             textures(&m, &assets),
@@ -3406,4 +3454,3 @@ mod postbaseline_lodestone_controls {
         );
     }
 }
-

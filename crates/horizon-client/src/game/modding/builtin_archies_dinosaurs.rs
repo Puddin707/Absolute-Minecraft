@@ -219,6 +219,81 @@ fn ensure_ec_ad_structure_processors() {
     });
 }
 
+fn archie_merchant_offers() -> Vec<horizon_client::merchant::MerchantOffer> {
+    use horizon_client::merchant::{ItemCost, MerchantOffer};
+    let offer =
+        |in_id: &str, in_n: u32, out_id: &str, out_n: u32, max_uses: i32, xp: i32| MerchantOffer {
+            base_cost_a: ItemCost {
+                stack: ItemStack::new(in_id, in_n),
+            },
+            cost_b: None,
+            result: ItemStack::new(out_id, out_n),
+            uses: 0,
+            max_uses,
+            reward_exp: xp > 0,
+            special_price_diff: 0,
+            demand: 0,
+            price_multiplier: 0.05,
+            xp,
+        };
+    vec![
+        // Core Archie trades (from data/ec_ad/recipe/archie_trade/*.json)
+        offer("minecraft:book", 1, "ec_ad:dinosaur_guidebook", 1, 1, 0),
+        offer("ec_ad:amber", 1, "minecraft:emerald", 3, 16, 0),
+        offer("minecraft:emerald", 4, "minecraft:compass", 1, 3, 5),
+        offer("minecraft:emerald", 2, "minecraft:map", 1, 3, 5),
+        offer("minecraft:emerald", 4, "minecraft:spyglass", 1, 3, 5),
+        // Taming foods & utility trades
+        offer("minecraft:emerald", 4, "minecraft:melon", 4, 12, 5),
+        offer("minecraft:emerald", 4, "minecraft:glow_berries", 3, 12, 5),
+        offer("minecraft:emerald", 4, "minecraft:magma_block", 3, 12, 5),
+        offer("minecraft:emerald", 4, "ec_ad:coral_stew", 1, 12, 5),
+        // Sell dino drops for emeralds
+        offer("ec_ad:mossy_claw", 1, "minecraft:emerald", 8, 12, 5),
+        offer("ec_ad:lush_core", 1, "minecraft:emerald", 10, 12, 5),
+        offer("ec_ad:obsidian_horn", 1, "minecraft:emerald", 12, 12, 5),
+        offer("ec_ad:coral_rib", 1, "minecraft:emerald", 12, 12, 5),
+        offer("ec_ad:raptor_talon", 1, "minecraft:emerald", 6, 12, 5),
+        offer("ec_ad:chorus_fossil", 1, "minecraft:emerald", 12, 12, 5),
+        // Convert dino drops into biome resources
+        offer("ec_ad:obsidian_horn", 1, "minecraft:obsidian", 4, 12, 5),
+        offer("ec_ad:coral_rib", 1, "minecraft:tube_coral_block", 4, 12, 5),
+        offer("ec_ad:raptor_talon", 1, "minecraft:echo_shard", 1, 12, 5),
+        // Buy dino drops with emeralds
+        offer("minecraft:emerald", 14, "ec_ad:mossy_claw", 1, 12, 5),
+        offer("minecraft:emerald", 18, "ec_ad:lush_core", 1, 12, 5),
+        offer("minecraft:emerald", 18, "ec_ad:obsidian_horn", 1, 12, 5),
+        offer("minecraft:emerald", 18, "ec_ad:coral_rib", 1, 12, 5),
+        offer("minecraft:emerald", 20, "ec_ad:chorus_fossil", 1, 12, 5),
+        // Dino egg trades
+        offer("minecraft:emerald", 32, "ec_ad:therimoss_egg", 1, 12, 5),
+        offer("minecraft:emerald", 32, "ec_ad:lushsaur_egg", 1, 12, 5),
+        offer(
+            "minecraft:emerald",
+            32,
+            "ec_ad:obsidiceratops_egg",
+            1,
+            12,
+            5,
+        ),
+        offer("minecraft:emerald", 32, "ec_ad:sculkraptor_egg", 1, 12, 5),
+        offer("minecraft:emerald", 32, "ec_ad:chorusoatl_egg", 1, 12, 5),
+        // Exchange spare eggs for dino drops
+        offer("ec_ad:therimoss_egg", 1, "ec_ad:mossy_claw", 3, 12, 5),
+        offer("ec_ad:lushsaur_egg", 1, "ec_ad:lush_core", 2, 12, 5),
+        offer(
+            "ec_ad:obsidiceratops_egg",
+            1,
+            "ec_ad:obsidian_horn",
+            3,
+            12,
+            5,
+        ),
+        offer("ec_ad:sculkraptor_egg", 1, "ec_ad:raptor_talon", 3, 12, 5),
+        offer("ec_ad:chorusoatl_egg", 1, "ec_ad:chorus_fossil", 3, 12, 5),
+    ]
+}
+
 impl Game<'_> {
     /// Right-click item handling for Archie's Dinosaurs (`*_spawn_egg`, `lush_mace`, `obsidian_horn`).
     pub(crate) fn try_use_archies_dinosaurs_item(
@@ -242,7 +317,7 @@ impl Game<'_> {
             let ppos = p.position;
             let pat = [ppos.x, ppos.y + 1.0, ppos.z];
             self.add_cooldown("ec_ad:scorching_horn".into(), 100);
-            self.emit_sound("minecraft:item.goat_horn.sound.2", pat, 3.0, 0.9);
+            self.emit_sound("ec_ad:item.scorching_horn", pat, 3.0, 1.0);
             self.swing_arm();
             self.award_stat("used", "ec_ad:scorching_horn", 1);
 
@@ -253,6 +328,7 @@ impl Game<'_> {
                     .map(|lp| lp.uuid)
                     .or(self.level.player_uuid);
                 let mut summoned: Vec<[f64; 3]> = Vec::new();
+                let mut last_name: Option<String> = None;
                 for m in &mut self.mobs {
                     if m.kind.id.starts_with("ec_ad:")
                         && m.alive()
@@ -260,14 +336,33 @@ impl Game<'_> {
                         && m.extra.tame
                         && m.extra.owner == owner
                     {
-                        m.position = Vec3::new(ppos.x + 1.0, ppos.y, ppos.z + 1.0);
+                        let idx = summoned.len() as f64;
+                        let angle = idx * 1.25;
+                        m.position = Vec3::new(
+                            ppos.x + angle.cos() * 1.6,
+                            ppos.y,
+                            ppos.z + angle.sin() * 1.6,
+                        );
                         m.extra.sitting = false;
                         m.extra.sitting_pose = false;
+                        last_name = Some(m.kind.id.trim_start_matches("ec_ad:").replace('_', " "));
                         summoned.push([m.position.x, m.position.y + 0.8, m.position.z]);
                     }
                 }
-                for at in summoned {
-                    self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
+                if let Some(pet_label) = last_name {
+                    for at in summoned {
+                        self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
+                    }
+                    self.send_overlay_message(horizon_client::text::Text::tr(
+                        "message.ec_ad.pet_teleport_success",
+                        &[&pet_label],
+                    ));
+                } else {
+                    let mod_name = horizon_client::text::Text::tr("ec_ad", &[]).plain();
+                    self.send_overlay_message(horizon_client::text::Text::tr(
+                        "message.ec_ad.pet_not_found",
+                        &[&mod_name],
+                    ));
                 }
             }
             return Ok(true);
@@ -438,15 +533,23 @@ impl Game<'_> {
         }
 
         let (entity_id, spawn_sound, is_egg) = match &*stack.item {
-            "ec_ad:lushsaur_spawn_egg" => ("ec_ad:lushsaur", "ec_ad:lushsaur.idle", false),
-            "ec_ad:therimoss_spawn_egg" => ("ec_ad:therimoss", "ec_ad:therimoss.idle", false),
-            "ec_ad:obsidiceratops_spawn_egg" => {
-                ("ec_ad:obsidiceratops", "ec_ad:obsidiceratops.idle", false)
+            "ec_ad:lushsaur_spawn_egg" => ("ec_ad:lushsaur", "ec_ad:mob.lushsaur.idle", false),
+            "ec_ad:therimoss_spawn_egg" => ("ec_ad:therimoss", "ec_ad:mob.therimoss.idle", false),
+            "ec_ad:obsidiceratops_spawn_egg" => (
+                "ec_ad:obsidiceratops",
+                "ec_ad:mob.obsidiceratops.idle",
+                false,
+            ),
+            "ec_ad:sculkraptor_spawn_egg" => {
+                ("ec_ad:sculkraptor", "ec_ad:mob.sculkraptor.idle", false)
             }
-            "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:sculkraptor.idle", false),
-            "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:sculksaur.spawn", false),
-            "ec_ad:coralosaur_spawn_egg" => ("ec_ad:coralosaur", "ec_ad:coralosaur.idle", false),
-            "ec_ad:chorusoatl_spawn_egg" => ("ec_ad:chorusoatl", "ec_ad:chorusoatl.idle", false),
+            "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:mob.sculksaur.spawn", false),
+            "ec_ad:coralosaur_spawn_egg" => {
+                ("ec_ad:coralosaur", "ec_ad:mob.coralosaur.idle", false)
+            }
+            "ec_ad:chorusoatl_spawn_egg" => {
+                ("ec_ad:chorusoatl", "ec_ad:mob.chorusoatl.idle", false)
+            }
             "ec_ad:lushsaur_egg" if self.keys.held(Mapping::Sneak) => {
                 ("ec_ad:lushsaur", "ec_ad:mob.dino.egg.hatches", true)
             }
@@ -547,6 +650,7 @@ impl Game<'_> {
                 | "ec_ad:therimoss"
                 | "ec_ad:obsidiceratops"
                 | "ec_ad:sculkraptor"
+                | "ec_ad:sculksaur"
                 | "ec_ad:coralosaur"
                 | "ec_ad:chorusoatl"
                 | "ec_ad:archie"
@@ -566,40 +670,48 @@ impl Game<'_> {
             self.mobs[idx].position.z,
         ];
 
-        // ec_ad:archie NPC: follow/stop companion & Amber trading.
-        if kind_id == "ec_ad:archie" {
-            if held_item == "ec_ad:amber" {
-                let trade_pool = [
-                    "ec_ad:dinosaur_guidebook",
-                    "ec_ad:mossy_claw",
-                    "ec_ad:lush_core",
-                    "ec_ad:obsidian_horn",
-                    "ec_ad:coral_rib",
-                    "ec_ad:chorus_fossil",
-                    "ec_ad:raptor_talon",
-                    "ec_ad:therimoss_egg",
-                ];
-                let pick = trade_pool[self
-                    .world
-                    .random
-                    .next_int_bound(trade_pool.len() as i32)
-                    .unwrap_or(0) as usize];
-                if !self.creative {
-                    self.consume_held();
+        // ec_ad:sculksaur boss: pop DATA_WARTS (max 3) to harvest sculk_toxin & enrage Sculksaur.
+        if kind_id == "ec_ad:sculksaur" {
+            if self.mobs[idx].extra.ints[2] < 3 {
+                self.mobs[idx].extra.ints[2] += 1;
+                let count = 1 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
+                self.spawn_item(
+                    ItemStack::new("ec_ad:sculk_toxin", count),
+                    at,
+                    [0.0, 0.25, 0.0],
+                    10,
+                );
+                self.emit_sound("ec_ad:mob.sculksaur.wart_pop", at, 1.4, 1.0);
+                self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.8, 10);
+                if held_item == "minecraft:shears" && !self.creative {
+                    self.damage_held(1);
                 }
-                let reward = ItemStack::new(pick, 1);
-                if let Some(rest) = self.add_stack_to_inventory(reward) {
-                    self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                let _ = self.mob_hits_mob(
+                    mob_id,
+                    4.0,
+                    Damage {
+                        kind: DamageKind::MobAttack,
+                        attacker: Some(Who::Player),
+                        from: self
+                            .player
+                            .as_ref()
+                            .map(|p| [p.position.x, p.position.y, p.position.z]),
+                        attacker_species: None,
+                    },
+                );
+                if !self.creative
+                    && let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob_id && m.alive())
+                {
+                    m.ai.target = Some(Who::Player);
                 }
-                self.emit_sound("minecraft:entity.villager.yes", at, 1.0, 1.0);
-                self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.5, 6);
-                self.send_overlay_message(horizon_client::text::Text::tr(
-                    "gui.ec_ad.archie.on_trade",
-                    &[],
-                ));
                 self.swing_arm();
                 return Ok(true);
             }
+            return Ok(false);
+        }
+
+        // ec_ad:archie NPC: full Merchant Trading GUI + Shift+Right-click follow/stop toggle.
+        if kind_id == "ec_ad:archie" {
             let owner = self
                 .collect_live_players()
                 .first()
@@ -609,25 +721,38 @@ impl Game<'_> {
             let was_tame = self.mobs[idx].extra.tame;
             self.mobs[idx].extra.tame = true;
             self.mobs[idx].extra.owner = Some(owner);
-            let sit = if !was_tame {
-                false
-            } else {
-                !self.mobs[idx].extra.sitting
-            };
-            self.mobs[idx].extra.sitting = sit;
-            self.mobs[idx].extra.sitting_pose = sit;
-            if sit {
-                self.mobs[idx].nav_stop();
+
+            if sneaking && was_tame {
+                let sit = !self.mobs[idx].extra.sitting;
+                self.mobs[idx].extra.sitting = sit;
+                self.mobs[idx].extra.sitting_pose = sit;
+                if sit {
+                    self.mobs[idx].nav_stop();
+                }
+                let (key, snd) = if sit {
+                    ("gui.ec_ad.archie.on_stop", "ec_ad:mob.archie.deny")
+                } else {
+                    ("gui.ec_ad.archie.on_follow", "ec_ad:mob.archie.accept")
+                };
+                self.send_overlay_message(horizon_client::text::Text::tr(key, &[]));
+                self.emit_sound(snd, at, 1.0, 1.0);
+                self.swing_arm();
+                return Ok(true);
             }
-            let key = if !was_tame {
-                "gui.ec_ad.archie.intro"
-            } else if sit {
-                "gui.ec_ad.archie.on_stop"
+
+            self.mobs[idx].extra.sitting = false;
+            self.mobs[idx].extra.sitting_pose = false;
+            let (key, snd) = if !was_tame {
+                ("gui.ec_ad.archie.intro", "ec_ad:mob.archie.intro")
             } else {
-                "gui.ec_ad.archie.on_follow"
+                ("gui.ec_ad.archie.on_trade", "ec_ad:mob.archie.friend")
             };
             self.send_overlay_message(horizon_client::text::Text::tr(key, &[]));
-            self.emit_sound("minecraft:entity.villager.ambient", at, 1.0, 1.0);
+            self.emit_sound(snd, at, 1.0, 1.0);
+            self.open_custom_merchant(
+                archie_merchant_offers(),
+                horizon_client::text::Text::tr("entity.ec_ad.archie", &[]),
+            );
             self.swing_arm();
             return Ok(true);
         }
@@ -694,7 +819,7 @@ impl Game<'_> {
                         self.mobs[idx].extra.sitting = false;
                         self.mobs[idx].extra.sitting_pose = false;
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
-                        self.emit_sound("ec_ad:lushsaur.idle", at, 1.0, 1.15);
+                        self.emit_sound("ec_ad:mob.lushsaur.idle", at, 1.0, 1.15);
                     } else {
                         self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
                     }
@@ -708,7 +833,7 @@ impl Game<'_> {
                     self.mobs[idx].extra.ints[1] = 1200;
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
-                    self.emit_sound("ec_ad:lushsaur.eat", at, 0.9, 1.0);
+                    self.emit_sound("ec_ad:mob.lushsaur.eat", at, 0.9, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -721,7 +846,7 @@ impl Game<'_> {
                     self.mobs[idx].extra.ints[1] = 1200;
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
-                    self.emit_sound("ec_ad:lushsaur.eat", at, 0.9, 1.0);
+                    self.emit_sound("ec_ad:mob.lushsaur.eat", at, 0.9, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -753,7 +878,12 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting = sit;
                     self.mobs[idx].extra.sitting_pose = sit;
                     self.mobs[idx].nav_stop();
-                    self.emit_sound("ec_ad:lushsaur.rest", at, 0.85, if sit { 0.9 } else { 1.1 });
+                    self.emit_sound(
+                        "ec_ad:mob.lushsaur.rest",
+                        at,
+                        0.85,
+                        if sit { 0.9 } else { 1.1 },
+                    );
                 } else {
                     self.mobs[idx].extra.sitting = false;
                     self.mobs[idx].extra.sitting_pose = false;
@@ -781,10 +911,10 @@ impl Game<'_> {
                         self.mobs[idx].extra.sitting = false;
                         self.mobs[idx].extra.sitting_pose = false;
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
-                        self.emit_sound("ec_ad:therimoss.idle", at, 1.0, 1.15);
+                        self.emit_sound("ec_ad:mob.therimoss.idle", at, 1.0, 1.15);
                     } else {
                         self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
-                        self.emit_sound("ec_ad:therimoss.eat", at, 0.9, 1.0);
+                        self.emit_sound("ec_ad:mob.therimoss.eat", at, 0.9, 1.0);
                     }
                     self.swing_arm();
                     return Ok(true);
@@ -795,7 +925,7 @@ impl Game<'_> {
                     self.mobs[idx].health = (self.mobs[idx].health + 6.0).min(max_hp);
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
-                    self.emit_sound("ec_ad:therimoss.eat", at, 0.9, 1.0);
+                    self.emit_sound("ec_ad:mob.therimoss.eat", at, 0.9, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -807,7 +937,7 @@ impl Game<'_> {
                     self.mobs[idx].extra.in_love = 600;
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
-                    self.emit_sound("ec_ad:therimoss.eat", at, 0.9, 1.0);
+                    self.emit_sound("ec_ad:mob.therimoss.eat", at, 0.9, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -846,7 +976,7 @@ impl Game<'_> {
                         self.mobs[idx].extra.sitting_pose = sit;
                         self.mobs[idx].nav_stop();
                         self.emit_sound(
-                            "ec_ad:therimoss.idle",
+                            "ec_ad:mob.therimoss.idle",
                             at,
                             0.85,
                             if sit { 0.85 } else { 1.1 },
@@ -860,7 +990,7 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting_pose = sit;
                     self.mobs[idx].nav_stop();
                     self.emit_sound(
-                        "ec_ad:therimoss.idle",
+                        "ec_ad:mob.therimoss.idle",
                         at,
                         0.85,
                         if sit { 0.85 } else { 1.1 },
@@ -896,10 +1026,10 @@ impl Game<'_> {
                         self.mobs[idx].extra.sitting = false;
                         self.mobs[idx].extra.sitting_pose = false;
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 7);
-                        self.emit_sound("ec_ad:sculkraptor.idle", at, 1.0, 1.2);
+                        self.emit_sound("ec_ad:mob.sculkraptor.idle", at, 1.0, 1.2);
                     } else {
                         self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
-                        self.emit_sound("ec_ad:sculkraptor.sniff", at, 0.9, 1.0);
+                        self.emit_sound("ec_ad:mob.sculkraptor.sniff", at, 0.9, 1.0);
                     }
                     self.swing_arm();
                     return Ok(true);
@@ -910,7 +1040,7 @@ impl Game<'_> {
                     self.mobs[idx].health = (self.mobs[idx].health + 6.0).min(max_hp);
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.5, 4);
-                    self.emit_sound("ec_ad:sculkraptor.idle", at, 0.9, 1.15);
+                    self.emit_sound("ec_ad:mob.sculkraptor.idle", at, 0.9, 1.15);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -933,7 +1063,7 @@ impl Game<'_> {
                 self.mobs[idx].extra.sitting_pose = sit;
                 self.mobs[idx].nav_stop();
                 self.emit_sound(
-                    "ec_ad:sculkraptor.sniff",
+                    "ec_ad:mob.sculkraptor.sniff",
                     at,
                     0.85,
                     if sit { 0.85 } else { 1.15 },
@@ -960,10 +1090,10 @@ impl Game<'_> {
                         self.mobs[idx].extra.sitting = false;
                         self.mobs[idx].extra.sitting_pose = false;
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
-                        self.emit_sound("ec_ad:chorusoatl.tame", at, 1.0, 1.0);
+                        self.emit_sound("ec_ad:mob.chorusoatl.tame", at, 1.0, 1.0);
                     } else {
                         self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
-                        self.emit_sound("ec_ad:chorusoatl.idle", at, 0.9, 1.0);
+                        self.emit_sound("ec_ad:mob.chorusoatl.idle", at, 0.9, 1.0);
                     }
                     self.swing_arm();
                     return Ok(true);
@@ -974,7 +1104,7 @@ impl Game<'_> {
                     self.mobs[idx].health = (self.mobs[idx].health + 10.0).min(max_hp);
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
-                    self.emit_sound("ec_ad:chorusoatl.idle", at, 0.9, 1.15);
+                    self.emit_sound("ec_ad:mob.chorusoatl.idle", at, 0.9, 1.15);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -1018,7 +1148,7 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting_pose = sit;
                     self.mobs[idx].nav_stop();
                     self.emit_sound(
-                        "ec_ad:chorusoatl.idle",
+                        "ec_ad:mob.chorusoatl.idle",
                         at,
                         0.85,
                         if sit { 0.85 } else { 1.15 },
@@ -1050,10 +1180,10 @@ impl Game<'_> {
                         self.mobs[idx].extra.sitting = false;
                         self.mobs[idx].extra.sitting_pose = false;
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.8, 7);
-                        self.emit_sound("ec_ad:coralosaur.wake", at, 1.0, 1.1);
+                        self.emit_sound("ec_ad:mob.coralosaur.wake", at, 1.0, 1.1);
                     } else {
                         self.spawn_mob_particles(ParticleType::Smoke, at, 0.6, 5);
-                        self.emit_sound("ec_ad:coralosaur.idle", at, 0.9, 1.0);
+                        self.emit_sound("ec_ad:mob.coralosaur.idle", at, 0.9, 1.0);
                     }
                     fed = true;
                 } else {
@@ -1061,7 +1191,7 @@ impl Game<'_> {
                     if self.mobs[idx].health < max_hp {
                         self.mobs[idx].health = (self.mobs[idx].health + 15.0).min(max_hp);
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 5);
-                        self.emit_sound("ec_ad:coralosaur.idle", at, 0.9, 1.15);
+                        self.emit_sound("ec_ad:mob.coralosaur.idle", at, 0.9, 1.15);
                         fed = true;
                     } else if !self.mobs[idx].is_baby()
                         && self.mobs[idx].extra.in_love <= 0
@@ -1069,7 +1199,7 @@ impl Game<'_> {
                     {
                         self.mobs[idx].extra.in_love = 600;
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.8, 7);
-                        self.emit_sound("ec_ad:coralosaur.idle", at, 0.9, 1.1);
+                        self.emit_sound("ec_ad:mob.coralosaur.idle", at, 0.9, 1.1);
                         fed = true;
                     }
                 }
@@ -1112,9 +1242,9 @@ impl Game<'_> {
                     self.mobs[idx].nav_stop();
                     self.emit_sound(
                         if sit {
-                            "ec_ad:coralosaur.sleep"
+                            "ec_ad:mob.coralosaur.sleep"
                         } else {
-                            "ec_ad:coralosaur.wake"
+                            "ec_ad:mob.coralosaur.wake"
                         },
                         at,
                         0.9,
@@ -1183,10 +1313,10 @@ impl Game<'_> {
                     self.mobs[idx].extra.sitting = false;
                     self.mobs[idx].extra.sitting_pose = false;
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.8, 7);
-                    self.emit_sound("ec_ad:obsidiceratops.idle", at, 1.0, 1.1);
+                    self.emit_sound("ec_ad:mob.obsidiceratops.idle", at, 1.0, 1.1);
                 } else {
                     self.spawn_mob_particles(ParticleType::Smoke, at, 0.6, 5);
-                    self.emit_sound("ec_ad:obsidiceratops.eat", at, 0.9, 1.0);
+                    self.emit_sound("ec_ad:mob.obsidiceratops.eat", at, 0.9, 1.0);
                 }
                 self.swing_arm();
                 return Ok(true);
@@ -1197,7 +1327,7 @@ impl Game<'_> {
                 self.mobs[idx].health = (self.mobs[idx].health + 10.0).min(max_hp);
                 self.consume_held();
                 self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 5);
-                self.emit_sound("ec_ad:obsidiceratops.eat", at, 0.9, 1.0);
+                self.emit_sound("ec_ad:mob.obsidiceratops.eat", at, 0.9, 1.0);
                 self.swing_arm();
                 return Ok(true);
             }
@@ -1209,7 +1339,7 @@ impl Game<'_> {
                 self.mobs[idx].extra.in_love = 600;
                 self.consume_held();
                 self.spawn_mob_particles(ParticleType::Heart, at, 0.8, 7);
-                self.emit_sound("ec_ad:obsidiceratops.eat", at, 0.9, 1.0);
+                self.emit_sound("ec_ad:mob.obsidiceratops.eat", at, 0.9, 1.0);
                 self.swing_arm();
                 return Ok(true);
             }
@@ -1222,7 +1352,7 @@ impl Game<'_> {
                 self.mobs[idx].extra.sitting_pose = sit;
                 self.mobs[idx].nav_stop();
                 self.emit_sound(
-                    "ec_ad:obsidiceratops.idle",
+                    "ec_ad:mob.obsidiceratops.idle",
                     at,
                     0.9,
                     if sit { 0.8 } else { 1.05 },
@@ -1241,6 +1371,61 @@ impl Game<'_> {
 
     /// Applies Lushsaur, Therimoss, and Obsidiceratops armor set bonuses + Theri Claws wall sliding.
     fn tick_archies_gear_effects(&mut self) {
+        // 0. Custom ec_ad status effects on the player:
+        //    - ec_ad:fall_negation: cancels accumulated fall distance.
+        //    - ec_ad:hunger_reduction: halves hunger exhaustion buildup.
+        //    - ec_ad:dazed: applies brief slowness + camera stagger.
+        //    - ec_ad:tracked: alerts nearby sculk predators every 20 ticks.
+        if self.potions.effects.get("ec_ad:fall_negation").is_some()
+            && let Some(p) = self.player.as_mut()
+        {
+            p.fall_distance = 0.0;
+        }
+        if self.potions.effects.get("ec_ad:hunger_reduction").is_some()
+            && let Some(p) = self.player.as_mut()
+        {
+            p.health.food.exhaustion = (p.health.food.exhaustion * 0.5).min(0.4);
+        }
+        if self.potions.effects.get("ec_ad:dazed").is_some() {
+            self.potions.effects.add(EffectInstance {
+                ambient: true,
+                visible: false,
+                ..EffectInstance::new("slowness", 20, 2)
+            });
+            if let Some(p) = self.player.as_mut() {
+                p.velocity.x *= 0.65;
+                p.velocity.z *= 0.65;
+            }
+        }
+        if self.remote.is_none()
+            && self.world.game_time % 20 == 0
+            && self.potions.effects.get("ec_ad:tracked").is_some()
+            && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+        {
+            let mut alerted = false;
+            for m in &mut self.mobs {
+                if matches!(
+                    m.kind.id.as_str(),
+                    "ec_ad:sculkraptor" | "ec_ad:sculksaur" | "minecraft:warden"
+                ) && m.alive()
+                    && !m.removed
+                    && !m.extra.tame
+                    && m.position.distance_squared(ppos) <= 2304.0
+                {
+                    m.ai.target = Some(Who::Player);
+                    alerted = true;
+                }
+            }
+            if alerted {
+                self.emit_sound(
+                    "ec_ad:mob.sculkraptor.sculk_tracker",
+                    [ppos.x, ppos.y + 1.0, ppos.z],
+                    0.9,
+                    1.0,
+                );
+            }
+        }
+
         // 1. Theri Claws wall-sliding when airborne against a solid block.
         let holding_claws = self.held().is_some_and(|s| is_theri_claws(&s.item))
             || self
@@ -1270,6 +1455,11 @@ impl Game<'_> {
             if against_wall {
                 p.velocity.y = -0.12;
                 p.fall_distance = 0.0;
+                self.potions.effects.add(EffectInstance {
+                    ambient: true,
+                    visible: false,
+                    ..EffectInstance::new("ec_ad:fall_negation", 30, 0)
+                });
             }
         }
 
@@ -1330,6 +1520,10 @@ impl Game<'_> {
         self.archies_dinosaurs.prev_sneak_held = sneak_held;
 
         if full_theri {
+            self.potions.effects.add(EffectInstance {
+                ambient: true,
+                ..EffectInstance::new("ec_ad:hunger_reduction", 25, 0)
+            });
             if let Some(p) = self.player.as_mut() {
                 p.health.food.exhaustion = (p.health.food.exhaustion * 0.5).min(0.4);
             }
@@ -1337,12 +1531,38 @@ impl Game<'_> {
                 let now = self.world.game_time;
                 if now - self.archies_dinosaurs.last_sneak_tap_tick <= 8
                     && !self.cooldowns.is_on_cooldown("ec_ad:therimoss_armor")
+                    && let Some(p) = self.player.as_mut()
                 {
+                    let yaw = p.yaw.to_radians();
+                    let pitch = p.pitch.to_radians();
+                    let dx = -f64::from(yaw.sin() * pitch.cos());
+                    let dz = f64::from(yaw.cos() * pitch.cos());
+                    p.velocity.x += dx * 1.35;
+                    p.velocity.y = p.velocity.y.max(0.0) + 0.25;
+                    p.velocity.z += dz * 1.35;
+                    p.fall_distance = 0.0;
+                    let pat = [p.position.x, p.position.y + 1.0, p.position.z];
                     self.add_cooldown("ec_ad:therimoss_armor".into(), 200);
                     self.potions.effects.add(EffectInstance {
                         ambient: true,
-                        ..EffectInstance::new("speed", 300, 0)
+                        ..EffectInstance::new("speed", 300, 1)
                     });
+                    self.potions.effects.add(EffectInstance {
+                        ambient: true,
+                        ..EffectInstance::new("ec_ad:fall_negation", 80, 0)
+                    });
+                    self.emit_sound("ec_ad:item.armor.equip_therimoss", pat, 1.2, 1.15);
+                    self.particles.spawn_astemir_particle(
+                        "ec_ad:emitter/leaves",
+                        pat,
+                        [dx * 0.15, 0.12, dz * 0.15],
+                        0.18,
+                        28,
+                        0.3,
+                        None,
+                        Some([0.0, 0.0, 0.25, 1.0]),
+                        [1.0; 4],
+                    );
                 }
                 self.archies_dinosaurs.last_sneak_tap_tick = now;
             }
@@ -1454,6 +1674,7 @@ impl Game<'_> {
                                 t.velocity.x += nx * 1.4;
                                 t.velocity.y += 0.45;
                                 t.velocity.z += nz * 1.4;
+                                t.add_effect("ec_ad:dazed", 80, 0);
                             }
                         }
                     }
@@ -1625,14 +1846,43 @@ impl Game<'_> {
                 if against_wall && (forward || jumping || sneaking || !self.mobs[midx].on_ground) {
                     self.mobs[midx].extra.flag2 = true;
                     if forward || jumping {
-                        self.mobs[midx].velocity.y = 0.28;
-                        if self.world.game_time % 12 == 0 {
+                        // ClimbController.tryFindLedgeAndMantle: detect solid ledge top ahead with 2 air blocks above it.
+                        let rad = f64::from(pyaw.to_radians());
+                        let fx = -rad.sin();
+                        let fz = rad.cos();
+                        let ahead_x = (mpos.x + fx * 1.1).floor() as i32;
+                        let ahead_z = (mpos.z + fz * 1.1).floor() as i32;
+                        let base_y = mpos.y.floor() as i32;
+                        let facts = self.res.facts();
+                        let ledge_solid = {
+                            let b = self.world.block(ahead_x, base_y + 1, ahead_z);
+                            !facts.is_air(b) && facts.get(b).fluid == Fluid::None
+                        };
+                        let above_clear =
+                            facts.is_air(self.world.block(ahead_x, base_y + 2, ahead_z))
+                                && facts.is_air(self.world.block(ahead_x, base_y + 3, ahead_z));
+                        if ledge_solid && above_clear {
+                            self.mobs[midx].position.y += 1.15;
+                            self.mobs[midx].position.x += fx * 0.85;
+                            self.mobs[midx].position.z += fz * 0.85;
+                            self.mobs[midx].velocity.y = 0.25;
+                            self.mobs[midx].extra.flag2 = false;
                             self.emit_sound(
                                 "ec_ad:mob.therimoss.climb_up",
-                                [mpos.x, mpos.y + 1.2, mpos.z],
-                                0.85,
-                                1.0,
+                                [mpos.x, mpos.y + 1.5, mpos.z],
+                                0.95,
+                                1.15,
                             );
+                        } else {
+                            self.mobs[midx].velocity.y = 0.28;
+                            if self.world.game_time % 12 == 0 {
+                                self.emit_sound(
+                                    "ec_ad:mob.therimoss.climb_up",
+                                    [mpos.x, mpos.y + 1.2, mpos.z],
+                                    0.85,
+                                    1.0,
+                                );
+                            }
                         }
                     } else if sneaking {
                         self.mobs[midx].velocity.y = -0.18;
@@ -2047,6 +2297,52 @@ impl Game<'_> {
             }
         }
 
+        // Tick ec_ad:dazed and ec_ad:tracked on all living mobs.
+        let mut tracked_mobs: Vec<(u32, Vec3)> = Vec::new();
+        if self.remote.is_none() {
+            for m in &mut self.mobs {
+                if !m.alive() || m.removed {
+                    continue;
+                }
+                if m.has_effect("ec_ad:dazed") {
+                    m.velocity.x *= 0.55;
+                    m.velocity.z *= 0.55;
+                    m.nav_stop();
+                }
+                if self.world.game_time % 20 == 0 && m.has_effect("ec_ad:tracked") {
+                    tracked_mobs.push((m.id, m.position));
+                }
+            }
+            for (tid, tpos) in tracked_mobs {
+                let mut alerted = false;
+                for m in &mut self.mobs {
+                    if m.id != tid
+                        && matches!(
+                            m.kind.id.as_str(),
+                            "ec_ad:sculkraptor" | "ec_ad:sculksaur" | "minecraft:warden"
+                        )
+                        && m.alive()
+                        && !m.removed
+                        && !m.extra.tame
+                        && m.position.distance_squared(tpos) <= 2304.0
+                    {
+                        m.ai.target = Some(Who::Mob(tid));
+                        alerted = true;
+                    }
+                }
+                if alerted {
+                    self.emit_sound(
+                        "ec_ad:mob.sculkraptor.sculk_tracker",
+                        [tpos.x, tpos.y + 1.0, tpos.z],
+                        0.9,
+                        1.0,
+                    );
+                }
+            }
+        }
+
+        let player_pos_opt = self.player.as_ref().map(|p| p.position);
+        let mut coral_grabs: Vec<(u32, Vec3, Who)> = Vec::new();
         let target_positions: HashMap<u32, Vec3> = self
             .mobs
             .iter()
@@ -2236,13 +2532,13 @@ impl Game<'_> {
                     *roar_cd = 160;
                     st.attack = 10.0;
                     sounds.push((
-                        "ec_ad:lushsaur.roar",
+                        "ec_ad:mob.lushsaur.roar",
                         [m.position.x, m.position.y + 1.5, m.position.z],
                         1.6,
                         1.0,
                     ));
                     sounds.push((
-                        "ec_ad:lushsaur.ear_ringing",
+                        "ec_ad:mob.lushsaur.ear_ringing",
                         [m.position.x, m.position.y + 1.5, m.position.z],
                         0.8,
                         1.0,
@@ -2280,7 +2576,7 @@ impl Game<'_> {
                         *throw_cd = 90;
                         st.attack = 5.0;
                         sounds.push((
-                            "ec_ad:therimoss.throw",
+                            "ec_ad:mob.therimoss.throw",
                             [m.position.x, m.position.y + 1.4, m.position.z],
                             1.2,
                             1.0,
@@ -2355,7 +2651,7 @@ impl Game<'_> {
                         m.velocity.x += (dx / d) * 1.1;
                         m.velocity.z += (dz / d) * 1.1;
                         sounds.push((
-                            "ec_ad:obsidiceratops.charge_attack",
+                            "ec_ad:mob.obsidiceratops.charge_attack",
                             [m.position.x, m.position.y + 1.2, m.position.z],
                             1.4,
                             1.0,
@@ -2395,13 +2691,13 @@ impl Game<'_> {
                         *spit_cd = 75;
                         st.attack = 5.0;
                         sounds.push((
-                            "ec_ad:sculkraptor.ranged_attack",
+                            "ec_ad:mob.sculkraptor.ranged_attack",
                             [m.position.x, m.position.y + 1.0, m.position.z],
                             1.2,
                             1.0,
                         ));
                         sounds.push((
-                            "ec_ad:sculkraptor.sculk_projectile",
+                            "ec_ad:mob.sculkraptor.sculk_projectile",
                             [tpos.x, tpos.y + 0.8, tpos.z],
                             1.0,
                             1.0,
@@ -2417,7 +2713,7 @@ impl Game<'_> {
                         *spit_cd = 100;
                         st.attack = 9.0;
                         sounds.push((
-                            "ec_ad:sculkraptor.scream",
+                            "ec_ad:mob.sculkraptor.scream",
                             [m.position.x, m.position.y + 1.0, m.position.z],
                             1.4,
                             1.0,
@@ -2452,13 +2748,13 @@ impl Game<'_> {
                     *burst_cd = 160;
                     st.attack = 10.0;
                     sounds.push((
-                        "ec_ad:sculksaur.roar",
+                        "ec_ad:mob.sculksaur.roar",
                         [m.position.x, m.position.y + 2.0, m.position.z],
                         2.2,
                         1.0,
                     ));
                     sounds.push((
-                        "ec_ad:sculksaur.explosion",
+                        "ec_ad:mob.sculksaur.explosion",
                         [m.position.x, m.position.y + 1.5, m.position.z],
                         2.0,
                         1.0,
@@ -2477,7 +2773,7 @@ impl Game<'_> {
                 }
                 citadel::set_anim_progress(m.id, *st);
             } else if is_coral {
-                // Coralosaur animation progress
+                // Coralosaur animation progress + underwater DATA_VICTIM grab/drag-down
                 let st = self.archies_dinosaurs.anim.entry(m.id).or_default();
                 st.begin_tick();
                 st.sit = if m.extra.sitting {
@@ -2485,6 +2781,24 @@ impl Game<'_> {
                 } else {
                     (st.sit - 1.0).max(0.0)
                 };
+                if self.remote.is_none()
+                    && m.fluids.in_water
+                    && !m.extra.sitting
+                    && self.world.game_time % 10 == 0
+                    && let Some(target) = m.ai.target
+                {
+                    let near = match target {
+                        Who::Player => player_pos_opt
+                            .is_some_and(|pp| m.position.distance_squared(pp) <= 20.25),
+                        Who::Mob(tid) => target_positions
+                            .get(&tid)
+                            .is_some_and(|tp| m.position.distance_squared(*tp) <= 20.25),
+                    };
+                    if near {
+                        st.attack = 6.0;
+                        coral_grabs.push((m.id, m.position, target));
+                    }
+                }
                 if m.hurt_time >= 8 {
                     st.attack = 5.0;
                 } else {
@@ -2518,7 +2832,7 @@ impl Game<'_> {
                         *spit_cd = 80;
                         st.attack = 5.0;
                         sounds.push((
-                            "ec_ad:chorusoatl.spit",
+                            "ec_ad:mob.chorusoatl.spit",
                             [m.position.x, m.position.y + 1.2, m.position.z],
                             1.2,
                             1.0,
@@ -2541,6 +2855,19 @@ impl Game<'_> {
         }
 
         for (roarer_id, rpos) in roar_impulses {
+            let roarer_tame = self
+                .mobs
+                .iter()
+                .find(|m| m.id == roarer_id)
+                .is_some_and(|m| m.extra.tame);
+            if !roarer_tame
+                && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+                && ppos.distance_squared(rpos) <= 36.0
+            {
+                self.potions
+                    .effects
+                    .add(EffectInstance::new("ec_ad:dazed", 80, 0));
+            }
             for m in &mut self.mobs {
                 if m.id == roarer_id || !m.alive() || m.removed || m.extra.tame {
                     continue;
@@ -2553,6 +2880,40 @@ impl Game<'_> {
                     m.velocity.x += (dx / d) * 0.75;
                     m.velocity.y += 0.25;
                     m.velocity.z += (dz / d) * 0.75;
+                    m.add_effect("ec_ad:dazed", 80, 0);
+                }
+            }
+        }
+        // Coralosaur DATA_VICTIM grab & underwater drag-down.
+        for (_coral_id, cpos, victim) in coral_grabs {
+            match victim {
+                Who::Player => {
+                    if let Some(p) = self.player.as_mut() {
+                        let dx = cpos.x - p.position.x;
+                        let dz = cpos.z - p.position.z;
+                        p.velocity.x += dx * 0.08;
+                        p.velocity.y = p.velocity.y.min(-0.45);
+                        p.velocity.z += dz * 0.08;
+                        let at = [p.position.x, p.position.y + 0.5, p.position.z];
+                        sounds.push(("ec_ad:mob.coralosaur.bury", at, 1.1, 1.0));
+                        particles.push((ParticleType::Bubble, at, 0.7, 10));
+                    }
+                    self.send_overlay_message(horizon_client::text::Text::tr(
+                        "message.ec_ad.status.buried",
+                        &[],
+                    ));
+                }
+                Who::Mob(tid) => {
+                    if let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid && m.alive()) {
+                        let dx = cpos.x - t.position.x;
+                        let dz = cpos.z - t.position.z;
+                        t.velocity.x += dx * 0.08;
+                        t.velocity.y = t.velocity.y.min(-0.45);
+                        t.velocity.z += dz * 0.08;
+                        let at = [t.position.x, t.position.y + 0.5, t.position.z];
+                        sounds.push(("ec_ad:mob.coralosaur.bury", at, 1.0, 1.0));
+                        particles.push((ParticleType::Bubble, at, 0.7, 8));
+                    }
                 }
             }
         }
@@ -2617,7 +2978,7 @@ impl Game<'_> {
                     m.health = (m.health + 4.0).min(m.kind.max_health);
                 }
                 self.emit_sound(
-                    "ec_ad:therimoss.eat",
+                    "ec_ad:mob.therimoss.eat",
                     [mpos.x, mpos.y + 1.2, mpos.z],
                     0.9,
                     1.0,
@@ -2730,7 +3091,36 @@ impl Game<'_> {
             }
         }
         for (kind, pos) in bred_babies {
-            let _ = self.spawn_alexs_mob_at(kind, pos, true);
+            // GoalLayEgg: lay the corresponding placeable dino egg block on the ground when open;
+            // fall back to spawning the baby directly if obstructed or for eggless species.
+            let egg_block_id = match kind {
+                "ec_ad:therimoss" => Some("ec_ad:therimoss_egg"),
+                "ec_ad:lushsaur" => Some("ec_ad:lushsaur_egg"),
+                "ec_ad:obsidiceratops" => Some("ec_ad:obsidiceratops_egg"),
+                "ec_ad:sculkraptor" => Some("ec_ad:sculkraptor_egg"),
+                "ec_ad:chorusoatl" => Some("ec_ad:chorusoatl_egg"),
+                _ => None,
+            };
+            let bx = pos.x.floor() as i32;
+            let by = pos.y.floor() as i32;
+            let bz = pos.z.floor() as i32;
+            let spot_open = self.res.facts().is_air(self.world.block(bx, by, bz));
+            if let Some(egg_id) = egg_block_id
+                && spot_open
+                && let Some(egg_state) = self.pack.assets.registry.default_state(egg_id)
+            {
+                self.with_level(|b, level, ticks| {
+                    b.set_block(level, ticks, BlockPos::new(bx, by, bz), egg_state, 276);
+                });
+                self.emit_sound(
+                    "ec_ad:mob.dino.egg.lay",
+                    [pos.x, pos.y + 0.5, pos.z],
+                    1.0,
+                    1.0,
+                );
+            } else {
+                let _ = self.spawn_alexs_mob_at(kind, pos, true);
+            }
             self.spawn_mob_particles(ParticleType::Heart, [pos.x, pos.y + 0.8, pos.z], 0.5, 6);
         }
         for id in dead_ids {
