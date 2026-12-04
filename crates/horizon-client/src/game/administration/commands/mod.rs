@@ -255,6 +255,9 @@ impl Game<'_> {
         if trimmed == "waystones" || trimmed.starts_with("waystones ") {
             return self.cmd_waystones(trimmed);
         }
+        if trimmed == "relics" || trimmed.starts_with("relics ") {
+            return self.cmd_relics(trimmed);
+        }
         self.with_command_frame(|game| {
             let d = game.ui.dispatcher.0.clone();
             let parse = d.parse(command, &game.ui.registries);

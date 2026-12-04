@@ -1,1 +1,9 @@
-{"replace":false,"values":[]}
+{
+    "replace":  false,
+    "values":  [
+                   {
+                       "id":  "relics:experience_disperser",
+                       "required":  false
+                   }
+               ]
+}

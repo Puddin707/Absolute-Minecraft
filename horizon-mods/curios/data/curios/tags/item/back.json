@@ -1,1 +1,21 @@
-{"replace":false,"values":[]}
+{
+    "replace":  false,
+    "values":  [
+                   {
+                       "id":  "relics:midnight_mantle",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:leafy_mantle",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:glitchy_mantle",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:ghostly_mantle",
+                       "required":  false
+                   }
+               ]
+}

@@ -1,1 +1,13 @@
-{"replace":false,"values":[]}
+{
+    "replace":  false,
+    "values":  [
+                   {
+                       "id":  "relics:reflective_necklace",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:jellyfish_necklace",
+                       "required":  false
+                   }
+               ]
+}

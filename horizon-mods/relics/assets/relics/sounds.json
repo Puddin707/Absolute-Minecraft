@@ -1,0 +1,101 @@
+{
+    "ricochet": {
+        "category": "master",
+        "sounds": [ { "name": "relics:ricochet" } ]
+    },
+    "throw": {
+        "category": "master",
+        "sounds": [ { "name": "relics:throw" } ]
+    },
+    "arrow_rain": {
+        "category": "master",
+        "sounds": [ { "name": "relics:arrow_rain" } ]
+    },
+    "spurt": {
+        "category": "master",
+        "sounds": [ { "name": "relics:spurt" } ]
+    },
+    "leap": {
+        "category": "master",
+        "sounds": [ { "name": "relics:leap" } ]
+    },
+    "powered_arrow": {
+        "category": "master",
+        "sounds": [ { "name": "relics:powered_arrow" } ]
+    },
+    "table_upgrade": {
+        "category": "master",
+        "sounds": [ { "name": "relics:table_upgrade" } ]
+    },
+    "table_reroll": {
+        "category": "master",
+        "sounds": [ { "name": "relics:table_reroll" } ]
+    },
+    "table_reset": {
+        "category": "master",
+        "sounds": [ { "name": "relics:table_reset" } ]
+    },
+    "ability_locked": {
+        "category": "master",
+        "sounds": [ { "name": "relics:ability_locked" } ]
+    },
+    "ability_cooldown": {
+        "category": "master",
+        "sounds": [ { "name": "relics:ability_cooldown" } ]
+    },
+    "ability_cast": {
+        "category": "master",
+        "sounds": [ { "name": "relics:ability_cast" } ]
+    },
+    "disconnect_stars": {
+        "category": "master",
+        "sounds": [ { "name": "relics:disconnect_stars" } ]
+    },
+    "connect_stars": {
+        "category": "master",
+        "sounds": [ { "name": "relics:connect_stars" } ]
+    },
+    "finish_research": {
+        "category": "master",
+        "sounds": [ { "name": "relics:finish_research" } ]
+    },
+    "spring_boing": {
+        "category": "master",
+        "sounds": [ { "name": "relics:spring_boing" } ]
+    },
+    "falling_star_fall": {
+        "category": "master",
+        "sounds": [ { "name": "relics:falling_star_fall" } ]
+    },
+    "logo_inflate": {
+        "category": "master",
+        "sounds": [ { "name": "relics:logo_inflate" } ]
+    },
+    "logo_explosion": {
+        "category": "master",
+        "sounds": [ { "name": "relics:logo_explosion" } ]
+    },
+    "shield_of_retaliation_deflect": {
+        "category": "players",
+        "sounds": [
+            { "name": "relics:shield_of_retaliation/deflect1" },
+            { "name": "relics:shield_of_retaliation/deflect2" },
+            { "name": "relics:shield_of_retaliation/deflect3" },
+            { "name": "relics:shield_of_retaliation/deflect4" }
+        ]
+    },
+    "shield_of_retaliation_projectile": {
+        "category": "players",
+        "sounds": [
+            { "name": "relics:shield_of_retaliation/projectile1" },
+            { "name": "relics:shield_of_retaliation/projectile2" },
+            { "name": "relics:shield_of_retaliation/projectile3" },
+            { "name": "relics:shield_of_retaliation/projectile4" },
+            { "name": "relics:shield_of_retaliation/projectile5" }
+        ]
+    },
+    "shield_of_retaliation_release": {
+        "category": "players",
+        "sounds": [ { "name": "relics:shield_of_retaliation/release" } ]
+    }
+}

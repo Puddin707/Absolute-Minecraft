@@ -1,1 +1,17 @@
-{"replace":false,"values":[]}
+{
+    "replace":  false,
+    "values":  [
+                   {
+                       "id":  "relics:roller_skate",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:springy_boot",
+                       "required":  false
+                   },
+                   {
+                       "id":  "relics:cut_glass_boot",
+                       "required":  false
+                   }
+               ]
+}

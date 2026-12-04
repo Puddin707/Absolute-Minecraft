@@ -1,1 +1,9 @@
-{"replace":false,"values":[]}
+{
+    "replace":  false,
+    "values":  [
+                   {
+                       "id":  "relics:ring_of_the_seven_deadly_sins",
+                       "required":  false
+                   }
+               ]
+}

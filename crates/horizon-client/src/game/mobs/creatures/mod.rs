@@ -1884,6 +1884,7 @@ impl Game<'_> {
         // would drop, whoever killed the mob. Experience the catalyst takes is
         // never dropped, so living_experience_drop does not hear of it.
         self.sculk_mob_died(m);
+        self.on_relics_mob_died(m, by_player);
         let mut catalyst_xp = 0;
         let consumed =
             self.catalyst_takes_experience([m.position.x, m.position.y, m.position.z], |_| {
@@ -4472,8 +4473,12 @@ impl Game<'_> {
             .iter()
             .any(|h| h.cancel_player_hurt.is_some_and(|f| f(self, damage_type)))
             || self.artifacts_cancel_player_hurt(damage_type)
-            || self.relics_cancel_player_hurt(damage_type)
+            || self.relics_cancel_player_hurt_with_attacker(damage_type, attacker.or(owner))
         {
+            return false;
+        }
+        let amount = self.relics_modify_incoming_damage(amount, damage_type, attacker.or(owner));
+        if amount <= 0.0 {
             return false;
         }
         let events_before = self.player.as_ref().map_or(0, |p| p.events.len());
@@ -4555,7 +4560,10 @@ impl Game<'_> {
                     .iter()
                     .any(|h| h.try_player_death_totem.is_some_and(|f| f(self)));
                 if !saved_by_hook {
-                    let _ = self.try_artifacts_chorus_totem();
+                    let saved_art = self.try_artifacts_chorus_totem();
+                    if !saved_art {
+                        let _ = self.try_relics_death_prevention(attacker.or(owner));
+                    }
                 }
                 if self
                     .player
