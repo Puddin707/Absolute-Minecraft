@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:nether_portal",
+  "item": false,
+  "state_properties": {
+    "facing": { "type": "enum", "values": ["north", "south", "east", "west"] },
+    "half": { "type": "enum", "values": ["lower", "upper"] }
+  },
+  "default_state": { "facing": "north", "half": "lower" },
+  "shapes": {
+    "default": [[0.0, 0.0, 0.375, 1.0, 1.0, 0.625]]
+  },
+  "collision_shapes": {
+    "default": []
+  },
+  "properties": {
+    "hardness": -1.0,
+    "explosion_resistance": 3600000.0,
+    "light": 10,
+    "requires_tool": false,
+    "sounds": "minecraft:glass",
+    "occludes": false
+  }
+}

@@ -4545,6 +4545,7 @@ impl Game<'_> {
             }
             self.on_artifacts_player_hurt(damage_type, attacker.or(owner), o.dealt);
             self.on_relics_player_hurt(attacker.or(owner), o.dealt);
+            self.on_waystones_player_hurt();
             if self
                 .player
                 .as_ref()
@@ -4555,6 +4556,13 @@ impl Game<'_> {
                     .any(|h| h.try_player_death_totem.is_some_and(|f| f(self)));
                 if !saved_by_hook {
                     let _ = self.try_artifacts_chorus_totem();
+                }
+                if self
+                    .player
+                    .as_ref()
+                    .is_some_and(|p| p.health.dead_or_dying())
+                {
+                    self.try_waystones_epitaph_on_death();
                 }
             }
         }

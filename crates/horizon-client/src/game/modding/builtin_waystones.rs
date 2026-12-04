@@ -5,7 +5,8 @@
 
 use crate::game::{BlockStateId, Dim, Fluid, Game, Hit};
 use horizon_client::{
-    actions::Action as Mapping, hud::HudBatch, items::ItemStack, lang, text::Text, ui,
+    actions::Action as Mapping, effects::EffectInstance, hud::HudBatch, items::ItemStack, lang,
+    mobs::leash::Holder as LeashHolder, particles::ParticleType, text::Text, ui,
 };
 use horizon_core::{
     geometry::Vec3,
@@ -37,6 +38,10 @@ pub enum WaystoneKind {
     Portstone { scope: Option<String> },
     /// 1-block flat Warp Plate (links point-to-point via Attuned Shards).
     WarpPlate,
+    /// Temporary 2-block `waystones:warp_portal` spawned by `waystones:portal_scroll`.
+    WarpPortal,
+    /// Temporary `waystones:fleeting_memorial` spawned on death by `waystones:epitaph`.
+    FleetingMemorial,
 }
 
 impl WaystoneKind {
@@ -47,6 +52,8 @@ impl WaystoneKind {
             Self::Portstone { scope: Some(c) } => format!("portstone:{c}"),
             Self::Portstone { scope: None } => "portstone".to_owned(),
             Self::WarpPlate => "warp_plate".to_owned(),
+            Self::WarpPortal => "warp_portal".to_owned(),
+            Self::FleetingMemorial => "fleeting_memorial".to_owned(),
         }
     }
 
@@ -54,6 +61,10 @@ impl WaystoneKind {
         let k = entry.kind.as_str();
         if k == "warp_plate" {
             Self::WarpPlate
+        } else if k == "warp_portal" {
+            Self::WarpPortal
+        } else if k == "fleeting_memorial" {
+            Self::FleetingMemorial
         } else if let Some(color) = k.strip_prefix("sharestone:") {
             Self::Sharestone {
                 color: color.to_owned(),
@@ -85,7 +96,26 @@ pub enum WaystoneUiFilter {
     SharestoneColor(String),
 }
 
-/// Represents an activated Waystone, Sharestone, or Warp Plate in the world.
+/// A named, colored Waystone group (`WaystoneGroupImpl` in TwelveIterations/Waystones).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WaystoneGroup {
+    pub id: String,
+    pub name: String,
+    pub color: u32,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+/// Active temporary 2-block `waystones:warp_portal` spawned by `waystones:portal_scroll`.
+#[derive(Clone, Debug)]
+pub struct ActiveWarpPortal {
+    pub pos: [i32; 3],
+    pub dimension: String,
+    pub target_id: u64,
+    pub remaining_ticks: u32,
+}
+
+/// Represents an activated Waystone, Sharestone, Warp Plate, or Fleeting Memorial in the world.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WaystoneEntry {
     pub id: u64,
@@ -100,18 +130,61 @@ pub struct WaystoneEntry {
     pub target_crumbling: bool,
     #[serde(default)]
     pub attuning_ticks: Option<u32>,
+    /// Installed `warp_modifiers/*` item IDs (up to 4 per Waystone / Warp Plate).
+    #[serde(default)]
+    pub modifiers: Vec<String>,
+    /// Optional assigned `WaystoneGroup.id`.
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 /// Global Waystones state per world.
 #[derive(Clone, Debug, Default)]
 pub struct WaystoneState {
     pub waystones: Vec<WaystoneEntry>,
+    pub groups: Vec<WaystoneGroup>,
+    pub active_portals: Vec<ActiveWarpPortal>,
     pub loaded: bool,
     pub sync_epoch: u64,
     pub warp_stone_cooldown: u32,
     pub warp_plate_charge_ticks: u32,
     pub warp_plate_cooldown: u32,
     pub warp_plate_hint_pos: Option<[i32; 3]>,
+    pub portal_cooldown: u32,
+    pub feather_cooldown: u32,
+    pub round_robin_cursor: usize,
+}
+
+/// Palette of authentic Waystone group label colors (`GroupColor.java`).
+const WAYSTONE_GROUP_COLORS: &[(u32, &str)] = &[
+    (0xFFFF_FFFF, "color.waystones.group.white"),
+    (0xFFFF_AA00, "color.waystones.group.gold"),
+    (0xFF55_FFFF, "color.waystones.group.aqua"),
+    (0xFF55_FF55, "color.waystones.group.green"),
+    (0xFFFF_55FF, "color.waystones.group.light_purple"),
+    (0xFFFF_FF55, "color.waystones.group.yellow"),
+    (0xFFFF_5555, "color.waystones.group.red"),
+    (0xFF55_55FF, "color.waystones.group.blue"),
+];
+
+/// Maps any item in the 13 `data/waystones/tags/item/warp_modifiers/*.json` tags to its modifier key.
+pub fn classify_warp_modifier(item_id: &str) -> Option<&'static str> {
+    match item_id {
+        "minecraft:diamond" => Some("amplifies"),
+        "minecraft:ink_sac" => Some("blinds"),
+        "minecraft:milk_bucket" | "minecraft:honey_block" => Some("cures"),
+        "minecraft:feather" => Some("feather_falls"),
+        "minecraft:poisonous_potato" => Some("poisons"),
+        "minecraft:quartz" => Some("prefers_round_robin"),
+        "minecraft:spider_eye" => Some("prefers_single_use"),
+        "minecraft:redstone_torch" => Some("redstone_sensitive"),
+        "minecraft:magma_cream" => Some("resists_fire"),
+        "minecraft:blaze_powder" => Some("sets_on_fire"),
+        "minecraft:slime_ball" => Some("slows_down_warp_plate"),
+        "minecraft:amethyst_shard" => Some("speeds_up_warp_plate"),
+        "minecraft:wither_rose" => Some("withers"),
+        _ => None,
+    }
 }
 
 /// Sort mode matching `WaystoneSortMode` in `TwelveIterations/Waystones`.
@@ -147,6 +220,8 @@ pub struct WaystoneUi {
     pub from_name: Option<String>,
     pub from_item: bool,
     pub item_offhand: bool,
+    /// True when opened by `waystones:portal_scroll` (spawns a `waystones:warp_portal` instead of direct warp).
+    pub portal_mode: bool,
     pub filter: WaystoneUiFilter,
     pub page: usize,
     pub renaming: Option<(u64, String)>,
@@ -154,6 +229,14 @@ pub struct WaystoneUi {
     pub search_focused: bool,
     pub sort_mode: WaystoneSortMode,
     pub manage_mode: bool,
+    /// Optional active group filter (`WaystoneGroup.id`).
+    pub selected_group: Option<String>,
+    /// True when showing `ManageWaystoneGroupsScreen`.
+    pub managing_groups: bool,
+    /// When creating/editing a group: `(existing_id_or_none, name_buffer, color_index)`.
+    pub editing_group: Option<(Option<String>, String, usize)>,
+    /// When managing modifiers on a Waystone (`WaystoneModifierScreen`): target `WaystoneEntry.id`.
+    pub editing_modifiers: Option<u64>,
 }
 
 const IMAGE_WIDTH: f32 = 270.0;
@@ -210,6 +293,12 @@ impl Game<'_> {
         if path == "warp_plate" {
             return Some(WaystoneKind::WarpPlate);
         }
+        if path == "warp_portal" {
+            return Some(WaystoneKind::WarpPortal);
+        }
+        if path == "fleeting_memorial" {
+            return Some(WaystoneKind::FleetingMemorial);
+        }
         if path == "portstone" {
             return Some(WaystoneKind::Portstone { scope: None });
         }
@@ -236,7 +325,10 @@ impl Game<'_> {
         let Some(kind) = Self::classify_waystone_block_name(item_id) else {
             return false;
         };
-        !matches!(kind, WaystoneKind::WarpPlate)
+        !matches!(
+            kind,
+            WaystoneKind::WarpPlate | WaystoneKind::FleetingMemorial
+        )
     }
 
     /// Maps a block id (including `_top` or `_active`) back to its inventory item id.
@@ -274,6 +366,8 @@ impl Game<'_> {
             WaystoneKind::Portstone { scope: Some(c) } => format!("block.waystones.{c}_portstone"),
             WaystoneKind::Portstone { scope: None } => "block.waystones.portstone".to_owned(),
             WaystoneKind::WarpPlate => "block.waystones.warp_plate".to_owned(),
+            WaystoneKind::WarpPortal => "block.waystones.warp_portal".to_owned(),
+            WaystoneKind::FleetingMemorial => "block.waystones.fleeting_memorial".to_owned(),
         };
         lang::get(&key)
     }
@@ -514,9 +608,16 @@ impl Game<'_> {
                 break;
             }
         }
+        let groups_path = root.join("waystones_groups.json");
+        if groups_path.exists()
+            && let Ok(bytes) = std::fs::read(&groups_path)
+            && let Ok(groups) = serde_json::from_slice::<Vec<WaystoneGroup>>(&bytes)
+        {
+            self.waystone_state.groups = groups;
+        }
     }
 
-    /// Saves the current waystones list to `waystones.json` and notifies peer client/server threads.
+    /// Saves the current waystones list (and groups) to disk and notifies peer client/server threads.
     pub fn save_waystones_to_disk(&mut self) {
         let root = self.world_save_root();
         if !root.as_os_str().is_empty()
@@ -530,6 +631,9 @@ impl Game<'_> {
             let dim_dir = root.join("dimensions");
             if dim_dir.exists() {
                 let _ = std::fs::write(dim_dir.join("waystones.json"), &bytes);
+            }
+            if let Ok(gbytes) = serde_json::to_vec_pretty(&self.waystone_state.groups) {
+                let _ = std::fs::write(root.join("waystones_groups.json"), &gbytes);
             }
         }
         let next = WAYSTONE_SYNC_EPOCH.fetch_add(1, Ordering::AcqRel) + 1;
@@ -549,7 +653,10 @@ impl Game<'_> {
         let state = self.world.block(pos[0], pos[1], pos[2]);
         let name = &*self.res.facts().get(state).name;
         let kind = Self::classify_waystone_block_name(name)?;
-        if matches!(kind, WaystoneKind::WarpPlate) {
+        if matches!(
+            kind,
+            WaystoneKind::WarpPlate | WaystoneKind::FleetingMemorial
+        ) {
             return Some(pos);
         }
         // Check legacy `_top` block name or `half=upper` block state property.
@@ -569,7 +676,7 @@ impl Game<'_> {
         Some(pos)
     }
 
-    /// Checks if an item stack is a Waystones warp/scroll item used in hand.
+    /// Checks if an item stack is a Waystones warp/scroll/feather item used in hand.
     pub fn is_waystone_item(&self, stack: &ItemStack) -> bool {
         let item_id = &*stack.item;
         matches!(
@@ -580,6 +687,7 @@ impl Game<'_> {
                 | "waystones:portal_scroll"
                 | "waystones:blank_scroll"
                 | "waystones:warp_stone"
+                | "waystones:twinbound_feather"
         ) || item_id.ends_with("_warp_stone")
     }
 
@@ -703,6 +811,8 @@ impl Game<'_> {
             target_id: None,
             target_crumbling: false,
             attuning_ticks: None,
+            modifiers: Vec::new(),
+            group: None,
         });
         self.save_waystones_to_disk();
         self.waystone_state.waystones.len() - 1
@@ -740,9 +850,36 @@ impl Game<'_> {
 
         self.ensure_waystones_loaded();
 
-        // 1. Warp Plate interaction
+        // 1. Warp Plate interaction (supports Shift+Right-click to toggle warp_modifiers/* items!)
         if matches!(kind, WaystoneKind::WarpPlate) {
+            if is_sneaking
+                && let Some(stack) = held_snapshot.as_ref()
+                && classify_warp_modifier(&stack.item).is_some()
+            {
+                let idx = self.ensure_special_waystone_registered(pos, &kind);
+                let wid = self.waystone_state.waystones[idx].id;
+                if self.toggle_waystone_modifier_from_hand(wid, &stack.item, is_window) {
+                    return Ok(true);
+                }
+            }
             return self.interact_warp_plate(pos, held_snapshot.as_ref(), is_sneaking, is_window);
+        }
+
+        // 1b. Warp Portal & Fleeting Memorial block interaction
+        if matches!(kind, WaystoneKind::WarpPortal) {
+            if let Some(portal) = self
+                .waystone_state
+                .active_portals
+                .iter()
+                .find(|p| p.pos == pos && p.dimension == self.dim.id())
+                .cloned()
+            {
+                self.teleport_to_waystone(portal.target_id);
+            }
+            return Ok(true);
+        }
+        if matches!(kind, WaystoneKind::FleetingMemorial) {
+            return Ok(true);
         }
 
         // 2. Portstone interaction (never added to waystones list; opens selection UI only)
@@ -806,6 +943,8 @@ impl Game<'_> {
                     target_id: None,
                     target_crumbling: false,
                     attuning_ticks: None,
+                    modifiers: Vec::new(),
+                    group: None,
                 };
                 self.waystone_state.waystones.push(entry);
                 self.save_waystones_to_disk();
@@ -830,6 +969,15 @@ impl Game<'_> {
                 // Already activated! Ensure glowing active blocks
                 self.activate_waystone_blocks(pos);
                 let entry = self.waystone_state.waystones[idx].clone();
+
+                // Check Shift+Right-click warp modifier attachment on activated Waystone
+                if is_sneaking
+                    && let Some(stack) = held_snapshot.as_ref()
+                    && classify_warp_modifier(&stack.item).is_some()
+                    && self.toggle_waystone_modifier_from_hand(entry.id, &stack.item, is_window)
+                {
+                    return Ok(true);
+                }
 
                 // Check scroll binding (Blank Scroll or Bound Scroll)
                 if let Some(stack) = held_snapshot.as_ref()
@@ -1064,6 +1212,10 @@ impl Game<'_> {
             return Ok(false);
         }
 
+        if item_id == "waystones:twinbound_feather" {
+            return Ok(self.use_twinbound_feather(stack, is_window));
+        }
+
         if item_id == "waystones:blank_scroll" {
             if is_window {
                 let tip = Self::tr_waystone_fmt("tooltip.waystones.blank_scroll", &[]);
@@ -1192,6 +1344,15 @@ impl Game<'_> {
             return Ok(true);
         }
 
+        let is_portal_scroll = item_id == "waystones:portal_scroll";
+        if is_portal_scroll && self.find_warp_portal_pos().is_none() {
+            if is_window {
+                let msg = Self::tr_waystone_fmt("chat.waystones.warp_portal_no_space", &[]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}4{msg}")));
+            }
+            return Ok(true);
+        }
+
         if is_window {
             let sound = if is_stone {
                 "minecraft:block.portal.trigger"
@@ -1200,15 +1361,21 @@ impl Game<'_> {
             };
             self.audio.play(sound, None, 0.4, 1.5);
             self.open_waystone_ui_filtered(None, None, true, filter);
+            if is_portal_scroll && let Some(ui) = self.waystone_ui.as_mut() {
+                ui.portal_mode = true;
+            }
         }
         Ok(true)
     }
 
     fn matches_ui_filter(entry: &WaystoneEntry, filter: &WaystoneUiFilter) -> bool {
         match (WaystoneKind::from_entry(entry), filter) {
-            (WaystoneKind::Waystone { .. }, WaystoneUiFilter::Waystones) => true,
+            (
+                WaystoneKind::Waystone { .. } | WaystoneKind::FleetingMemorial,
+                WaystoneUiFilter::Waystones,
+            ) => true,
             (WaystoneKind::Sharestone { color }, WaystoneUiFilter::SharestoneColor(want)) => {
-                &color == want
+                color != "ruined" && &color == want
             }
             _ => false,
         }
@@ -1259,6 +1426,7 @@ impl Game<'_> {
             from_name,
             from_item,
             item_offhand,
+            portal_mode: false,
             filter,
             page: 0,
             renaming: None,
@@ -1266,8 +1434,634 @@ impl Game<'_> {
             search_focused: false,
             sort_mode: WaystoneSortMode::Distance,
             manage_mode: false,
+            selected_group: None,
+            managing_groups: false,
+            editing_group: None,
+            editing_modifiers: None,
         });
         self.set_screen(crate::game::Screen::Waystone);
+    }
+
+    /// Toggles a `warp_modifiers/*` item on a Waystone or Warp Plate (max 4 modifiers).
+    pub(in crate::game) fn toggle_waystone_modifier_from_hand(
+        &mut self,
+        waystone_id: u64,
+        item_id: &str,
+        is_window: bool,
+    ) -> bool {
+        if classify_warp_modifier(item_id).is_none() {
+            return false;
+        }
+        let Some(idx) = self
+            .waystone_state
+            .waystones
+            .iter()
+            .position(|w| w.id == waystone_id)
+        else {
+            return false;
+        };
+
+        let existing = self.waystone_state.waystones[idx]
+            .modifiers
+            .iter()
+            .position(|m| m == item_id);
+
+        if let Some(m_idx) = existing {
+            self.waystone_state.waystones[idx].modifiers.remove(m_idx);
+            if !self.creative {
+                self.give_or_drop(ItemStack::new(item_id, 1));
+            }
+            if is_window {
+                self.audio
+                    .play("minecraft:entity.item.pickup", None, 0.7, 1.0);
+            }
+        } else {
+            if self.waystone_state.waystones[idx].modifiers.len() >= 4 {
+                return false;
+            }
+            self.waystone_state.waystones[idx]
+                .modifiers
+                .push(item_id.to_owned());
+            if !self.creative {
+                self.consume_held();
+            }
+            if is_window {
+                self.audio
+                    .play("minecraft:block.amethyst_block.chime", None, 0.9, 1.2);
+            }
+        }
+
+        let count = self.waystone_state.waystones[idx].modifiers.len();
+        self.save_waystones_to_disk();
+        if is_window {
+            let msg = if count == 0 {
+                Self::tr_waystone_fmt("gui.waystones.waystone_settings.no_modifiers_active", &[])
+            } else {
+                let count_s = count.to_string();
+                Self::tr_waystone_fmt(
+                    "gui.waystones.waystone_settings.modifiers_active",
+                    &[&count_s],
+                )
+            };
+            self.send_overlay_message(Text::literal(format!("\u{00a7}b{msg}")));
+        }
+        true
+    }
+
+    /// Applies all status/arrival effects from installed `warp_modifiers/*` items.
+    pub(in crate::game) fn apply_waystone_modifiers(&mut self, modifiers: &[String]) {
+        if modifiers.is_empty() {
+            return;
+        }
+        let has = |tag: &str| {
+            modifiers
+                .iter()
+                .any(|m| classify_warp_modifier(m) == Some(tag))
+        };
+        let amp: i32 = if has("amplifies") { 1 } else { 0 };
+
+        if has("cures") {
+            let before = self.potions.effects.list.len();
+            self.potions.effects.list.retain(|e| {
+                !matches!(
+                    e.id,
+                    "blindness"
+                        | "poison"
+                        | "wither"
+                        | "weakness"
+                        | "slowness"
+                        | "mining_fatigue"
+                        | "hunger"
+                        | "nausea"
+                        | "darkness"
+                        | "levitation"
+                        | "oozing"
+                        | "weaving"
+                        | "wind_charged"
+                        | "infested"
+                )
+            });
+            if self.potions.effects.list.len() != before {
+                self.apply_effect_status();
+            }
+        }
+        if has("feather_falls") {
+            self.add_player_effect(EffectInstance::new("slow_falling", 200, amp));
+        }
+        if has("resists_fire") {
+            self.add_player_effect(EffectInstance::new("fire_resistance", 300, amp));
+        }
+        if has("blinds") {
+            self.add_player_effect(EffectInstance::new("blindness", 100, amp));
+        }
+        if has("poisons") {
+            self.add_player_effect(EffectInstance::new("poison", 100, amp));
+        }
+        if has("withers") {
+            self.add_player_effect(EffectInstance::new("wither", 100, amp));
+        }
+        if has("sets_on_fire")
+            && let Some(p) = self.player.as_mut()
+        {
+            p.set_remaining_fire_ticks(p.fire_ticks.max(100));
+        }
+    }
+
+    /// Checks whether any orthogonal neighbor of `pos` supplies a redstone signal.
+    fn is_pos_redstone_powered(&self, pos: [i32; 3]) -> bool {
+        const OFFSETS: [[i32; 3]; 6] = [
+            [1, 0, 0],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+        ];
+        for [dx, dy, dz] in OFFSETS {
+            let state = self.world.block(pos[0] + dx, pos[1] + dy, pos[2] + dz);
+            let name = self.res.facts().get(state).name.as_ref();
+            if matches!(
+                name,
+                "minecraft:redstone_block"
+                    | "minecraft:redstone_torch"
+                    | "minecraft:redstone_wall_torch"
+            ) {
+                return true;
+            }
+            if let Some(bs) = self.pack.assets.registry.state(state) {
+                if bs.properties.get("powered").map(String::as_str) == Some("true") {
+                    return true;
+                }
+                if bs
+                    .properties
+                    .get("power")
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .is_some_and(|p| p > 0)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Finds a valid 3-block vertical clearance over solid ground in front of the player
+    /// (matching `WarpPortalManager.findPortalPos`).
+    fn find_warp_portal_pos(&self) -> Option<[i32; 3]> {
+        let p = self.player.as_ref()?;
+        let yaw = f64::from(p.yaw).to_radians();
+        let (dx, dz) = (-yaw.sin(), yaw.cos());
+        let facts = self.res.facts();
+        for distance in [3.0_f64, 4.0, 2.0] {
+            let cx = (p.position.x + dx * distance).floor() as i32;
+            let cz = (p.position.z + dz * distance).floor() as i32;
+            let start_y = p.position.y.floor() as i32 + 2;
+            for dy in 0..=5 {
+                let y = start_y - dy;
+                if !self.world.shape.contains_y(y - 1) || !self.world.shape.contains_y(y + 2) {
+                    continue;
+                }
+                let below = self.world.block(cx, y - 1, cz);
+                if !facts.get(below).full_collision {
+                    continue;
+                }
+                let clear = (0..=2).all(|oy| {
+                    let s = self.world.block(cx, y + oy, cz);
+                    facts.is_air(s) || facts.get(s).replaceable
+                });
+                if clear {
+                    return Some([cx, y, cz]);
+                }
+            }
+        }
+        None
+    }
+
+    /// Places a temporary 2-block `waystones:warp_portal` leading to `target_id`.
+    fn spawn_warp_portal(&mut self, target_id: u64) -> bool {
+        let Some(pos) = self.find_warp_portal_pos() else {
+            return false;
+        };
+        let Some(base_state) = self
+            .pack
+            .assets
+            .registry
+            .default_state("waystones:warp_portal")
+        else {
+            return false;
+        };
+        let yaw = self.player.as_ref().map_or(0.0, |p| p.yaw);
+        let facing = Self::waystone_placement_facing(yaw);
+        let lower = self
+            .with_props(base_state, &[("facing", facing), ("half", "lower")])
+            .unwrap_or(base_state);
+        let upper = self
+            .with_props(base_state, &[("facing", facing), ("half", "upper")])
+            .unwrap_or(base_state);
+
+        self.set_waystone_pair(pos, lower, upper);
+        if self.remote.is_some()
+            && let Some(server) = self.integrated.as_ref()
+        {
+            server.post(move |g| {
+                g.set_waystone_pair(pos, lower, upper);
+            });
+        }
+
+        let dim = self.dim.id().to_owned();
+        self.waystone_state
+            .active_portals
+            .retain(|p| !(p.pos == pos && p.dimension == dim));
+        self.waystone_state.active_portals.push(ActiveWarpPortal {
+            pos,
+            dimension: dim,
+            target_id,
+            remaining_ticks: 600,
+        });
+
+        self.audio.play(
+            "minecraft:block.portal.travel",
+            Some([
+                pos[0] as f64 + 0.5,
+                pos[1] as f64 + 1.0,
+                pos[2] as f64 + 0.5,
+            ]),
+            0.25,
+            1.4,
+        );
+        self.spawn_mob_particles(
+            ParticleType::Portal,
+            [
+                pos[0] as f64 + 0.5,
+                pos[1] as f64 + 1.0,
+                pos[2] as f64 + 0.5,
+            ],
+            0.7,
+            32,
+        );
+        true
+    }
+
+    fn clear_single_block_everywhere(&mut self, pos: [i32; 3]) {
+        let air = self.world.air;
+        let bpos = BlockPos::new(pos[0], pos[1], pos[2]);
+        if !self.is_waystone_window() || self.remote.is_none() {
+            self.with_level(|b, level, ticks| b.set_block(level, ticks, bpos, air, 3));
+            self.set_block(pos, air.0 as i32, false);
+            let _ = self.process_level_events();
+        } else {
+            self.set_block(pos, air.0 as i32, false);
+            if let Some(server) = self.integrated.as_ref() {
+                server.post(move |g| {
+                    let air_s = g.world.air;
+                    let bp = BlockPos::new(pos[0], pos[1], pos[2]);
+                    g.with_level(|b, level, ticks| b.set_block(level, ticks, bp, air_s, 3));
+                    g.set_block(pos, air_s.0 as i32, false);
+                    let _ = g.process_level_events();
+                });
+            }
+        }
+    }
+
+    /// Handles `waystones:twinbound_feather` binding (to a nearby mob or current location)
+    /// and warping directly back to the bound target.
+    fn use_twinbound_feather(&mut self, stack: &ItemStack, is_window: bool) -> bool {
+        let is_sneaking = self.keys.held(Mapping::Sneak);
+        let bound_data = stack.custom_data().and_then(|d| {
+            let x = match d.get(&JavaString::from("feather_x")) {
+                Some(Tag::Int(v)) => *v,
+                _ => return None,
+            };
+            let y = match d.get(&JavaString::from("feather_y")) {
+                Some(Tag::Int(v)) => *v,
+                _ => return None,
+            };
+            let z = match d.get(&JavaString::from("feather_z")) {
+                Some(Tag::Int(v)) => *v,
+                _ => return None,
+            };
+            let dim = match d.get(&JavaString::from("feather_dim")) {
+                Some(Tag::String(s)) => s.to_string().unwrap_or_else(|_| self.dim.id().to_owned()),
+                _ => self.dim.id().to_owned(),
+            };
+            let name = match d.get(&JavaString::from("feather_name")) {
+                Some(Tag::String(s)) => s
+                    .to_string()
+                    .unwrap_or_else(|_| lang::get("item.waystones.twinbound_feather")),
+                _ => lang::get("item.waystones.twinbound_feather"),
+            };
+            let mob_id = match d.get(&JavaString::from("feather_mob_id")) {
+                Some(Tag::Long(id)) => Some(*id as u32),
+                _ => None,
+            };
+            Some((mob_id, [x, y, z], dim, name))
+        });
+
+        if let Some((mob_id, saved_pos, saved_dim, target_name)) = bound_data
+            && !is_sneaking
+        {
+            if self.waystone_state.feather_cooldown > 0 {
+                if is_window {
+                    let secs = self
+                        .waystone_state
+                        .feather_cooldown
+                        .div_ceil(20)
+                        .to_string();
+                    let msg = Self::tr_waystone_fmt("tooltip.waystones.cooldown_left", &[&secs]);
+                    self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
+                }
+                return true;
+            }
+            let (dest_pos, dest_dim) = if let Some(mid) = mob_id
+                && let Some(m) = self.mobs.iter().find(|m| m.id == mid && m.alive())
+            {
+                (
+                    [
+                        m.position.x.floor() as i32,
+                        m.position.y.floor() as i32,
+                        m.position.z.floor() as i32,
+                    ],
+                    self.dim.id().to_owned(),
+                )
+            } else {
+                (saved_pos, saved_dim)
+            };
+
+            if is_window {
+                let synthetic = WaystoneEntry {
+                    id: 0,
+                    name: target_name.clone(),
+                    pos: dest_pos,
+                    dimension: dest_dim,
+                    kind: WaystoneKind::WarpPlate.serialize_tag(),
+                    target_id: None,
+                    target_crumbling: false,
+                    attuning_ticks: None,
+                    modifiers: Vec::new(),
+                    group: None,
+                };
+                self.teleport_to_waystone_direct(synthetic);
+                self.waystone_state.feather_cooldown = 200;
+                self.spawn_mob_particles(
+                    ParticleType::Heart,
+                    [
+                        dest_pos[0] as f64 + 0.5,
+                        dest_pos[1] as f64 + 1.2,
+                        dest_pos[2] as f64 + 0.5,
+                    ],
+                    0.5,
+                    8,
+                );
+                let msg = Self::tr_waystone_fmt("chat.waystones.teleported_to", &[&target_name]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}d{msg}")));
+            }
+            return true;
+        }
+
+        // Bind to nearest living mob in front/nearby (within 5 blocks) or player's current spot.
+        let Some(p) = self.player.as_ref() else {
+            return true;
+        };
+        let ppos = p.position;
+        let yaw = f64::from(p.yaw).to_radians();
+        let look = Vec3::new(-yaw.sin(), 0.0, yaw.cos());
+
+        let best_mob = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive())
+            .filter_map(|m| {
+                let d2 = m.position.distance_squared(ppos);
+                if d2 > 25.0 {
+                    return None;
+                }
+                let dir = Vec3::new(m.position.x - ppos.x, 0.0, m.position.z - ppos.z);
+                let len = (dir.x * dir.x + dir.z * dir.z).sqrt();
+                let aligned = len < 1.5 || (dir.x * look.x + dir.z * look.z) / len > 0.25;
+                aligned.then_some((d2, m.id, m.position, m.kind.id.clone()))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+
+        let (bind_mob_id, bind_pos, bind_name, particle_at) =
+            if let Some((_, mid, mpos, mkind)) = best_mob {
+                let nice_name = mkind
+                    .split_once(':')
+                    .map_or(mkind.as_str(), |(_, p)| p)
+                    .replace('_', " ");
+                (
+                    Some(mid),
+                    [
+                        mpos.x.floor() as i32,
+                        mpos.y.floor() as i32,
+                        mpos.z.floor() as i32,
+                    ],
+                    nice_name,
+                    [mpos.x, mpos.y + 1.0, mpos.z],
+                )
+            } else {
+                let pos = [
+                    ppos.x.floor() as i32,
+                    ppos.y.floor() as i32,
+                    ppos.z.floor() as i32,
+                ];
+                let name = format!("{}, {}, {}", pos[0], pos[1], pos[2]);
+                (None, pos, name, [ppos.x, ppos.y + 1.2, ppos.z])
+            };
+
+        let dim_id = self.dim.id().to_owned();
+        let prefix = lang::get("item.waystones.twinbound_feather");
+        if let Some(s) = self.held_mut() {
+            let mut compound = horizon_core::nbt::Compound::new();
+            if let Some(mid) = bind_mob_id {
+                compound.insert(
+                    JavaString::from("feather_mob_id"),
+                    Tag::Long(i64::from(mid)),
+                );
+            }
+            compound.insert(JavaString::from("feather_x"), Tag::Int(bind_pos[0]));
+            compound.insert(JavaString::from("feather_y"), Tag::Int(bind_pos[1]));
+            compound.insert(JavaString::from("feather_z"), Tag::Int(bind_pos[2]));
+            compound.insert(
+                JavaString::from("feather_dim"),
+                Tag::String(JavaString::from(dim_id.as_str())),
+            );
+            compound.insert(
+                JavaString::from("feather_name"),
+                Tag::String(JavaString::from(bind_name.as_str())),
+            );
+            s.data_mut()
+                .set_other("minecraft:custom_data", Some(Tag::Compound(compound)));
+            let title = format!("{prefix} ({bind_name})");
+            s.data_mut().set_other(
+                "minecraft:custom_name",
+                Some(Tag::String(JavaString::from(title.as_str()))),
+            );
+            s.data_mut()
+                .set_other("minecraft:enchantment_glint_override", Some(Tag::Byte(1)));
+        }
+
+        if is_window {
+            self.audio
+                .play("minecraft:block.enchantment_table.use", None, 0.9, 1.2);
+            self.spawn_mob_particles(ParticleType::Heart, particle_at, 0.4, 8);
+            let msg = Self::tr_waystone_fmt("chat.waystones.scroll_bound", &[&bind_name]);
+            self.send_overlay_message(Text::literal(format!("\u{00a7}d{msg}")));
+        }
+        true
+    }
+
+    /// `WarpDamageResetHandler`: interrupts active Waystone item use and Warp Plate charge on damage.
+    pub(in crate::game) fn on_waystones_player_hurt(&mut self) {
+        self.waystone_state.warp_plate_charge_ticks = 0;
+        let using_waystone = self
+            .use_start
+            .item
+            .as_ref()
+            .is_some_and(|s| self.is_waystone_item(s))
+            || self
+                .using
+                .and_then(|(slot, _)| self.stack_in(slot))
+                .is_some_and(|s| self.is_waystone_item(s));
+        if using_waystone {
+            self.stop_active_item_use();
+        }
+    }
+
+    /// `EpitaphDeathHandler` + `FleetingMemorialManager`: consumes 1 `waystones:epitaph` from
+    /// inventory/offhand on player death and spawns a single-use `waystones:fleeting_memorial`.
+    pub(in crate::game) fn try_waystones_epitaph_on_death(&mut self) -> bool {
+        let mut found_slot: Option<Option<usize>> = None;
+        for (i, slot) in self.inventory.iter().enumerate() {
+            if slot
+                .as_ref()
+                .is_some_and(|s| s.item.as_ref() == "waystones:epitaph")
+            {
+                found_slot = Some(Some(i));
+                break;
+            }
+        }
+        if found_slot.is_none()
+            && self
+                .offhand
+                .as_ref()
+                .is_some_and(|s| s.item.as_ref() == "waystones:epitaph")
+        {
+            found_slot = Some(None);
+        }
+        let Some(slot_ref) = found_slot else {
+            return false;
+        };
+        let Some(p) = self.player.as_ref() else {
+            return false;
+        };
+        let px = p.position.x.floor() as i32;
+        let py = p.position.y.floor() as i32;
+        let pz = p.position.z.floor() as i32;
+        let yaw = p.yaw;
+
+        let Some(base_state) = self
+            .pack
+            .assets
+            .registry
+            .default_state("waystones:fleeting_memorial")
+        else {
+            return false;
+        };
+
+        // Find replaceable spot near death position (prefer [px, py, pz]).
+        let facts = self.res.facts();
+        let mut place_pos = None;
+        for dy in [0i32, 1, -1, 2] {
+            for r in 0i32..=2 {
+                for dx in -r..=r {
+                    for dz in -r..=r {
+                        if dx.abs().max(dz.abs()) != r {
+                            continue;
+                        }
+                        let y = py + dy;
+                        if !self.world.shape.contains_y(y) {
+                            continue;
+                        }
+                        let s = self.world.block(px + dx, y, pz + dz);
+                        if facts.is_air(s) || facts.get(s).replaceable {
+                            place_pos = Some([px + dx, y, pz + dz]);
+                            break;
+                        }
+                    }
+                    if place_pos.is_some() {
+                        break;
+                    }
+                }
+                if place_pos.is_some() {
+                    break;
+                }
+            }
+            if place_pos.is_some() {
+                break;
+            }
+        }
+        let pos = place_pos.unwrap_or([px, py, pz]);
+
+        // Consume 1 Epitaph
+        let slot_mut = match slot_ref {
+            Some(i) => &mut self.inventory[i],
+            None => &mut self.offhand,
+        };
+        if let Some(s) = slot_mut.as_mut() {
+            if s.count > 1 {
+                s.count -= 1;
+            } else {
+                *slot_mut = None;
+            }
+        }
+
+        let facing = Self::waystone_placement_facing(yaw);
+        let mem_state = self
+            .with_props(base_state, &[("facing", facing)])
+            .unwrap_or(base_state);
+        let bpos = BlockPos::new(pos[0], pos[1], pos[2]);
+        self.with_level(|b, level, ticks| b.set_block(level, ticks, bpos, mem_state, 3));
+        self.set_block(pos, mem_state.0 as i32, false);
+        let _ = self.process_level_events();
+
+        self.ensure_waystones_loaded();
+        let id = self.next_unique_id();
+        let name = lang::get("block.waystones.fleeting_memorial");
+        self.waystone_state.waystones.push(WaystoneEntry {
+            id,
+            name,
+            pos,
+            dimension: self.dim.id().to_owned(),
+            kind: WaystoneKind::FleetingMemorial.serialize_tag(),
+            target_id: None,
+            target_crumbling: false,
+            attuning_ticks: None,
+            modifiers: Vec::new(),
+            group: None,
+        });
+        self.save_waystones_to_disk();
+
+        self.audio.play(
+            "minecraft:item.totem.use",
+            Some([
+                pos[0] as f64 + 0.5,
+                pos[1] as f64 + 0.5,
+                pos[2] as f64 + 0.5,
+            ]),
+            0.8,
+            1.2,
+        );
+        self.spawn_mob_particles(
+            ParticleType::SoulFireFlame,
+            [
+                pos[0] as f64 + 0.5,
+                pos[1] as f64 + 0.8,
+                pos[2] as f64 + 0.5,
+            ],
+            0.6,
+            24,
+        );
+        true
     }
 
     /// Closes the Waystone travel UI.
@@ -1280,9 +2074,14 @@ impl Game<'_> {
     }
 
     /// Direct silent teleportation to a destination Waystone (or Warp Plate when `exact_center` is used).
+    /// Also carries ridden mount and leashed mobs (`EntityTeleportBatch`), applies arrival modifiers,
+    /// and cleans up single-use `FleetingMemorial` blocks.
     pub fn teleport_to_waystone_direct(&mut self, dest: WaystoneEntry) {
         let curr_pos = self.player.as_ref().map(|p| p.position);
-        let is_plate = matches!(WaystoneKind::from_entry(&dest), WaystoneKind::WarpPlate);
+        let dest_kind = WaystoneKind::from_entry(&dest);
+        let is_plate = matches!(dest_kind, WaystoneKind::WarpPlate);
+        let is_memorial = matches!(dest_kind, WaystoneKind::FleetingMemorial);
+        let same_dim = dest.dimension == self.dim.id();
 
         if let Some(cp) = curr_pos {
             self.audio.play(
@@ -1300,7 +2099,7 @@ impl Game<'_> {
 
         if !is_plate {
             let mut found_adjacent = false;
-            if dest.dimension == self.dim.id() {
+            if same_dim {
                 for [ox, oz] in [[0, 1], [0, -1], [1, 0], [-1, 0]] {
                     let adj_x = dest.pos[0] + ox;
                     let adj_z = dest.pos[2] + oz;
@@ -1334,10 +2133,29 @@ impl Game<'_> {
         let target_vec = Vec3::new(spawn_x, spawn_y, spawn_z);
         let target_pos = [spawn_x, spawn_y, spawn_z];
 
+        // Collect ridden mount and nearby leashed mobs to transport alongside player (`EntityTeleportBatch`).
+        let mut carried_mob_ids: Vec<u32> = Vec::new();
+        if same_dim {
+            if let Some(mount_id) = self.riding {
+                carried_mob_ids.push(mount_id);
+            }
+            if let Some(origin) = curr_pos {
+                for m in &self.mobs {
+                    if m.alive()
+                        && m.extra.leash == Some(LeashHolder::Player)
+                        && m.position.distance_squared(origin) <= 256.0
+                        && !carried_mob_ids.contains(&m.id)
+                    {
+                        carried_mob_ids.push(m.id);
+                    }
+                }
+            }
+        }
+
         if self.remote.is_some() {
             // Silent server-thread teleport (NO `/tp` chat command!)
             self.remote_request_teleport_in_dim(target_pos, &dest.dimension);
-            if dest.dimension == self.dim.id() {
+            if same_dim {
                 if let Some(p) = self.player.as_mut() {
                     p.position = target_vec;
                     p.velocity = Vec3::ZERO;
@@ -1364,13 +2182,73 @@ impl Game<'_> {
             self.previous_position = target_vec;
         }
 
+        // Move ridden mount and leashed mobs to destination (both local and integrated server).
+        if same_dim && !carried_mob_ids.is_empty() {
+            let riding_id = self.riding;
+            let mut offset_idx = 0usize;
+            for m in &mut self.mobs {
+                if carried_mob_ids.contains(&m.id) && m.alive() {
+                    let pos = if Some(m.id) == riding_id {
+                        target_vec
+                    } else {
+                        let angle = (offset_idx as f64) * 1.3;
+                        offset_idx += 1;
+                        Vec3::new(
+                            target_vec.x + angle.cos() * 0.9,
+                            target_vec.y,
+                            target_vec.z + angle.sin() * 0.9,
+                        )
+                    };
+                    m.position = pos;
+                    m.velocity = Vec3::ZERO;
+                }
+            }
+            if self.remote.is_some()
+                && let Some(server) = self.integrated.as_ref()
+            {
+                let ids = carried_mob_ids.clone();
+                server.post(move |g| {
+                    let mut idx = 0usize;
+                    for m in &mut g.mobs {
+                        if ids.contains(&m.id) && m.alive() {
+                            let pos = if Some(m.id) == riding_id {
+                                target_vec
+                            } else {
+                                let angle = (idx as f64) * 1.3;
+                                idx += 1;
+                                Vec3::new(
+                                    target_vec.x + angle.cos() * 0.9,
+                                    target_vec.y,
+                                    target_vec.z + angle.sin() * 0.9,
+                                )
+                            };
+                            m.position = pos;
+                            m.velocity = Vec3::ZERO;
+                        }
+                    }
+                });
+            }
+        }
+
+        // Apply arrival Waystone / Warp Plate modifiers.
+        self.apply_waystone_modifiers(&dest.modifiers);
+
+        // `FleetingMemorialManager.removeAfterUse`: consume memorial after 1 warp.
+        if is_memorial {
+            self.waystone_state.waystones.retain(|w| w.id != dest.id);
+            self.save_waystones_to_disk();
+            if same_dim {
+                self.clear_single_block_everywhere(dest.pos);
+            }
+        }
+
         // Play arrival sound cleanly at listener (at: None) so teleport is clearly heard
         self.audio
             .play("minecraft:entity.enderman.teleport", None, 0.85, 1.0);
         self.enderman_teleport_particles(dest.pos, 0);
     }
 
-    /// Teleports the player safely to a target Waystone from the UI.
+    /// Teleports the player safely to a target Waystone from the UI (or spawns a Warp Portal).
     pub fn teleport_to_waystone(&mut self, target_id: u64) {
         let Some(dest) = self
             .waystone_state
@@ -1393,8 +2271,27 @@ impl Game<'_> {
 
         let from_item = self.waystone_ui.as_ref().is_some_and(|u| u.from_item);
         let item_offhand = self.waystone_ui.as_ref().is_some_and(|u| u.item_offhand);
+        let portal_mode = self.waystone_ui.as_ref().is_some_and(|u| u.portal_mode);
 
-        self.teleport_to_waystone_direct(dest.clone());
+        if portal_mode {
+            if !self.spawn_warp_portal(target_id) {
+                let msg = Self::tr_waystone_fmt("chat.waystones.warp_portal_no_space", &[]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}4{msg}")));
+                return;
+            }
+        } else {
+            let source_modifiers = from_pos.and_then(|fp| {
+                self.waystone_state
+                    .waystones
+                    .iter()
+                    .find(|w| w.pos == fp)
+                    .map(|w| w.modifiers.clone())
+            });
+            self.teleport_to_waystone_direct(dest.clone());
+            if let Some(mods) = source_modifiers {
+                self.apply_waystone_modifiers(&mods);
+            }
+        }
 
         if from_item {
             let held_stack = if item_offhand {
@@ -1477,13 +2374,23 @@ impl Game<'_> {
                 .state(broken_state)
                 .is_some_and(|s| s.properties.get("half").map(String::as_str) == Some("upper"));
 
-        let base_pos = if matches!(kind, WaystoneKind::WarpPlate) {
+        let base_pos = if matches!(
+            kind,
+            WaystoneKind::WarpPlate | WaystoneKind::FleetingMemorial
+        ) {
             pos
         } else if is_upper {
             [pos[0], pos[1] - 1, pos[2]]
         } else {
             pos
         };
+
+        if matches!(kind, WaystoneKind::WarpPortal) {
+            let dim = self.dim.id().to_owned();
+            self.waystone_state
+                .active_portals
+                .retain(|p| !(p.pos == base_pos && p.dimension == dim));
+        }
 
         // Remove entry from registry if present
         if let Some(idx) = self
@@ -1509,8 +2416,11 @@ impl Game<'_> {
             self.drop_item_stack_containers(base_pos, ItemStack::new(&item_id, 1));
         }
 
-        // Remove companion half for 2-block pillars (NOT for 1-block Warp Plate)
-        if !matches!(kind, WaystoneKind::WarpPlate) {
+        // Remove companion half for 2-block pillars (NOT for 1-block Warp Plate or Fleeting Memorial)
+        if !matches!(
+            kind,
+            WaystoneKind::WarpPlate | WaystoneKind::FleetingMemorial
+        ) {
             let other = if is_upper {
                 base_pos
             } else {
@@ -1538,6 +2448,15 @@ impl Game<'_> {
             .iter()
             .filter(|w| Self::matches_ui_filter(w, &ui_state.filter))
             .filter(|w| ui_state.from_pos != Some(w.pos))
+            .filter(|w| match ui_state.selected_group.as_deref() {
+                Some(gid) => w.group.as_deref() == Some(gid),
+                None => !w.group.as_deref().is_some_and(|gid| {
+                    self.waystone_state
+                        .groups
+                        .iter()
+                        .any(|g| g.id == gid && g.hidden)
+                }),
+            })
             .filter(|w| query.is_empty() || w.name.to_ascii_lowercase().contains(&query))
             .cloned()
             .collect();
@@ -1617,7 +2536,73 @@ impl Game<'_> {
         }
     }
 
-    /// Renders the Waystone selection / settings screen (matching `WaystoneSelectionScreenBase.java` & `WaystoneEditScreen.java`).
+    fn draw_waystone_cursor(
+        batch: &mut HudBatch,
+        atlas: &horizon_client::hud::HudAtlas,
+        cursor: (f32, f32),
+    ) {
+        batch.fill(atlas, cursor.0 - 1.0, cursor.1 - 4.0, 3.0, 9.0, 0xFFFFFFFF);
+        batch.fill(atlas, cursor.0 - 4.0, cursor.1 - 1.0, 9.0, 3.0, 0xFFFFFFFF);
+        batch.fill(atlas, cursor.0, cursor.1, 1.0, 1.0, 0xFF00FFAA);
+    }
+
+    fn modifier_item_display_name(item_id: &str) -> String {
+        let path = item_id.strip_prefix("minecraft:").unwrap_or(item_id);
+        let item_key = format!("item.minecraft.{path}");
+        let label = lang::get(&item_key);
+        if label != item_key {
+            return label;
+        }
+        let block_key = format!("block.minecraft.{path}");
+        let blabel = lang::get(&block_key);
+        if blabel != block_key {
+            return blabel;
+        }
+        path.replace('_', " ")
+    }
+
+    /// Collects distinct `warp_modifiers/*` item IDs currently in the player's inventory or offhand.
+    fn available_inventory_modifiers(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for stack in self
+            .inventory
+            .iter()
+            .chain(std::iter::once(&self.offhand))
+            .flatten()
+        {
+            let id = stack.item.as_ref();
+            if classify_warp_modifier(id).is_some() && !out.iter().any(|x| x == id) {
+                out.push(id.to_owned());
+            }
+        }
+        out
+    }
+
+    /// Removes 1 item matching `item_id` from inventory or offhand (in survival mode).
+    fn consume_inventory_item(&mut self, item_id: &str) -> bool {
+        if self.creative {
+            return true;
+        }
+        for slot in self
+            .inventory
+            .iter_mut()
+            .chain(std::iter::once(&mut self.offhand))
+        {
+            if let Some(s) = slot.as_mut()
+                && s.item.as_ref() == item_id
+            {
+                if s.count > 1 {
+                    s.count -= 1;
+                } else {
+                    *slot = None;
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Renders the Waystone selection / settings / modifiers / groups screens.
     pub fn draw_waystone_screen(&mut self, batch: &mut HudBatch) {
         self.ensure_waystones_loaded();
         let Some(ui_state) = self.waystone_ui.clone() else {
@@ -1629,19 +2614,117 @@ impl Game<'_> {
         let atlas = &self.gui.atlas;
         let (w, h) = (batch.width, batch.height);
 
-        // `WaystoneEditScreen.java`
-        if let Some((_id, buffer)) = &ui_state.renaming {
-            let fallback_name = lang::get("container.waystones.waystone");
-            let current_name = ui_state
-                .from_name
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or(fallback_name.as_str());
-            let title =
-                Self::tr_waystone_fmt("container.waystones.waystone_settings", &[current_name]);
-            let edit_w = 176.0_f32;
+        // 1. `WaystoneModifierScreen` (`editing_modifiers`)
+        if let Some(target_id) = ui_state.editing_modifiers {
+            let entry_mods = self
+                .waystone_state
+                .waystones
+                .iter()
+                .find(|e| e.id == target_id)
+                .map(|e| e.modifiers.clone())
+                .unwrap_or_default();
+            let avail = self.available_inventory_modifiers();
+            let panel_w = 220.0_f32;
+            let left = ((w - panel_w) / 2.0).floor();
+            let top = ((h - 210.0) / 2.0).max(16.0).floor();
+
+            let title = Self::tr_waystone_fmt("container.waystones.waystone_modifiers", &[]);
+            let tw = HudBatch::text_width(atlas, &title);
+            batch.text(
+                atlas,
+                &title,
+                (left + (panel_w - tw) / 2.0).floor(),
+                top + 4.0,
+                0xFFFFFFFF,
+                true,
+            );
+
+            let status = if entry_mods.is_empty() {
+                Self::tr_waystone_fmt("gui.waystones.waystone_settings.no_modifiers_active", &[])
+            } else {
+                let cs = entry_mods.len().to_string();
+                Self::tr_waystone_fmt("gui.waystones.waystone_settings.modifiers_active", &[&cs])
+            };
+            let sw = HudBatch::text_width(atlas, &status);
+            batch.text(
+                atlas,
+                &status,
+                (left + (panel_w - sw) / 2.0).floor(),
+                top + 18.0,
+                0xFFAAAAAA,
+                true,
+            );
+
+            let mut cur_y = top + 34.0;
+            for item_id in &entry_mods {
+                let name = Self::modifier_item_display_name(item_id);
+                let lbl = format!("\u{00a7}c- \u{00a7}f{name}");
+                let hover = ui::hovered(self.cursor, left, cur_y, panel_w, 20.0);
+                ui::button(
+                    batch,
+                    atlas,
+                    left,
+                    cur_y,
+                    panel_w,
+                    20.0,
+                    &Text::literal(&lbl),
+                    true,
+                    hover,
+                );
+                cur_y += 22.0;
+            }
+
+            if entry_mods.len() < 4 {
+                cur_y += 4.0;
+                for item_id in avail.iter().take(4) {
+                    if entry_mods.iter().any(|m| m == item_id) {
+                        continue;
+                    }
+                    let name = Self::modifier_item_display_name(item_id);
+                    let lbl = format!("\u{00a7}a+ \u{00a7}f{name}");
+                    let hover = ui::hovered(self.cursor, left, cur_y, panel_w, 20.0);
+                    ui::button(
+                        batch,
+                        atlas,
+                        left,
+                        cur_y,
+                        panel_w,
+                        20.0,
+                        &Text::literal(&lbl),
+                        true,
+                        hover,
+                    );
+                    cur_y += 22.0;
+                }
+            }
+
+            let back_y = (top + 188.0).max(cur_y + 8.0);
+            let back_w = 100.0_f32;
+            let back_x = ((w - back_w) / 2.0).floor();
+            let back_lbl = Self::tr_waystone_fmt("gui.waystones.waystone_selection.back", &[]);
+            let back_hover = ui::hovered(self.cursor, back_x, back_y, back_w, 20.0);
+            ui::button(
+                batch,
+                atlas,
+                back_x,
+                back_y,
+                back_w,
+                20.0,
+                &Text::literal(&back_lbl),
+                true,
+                back_hover,
+            );
+            Self::draw_waystone_cursor(batch, atlas, self.cursor);
+            return;
+        }
+
+        // 2. `WaystoneGroupEditScreen` (`editing_group`)
+        if let Some((_, buffer, color_idx)) = &ui_state.editing_group {
+            let edit_w = 180.0_f32;
             let edit_left = ((w - edit_w) / 2.0).floor();
-            let edit_top = ((h - 140.0) / 2.0).max(16.0).floor();
+            let edit_top = ((h - 150.0) / 2.0).max(16.0).floor();
+
+            let title = Self::tr_waystone_fmt("container.waystones.edit_group", &[]);
             let tw = HudBatch::text_width(atlas, &title);
             batch.text(
                 atlas,
@@ -1652,7 +2735,237 @@ impl Game<'_> {
                 true,
             );
 
-            let field_y = edit_top + 32.0;
+            let field_y = edit_top + 28.0;
+            let placeholder =
+                Self::tr_waystone_fmt("gui.waystones.manage_groups.unnamed_group", &[]);
+            Self::draw_edit_box(
+                batch,
+                atlas,
+                edit_left,
+                field_y,
+                edit_w,
+                20.0,
+                buffer,
+                &placeholder,
+                true,
+            );
+
+            let color_y = field_y + 28.0;
+            let (col_argb, col_key) =
+                WAYSTONE_GROUP_COLORS[*color_idx % WAYSTONE_GROUP_COLORS.len()];
+            let col_name = lang::get(col_key);
+            let col_lbl = Self::tr_waystone_fmt("gui.waystones.group_settings.color", &[&col_name]);
+            let col_hover = ui::hovered(self.cursor, edit_left, color_y, edit_w, 20.0);
+            ui::button(
+                batch,
+                atlas,
+                edit_left,
+                color_y,
+                edit_w,
+                20.0,
+                &Text::literal(&col_lbl),
+                true,
+                col_hover,
+            );
+            batch.fill(atlas, edit_left + 4.0, color_y + 4.0, 12.0, 12.0, col_argb);
+
+            let btn_y = color_y + 30.0;
+            let half_w = 86.0_f32;
+            let save_lbl = Self::tr_waystone_fmt("gui.waystones.manage_groups.save", &[]);
+            let back_lbl = Self::tr_waystone_fmt("gui.waystones.waystone_selection.back", &[]);
+            let save_hover = ui::hovered(self.cursor, edit_left, btn_y, half_w, 20.0);
+            let back_hover = ui::hovered(
+                self.cursor,
+                edit_left + edit_w - half_w,
+                btn_y,
+                half_w,
+                20.0,
+            );
+            ui::button(
+                batch,
+                atlas,
+                edit_left,
+                btn_y,
+                half_w,
+                20.0,
+                &Text::literal(&save_lbl),
+                true,
+                save_hover,
+            );
+            ui::button(
+                batch,
+                atlas,
+                edit_left + edit_w - half_w,
+                btn_y,
+                half_w,
+                20.0,
+                &Text::literal(&back_lbl),
+                true,
+                back_hover,
+            );
+            Self::draw_waystone_cursor(batch, atlas, self.cursor);
+            return;
+        }
+
+        // 3. `ManageWaystoneGroupsScreen` (`managing_groups`)
+        if ui_state.managing_groups {
+            let panel_w = 220.0_f32;
+            let left = ((w - panel_w) / 2.0).floor();
+            let top = ((h - 200.0) / 2.0).max(16.0).floor();
+
+            let title = Self::tr_waystone_fmt("container.waystones.manage_groups", &[]);
+            let tw = HudBatch::text_width(atlas, &title);
+            batch.text(
+                atlas,
+                &title,
+                (left + (panel_w - tw) / 2.0).floor(),
+                top + 6.0,
+                0xFFFFFFFF,
+                true,
+            );
+
+            let list_y = top + 28.0;
+            if self.waystone_state.groups.is_empty() {
+                let empty = Self::tr_waystone_fmt("gui.waystones.manage_groups.no_groups", &[]);
+                let ew = HudBatch::text_width(atlas, &empty);
+                batch.text(
+                    atlas,
+                    &empty,
+                    (left + (panel_w - ew) / 2.0).floor(),
+                    list_y + 24.0,
+                    0xFFAAAAAA,
+                    true,
+                );
+            } else {
+                for (i, group) in self.waystone_state.groups.iter().take(6).enumerate() {
+                    let row_y = list_y + i as f32 * 22.0;
+                    let name_w = panel_w - 44.0;
+                    let name_hover = ui::hovered(self.cursor, left, row_y, name_w, 20.0);
+                    let display = if group.hidden {
+                        format!("\u{00a7}8{}", group.name)
+                    } else {
+                        group.name.clone()
+                    };
+                    ui::button(
+                        batch,
+                        atlas,
+                        left,
+                        row_y,
+                        name_w,
+                        20.0,
+                        &Text::literal(&display),
+                        true,
+                        name_hover,
+                    );
+                    batch.fill(atlas, left + 3.0, row_y + 3.0, 4.0, 14.0, group.color);
+
+                    let vis_x = left + name_w + 2.0;
+                    let vis_hover = ui::hovered(self.cursor, vis_x, row_y, 20.0, 20.0);
+                    ui::button(
+                        batch,
+                        atlas,
+                        vis_x,
+                        row_y,
+                        20.0,
+                        20.0,
+                        &Text::literal(""),
+                        true,
+                        vis_hover,
+                    );
+                    let vis_sprite = if group.hidden {
+                        "waystones:gui/sprites/widgets/hidden"
+                    } else {
+                        "waystones:gui/sprites/widgets/shown"
+                    };
+                    if let Some(sp) = atlas.sprites.get(vis_sprite).copied() {
+                        batch.rect_uv(vis_x + 2.0, row_y + 2.0, 16.0, 16.0, sp, u32::MAX);
+                    }
+
+                    let del_x = vis_x + 22.0;
+                    let del_hover = ui::hovered(self.cursor, del_x, row_y, 20.0, 20.0);
+                    ui::button(
+                        batch,
+                        atlas,
+                        del_x,
+                        row_y,
+                        20.0,
+                        20.0,
+                        &Text::literal(""),
+                        true,
+                        del_hover,
+                    );
+                    if let Some(sp) = atlas
+                        .sprites
+                        .get("waystones:gui/sprites/widgets/delete")
+                        .copied()
+                    {
+                        batch.rect_uv(del_x + 2.0, row_y + 2.0, 16.0, 16.0, sp, u32::MAX);
+                    }
+                }
+            }
+
+            let foot_y = top + 174.0;
+            let create_lbl = Self::tr_waystone_fmt("gui.waystones.manage_groups.create", &[]);
+            let back_lbl = Self::tr_waystone_fmt("gui.waystones.waystone_selection.back", &[]);
+            let can_create = self.waystone_state.groups.len() < 12;
+            let create_hover = can_create && ui::hovered(self.cursor, left, foot_y, 120.0, 20.0);
+            let back_hover = ui::hovered(self.cursor, left + panel_w - 90.0, foot_y, 90.0, 20.0);
+            ui::button(
+                batch,
+                atlas,
+                left,
+                foot_y,
+                120.0,
+                20.0,
+                &Text::literal(&create_lbl),
+                can_create,
+                create_hover,
+            );
+            ui::button(
+                batch,
+                atlas,
+                left + panel_w - 90.0,
+                foot_y,
+                90.0,
+                20.0,
+                &Text::literal(&back_lbl),
+                true,
+                back_hover,
+            );
+            Self::draw_waystone_cursor(batch, atlas, self.cursor);
+            return;
+        }
+
+        // 4. `WaystoneEditScreen.java` (`renaming`)
+        if let Some((target_id, buffer)) = &ui_state.renaming {
+            let entry_opt = self
+                .waystone_state
+                .waystones
+                .iter()
+                .find(|e| e.id == *target_id)
+                .cloned();
+            let fallback_name = lang::get("container.waystones.waystone");
+            let current_name = ui_state
+                .from_name
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(fallback_name.as_str());
+            let title =
+                Self::tr_waystone_fmt("container.waystones.waystone_settings", &[current_name]);
+            let edit_w = 186.0_f32;
+            let edit_left = ((w - edit_w) / 2.0).floor();
+            let edit_top = ((h - 170.0) / 2.0).max(16.0).floor();
+            let tw = HudBatch::text_width(atlas, &title);
+            batch.text(
+                atlas,
+                &title,
+                (edit_left + (edit_w - tw) / 2.0).floor(),
+                edit_top + 6.0,
+                0xFFFFFFFF,
+                true,
+            );
+
+            let field_y = edit_top + 28.0;
             let placeholder = Self::tr_waystone_fmt("waystones.untitled_waystone", &[]);
             Self::draw_edit_box(
                 batch,
@@ -1666,56 +2979,120 @@ impl Game<'_> {
                 true,
             );
 
-            let save_y = field_y + 32.0;
-            let save_w = 100.0_f32;
-            let save_x = ((w - save_w) / 2.0).floor();
-            let save_label = Self::tr_waystone_fmt("gui.waystones.waystone_settings.save", &[]);
-            let save_hover = ui::hovered(self.cursor, save_x, save_y, save_w, 20.0);
+            // Group assignment cycle button
+            let group_y = field_y + 26.0;
+            let active_group = entry_opt
+                .as_ref()
+                .and_then(|e| e.group.as_deref())
+                .and_then(|gid| self.waystone_state.groups.iter().find(|g| g.id == gid));
+            let group_lbl = if let Some(g) = active_group {
+                g.name.clone()
+            } else if self.waystone_state.groups.is_empty() {
+                Self::tr_waystone_fmt(
+                    "gui.waystones.personal_waystone_settings.no_groups_defined",
+                    &[],
+                )
+            } else {
+                Self::tr_waystone_fmt("gui.waystones.personal_waystone_settings.no_group", &[])
+            };
+            let group_active = !self.waystone_state.groups.is_empty();
+            let group_hover =
+                group_active && ui::hovered(self.cursor, edit_left, group_y, edit_w, 20.0);
             ui::button(
                 batch,
                 atlas,
-                save_x,
+                edit_left,
+                group_y,
+                edit_w,
+                20.0,
+                &Text::literal(&group_lbl),
+                group_active,
+                group_hover,
+            );
+            if let Some(g) = active_group {
+                batch.fill(atlas, edit_left + 3.0, group_y + 3.0, 4.0, 14.0, g.color);
+            }
+
+            // Manage Modifiers button
+            let mod_y = group_y + 24.0;
+            let mod_count = entry_opt.as_ref().map_or(0, |e| e.modifiers.len());
+            let mod_base =
+                Self::tr_waystone_fmt("gui.waystones.waystone_settings.manage_modifiers", &[]);
+            let mod_lbl = if mod_count > 0 {
+                format!("{mod_base} ({mod_count}/4)")
+            } else {
+                mod_base
+            };
+            let mod_hover = ui::hovered(self.cursor, edit_left, mod_y, edit_w, 20.0);
+            ui::button(
+                batch,
+                atlas,
+                edit_left,
+                mod_y,
+                edit_w,
+                20.0,
+                &Text::literal(&mod_lbl),
+                true,
+                mod_hover,
+            );
+
+            // Save & Back buttons
+            let save_y = mod_y + 28.0;
+            let half_w = 90.0_f32;
+            let save_label = Self::tr_waystone_fmt("gui.waystones.waystone_settings.save", &[]);
+            let back_label = Self::tr_waystone_fmt("gui.waystones.waystone_selection.back", &[]);
+            let save_hover = ui::hovered(self.cursor, edit_left, save_y, half_w, 20.0);
+            let back_hover = ui::hovered(
+                self.cursor,
+                edit_left + edit_w - half_w,
                 save_y,
-                save_w,
+                half_w,
+                20.0,
+            );
+            ui::button(
+                batch,
+                atlas,
+                edit_left,
+                save_y,
+                half_w,
                 20.0,
                 &Text::literal(&save_label),
                 true,
                 save_hover,
             );
+            ui::button(
+                batch,
+                atlas,
+                edit_left + edit_w - half_w,
+                save_y,
+                half_w,
+                20.0,
+                &Text::literal(&back_label),
+                true,
+                back_hover,
+            );
 
-            batch.fill(
-                atlas,
-                self.cursor.0 - 1.0,
-                self.cursor.1 - 4.0,
-                3.0,
-                9.0,
-                0xFFFFFFFF,
-            );
-            batch.fill(
-                atlas,
-                self.cursor.0 - 4.0,
-                self.cursor.1 - 1.0,
-                9.0,
-                3.0,
-                0xFFFFFFFF,
-            );
-            batch.fill(atlas, self.cursor.0, self.cursor.1, 1.0, 1.0, 0xFF00FFAA);
+            Self::draw_waystone_cursor(batch, atlas, self.cursor);
             return;
         }
 
-        // `WaystoneSelectionScreenBase.java`
+        // 5. `WaystoneSelectionScreenBase.java`
         let list = self.filtered_sorted_waystones_for_ui(&ui_state);
         let total = list.len();
         let (left_pos, top_pos, image_h, per_page) = Self::waystone_layout(w, h, total);
         let entry_x = ((w - ENTRY_WIDTH) / 2.0).floor();
 
         // Title (`getTitle()`, centered at `top_pos` if fromWaystone != null else `top_pos + 20`)
-        let title = match &ui_state.filter {
-            WaystoneUiFilter::SharestoneColor(c) => {
-                lang::get(&format!("block.waystones.{c}_sharestone"))
-            }
-            WaystoneUiFilter::Waystones => {
-                Self::tr_waystone_fmt("container.waystones.waystone_selection", &[])
+        let title = if ui_state.portal_mode {
+            lang::get("item.waystones.portal_scroll")
+        } else {
+            match &ui_state.filter {
+                WaystoneUiFilter::SharestoneColor(c) => {
+                    lang::get(&format!("block.waystones.{c}_sharestone"))
+                }
+                WaystoneUiFilter::Waystones => {
+                    Self::tr_waystone_fmt("container.waystones.waystone_selection", &[])
+                }
             }
         };
         let tw = HudBatch::text_width(atlas, &title);
@@ -1819,6 +3196,17 @@ impl Game<'_> {
         // `ManageWaystonesButton` at `left_pos - 8, search_y`
         let manage_x = (left_pos - 8.0).max(4.0);
         let manage_hover = ui::hovered(self.cursor, manage_x, search_y, 20.0, 20.0);
+        ui::button(
+            batch,
+            atlas,
+            manage_x,
+            search_y,
+            20.0,
+            20.0,
+            &Text::literal(""),
+            true,
+            manage_hover || ui_state.manage_mode,
+        );
         let manage_sprite = if ui_state.manage_mode || manage_hover {
             "waystones:gui/sprites/widgets/edit_button_highlighted"
         } else {
@@ -1826,22 +3214,71 @@ impl Game<'_> {
         };
         if let Some(sp) = atlas.sprites.get(manage_sprite).copied() {
             batch.rect_uv(manage_x, search_y, 20.0, 20.0, sp, u32::MAX);
-        } else {
+        }
+
+        // `ManageWaystoneGroupsButton` at `manage_x, search_y + 24`
+        let groups_btn_y = search_y + 24.0;
+        let groups_hover = ui::hovered(self.cursor, manage_x, groups_btn_y, 20.0, 20.0);
+        ui::button(
+            batch,
+            atlas,
+            manage_x,
+            groups_btn_y,
+            20.0,
+            20.0,
+            &Text::literal(""),
+            true,
+            groups_hover,
+        );
+        if let Some(sp) = atlas
+            .sprites
+            .get("waystones:gui/sprites/waystone_selection/manage_groups")
+            .copied()
+        {
+            batch.rect_uv(manage_x + 2.0, groups_btn_y + 2.0, 16.0, 16.0, sp, u32::MAX);
+        }
+
+        // Sidebar quick group filter chips (when any visible groups exist)
+        let visible_groups: Vec<&WaystoneGroup> = self
+            .waystone_state
+            .groups
+            .iter()
+            .filter(|g| !g.hidden)
+            .take(5)
+            .collect();
+        if !visible_groups.is_empty() {
+            let all_y = groups_btn_y + 24.0;
+            let all_sel = ui_state.selected_group.is_none();
+            let all_hover = ui::hovered(self.cursor, manage_x, all_y, 20.0, 18.0);
             ui::button(
                 batch,
                 atlas,
                 manage_x,
-                search_y,
+                all_y,
                 20.0,
-                20.0,
-                &Text::literal(if ui_state.manage_mode {
-                    "\u{00a7}cX"
-                } else {
-                    "\u{00a7}e*"
-                }),
+                18.0,
+                &Text::literal(if all_sel { "\u{00a7}e*" } else { "*" }),
                 true,
-                manage_hover,
+                all_hover || all_sel,
             );
+            for (gi, g) in visible_groups.iter().enumerate() {
+                let gy = all_y + 20.0 + gi as f32 * 20.0;
+                let selected = ui_state.selected_group.as_deref() == Some(g.id.as_str());
+                let ghover = ui::hovered(self.cursor, manage_x, gy, 20.0, 18.0);
+                let initial: String = g.name.chars().take(1).collect();
+                ui::button(
+                    batch,
+                    atlas,
+                    manage_x,
+                    gy,
+                    20.0,
+                    18.0,
+                    &Text::literal(&initial),
+                    true,
+                    ghover || selected,
+                );
+                batch.fill(atlas, manage_x + 2.0, gy + 2.0, 3.0, 14.0, g.color);
+            }
         }
 
         let shift_held = self.keys.held(Mapping::Sneak) || ui_state.manage_mode;
@@ -1876,8 +3313,14 @@ impl Game<'_> {
             for (i, entry) in list[start..end].iter().enumerate() {
                 let row_y = list_y + i as f32 * ENTRY_HEIGHT;
                 let hovered = ui::hovered(self.cursor, entry_x, row_y, ENTRY_WIDTH, ENTRY_BTN_H);
+                let is_memorial = matches!(
+                    WaystoneKind::from_entry(entry),
+                    WaystoneKind::FleetingMemorial
+                );
                 let label = if shift_held {
                     format!("\u{00a7}c{}", entry.name)
+                } else if is_memorial {
+                    format!("\u{00a7}d\u{2726} {}", entry.name)
                 } else {
                     entry.name.clone()
                 };
@@ -1892,6 +3335,13 @@ impl Game<'_> {
                     true,
                     hovered,
                 );
+
+                // Group color accent bar on left edge
+                if let Some(gid) = entry.group.as_deref()
+                    && let Some(g) = self.waystone_state.groups.iter().find(|g| g.id == gid)
+                {
+                    batch.fill(atlas, entry_x + 2.0, row_y + 3.0, 3.0, 14.0, g.color);
+                }
 
                 // Dimension overlay on the right edge (`DIMENSION_OVERLAY_WIDTH = 20`)
                 let mut right_pad = 4.0_f32;
@@ -1920,6 +3370,9 @@ impl Game<'_> {
                         .copied()
                 {
                     batch.rect_uv(entry_x + 4.0, row_y + 2.0, 16.0, 16.0, del_sprite, u32::MAX);
+                } else if !entry.modifiers.is_empty() {
+                    let badge = format!("\u{00a7}b+{}", entry.modifiers.len());
+                    batch.text(atlas, &badge, entry_x + 8.0, row_y + 6.0, 0xFF55FFFF, true);
                 }
 
                 // Distance string on the right (matching `WaystoneButton.renderDistance`)
@@ -2004,23 +3457,7 @@ impl Game<'_> {
             }
         }
 
-        batch.fill(
-            atlas,
-            self.cursor.0 - 1.0,
-            self.cursor.1 - 4.0,
-            3.0,
-            9.0,
-            0xFFFFFFFF,
-        );
-        batch.fill(
-            atlas,
-            self.cursor.0 - 4.0,
-            self.cursor.1 - 1.0,
-            9.0,
-            3.0,
-            0xFFFFFFFF,
-        );
-        batch.fill(atlas, self.cursor.0, self.cursor.1, 1.0, 1.0, 0xFF00FFAA);
+        Self::draw_waystone_cursor(batch, atlas, self.cursor);
     }
 
     /// Handles mouse clicks inside the Waystone UI.
@@ -2038,12 +3475,248 @@ impl Game<'_> {
         let inside =
             |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
 
+        // 1. `WaystoneModifierScreen` clicks
+        if let Some(target_id) = ui_state.editing_modifiers {
+            let entry_mods = self
+                .waystone_state
+                .waystones
+                .iter()
+                .find(|e| e.id == target_id)
+                .map(|e| e.modifiers.clone())
+                .unwrap_or_default();
+            let avail = self.available_inventory_modifiers();
+            let panel_w = 220.0_f32;
+            let left = ((w - panel_w) / 2.0).floor();
+            let top = ((h - 210.0) / 2.0).max(16.0).floor();
+
+            let mut cur_y = top + 34.0;
+            for item_id in &entry_mods {
+                if inside(left, cur_y, panel_w, 20.0) {
+                    if let Some(e) = self
+                        .waystone_state
+                        .waystones
+                        .iter_mut()
+                        .find(|e| e.id == target_id)
+                        && let Some(pos) = e.modifiers.iter().position(|m| m == item_id)
+                    {
+                        e.modifiers.remove(pos);
+                        if !self.creative {
+                            self.give_or_drop(ItemStack::new(item_id, 1));
+                        }
+                        self.save_waystones_to_disk();
+                        self.audio
+                            .play("minecraft:entity.item.pickup", None, 0.6, 1.0);
+                    }
+                    return;
+                }
+                cur_y += 22.0;
+            }
+
+            if entry_mods.len() < 4 {
+                cur_y += 4.0;
+                for item_id in avail.iter().take(4) {
+                    if entry_mods.iter().any(|m| m == item_id) {
+                        continue;
+                    }
+                    if inside(left, cur_y, panel_w, 20.0) {
+                        if self.consume_inventory_item(item_id)
+                            && let Some(e) = self
+                                .waystone_state
+                                .waystones
+                                .iter_mut()
+                                .find(|e| e.id == target_id)
+                            && e.modifiers.len() < 4
+                        {
+                            e.modifiers.push(item_id.clone());
+                            self.save_waystones_to_disk();
+                            self.audio
+                                .play("minecraft:block.amethyst_block.chime", None, 0.8, 1.2);
+                        }
+                        return;
+                    }
+                    cur_y += 22.0;
+                }
+            }
+
+            let back_y = (top + 188.0).max(cur_y + 8.0);
+            let back_w = 100.0_f32;
+            let back_x = ((w - back_w) / 2.0).floor();
+            if inside(back_x, back_y, back_w, 20.0) {
+                if let Some(ui) = self.waystone_ui.as_mut() {
+                    ui.editing_modifiers = None;
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+            }
+            return;
+        }
+
+        // 2. `WaystoneGroupEditScreen` clicks
+        if let Some((existing_id, buffer, color_idx)) = ui_state.editing_group.clone() {
+            let edit_w = 180.0_f32;
+            let edit_left = ((w - edit_w) / 2.0).floor();
+            let edit_top = ((h - 150.0) / 2.0).max(16.0).floor();
+            let field_y = edit_top + 28.0;
+            let color_y = field_y + 28.0;
+            let btn_y = color_y + 30.0;
+            let half_w = 86.0_f32;
+
+            if inside(edit_left, color_y, edit_w, 20.0) {
+                if let Some(ui) = self.waystone_ui.as_mut()
+                    && let Some((_, _, ref mut ci)) = ui.editing_group
+                {
+                    *ci = (*ci + 1) % WAYSTONE_GROUP_COLORS.len();
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                return;
+            }
+            if inside(edit_left, btn_y, half_w, 20.0) {
+                self.commit_editing_waystone_group(existing_id, &buffer, color_idx);
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                return;
+            }
+            if inside(edit_left + edit_w - half_w, btn_y, half_w, 20.0) {
+                if let Some(ui) = self.waystone_ui.as_mut() {
+                    ui.editing_group = None;
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+            }
+            return;
+        }
+
+        // 3. `ManageWaystoneGroupsScreen` clicks
+        if ui_state.managing_groups {
+            let panel_w = 220.0_f32;
+            let left = ((w - panel_w) / 2.0).floor();
+            let top = ((h - 200.0) / 2.0).max(16.0).floor();
+            let list_y = top + 28.0;
+            let groups_snap = self.waystone_state.groups.clone();
+            for (i, group) in groups_snap.iter().take(6).enumerate() {
+                let row_y = list_y + i as f32 * 22.0;
+                let name_w = panel_w - 44.0;
+                if inside(left, row_y, name_w, 20.0) {
+                    let ci = WAYSTONE_GROUP_COLORS
+                        .iter()
+                        .position(|(c, _)| *c == group.color)
+                        .unwrap_or(0);
+                    if let Some(ui) = self.waystone_ui.as_mut() {
+                        ui.editing_group = Some((Some(group.id.clone()), group.name.clone(), ci));
+                    }
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    return;
+                }
+                let vis_x = left + name_w + 2.0;
+                if inside(vis_x, row_y, 20.0, 20.0) {
+                    if let Some(g) = self
+                        .waystone_state
+                        .groups
+                        .iter_mut()
+                        .find(|g| g.id == group.id)
+                    {
+                        g.hidden = !g.hidden;
+                        self.save_waystones_to_disk();
+                    }
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    return;
+                }
+                let del_x = vis_x + 22.0;
+                if inside(del_x, row_y, 20.0, 20.0) {
+                    self.waystone_state.groups.retain(|g| g.id != group.id);
+                    for w_entry in &mut self.waystone_state.waystones {
+                        if w_entry.group.as_deref() == Some(group.id.as_str()) {
+                            w_entry.group = None;
+                        }
+                    }
+                    if let Some(ui) = self.waystone_ui.as_mut()
+                        && ui.selected_group.as_deref() == Some(group.id.as_str())
+                    {
+                        ui.selected_group = None;
+                    }
+                    self.save_waystones_to_disk();
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    return;
+                }
+            }
+
+            let foot_y = top + 174.0;
+            if self.waystone_state.groups.len() < 12 && inside(left, foot_y, 120.0, 20.0) {
+                if let Some(ui) = self.waystone_ui.as_mut() {
+                    ui.editing_group = Some((None, String::new(), 1));
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                return;
+            }
+            if inside(left + panel_w - 90.0, foot_y, 90.0, 20.0) {
+                if let Some(ui) = self.waystone_ui.as_mut() {
+                    ui.managing_groups = false;
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+            }
+            return;
+        }
+
+        // 4. `WaystoneEditScreen` clicks (`renaming`)
         if let Some((target_id, buffer)) = &ui_state.renaming {
-            let edit_top = ((h - 140.0) / 2.0).max(16.0).floor();
-            let save_y = edit_top + 64.0;
-            let save_w = 100.0_f32;
-            let save_x = ((w - save_w) / 2.0).floor();
-            if inside(save_x, save_y, save_w, 20.0) {
+            let edit_w = 186.0_f32;
+            let edit_left = ((w - edit_w) / 2.0).floor();
+            let edit_top = ((h - 170.0) / 2.0).max(16.0).floor();
+            let field_y = edit_top + 28.0;
+            let group_y = field_y + 26.0;
+            let mod_y = group_y + 24.0;
+            let save_y = mod_y + 28.0;
+            let half_w = 90.0_f32;
+
+            // Cycle Waystone's assigned group
+            if !self.waystone_state.groups.is_empty() && inside(edit_left, group_y, edit_w, 20.0) {
+                let group_ids: Vec<String> = self
+                    .waystone_state
+                    .groups
+                    .iter()
+                    .map(|g| g.id.clone())
+                    .collect();
+                if let Some(e) = self
+                    .waystone_state
+                    .waystones
+                    .iter_mut()
+                    .find(|e| e.id == *target_id)
+                {
+                    let next = match e
+                        .group
+                        .as_deref()
+                        .and_then(|gid| group_ids.iter().position(|id| id == gid))
+                    {
+                        None => group_ids.first().cloned(),
+                        Some(idx) if idx + 1 < group_ids.len() => Some(group_ids[idx + 1].clone()),
+                        Some(_) => None,
+                    };
+                    e.group = next;
+                    self.save_waystones_to_disk();
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                return;
+            }
+
+            // Open Manage Modifiers sub-screen
+            if inside(edit_left, mod_y, edit_w, 20.0) {
+                if let Some(ui) = self.waystone_ui.as_mut() {
+                    ui.editing_modifiers = Some(*target_id);
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                return;
+            }
+
+            // Save name
+            if inside(edit_left, save_y, half_w, 20.0) {
                 let new_name = buffer.trim().to_string();
                 if !new_name.is_empty()
                     && let Some(e) = self
@@ -2063,10 +3736,21 @@ impl Game<'_> {
                 }
                 self.audio
                     .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                return;
+            }
+
+            // Back
+            if inside(edit_left + edit_w - half_w, save_y, half_w, 20.0) {
+                if let Some(ui) = self.waystone_ui.as_mut() {
+                    ui.renaming = None;
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
             }
             return;
         }
 
+        // 5. `WaystoneSelectionScreenBase` clicks
         let list = self.filtered_sorted_waystones_for_ui(&ui_state);
         let total = list.len();
         let (left_pos, top_pos, image_h, per_page) = Self::waystone_layout(w, h, total);
@@ -2092,11 +3776,12 @@ impl Game<'_> {
             }
         }
 
-        // Search box & Sort button & Manage button
+        // Search box & Sort button & Manage button & Manage Groups button
         let search_y = top_pos + HEADER_HEIGHT - 24.0;
         let search_w = ENTRY_WIDTH - MARGIN - SORT_BUTTON_WIDTH;
         let sort_x = entry_x + search_w + MARGIN;
         let manage_x = (left_pos - 8.0).max(4.0);
+        let groups_btn_y = search_y + 24.0;
 
         if inside(entry_x, search_y, search_w, 20.0) {
             if let Some(ui) = self.waystone_ui.as_mut() {
@@ -2124,6 +3809,53 @@ impl Game<'_> {
                 ui.manage_mode = !ui.manage_mode;
             }
             return;
+        }
+
+        if inside(manage_x, groups_btn_y, 20.0, 20.0) {
+            self.audio
+                .play("minecraft:ui.button.click", None, 0.25, 1.0);
+            if let Some(ui) = self.waystone_ui.as_mut() {
+                ui.managing_groups = true;
+            }
+            return;
+        }
+
+        // Sidebar group filter chips
+        let visible_groups: Vec<String> = self
+            .waystone_state
+            .groups
+            .iter()
+            .filter(|g| !g.hidden)
+            .take(5)
+            .map(|g| g.id.clone())
+            .collect();
+        if !visible_groups.is_empty() {
+            let all_y = groups_btn_y + 24.0;
+            if inside(manage_x, all_y, 20.0, 18.0) {
+                if let Some(ui) = self.waystone_ui.as_mut() {
+                    ui.selected_group = None;
+                    ui.page = 0;
+                }
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                return;
+            }
+            for (gi, gid) in visible_groups.iter().enumerate() {
+                let gy = all_y + 20.0 + gi as f32 * 20.0;
+                if inside(manage_x, gy, 20.0, 18.0) {
+                    if let Some(ui) = self.waystone_ui.as_mut() {
+                        ui.selected_group = if ui.selected_group.as_deref() == Some(gid.as_str()) {
+                            None
+                        } else {
+                            Some(gid.clone())
+                        };
+                        ui.page = 0;
+                    }
+                    self.audio
+                        .play("minecraft:ui.button.click", None, 0.25, 1.0);
+                    return;
+                }
+            }
         }
 
         // Pagination buttons
@@ -2170,6 +3902,39 @@ impl Game<'_> {
         }
     }
 
+    fn commit_editing_waystone_group(
+        &mut self,
+        existing_id: Option<String>,
+        buffer: &str,
+        color_idx: usize,
+    ) {
+        let trimmed = buffer.trim();
+        let name = if trimmed.is_empty() {
+            Self::tr_waystone_fmt("gui.waystones.manage_groups.unnamed_group", &[])
+        } else {
+            trimmed.to_owned()
+        };
+        let color = WAYSTONE_GROUP_COLORS[color_idx % WAYSTONE_GROUP_COLORS.len()].0;
+        if let Some(id) = existing_id
+            && let Some(g) = self.waystone_state.groups.iter_mut().find(|g| g.id == id)
+        {
+            g.name = name;
+            g.color = color;
+        } else {
+            let gid = format!("grp_{}", self.next_unique_id());
+            self.waystone_state.groups.push(WaystoneGroup {
+                id: gid,
+                name,
+                color,
+                hidden: false,
+            });
+        }
+        self.save_waystones_to_disk();
+        if let Some(ui) = self.waystone_ui.as_mut() {
+            ui.editing_group = None;
+        }
+    }
+
     /// Handles keyboard input while Waystone UI is open.
     pub fn waystone_key(&mut self, event: &KeyEvent) -> bool {
         if event.state != ElementState::Pressed {
@@ -2181,17 +3946,61 @@ impl Game<'_> {
         };
 
         if key == Some(KeyCode::Escape) {
-            if let Some(ui) = self.waystone_ui.as_mut()
-                && ui.renaming.is_some()
-            {
-                ui.renaming = None;
-                return true;
+            if let Some(ui) = self.waystone_ui.as_mut() {
+                if ui.editing_modifiers.is_some() {
+                    ui.editing_modifiers = None;
+                    return true;
+                }
+                if ui.editing_group.is_some() {
+                    ui.editing_group = None;
+                    return true;
+                }
+                if ui.managing_groups {
+                    ui.managing_groups = false;
+                    return true;
+                }
+                if ui.renaming.is_some() {
+                    ui.renaming = None;
+                    return true;
+                }
             }
             self.close_waystone_ui();
             return true;
         }
 
+        // Editing a group name
         if let Some(ui) = self.waystone_ui.as_mut()
+            && let Some((existing_id, buffer, color_idx)) = &mut ui.editing_group
+        {
+            match key {
+                Some(KeyCode::Backspace) => {
+                    buffer.pop();
+                    return true;
+                }
+                Some(KeyCode::Enter) => {
+                    let existing = existing_id.clone();
+                    let buf = buffer.clone();
+                    let ci = *color_idx;
+                    self.commit_editing_waystone_group(existing, &buf, ci);
+                    return true;
+                }
+                _ => {
+                    if let Some(text) = event.text.as_deref() {
+                        for c in text.chars() {
+                            if !c.is_control() && buffer.chars().count() < 28 {
+                                buffer.push(c);
+                            }
+                        }
+                        return true;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Renaming a Waystone (ignore when in Modifiers sub-screen)
+        if let Some(ui) = self.waystone_ui.as_mut()
+            && ui.editing_modifiers.is_none()
             && let Some((target_id, buffer)) = &mut ui.renaming
         {
             match key {
@@ -2292,12 +4101,15 @@ impl Game<'_> {
         }
     }
 
-    /// Ticks cooldowns, Warp Plate attunement, and Warp Plate player teleportation.
+    /// Ticks cooldowns, Warp Portals, Warp Plate attunement, and Warp Plate player teleportation.
     pub fn tick_waystones(&mut self) {
         self.waystone_state.warp_stone_cooldown =
             self.waystone_state.warp_stone_cooldown.saturating_sub(1);
         self.waystone_state.warp_plate_cooldown =
             self.waystone_state.warp_plate_cooldown.saturating_sub(1);
+        self.waystone_state.portal_cooldown = self.waystone_state.portal_cooldown.saturating_sub(1);
+        self.waystone_state.feather_cooldown =
+            self.waystone_state.feather_cooldown.saturating_sub(1);
 
         let is_window = self.is_waystone_window();
         let is_server_authoritative = !is_window || self.remote.is_none();
@@ -2339,6 +4151,145 @@ impl Game<'_> {
                         1.0,
                         1.0,
                     );
+                }
+            }
+        }
+
+        // Active Warp Portals: ambient particles, expiry, player & mob walk-in teleportation
+        if !self.waystone_state.active_portals.is_empty() {
+            let cur_dim = self.dim.id().to_owned();
+            let mut expired_positions: Vec<[i32; 3]> = Vec::new();
+            let mut player_portal_trigger: Option<(usize, u64)> = None;
+            let mut mob_portal_moves: Vec<(usize, [f64; 3])> = Vec::new();
+
+            let player_feet = self.player.as_ref().map(|p| {
+                [
+                    p.position.x.floor() as i32,
+                    p.position.y.floor() as i32,
+                    p.position.z.floor() as i32,
+                ]
+            });
+
+            let mut idx = 0usize;
+            while idx < self.waystone_state.active_portals.len() {
+                let portal = &mut self.waystone_state.active_portals[idx];
+                let same_dim = portal.dimension == cur_dim;
+                let still_portal = !same_dim
+                    || self
+                        .res
+                        .facts()
+                        .get(
+                            self.world
+                                .block(portal.pos[0], portal.pos[1], portal.pos[2]),
+                        )
+                        .name
+                        .as_ref()
+                        == "waystones:warp_portal";
+                if portal.remaining_ticks <= 1 || !still_portal {
+                    let pos = portal.pos;
+                    self.waystone_state.active_portals.remove(idx);
+                    if same_dim {
+                        expired_positions.push(pos);
+                    }
+                    continue;
+                }
+                portal.remaining_ticks -= 1;
+                let ppos = portal.pos;
+                let ptgt = portal.target_id;
+                let rem = portal.remaining_ticks;
+
+                if same_dim {
+                    if is_window && rem.is_multiple_of(5) {
+                        self.spawn_mob_particles(
+                            ParticleType::Portal,
+                            [
+                                ppos[0] as f64 + 0.5,
+                                ppos[1] as f64 + 1.0,
+                                ppos[2] as f64 + 0.5,
+                            ],
+                            0.45,
+                            4,
+                        );
+                    }
+                    if is_window
+                        && self.waystone_state.portal_cooldown == 0
+                        && player_portal_trigger.is_none()
+                        && let Some(pf) = player_feet
+                        && (pf == ppos || pf == [ppos[0], ppos[1] + 1, ppos[2]])
+                    {
+                        player_portal_trigger = Some((idx, ptgt));
+                    }
+                    // Mobs stepping into an active Warp Portal warp to same-dimension target
+                    if let Some(dest) = self
+                        .waystone_state
+                        .waystones
+                        .iter()
+                        .find(|w| w.id == ptgt && w.dimension == cur_dim)
+                    {
+                        let dpos = [
+                            dest.pos[0] as f64 + 0.5,
+                            dest.pos[1] as f64 + 0.2,
+                            dest.pos[2] as f64 + 1.5,
+                        ];
+                        for (mi, m) in self.mobs.iter().enumerate() {
+                            if !m.alive() || self.riding == Some(m.id) {
+                                continue;
+                            }
+                            let mf = [
+                                m.position.x.floor() as i32,
+                                m.position.y.floor() as i32,
+                                m.position.z.floor() as i32,
+                            ];
+                            if mf == ppos || mf == [ppos[0], ppos[1] + 1, ppos[2]] {
+                                mob_portal_moves.push((mi, dpos));
+                            }
+                        }
+                    }
+                }
+                idx += 1;
+            }
+
+            for pos in expired_positions {
+                self.clear_single_block_everywhere(pos);
+                self.clear_single_block_everywhere([pos[0], pos[1] + 1, pos[2]]);
+            }
+
+            for (mi, dpos) in mob_portal_moves {
+                if let Some(m) = self.mobs.get_mut(mi) {
+                    m.position = Vec3::new(dpos[0], dpos[1], dpos[2]);
+                    m.velocity = Vec3::ZERO;
+                }
+            }
+
+            if let Some((p_idx, target_id)) = player_portal_trigger {
+                self.waystone_state.portal_cooldown = 40;
+                self.ensure_waystones_loaded();
+                let target_opt = self
+                    .waystone_state
+                    .waystones
+                    .iter()
+                    .find(|w| w.id == target_id)
+                    .cloned();
+                match target_opt {
+                    Some(dest) if self.verify_waystone_exists(&dest) => {
+                        self.teleport_to_waystone_direct(dest);
+                    }
+                    _ => {
+                        if p_idx < self.waystone_state.active_portals.len() {
+                            let dead = self.waystone_state.active_portals.remove(p_idx);
+                            self.clear_single_block_everywhere(dead.pos);
+                            self.clear_single_block_everywhere([
+                                dead.pos[0],
+                                dead.pos[1] + 1,
+                                dead.pos[2],
+                            ]);
+                        }
+                        let msg = Self::tr_waystone_fmt(
+                            "chat.waystones.warp_portal_attunement_lost",
+                            &[],
+                        );
+                        self.send_overlay_message(Text::literal(format!("\u{00a7}4{msg}")));
+                    }
                 }
             }
         }
@@ -2385,22 +4336,55 @@ impl Game<'_> {
             return;
         };
         let plate = self.waystone_state.waystones[plate_idx].clone();
-
-        let Some(target_id) = plate.target_id else {
-            if self.waystone_state.warp_plate_hint_pos != Some(plate_pos) {
-                self.waystone_state.warp_plate_hint_pos = Some(plate_pos);
-                let msg = Self::tr_waystone_fmt("chat.waystones.warp_plate_has_no_target", &[]);
-                self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
-            }
-            return;
+        let plate_has_mod = |tag: &str| {
+            plate
+                .modifiers
+                .iter()
+                .any(|m| classify_warp_modifier(m) == Some(tag))
         };
 
-        let target_opt = self
-            .waystone_state
-            .waystones
-            .iter()
-            .find(|w| w.id == target_id)
-            .cloned();
+        // `redstone_sensitive`: plate only activates when powered by redstone
+        if plate_has_mod("redstone_sensitive") && !self.is_pos_redstone_powered(plate_pos) {
+            self.set_warp_plate_status(plate_pos, "redstone_disabled");
+            self.waystone_state.warp_plate_charge_ticks = 0;
+            return;
+        }
+
+        // Resolve target (supports `prefers_round_robin` across other Warp Plates)
+        let round_robin = plate_has_mod("prefers_round_robin");
+        let target_opt = if round_robin && plate.target_id.is_none() {
+            let candidates: Vec<WaystoneEntry> = self
+                .waystone_state
+                .waystones
+                .iter()
+                .filter(|w| {
+                    w.id != plate.id
+                        && matches!(WaystoneKind::from_entry(w), WaystoneKind::WarpPlate)
+                })
+                .cloned()
+                .collect();
+            if candidates.is_empty() {
+                None
+            } else {
+                let idx = self.waystone_state.round_robin_cursor % candidates.len();
+                Some(candidates[idx].clone())
+            }
+        } else {
+            let Some(target_id) = plate.target_id else {
+                if self.waystone_state.warp_plate_hint_pos != Some(plate_pos) {
+                    self.waystone_state.warp_plate_hint_pos = Some(plate_pos);
+                    let msg = Self::tr_waystone_fmt("chat.waystones.warp_plate_has_no_target", &[]);
+                    self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
+                }
+                return;
+            };
+            self.waystone_state
+                .waystones
+                .iter()
+                .find(|w| w.id == target_id)
+                .cloned()
+        };
+
         let Some(dest) = target_opt else {
             self.set_warp_plate_status(plate_pos, "warping_invalid");
             if self.waystone_state.warp_plate_hint_pos != Some(plate_pos) {
@@ -2410,6 +4394,14 @@ impl Game<'_> {
                 self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
             }
             return;
+        };
+
+        let charge_needed: u32 = if plate_has_mod("speeds_up_warp_plate") {
+            10
+        } else if plate_has_mod("slows_down_warp_plate") {
+            60
+        } else {
+            20
         };
 
         if self.waystone_state.warp_plate_charge_ticks == 0 {
@@ -2427,10 +4419,14 @@ impl Game<'_> {
             self.enderman_teleport_particles(plate_pos, 0);
         }
 
-        if self.waystone_state.warp_plate_charge_ticks >= 20 {
+        if self.waystone_state.warp_plate_charge_ticks >= charge_needed {
             self.waystone_state.warp_plate_charge_ticks = 0;
             self.waystone_state.warp_plate_cooldown = 30;
             self.waystone_state.warp_plate_hint_pos = None;
+            if round_robin {
+                self.waystone_state.round_robin_cursor =
+                    self.waystone_state.round_robin_cursor.wrapping_add(1);
+            }
 
             if !self.verify_waystone_exists(&dest) {
                 self.waystone_state.waystones[plate_idx].target_id = None;
@@ -2439,7 +4435,7 @@ impl Game<'_> {
                 return;
             }
 
-            if plate.target_crumbling {
+            if plate.target_crumbling || plate_has_mod("prefers_single_use") {
                 self.waystone_state.waystones[plate_idx].target_id = None;
                 self.waystone_state.waystones[plate_idx].target_crumbling = false;
                 self.save_waystones_to_disk();
@@ -2449,6 +4445,329 @@ impl Game<'_> {
             }
 
             self.teleport_to_waystone_direct(dest);
+            self.apply_waystone_modifiers(&plate.modifiers);
+        }
+    }
+
+    /// Rect `[x, y, w, h]` of the Waystones inventory return button in the player's survival inventory.
+    fn waystone_inventory_button_rect(&self, ox: f32, oy: f32) -> Option<[f32; 4]> {
+        if self.screen != crate::game::Screen::Inventory
+            || self.container.is_some()
+            || self.craft_size != 2
+            || self.mount_active()
+        {
+            return None;
+        }
+        Some([ox + 128.0, oy + 61.0, 18.0, 18.0])
+    }
+
+    /// Draws the Waystones Inventory Return Button (next to the Recipe Book button) and returns
+    /// its hover tooltip lines if hovered.
+    pub(crate) fn draw_waystone_inventory_button(
+        &self,
+        batch: &mut HudBatch,
+        ox: f32,
+        oy: f32,
+    ) -> Option<Vec<(Text, u32)>> {
+        let [bx, by, bw, bh] = self.waystone_inventory_button_rect(ox, oy)?;
+        let hovered = ui::hovered(self.cursor, bx, by, bw, bh);
+        let atlas = &self.gui.atlas;
+        ui::button(
+            batch,
+            atlas,
+            bx,
+            by,
+            bw,
+            bh,
+            &Text::literal(""),
+            true,
+            hovered,
+        );
+        if let Some(sp) = atlas
+            .sprites
+            .get("waystones:gui/sprites/inventory/inventory_button")
+            .copied()
+        {
+            batch.rect_uv(bx + 1.0, by + 1.0, 16.0, 16.0, sp, u32::MAX);
+        } else {
+            batch.text(atlas, "W", bx + 6.0, by + 5.0, 0xFF55FFFF, true);
+        }
+
+        if hovered {
+            let mut lines = vec![(
+                Text::literal(lang::get("gui.waystones.inventory.return_to_waystone")),
+                0xFFFF_FFFF,
+            )];
+            if self.waystone_state.warp_stone_cooldown > 0 {
+                let secs = self
+                    .waystone_state
+                    .warp_stone_cooldown
+                    .div_ceil(20)
+                    .to_string();
+                let cd = Self::tr_waystone_fmt("tooltip.waystones.cooldown_left", &[&secs]);
+                lines.push((Text::literal(cd), 0xFFFF_5555));
+            }
+            return Some(lines);
+        }
+        None
+    }
+
+    /// Handles clicking the Waystones Inventory Return Button.
+    pub(crate) fn try_click_waystone_inventory_button(
+        &mut self,
+        batch: &HudBatch,
+        right: bool,
+    ) -> bool {
+        if right {
+            return false;
+        }
+        let (ox, oy) = self.inventory_origin(batch);
+        let Some([bx, by, bw, bh]) = self.waystone_inventory_button_rect(ox, oy) else {
+            return false;
+        };
+        if !ui::hovered(self.cursor, bx, by, bw, bh) {
+            return false;
+        }
+        self.audio
+            .play("minecraft:ui.button.click", None, 0.25, 1.0);
+        self.ensure_waystones_loaded();
+        let has_any = self
+            .waystone_state
+            .waystones
+            .iter()
+            .any(|w| Self::matches_ui_filter(w, &WaystoneUiFilter::Waystones));
+        if !has_any {
+            let msg = Self::tr_waystone_fmt("gui.waystones.inventory.no_waystones_activated", &[]);
+            self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
+            return true;
+        }
+        self.open_waystone_ui_filtered(None, None, false, WaystoneUiFilter::Waystones);
+        true
+    }
+
+    /// Handles `/waystones` administrative and utility commands (`ModCommands.java` parity).
+    pub(crate) fn cmd_waystones(&mut self, line: &str) -> bool {
+        self.ensure_waystones_loaded();
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        let sub = parts.get(1).copied().unwrap_or("");
+        let player_name = self.acting_player_name().to_owned();
+
+        match sub {
+            "list" => {
+                let count = self.waystone_state.waystones.len();
+                let hdr =
+                    Self::tr_waystone_fmt("commands.waystones.list.all.header", &[&player_name]);
+                self.system_message(Text::literal(hdr));
+                for w in &self.waystone_state.waystones.clone() {
+                    let xs = w.pos[0].to_string();
+                    let ys = w.pos[1].to_string();
+                    let zs = w.pos[2].to_string();
+                    let coords = Self::tr_waystone_fmt(
+                        "commands.waystones.list.coordinates",
+                        &[&xs, &ys, &zs],
+                    );
+                    let dim_lbl = Self::tr_waystone_fmt(
+                        "commands.waystones.list.in_dimension",
+                        &[&w.dimension],
+                    );
+                    let row = Self::tr_waystone_fmt(
+                        "commands.waystones.list.entry.owned",
+                        &[&coords, &dim_lbl, &w.name],
+                    );
+                    self.system_message(Text::literal(row));
+                }
+                let cs = count.to_string();
+                let footer =
+                    Self::tr_waystone_fmt("commands.waystones.list.all.footer", &[&cs, &cs]);
+                self.feedback_unbroadcast(Text::literal(footer));
+                true
+            }
+            "count" => {
+                let cs = self.waystone_state.waystones.len().to_string();
+                let msg =
+                    Self::tr_waystone_fmt("commands.waystones.count", &[&player_name, &cs, &cs]);
+                self.feedback_unbroadcast(Text::literal(msg));
+                true
+            }
+            "gui" => {
+                if self.is_waystone_window() {
+                    self.open_waystone_ui_filtered(None, None, false, WaystoneUiFilter::Waystones);
+                }
+                true
+            }
+            "cooldown" => {
+                self.waystone_state.warp_stone_cooldown = 0;
+                self.waystone_state.warp_plate_cooldown = 0;
+                self.waystone_state.portal_cooldown = 0;
+                self.waystone_state.feather_cooldown = 0;
+                let msg = Self::tr_waystone_fmt(
+                    "commands.waystones.cooldown.reset.all.success.single",
+                    &[&player_name],
+                );
+                self.feedback_unbroadcast(Text::literal(msg));
+                true
+            }
+            "forget" => {
+                let arg = parts.get(2).copied().unwrap_or("");
+                if arg.eq_ignore_ascii_case("all") {
+                    self.waystone_state.waystones.clear();
+                    self.save_waystones_to_disk();
+                    let msg = Self::tr_waystone_fmt(
+                        "commands.waystones.forget.all.success.single",
+                        &[&player_name],
+                    );
+                    self.feedback_unbroadcast(Text::literal(msg));
+                    return true;
+                }
+                // Match by coordinates `<x> <y> <z>` or by id/name
+                let found_idx = if parts.len() >= 5
+                    && let (Ok(x), Ok(y), Ok(z)) = (
+                        parts[2].parse::<i32>(),
+                        parts[3].parse::<i32>(),
+                        parts[4].parse::<i32>(),
+                    ) {
+                    self.waystone_state
+                        .waystones
+                        .iter()
+                        .position(|w| w.pos == [x, y, z])
+                } else {
+                    let query = parts[2..].join(" ");
+                    let q_lower = query.to_ascii_lowercase();
+                    self.waystone_state.waystones.iter().position(|w| {
+                        w.id.to_string() == query || w.name.to_ascii_lowercase() == q_lower
+                    })
+                };
+                if let Some(idx) = found_idx {
+                    let removed = self.waystone_state.waystones.remove(idx);
+                    self.save_waystones_to_disk();
+                    let msg = Self::tr_waystone_fmt(
+                        "commands.waystones.forget.success.single",
+                        &[&removed.name, &player_name],
+                    );
+                    self.feedback_unbroadcast(Text::literal(msg));
+                    true
+                } else {
+                    let err = Self::tr_waystone_fmt("commands.waystones.waystone_not_found", &[]);
+                    self.command_failure(Text::literal(err));
+                    false
+                }
+            }
+            "activate" => {
+                if parts.len() >= 5
+                    && let (Ok(x), Ok(y), Ok(z)) = (
+                        parts[2].parse::<i32>(),
+                        parts[3].parse::<i32>(),
+                        parts[4].parse::<i32>(),
+                    )
+                    && let Some(base) = self.resolve_waystone_pos([x, y, z])
+                {
+                    let state = self.world.block(base[0], base[1], base[2]);
+                    let bname = self.res.facts().get(state).name.to_string();
+                    if let Some(kind) = Self::classify_waystone_block_name(&bname) {
+                        let idx = self.ensure_special_waystone_registered(base, &kind);
+                        self.activate_waystone_blocks(base);
+                        let wname = self.waystone_state.waystones[idx].name.clone();
+                        let msg = Self::tr_waystone_fmt(
+                            "commands.waystones.activate.success.single",
+                            &[&wname, &player_name],
+                        );
+                        self.feedback_unbroadcast(Text::literal(msg));
+                        return true;
+                    }
+                }
+                let err = Self::tr_waystone_fmt("commands.waystones.waystone_not_found", &[]);
+                self.command_failure(Text::literal(err));
+                false
+            }
+            "warp" => {
+                let query = parts.get(2..).map_or(String::new(), |s| s.join(" "));
+                let q_lower = query.to_ascii_lowercase();
+                let target = self
+                    .waystone_state
+                    .waystones
+                    .iter()
+                    .find(|w| w.id.to_string() == query || w.name.to_ascii_lowercase() == q_lower)
+                    .cloned();
+                if let Some(dest) = target {
+                    self.teleport_to_waystone_direct(dest.clone());
+                    let msg = Self::tr_waystone_fmt("chat.waystones.teleported_to", &[&dest.name]);
+                    self.feedback_unbroadcast(Text::literal(msg));
+                    true
+                } else {
+                    let err = Self::tr_waystone_fmt("commands.waystones.waystone_not_found", &[]);
+                    self.command_failure(Text::literal(err));
+                    false
+                }
+            }
+            "place" => {
+                if parts.len() >= 6
+                    && let (Ok(x), Ok(y), Ok(z)) = (
+                        parts[2].parse::<i32>(),
+                        parts[3].parse::<i32>(),
+                        parts[4].parse::<i32>(),
+                    )
+                {
+                    let raw_type = parts[5];
+                    let block_id = if raw_type.contains(':') {
+                        raw_type.to_owned()
+                    } else {
+                        format!("waystones:{raw_type}")
+                    };
+                    if let Some(kind) = Self::classify_waystone_block_name(&block_id)
+                        && let Some(base_state) = self.pack.assets.registry.default_state(&block_id)
+                    {
+                        let pos = [x, y, z];
+                        if Self::is_two_block_waystone_item(&block_id) {
+                            let lower = self
+                                .with_props(base_state, &[("half", "lower"), ("seen", "true")])
+                                .unwrap_or(base_state);
+                            let upper = self
+                                .with_props(base_state, &[("half", "upper"), ("seen", "true")])
+                                .unwrap_or(base_state);
+                            self.set_waystone_pair(pos, lower, upper);
+                        } else {
+                            let bp = BlockPos::new(x, y, z);
+                            self.with_level(|b, level, ticks| {
+                                b.set_block(level, ticks, bp, base_state, 3)
+                            });
+                            self.set_block(pos, base_state.0 as i32, false);
+                            let _ = self.process_level_events();
+                        }
+                        let idx = self.ensure_special_waystone_registered(pos, &kind);
+                        if parts.len() > 6 {
+                            self.waystone_state.waystones[idx].name = parts[6..].join(" ");
+                            self.save_waystones_to_disk();
+                        }
+                        let wname = self.waystone_state.waystones[idx].name.clone();
+                        let msg = Self::tr_waystone_fmt(
+                            "commands.waystones.activate.success.single",
+                            &[&wname, &player_name],
+                        );
+                        self.feedback_unbroadcast(Text::literal(msg));
+                        return true;
+                    }
+                }
+                let err = Self::tr_waystone_fmt("commands.waystones.waystone_not_found", &[]);
+                self.command_failure(Text::literal(err));
+                false
+            }
+            "groups" => {
+                if self.waystone_state.groups.is_empty() {
+                    let msg = Self::tr_waystone_fmt("gui.waystones.manage_groups.no_groups", &[]);
+                    self.feedback_unbroadcast(Text::literal(msg));
+                } else {
+                    for g in &self.waystone_state.groups.clone() {
+                        self.system_message(Text::literal(format!("- {} ({})", g.name, g.id)));
+                    }
+                }
+                true
+            }
+            _ => {
+                self.feedback_unbroadcast(Text::literal(
+                    "/waystones <list|count|gui|warp|activate|forget|cooldown|place|groups>",
+                ));
+                true
+            }
         }
     }
 
@@ -2801,5 +5120,77 @@ mod tests {
         );
         assert!(missed.is_empty());
         assert_eq!(out, "3 before cats");
+    }
+
+    #[test]
+    fn warp_modifiers_portals_memorials_and_legacy_json_work() {
+        // All 13 data/waystones/tags/item/warp_modifiers/*.json items
+        let expected = [
+            ("minecraft:diamond", "amplifies"),
+            ("minecraft:ink_sac", "blinds"),
+            ("minecraft:milk_bucket", "cures"),
+            ("minecraft:honey_block", "cures"),
+            ("minecraft:feather", "feather_falls"),
+            ("minecraft:poisonous_potato", "poisons"),
+            ("minecraft:quartz", "prefers_round_robin"),
+            ("minecraft:spider_eye", "prefers_single_use"),
+            ("minecraft:redstone_torch", "redstone_sensitive"),
+            ("minecraft:magma_cream", "resists_fire"),
+            ("minecraft:blaze_powder", "sets_on_fire"),
+            ("minecraft:slime_ball", "slows_down_warp_plate"),
+            ("minecraft:amethyst_shard", "speeds_up_warp_plate"),
+            ("minecraft:wither_rose", "withers"),
+        ];
+        for (item, tag) in expected {
+            assert_eq!(classify_warp_modifier(item), Some(tag), "item={item}");
+        }
+        assert_eq!(classify_warp_modifier("minecraft:dirt"), None);
+
+        assert_eq!(
+            Game::classify_waystone_block_name("waystones:warp_portal"),
+            Some(WaystoneKind::WarpPortal)
+        );
+        assert_eq!(
+            Game::classify_waystone_block_name("waystones:fleeting_memorial"),
+            Some(WaystoneKind::FleetingMemorial)
+        );
+        assert!(Game::is_two_block_waystone_item("waystones:warp_portal"));
+        assert!(!Game::is_two_block_waystone_item(
+            "waystones:fleeting_memorial"
+        ));
+
+        // Legacy waystones.json without `modifiers` or `group` fields deserializes cleanly
+        let legacy = r#"{"id":7,"name":"Old","pos":[1,64,2],"dimension":"minecraft:overworld"}"#;
+        let parsed: WaystoneEntry = serde_json::from_str(legacy).expect("legacy json");
+        assert!(parsed.modifiers.is_empty());
+        assert!(parsed.group.is_none());
+
+        // Verify all new UI / portal / epitaph / command en_us keys exist
+        let dir = waystones_mod_dir();
+        let ((), missed) = lang::scoped(lang::Language::load(&[&dir], "en_us"), || {
+            for key in [
+                "block.waystones.warp_portal",
+                "block.waystones.fleeting_memorial",
+                "block.waystones.ruined_sharestone",
+                "item.waystones.epitaph",
+                "item.waystones.twinbound_feather",
+                "container.waystones.waystone_modifiers",
+                "container.waystones.manage_groups",
+                "container.waystones.edit_group",
+                "gui.waystones.manage_groups.create",
+                "gui.waystones.waystone_settings.manage_modifiers",
+                "gui.waystones.inventory.return_to_waystone",
+                "chat.waystones.warp_portal_no_space",
+                "chat.waystones.warp_portal_attunement_lost",
+                "commands.waystones.count",
+                "commands.waystones.list.all.header",
+                "commands.waystones.forget.all.success.single",
+                "commands.waystones.cooldown.reset.all.success.single",
+            ] {
+                let v = lang::get(key);
+                assert_ne!(v, key, "missing en_us key {key}");
+            }
+        });
+        assert!(missed.is_empty(), "missed keys: {missed:?}");
     }
 }

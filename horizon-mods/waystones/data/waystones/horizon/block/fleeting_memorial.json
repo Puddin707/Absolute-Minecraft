@@ -1,0 +1,22 @@
+{
+  "template": "minecraft:lodestone",
+  "item": false,
+  "state_properties": {
+    "facing": { "type": "enum", "values": ["north", "south", "east", "west"] }
+  },
+  "default_state": { "facing": "north" },
+  "shapes": {
+    "default": [[0.1875, 0.0625, 0.4375, 0.8125, 0.9375, 0.5625]]
+  },
+  "collision_shapes": {
+    "default": [[0.1875, 0.0625, 0.4375, 0.8125, 0.9375, 0.5625]]
+  },
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 6.0,
+    "light": 6,
+    "requires_tool": false,
+    "sounds": "minecraft:stone",
+    "occludes": false
+  }
+}

@@ -855,3 +855,46 @@ fn builtin_modding_area_layout_and_discovery_contract() {
         rel_display(&root, &modding_dir)
     );
 }
+
+#[test]
+fn prepared_game_files_overlay_builds_cleanly_for_all_mods() {
+    let root = repo_root();
+    let base = root.join(".local/horizon-client/26.3");
+    if !base.join("entity-types.json").is_file() {
+        return;
+    }
+    let mut mods = Vec::new();
+    let mut enabled_pairs = Vec::new();
+    for dir in mod_dirs(&root) {
+        let (pkg, content) = load_package_and_content(&dir);
+        enabled_pairs.push((pkg.manifest.id.clone(), mod_api::Side::Both));
+        mods.push(horizon_client::mod_content::ContentMod {
+            id: pkg.manifest.id,
+            content,
+            jars: pkg.manifest.jar,
+        });
+    }
+    let dropped = horizon_client::mod_content::drop_dangling_remainders(&mut mods);
+    assert!(
+        dropped.is_empty(),
+        "dangling crafting_remainder dropped mods: {dropped:?}"
+    );
+    let inventory = horizon_mod_package::enabled::EnabledMods::new(enabled_pairs);
+    let out =
+        std::env::temp_dir().join(format!("horizon_mod_parity_overlay_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out);
+    fs::create_dir_all(&out).expect("create temp overlay dir");
+    let jar_store = out.join("jars");
+    fs::create_dir_all(&jar_store).expect("create temp jar store");
+
+    let res = horizon_client::mod_content::build(&base, &jar_store, &mods, &out, &inventory);
+    let _ = fs::remove_dir_all(&out);
+    let warnings = res.unwrap_or_else(|e| {
+        panic!("prepared game files failed to build with all built-in mods: {e}")
+    });
+    eprintln!(
+        "mod_content::build succeeded for {} mods ({} warnings)",
+        mods.len(),
+        warnings.len()
+    );
+}

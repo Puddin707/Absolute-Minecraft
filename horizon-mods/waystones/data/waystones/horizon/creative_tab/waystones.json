@@ -29,6 +29,7 @@
     "waystones:lapis_sharestone",
     "waystones:emerald_sharestone",
     "waystones:redstone_sharestone",
+    "waystones:ruined_sharestone",
     "waystones:warp_plate",
     "waystones:blank_scroll",
     "waystones:return_scroll",
@@ -46,6 +47,8 @@
     "waystones:redstone_warp_stone",
     "waystones:dormant_shard",
     "waystones:attuned_shard",
-    "waystones:crumbling_attuned_shard"
+    "waystones:crumbling_attuned_shard",
+    "waystones:epitaph",
+    "waystones:twinbound_feather"
   ]
 }

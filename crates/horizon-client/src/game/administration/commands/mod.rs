@@ -251,6 +251,10 @@ impl Game<'_> {
     /// Commands.performCommand for a line without its slash. A client mod's
     /// `command` hook is the caller's: this also runs on a server.
     pub(super) fn run_command(&mut self, command: &str) -> bool {
+        let trimmed = command.trim();
+        if trimmed == "waystones" || trimmed.starts_with("waystones ") {
+            return self.cmd_waystones(trimmed);
+        }
         self.with_command_frame(|game| {
             let d = game.ui.dispatcher.0.clone();
             let parse = d.parse(command, &game.ui.registries);
@@ -1273,7 +1277,10 @@ impl Game<'_> {
             .with_component_fields(vec![("hover_event".into(), shown)])
     }
     fn cmd_give(&mut self, ctx: &Context) -> R<i32> {
-        let Some(Arg::Item(ItemInput { mut id, components, .. })) = ctx.get("item").cloned() else {
+        let Some(Arg::Item(ItemInput {
+            mut id, components, ..
+        })) = ctx.get("item").cloned()
+        else {
             return Ok(0);
         };
         if id == "minecraft:waystone" || id == "waystone" {
@@ -2237,7 +2244,14 @@ impl Game<'_> {
         fn summon_custom_name(nbt: &str) -> Option<Text> {
             use horizon_core::nbt::Tag;
             const CONTENTS: [&str; 9] = [
-                "type", "text", "translate", "keybind", "score", "selector", "nbt", "sprite",
+                "type",
+                "text",
+                "translate",
+                "keybind",
+                "score",
+                "selector",
+                "nbt",
+                "sprite",
                 "player",
             ];
             let (tag, _) = horizon_core::nbt::parse_snbt(nbt).ok()?;
