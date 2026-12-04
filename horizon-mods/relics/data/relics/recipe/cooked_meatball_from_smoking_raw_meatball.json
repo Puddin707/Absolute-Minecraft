@@ -1,9 +1,7 @@
 {
   "type": "minecraft:smoking",
   "category": "food",
-  "ingredient": {
-    "item": "relics:raw_meatball"
-  },
+  "ingredient": "relics:raw_meatball",
   "result": {
     "id": "relics:cooked_meatball",
     "count": 1

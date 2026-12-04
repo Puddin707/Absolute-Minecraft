@@ -27,43 +27,19 @@
     },
     "kill": {
       "conditions": {
-        "entity": [
-          {
-            "condition": "minecraft:entity_properties",
-            "entity": "this",
-            "predicate": {
-              "type": "ec_ad:lushsaur"
-            }
-          }
-        ]
+        "entity": { "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:entity_type": "ec_ad:lushsaur" } }
       },
       "trigger": "minecraft:player_killed_entity"
     },
     "spot": {
       "conditions": {
-        "entity": [
-          {
-            "condition": "minecraft:entity_properties",
-            "entity": "this",
-            "predicate": {
-              "type": "ec_ad:lushsaur"
-            }
-          }
-        ]
+        "entity": { "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:entity_type": "ec_ad:lushsaur" } }
       },
       "trigger": "ec_ad:spotted_entity"
     },
     "tame": {
       "conditions": {
-        "entity": [
-          {
-            "condition": "minecraft:entity_properties",
-            "entity": "this",
-            "predicate": {
-              "type": "ec_ad:lushsaur"
-            }
-          }
-        ]
+        "entity": { "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:entity_type": "ec_ad:lushsaur" } }
       },
       "trigger": "minecraft:tame_animal"
     }

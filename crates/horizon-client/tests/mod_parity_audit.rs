@@ -885,16 +885,167 @@ fn prepared_game_files_overlay_builds_cleanly_for_all_mods() {
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).expect("create temp overlay dir");
     let jar_store = out.join("jars");
+    let cache_dir = out.join("cache");
     fs::create_dir_all(&jar_store).expect("create temp jar store");
+    fs::create_dir_all(&cache_dir).expect("create temp cache dir");
 
-    let res = horizon_client::mod_content::build(&base, &jar_store, &mods, &out, &inventory);
-    let _ = fs::remove_dir_all(&out);
-    let warnings = res.unwrap_or_else(|e| {
+    let prepared = horizon_client::mod_content::resource_root(
+        &base, &jar_store, &mods, &cache_dir, &inventory,
+    )
+    .unwrap_or_else(|e| {
+        let _ = fs::remove_dir_all(&out);
         panic!("prepared game files failed to build with all built-in mods: {e}")
     });
+
+    // Exercise the real world-creation / world-entry loaders on the merged overlay!
+    let resolved = horizon_client::mod_content::resolved_resources(
+        &base,
+        prepared.clone(),
+        &jar_store,
+        &mods,
+        cache_dir.join("resolved"),
+    )
+    .unwrap_or_else(|e| {
+        let _ = fs::remove_dir_all(&out);
+        panic!("resolved_resources failed: {e}")
+    });
+    let assets = horizon_client::assets::Assets::load(&prepared).unwrap_or_else(|e| {
+        let _ = fs::remove_dir_all(&out);
+        panic!("Assets::load failed: {e}")
+    });
+    let biomes = horizon_client::biome::Biomes::load(&resolved).unwrap_or_else(|e| {
+        let _ = fs::remove_dir_all(&out);
+        panic!("Biomes::load failed: {e}")
+    });
+    let _mobs = horizon_client::mobs::MobTypes::load(&prepared).unwrap_or_else(|e| {
+        let _ = fs::remove_dir_all(&out);
+        panic!("MobTypes::load failed: {e}")
+    });
+    let facts = horizon_client::blocks::BlockFacts::load(&prepared, assets.registry)
+        .unwrap_or_else(|e| {
+            let _ = fs::remove_dir_all(&out);
+            panic!("BlockFacts::load failed: {e}")
+        });
+    let mod_id_list: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
+    let inputs = horizon_world::native_load_context::LoadInputs::new(
+        BTreeMap::new(),
+        prepared.join("settings"),
+    );
+    let load_ctx = horizon_world::native_load_context::LoadContext::new(
+        horizon_world::native_load_context::DataLoadOrigin::ServerDataLoad,
+        std::sync::Arc::new(inputs),
+        mod_id_list,
+    );
+    let item_data = std::sync::Arc::new(
+        horizon_world::item_defaults::ItemData::load(&prepared, load_ctx.clone()).unwrap_or_else(
+            |e| {
+                let _ = fs::remove_dir_all(&out);
+                panic!("ItemData::load failed: {e}")
+            },
+        ),
+    );
+    let items = horizon_client::items::Items::load(
+        &prepared,
+        assets.registry,
+        &facts,
+        &horizon_world::loot::PackOverlay::NONE,
+        item_data.defaults(),
+    )
+    .unwrap_or_else(|e| {
+        let _ = fs::remove_dir_all(&out);
+        panic!("Items::load failed: {e}")
+    });
+    let _loot = horizon_client::structure_blocks::loot_data(
+        &prepared,
+        &horizon_world::loot::PackOverlay::NONE,
+        item_data.defaults(),
+    );
+    let _recipes = horizon_client::crafting::Recipes::load(
+        &prepared,
+        &items,
+        &horizon_world::loot::PackOverlay::NONE,
+        &load_ctx,
+    )
+    .unwrap_or_else(|e| {
+        let _ = fs::remove_dir_all(&out);
+        panic!("Recipes::load failed: {e}")
+    });
+    let _data = horizon_client::vanillagen::shared_data_from(
+        &prepared.join("worldgen"),
+        &horizon_world::worldgen::overrides::WorldgenOverrides::default(),
+        assets.registry,
+        resolved.data(),
+    )
+    .unwrap_or_else(|e| {
+        let _ = fs::remove_dir_all(&out);
+        panic!("vanillagen::shared_data_from failed: {e}")
+    });
+    for dim in [
+        "minecraft:overworld",
+        "minecraft:the_nether",
+        "minecraft:the_end",
+    ] {
+        let terrain = horizon_client::vanillagen::VanillaTerrain::for_dimension(
+            horizon_client::vanillagen::TerrainResources {
+                data: Some(resolved.data()),
+                dir: &prepared.join("worldgen"),
+                registry: assets.registry,
+                biomes: &biomes,
+                item_data: &item_data,
+            },
+            12345,
+            dim,
+        )
+        .unwrap_or_else(|e| {
+            let _ = fs::remove_dir_all(&out);
+            panic!("VanillaTerrain::for_dimension({dim}) failed: {e}")
+        });
+        // Actually generate a chunk at (0, 0) in Overworld!
+        if dim == "minecraft:overworld" {
+            use horizon_client::streaming::ChunkGenerator;
+            let mut worker = terrain.worker();
+            let _proto = terrain.proto(&mut worker, 0, 0);
+        }
+    }
+    let _adv = horizon_client::lan::ServerAdvancements::load(
+        &prepared,
+        &horizon_world::loot::PackOverlay::NONE,
+        BTreeMap::new(),
+        std::collections::HashMap::new(),
+    );
+    // Verify every mod advancement uses 26.3 predicate `type` (not 1.21.1 `condition`).
+    for dir in mod_dirs(&root) {
+        let mut data_files = Vec::new();
+        walk_files(&dir.join("data"), &mut data_files);
+        for file in data_files {
+            let rel = rel_display(&root, &file);
+            if !rel.contains("/advancement/")
+                || file.extension().and_then(|e| e.to_str()) != Some("json")
+            {
+                continue;
+            }
+            let text = fs::read_to_string(&file).expect("read advancement json");
+            let val: Value = serde_json::from_str(&text).expect("parse advancement json");
+            if let Some(criteria) = val.get("criteria").and_then(Value::as_object) {
+                for (cname, crit) in criteria {
+                    let Some(conds) = crit.get("conditions").and_then(Value::as_object) else {
+                        continue;
+                    };
+                    for field in ["entity", "player", "location"] {
+                        if let Some(pred) = conds.get(field) {
+                            assert!(
+                                pred.get("type").and_then(Value::as_str).is_some(),
+                                "{rel}: criteria[{cname}].conditions.{field} must be a 26.3 predicate object with `type`, got {pred}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&out);
     eprintln!(
-        "mod_content::build succeeded for {} mods ({} warnings)",
-        mods.len(),
-        warnings.len()
+        "Full world-creation overlay pipeline succeeded for {} mods",
+        mods.len()
     );
 }

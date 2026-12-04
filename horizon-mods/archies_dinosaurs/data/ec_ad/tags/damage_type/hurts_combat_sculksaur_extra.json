@@ -1,5 +1,8 @@
 {
   "values": [
-    "ec_ad:pus_arrow"
+    {
+      "id": "ec_ad:pus_arrow",
+      "required": false
+    }
   ]
 }

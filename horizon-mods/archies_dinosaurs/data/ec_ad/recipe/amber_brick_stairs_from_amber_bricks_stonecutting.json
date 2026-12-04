@@ -1,8 +1,6 @@
 {
   "type": "minecraft:stonecutting",
-  "ingredient": {
-    "item": "ec_ad:amber_bricks"
-  },
+  "ingredient": "ec_ad:amber_bricks",
   "result": {
     "count": 1,
     "id": "ec_ad:amber_brick_stairs"

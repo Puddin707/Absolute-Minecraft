@@ -1,8 +1,6 @@
 {
   "type": "minecraft:stonecutting",
-  "ingredient": {
-    "item": "ec_ad:raw_amber_block"
-  },
+  "ingredient": "ec_ad:raw_amber_block",
   "result": {
     "count": 1,
     "id": "ec_ad:polished_amber"

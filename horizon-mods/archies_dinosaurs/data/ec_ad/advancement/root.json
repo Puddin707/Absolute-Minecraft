@@ -2,15 +2,7 @@
   "criteria": {
     "root": {
       "conditions": {
-        "entity": [
-          {
-            "condition": "minecraft:entity_properties",
-            "entity": "this",
-            "predicate": {
-              "type": "ec_ad:archie"
-            }
-          }
-        ]
+        "entity": { "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:entity_type": "ec_ad:archie" } }
       },
       "trigger": "ec_ad:spotted_entity"
     }
@@ -23,7 +15,7 @@
     },
     "icon": {
       "count": 1,
-      "id": "ec_ad:guidebook"
+      "id": "ec_ad:dinosaur_guidebook"
     },
     "title": {
       "translate": "advancement.root.title"
