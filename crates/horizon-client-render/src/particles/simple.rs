@@ -20,6 +20,9 @@ pub(super) fn sprite_from_age_in(set_sprites: &[Vec<u32>], p: &mut Particle) {
         let Some(sprites) = set_sprites.get(set as usize) else {
             return;
         };
+        if sprites.is_empty() {
+            return;
+        }
         let lifetime = p.lifetime.max(1);
         let index = if p.frame_ticks > 0 {
             (p.age.max(0) as i64 / i64::from(p.frame_ticks)) % sprites.len() as i64

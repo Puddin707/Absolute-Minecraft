@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "ec_ad:polished_amber"
+  },
+  "result": {
+    "count": 1,
+    "id": "ec_ad:polished_amber_wall"
+  }
+}

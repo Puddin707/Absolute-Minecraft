@@ -3,14 +3,19 @@
 //! scale, and extra layers (sheep wool, spider eyes, drowned/stray outer
 //! layers, villager overlays, collars...).
 use super::{
-    Mob, MobData, ModelNormals, Part, Species,
+    Mob, MobData, ModelNormals, Part, Polygon, Species,
     anim::{self, Poses},
     living::wrap,
 };
 use crate::mesher::Vertex;
 use horizon_core::geometry::trig::Mth;
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::f32::consts::PI;
+use std::sync::{
+    Arc, OnceLock, PoisonError, RwLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 // The invisible body a viewer still sees (`Entity.isInvisibleTo`), beside this file.
 #[path = "invisible_body.rs"]
@@ -2214,6 +2219,7 @@ fn render_visible(
             !m.kind.id.starts_with("alexsmobs:")
                 && custom_body.is_none()
                 && extra.is_empty()
+                && !has_renderable_curios(m)
                 && m.species() != Species::SulfurCube
                 && (!translucent_body(m)
                     || (skin.models.tagged && paint.is_none_or(|t| t >> 24 == 0xFF)))
@@ -2318,6 +2324,7 @@ fn render_visible(
         let light = if *glows { FULL_BRIGHT } else { light };
         draw(part, base, &poses, *uv, *color, light, *layer_overlay, out);
     }
+    draw_equipped_curios(m, &model, base, &poses, &s, atlas, light, out);
     // Alex's Mobs `LayerCockroachMaracas`: sombrero worn on the cockroach's head.
     if m.kind.id == "alexsmobs:cockroach" {
         let st = super::citadel::get_anim_progress(m);
@@ -4639,5 +4646,1211 @@ mod random_texture_tests {
                 "{axis:?} scales by {length}, not 2 * 0.9375"
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Generic 3D Curio Wearable Layer (F4-engine)
+// ---------------------------------------------------------------------------
+
+/// Curios slot categories matching `curios:tags/item/*.json` and Artifacts/Relics slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CurioSlot {
+    Back,
+    Belt,
+    Bracelet,
+    Charm,
+    Feet,
+    Hands,
+    Head,
+    Necklace,
+    Ring,
+    Wings,
+    Custom(&'static str),
+}
+
+/// Player model bone that a wearable piece follows (`part_matrix` on posed player model).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CurioAttach {
+    Root,
+    Head,
+    Body,
+    LeftArm,
+    RightArm,
+    LeftLeg,
+    RightLeg,
+}
+
+impl CurioAttach {
+    pub const fn part_name(self) -> Option<&'static str> {
+        match self {
+            Self::Root => None,
+            Self::Head => Some("head"),
+            Self::Body => Some("body"),
+            Self::LeftArm => Some("left_arm"),
+            Self::RightArm => Some("right_arm"),
+            Self::LeftLeg => Some("left_leg"),
+            Self::RightLeg => Some("right_leg"),
+        }
+    }
+}
+
+/// Mojang `CubeListBuilder.addBox` spec with anisotropic `CubeDeformation(dx, dy, dz)`.
+#[derive(Clone, Copy, Debug)]
+pub struct CurioBox {
+    pub origin: [f32; 3],
+    pub dims: [f32; 3],
+    pub uv: [f32; 2],
+    pub inflate: [f32; 3],
+    pub mirror: bool,
+}
+
+/// Hierarchical part definition compiled once at registration into a `Part` tree.
+#[derive(Clone, Debug)]
+pub struct CurioPartSpec {
+    pub name: &'static str,
+    /// `[x, y, z, xRot, yRot, zRot, xScale, yScale, zScale]`
+    pub pose: [f32; 9],
+    pub boxes: Vec<CurioBox>,
+    pub children: Vec<CurioPartSpec>,
+}
+
+const CURIO_FACES: [([usize; 4], [f32; 3]); 6] = [
+    ([5, 4, 0, 1], [0.0, -1.0, 0.0]), // Up (-Y)
+    ([2, 3, 7, 6], [0.0, 1.0, 0.0]),  // Down (+Y)
+    ([0, 4, 7, 3], [-1.0, 0.0, 0.0]), // West (-X)
+    ([1, 0, 3, 2], [0.0, 0.0, -1.0]), // North (-Z)
+    ([5, 1, 2, 6], [1.0, 0.0, 0.0]),  // East (+X)
+    ([4, 5, 6, 7], [0.0, 0.0, 1.0]),  // South (+Z)
+];
+
+const CURIO_CORNER: [[bool; 3]; 8] = [
+    [false, false, false],
+    [true, false, false],
+    [true, true, false],
+    [false, true, false],
+    [false, false, true],
+    [true, false, true],
+    [true, true, true],
+    [false, true, true],
+];
+
+fn curio_box_rects([u, v]: [f32; 2], [w, h, d]: [f32; 3]) -> [[f32; 4]; 6] {
+    let (u1, u2, u3, u4, u5) = (
+        u + d,
+        u + d + w,
+        u + d + w + w,
+        u + d + w + d,
+        u + 2.0 * (d + w),
+    );
+    let (v1, v2) = (v + d, v + d + h);
+    [
+        [u1, v, u2, v1],
+        [u2, v1, u3, v],
+        [u, v1, u1, v2],
+        [u1, v1, u2, v2],
+        [u2, v1, u4, v2],
+        [u4, v1, u5, v2],
+    ]
+}
+
+/// Compiles a `CurioPartSpec` tree into a `Part` using Mojang `ModelPart.Cube` UV & winding order
+/// and anisotropic `[dx, dy, dz]` box inflation.
+pub fn compile_curio_part(tex: [f32; 2], spec: &CurioPartSpec) -> Part {
+    let mut polygons = Vec::with_capacity(spec.boxes.len() * 6);
+    let tex_w = if tex[0] == 0.0 { 1.0 } else { tex[0] };
+    let tex_h = if tex[1] == 0.0 { 1.0 } else { tex[1] };
+    for b in &spec.boxes {
+        let mut lo = [
+            b.origin[0] - b.inflate[0],
+            b.origin[1] - b.inflate[1],
+            b.origin[2] - b.inflate[2],
+        ];
+        let mut hi = [
+            b.origin[0] + b.dims[0] + b.inflate[0],
+            b.origin[1] + b.dims[1] + b.inflate[1],
+            b.origin[2] + b.dims[2] + b.inflate[2],
+        ];
+        if b.mirror {
+            std::mem::swap(&mut lo[0], &mut hi[0]);
+        }
+        let corner = |i: usize| -> [f32; 3] {
+            std::array::from_fn(|a| if CURIO_CORNER[i][a] { hi[a] } else { lo[a] })
+        };
+        let rects = curio_box_rects(b.uv, b.dims);
+        for ((corners, base_normal), [u1, v1, u2, v2]) in CURIO_FACES.iter().zip(rects) {
+            let uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
+            let mut vertices: [[f32; 5]; 4] = std::array::from_fn(|k| {
+                let [x, y, z] = corner(corners[k]);
+                [x, y, z, uvs[k].0 / tex_w, uvs[k].1 / tex_h]
+            });
+            let mut normal = *base_normal;
+            if b.mirror {
+                vertices.reverse();
+                normal[0] = -normal[0];
+            }
+            polygons.push(Polygon {
+                normal,
+                vertices,
+                cull_back: false,
+            });
+        }
+    }
+    Part {
+        name: spec.name.to_owned(),
+        pose: spec.pose,
+        polygons,
+        children: spec
+            .children
+            .iter()
+            .map(|c| compile_curio_part([tex_w, tex_h], c))
+            .collect(),
+    }
+}
+
+/// Built-in procedural animations (matches Java `ScarfModel`, `BeltModel`, `AbstractNecklaceRenderer`, etc.).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CurioAnim {
+    None,
+    /// `ScarfModel`: animates child `child` `xRot` with player's `capeLean` & `capeFlap`.
+    CapeCloak {
+        child: &'static str,
+    },
+    /// `BeltModel`: positions child `child` by `slot_index % 4` (`x_offset`, `z_offset`, `y_rot`).
+    BeltCharm {
+        child: &'static str,
+        x_offset: f32,
+        z_offset: f32,
+        y_rot: f32,
+    },
+    /// `AbstractNecklaceRenderer`: swings child `child` with movement, idle sin/cos, attack swing & jelly scale.
+    NecklacePendant {
+        child: &'static str,
+        movement_swing: f32,
+        idle_swing: f32,
+        jelly: f32,
+    },
+    /// `KineticBeltRenderer` / `WingsLayer`: bobs/shakes part when active.
+    ActiveBob {
+        amp_x: f32,
+        amp_y: f32,
+        amp_z: f32,
+        speed: f32,
+    },
+    /// `WarpDriveRenderer`: full-bright overlay only when `(age_ticks as u32)` hash hits `1 / denom`.
+    FlickerOverlay {
+        denom: u32,
+        frame_count: u8,
+    },
+}
+
+/// Conditional predicates for variant layers (slim arms, boots armor, hand parity, active state, flawless).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CurioCondition {
+    /// `Some(true)` = slim only, `Some(false)` = wide only, `None` = both.
+    pub slim: Option<bool>,
+    /// `Some(true)` = only when vanilla boots worn (`BootArtifactRenderer` large), `Some(false)` = no boots (small).
+    pub wearing_boots: Option<bool>,
+    /// `Some(true)` = left arm only (`slot_index % 2` resolved against `main_arm_left`), `Some(false)` = right arm only.
+    pub left_arm_only: Option<bool>,
+    /// `Some(true)` = only when `EquippedCurio.active == true` (or `Some(false)` when inactive).
+    pub active_only: Option<bool>,
+    /// `Some(true)` = only when `EquippedCurio.flawless == true` (or `Some(false)` for non-flawless).
+    pub flawless: Option<bool>,
+}
+
+impl CurioCondition {
+    fn matches(
+        self,
+        slim: bool,
+        wearing_boots: bool,
+        is_left_hand: bool,
+        eq: &EquippedCurio,
+    ) -> bool {
+        if let Some(req_slim) = self.slim
+            && slim != req_slim
+        {
+            return false;
+        }
+        if let Some(req_boots) = self.wearing_boots
+            && wearing_boots != req_boots
+        {
+            return false;
+        }
+        if let Some(req_left) = self.left_arm_only
+            && is_left_hand != req_left
+        {
+            return false;
+        }
+        if let Some(req_active) = self.active_only
+            && eq.active != req_active
+        {
+            return false;
+        }
+        if let Some(req_flawless) = self.flawless
+            && eq.flawless != req_flawless
+        {
+            return false;
+        }
+        true
+    }
+}
+
+/// One render pass / sub-model of a wearable item (e.g. base mesh + optional emissive overlay).
+#[derive(Clone)]
+pub struct CurioPass {
+    pub attach: CurioAttach,
+    /// Model built from `compile_curio_part(tex_size, &spec)`.
+    pub part: Arc<Part>,
+    /// Atlas sprite key (e.g. `"artifacts:entity/wearable/bunny_hoppers"`).
+    pub texture: Cow<'static, str>,
+    /// Optional alternate sprite when `EquippedCurio.flawless` is true.
+    pub flawless_texture: Option<Cow<'static, str>>,
+    pub color: u32,
+    pub full_bright: bool,
+    pub translucent: bool,
+    pub cull_back: bool,
+    pub anim: CurioAnim,
+    pub condition: CurioCondition,
+}
+
+/// Complete wearable registration for a curio item ID.
+#[derive(Clone)]
+pub struct CurioWearableDef {
+    pub slot: CurioSlot,
+    pub hide_when_invisible: bool,
+    pub passes: Vec<CurioPass>,
+}
+
+/// Per-entity equipped curio entry synchronized from gameplay (`0` for local `player_model`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EquippedCurio {
+    pub item_id: Arc<str>,
+    pub slot: CurioSlot,
+    pub slot_index: usize,
+    pub enchanted: bool,
+    pub flawless: bool,
+    pub active: bool,
+    pub variant: u8,
+    pub color: Option<u32>,
+}
+
+static CURIO_WEARABLES: OnceLock<RwLock<HashMap<String, Arc<CurioWearableDef>>>> = OnceLock::new();
+static ANY_EQUIPPED_CURIOS: AtomicBool = AtomicBool::new(false);
+static EQUIPPED_CURIOS: OnceLock<RwLock<HashMap<u32, Vec<EquippedCurio>>>> = OnceLock::new();
+
+fn curio_wearables_map() -> &'static RwLock<HashMap<String, Arc<CurioWearableDef>>> {
+    CURIO_WEARABLES.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn equipped_curios_map() -> &'static RwLock<HashMap<u32, Vec<EquippedCurio>>> {
+    EQUIPPED_CURIOS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+/// Registers (or replaces) the 3D wearable definition for a curio item ID.
+pub fn register_curio_wearable(item_id: impl Into<String>, def: CurioWearableDef) {
+    let mut map = curio_wearables_map()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    map.insert(item_id.into(), Arc::new(def));
+}
+
+/// Looks up a registered 3D curio wearable definition by item ID.
+pub fn curio_wearable(item_id: &str) -> Option<Arc<CurioWearableDef>> {
+    let map = curio_wearables_map()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner);
+    map.get(item_id).cloned()
+}
+
+/// Returns all registered curio wearable item IDs.
+pub fn registered_curio_wearable_ids() -> Vec<String> {
+    let map = curio_wearables_map()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner);
+    map.keys().cloned().collect()
+}
+
+/// Updates the equipped curios list for `mob_id` (`0` for local `player_model`) and maintains
+/// the lock-free `ANY_EQUIPPED_CURIOS` fast path.
+pub fn set_equipped_curios(mob_id: u32, curios: Vec<EquippedCurio>) {
+    let mut map = equipped_curios_map()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    if curios.is_empty() {
+        map.remove(&mob_id);
+    } else {
+        map.insert(mob_id, curios);
+    }
+    ANY_EQUIPPED_CURIOS.store(!map.is_empty(), Ordering::Release);
+}
+
+/// Clears equipped curios for `mob_id` and updates `ANY_EQUIPPED_CURIOS`.
+pub fn clear_equipped_curios(mob_id: u32) {
+    let mut map = equipped_curios_map()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    map.remove(&mob_id);
+    ANY_EQUIPPED_CURIOS.store(!map.is_empty(), Ordering::Release);
+}
+
+/// Returns a snapshot of equipped curios for `mob_id`.
+pub fn equipped_curios(mob_id: u32) -> Vec<EquippedCurio> {
+    if !ANY_EQUIPPED_CURIOS.load(Ordering::Acquire) {
+        return Vec::new();
+    }
+    let map = equipped_curios_map()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner);
+    map.get(&mob_id).cloned().unwrap_or_default()
+}
+
+fn has_renderable_curios(m: &Mob) -> bool {
+    if !avatar(m) || !layers_shown(m) || !ANY_EQUIPPED_CURIOS.load(Ordering::Acquire) {
+        return false;
+    }
+    let equipped = {
+        let map = equipped_curios_map()
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        match map.get(&m.id) {
+            Some(list) if !list.is_empty() => list.clone(),
+            _ => return false,
+        }
+    };
+    let invisible = m.is_invisible();
+    let wearables = curio_wearables_map()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner);
+    equipped.iter().any(|eq| {
+        wearables
+            .get(&*eq.item_id)
+            .is_some_and(|def| !(def.hide_when_invisible && invisible))
+    })
+}
+
+fn flicker_frame(m_id: u32, age: f32, denom: u32, frame_count: u8) -> Option<u8> {
+    let denom = denom.max(1);
+    let tick = age.max(0.0) as u32;
+    let hash = tick.wrapping_mul(0x9E37_79B9) ^ m_id.wrapping_mul(0x85EB_CA6B);
+    let hash = (hash ^ (hash >> 16)).wrapping_mul(0x7FEB_352D);
+    if !hash.is_multiple_of(denom) {
+        return None;
+    }
+    let count = u32::from(frame_count.max(1));
+    Some(((hash / denom) % count) as u8)
+}
+
+fn apply_curio_anim(
+    m: &Mob,
+    s: &anim::State,
+    eq: &EquippedCurio,
+    pass: &CurioPass,
+    curio_poses: &mut Poses,
+) -> Option<Option<u8>> {
+    let mut flicker_frame_idx = None;
+    match pass.anim {
+        CurioAnim::None => {}
+        CurioAnim::CapeCloak { child } => {
+            let a = f64::from(s.partial);
+            let at = [
+                m.previous.x + (m.position.x - m.previous.x) * a,
+                m.previous.y + (m.position.y - m.previous.y) * a,
+                m.previous.z + (m.position.z - m.previous.z) * a,
+            ];
+            let body_rot = anim::body_rot(m, s.partial);
+            let ticks = m.extra.fall_fly_ticks as f32 + s.partial;
+            let gliding = (ticks * ticks / 100.0).clamp(0.0, 1.0);
+            let [flap, lean, _lean2] = m.extra.avatar.cape(s.partial, at, body_rot, gliding);
+            curio_poses.get(child)[3] += (6.0 + lean / 2.0 + flap).to_radians();
+        }
+        CurioAnim::BeltCharm {
+            child,
+            x_offset,
+            z_offset,
+            y_rot,
+        } => {
+            let slot = eq.slot_index % 4;
+            let x = if slot.is_multiple_of(2) {
+                x_offset
+            } else {
+                -x_offset
+            };
+            let z = if slot < 2 { z_offset } else { -z_offset };
+            let mut rot = if slot < 2 { 0.0 } else { -PI };
+            rot += if slot.is_multiple_of(2) ^ (slot >= 2) {
+                y_rot
+            } else {
+                -y_rot
+            };
+            let p = curio_poses.get(child);
+            p[0] = x;
+            p[1] = 9.0;
+            p[2] = z;
+            p[4] = rot;
+        }
+        CurioAnim::NecklacePendant {
+            child,
+            movement_swing,
+            idle_swing,
+            jelly,
+        } => {
+            let p = curio_poses.get(child);
+            p[3] += movement_swing * s.speed * (s.pos * 0.6662).msin()
+                + idle_swing * (s.age * 0.08).msin()
+                + s.swing * 0.4;
+            p[5] += idle_swing * 0.5 * (s.age * 0.06).mcos();
+            if jelly != 0.0 {
+                let j = (s.age * 0.15).msin() * jelly;
+                p[6] += j;
+                p[7] -= j;
+                p[8] += j;
+            }
+        }
+        CurioAnim::ActiveBob {
+            amp_x,
+            amp_y,
+            amp_z,
+            speed,
+        } => {
+            if eq.active {
+                let p = curio_poses.get(&pass.part.name);
+                p[0] += amp_x * (s.age * speed).msin();
+                p[1] += amp_y * (s.age * speed * 1.1).mcos();
+                p[2] += amp_z * (s.age * speed * 0.9).msin();
+            }
+        }
+        CurioAnim::FlickerOverlay { denom, frame_count } => {
+            let frame = flicker_frame(m.id, s.age, denom, frame_count)?;
+            flicker_frame_idx = Some(frame);
+        }
+    }
+    Some(flicker_frame_idx)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_curio_pass(
+    m: &Mob,
+    s: &anim::State,
+    eq: &EquippedCurio,
+    pass: &CurioPass,
+    attach_base: glam::Mat4,
+    atlas: Atlas,
+    light: u32,
+    out: &mut Vec<Vertex>,
+) {
+    let mut curio_poses = Poses::new(&pass.part);
+    let Some(flicker_frame_idx) = apply_curio_anim(m, s, eq, pass, &mut curio_poses) else {
+        return;
+    };
+    let base_tex: &str = if eq.flawless {
+        pass.flawless_texture.as_deref().unwrap_or(&pass.texture)
+    } else {
+        &pass.texture
+    };
+    let uv = if let Some(frame) = flicker_frame_idx
+        && frame > 0
+        && let Some(stem) = base_tex.strip_suffix('0')
+    {
+        let framed = format!("{stem}{frame}");
+        atlas(&framed).or_else(|| atlas(base_tex))
+    } else {
+        atlas(base_tex)
+    };
+    let Some(uv) = uv else {
+        return;
+    };
+    let pass_light = if pass.full_bright || (eq.flawless && pass.flawless_texture.is_some()) {
+        FULL_BRIGHT
+    } else {
+        light
+    };
+    let overlay = if eq.enchanted && !pass.full_bright {
+        ARMOR_GLINT
+    } else {
+        0
+    };
+    let color = eq.color.unwrap_or(pass.color);
+    let start = out.len();
+    draw(
+        &pass.part,
+        attach_base,
+        &curio_poses,
+        uv,
+        color,
+        pass_light,
+        overlay,
+        out,
+    );
+    if pass.cull_back {
+        for vertex in &mut out[start..] {
+            vertex.normal[3] = crate::mesher::SHADED_CULL_W;
+        }
+    }
+    if pass.translucent {
+        mark_oit(&mut out[start..]);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_equipped_curios(
+    m: &Mob,
+    model: &Part,
+    base: glam::Mat4,
+    poses: &Poses,
+    s: &anim::State,
+    atlas: Atlas,
+    light: u32,
+    out: &mut Vec<Vertex>,
+) {
+    if !avatar(m) || !layers_shown(m) || !ANY_EQUIPPED_CURIOS.load(Ordering::Acquire) {
+        return;
+    }
+    let equipped = equipped_curios(m.id);
+    if equipped.is_empty() {
+        return;
+    }
+    let wearing_boots = m.extra.slot_stack(horizon_items::equipment::FEET).is_some();
+    let invisible = m.is_invisible();
+    let main_arm_left = m.main_arm_left();
+
+    let mut head_mat: Option<Option<glam::Mat4>> = None;
+    let mut body_mat: Option<Option<glam::Mat4>> = None;
+    let mut left_arm_mat: Option<Option<glam::Mat4>> = None;
+    let mut right_arm_mat: Option<Option<glam::Mat4>> = None;
+    let mut left_leg_mat: Option<Option<glam::Mat4>> = None;
+    let mut right_leg_mat: Option<Option<glam::Mat4>> = None;
+
+    for eq in &equipped {
+        let Some(def) = curio_wearable(&eq.item_id) else {
+            continue;
+        };
+        if def.hide_when_invisible && invisible {
+            continue;
+        }
+        let is_left_hand = eq.slot_index.is_multiple_of(2) == main_arm_left;
+        for pass in &def.passes {
+            if !pass
+                .condition
+                .matches(m.slim, wearing_boots, is_left_hand, eq)
+            {
+                continue;
+            }
+            let attach_base =
+                match pass.attach {
+                    CurioAttach::Root => Some(base),
+                    CurioAttach::Head => *head_mat
+                        .get_or_insert_with(|| part_matrix(model, base, poses, "head", 0.0)),
+                    CurioAttach::Body => *body_mat
+                        .get_or_insert_with(|| part_matrix(model, base, poses, "body", 0.0)),
+                    CurioAttach::LeftArm => *left_arm_mat
+                        .get_or_insert_with(|| part_matrix(model, base, poses, "left_arm", 0.0)),
+                    CurioAttach::RightArm => *right_arm_mat
+                        .get_or_insert_with(|| part_matrix(model, base, poses, "right_arm", 0.0)),
+                    CurioAttach::LeftLeg => *left_leg_mat
+                        .get_or_insert_with(|| part_matrix(model, base, poses, "left_leg", 0.0)),
+                    CurioAttach::RightLeg => *right_leg_mat
+                        .get_or_insert_with(|| part_matrix(model, base, poses, "right_leg", 0.0)),
+                };
+            let Some(attach_base) = attach_base else {
+                continue;
+            };
+            draw_curio_pass(m, s, eq, pass, attach_base, atlas, light, out);
+        }
+    }
+}
+
+/// First-person arm helper (`GloveArtifactRenderer.renderFirstPersonArm`): draws equipped arm
+/// curios matching `left_arm` directly under `arm_base`.
+pub fn draw_curio_first_person_arm(
+    m: &Mob,
+    left_arm: bool,
+    arm_base: glam::Mat4,
+    atlas: Atlas,
+    light: u32,
+    out: &mut Vec<Vertex>,
+) {
+    if !avatar(m) || !layers_shown(m) || !ANY_EQUIPPED_CURIOS.load(Ordering::Acquire) {
+        return;
+    }
+    let equipped = equipped_curios(m.id);
+    if equipped.is_empty() {
+        return;
+    }
+    let target_attach = if left_arm {
+        CurioAttach::LeftArm
+    } else {
+        CurioAttach::RightArm
+    };
+    let wearing_boots = m.extra.slot_stack(horizon_items::equipment::FEET).is_some();
+    let invisible = m.is_invisible();
+    let main_arm_left = m.main_arm_left();
+    let s = anim::state(m, 1.0);
+
+    for eq in &equipped {
+        if !matches!(
+            eq.slot,
+            CurioSlot::Hands | CurioSlot::Bracelet | CurioSlot::Ring
+        ) {
+            continue;
+        }
+        let Some(def) = curio_wearable(&eq.item_id) else {
+            continue;
+        };
+        if def.hide_when_invisible && invisible {
+            continue;
+        }
+        let is_left_hand = eq.slot_index.is_multiple_of(2) == main_arm_left;
+        for pass in &def.passes {
+            if pass.attach != target_attach {
+                continue;
+            }
+            if !pass
+                .condition
+                .matches(m.slim, wearing_boots, is_left_hand, eq)
+            {
+                continue;
+            }
+            draw_curio_pass(m, &s, eq, pass, arm_base, atlas, light, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod curio_wearable_tests {
+    use super::*;
+    use serde_json::json;
+
+    struct ClearCuriosGuard(u32);
+    impl Drop for ClearCuriosGuard {
+        fn drop(&mut self) {
+            clear_equipped_curios(self.0);
+        }
+    }
+
+    fn player_part_json(pose: [f32; 3], x: f32) -> serde_json::Value {
+        json!({
+            "pose": [pose[0], pose[1], pose[2]],
+            "polygons": [[
+                [x, 0.0, 0.0, 0.0, 0.0],
+                [x + 1.0, 0.0, 0.0, 1.0, 0.0],
+                [x + 1.0, 1.0, 0.0, 1.0, 1.0],
+                [x, 1.0, 0.0, 0.0, 1.0]
+            ]]
+        })
+    }
+
+    fn synthetic_player(mob_id: u32, slim: bool) -> (Mob, MobData) {
+        let model_json = json!({
+            "children": {
+                "head": player_part_json([0.0, 0.0, 0.0], -4.0),
+                "body": player_part_json([0.0, 0.0, 0.0], -4.0),
+                "right_arm": player_part_json([-5.0, 2.0, 0.0], -3.0),
+                "left_arm": player_part_json([5.0, 2.0, 0.0], -1.0),
+                "right_leg": player_part_json([-1.9, 12.0, 0.0], -2.0),
+                "left_leg": player_part_json([1.9, 12.0, 0.0], -2.0),
+            }
+        });
+        let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        kind.id = "minecraft:player".into();
+        kind.texture = "entity/player/wide/steve".into();
+        kind.anim = anim::Anim::Humanoid { zombie_arms: false };
+        kind.model = Arc::new(Part::parse("root", &model_json));
+        let mut m = Mob::new(
+            mob_id,
+            Arc::new(kind),
+            horizon_core::geometry::Vec3::ZERO,
+            0.0,
+        );
+        m.slim = slim;
+        let data = MobData {
+            states: Vec::new(),
+            placements: Default::default(),
+            heightmaps: Default::default(),
+            animations: Default::default(),
+            biome_tags: Default::default(),
+            entity_tags: Default::default(),
+            villager_hats: Default::default(),
+            cem: Default::default(),
+            random_textures: Default::default(),
+            emissive: Default::default(),
+            blinks: Default::default(),
+            pois: Default::default(),
+            species_placements: Default::default(),
+            mod_spawns: Default::default(),
+            resolved: Default::default(),
+        };
+        (m, data)
+    }
+
+    fn unit_box_spec(name: &'static str, inflate: [f32; 3], mirror: bool) -> CurioPartSpec {
+        CurioPartSpec {
+            name,
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            boxes: vec![CurioBox {
+                origin: [-2.0, -2.0, -2.0],
+                dims: [4.0, 4.0, 4.0],
+                uv: [8.0, 8.0],
+                inflate,
+                mirror,
+            }],
+            children: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn compile_curio_part_matches_mojang_uv_and_anisotropic_inflate() {
+        let part = compile_curio_part([64.0, 32.0], &unit_box_spec("hat", [0.5, 1.5, 2.5], false));
+        assert_eq!(part.polygons.len(), 6);
+        let mut min = [f32::MAX; 3];
+        let mut max = [f32::MIN; 3];
+        for poly in &part.polygons {
+            for v in poly.vertices {
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(v[axis]);
+                    max[axis] = max[axis].max(v[axis]);
+                }
+                assert!((0.0..=1.0).contains(&v[3]));
+                assert!((0.0..=1.0).contains(&v[4]));
+            }
+        }
+        assert_eq!(min, [-2.5, -3.5, -4.5]);
+        assert_eq!(max, [2.5, 3.5, 4.5]);
+
+        // Unmirrored vs mirrored cube reverses vertex order and flips X normals.
+        let unmirrored = compile_curio_part([64.0, 32.0], &unit_box_spec("arm", [0.0; 3], false));
+        let mirrored = compile_curio_part([64.0, 32.0], &unit_box_spec("arm", [0.0; 3], true));
+        assert_eq!(
+            mirrored.polygons[2].normal[0],
+            -unmirrored.polygons[2].normal[0]
+        );
+        assert_eq!(
+            mirrored.polygons[0].vertices[0][3..5],
+            unmirrored.polygons[0].vertices[3][3..5]
+        );
+    }
+
+    #[test]
+    fn equipped_curios_attach_to_posed_player_limbs_and_respect_conditions() {
+        let mob_id = 91_501;
+        let _guard = ClearCuriosGuard(mob_id);
+
+        let hat_part = Arc::new(compile_curio_part(
+            [64.0, 32.0],
+            &unit_box_spec("hat", [0.0; 3], false),
+        ));
+        let belt_spec = CurioPartSpec {
+            name: "body",
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            boxes: Vec::new(),
+            children: vec![unit_box_spec("charm", [0.0; 3], false)],
+        };
+        let belt_part = Arc::new(compile_curio_part([64.0, 32.0], &belt_spec));
+
+        register_curio_wearable(
+            "test_curios:posed_hat",
+            CurioWearableDef {
+                slot: CurioSlot::Head,
+                hide_when_invisible: true,
+                passes: vec![
+                    CurioPass {
+                        attach: CurioAttach::Head,
+                        part: hat_part.clone(),
+                        texture: Cow::Borrowed("test_curios:hat_wide"),
+                        flawless_texture: Some(Cow::Borrowed("test_curios:hat_flawless")),
+                        color: 0xFFFF_FFFF,
+                        full_bright: false,
+                        translucent: false,
+                        cull_back: false,
+                        anim: CurioAnim::None,
+                        condition: CurioCondition {
+                            slim: Some(false),
+                            ..Default::default()
+                        },
+                    },
+                    CurioPass {
+                        attach: CurioAttach::Head,
+                        part: hat_part.clone(),
+                        texture: Cow::Borrowed("test_curios:hat_slim"),
+                        flawless_texture: None,
+                        color: 0xFFFF_FFFF,
+                        full_bright: true,
+                        translucent: true,
+                        cull_back: true,
+                        anim: CurioAnim::None,
+                        condition: CurioCondition {
+                            slim: Some(true),
+                            ..Default::default()
+                        },
+                    },
+                ],
+            },
+        );
+        register_curio_wearable(
+            "test_curios:boot_charm",
+            CurioWearableDef {
+                slot: CurioSlot::Belt,
+                hide_when_invisible: false,
+                passes: vec![CurioPass {
+                    attach: CurioAttach::Body,
+                    part: belt_part,
+                    texture: Cow::Borrowed("test_curios:charm"),
+                    flawless_texture: None,
+                    color: 0xFFFF_FFFF,
+                    full_bright: false,
+                    translucent: false,
+                    cull_back: false,
+                    anim: CurioAnim::BeltCharm {
+                        child: "charm",
+                        x_offset: 3.0,
+                        z_offset: 2.0,
+                        y_rot: 0.25,
+                    },
+                    condition: CurioCondition {
+                        wearing_boots: Some(true),
+                        ..Default::default()
+                    },
+                }],
+            },
+        );
+
+        let (mut m, data) = synthetic_player(mob_id, false);
+        m.head_pitch = 30.0;
+        m.previous_head_pitch = 30.0;
+        let atlas = |name: &str| match name {
+            "entity/player/wide/steve" | "entity/player/slim/steve" => Some([0.0, 0.0, 0.25, 0.25]),
+            "test_curios:hat_wide" => Some([0.25, 0.0, 0.5, 0.25]),
+            "test_curios:hat_flawless" => Some([0.5, 0.0, 0.75, 0.25]),
+            "test_curios:hat_slim" => Some([0.75, 0.0, 1.0, 0.25]),
+            "test_curios:charm" => Some([0.0, 0.25, 0.25, 0.5]),
+            _ => None,
+        };
+
+        // Baseline without curios: GPU skinning remains active and outputs 0 CPU vertices.
+        let mut models = super::super::skin::SkinModels::default();
+        models.tagged = true;
+        let mut frame = crate::gfx::entity_skin::SkinFrame::default();
+        let mut skin = super::super::skin::Skin::new(&mut models, &mut frame);
+        let mut gpu_out = Vec::new();
+        render_skinned(
+            &m,
+            0.0,
+            glam::DVec3::ZERO,
+            &atlas,
+            0x0040,
+            &data,
+            &Default::default(),
+            Default::default(),
+            None,
+            &mut gpu_out,
+            &mut skin,
+        );
+        assert!(gpu_out.is_empty(), "GPU path draws when no curios equipped");
+        assert!(!frame.jobs.is_empty(), "GPU skinning submitted frame jobs");
+
+        // Equip enchanted wide hat + boot-gated charm (boots not worn yet).
+        set_equipped_curios(
+            mob_id,
+            vec![
+                EquippedCurio {
+                    item_id: Arc::from("test_curios:posed_hat"),
+                    slot: CurioSlot::Head,
+                    slot_index: 0,
+                    enchanted: true,
+                    flawless: false,
+                    active: true,
+                    variant: 0,
+                    color: None,
+                },
+                EquippedCurio {
+                    item_id: Arc::from("test_curios:boot_charm"),
+                    slot: CurioSlot::Belt,
+                    slot_index: 1,
+                    enchanted: false,
+                    flawless: false,
+                    active: false,
+                    variant: 0,
+                    color: None,
+                },
+            ],
+        );
+
+        // With curios equipped, render_skinned falls back to CPU path and emits body + hat.
+        let mut frame2 = crate::gfx::entity_skin::SkinFrame::default();
+        let mut skin2 = super::super::skin::Skin::new(&mut models, &mut frame2);
+        let mut skinned_with_curios = Vec::new();
+        render_skinned(
+            &m,
+            0.0,
+            glam::DVec3::ZERO,
+            &atlas,
+            0x0040,
+            &data,
+            &Default::default(),
+            Default::default(),
+            None,
+            &mut skinned_with_curios,
+            &mut skin2,
+        );
+        // Body (6 parts * 1 quad * 4 = 24) + wide hat (6 quads * 4 = 24); charm skipped (no boots).
+        assert_eq!(skinned_with_curios.len(), 48);
+        let hat_verts = &skinned_with_curios[24..48];
+        assert!(hat_verts.iter().all(|v| v.layer == ARMOR_GLINT));
+        assert!(hat_verts.iter().all(|v| v.uv[0] >= 0.25 && v.uv[0] <= 0.5));
+
+        // Compare head attachment against unposed (pitch=0) player: head pitch moves hat vertices.
+        let mut unpitched = m.clone();
+        unpitched.head_pitch = 0.0;
+        unpitched.previous_head_pitch = 0.0;
+        let mut unpitched_out = Vec::new();
+        render_layers(
+            &unpitched,
+            0.0,
+            glam::DVec3::ZERO,
+            &atlas,
+            0x0040,
+            &data,
+            &Default::default(),
+            &[],
+            None,
+            &mut unpitched_out,
+        );
+        let mut pitched_layers = Vec::new();
+        render_layers(
+            &m,
+            0.0,
+            glam::DVec3::ZERO,
+            &atlas,
+            0x0040,
+            &data,
+            &Default::default(),
+            &[],
+            None,
+            &mut pitched_layers,
+        );
+        assert_ne!(pitched_layers[0].pos, unpitched_out[0].pos);
+
+        // HiddenParts hiding "head" on body does NOT hide head-attached curio in render_with_hidden.
+        let mut hidden = mod_api::HiddenParts::default();
+        hidden.hide(mod_api::HumanoidPart::Head);
+        let mut hidden_out = Vec::new();
+        render_with_hidden(
+            &m,
+            0.0,
+            glam::DVec3::ZERO,
+            &atlas,
+            0x0040,
+            &data,
+            &Default::default(),
+            &[],
+            hidden,
+            None,
+            &mut hidden_out,
+        );
+        // 5 visible body parts (20 verts) + 24 hat verts = 44.
+        assert_eq!(hidden_out.len(), 44);
+
+        // Wearing boots enables the BeltCharm pass, and slim + translucent + full_bright + cull_back switches pass.
+        m.slim = true;
+        m.extra.set_slot_id(
+            horizon_items::equipment::FEET,
+            Some(Arc::from("minecraft:leather_boots")),
+        );
+        let mut slim_out = Vec::new();
+        render_layers(
+            &m,
+            0.0,
+            glam::DVec3::ZERO,
+            &atlas,
+            0x0040,
+            &data,
+            &Default::default(),
+            &[],
+            None,
+            &mut slim_out,
+        );
+        // 24 slim hat verts + 24 belt charm verts = 48.
+        assert_eq!(slim_out.len(), 48);
+        let slim_hat = &slim_out[0..24];
+        assert!(slim_hat.iter().all(|v| v.light == FULL_BRIGHT));
+        assert!(
+            slim_hat
+                .iter()
+                .all(|v| (v.layer & crate::gfx::OIT_ENTITY) != 0)
+        );
+        assert!(
+            slim_hat
+                .iter()
+                .all(|v| v.normal[3] == crate::mesher::SHADED_CULL_W)
+        );
+
+        // Spectator gating hides all curio layers.
+        m.extra.spectator = true;
+        let mut spectator_out = Vec::new();
+        render_layers(
+            &m,
+            0.0,
+            glam::DVec3::ZERO,
+            &atlas,
+            0x0040,
+            &data,
+            &Default::default(),
+            &[],
+            None,
+            &mut spectator_out,
+        );
+        assert!(spectator_out.is_empty());
+        m.extra.spectator = false;
+
+        // hide_when_invisible hides hat while keeping hide_when_invisible=false charm.
+        m.invisible = true;
+        let mut invis_out = Vec::new();
+        render_layers(
+            &m,
+            0.0,
+            glam::DVec3::ZERO,
+            &atlas,
+            0x0040,
+            &data,
+            &Default::default(),
+            &[],
+            None,
+            &mut invis_out,
+        );
+        assert_eq!(invis_out.len(), 24);
+        assert!(invis_out.iter().all(|v| v.uv[1] >= 0.25));
+    }
+
+    #[test]
+    fn first_person_arm_curio_helper_filters_by_arm_and_condition() {
+        let mob_id = 91_502;
+        let _guard = ClearCuriosGuard(mob_id);
+
+        let glove_part = Arc::new(compile_curio_part(
+            [32.0, 32.0],
+            &unit_box_spec("glove", [0.25; 3], false),
+        ));
+        register_curio_wearable(
+            "test_curios:glove",
+            CurioWearableDef {
+                slot: CurioSlot::Hands,
+                hide_when_invisible: false,
+                passes: vec![
+                    CurioPass {
+                        attach: CurioAttach::LeftArm,
+                        part: glove_part.clone(),
+                        texture: Cow::Borrowed("test_curios:glove_left"),
+                        flawless_texture: None,
+                        color: 0xFFFF_FFFF,
+                        full_bright: false,
+                        translucent: false,
+                        cull_back: false,
+                        anim: CurioAnim::None,
+                        condition: CurioCondition {
+                            left_arm_only: Some(true),
+                            ..Default::default()
+                        },
+                    },
+                    CurioPass {
+                        attach: CurioAttach::RightArm,
+                        part: glove_part,
+                        texture: Cow::Borrowed("test_curios:glove_right"),
+                        flawless_texture: None,
+                        color: 0xFFFF_FFFF,
+                        full_bright: false,
+                        translucent: false,
+                        cull_back: false,
+                        anim: CurioAnim::None,
+                        condition: CurioCondition {
+                            left_arm_only: Some(false),
+                            ..Default::default()
+                        },
+                    },
+                ],
+            },
+        );
+        // slot_index = 0 with right main hand (main-hand) => is_left_hand = false (right arm).
+        // slot_index = 1 with right main hand (off-hand) => is_left_hand = true (left arm).
+        set_equipped_curios(
+            mob_id,
+            vec![EquippedCurio {
+                item_id: Arc::from("test_curios:glove"),
+                slot: CurioSlot::Hands,
+                slot_index: 0,
+                enchanted: false,
+                flawless: false,
+                active: false,
+                variant: 0,
+                color: None,
+            }],
+        );
+        let (m, _) = synthetic_player(mob_id, false);
+        let atlas = |name: &str| match name {
+            "test_curios:glove_left" => Some([0.0, 0.0, 0.5, 0.5]),
+            "test_curios:glove_right" => Some([0.5, 0.5, 1.0, 1.0]),
+            _ => None,
+        };
+        let mut left_out = Vec::new();
+        draw_curio_first_person_arm(
+            &m,
+            true,
+            glam::Mat4::IDENTITY,
+            &atlas,
+            0x00F0,
+            &mut left_out,
+        );
+        assert!(left_out.is_empty());
+
+        let mut right_out = Vec::new();
+        draw_curio_first_person_arm(
+            &m,
+            false,
+            glam::Mat4::IDENTITY,
+            &atlas,
+            0x00F0,
+            &mut right_out,
+        );
+        assert_eq!(right_out.len(), 24);
+        assert!(right_out.iter().all(|v| v.uv[0] >= 0.5 && v.uv[1] >= 0.5));
+
+        set_equipped_curios(
+            mob_id,
+            vec![EquippedCurio {
+                item_id: Arc::from("test_curios:glove"),
+                slot: CurioSlot::Hands,
+                slot_index: 1,
+                enchanted: false,
+                flawless: false,
+                active: false,
+                variant: 0,
+                color: None,
+            }],
+        );
+        let mut off_left_out = Vec::new();
+        draw_curio_first_person_arm(
+            &m,
+            true,
+            glam::Mat4::IDENTITY,
+            &atlas,
+            0x00F0,
+            &mut off_left_out,
+        );
+        assert_eq!(off_left_out.len(), 24);
+        assert!(
+            off_left_out
+                .iter()
+                .all(|v| v.uv[0] <= 0.5 && v.uv[1] <= 0.5)
+        );
+
+        let mut off_right_out = Vec::new();
+        draw_curio_first_person_arm(
+            &m,
+            false,
+            glam::Mat4::IDENTITY,
+            &atlas,
+            0x00F0,
+            &mut off_right_out,
+        );
+        assert!(off_right_out.is_empty());
     }
 }

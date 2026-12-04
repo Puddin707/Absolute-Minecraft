@@ -12,6 +12,7 @@ pub mod bundle;
 mod component_removal_tests;
 pub mod content_namespaces;
 pub mod cooldowns;
+pub mod custom_components;
 pub mod durability;
 pub mod enchant;
 pub mod equipment;

@@ -99,10 +99,7 @@ impl CarriedObject {
         match self {
             Self::Block { block_name, .. } => {
                 let b = block_name.strip_prefix("minecraft:").unwrap_or(block_name);
-                b == "chest"
-                    || b == "trapped_chest"
-                    || b == "ender_chest"
-                    || b.ends_with("_chest")
+                b == "chest" || b == "trapped_chest" || b == "ender_chest" || b.ends_with("_chest")
             }
             Self::Mob { .. } => false,
         }
@@ -110,8 +107,12 @@ impl CarriedObject {
 
     pub fn slowness_level(&self) -> u8 {
         match self {
-            Self::Block { block_name, entity, .. } => {
-                if block_name.contains("shulker_box") || matches!(entity, Some(BlockEntity::Chest(_))) {
+            Self::Block {
+                block_name, entity, ..
+            } => {
+                if block_name.contains("shulker_box")
+                    || matches!(entity, Some(BlockEntity::Chest(_)))
+                {
                     2
                 } else {
                     1
@@ -138,122 +139,59 @@ impl CarriedObject {
 
     pub fn display_text(&self) -> Text {
         match self {
-            Self::Block { block_name, .. } => {
-                Text::literal(format!("📦 Đang bê: {}", friendly_block_name(block_name)))
-            }
-            Self::Mob { name, .. } => Text::literal(format!("🐾 Đang bế: {name}")),
+            Self::Block { block_name, .. } => Text::translate(
+                "carryon.overlay.carrying_block",
+                &[block_display_text(block_name)],
+            ),
+            Self::Mob { mob, .. } => Text::translate(
+                "carryon.overlay.carrying_mob",
+                &[mob_display_text(&mob.kind.id, mob.custom_name.as_deref())],
+            ),
         }
     }
 }
 
-pub fn friendly_block_name(name: &str) -> String {
-    let clean = name.strip_prefix("minecraft:").unwrap_or(name);
-    match clean {
-        "chest" => "Rương (Chest)".to_string(),
-        "trapped_chest" => "Rương bẫy (Trapped Chest)".to_string(),
-        "ender_chest" => "Rương Ender (Ender Chest)".to_string(),
-        "barrel" => "Thùng gỗ (Barrel)".to_string(),
-        "furnace" => "Lò nung (Furnace)".to_string(),
-        "blast_furnace" => "Lò luyện kim (Blast Furnace)".to_string(),
-        "smoker" => "Lò hun khói (Smoker)".to_string(),
-        "hopper" => "Phễu (Hopper)".to_string(),
-        "dispenser" => "Máy phân phát (Dispenser)".to_string(),
-        "dropper" => "Máy thả (Dropper)".to_string(),
-        "brewing_stand" => "Giàn pha thuốc (Brewing Stand)".to_string(),
-        "crafting_table" => "Bàn chế tạo (Crafting Table)".to_string(),
-        "enchanting_table" => "Bàn phù phép (Enchanting Table)".to_string(),
-        "anvil" => "Cái đe (Anvil)".to_string(),
-        "chipped_anvil" => "Đe mẻ (Chipped Anvil)".to_string(),
-        "damaged_anvil" => "Đe hỏng (Damaged Anvil)".to_string(),
-        "spawner" => "Lồng sinh quái (Spawner)".to_string(),
-        "jukebox" => "Máy hát đĩa (Jukebox)".to_string(),
-        "note_block" => "Khối nốt nhạc (Note Block)".to_string(),
-        "beacon" => "Đèn hiệu (Beacon)".to_string(),
-        "lectern" => "Bục đọc sách (Lectern)".to_string(),
-        "campfire" => "Lửa trại (Campfire)".to_string(),
-        "soul_campfire" => "Lửa trại linh hồn (Soul Campfire)".to_string(),
-        "beehive" => "Tổ ong nhân tạo (Beehive)".to_string(),
-        "bee_nest" => "Tổ ong tự nhiên (Bee Nest)".to_string(),
-        "bell" => "Chuông (Bell)".to_string(),
-        "shulker_box" => "Hộp Shulker (Shulker Box)".to_string(),
-        "crafter" => "Máy chế tạo tự động (Crafter)".to_string(),
-        "loom" => "Khung dệt (Loom)".to_string(),
-        "stonecutter" => "Máy cắt đá (Stonecutter)".to_string(),
-        "grindstone" => "Đá mài (Grindstone)".to_string(),
-        "cartography_table" => "Bàn vẽ bản đồ (Cartography Table)".to_string(),
-        "smithing_table" => "Bàn rèn (Smithing Table)".to_string(),
-        "composter" => "Thùng ủ phân (Composter)".to_string(),
-        "cauldron" => "Vạc (Cauldron)".to_string(),
-        "decorated_pot" => "Bình trang trí (Decorated Pot)".to_string(),
-        "chiseled_bookshelf" => "Kệ sách chạm khắc".to_string(),
-        _ => {
-            let mut s = clean.replace('_', " ");
-            if let Some(r) = s.get_mut(0..1) {
-                r.make_ascii_uppercase();
+fn prettified_id(path: &str) -> String {
+    path.split('_')
+        .filter(|w| !w.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => {
+                    let mut out = String::new();
+                    out.extend(first.to_uppercase());
+                    out.push_str(chars.as_str());
+                    out
+                }
+                None => String::new(),
             }
-            s
-        }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn block_display_text(name: &str) -> Text {
+    let (ns, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    Text::translate_with_fallback(&format!("block.{ns}.{path}"), &prettified_id(path), &[])
+}
+
+pub fn mob_display_text(species_name: &str, custom_name: Option<&str>) -> Text {
+    if let Some(c) = custom_name {
+        return Text::literal(c);
     }
+    let (ns, path) = species_name
+        .split_once(':')
+        .unwrap_or(("minecraft", species_name));
+    Text::translate_with_fallback(&format!("entity.{ns}.{path}"), &prettified_id(path), &[])
+}
+
+#[allow(dead_code)]
+pub fn friendly_block_name(name: &str) -> String {
+    block_display_text(name).plain()
 }
 
 pub fn friendly_mob_name(species_name: &str, custom_name: Option<&str>) -> String {
-    if let Some(c) = custom_name {
-        return c.to_string();
-    }
-    let clean = species_name.strip_prefix("minecraft:").unwrap_or(species_name);
-    match clean {
-        "pig" => "Lợn (Pig)".to_string(),
-        "cow" => "Bò (Cow)".to_string(),
-        "mooshroom" => "Bò nấm (Mooshroom)".to_string(),
-        "sheep" => "Cừu (Sheep)".to_string(),
-        "chicken" => "Gà (Chicken)".to_string(),
-        "wolf" => "Chó sói (Wolf)".to_string(),
-        "cat" => "Mèo (Cat)".to_string(),
-        "ocelot" => "Mèo rừng (Ocelot)".to_string(),
-        "horse" => "Ngựa (Horse)".to_string(),
-        "donkey" => "Lừa (Donkey)".to_string(),
-        "mule" => "La (Mule)".to_string(),
-        "llama" => "Lạc đà không bướu (Llama)".to_string(),
-        "fox" => "Cáo (Fox)".to_string(),
-        "rabbit" => "Thỏ (Rabbit)".to_string(),
-        "bee" => "Ong (Bee)".to_string(),
-        "villager" => "Dân làng (Villager)".to_string(),
-        "wandering_trader" => "Thương nhân lang thang (Trader)".to_string(),
-        "iron_golem" => "Người sắt (Iron Golem)".to_string(),
-        "snow_golem" => "Người tuyết (Snow Golem)".to_string(),
-        "copper_golem" => "Người đồng (Copper Golem)".to_string(),
-        "axolotl" => "Kỳ giông (Axolotl)".to_string(),
-        "frog" => "Ếch (Frog)".to_string(),
-        "turtle" => "Rùa (Turtle)".to_string(),
-        "parrot" => "Vẹt (Parrot)".to_string(),
-        "panda" => "Gấu trúc (Panda)".to_string(),
-        "polar_bear" => "Gấu bắc cực (Polar Bear)".to_string(),
-        "goat" => "Dê (Goat)".to_string(),
-        "camel" => "Lạc đà (Camel)".to_string(),
-        "armadillo" => "Tatu (Armadillo)".to_string(),
-        "sniffer" => "Thú đánh hơi (Sniffer)".to_string(),
-        "allay" => "Allay".to_string(),
-        "alexsmobs:grizzly_bear" => "Gấu xám (Grizzly Bear)".to_string(),
-        "alexsmobs:roadrunner" => "Chim cu chạy (Roadrunner)".to_string(),
-        "alexsmobs:crow" => "Quạ (Crow)".to_string(),
-        "alexsmobs:rattlesnake" => "Rắn đuôi chuông (Rattlesnake)".to_string(),
-        "alexsmobs:fly" => "Ruồi (Fly)".to_string(),
-        "alexsmobs:raccoon" => "Gấu mèo (Raccoon)".to_string(),
-        "alexsmobs:bald_eagle" => "Đại bàng đầu trắng (Bald Eagle)".to_string(),
-        "alexsmobs:jerboa" => "Chuột nhảy (Jerboa)".to_string(),
-        "alexsmobs:cockroach" => "Gián (Cockroach)".to_string(),
-        "alexsmobs:blue_jay" => "Giẻ cùi lam (Blue Jay)".to_string(),
-        "alexsmobs:blobfish" => "Cá giọt nước (Blobfish)".to_string(),
-        "alexsmobs:crimson_mosquito" => "Muỗi đỏ thẫm (Crimson Mosquito)".to_string(),
-        _ => {
-            let short = clean.split_once(':').map_or(clean, |(_, p)| p);
-            let mut s = short.replace('_', " ");
-            if let Some(r) = s.get_mut(0..1) {
-                r.make_ascii_uppercase();
-            }
-            s
-        }
-    }
+    mob_display_text(species_name, custom_name).plain()
 }
 
 /// Checks if a block ID is forbidden in CarryOn (`CarryConfig.Blacklist.forbiddenTiles`).
@@ -566,7 +504,11 @@ impl Game<'_> {
     }
 
     /// Checks whether a block is carryable (`PickupHandler.tryPickUpBlock`).
-    pub(in crate::game) fn is_carryable_block_at(&mut self, pos: [i32; 3], state: BlockStateId) -> bool {
+    pub(in crate::game) fn is_carryable_block_at(
+        &mut self,
+        pos: [i32; 3],
+        state: BlockStateId,
+    ) -> bool {
         let air = self.air_state();
         if state == air || state.0 == 0 {
             return false;
@@ -663,7 +605,11 @@ impl Game<'_> {
             return false;
         }
         let pos = hit.pos;
-        if !self.is_within_carry_distance([pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5]) {
+        if !self.is_within_carry_distance([
+            pos[0] as f64 + 0.5,
+            pos[1] as f64 + 0.5,
+            pos[2] as f64 + 0.5,
+        ]) {
             return false;
         }
         let raw_state = self.world.block(pos[0], pos[1], pos[2]);
@@ -681,7 +627,8 @@ impl Game<'_> {
         if self.remote.is_none() {
             let _ = self.level_set(pos, air);
         } else {
-            let _ = self.with_player_block_edit(|g| g.world.set(pos[0], pos[1], pos[2], air).is_ok());
+            let _ =
+                self.with_player_block_edit(|g| g.world.set(pos[0], pos[1], pos[2], air).is_ok());
             self.client_block_written(pos, raw_state, air, true);
         }
 
@@ -702,7 +649,11 @@ impl Game<'_> {
             self.send_overlay_message(overlay);
             self.audio.play(
                 "minecraft:entity.item.pickup",
-                Some([pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5]),
+                Some([
+                    pos[0] as f64 + 0.5,
+                    pos[1] as f64 + 0.5,
+                    pos[2] as f64 + 0.5,
+                ]),
                 0.8,
                 0.7,
             );
@@ -797,8 +748,12 @@ impl Game<'_> {
         }
         if self.window.is_some() {
             self.send_overlay_message(overlay);
-            self.audio
-                .play("minecraft:entity.item.pickup", Some([pos.x, pos.y, pos.z]), 1.0, 1.0);
+            self.audio.play(
+                "minecraft:entity.item.pickup",
+                Some([pos.x, pos.y, pos.z]),
+                1.0,
+                1.0,
+            );
             self.swing_arm();
         }
         true
@@ -810,7 +765,11 @@ impl Game<'_> {
         };
         let box_block = Aabb::new(
             Vec3::new(pos[0] as f64, pos[1] as f64, pos[2] as f64),
-            Vec3::new(pos[0] as f64 + 1.0, pos[1] as f64 + 1.0, pos[2] as f64 + 1.0),
+            Vec3::new(
+                pos[0] as f64 + 1.0,
+                pos[1] as f64 + 1.0,
+                pos[2] as f64 + 1.0,
+            ),
         );
         p.bounds().intersects(box_block)
     }
@@ -873,7 +832,11 @@ impl Game<'_> {
             if st.properties.contains_key("waterlogged") {
                 let cur = self.world.block(pos[0], pos[1], pos[2]);
                 let cur_name = &*self.res.facts().get(cur).name;
-                let water = if cur_name == "minecraft:water" { "true" } else { "false" };
+                let water = if cur_name == "minecraft:water" {
+                    "true"
+                } else {
+                    "false"
+                };
                 props_to_apply.push(("waterlogged", water.to_owned()));
             }
         }
@@ -909,7 +872,11 @@ impl Game<'_> {
         if carried.pickup_tick() == self.world.game_time {
             return false;
         }
-        let Some(target_idx) = self.mobs.iter().position(|m| m.id == target_mob_id && !m.removed) else {
+        let Some(target_idx) = self
+            .mobs
+            .iter()
+            .position(|m| m.id == target_mob_id && !m.removed)
+        else {
             return false;
         };
         let target_species = self.mobs[target_idx].species();
@@ -928,7 +895,11 @@ impl Game<'_> {
         let mut top_id = root_id;
         let mut count = 0usize;
         while count < 10 {
-            if let Some(child) = self.mobs.iter().find(|m| m.extra.mount == Some(top_id) && !m.removed) {
+            if let Some(child) = self
+                .mobs
+                .iter()
+                .find(|m| m.extra.mount == Some(top_id) && !m.removed)
+            {
                 top_id = child.id;
                 count += 1;
             } else {
@@ -956,9 +927,10 @@ impl Game<'_> {
             return true;
         }
 
-        let Some(CarriedObject::Mob { mut mob, name, .. }) = self.carried_object.take() else {
+        let Some(CarriedObject::Mob { mut mob, .. }) = self.carried_object.take() else {
             return false;
         };
+        let mob_label = mob_display_text(&mob.kind.id, mob.custom_name.as_deref());
         if self.remote.is_none() {
             self.next_entity += 1;
             mob.id = self.next_entity;
@@ -980,7 +952,7 @@ impl Game<'_> {
                 0.5,
                 1.5,
             );
-            self.send_overlay_message(Text::literal(format!("🐾 Đã xếp chồng: {name}")));
+            self.send_overlay_message(Text::translate("carryon.overlay.stacked_mob", &[mob_label]));
         }
         true
     }
@@ -1007,7 +979,9 @@ impl Game<'_> {
             }
             return true;
         }
-        let cur = self.world.block(actual_pos[0], actual_pos[1], actual_pos[2]);
+        let cur = self
+            .world
+            .block(actual_pos[0], actual_pos[1], actual_pos[2]);
         let facts = self.res.facts();
         if !(facts.is_air(cur) || facts.get(cur).replaceable) {
             if self.window.is_some() {
@@ -1017,10 +991,13 @@ impl Game<'_> {
         }
 
         match carried {
-            CarriedObject::Block { state, block_name, .. } => {
+            CarriedObject::Block {
+                state, block_name, ..
+            } => {
                 let state = *state;
                 let block_name = block_name.clone();
-                let final_state = self.compute_carry_placement_state(state, &block_name, actual_pos, face);
+                let final_state =
+                    self.compute_carry_placement_state(state, &block_name, actual_pos, face);
                 let has_collision = self.res.facts().get(final_state).full_collision
                     || !self.res.facts().get(final_state).outline.is_empty();
                 if has_collision && self.player_overlaps_block(actual_pos) {
@@ -1070,15 +1047,18 @@ impl Game<'_> {
                         1.0,
                         0.7,
                     );
-                    let friendly = friendly_block_name(&block_name);
-                    self.send_overlay_message(Text::literal(format!("📦 Đã đặt: {friendly}")));
+                    self.send_overlay_message(Text::translate(
+                        "carryon.overlay.placed_block",
+                        &[block_display_text(&block_name)],
+                    ));
                 }
                 true
             }
             CarriedObject::Mob { .. } => {
-                let Some(CarriedObject::Mob { mut mob, name, .. }) = self.carried_object.take() else {
+                let Some(CarriedObject::Mob { mut mob, .. }) = self.carried_object.take() else {
                     return false;
                 };
+                let mob_label = mob_display_text(&mob.kind.id, mob.custom_name.as_deref());
                 let at = Vec3::new(
                     actual_pos[0] as f64 + 0.5,
                     actual_pos[1] as f64,
@@ -1101,9 +1081,16 @@ impl Game<'_> {
                     self.swing_arm();
                 }
                 if self.window.is_some() {
-                    self.audio
-                        .play("minecraft:entity.item.pickup", Some([at.x, at.y, at.z]), 1.0, 0.8);
-                    self.send_overlay_message(Text::literal(format!("🐾 Đã thả: {name}")));
+                    self.audio.play(
+                        "minecraft:entity.item.pickup",
+                        Some([at.x, at.y, at.z]),
+                        1.0,
+                        0.8,
+                    );
+                    self.send_overlay_message(Text::translate(
+                        "carryon.overlay.released_mob",
+                        &[mob_label],
+                    ));
                 }
                 true
             }
@@ -1142,5 +1129,257 @@ impl Game<'_> {
         let _ = self.try_carry_on_place_internal(chosen, [0, 1, 0]);
         self.carried_object = None;
         self.sync_carry_on_server();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use horizon_client::lang::{Language, ResourceSource, scoped};
+    use horizon_client::mobs::{Anim, Brain, MobType, Part};
+    use std::sync::Arc;
+
+    struct MockLangSource {
+        files: HashMap<String, Vec<u8>>,
+    }
+
+    impl ResourceSource for MockLangSource {
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            self.files.get(path).cloned()
+        }
+
+        fn namespaces(&self) -> Vec<String> {
+            vec!["minecraft".to_owned(), "alexsmobs".to_owned()]
+        }
+    }
+
+    fn mock_sources() -> MockLangSource {
+        let en_mc = br#"{"block.minecraft.chest":"Chest","entity.minecraft.pig":"Pig"}"#;
+        let vi_mc =
+            "{\"block.minecraft.chest\":\"R\u{01b0}\u{01a1}ng\",\"entity.minecraft.pig\":\"Con heo\"}"
+                .as_bytes();
+        let en_am = br#"{"entity.alexsmobs.grizzly_bear":"Grizzly Bear"}"#;
+        let vi_am = "{\"entity.alexsmobs.grizzly_bear\":\"G\u{1ea5}u X\u{00e1}m\"}".as_bytes();
+        MockLangSource {
+            files: HashMap::from([
+                (
+                    "assets/minecraft/lang/en_us.json".to_owned(),
+                    en_mc.to_vec(),
+                ),
+                (
+                    "assets/minecraft/lang/vi_vn.json".to_owned(),
+                    vi_mc.to_vec(),
+                ),
+                (
+                    "assets/alexsmobs/lang/en_us.json".to_owned(),
+                    en_am.to_vec(),
+                ),
+                (
+                    "assets/alexsmobs/lang/vi_vn.json".to_owned(),
+                    vi_am.to_vec(),
+                ),
+            ]),
+        }
+    }
+
+    fn test_mob(entity_id: &str, custom_name: Option<&str>) -> Mob {
+        let part = Part {
+            name: "root".into(),
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: Vec::new(),
+            children: Vec::new(),
+        };
+        let kind = MobType {
+            shadow: None,
+            id: entity_id.into(),
+            species: Species::Pig,
+            width: 0.9,
+            height: 0.9,
+            eye_height: 0.5,
+            category: "creature".into(),
+            max_health: 10.0,
+            speed: 0.25,
+            flying_speed: 0.02,
+            attack_damage: 0.0,
+            attack_knockback: 0.0,
+            follow_range: 16.0,
+            step_height: 0.6,
+            armor: 0.0,
+            armor_toughness: 0.0,
+            knockback_resistance: 0.0,
+            jump_strength: 0.42,
+            attributes: Default::default(),
+            item_stack_limits: Default::default(),
+            attribute_bounds: Default::default(),
+            gravity: 0.08,
+            safe_fall_distance: 3.0,
+            fall_damage_multiplier: 1.0,
+            water_efficiency: 0.0,
+            water_slowdown: 0.8,
+            air_speed: 0.02,
+            baby_scale: 0.5,
+            head_rot_speed: 10.0,
+            max_head_x_rot: 40.0,
+            max_head_y_rot: 75.0,
+            ambient_interval: 80,
+            flags: Default::default(),
+            model: Arc::new(part),
+            layers: Default::default(),
+            texture: String::new(),
+            brain: Brain::Passive,
+            anim: Anim::Humanoid { zombie_arms: false },
+            sounds: ["entity.pig.hurt", "entity.pig.hurt", "entity.pig.death"],
+            sound_overrides: Default::default(),
+            food: Default::default(),
+            tempt: Default::default(),
+            passenger_attachments: Vec::new(),
+        };
+        let mut mob = Mob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
+        mob.custom_name = custom_name.map(str::to_owned);
+        mob
+    }
+
+    #[test]
+    fn carry_on_overlay_and_names_localize_in_en_us_and_vi_vn() {
+        let src = mock_sources();
+        let carried_block = CarriedObject::Block {
+            state: BlockStateId(0),
+            block_name: "minecraft:chest".to_owned(),
+            entity: None,
+            selected_slot: 0,
+            pickup_tick: 0,
+        };
+        let carried_pig = CarriedObject::Mob {
+            mob: Box::new(test_mob("minecraft:pig", None)),
+            name: String::new(),
+            selected_slot: 0,
+            pickup_tick: 0,
+        };
+        let carried_bear = CarriedObject::Mob {
+            mob: Box::new(test_mob("alexsmobs:grizzly_bear", None)),
+            name: String::new(),
+            selected_slot: 0,
+            pickup_tick: 0,
+        };
+        let carried_named = CarriedObject::Mob {
+            mob: Box::new(test_mob("minecraft:pig", Some("Buddy"))),
+            name: String::new(),
+            selected_slot: 0,
+            pickup_tick: 0,
+        };
+
+        let ((), en_missed) = scoped(Language::load(&[&src], "en_us"), || {
+            let block_txt = carried_block.display_text();
+            assert_eq!(block_txt.plain(), "Carrying: Chest");
+            assert_eq!(
+                block_txt
+                    .component()
+                    .get("translate")
+                    .and_then(|v| v.as_str()),
+                Some("carryon.overlay.carrying_block")
+            );
+            assert_eq!(carried_pig.display_text().plain(), "Carrying: Pig");
+            assert_eq!(
+                carried_bear.display_text().plain(),
+                "Carrying: Grizzly Bear"
+            );
+            assert_eq!(carried_named.display_text().plain(), "Carrying: Buddy");
+            assert_eq!(
+                Text::translate(
+                    "carryon.overlay.placed_block",
+                    &[block_display_text("minecraft:chest")]
+                )
+                .plain(),
+                "Placed: Chest"
+            );
+            assert_eq!(
+                Text::translate(
+                    "carryon.overlay.released_mob",
+                    &[mob_display_text("minecraft:pig", None)]
+                )
+                .plain(),
+                "Released: Pig"
+            );
+            assert_eq!(
+                Text::translate(
+                    "carryon.overlay.stacked_mob",
+                    &[mob_display_text("alexsmobs:grizzly_bear", None)]
+                )
+                .plain(),
+                "Stacked: Grizzly Bear"
+            );
+        });
+        assert!(en_missed.is_empty(), "missed en_us keys: {en_missed:?}");
+
+        let ((), vi_missed) = scoped(Language::load(&[&src], "vi_vn"), || {
+            assert_eq!(
+                carried_block.display_text().plain(),
+                "\u{0110}ang b\u{00ea}: R\u{01b0}\u{01a1}ng"
+            );
+            assert_eq!(
+                carried_pig.display_text().plain(),
+                "\u{0110}ang b\u{1ebf}: Con heo"
+            );
+            assert_eq!(
+                carried_bear.display_text().plain(),
+                "\u{0110}ang b\u{1ebf}: G\u{1ea5}u X\u{00e1}m"
+            );
+            assert_eq!(
+                carried_named.display_text().plain(),
+                "\u{0110}ang b\u{1ebf}: Buddy"
+            );
+            assert_eq!(
+                Text::translate(
+                    "carryon.overlay.placed_block",
+                    &[block_display_text("minecraft:chest")]
+                )
+                .plain(),
+                "\u{0110}\u{00e3} \u{0111}\u{1eb7}t: R\u{01b0}\u{01a1}ng"
+            );
+            assert_eq!(
+                Text::translate(
+                    "carryon.overlay.released_mob",
+                    &[mob_display_text("minecraft:pig", None)]
+                )
+                .plain(),
+                "\u{0110}\u{00e3} th\u{1ea3}: Con heo"
+            );
+            assert_eq!(
+                Text::translate(
+                    "carryon.overlay.stacked_mob",
+                    &[mob_display_text("alexsmobs:grizzly_bear", None)]
+                )
+                .plain(),
+                "\u{0110}\u{00e3} x\u{1ebf}p ch\u{1ed3}ng: G\u{1ea5}u X\u{00e1}m"
+            );
+        });
+        assert!(vi_missed.is_empty(), "missed vi_vn keys: {vi_missed:?}");
+    }
+
+    #[test]
+    fn carry_on_display_text_falls_back_to_prettified_id_when_pack_missing() {
+        let ((), missed) = scoped(Language::load(&[], "en_us"), || {
+            assert_eq!(
+                block_display_text("minecraft:chiseled_bookshelf").plain(),
+                "Chiseled Bookshelf"
+            );
+            assert_eq!(
+                mob_display_text("alexsmobs:grizzly_bear", None).plain(),
+                "Grizzly Bear"
+            );
+            assert_eq!(
+                CarriedObject::Block {
+                    state: BlockStateId(0),
+                    block_name: "minecraft:ender_chest".to_owned(),
+                    entity: None,
+                    selected_slot: 0,
+                    pickup_tick: 0,
+                }
+                .display_text()
+                .plain(),
+                "Carrying: Ender Chest"
+            );
+        });
+        assert!(missed.is_empty(), "unexpected missed keys: {missed:?}");
     }
 }

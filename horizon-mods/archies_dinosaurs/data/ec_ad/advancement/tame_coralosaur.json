@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:kill_coralosaur",
+  "criteria": {
+    "tame": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:coralosaur"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:tame_animal"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.tame_coralosaur.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:coral_stew"
+    },
+    "title": {
+      "translate": "advancement.tame_coralosaur.title"
+    }
+  },
+  "requirements": [
+    [
+      "tame"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

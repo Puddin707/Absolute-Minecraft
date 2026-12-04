@@ -11,30 +11,26 @@ use horizon_polytone::particles::{CustomParticle, Gpu, RenderType};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// How a particle quad turns (`rotation_mode`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Orientation {
-    /// `look_at_xyz`: faces the camera (what every other mode falls back to).
-    #[default]
-    Camera,
-    /// `look_at_y`: turns around Y only.
-    AroundY,
-    /// `look_up`: lies flat, facing up.
-    Flat,
-    /// `movement_aligned`: stands along its velocity, facing the camera around it.
-    Movement,
-    /// `none`: fixed in the world's axes (its +Z facing south).
-    Fixed,
-}
+/// How a particle quad turns (`rotation_mode` / Bedrock `facing_camera_mode`).
+pub(super) type Orientation = super::ParticleOrientation;
 
-impl Orientation {
+impl super::ParticleOrientation {
+    #[allow(non_upper_case_globals, dead_code)]
+    pub(super) const Camera: Self = Self::RotateXyz;
+    #[allow(non_upper_case_globals, dead_code)]
+    pub(super) const AroundY: Self = Self::LookAtY;
+
     pub(super) fn parse(mode: &str) -> Self {
         match mode {
-            "look_at_y" => Self::AroundY,
-            "look_up" => Self::Flat,
+            "look_at_y" | "lookat_y" => Self::LookAtY,
+            "look_up" | "emitter_transform_xz" => Self::Flat,
             "movement_aligned" => Self::Movement,
-            "none" => Self::Fixed,
-            _ => Self::Camera,
+            "lookat_direction" => Self::LookAtDirection,
+            "lookat_xyz" => Self::LookAtXyz,
+            "rotate_y" => Self::RotateY,
+            "direction_z" => Self::DirectionZ,
+            "none" | "emitter_transform_xy" => Self::Fixed,
+            _ => Self::RotateXyz,
         }
     }
 }
@@ -48,20 +44,79 @@ pub(super) fn orient(
     roll: f32,
     camera: Quat,
 ) -> Quat {
-    let rolled = |q: Quat| q * Quat::from_rotation_z(roll);
+    let rolled = |q: Quat| {
+        if roll != 0.0 {
+            q * Quat::from_rotation_z(roll)
+        } else {
+            q
+        }
+    };
     match mode {
-        Orientation::Camera => rolled(camera),
-        Orientation::AroundY => rolled(Quat::from_rotation_y((-center.x).atan2(-center.z))),
+        Orientation::RotateXyz => rolled(camera),
+        Orientation::LookAtXyz => {
+            let forward = (-center).normalize_or_zero();
+            if forward == FVec3::ZERO {
+                return rolled(camera);
+            }
+            let up_ref = if forward.y.abs() < 0.999 {
+                FVec3::Y
+            } else {
+                let bu = camera * FVec3::Y;
+                if bu.dot(forward).abs() < 0.999 {
+                    bu
+                } else {
+                    FVec3::Z
+                }
+            };
+            let right = up_ref.cross(forward).normalize_or_zero();
+            if right == FVec3::ZERO {
+                return rolled(camera);
+            }
+            let up = forward.cross(right);
+            rolled(Quat::from_mat3(&Mat3::from_cols(right, up, forward)))
+        }
+        Orientation::LookAtY => rolled(Quat::from_rotation_y((-center.x).atan2(-center.z))),
+        Orientation::RotateY => {
+            let fwd = camera * FVec3::Z;
+            let yaw = if fwd.x.hypot(fwd.z) > 1.0e-5 {
+                fwd.x.atan2(fwd.z)
+            } else {
+                camera.to_euler(glam::EulerRot::YXZ).0
+            };
+            rolled(Quat::from_rotation_y(yaw))
+        }
         Orientation::Flat => rolled(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
         Orientation::Fixed => rolled(Quat::IDENTITY),
-        Orientation::Movement => {
+        Orientation::Movement | Orientation::LookAtDirection => {
             let up = velocity.normalize_or_zero();
+            if up == FVec3::ZERO {
+                return rolled(camera);
+            }
             let right = up.cross((-center).normalize_or_zero()).normalize_or_zero();
             if right == FVec3::ZERO {
                 return rolled(camera);
             }
-            Quat::from_mat3(&Mat3::from_cols(right, up, right.cross(up)))
+            rolled(Quat::from_mat3(&Mat3::from_cols(
+                right,
+                up,
+                right.cross(up),
+            )))
         }
+        Orientation::DirectionZ => {
+            let forward = velocity.normalize_or_zero();
+            if forward == FVec3::ZERO {
+                return rolled(Quat::IDENTITY);
+            }
+            let up_ref = if forward.y.abs() < 0.999 {
+                FVec3::Y
+            } else {
+                FVec3::Z
+            };
+            let right = up_ref.cross(forward).normalize_or_zero();
+            let up = forward.cross(right);
+            rolled(Quat::from_mat3(&Mat3::from_cols(right, up, forward)))
+        }
+        Orientation::Custom(q) => rolled(q),
     }
 }
 

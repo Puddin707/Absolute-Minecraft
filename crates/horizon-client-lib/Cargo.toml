@@ -280,3 +280,7 @@ path = "../horizon-client/tests/wide_states.rs"
 [[example]]
 name = "chunk_encoding_bench"
 path = "../horizon-client/examples/chunk_encoding_bench.rs"
+
+[[example]]
+name = "mod_e2e_probe"
+path = "../horizon-client/examples/mod_e2e_probe.rs"

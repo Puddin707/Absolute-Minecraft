@@ -192,6 +192,26 @@ static THERIMOSS_PROJS: [ThrownType; 6] = [
 pub fn therimoss_projectile(claw_tier: i32) -> &'static ThrownType {
     &THERIMOSS_PROJS[claw_tier.clamp(0, 5) as usize]
 }
+static SCULKRAPTOR_SPIT_PROJ: ThrownType = ThrownType {
+    id: "ec_ad:sculkraptor_spit",
+    item: "ec_ad:sculk_toxin",
+    damage: 5.0,
+    slot: usize::MAX,
+};
+static CHORUSOATL_SPIT_PROJ: ThrownType = ThrownType {
+    id: "ec_ad:chorusoatl_spit",
+    item: "ec_ad:chorus_fossil",
+    damage: 6.0,
+    slot: usize::MAX,
+};
+/// Built-in `ec_ad:sculkraptor_spit` thrown type.
+pub fn sculkraptor_spit_projectile() -> &'static ThrownType {
+    &SCULKRAPTOR_SPIT_PROJ
+}
+/// Built-in `ec_ad:chorusoatl_spit` thrown type.
+pub fn chorusoatl_spit_projectile() -> &'static ThrownType {
+    &CHORUSOATL_SPIT_PROJ
+}
 /// the mod type with entity type `id`; out of line, as vanilla's never are.
 #[cold]
 #[inline(never)]
@@ -200,6 +220,8 @@ pub fn thrown_type(id: &str) -> Option<&'static ThrownType> {
         "alexsmobs:cockroach_ootheca" | "alexsmobs:cockroach_egg" => Some(&COCKROACH_OOTHECA_PROJ),
         "alexsmobs:mosquito_spit" => Some(&MOSQUITO_SPIT_PROJ),
         "ec_ad:therimoss_projectile" => Some(&THERIMOSS_PROJS[0]),
+        "ec_ad:sculkraptor_spit" => Some(&SCULKRAPTOR_SPIT_PROJ),
+        "ec_ad:chorusoatl_spit" => Some(&CHORUSOATL_SPIT_PROJ),
         _ => None,
     })
 }

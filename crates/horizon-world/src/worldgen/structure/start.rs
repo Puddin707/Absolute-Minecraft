@@ -446,12 +446,16 @@ impl StructureRegistry {
                     Ok(def) => StructureKind::Formations(def),
                     Err(_) => StructureKind::Unsupported("horizon:formations".into()),
                 },
-                other => match mod_types.get(other) {
+                other => match mod_types
+                    .get(other)
+                    .cloned()
+                    .or_else(|| super::mod_types::lookup_mod_structure_type(other))
+                {
                     Some(ty) => StructureKind::Mod(ModType {
-                        ty: ty.clone(),
                         config: ty.prepare_config(&v).map_err(|error| {
                             DecodeError::Registry(format!("structure {name}: {error}"))
                         })?,
+                        ty,
                     }),
                     None => StructureKind::Unsupported(other.to_owned()),
                 },

@@ -214,8 +214,8 @@ impl Game<'_> {
         if is_two_block_ws {
             let top_pos = horizon_core::position::BlockPos::new(pos.x, pos.y + 1, pos.z);
             let top_state = self.world.block(pos.x, pos.y + 1, pos.z);
-            let can_place_top = self.res.facts().is_air(top_state)
-                || self.res.facts().get(top_state).replaceable;
+            let can_place_top =
+                self.res.facts().is_air(top_state) || self.res.facts().get(top_state).replaceable;
             if !can_place_top {
                 return None;
             }

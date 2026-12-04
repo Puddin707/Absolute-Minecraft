@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:kill_chorusoatl",
+  "criteria": {
+    "tame": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:chorusoatl"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:tame_animal"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.tame_chorusoatl.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:chorusoatl_egg"
+    },
+    "title": {
+      "translate": "advancement.tame_chorusoatl.title"
+    }
+  },
+  "requirements": [
+    [
+      "tame"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

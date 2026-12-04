@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:root",
+  "criteria": {
+    "spot": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:sculksaur"
+            }
+          }
+        ]
+      },
+      "trigger": "ec_ad:spotted_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.spot_sculksaur.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:sculksaur_spawn_egg"
+    },
+    "title": {
+      "translate": "advancement.spot_sculksaur.title"
+    }
+  },
+  "requirements": [
+    [
+      "spot"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

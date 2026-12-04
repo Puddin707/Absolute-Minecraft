@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:kill_obsidiceratops",
+  "criteria": {
+    "tame": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:obsidiceratops"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:tame_animal"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.tame_obsidiceratops.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:obsidiceratops_egg"
+    },
+    "title": {
+      "translate": "advancement.tame_obsidiceratops.title"
+    }
+  },
+  "requirements": [
+    [
+      "tame"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

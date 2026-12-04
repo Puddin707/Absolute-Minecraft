@@ -821,6 +821,12 @@ impl Game<'_> {
             S::CustomPayload(p) if p.channel == horizon_client::lod_net::CHANNEL => {
                 self.guest_far_terrain(conn, &p.data)
             }
+            S::CustomPayload(p) if p.channel == horizon_protocol::curios_sync::CHANNEL => {
+                self.guest_curios_sync(conn, &p.data)
+            }
+            S::CustomPayload(p) if p.channel == horizon_protocol::mod_abilities::CHANNEL => {
+                self.guest_mod_ability(conn, &p.data)
+            }
             S::ChatCommandSigned(p) => self.guest_signed_command(conn, p),
             // ServerCommonPacketListenerImpl.handleCustomClickAction: the server only logs
             // the click, so a mod's cancel leaves nothing else to skip.
@@ -1224,7 +1230,7 @@ impl Game<'_> {
     /// size is ignored there, not kicked. Neither condition reads the slot or the game mode, so both
     /// are answered before the callers' filters — where vanilla's decoder stands, ahead of the
     /// handler's `validSlot` and creative-mode checks.
-    pub(super) fn creative_stack_valid(&mut self, gi: usize, s: &ItemStack) -> bool {
+    pub(in crate::game) fn creative_stack_valid(&mut self, gi: usize, s: &ItemStack) -> bool {
         let item_max = self.stack_max_size(s);
         let max = creative_stack_limit(item_max);
         let Some(host) = self.lan.as_mut() else {
@@ -1242,7 +1248,7 @@ impl Game<'_> {
         s.count <= item_max
     }
 
-    pub(super) fn item_from_network(
+    pub(in crate::game) fn item_from_network(
         &self,
         stack: &Option<horizon_protocol::item::Stack>,
     ) -> Option<ItemStack> {

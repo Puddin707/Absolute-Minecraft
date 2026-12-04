@@ -183,6 +183,10 @@ windows-segment-heap = []
 name = "it"
 path = "tests/it/main.rs"
 
+[[test]]
+name = "mod_parity_audit"
+path = "tests/mod_parity_audit.rs"
+
 [lints]
 workspace = true
 

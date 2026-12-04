@@ -1855,9 +1855,10 @@ impl HudAtlas {
             .into_iter()
             .filter(|namespace| namespace != "minecraft")
         {
-            for folder in ["entity", "mob_effect", "particle", "gui"] {
+            for folder in ["entity", "mob_effect", "particle", "emitter", "gui"] {
                 if ((folder == "entity" || folder == "mob_effect") && folders.contains(&folder))
-                    || (folder == "particle" && folders.contains(&"particle"))
+                    || ((folder == "particle" || folder == "emitter")
+                        && (folders.contains(&"particle") || folders.contains(&folder)))
                     || (folder == "gui" && full)
                 {
                     walk(
@@ -1996,7 +1997,9 @@ impl HudAtlas {
             let flags = mcmeta.as_deref().and_then(TextureFlags::from_mcmeta);
             let animated = frames && animation.is_some();
             // Vanilla particle atlases accept sprites of any size.
-            let particle = name.starts_with("particle/") || name.contains(":particle/");
+            let particle = name.starts_with("particle/")
+                || name.contains(":particle/")
+                || name.contains(":emitter/");
             let (gw, gh) = if particle {
                 (0, 0)
             } else {
@@ -4487,6 +4490,62 @@ mod tests {
         assert_eq!(rect.texels((atlas.width, atlas.height)), (1024, 1024));
         assert_eq!(texel_at(&atlas, rect, 512, 512), [250, 240, 200, 255]);
         assert!(!atlas.sprites.contains_key("gui/huge"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+    /// Mod `assets/<ns>/textures/emitter/` sprites pack even when the namespace has no
+    /// `textures/particle/` folder, and tall flipbook emitter sheets bypass GUI size caps.
+    #[test]
+    fn mod_emitter_sprites_pack_without_particle_folder_and_exempt_tall_sheets() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-atlas-emitter-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let emitter = root.join("assets/ec_ad/textures/emitter");
+        fs::create_dir_all(&emitter).unwrap();
+        write_strip(
+            &emitter.join("smoke.png"),
+            16,
+            16,
+            &[[200, 200, 200, 255]],
+            None,
+        );
+        write_strip(
+            &emitter.join("sculk_tentacles_1.png"),
+            160,
+            640,
+            &[[0, 240, 220, 128]],
+            None,
+        );
+        write_strip(
+            &emitter.join("sculk_tentacles_2.png"),
+            160,
+            3520,
+            &[[0, 240, 220, 128]],
+            None,
+        );
+        let atlas = HudAtlas::build(&ResourceSource::directory(root.clone())).unwrap();
+        assert_eq!(
+            atlas.sprites["ec_ad:emitter/smoke"].texels((atlas.width, atlas.height)),
+            (16, 16)
+        );
+        assert_eq!(
+            atlas.sprites["ec_ad:emitter/sculk_tentacles_1"].texels((atlas.width, atlas.height)),
+            (160, 640)
+        );
+        assert_eq!(
+            atlas.sprites["ec_ad:emitter/sculk_tentacles_2"].texels((atlas.width, atlas.height)),
+            (160, 3520)
+        );
+        assert!(
+            atlas
+                .translucent
+                .contains("ec_ad:emitter/sculk_tentacles_1")
+        );
+        assert!(
+            atlas
+                .translucent
+                .contains("ec_ad:emitter/sculk_tentacles_2")
+        );
+        assert!(!atlas.translucent.contains("ec_ad:emitter/smoke"));
         fs::remove_dir_all(&root).unwrap();
     }
     /// OptiFine random entity variants outside `textures/` pack under the names

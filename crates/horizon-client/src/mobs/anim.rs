@@ -1048,9 +1048,7 @@ fn vanilla_setup(
                 if m.extra.ints[6] > 0 {
                     super::citadel::astemir::anim_player_therimoss(m, s, p);
                 }
-                if m.extra.ints[7] > 0 {
-                    super::citadel::astemir::anim_player_theri_claws(m, s, p);
-                }
+                super::citadel::astemir::anim_player_attachables(m, s, p);
             }
             if m.ai.aggressive && !bow {
                 // SkeletonModel melee pose.

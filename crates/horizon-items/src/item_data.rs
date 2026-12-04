@@ -931,6 +931,62 @@ impl ItemStack {
             _ => None,
         }
     }
+    /// Mutable access to `minecraft:custom_data`, creating an empty compound if absent or non-compound.
+    /// Call [`Self::tidy`] after removing keys, or prefer [`Self::update_custom_data`].
+    pub fn custom_data_mut(&mut self) -> &mut horizon_core::nbt::Compound {
+        let needs_init = !matches!(
+            self.data().and_then(|d| d.other("minecraft:custom_data")),
+            Some(Tag::Compound(_))
+        );
+        if needs_init {
+            self.data_mut().set_other(
+                "minecraft:custom_data",
+                Some(Tag::Compound(Default::default())),
+            );
+        }
+        let data = self.data_mut();
+        let pos = data
+            .other
+            .iter()
+            .position(|(k, _)| k == "minecraft:custom_data")
+            .expect("custom_data inserted above");
+        match &mut data.other[pos].1 {
+            Tag::Compound(map) => map,
+            _ => unreachable!("custom_data is a compound"),
+        }
+    }
+    /// Validates and replaces `minecraft:custom_data`, removing the component when empty.
+    pub fn set_custom_data(
+        &mut self,
+        compound: horizon_core::nbt::Compound,
+    ) -> std::result::Result<(), String> {
+        if compound.is_empty() {
+            self.remove_custom_data();
+            return Ok(());
+        }
+        let tag = Tag::Compound(compound);
+        horizon_core::nbt::validate_component_value(&tag)?;
+        self.data_mut()
+            .set_other("minecraft:custom_data", Some(tag));
+        self.tidy();
+        Ok(())
+    }
+    /// Removes `minecraft:custom_data` from the stack and tidies empty data.
+    pub fn remove_custom_data(&mut self) {
+        if let Some(data) = self.extra.as_deref_mut() {
+            data.set_other("minecraft:custom_data", None);
+        }
+        self.tidy();
+    }
+    /// Atomically updates `minecraft:custom_data` with validation and empty-compound cleanup.
+    pub fn update_custom_data(
+        &mut self,
+        f: impl FnOnce(&mut horizon_core::nbt::Compound),
+    ) -> std::result::Result<(), String> {
+        let mut compound = self.custom_data().cloned().unwrap_or_default();
+        f(&mut compound);
+        self.set_custom_data(compound)
+    }
     /// `ResolvableProfile.name`: a bare profile string or its `name` field.
     pub fn profile_name(&self) -> Option<String> {
         let profile = self.data()?.other("minecraft:profile")?;
@@ -4029,5 +4085,43 @@ mod written_book_tests {
         assert_eq!(template(Some(0)), None);
         assert_eq!(template(Some(100)), None);
         assert_eq!(template(Some(-1)), None);
+    }
+
+    #[test]
+    fn custom_data_mutators_validate_and_roundtrip_nbt() {
+        let mut stack = ItemStack::new("minecraft:paper", 1);
+        stack
+            .update_custom_data(|map| {
+                map.insert("key".into(), Tag::String("value".into()));
+                map.insert("rank".into(), Tag::Int(3));
+            })
+            .unwrap();
+        assert_eq!(
+            stack
+                .custom_data()
+                .and_then(|c| c.get(&JavaString::from("rank"))),
+            Some(&Tag::Int(3))
+        );
+        // Invalid value (-0.0) leaves the existing custom_data untouched.
+        assert!(
+            stack
+                .update_custom_data(|map| {
+                    map.insert("bad".into(), Tag::Double((-0.0f64).to_bits()));
+                })
+                .is_err()
+        );
+        assert!(
+            stack
+                .custom_data()
+                .is_some_and(|c| !c.contains_key(&JavaString::from("bad")))
+        );
+
+        let nbt = crate::item_nbt::item_to_nbt(&stack);
+        let decoded = crate::item_nbt::item_from_nbt(&nbt).unwrap();
+        assert_eq!(decoded, stack);
+
+        stack.remove_custom_data();
+        assert!(stack.custom_data().is_none());
+        assert!(stack.data().is_none());
     }
 }

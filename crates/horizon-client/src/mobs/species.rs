@@ -1355,7 +1355,10 @@ pub const ALL: &[Def] = &[
     ),
 ];
 pub fn def(s: Species) -> &'static Def {
-    ALL.iter().find(|d| d.species == s).unwrap_or(&ALL[0])
+    ALL.iter()
+        .chain(BUILTIN.iter())
+        .find(|d| d.species == s)
+        .unwrap_or(&ALL[0])
 }
 /// `AgeableMob.canBeABaby`: the species `Mob::is_baby` can ever answer `true`
 /// for, which is what lets `getAge() < 0` mean "a baby" rather than "an age".
@@ -1408,6 +1411,12 @@ pub fn can_be_a_baby(s: Species) -> bool {
             | S::Jerboa
             | S::Cockroach
             | S::BlueJay
+            | S::Lushsaur
+            | S::Therimoss
+            | S::Obsidiceratops
+            | S::Sculkraptor
+            | S::Coralosaur
+            | S::Chorusoatl
             | S::Sheep
             | S::SkeletonHorse
             | S::Sniffer
@@ -2122,4 +2131,205 @@ pub fn body_slot(s: Species) -> bool {
             | Species::SulfurCube
             | Species::Wolf
     )
+}
+
+/// Per-mod species facts registered dynamically at startup without modifying
+/// the static `Species` enum or `BUILTIN` table.
+#[derive(Clone, Debug)]
+pub struct ModSpeciesFacts {
+    pub id: &'static str,
+    pub baby: Baby,
+    pub flags: Flags,
+    pub water_slowdown: f32,
+    pub air_speed: f32,
+    pub head_rot_speed: f32,
+    pub max_head_x_rot: f32,
+    pub max_head_y_rot: f32,
+    pub ambient_interval: i32,
+    pub food_tag: Option<&'static str>,
+    pub tempt_tag: Option<&'static str>,
+    pub can_be_a_baby: bool,
+    pub tamed_damage_divisor: Option<f32>,
+}
+
+impl Default for ModSpeciesFacts {
+    fn default() -> Self {
+        Self {
+            id: "",
+            baby: Baby::None,
+            flags: Flags::default(),
+            water_slowdown: 0.8,
+            air_speed: 0.02,
+            head_rot_speed: 10.0,
+            max_head_x_rot: 40.0,
+            max_head_y_rot: 75.0,
+            ambient_interval: 80,
+            food_tag: None,
+            tempt_tag: None,
+            can_be_a_baby: false,
+            tamed_damage_divisor: None,
+        }
+    }
+}
+
+type ModSpeciesMap = std::collections::HashMap<String, ModSpeciesFacts>;
+
+static MOD_SPECIES_FACTS: std::sync::OnceLock<std::sync::RwLock<ModSpeciesMap>> =
+    std::sync::OnceLock::new();
+
+#[cfg(test)]
+thread_local! {
+    static TEST_SPECIES_FACTS: std::cell::RefCell<Option<ModSpeciesMap>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn mod_species_store() -> &'static std::sync::RwLock<ModSpeciesMap> {
+    MOD_SPECIES_FACTS.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+/// Register (or update) species facts for a mod entity ID.
+pub fn register_mod_species(facts: ModSpeciesFacts) {
+    let key = facts.id.to_owned();
+    #[cfg(test)]
+    if TEST_SPECIES_FACTS.with(|cell| {
+        if let Some(map) = cell.borrow_mut().as_mut() {
+            map.insert(key.clone(), facts.clone());
+            true
+        } else {
+            false
+        }
+    }) {
+        return;
+    }
+    if let Ok(mut guard) = mod_species_store().write() {
+        guard.insert(key, facts);
+    }
+}
+
+/// Look up dynamically registered facts for `id`.
+pub fn mod_species_facts(id: &str) -> Option<ModSpeciesFacts> {
+    #[cfg(test)]
+    if let Some(found) =
+        TEST_SPECIES_FACTS.with(|cell| cell.borrow().as_ref().and_then(|map| map.get(id).cloned()))
+    {
+        return Some(found);
+    }
+    mod_species_store().read().ok()?.get(id).cloned()
+}
+
+pub fn baby_for_id(id: &str, species: Species) -> Baby {
+    if let Some(facts) = mod_species_facts(id) {
+        return facts.baby;
+    }
+    def(species).baby
+}
+
+pub fn flags_for_id(id: &str, species: Species, fire_immune: bool) -> Flags {
+    if let Some(facts) = mod_species_facts(id) {
+        let mut flags = facts.flags;
+        flags.fire_immune = flags.fire_immune || fire_immune;
+        return flags;
+    }
+    def(species).flags(fire_immune)
+}
+
+pub fn tamed_damage_divisor_for_id(id: &str, species: Species) -> Option<f32> {
+    if let Some(facts) = mod_species_facts(id) {
+        return facts.tamed_damage_divisor;
+    }
+    match species {
+        Species::GrizzlyBear => Some(3.0),
+        Species::Crow => Some(4.0),
+        _ => None,
+    }
+}
+
+pub fn can_be_a_baby_id(id: &str, species: Species) -> bool {
+    if let Some(facts) = mod_species_facts(id) {
+        return facts.can_be_a_baby;
+    }
+    can_be_a_baby(species)
+}
+
+#[cfg(test)]
+pub fn with_test_species_facts<T>(initial: &ModSpeciesMap, with: impl FnOnce() -> T) -> T {
+    struct Guard(Option<ModSpeciesMap>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            TEST_SPECIES_FACTS.with(|cell| {
+                *cell.borrow_mut() = self.0.take();
+            });
+        }
+    }
+    let prev = TEST_SPECIES_FACTS.with(|cell| cell.borrow_mut().replace(initial.clone()));
+    let _guard = Guard(prev);
+    with()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn def_finds_builtin_species_instead_of_falling_back_to_pig() {
+        let therimoss = def(Species::Therimoss);
+        assert_eq!(therimoss.species, Species::Therimoss);
+        assert_eq!(therimoss.name, "ec_ad:therimoss");
+        assert!(matches!(therimoss.baby, Baby::Scale(s, None) if (s - 1.0).abs() < f64::EPSILON));
+
+        let grizzly = def(Species::GrizzlyBear);
+        assert_eq!(grizzly.species, Species::GrizzlyBear);
+        assert!(matches!(grizzly.baby, Baby::Scale(s, None) if (s - 0.5).abs() < f64::EPSILON));
+    }
+
+    #[test]
+    fn can_be_a_baby_includes_ec_ad_ageables_and_excludes_sculksaur() {
+        for s in [
+            Species::Lushsaur,
+            Species::Therimoss,
+            Species::Obsidiceratops,
+            Species::Sculkraptor,
+            Species::Coralosaur,
+            Species::Chorusoatl,
+        ] {
+            assert!(can_be_a_baby(s), "{s:?} should be ageable");
+        }
+        assert!(!can_be_a_baby(Species::Sculksaur));
+    }
+
+    #[test]
+    fn mod_species_facts_registration_and_isolation() {
+        let empty = std::collections::HashMap::new();
+        with_test_species_facts(&empty, || {
+            register_mod_species(ModSpeciesFacts {
+                id: "testmod:lava_glider",
+                baby: Baby::Scale(0.4, Some(0.35)),
+                flags: Flags {
+                    fire_immune: true,
+                    lava_walker: true,
+                    ..Flags::default()
+                },
+                can_be_a_baby: true,
+                tamed_damage_divisor: Some(2.5),
+                ..ModSpeciesFacts::default()
+            });
+            assert!(mod_species_facts("testmod:lava_glider").is_some());
+            assert!(matches!(
+                baby_for_id("testmod:lava_glider", Species::Pig),
+                Baby::Scale(s, Some(e)) if (s - 0.4).abs() < 1e-9 && (e - 0.35).abs() < 1e-9
+            ));
+            let flags = flags_for_id("testmod:lava_glider", Species::Pig, false);
+            assert!(flags.fire_immune && flags.lava_walker);
+            assert_eq!(
+                tamed_damage_divisor_for_id("testmod:lava_glider", Species::Pig),
+                Some(2.5)
+            );
+            assert!(can_be_a_baby_id("testmod:lava_glider", Species::Pig));
+        });
+        assert!(mod_species_facts("testmod:lava_glider").is_none());
+        assert_eq!(
+            tamed_damage_divisor_for_id("alexsmobs:crow", Species::Crow),
+            Some(4.0)
+        );
+    }
 }

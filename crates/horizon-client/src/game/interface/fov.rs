@@ -16,12 +16,200 @@ pub(super) fn studio_draws_hand(studio_freecam: bool, ordinary_hand_visible: boo
 use horizon_client::{
     camera::{
         BobState, CameraFluid, FovPlayer, HurtBob, UseItem, bob_matrix, field_of_view_modifier,
-        spinning_effect_matrix,
+        lerp, spinning_effect_matrix,
     },
     fog::{FogType, fog_type},
     hud::HudBatch,
     hud_layout, hud_overlays,
 };
+use std::sync::{OnceLock, PoisonError, RwLock};
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ItemFovPhase {
+    PreEffectScale,
+    PostEffectScale,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+pub(crate) enum ItemFovMatcher {
+    Exact(&'static str),
+    Prefix(&'static str),
+    Suffix(&'static str),
+    Predicate(fn(&str) -> bool),
+}
+
+impl ItemFovMatcher {
+    pub(crate) fn matches(self, item_id: &str) -> bool {
+        match self {
+            Self::Exact(id) => item_id == id,
+            Self::Prefix(prefix) => item_id.starts_with(prefix),
+            Self::Suffix(suffix) => item_id.ends_with(suffix),
+            Self::Predicate(pred) => pred(item_id),
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ItemFovContext<'a> {
+    pub item_id: &'a str,
+    pub elapsed_ticks: u32,
+    pub use_duration: i32,
+    pub remaining_ticks: i32,
+    pub first_person: bool,
+    pub fov_effect_scale: f32,
+}
+
+pub(crate) type ItemFovHookFn = fn(&ItemFovContext<'_>, f32) -> f32;
+
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+pub(crate) struct ItemFovEntry {
+    pub matcher: ItemFovMatcher,
+    pub phase: ItemFovPhase,
+    pub hook: ItemFovHookFn,
+}
+
+#[allow(dead_code)]
+#[derive(Default)]
+pub(crate) struct ItemFovRegistry {
+    entries: Vec<ItemFovEntry>,
+}
+
+fn is_waystones_warp_stone(item_id: &str) -> bool {
+    item_id == "waystones:warp_stone"
+        || (item_id.starts_with("waystones:") && item_id.ends_with("_warp_stone"))
+}
+
+pub(crate) fn bow_draw_fov_modifier(ctx: &ItemFovContext<'_>, raw: f32) -> f32 {
+    let scale = (ctx.elapsed_ticks as f32 / 20.0).min(1.0);
+    raw * (1.0 - scale * scale * 0.15)
+}
+
+pub(crate) fn waystone_charge_fov_modifier(ctx: &ItemFovContext<'_>, _modifier: f32) -> f32 {
+    let denom = if ctx.use_duration > 0 {
+        ctx.use_duration as f32
+    } else {
+        32.0
+    };
+    ((ctx.remaining_ticks.max(0) as f32 / denom) * 2.0).clamp(0.1, 1.5)
+}
+
+impl ItemFovRegistry {
+    pub(crate) fn with_builtins() -> Self {
+        let mut reg = Self::default();
+        reg.register(
+            ItemFovMatcher::Exact("ec_ad:rib_bow"),
+            ItemFovPhase::PreEffectScale,
+            bow_draw_fov_modifier,
+        );
+        reg.register(
+            ItemFovMatcher::Exact("ec_ad:sculk_bow"),
+            ItemFovPhase::PreEffectScale,
+            bow_draw_fov_modifier,
+        );
+        reg.register(
+            ItemFovMatcher::Predicate(is_waystones_warp_stone),
+            ItemFovPhase::PostEffectScale,
+            waystone_charge_fov_modifier,
+        );
+        reg.register(
+            ItemFovMatcher::Exact("waystones:bound_scroll"),
+            ItemFovPhase::PostEffectScale,
+            waystone_charge_fov_modifier,
+        );
+        reg.register(
+            ItemFovMatcher::Exact("waystones:return_scroll"),
+            ItemFovPhase::PostEffectScale,
+            waystone_charge_fov_modifier,
+        );
+        reg
+    }
+
+    pub(crate) fn register(
+        &mut self,
+        matcher: ItemFovMatcher,
+        phase: ItemFovPhase,
+        hook: ItemFovHookFn,
+    ) {
+        self.entries.push(ItemFovEntry {
+            matcher,
+            phase,
+            hook,
+        });
+    }
+
+    pub(crate) fn has_pre_match(&self, item_id: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.phase == ItemFovPhase::PreEffectScale && e.matcher.matches(item_id))
+    }
+
+    pub(crate) fn apply_pre(&self, ctx: &ItemFovContext<'_>, mut raw: f32) -> f32 {
+        for entry in &self.entries {
+            if entry.phase == ItemFovPhase::PreEffectScale && entry.matcher.matches(ctx.item_id) {
+                raw = (entry.hook)(ctx, raw);
+            }
+        }
+        raw
+    }
+
+    pub(crate) fn apply_post(&self, ctx: &ItemFovContext<'_>, mut modifier: f32) -> f32 {
+        for entry in &self.entries {
+            if entry.phase == ItemFovPhase::PostEffectScale && entry.matcher.matches(ctx.item_id) {
+                modifier = (entry.hook)(ctx, modifier);
+            }
+        }
+        modifier
+    }
+}
+
+static ITEM_FOV_REGISTRY: OnceLock<RwLock<ItemFovRegistry>> = OnceLock::new();
+
+fn item_fov_registry() -> &'static RwLock<ItemFovRegistry> {
+    ITEM_FOV_REGISTRY.get_or_init(|| RwLock::new(ItemFovRegistry::with_builtins()))
+}
+
+#[allow(dead_code)]
+pub(crate) fn register_item_fov_modifier(
+    matcher: ItemFovMatcher,
+    phase: ItemFovPhase,
+    hook: ItemFovHookFn,
+) {
+    let mut reg = item_fov_registry()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    reg.register(matcher, phase, hook);
+}
+
+fn compute_base_fov_modifier(
+    player: &FovPlayer,
+    active: Option<&ItemFovContext<'_>>,
+    first_person: bool,
+    effect: f32,
+    registry: &ItemFovRegistry,
+) -> f32 {
+    if matches!(player.using, Some((UseItem::Spyglass, _))) && first_person {
+        let base = field_of_view_modifier(player, true, effect);
+        return match active {
+            Some(ctx) => registry.apply_post(ctx, base),
+            None => base,
+        };
+    }
+    let Some(ctx) = active else {
+        return field_of_view_modifier(player, first_person, effect);
+    };
+    let base = if registry.has_pre_match(ctx.item_id) {
+        let raw = field_of_view_modifier(player, first_person, 1.0);
+        let raw = registry.apply_pre(ctx, raw);
+        lerp(effect, 1.0, raw)
+    } else {
+        field_of_view_modifier(player, first_person, effect)
+    };
+    registry.apply_post(ctx, base)
+}
 
 fn valid_fov_modifier(modifier: f32, fallback: f32) -> f32 {
     if modifier.is_finite() && (0.01..=10.0).contains(&modifier) {
@@ -70,7 +258,7 @@ impl Game<'_> {
         let using = self.using.and_then(|(slot, ticks)| {
             let stack = self.stack_in(slot)?;
             let item = match &*stack.item {
-                "minecraft:bow" | "ec_ad:rib_bow" | "ec_ad:sculk_bow" => UseItem::Bow,
+                "minecraft:bow" => UseItem::Bow,
                 "minecraft:spyglass" => UseItem::Spyglass,
                 _ => UseItem::Other,
             };
@@ -84,13 +272,36 @@ impl Game<'_> {
             using,
         })
     }
+    fn active_fov_item(
+        &self,
+        first_person: bool,
+        fov_effect_scale: f32,
+    ) -> Option<ItemFovContext<'_>> {
+        let (slot, elapsed_ticks) = self.using?;
+        let stack = self.stack_in(slot)?;
+        let remaining_ticks = self.use_duration.saturating_sub_unsigned(elapsed_ticks);
+        Some(ItemFovContext {
+            item_id: &stack.item,
+            elapsed_ticks,
+            use_duration: self.use_duration,
+            remaining_ticks,
+            first_person,
+            fov_effect_scale,
+        })
+    }
     /// `Camera.tick`: the eye height and the field-of-view modifier ease
     /// halfway toward the player's each tick.
     pub(super) fn tick_fov(&mut self) {
         let first_person = self.camera_type.is_first_person();
         let effect = self.fov_effect_scale();
         let target = self.fov_player().map_or(1.0, |player| {
-            let base = field_of_view_modifier(&player, first_person, effect);
+            let active = self.active_fov_item(first_person, effect);
+            let base = {
+                let reg = item_fov_registry()
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner);
+                compute_base_fov_modifier(&player, active.as_ref(), first_person, effect, &reg)
+            };
             let mut modifier = base;
             self.native_compute_fov_modifier(&player, base, &mut modifier);
             valid_fov_modifier(modifier, base)
@@ -296,7 +507,22 @@ impl Game<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{camera_effects_enabled, studio_draws_hand, valid_fov_modifier};
+    use super::{
+        ItemFovContext, ItemFovMatcher, ItemFovPhase, ItemFovRegistry, camera_effects_enabled,
+        compute_base_fov_modifier, register_item_fov_modifier, studio_draws_hand,
+        valid_fov_modifier,
+    };
+    use horizon_client::camera::{FovPlayer, UseItem, field_of_view_modifier};
+
+    fn test_player(using: Option<(UseItem, i32)>) -> FovPlayer {
+        FovPlayer {
+            flying: false,
+            walking_speed: 0.1,
+            movement_speed: 0.1,
+            using,
+        }
+    }
+
     #[test]
     fn modifier_validation() {
         assert_eq!(valid_fov_modifier(0.5, 1.0), 0.5);
@@ -313,5 +539,171 @@ mod tests {
         assert!(studio_draws_hand(false, true));
         assert!(!studio_draws_hand(true, true));
         assert!(!studio_draws_hand(false, false));
+    }
+
+    #[test]
+    fn custom_bows_match_vanilla_bow_draw_across_ticks_and_effect_scale() {
+        let reg = ItemFovRegistry::with_builtins();
+        for item_id in ["ec_ad:rib_bow", "ec_ad:sculk_bow"] {
+            for ticks in [0u32, 10, 20, 40] {
+                for effect in [0.0f32, 0.5, 1.0] {
+                    let vanilla_player = test_player(Some((UseItem::Bow, ticks as i32)));
+                    let expected = field_of_view_modifier(&vanilla_player, true, effect);
+
+                    let mod_player = test_player(Some((UseItem::Other, ticks as i32)));
+                    let ctx = ItemFovContext {
+                        item_id,
+                        elapsed_ticks: ticks,
+                        use_duration: 72_000,
+                        remaining_ticks: 72_000 - ticks as i32,
+                        first_person: true,
+                        fov_effect_scale: effect,
+                    };
+                    let got =
+                        compute_base_fov_modifier(&mod_player, Some(&ctx), true, effect, &reg);
+                    assert!(
+                        (got - expected).abs() < 1.0e-6,
+                        "{item_id} ticks={ticks} effect={effect}: got {got} != expected {expected}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn waystones_charge_fov_progression_and_clamping() {
+        let reg = ItemFovRegistry::with_builtins();
+        for item_id in [
+            "waystones:warp_stone",
+            "waystones:red_warp_stone",
+            "waystones:bound_scroll",
+            "waystones:return_scroll",
+        ] {
+            let player = test_player(Some((UseItem::Other, 0)));
+            let cases = [(32, 1.5f32), (16, 1.0), (8, 0.5), (0, 0.1)];
+            for (remaining, expected) in cases {
+                let ctx = ItemFovContext {
+                    item_id,
+                    elapsed_ticks: (32 - remaining) as u32,
+                    use_duration: 32,
+                    remaining_ticks: remaining,
+                    first_person: true,
+                    fov_effect_scale: 0.0, // PostEffectScale overrides even when fovEffectScale is 0
+                };
+                let got = compute_base_fov_modifier(&player, Some(&ctx), true, 0.0, &reg);
+                assert!(
+                    (got - expected).abs() < 1.0e-6,
+                    "{item_id} remaining={remaining}: got {got} != expected {expected}"
+                );
+                // Clamped floor >= 0.1 ensures valid_fov_modifier never falls back to 1.0.
+                assert_eq!(valid_fov_modifier(got, 1.0), got);
+            }
+        }
+    }
+
+    #[test]
+    fn custom_registry_hooks_and_non_matching_items() {
+        fn pre_half(_ctx: &ItemFovContext<'_>, raw: f32) -> f32 {
+            raw * 0.5
+        }
+        fn post_double(_ctx: &ItemFovContext<'_>, modifier: f32) -> f32 {
+            modifier * 1.2
+        }
+
+        let mut reg = ItemFovRegistry::with_builtins();
+        reg.register(
+            ItemFovMatcher::Exact("testmod:pre_scope"),
+            ItemFovPhase::PreEffectScale,
+            pre_half,
+        );
+        reg.register(
+            ItemFovMatcher::Prefix("testmod:post_"),
+            ItemFovPhase::PostEffectScale,
+            post_double,
+        );
+
+        let player = test_player(Some((UseItem::Other, 5)));
+        let pre_ctx = ItemFovContext {
+            item_id: "testmod:pre_scope",
+            elapsed_ticks: 5,
+            use_duration: 100,
+            remaining_ticks: 95,
+            first_person: true,
+            fov_effect_scale: 0.5,
+        };
+        // PreEffectScale scales 1.0 -> 0.5, then lerp(0.5, 1.0, 0.5) = 0.75.
+        assert!(
+            (compute_base_fov_modifier(&player, Some(&pre_ctx), true, 0.5, &reg) - 0.75).abs()
+                < 1.0e-6
+        );
+
+        let post_ctx = ItemFovContext {
+            item_id: "testmod:post_horn",
+            ..pre_ctx
+        };
+        assert!(
+            (compute_base_fov_modifier(&player, Some(&post_ctx), true, 0.5, &reg) - 1.2).abs()
+                < 1.0e-6
+        );
+
+        let plain_ctx = ItemFovContext {
+            item_id: "minecraft:apple",
+            ..pre_ctx
+        };
+        assert_eq!(
+            compute_base_fov_modifier(&player, Some(&plain_ctx), true, 0.5, &reg),
+            1.0
+        );
+
+        // Also exercise global registration helper on an isolated test id.
+        register_item_fov_modifier(
+            ItemFovMatcher::Suffix("_test_fov_lens"),
+            ItemFovPhase::PostEffectScale,
+            post_double,
+        );
+        let global_reg = super::item_fov_registry()
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let global_ctx = ItemFovContext {
+            item_id: "testmod:magic_test_fov_lens",
+            ..pre_ctx
+        };
+        assert!(
+            (compute_base_fov_modifier(&player, Some(&global_ctx), true, 0.5, &global_reg) - 1.2)
+                .abs()
+                < 1.0e-6
+        );
+    }
+
+    #[test]
+    fn spyglass_in_first_person_skips_pre_effect_scale_and_ignores_effect_scale() {
+        fn bad_pre(_ctx: &ItemFovContext<'_>, _raw: f32) -> f32 {
+            0.99
+        }
+        let mut reg = ItemFovRegistry::with_builtins();
+        reg.register(
+            ItemFovMatcher::Exact("minecraft:spyglass"),
+            ItemFovPhase::PreEffectScale,
+            bad_pre,
+        );
+
+        let player = test_player(Some((UseItem::Spyglass, 5)));
+        let ctx = ItemFovContext {
+            item_id: "minecraft:spyglass",
+            elapsed_ticks: 5,
+            use_duration: 1200,
+            remaining_ticks: 1195,
+            first_person: true,
+            fov_effect_scale: 0.0,
+        };
+        assert_eq!(
+            compute_base_fov_modifier(&player, Some(&ctx), true, 0.0, &reg),
+            0.1
+        );
+        // Third person does not zoom to 0.1.
+        assert_eq!(
+            compute_base_fov_modifier(&player, Some(&ctx), false, 1.0, &reg),
+            0.99
+        );
     }
 }

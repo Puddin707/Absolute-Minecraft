@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:root",
+  "criteria": {
+    "spot": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:chorusoatl"
+            }
+          }
+        ]
+      },
+      "trigger": "ec_ad:spotted_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.spot_chorusoatl.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:chorusoatl_spawn_egg"
+    },
+    "title": {
+      "translate": "advancement.spot_chorusoatl.title"
+    }
+  },
+  "requirements": [
+    [
+      "spot"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

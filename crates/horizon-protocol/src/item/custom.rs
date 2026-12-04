@@ -151,6 +151,14 @@ pub fn entries() -> impl Iterator<Item = (i32, &'static str)> {
     })
 }
 
+#[cfg(test)]
+pub(crate) fn ensure_test_types() {
+    let _ = install(
+        10_000,
+        vec!["relics:data".to_owned(), "test:custom_comp".to_owned()],
+    );
+}
+
 // Generated retained-allocation traversals; regenerate with protocol-retained-gen.
 impl crate::retained::OwnedHeap for Types {
     fn owned_heap_bytes(&self) -> usize {

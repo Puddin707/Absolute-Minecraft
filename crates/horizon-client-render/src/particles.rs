@@ -6,6 +6,7 @@
 //! spells and dragon breath. Constructors, ticks, sizes, colours and light
 //! follow the vanilla classes; sprite sets come from `particles/*.json`.
 use crate::{
+    bedrock_particles::{BedrockEmitterInstance, BedrockParticleRegistry, BedrockParticleState},
     blocks::{BlockFacts, Fluid},
     fast_hash::FxHashMap,
     hud::Rect,
@@ -51,7 +52,7 @@ mod simple;
 use simple::{PARALLEL_MIN, parallel_threads, sprite_from_age_in, tick_simple};
 
 #[derive(Clone, Debug)]
-enum Sprite {
+pub(crate) enum Sprite {
     /// Index into the engine's sprite table.
     Index(u32),
     /// An atlas sprite by name (block textures for terrain particles).
@@ -72,7 +73,7 @@ enum Size {
     Flash,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Light {
+pub(crate) enum Light {
     World,
     FullBright,
     /// `LightCoordsUtil.withBlock(light, 15)`.
@@ -87,11 +88,12 @@ enum Light {
     MinBlock(u8),
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Behaviour {
+pub(crate) enum Behaviour {
     Base,
     Controlled {
         translucent: bool,
     },
+    Bedrock,
     Mod {
         size: [f32; 2],
         alpha: [f32; 2],
@@ -227,7 +229,7 @@ enum Behaviour {
     },
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum DripStage {
+pub(crate) enum DripStage {
     Hang,
     CoolingHang,
     Fall,
@@ -248,6 +250,151 @@ struct ModSet {
     group: Option<u32>,
 }
 
+/// How a particle quad is oriented during rendering.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum ParticleOrientation {
+    /// Aligned with the camera plane (`rotate_xyz` / vanilla billboard).
+    #[default]
+    RotateXyz,
+    /// Faces the camera position directly (`lookat_xyz`).
+    LookAtXyz,
+    /// Rotates around Y only toward the camera (`lookat_y` / Polytone `look_at_y`).
+    LookAtY,
+    /// Rotates around Y only matching camera Y yaw (`rotate_y`).
+    RotateY,
+    /// Lies flat in XZ facing +Y (`emitter_transform_xz` / Polytone `look_up`).
+    Flat,
+    /// Fixed in world axes facing +Z (`none` / `emitter_transform_xy`).
+    Fixed,
+    /// Polytone `movement_aligned` (aligned along negated velocity).
+    Movement,
+    /// Bedrock `lookat_direction` (aligned along positive velocity, facing camera).
+    LookAtDirection,
+    /// Bedrock `direction_z` (local +Z aligned along velocity/direction).
+    DirectionZ,
+    /// Explicit world-space rotation quaternion.
+    Custom(Quat),
+}
+
+/// Render layer / blend routing override for a particle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ParticleBlendMode {
+    #[default]
+    Auto,
+    Opaque,
+    Translucent,
+    Additive,
+}
+
+/// One stop in a normalized `[0.0, 1.0]` RGBA gradient.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColorStop {
+    pub t: f32,
+    pub rgba: [f32; 4],
+}
+
+/// Multi-stop linear RGBA gradient sampled over normalized progress `t in 0.0..=1.0`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorGradient(Arc<[ColorStop]>);
+
+impl ColorGradient {
+    pub fn new(mut stops: Vec<ColorStop>) -> Option<Self> {
+        if stops.is_empty() {
+            return None;
+        }
+        stops.sort_by(|a, b| a.t.total_cmp(&b.t));
+        Some(Self(Arc::from(stops)))
+    }
+
+    pub fn stops(&self) -> &[ColorStop] {
+        &self.0
+    }
+
+    pub fn sample(&self, t: f32) -> [f32; 4] {
+        let stops = &self.0;
+        if stops.is_empty() {
+            return [1.0; 4];
+        }
+        if stops.len() == 1 || t <= stops[0].t {
+            return stops[0].rgba;
+        }
+        let last = stops.len() - 1;
+        if t >= stops[last].t {
+            return stops[last].rgba;
+        }
+        for pair in stops.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if t <= b.t {
+                let span = b.t - a.t;
+                let frac = if span.abs() > 1.0e-6 {
+                    ((t - a.t) / span).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                return [
+                    a.rgba[0] + (b.rgba[0] - a.rgba[0]) * frac,
+                    a.rgba[1] + (b.rgba[1] - a.rgba[1]) * frac,
+                    a.rgba[2] + (b.rgba[2] - a.rgba[2]) * frac,
+                    a.rgba[3] + (b.rgba[3] - a.rgba[3]) * frac,
+                ];
+            }
+        }
+        stops[last].rgba
+    }
+
+    pub fn has_alpha(&self) -> bool {
+        self.0.iter().any(|s| s.rgba[3] < 1.0 - 1.0e-4)
+    }
+}
+
+/// Extended options for [`ParticleEngine::spawn_astemir_particle_with`].
+#[derive(Clone, Debug)]
+pub struct AstemirParticleOptions<'a> {
+    pub sprite: &'a str,
+    pub position: [f64; 3],
+    pub velocity: [f64; 3],
+    pub size: f32,
+    pub size_xy: Option<[f32; 2]>,
+    pub lifetime: i32,
+    pub gravity: f32,
+    pub friction: f32,
+    pub flipbook: Option<Flipbook>,
+    pub fixed_uv: Option<[f32; 4]>,
+    pub rgba: [f32; 4],
+    pub color_gradient: Option<ColorGradient>,
+    pub orientation: ParticleOrientation,
+    pub blend_mode: ParticleBlendMode,
+    pub roll: f32,
+    pub has_physics: bool,
+    pub full_bright: bool,
+    pub exact_velocity: bool,
+}
+
+impl Default for AstemirParticleOptions<'_> {
+    fn default() -> Self {
+        Self {
+            sprite: "",
+            position: [0.0; 3],
+            velocity: [0.0; 3],
+            size: 0.1,
+            size_xy: None,
+            lifetime: 20,
+            gravity: 0.0,
+            friction: 0.98,
+            flipbook: None,
+            fixed_uv: None,
+            rgba: [1.0; 4],
+            color_gradient: None,
+            orientation: ParticleOrientation::RotateXyz,
+            blend_mode: ParticleBlendMode::Auto,
+            roll: 0.0,
+            has_physics: true,
+            full_bright: false,
+            exact_velocity: false,
+        }
+    }
+}
+
 /// One live particle (`Particle` + `SingleQuadParticle` state).
 #[derive(Clone, Debug)]
 pub struct Particle {
@@ -255,11 +402,11 @@ pub struct Particle {
     pub position: [f64; 3],
     pub previous: [f64; 3],
     pub velocity: [f64; 3],
-    bb: Aabb,
+    pub(crate) bb: Aabb,
     bb_width: f32,
     bb_height: f32,
     pub on_ground: bool,
-    has_physics: bool,
+    pub(crate) has_physics: bool,
     /// Particles that move without collision (`move` overridden).
     free_move: bool,
     stopped_by_collision: bool,
@@ -271,35 +418,44 @@ pub struct Particle {
     speed_up_when_y_blocked: bool,
     /// `quadSize`.
     pub size: f32,
+    /// Optional non-square quad half-extents `[width, height]`.
+    pub size_xy: Option<[f32; 2]>,
     pub rgba: [f32; 4],
-    roll: f32,
-    o_roll: f32,
-    sprite: Sprite,
+    pub color_gradient: Option<ColorGradient>,
+    pub(crate) roll: f32,
+    pub(crate) o_roll: f32,
+    roll_speed: f32,
+    pub(crate) sprite: Sprite,
     /// Age-driven sprite set (`setSpriteFromAge`).
     set: Option<u32>,
+    /// True when spawned from a mod `assets/<ns>/particles/*.json` definition.
+    pub(crate) is_mod_particle: bool,
     /// A mod particle's `loop` animation: ticks per sprite, 0 for none.
     frame_ticks: u16,
     /// Sub-rectangle of the sprite (u0, v0, u1, v1) in 0..1.
     pub uv: [f32; 4],
     size_curve: Size,
-    light: Light,
-    behaviour: Behaviour,
+    pub(crate) light: Light,
+    pub(crate) behaviour: Behaviour,
     no_render: bool,
     /// Ticked once when created (`CritParticle` constructor).
     pre_tick: bool,
     /// A Polytone particle with physics, which joins only where its box is clear of blocks.
     spawn_check: bool,
     /// `Particle.random`: the particle's own generator (`RandomSource.create()`).
-    random: LegacyRandom,
+    pub(crate) random: LegacyRandom,
     controller: Option<Box<dyn native::Controller>>,
+    pub(crate) bedrock: Option<Box<BedrockParticleState>>,
     /// A resource pack's Polytone custom particle type, for its `limit` and `exclusion_radius`.
     polytone_type: Option<std::sync::Arc<str>>,
     /// A Polytone model particle's faces, drawn instead of its sprite quad.
     model: Option<std::sync::Arc<polytone_model::ParticleModel>>,
-    /// How a Polytone custom particle's quad turns (`rotation_mode`).
-    orientation: polytone_gpu::Orientation,
-    /// Blended additively (a Polytone `additive_translucent` particle).
-    additive: bool,
+    /// How a particle's quad turns (`rotation_mode` / `facing_camera_mode`).
+    pub orientation: ParticleOrientation,
+    /// Explicit render pass blend mode override.
+    pub blend_mode: ParticleBlendMode,
+    /// Blended additively (a Polytone `additive_translucent` or `particles_add` particle).
+    pub(crate) additive: bool,
     /// The registered render group this particle belongs to, none for the built-in group.
     group: Option<u32>,
     /// AstemirLib / Bedrock `.particle.json` flipbook grid animation.
@@ -653,7 +809,7 @@ impl Particle {
         particle.lifetime = (4.0 / (random.next_float() * 0.9 + 0.1)) as i32;
         particle
     }
-    fn blank(ty: ParticleType, p: [f64; 3]) -> Self {
+    pub(crate) fn blank(ty: ParticleType, p: [f64; 3]) -> Self {
         Self {
             ty,
             position: p,
@@ -673,11 +829,15 @@ impl Particle {
             friction: 0.98,
             speed_up_when_y_blocked: false,
             size: 0.0,
+            size_xy: None,
             rgba: [1.0; 4],
+            color_gradient: None,
             roll: 0.0,
             o_roll: 0.0,
+            roll_speed: 0.0,
             sprite: Sprite::Index(u32::MAX),
             set: None,
+            is_mod_particle: false,
             uv: [0.0, 0.0, 1.0, 1.0],
             size_curve: Size::Fixed,
             light: Light::World,
@@ -688,9 +848,11 @@ impl Particle {
             frame_ticks: 0,
             random: LegacyRandom::new(0),
             controller: None,
+            bedrock: None,
             polytone_type: None,
             model: None,
-            orientation: polytone_gpu::Orientation::Camera,
+            orientation: ParticleOrientation::RotateXyz,
+            blend_mode: ParticleBlendMode::Auto,
             additive: false,
             group: None,
             flipbook: None,
@@ -797,7 +959,7 @@ impl Particle {
         self.size *= scale;
         self.set_size(0.2 * scale, 0.2 * scale);
     }
-    fn set_size(&mut self, w: f32, h: f32) {
+    pub(crate) fn set_size(&mut self, w: f32, h: f32) {
         if w != self.bb_width || h != self.bb_height {
             self.bb_width = w;
             self.bb_height = h;
@@ -811,11 +973,11 @@ impl Particle {
             );
         }
     }
-    fn set_pos(&mut self, p: [f64; 3]) {
+    pub(crate) fn set_pos(&mut self, p: [f64; 3]) {
         self.position = p;
         self.bb = aabb_at(p, self.bb_width, self.bb_height);
     }
-    fn set_location_from_bb(&mut self) {
+    pub(crate) fn set_location_from_bb(&mut self) {
         let (min, max) = (self.bb.min_position(), self.bb.max_position());
         self.position = [(min.x + max.x) / 2.0, min.y, (min.z + max.z) / 2.0];
     }
@@ -872,6 +1034,14 @@ impl Particle {
                 / self.lifetime.max(1) as usize)
                 .min(fb.frames.saturating_sub(1) as usize) as u16;
             self.uv = fb.uv(idx);
+        }
+        if let Some(ref grad) = self.color_gradient {
+            let t = (self.age as f32 / self.lifetime.max(1) as f32).clamp(0.0, 1.0);
+            self.rgba = grad.sample(t);
+        }
+        if self.roll_speed != 0.0 {
+            self.o_roll = self.roll;
+            self.roll += self.roll_speed;
         }
         self.velocity[1] -= 0.04 * f64::from(self.gravity);
         self.move_by(level, self.velocity);
@@ -1041,6 +1211,10 @@ pub struct ParticleLevel<'a> {
     pub cached_chunk: std::cell::Cell<Option<((i32, i32), Option<&'a crate::chunk::Chunk>)>>,
 }
 impl<'a> ParticleLevel<'a> {
+    #[inline]
+    pub(crate) fn collide_box(&self, bb: Aabb, d: [f64; 3]) -> [f64; 3] {
+        self.collide(bb, d)
+    }
     #[inline(always)]
     pub(crate) fn block_at(p: [f64; 3]) -> [i32; 3] {
         [
@@ -1168,7 +1342,7 @@ pub struct ParticleEngine {
     /// The local player's eye while it looks through a spyglass in first person.
     scope_eye: Option<[f64; 3]>,
     /// Seeds for each particle's own random (`RandomSource.create()`).
-    seeds: LegacyRandom,
+    pub(crate) seeds: LegacyRandom,
     /// When set, particles ask the level for other particles here instead
     /// (type, position, velocity), as the parity probe's stand-in level does.
     pub requested: Option<Vec<(ParticleOptions, [f64; 3], [f64; 3])>>,
@@ -1178,12 +1352,18 @@ pub struct ParticleEngine {
     pub created_requests: Option<Vec<(ParticleOptions, [f64; 3], [f64; 3])>>,
     names: Vec<String>,
     rects: Vec<Option<Rect>>,
+    /// Parallel to `rects`: whether each sprite's atlas image has partial alpha (`0 < a < 255`).
+    rect_translucent: Vec<bool>,
     /// Each named sprite, and whether `SingleQuadParticle.Layer.bySprite` puts
     /// it on the translucent layer (a texel with 0 < alpha < 255).
-    atlas: HashMap<String, (Rect, bool)>,
+    pub(crate) atlas: HashMap<String, (Rect, bool)>,
     sets: FxHashMap<ParticleType, u32>,
     /// A native mod's sprite sets, by namespaced particle name.
     mod_sets: FxHashMap<String, ModSet>,
+    /// Loaded Bedrock `1.10.0` `.particle.json` definitions by identifier.
+    pub(crate) bedrock_registry: Arc<BedrockParticleRegistry>,
+    /// Live Bedrock emitters ticking inside `tick_tracking`.
+    pub(crate) bedrock_emitters: Vec<BedrockEmitterInstance>,
     /// The code providers of mods' particle types, by name: `register_particle_providers`' registrations as
     /// this engine was built, applied to `mod_sets` at every load.
     providers: BTreeMap<String, Arc<dyn ParticleProvider>>,
@@ -1232,7 +1412,7 @@ pub struct ParticleEngine {
 pub const ELDER_GUARDIAN_LIFETIME: i32 = 30;
 
 /// `ParticleGroup.MAX_PARTICLES` (per render group).
-const MAX_PARTICLES: usize = 16384;
+pub(crate) const MAX_PARTICLES: usize = 16384;
 /// `ParticleLimit.SPORE_BLOSSOM`, the only limited particle.
 const SPORE_BLOSSOM_LIMIT: usize = 1000;
 const PARTICLE_LIGHT_CACHE_SIZE: usize = 64;
@@ -1410,9 +1590,12 @@ impl ParticleEngine {
             created_requests: None,
             names: Vec::new(),
             rects: Vec::new(),
+            rect_translucent: Vec::new(),
             atlas: HashMap::new(),
             sets: FxHashMap::default(),
             mod_sets: FxHashMap::default(),
+            bedrock_registry: Arc::new(BedrockParticleRegistry::default()),
+            bedrock_emitters: Vec::new(),
             providers: native::registered().clone(),
             set_sprites: Vec::new(),
             parallel_min: PARALLEL_MIN,
@@ -1464,11 +1647,17 @@ impl ParticleEngine {
             .iter()
             .map(|name| self.atlas.get(name).map(|&(rect, _)| rect))
             .collect();
+        self.rect_translucent = self
+            .names
+            .iter()
+            .map(|name| self.atlas.get(name).is_some_and(|&(_, t)| t))
+            .collect();
         self.sets.clear();
         self.mod_sets.clear();
         self.set_sprites.clear();
         self.item_sprites.clear();
         self.load_sprites(root);
+        self.load_bedrock_particles(root);
         for name in self.providers.keys() {
             if !self.mod_sets.contains_key(name) {
                 log::warn!("Particle provider {name} has no particles/<path>.json sprite set");
@@ -1533,6 +1722,9 @@ impl ParticleEngine {
     fn load_mod_sprites(&mut self, root: &ResourceSource, ns: &str) {
         let prefix = format!("assets/{ns}/particles/");
         for path in root.list(&prefix) {
+            if path.ends_with(".particle.json") {
+                continue;
+            }
             let Some(stem) = path
                 .strip_prefix(&prefix)
                 .and_then(|p| p.strip_suffix(".json"))
@@ -1549,6 +1741,9 @@ impl ParticleEngine {
             let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
                 continue;
             };
+            if !json.is_object() {
+                continue;
+            }
             let behaviour = json.get("horizon:behaviour").and_then(|value| {
                 let behaviour = ModBehaviour::parse(value);
                 if behaviour.is_none() {
@@ -1576,19 +1771,17 @@ impl ParticleEngine {
                         .collect()
                 })
                 .unwrap_or_default();
-            if !sprites.is_empty() {
-                let provider = self.providers.get(&key).cloned();
-                self.mod_sets.insert(
-                    key,
-                    ModSet {
-                        set: self.set_sprites.len() as u32,
-                        behaviour,
-                        provider,
-                        group: None,
-                    },
-                );
-                self.set_sprites.push(sprites);
-            }
+            let provider = self.providers.get(&key).cloned();
+            self.mod_sets.insert(
+                key,
+                ModSet {
+                    set: self.set_sprites.len() as u32,
+                    behaviour,
+                    provider,
+                    group: None,
+                },
+            );
+            self.set_sprites.push(sprites);
         }
     }
     fn intern(&mut self, name: &str) -> u32 {
@@ -1596,7 +1789,9 @@ impl ParticleEngine {
             return i as u32;
         }
         self.names.push(name.to_owned());
-        self.rects.push(self.atlas.get(name).map(|&(rect, _)| rect));
+        let entry = self.atlas.get(name).copied();
+        self.rects.push(entry.map(|(rect, _)| rect));
+        self.rect_translucent.push(entry.is_some_and(|(_, t)| t));
         (self.names.len() - 1) as u32
     }
     pub fn len(&self) -> usize {
@@ -1611,6 +1806,9 @@ impl ParticleEngine {
             .iter()
             .chain(self.groups.iter().flat_map(|g| g.particles.iter()))
     }
+    pub fn mod_particle_count(&self) -> usize {
+        self.mod_sets.len()
+    }
     /// The live particles of the groups this engine holds, as `ParticleEngine.countParticles`
     /// counts them: ordinary particles, firework starters (`NO_RENDER`) and elder guardian
     /// apparitions (`ELDER_GUARDIANS`). Queued particles and tracking emitters are not counted.
@@ -1621,6 +1819,7 @@ impl ParticleEngine {
     /// particles, firework starters, elder guardians, queued particles and tracking emitters.
     pub fn clear(&mut self) {
         self.emitters.clear();
+        self.bedrock_emitters.clear();
         self.particles.clear();
         for group in &mut self.groups {
             group.particles.clear();
@@ -1675,8 +1874,26 @@ impl ParticleEngine {
         fixed_uv: Option<[f32; 4]>,
         rgba: [f32; 4],
     ) {
+        self.spawn_astemir_particle_with(AstemirParticleOptions {
+            sprite,
+            position,
+            velocity,
+            size,
+            lifetime,
+            gravity,
+            flipbook,
+            fixed_uv,
+            rgba,
+            ..Default::default()
+        });
+    }
+
+    /// Spawns a named mod particle with configurable orientation, blend mode, tint gradient,
+    /// non-square `size_xy`, roll, physics, full-bright lighting, and exact velocity.
+    pub fn spawn_astemir_particle_with(&mut self, opts: AstemirParticleOptions<'_>) {
         let minimal = self.calculate_particle_level(false) == 2;
-        let distance: f64 = position
+        let distance: f64 = opts
+            .position
             .iter()
             .zip(self.camera)
             .map(|(p, c)| (p - c).powi(2))
@@ -1685,17 +1902,44 @@ impl ParticleEngine {
             return;
         }
         let mut random = LegacyRandom::new(self.seeds.next_long());
-        let mut particle = Particle::moving(&mut random, ParticleType::Smoke, position, velocity);
+        let mut particle = if opts.exact_velocity {
+            let mut p = Particle::blank(ParticleType::Smoke, opts.position);
+            p.velocity = opts.velocity;
+            p
+        } else {
+            Particle::moving(
+                &mut random,
+                ParticleType::Smoke,
+                opts.position,
+                opts.velocity,
+            )
+        };
         particle.random = random;
-        particle.sprite = Sprite::Named(sprite.to_owned());
-        particle.size = size;
-        particle.lifetime = lifetime.max(1);
-        particle.gravity = gravity;
-        particle.rgba = rgba;
-        particle.flipbook = flipbook;
-        particle.uv = flipbook
+        particle.sprite = Sprite::Named(opts.sprite.to_owned());
+        particle.size = opts.size;
+        particle.size_xy = opts.size_xy;
+        particle.lifetime = opts.lifetime.max(1);
+        particle.gravity = opts.gravity;
+        particle.friction = opts.friction;
+        particle.has_physics = opts.has_physics;
+        particle.roll = opts.roll;
+        particle.o_roll = opts.roll;
+        particle.orientation = opts.orientation;
+        particle.blend_mode = opts.blend_mode;
+        particle.additive = opts.blend_mode == ParticleBlendMode::Additive;
+        if opts.full_bright {
+            particle.light = Light::FullBright;
+        }
+        particle.rgba = opts
+            .color_gradient
+            .as_ref()
+            .map_or(opts.rgba, |g| g.sample(0.0));
+        particle.color_gradient = opts.color_gradient;
+        particle.flipbook = opts.flipbook;
+        particle.uv = opts
+            .flipbook
             .map(|fb| fb.uv(0))
-            .or(fixed_uv)
+            .or(opts.fixed_uv)
             .unwrap_or([0.0, 0.0, 1.0, 1.0]);
         self.push(particle);
     }
@@ -1727,7 +1971,11 @@ impl ParticleEngine {
         particle.random = random;
         particle.set = Some(set);
         particle.group = group;
-        particle.sprite = Sprite::Index(*self.set_sprites.get(set as usize)?.first()?);
+        let sprites = self.set_sprites.get(set as usize)?;
+        particle.sprite = sprites
+            .first()
+            .copied()
+            .map_or(Sprite::Index(u32::MAX), Sprite::Index);
         particle.behaviour = Behaviour::Controlled { translucent };
         particle.controller = Some(Box::new(controller));
         Some(particle)
@@ -1800,7 +2048,7 @@ impl ParticleEngine {
     }
     /// `ClientLevel.calculateParticleLevel`: minimal still shows one in ten
     /// always-visible particles as decreased, and decreased drops a third.
-    fn calculate_particle_level(&mut self, always_show: bool) -> u8 {
+    pub(crate) fn calculate_particle_level(&mut self, always_show: bool) -> u8 {
         let mut level = self.particle_level.min(2);
         if always_show && level == 2 && self.level_random.next_int_bound(10).unwrap_or(0) == 0 {
             level = 1;
@@ -2119,21 +2367,43 @@ impl ParticleEngine {
                 entry.group,
             );
             let mut r = LegacyRandom::new(seed);
-            let mut q = Particle::moving(&mut r, ParticleType::Smoke, p, v);
+            let mut q = if behaviour.is_some_and(ModBehaviour::uses_exact_velocity) {
+                let mut q = Particle::at(&mut r, ParticleType::Smoke, p);
+                q.velocity = v;
+                q
+            } else {
+                Particle::moving(&mut r, ParticleType::Smoke, p, v)
+            };
             q.ty = ParticleType::Smoke;
             q.gravity = 0.0;
-            q.rgba = [1.0; 4];
+            q.rgba = o.color;
             q.lifetime = 20 + r.next_int_bound(20).unwrap_or(0);
             q.set = Some(set);
+            q.is_mod_particle = true;
             q.group = group;
             let sprites = &self.set_sprites[set as usize];
-            q.sprite = Sprite::Index(
-                sprites[r.next_int_bound(sprites.len() as i32).unwrap_or(0) as usize],
-            );
+            if sprites.is_empty() {
+                if provider.is_none() {
+                    q.no_render = true;
+                }
+            } else {
+                q.sprite = Sprite::Index(
+                    sprites[r.next_int_bound(sprites.len() as i32).unwrap_or(0) as usize],
+                );
+            }
             if let Some(behaviour) = behaviour {
                 behaviour.apply(&mut q, v, &mut r);
-                if behaviour.starts_on_first_sprite() {
+                if behaviour.starts_on_first_sprite() && !sprites.is_empty() {
                     q.sprite = Sprite::Index(sprites[0]);
+                }
+            }
+            if o.scale != 1.0 && o.scale.is_finite() && o.scale > 0.0 {
+                q.scale(o.scale);
+                if let Behaviour::Mod { mut size, alpha } = q.behaviour {
+                    size[0] *= o.scale;
+                    size[1] *= o.scale;
+                    q.size = size[0];
+                    q.behaviour = Behaviour::Mod { size, alpha };
                 }
             }
             if let Some(provider) = provider {
@@ -3804,6 +4074,7 @@ impl ParticleEngine {
         }
         self.tick_starters();
         self.tick_explosions(level);
+        self.tick_bedrock_emitters();
         if !self.emitters.is_empty() {
             let mut emitters = std::mem::take(&mut self.emitters);
             emitters.retain_mut(|emitter| {
@@ -3921,6 +4192,7 @@ impl ParticleEngine {
                 let simple = tick_simple(&self.set_sprites, p, level);
                 self.finish_simple(p, simple);
             }
+            Behaviour::Bedrock => self.tick_bedrock_particle(p, level),
             Behaviour::Controlled { .. } => {
                 if let Some(mut controller) = p.controller.take() {
                     let update = controller.tick(p, level);
@@ -4793,9 +5065,13 @@ impl ParticleEngine {
                     (wz - camera.z) as f32,
                 );
                 let size = p.quad_size(partial);
+                let max_half = p.size_xy.map_or(
+                    f64::from(size.abs()) * std::f64::consts::SQRT_2,
+                    |[sx, sy]| f64::from(sx.abs().hypot(sy.abs())),
+                );
                 // Every generated quad vertex is sqrt(2) * size from its center,
                 // including the rotated two-quad particle types.
-                let radius = f64::from(size.abs()) * std::f64::consts::SQRT_2 + 0.05;
+                let radius = max_half + 0.05;
                 if let Some(frustum) = frustum {
                     if let Some(section_cache) = section_cache.as_mut() {
                         match section_cache.result([wx, wy, wz], camera, radius, frustum) {
@@ -4833,17 +5109,30 @@ impl ParticleEngine {
             // `SubmitNodeCollection.submitQuadParticleGroup`: the translucent
             // layer draws after translucent terrain, so a crumb of stained
             // glass cannot hide the glass behind it (`getLayer`).
+            let is_additive = p.additive || p.blend_mode == ParticleBlendMode::Additive;
+            let has_grad_alpha = p
+                .color_gradient
+                .as_ref()
+                .is_some_and(ColorGradient::has_alpha);
             let (r, sprite_translucent) = match &p.sprite {
                 Sprite::Index(i) => {
                     let Some(rect) = self.rects.get(*i as usize).copied().flatten() else {
                         continue;
                     };
-                    let translucent = if p.additive || blend.is_some() {
+                    let translucent = if is_additive || blend.is_some() {
                         false
                     } else {
+                        let atlas_translucent = self
+                            .rect_translucent
+                            .get(*i as usize)
+                            .copied()
+                            .unwrap_or(false);
+                        let mod_alpha = (p.set.is_some() || p.is_mod_particle)
+                            && (atlas_translucent || p.rgba[3] < 1.0 || has_grad_alpha);
                         p.ty.translucent_layer()
                             || matches!(p.behaviour, Behaviour::Controlled { translucent: true })
                             || matches!(p.behaviour, Behaviour::Mod { alpha, .. } if alpha != [1.0; 2])
+                            || mod_alpha
                     };
                     (rect, translucent)
                 }
@@ -4856,9 +5145,10 @@ impl ParticleEngine {
                             entry
                         }
                     };
-                    let Some((rect, translucent)) = found else {
+                    let Some((rect, atlas_translucent)) = found else {
                         continue;
                     };
+                    let translucent = atlas_translucent || p.rgba[3] < 1.0 || has_grad_alpha;
                     (rect, translucent)
                 }
             };
@@ -4903,13 +5193,18 @@ impl ParticleEngine {
             let light = particle_light(p, partial, light_cache, light_at);
             let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
             let color = (c(alpha) << 24) | (c(rgb[2]) << 16) | (c(rgb[1]) << 8) | c(rgb[0]);
-            let overlay = if p.additive {
+            let overlay = if is_additive {
                 crate::gfx::ADDITIVE_PARTICLE_OVERLAY
             } else {
                 let layer = match blend {
                     Some(ParticleBlend::Opaque) => false,
                     Some(ParticleBlend::Translucent) => true,
-                    None => sprite_translucent,
+                    None => match p.blend_mode {
+                        ParticleBlendMode::Opaque => false,
+                        ParticleBlendMode::Translucent => true,
+                        ParticleBlendMode::Additive => false,
+                        ParticleBlendMode::Auto => sprite_translucent,
+                    },
                 };
                 if layer {
                     crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY
@@ -4918,7 +5213,7 @@ impl ParticleEngine {
                 }
             };
             let layer_hdr = overlay | (u32::from(hdr_tier(p.ty)) << 16);
-            let target: &mut Vec<Vertex> = if p.additive {
+            let target: &mut Vec<Vertex> = if is_additive {
                 additive_guard.get_or_insert_with(|| {
                     let mut guard = self.additive.lock().unwrap_or_else(|e| e.into_inner());
                     if !*additive_cleared {
@@ -5037,29 +5332,46 @@ impl ParticleEngine {
                         light,
                     );
                 }
-                _ if p.orientation != polytone_gpu::Orientation::Camera => {
+                _ if p.orientation != ParticleOrientation::RotateXyz => {
                     let rotation = particle_rotation(p, center, partial, basis.base);
-                    emit_rotated_quad(target, center, rotation, size, uv, layer_hdr, color, light);
+                    let [sx, sy] = p.size_xy.unwrap_or([size, size]);
+                    emit_rotated_quad_xy(
+                        target, center, rotation, sx, sy, uv, layer_hdr, color, light,
+                    );
                 }
-                _ if p.roll != 0.0 => {
+                _ if p.roll != 0.0 || p.o_roll != 0.0 => {
                     let (sin, cos) = (p.o_roll + (p.roll - p.o_roll) * partial).sin_cos();
-                    let a = cos + sin;
-                    let b = cos - sin;
-                    let d0 = (basis.right * a - basis.up * b) * size;
-                    let d1 = (basis.right * b + basis.up * a) * size;
-                    emit_quad(target, center, d0, d1, uv, layer_hdr, color, light);
+                    if let Some([sx, sy]) = p.size_xy {
+                        let d0 =
+                            basis.right * (sx * cos + sy * sin) + basis.up * (sx * sin - sy * cos);
+                        let d1 =
+                            basis.right * (sx * cos - sy * sin) + basis.up * (sx * sin + sy * cos);
+                        emit_quad(target, center, d0, d1, uv, layer_hdr, color, light);
+                    } else {
+                        let a = cos + sin;
+                        let b = cos - sin;
+                        let d0 = (basis.right * a - basis.up * b) * size;
+                        let d1 = (basis.right * b + basis.up * a) * size;
+                        emit_quad(target, center, d0, d1, uv, layer_hdr, color, light);
+                    }
                 }
                 _ => {
-                    emit_quad(
-                        target,
-                        center,
-                        basis.c0 * size,
-                        basis.c1 * size,
-                        uv,
-                        layer_hdr,
-                        color,
-                        light,
-                    );
+                    if let Some([sx, sy]) = p.size_xy {
+                        let d0 = basis.right * sx - basis.up * sy;
+                        let d1 = basis.right * sx + basis.up * sy;
+                        emit_quad(target, center, d0, d1, uv, layer_hdr, color, light);
+                    } else {
+                        emit_quad(
+                            target,
+                            center,
+                            basis.c0 * size,
+                            basis.c1 * size,
+                            uv,
+                            layer_hdr,
+                            color,
+                            light,
+                        );
+                    }
                 }
             }
         }
@@ -5218,19 +5530,29 @@ impl BillboardBasis {
 
 #[inline]
 fn particle_rotation(p: &Particle, center: FVec3, partial: f32, base: Quat) -> Quat {
-    if p.orientation != polytone_gpu::Orientation::Camera {
-        // A custom particle's `movement_aligned` quad has its texture's top against
-        // its motion (measured in Java: a light ray rising toward the noon sun hangs
-        // below the leaves it starts at); a GPU particle's has it along its motion.
-        let velocity = -FVec3::new(
-            p.velocity[0] as f32,
-            p.velocity[1] as f32,
-            p.velocity[2] as f32,
-        );
-        let roll = p.o_roll + (p.roll - p.o_roll) * partial;
+    let roll = if p.roll != 0.0 || p.o_roll != 0.0 {
+        p.o_roll + (p.roll - p.o_roll) * partial
+    } else {
+        0.0
+    };
+    if p.orientation != ParticleOrientation::RotateXyz {
+        // Polytone `Movement` (`movement_aligned`) has its texture top pointing away from
+        // motion; Bedrock `LookAtDirection` and `DirectionZ` use positive velocity.
+        let velocity = match p.orientation {
+            ParticleOrientation::Movement => -FVec3::new(
+                p.velocity[0] as f32,
+                p.velocity[1] as f32,
+                p.velocity[2] as f32,
+            ),
+            _ => FVec3::new(
+                p.velocity[0] as f32,
+                p.velocity[1] as f32,
+                p.velocity[2] as f32,
+            ),
+        };
         polytone_gpu::orient(p.orientation, center, velocity, roll, base)
-    } else if p.roll != 0.0 {
-        base * Quat::from_rotation_z(p.o_roll + (p.roll - p.o_roll) * partial)
+    } else if roll != 0.0 {
+        base * Quat::from_rotation_z(roll)
     } else {
         base
     }
@@ -5334,8 +5656,26 @@ fn emit_rotated_quad(
     color: u32,
     light: u32,
 ) {
-    let d0 = rotation * FVec3::new(1.0, -1.0, 0.0) * size;
-    let d1 = rotation * FVec3::new(1.0, 1.0, 0.0) * size;
+    emit_rotated_quad_xy(
+        target, center, rotation, size, size, uv, layer, color, light,
+    );
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn emit_rotated_quad_xy(
+    target: &mut Vec<Vertex>,
+    center: FVec3,
+    rotation: Quat,
+    sx: f32,
+    sy: f32,
+    uv: [f32; 4],
+    layer: u32,
+    color: u32,
+    light: u32,
+) {
+    let d0 = rotation * FVec3::new(sx, -sy, 0.0);
+    let d1 = rotation * FVec3::new(sx, sy, 0.0);
     emit_quad(target, center, d0, d1, uv, layer, color, light);
 }
 /// How brightly particle `ty` shines in HDR output, as `mesher::hdr_tier`: flames,

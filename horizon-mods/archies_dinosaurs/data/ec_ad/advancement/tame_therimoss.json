@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:kill_therimoss",
+  "criteria": {
+    "tame": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:therimoss"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:tame_animal"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.tame_therimoss.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:therimoss_egg"
+    },
+    "title": {
+      "translate": "advancement.tame_therimoss.title"
+    }
+  },
+  "requirements": [
+    [
+      "tame"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

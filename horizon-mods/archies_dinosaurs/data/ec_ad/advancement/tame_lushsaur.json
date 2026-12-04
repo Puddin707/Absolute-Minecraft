@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:kill_lushsaur",
+  "criteria": {
+    "tame": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:lushsaur"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:tame_animal"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.tame_lushsaur.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:lushsaur_egg"
+    },
+    "title": {
+      "translate": "advancement.tame_lushsaur.title"
+    }
+  },
+  "requirements": [
+    [
+      "tame"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

@@ -531,6 +531,7 @@ impl Language {
         let namespaces: std::collections::BTreeSet<String> =
             sources.iter().flat_map(|s| s.namespaces()).collect();
         for c in codes {
+            insert_builtin_fallbacks(c, &mut map);
             for namespace in &namespaces {
                 for (i, source) in sources.iter().enumerate() {
                     if let Some(bytes) = source.read(&format!("assets/{namespace}/lang/{c}.json")) {
@@ -573,6 +574,58 @@ impl Language {
     }
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
+    }
+}
+
+/// Built-in fallback keys for in-engine features without dedicated lang asset packs
+/// (`carryon.overlay.*` and `jei.*`), inserted before resource-pack sources so packs
+/// can still override them.
+fn insert_builtin_fallbacks(code: &str, map: &mut HashMap<String, String>) {
+    let entries: &[(&str, &str)] = match code {
+        "en_us" => &[
+            ("carryon.overlay.carrying_block", "Carrying: %s"),
+            ("carryon.overlay.carrying_mob", "Carrying: %s"),
+            ("carryon.overlay.stacked_mob", "Stacked: %s"),
+            ("carryon.overlay.placed_block", "Placed: %s"),
+            ("carryon.overlay.released_mob", "Released: %s"),
+            ("jei.shapeless", "Shapeless"),
+            ("jei.cooking.time_xp", "%ss (%s xp)"),
+            ("jei.cooking.time", "%ss"),
+            ("jei.category.crafting", "Crafting"),
+            ("jei.category.smelting", "Smelting"),
+            ("jei.category.blasting", "Blasting"),
+            ("jei.category.smoking", "Smoking"),
+            ("jei.category.campfire", "Campfire Cooking"),
+            ("jei.category.stonecutting", "Stonecutting"),
+            ("jei.category.smithing", "Smithing"),
+            ("jei.category.brewing", "Brewing"),
+            ("jei.title.recipes", "Recipes: %s (%s)"),
+            ("jei.title.uses", "Uses: %s (%s)"),
+        ],
+        "vi_vn" => &[
+            ("carryon.overlay.carrying_block", "Đang bê: %s"),
+            ("carryon.overlay.carrying_mob", "Đang bế: %s"),
+            ("carryon.overlay.stacked_mob", "Đã xếp chồng: %s"),
+            ("carryon.overlay.placed_block", "Đã đặt: %s"),
+            ("carryon.overlay.released_mob", "Đã thả: %s"),
+            ("jei.shapeless", "Không theo khuôn"),
+            ("jei.cooking.time_xp", "%s giây (%s KN)"),
+            ("jei.cooking.time", "%s giây"),
+            ("jei.category.crafting", "Chế tạo"),
+            ("jei.category.smelting", "Nung chảy"),
+            ("jei.category.blasting", "Luyện kim"),
+            ("jei.category.smoking", "Hun khói"),
+            ("jei.category.campfire", "Nấu bằng lửa trại"),
+            ("jei.category.stonecutting", "Cắt đá"),
+            ("jei.category.smithing", "Rèn"),
+            ("jei.category.brewing", "Pha thuốc"),
+            ("jei.title.recipes", "Công thức: %s (%s)"),
+            ("jei.title.uses", "Cách dùng: %s (%s)"),
+        ],
+        _ => &[],
+    };
+    for (k, v) in entries {
+        map.insert((*k).to_owned(), (*v).to_owned());
     }
 }
 
@@ -1378,6 +1431,73 @@ mod tests {
             }
         }
         assert!(failed.is_empty(), "{failed:?}");
+    }
+
+    #[test]
+    fn builtin_carryon_and_jei_keys_resolve_in_en_us_and_vi_vn_and_allow_pack_override() {
+        let empty = Mem(HashMap::new());
+        let en = Language::load(&[&empty], "en_us");
+        let vi = Language::load(&[&empty], "vi_vn");
+        let keys = [
+            "carryon.overlay.carrying_block",
+            "carryon.overlay.carrying_mob",
+            "carryon.overlay.stacked_mob",
+            "carryon.overlay.placed_block",
+            "carryon.overlay.released_mob",
+            "jei.shapeless",
+            "jei.cooking.time_xp",
+            "jei.cooking.time",
+            "jei.category.crafting",
+            "jei.category.smelting",
+            "jei.category.blasting",
+            "jei.category.smoking",
+            "jei.category.campfire",
+            "jei.category.stonecutting",
+            "jei.category.smithing",
+            "jei.category.brewing",
+            "jei.title.recipes",
+            "jei.title.uses",
+        ];
+        for key in keys {
+            let en_val = en
+                .get(key)
+                .unwrap_or_else(|| panic!("missing en_us key: {key}"));
+            let vi_val = vi
+                .get(key)
+                .unwrap_or_else(|| panic!("missing vi_vn key: {key}"));
+            assert!(!en_val.trim().is_empty(), "empty en_us value for {key}");
+            assert!(!vi_val.trim().is_empty(), "empty vi_vn value for {key}");
+            assert_ne!(en_val, key, "raw key returned for en_us {key}");
+            assert_ne!(vi_val, key, "raw key returned for vi_vn {key}");
+            assert_eq!(
+                en_val.matches("%s").count(),
+                vi_val.matches("%s").count(),
+                "placeholder count mismatch for {key}: en={en_val:?}, vi={vi_val:?}"
+            );
+        }
+
+        let pack = horizon_assets::resource_source::ResourceSource::indexed(
+            std::collections::BTreeMap::from([
+                (
+                    "assets/carryon/lang/vi_vn.json".to_owned(),
+                    horizon_assets::resource_source::Resource::bytes(
+                        br#"{"carryon.overlay.carrying_block":"Goi: %s"}"#.to_vec(),
+                    ),
+                ),
+                (
+                    "assets/jei/lang/vi_vn.json".to_owned(),
+                    horizon_assets::resource_source::Resource::bytes(
+                        br#"{"jei.shapeless":"Tu do"}"#.to_vec(),
+                    ),
+                ),
+            ]),
+        );
+        let overridden = Language::load(&[&pack], "vi_vn");
+        assert_eq!(
+            overridden.get("carryon.overlay.carrying_block"),
+            Some("Goi: %s")
+        );
+        assert_eq!(overridden.get("jei.shapeless"), Some("Tu do"));
     }
 }
 

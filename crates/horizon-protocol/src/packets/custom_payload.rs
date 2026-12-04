@@ -88,6 +88,8 @@ fn uses_registered_payload_codec(channel: &str, play: bool, clientbound: bool) -
         crate::custom_book::CHANNEL => play || clientbound,
         // Configuration both ways (the capability), play clientbound only.
         crate::viewed_levels::CHANNEL => !play || clientbound,
+        crate::curios_sync::CHANNEL => play,
+        crate::mod_abilities::CHANNEL => play && !clientbound,
         _ => false,
     }
 }
@@ -240,6 +242,8 @@ mod tests {
             ("horizon:recipe_transfer", [false, false, true, true]),
             ("horizon:recipe_book_settings", [false, true, true, true]),
             ("horizon:levels", [true, true, false, true]),
+            ("horizon:curios_sync", [false, false, true, true]),
+            ("horizon:mod_ability", [false, false, true, false]),
         ] {
             for ((play, clientbound), registered) in
                 [(false, false), (false, true), (true, false), (true, true)]

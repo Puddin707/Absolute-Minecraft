@@ -26,6 +26,9 @@ use {
     horizon_core::nbt::{Compound, JavaString, Tag},
 };
 
+use super::custom_processor::{
+    CustomStructureProcessor, ProcessorContext, custom_processor_factory,
+};
 mod litho;
 mod pillars;
 mod sea_level;
@@ -101,7 +104,8 @@ impl PosRule {
         let kind = p["predicate_type"]
             .as_str()
             .unwrap_or("minecraft:always_true");
-        Ok(match super::super::tags::identifier(kind)?.as_str() {
+        let kind_id = super::super::tags::identifier(kind)?;
+        Ok(match kind_id.as_str() {
             "minecraft:always_true" => Self::Always,
             kind @ ("minecraft:linear_pos" | "minecraft:axis_aligned_linear_pos") => Self::Linear {
                 min_chance: p.get("min_chance").and_then(Value::as_f64).unwrap_or(0.) as f32,
@@ -360,6 +364,8 @@ pub enum Processor {
     /// `horizon:mineshaft_sky_view` (Repurposed Structures' mineshafts):
     /// nothing above the ocean floor but rails on solid ground.
     MineshaftSkyView,
+    /// Mod-registered custom structure processor (`CustomStructureProcessor`).
+    Custom(Arc<dyn CustomStructureProcessor>),
 }
 #[derive(Clone, Debug, Default)]
 pub struct ProcessorList(pub Vec<Processor>);
@@ -748,7 +754,8 @@ impl Processor {
                 .decode(&v.to_string(), false)
                 .map_err(|e| DecodeError::Registry(e.to_string()))
         };
-        Ok(match super::super::tags::identifier(kind)?.as_str() {
+        let kind_id = super::super::tags::identifier(kind)?;
+        Ok(match kind_id.as_str() {
             "minecraft:nop" => Self::Nop,
             "minecraft:block_ignore" => Self::BlockIgnore(
                 value["blocks"]
@@ -873,11 +880,18 @@ impl Processor {
             "lithostitched:condition" => Self::Condition(Box::new(litho::Conditional::decode(
                 value, resources, bindings,
             )?)),
-            _ => return Err(DecodeError::Field("structure processor type")),
+            other => match custom_processor_factory(other) {
+                Some(factory) => Self::Custom(factory.decode(value, resources, bindings)?),
+                None => return Err(DecodeError::Field("structure processor type")),
+            },
         })
     }
     fn evaluates_entire_piece(&self) -> bool {
-        matches!(self, Self::Capped { .. })
+        match self {
+            Self::Capped { .. } => true,
+            Self::Custom(p) => p.evaluates_entire_piece(),
+            _ => false,
+        }
     }
 }
 impl ProcessorList {
@@ -1038,10 +1052,27 @@ fn process_list<W: PlacementContext>(
     info: BlockInfo,
     settings: &mut PlaceSettings<'_>,
 ) -> ProcessResult {
+    let original = info.clone();
+    process_list_with_original(
+        list, world, resources, position, reference, relative, &original, info, settings,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+fn process_list_with_original<W: PlacementContext>(
+    list: &ProcessorList,
+    world: &mut W,
+    resources: &StructureResources,
+    position: [i32; 3],
+    reference: [i32; 3],
+    relative: [i32; 3],
+    original: &BlockInfo,
+    info: BlockInfo,
+    settings: &mut PlaceSettings<'_>,
+) -> ProcessResult {
     let mut current = info;
     for processor in &list.0 {
         match process_block(
-            processor, world, resources, position, reference, relative, current, settings,
+            processor, world, resources, position, reference, relative, original, current, settings,
         )? {
             Some(next) => current = next,
             None => return Ok(None),
@@ -1059,6 +1090,7 @@ fn process_block<W: PlacementContext>(
     position: [i32; 3],
     reference: [i32; 3],
     relative: [i32; 3],
+    original: &BlockInfo,
     info: BlockInfo,
     settings: &mut PlaceSettings<'_>,
 ) -> ProcessResult {
@@ -1193,8 +1225,9 @@ fn process_block<W: PlacementContext>(
             let mut random = apply.draws.random(world.world_seed()?, position, info.pos);
             match apply.pick(&mut random) {
                 Some(list) => {
-                    return process_list(
-                        list, world, resources, position, reference, relative, info, settings,
+                    return process_list_with_original(
+                        list, world, resources, position, reference, relative, original, info,
+                        settings,
                     );
                 }
                 None => Some(info),
@@ -1203,8 +1236,9 @@ fn process_block<W: PlacementContext>(
         Processor::Reference(lists) => {
             let mut current = info;
             for list in lists {
-                match process_list(
-                    list, world, resources, position, reference, relative, current, settings,
+                match process_list_with_original(
+                    list, world, resources, position, reference, relative, original, current,
+                    settings,
                 )? {
                     Some(next) => current = next,
                     None => return Ok(None),
@@ -1236,8 +1270,8 @@ fn process_block<W: PlacementContext>(
                 .condition
                 .test(info.state, location, registry, &mut random);
             let list = if passed { &c.then } else { &c.otherwise };
-            return process_list(
-                list, world, resources, position, reference, relative, info, settings,
+            return process_list_with_original(
+                list, world, resources, position, reference, relative, original, info, settings,
             );
         }
         Processor::Pillar(p) => return p.process(world, resources, position, info, settings),
@@ -1297,6 +1331,19 @@ fn process_block<W: PlacementContext>(
                     nbt: None,
                 },
             })
+        }
+        Processor::Custom(custom) => {
+            let pos = info.pos;
+            let bounding_box = settings.bounding_box;
+            return settings.with_random(pos, |random| {
+                let mut ctx = ProcessorContext {
+                    world,
+                    resources,
+                    random,
+                    bounding_box,
+                };
+                custom.process_block(&mut ctx, position, reference, relative, original, info)
+            });
         }
     })
 }
@@ -1424,7 +1471,7 @@ fn process_infos<W: PlacementContext>(
         for processor in processors {
             let Some(value) = current.take() else { break };
             current = process_block(
-                processor, world, resources, position, reference, info.pos, value, settings,
+                processor, world, resources, position, reference, info.pos, info, value, settings,
             )?;
         }
         if let Some(value) = current {
@@ -1434,52 +1481,76 @@ fn process_infos<W: PlacementContext>(
     }
     let processors = settings.processors.clone();
     for processor in processors {
-        let Processor::Capped { delegate, limit } = processor else {
-            continue;
-        };
-        if limit.bounds()[1] == 0 || processed.is_empty() || original.len() != processed.len() {
-            continue;
-        }
-        let seed = world.world_seed()?;
-        let mut random = LegacyRandom::new(seed).fork_positional().at(BlockPos::new(
-            position[0],
-            position[1],
-            position[2],
-        ));
-        let max = limit
-            .sample(&mut random)
-            .unwrap_or(0)
-            .min(processed.len() as i32);
-        if max < 1 {
-            continue;
-        }
-        let mut indices: Vec<usize> = (0..processed.len()).collect();
-        for i in (2..=indices.len()).rev() {
-            let swap = random.next_int_bound(i as i32).unwrap_or(0) as usize;
-            indices.swap(i - 1, swap);
-        }
-        let mut replaced = 0;
-        for index in indices {
-            if replaced >= max {
-                break;
+        match processor {
+            Processor::Capped { delegate, limit } => {
+                if limit.bounds()[1] == 0
+                    || processed.is_empty()
+                    || original.len() != processed.len()
+                {
+                    continue;
+                }
+                let seed = world.world_seed()?;
+                let mut random = LegacyRandom::new(seed).fork_positional().at(BlockPos::new(
+                    position[0],
+                    position[1],
+                    position[2],
+                ));
+                let max = limit
+                    .sample(&mut random)
+                    .unwrap_or(0)
+                    .min(processed.len() as i32);
+                if max < 1 {
+                    continue;
+                }
+                let mut indices: Vec<usize> = (0..processed.len()).collect();
+                for i in (2..=indices.len()).rev() {
+                    let swap = random.next_int_bound(i as i32).unwrap_or(0) as usize;
+                    indices.swap(i - 1, swap);
+                }
+                let mut replaced = 0;
+                for index in indices {
+                    if replaced >= max {
+                        break;
+                    }
+                    let before = processed[index].clone();
+                    let altered = process_block(
+                        delegate,
+                        world,
+                        resources,
+                        position,
+                        reference,
+                        original[index].pos,
+                        &original[index],
+                        before.clone(),
+                        settings,
+                    )?;
+                    if let Some(altered) = altered
+                        && altered != before
+                    {
+                        replaced += 1;
+                        processed[index] = altered;
+                    }
+                }
             }
-            let before = processed[index].clone();
-            let altered = process_block(
-                delegate,
-                world,
-                resources,
-                position,
-                reference,
-                original[index].pos,
-                before.clone(),
-                settings,
-            )?;
-            if let Some(altered) = altered
-                && altered != before
-            {
-                replaced += 1;
-                processed[index] = altered;
+            Processor::Custom(custom) => {
+                let bounding_box = settings.bounding_box;
+                settings.with_random(position, |random| {
+                    let mut ctx = ProcessorContext {
+                        world,
+                        resources,
+                        random,
+                        bounding_box,
+                    };
+                    custom.finalize_processing(
+                        &mut ctx,
+                        position,
+                        reference,
+                        &original,
+                        &mut processed,
+                    )
+                })?;
             }
+            _ => {}
         }
     }
     Ok(processed)

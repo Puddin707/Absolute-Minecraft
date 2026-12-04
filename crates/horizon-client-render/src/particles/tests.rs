@@ -1722,3 +1722,487 @@ fn lights_skips_empty_and_filters_by_particle_type_bitmask() {
     assert_eq!(lights[0], ([3.0, 5.0, 6.0], 0x00FF_7F00, 8.0, 0.5));
     assert_eq!(lights[1], ([7.0, 8.0, 9.0], 0x00FF_7F00, 8.0, 1.0));
 }
+
+#[test]
+fn particle_orientations_and_non_square_size_xy_align_quad_normals_and_extents() {
+    let mut engine = ParticleEngine::new(
+        &ResourceSource::indexed(Default::default()),
+        &HashMap::new(),
+        &HashSet::new(),
+    );
+    let rect = Rect {
+        u0: 0.0,
+        v0: 0.0,
+        u1: 1.0,
+        v1: 1.0,
+        w: 16,
+        h: 16,
+    };
+    engine.atlas.insert("test:quad".into(), (rect, false));
+
+    let emit_for = |engine: &mut ParticleEngine,
+                    orientation: ParticleOrientation,
+                    pos: [f64; 3],
+                    vel: [f64; 3],
+                    size_xy: Option<[f32; 2]>,
+                    base: Quat| {
+        engine.particles.clear();
+        let mut p = Particle::blank(ParticleType::Smoke, pos);
+        p.sprite = Sprite::Named("test:quad".into());
+        p.velocity = vel;
+        p.size = 1.0;
+        p.size_xy = size_xy;
+        p.orientation = orientation;
+        engine.particles.push(p);
+        let mut out = Vec::new();
+        engine.render(DVec3::ZERO, base, 0.0, &|_| 0xF0, &mut out);
+        assert_eq!(out.len(), 4);
+        out
+    };
+
+    let quad_normal = |verts: &[Vertex]| -> FVec3 {
+        let p0 = FVec3::from_array(verts[0].pos);
+        let p1 = FVec3::from_array(verts[1].pos);
+        let p2 = FVec3::from_array(verts[2].pos);
+        (p1 - p0).cross(p2 - p0).normalize()
+    };
+
+    // Flat -> normal +Y, non-square [2.0, 0.5] spans 4.0 x 1.0 in world XZ.
+    let flat = emit_for(
+        &mut engine,
+        ParticleOrientation::Flat,
+        [0.0, 0.0, -5.0],
+        [0.0; 3],
+        Some([2.0, 0.5]),
+        Quat::IDENTITY,
+    );
+    assert!((quad_normal(&flat) - FVec3::Y).length() < 1e-4);
+    let width = (FVec3::from_array(flat[1].pos) - FVec3::from_array(flat[2].pos)).length();
+    let height = (FVec3::from_array(flat[1].pos) - FVec3::from_array(flat[0].pos)).length();
+    assert!((width - 4.0).abs() < 1e-4);
+    assert!((height - 1.0).abs() < 1e-4);
+
+    // LookAtXyz at (5, 0, 0) points normal (-X) toward camera origin.
+    let look_xyz = emit_for(
+        &mut engine,
+        ParticleOrientation::LookAtXyz,
+        [5.0, 0.0, 0.0],
+        [0.0; 3],
+        None,
+        Quat::IDENTITY,
+    );
+    assert!((quad_normal(&look_xyz) - (-FVec3::X)).length() < 1e-4);
+
+    // RotateY extracts camera Y yaw while discarding pitch.
+    let pitched_yawed =
+        Quat::from_euler(glam::EulerRot::YXZ, std::f32::consts::FRAC_PI_2, 0.7, 0.0);
+    let rot_y = emit_for(
+        &mut engine,
+        ParticleOrientation::RotateY,
+        [0.0, 0.0, -5.0],
+        [0.0; 3],
+        None,
+        pitched_yawed,
+    );
+    assert!((quad_normal(&rot_y) - FVec3::X).length() < 1e-4);
+
+    // DirectionZ aligns normal +Z with positive velocity (+X).
+    let dir_z = emit_for(
+        &mut engine,
+        ParticleOrientation::DirectionZ,
+        [0.0, 0.0, -5.0],
+        [1.0, 0.0, 0.0],
+        None,
+        Quat::IDENTITY,
+    );
+    assert!((quad_normal(&dir_z) - FVec3::X).length() < 1e-4);
+
+    // LookAtDirection aligns local +Y with positive velocity (+Y) and faces camera (+Z).
+    let look_dir = emit_for(
+        &mut engine,
+        ParticleOrientation::LookAtDirection,
+        [0.0, 0.0, -5.0],
+        [0.0, 1.0, 0.0],
+        None,
+        Quat::IDENTITY,
+    );
+    assert!((quad_normal(&look_dir) - FVec3::Z).length() < 1e-4);
+    let up_edge =
+        (FVec3::from_array(look_dir[1].pos) - FVec3::from_array(look_dir[0].pos)).normalize();
+    assert!((up_edge - FVec3::Y).length() < 1e-4);
+
+    // Custom rotation aligns normal to the specified quaternion.
+    let custom = emit_for(
+        &mut engine,
+        ParticleOrientation::Custom(Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)),
+        [0.0, 0.0, -5.0],
+        [0.0; 3],
+        None,
+        Quat::IDENTITY,
+    );
+    assert!((quad_normal(&custom) - (-FVec3::X)).length() < 1e-4);
+}
+
+#[test]
+fn blend_modes_gradients_and_astemir_options_route_passes_and_tick_correctly() {
+    with_empty_particle_level(|level| {
+        let rect = Rect {
+            u0: 0.0,
+            v0: 0.0,
+            u1: 1.0,
+            v1: 1.0,
+            w: 16,
+            h: 16,
+        };
+        let mut engine = ParticleEngine::new(
+            &ResourceSource::indexed(Default::default()),
+            &HashMap::from([("ec_ad:emitter/glow".into(), rect)]),
+            &HashSet::new(),
+        );
+        let grad = ColorGradient::new(vec![
+            ColorStop {
+                t: 0.0,
+                rgba: [1.0, 0.0, 0.0, 1.0],
+            },
+            ColorStop {
+                t: 1.0,
+                rgba: [0.0, 0.0, 1.0, 0.0],
+            },
+        ])
+        .unwrap();
+
+        // 1. Translucent forced on opaque sprite & Smoke type + color_gradient ticking
+        engine.spawn_astemir_particle_with(AstemirParticleOptions {
+            sprite: "ec_ad:emitter/glow",
+            position: [0.0, 0.0, -3.0],
+            velocity: [0.5, 0.0, 0.0],
+            size: 0.4,
+            size_xy: Some([0.4, 0.2]),
+            lifetime: 4,
+            gravity: 0.0,
+            friction: 1.0,
+            color_gradient: Some(grad),
+            orientation: ParticleOrientation::Flat,
+            blend_mode: ParticleBlendMode::Translucent,
+            full_bright: true,
+            exact_velocity: true,
+            has_physics: false,
+            ..Default::default()
+        });
+        engine.tick(level);
+        assert_eq!(engine.len(), 1);
+        assert_eq!(engine.live().next().unwrap().velocity, [0.5, 0.0, 0.0]);
+        let mut out = Vec::new();
+        engine.render(DVec3::ZERO, Quat::IDENTITY, 0.0, &|_| 0, &mut out);
+        assert_eq!(out.len(), 4);
+        assert_ne!(out[0].layer & crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY, 0);
+        assert_eq!(out[0].light, 240 | (240 << 8));
+        // Age 0 at spawn, after 2 more ticks age == 2 -> midpoint of gradient [0.5, 0.0, 0.5, 0.5]
+        engine.tick(level);
+        engine.tick(level);
+        let mid = engine.live().next().unwrap();
+        assert!((mid.rgba[0] - 0.5).abs() < 1e-5);
+        assert!((mid.rgba[2] - 0.5).abs() < 1e-5);
+        assert!((mid.rgba[3] - 0.5).abs() < 1e-5);
+
+        // 2. Additive routes to self.additive (`take_additive()`)
+        engine.particles.clear();
+        engine.spawn_astemir_particle_with(AstemirParticleOptions {
+            sprite: "ec_ad:emitter/glow",
+            position: [0.0, 0.0, -3.0],
+            blend_mode: ParticleBlendMode::Additive,
+            ..Default::default()
+        });
+        engine.tick(level);
+        out.clear();
+        engine.render(DVec3::ZERO, Quat::IDENTITY, 0.0, &|_| 0, &mut out);
+        assert!(out.is_empty());
+        let add = engine.take_additive();
+        assert_eq!(add.len(), 4);
+        assert_ne!(add[0].layer & crate::gfx::ADDITIVE_PARTICLE_OVERLAY, 0);
+
+        // 3. Opaque overrides alpha < 1.0 on Sprite::Named
+        engine.particles.clear();
+        engine.spawn_astemir_particle_with(AstemirParticleOptions {
+            sprite: "ec_ad:emitter/glow",
+            position: [0.0, 0.0, -3.0],
+            rgba: [1.0, 1.0, 1.0, 0.5],
+            blend_mode: ParticleBlendMode::Opaque,
+            ..Default::default()
+        });
+        engine.tick(level);
+        out.clear();
+        engine.render(DVec3::ZERO, Quat::IDENTITY, 0.0, &|_| 0, &mut out);
+        assert_eq!(out.len(), 4);
+        assert_eq!(out[0].layer & crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY, 0);
+    });
+}
+
+#[test]
+fn mod_particles_skip_bedrock_guard_empty_sets_and_propagate_color_scale_and_behaviour() {
+    use horizon_assets::resource_source::Resource;
+    let source = ResourceSource::indexed(BTreeMap::from([
+        (
+            "assets/mymod/particles/empty.json".into(),
+            Resource::bytes(br#"{}"#.to_vec()),
+        ),
+        (
+            "assets/mymod/particles/tinted.json".into(),
+            Resource::bytes(
+                br#"{
+                    "textures":["mymod:spark"],
+                    "horizon:behaviour":{
+                        "blend":"translucent",
+                        "color":[0.5, 0.8, 1.0, 1.0],
+                        "full_bright":true,
+                        "has_physics":false,
+                        "roll":0.5,
+                        "roll_speed":0.25,
+                        "exact_velocity":true,
+                        "lifetime":10
+                    }
+                }"#
+                .to_vec(),
+            ),
+        ),
+        (
+            "assets/mymod/particles/ignored.particle.json".into(),
+            Resource::bytes(
+                br#"{"format_version":"1.10.0","particle_effect":{"description":{"identifier":"mymod:ignored","basic_render_parameters":{"material":"particles_alpha","texture":"mymod:textures/emitter/x"}},"components":{"minecraft:particle_appearance_billboard":{"size":[0.1,0.1],"facing_camera_mode":"rotate_xyz"}}}}"#.to_vec(),
+            ),
+        ),
+    ]));
+    let rect = Rect {
+        u0: 0.0,
+        v0: 0.0,
+        u1: 1.0,
+        v1: 1.0,
+        w: 16,
+        h: 16,
+    };
+    let atlas = HashMap::from([("mymod:particle/spark".into(), rect)]);
+    let translucent = HashSet::from(["mymod:particle/spark".to_owned()]);
+    let mut engine = ParticleEngine::new(&source, &atlas, &translucent);
+
+    assert!(engine.mod_sets.contains_key("mymod:empty"));
+    assert!(engine.mod_sets.contains_key("mymod:tinted"));
+    assert!(!engine.mod_sets.contains_key("mymod:ignored.particle"));
+    assert!(!engine.mod_sets.contains_key("mymod:ignored"));
+    assert!(engine.bedrock_registry().get("mymod:ignored").is_some());
+
+    // Empty `{}` JSON never panics on make, controlled, sprite_from_age, or tick.
+    with_empty_particle_level(|level| {
+        engine.add(&ParticleOptions::named("mymod:empty"), [0.0; 3], [0.0; 3]);
+        engine.add(&ParticleOptions::named("mymod:unknown"), [0.0; 3], [0.0; 3]);
+        engine.tick(level);
+        assert_eq!(engine.len(), 1);
+        assert!(engine.live().next().unwrap().no_render);
+        let mut p = engine
+            .make(
+                &ParticleOptions::named("mymod:empty"),
+                [0.0; 3],
+                [0.0; 3],
+                1,
+            )
+            .unwrap();
+        engine.sprite_from_age(&mut p);
+
+        // `o.color` and `o.scale` + extended ModBehaviour fields apply and route to translucent layer.
+        engine.particles.clear();
+        let mut opts = ParticleOptions::named("mymod:tinted");
+        opts.color = [1.0, 0.5, 0.5, 0.5];
+        opts.scale = 2.0;
+        engine.add(&opts, [0.0, 0.0, -4.0], [0.1, 0.2, 0.3]);
+        engine.tick(level);
+        let tp = engine.live().next().unwrap();
+        assert_eq!(tp.velocity, [0.1, 0.2, 0.3]);
+        assert!(!tp.has_physics);
+        assert!((tp.rgba[0] - 0.5).abs() < 1e-5);
+        assert!((tp.rgba[1] - 0.4).abs() < 1e-5);
+        assert!((tp.rgba[3] - 0.5).abs() < 1e-5);
+        assert_eq!(tp.blend_mode, ParticleBlendMode::Translucent);
+        assert_eq!(tp.roll, 0.5);
+        let mut out = Vec::new();
+        engine.render(DVec3::ZERO, Quat::IDENTITY, 0.0, &|_| 0, &mut out);
+        assert_eq!(out.len(), 4);
+        assert_ne!(out[0].layer & crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY, 0);
+        assert_eq!(out[0].light, 240 | (240 << 8));
+        engine.tick(level);
+        assert!((engine.live().next().unwrap().roll - 0.75).abs() < 1e-5);
+    });
+}
+
+#[test]
+fn mod_particle_non_animated_routes_translucent_by_color_alpha_or_sprite_translucency() {
+    use horizon_assets::resource_source::Resource;
+    let source = ResourceSource::indexed(BTreeMap::from([
+        (
+            "assets/mymod/particles/first_plain.json".into(),
+            Resource::bytes(
+                br#"{
+                    "textures":["mymod:opaque_tex"],
+                    "horizon:behaviour":{
+                        "animation":"first",
+                        "lifetime":10
+                    }
+                }"#
+                .to_vec(),
+            ),
+        ),
+        (
+            "assets/mymod/particles/first_alpha_tex.json".into(),
+            Resource::bytes(
+                br#"{
+                    "textures":["mymod:alpha_tex"],
+                    "horizon:behaviour":{
+                        "animation":"first",
+                        "lifetime":10
+                    }
+                }"#
+                .to_vec(),
+            ),
+        ),
+    ]));
+    let rect = Rect {
+        u0: 0.0,
+        v0: 0.0,
+        u1: 1.0,
+        v1: 1.0,
+        w: 16,
+        h: 16,
+    };
+    let atlas = HashMap::from([
+        ("mymod:particle/opaque_tex".into(), rect),
+        ("mymod:particle/alpha_tex".into(), rect),
+    ]);
+    let translucent = HashSet::from(["mymod:particle/alpha_tex".to_owned()]);
+    let mut engine = ParticleEngine::new(&source, &atlas, &translucent);
+
+    with_empty_particle_level(|level| {
+        // 1. Opaque sprite + opts.color alpha < 1.0 (`animation: "first"` clears `p.set`).
+        let mut opts = ParticleOptions::named("mymod:first_plain");
+        opts.color = [1.0, 1.0, 1.0, 0.5];
+        engine.add(&opts, [0.0, 0.0, -4.0], [0.0; 3]);
+        engine.tick(level);
+        assert!(engine.live().next().unwrap().set.is_none());
+        let mut out = Vec::new();
+        engine.render(DVec3::ZERO, Quat::IDENTITY, 0.0, &|_| 0, &mut out);
+        assert_eq!(out.len(), 4);
+        assert_ne!(out[0].layer & crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY, 0);
+
+        // 2. Partial-alpha sprite (`rect_translucent`) + opaque opts.color under `Auto`.
+        engine.particles.clear();
+        engine.add(
+            &ParticleOptions::named("mymod:first_alpha_tex"),
+            [0.0, 0.0, -4.0],
+            [0.0; 3],
+        );
+        engine.tick(level);
+        assert!(engine.live().next().unwrap().set.is_none());
+        out.clear();
+        engine.render(DVec3::ZERO, Quat::IDENTITY, 0.0, &|_| 0, &mut out);
+        assert_eq!(out.len(), 4);
+        assert_ne!(out[0].layer & crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY, 0);
+
+        // 3. Opaque sprite + opaque opts.color stays in opaque pass.
+        engine.particles.clear();
+        engine.add(
+            &ParticleOptions::named("mymod:first_plain"),
+            [0.0, 0.0, -4.0],
+            [0.0; 3],
+        );
+        engine.tick(level);
+        out.clear();
+        engine.render(DVec3::ZERO, Quat::IDENTITY, 0.0, &|_| 0, &mut out);
+        assert_eq!(out.len(), 4);
+        assert_eq!(out[0].layer & crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY, 0);
+    });
+}
+
+#[test]
+fn local_alexsmobs_and_relics_mod_particles_load_and_spawn_without_panic() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local");
+    let alex = base.join("alexsmobs-java/src/main/resources");
+    let relics = base.join("relics-java/src/main/resources");
+    let ec_ad = base.join("archies-dinosaurs-java/extracted");
+    if !alex.exists() || !relics.exists() || !ec_ad.exists() {
+        return;
+    }
+    let mut alex_engine = ParticleEngine::new(
+        &ResourceSource::directory(alex),
+        &HashMap::new(),
+        &HashSet::new(),
+    );
+    for expected in [
+        "alexsmobs:bear_freddy",
+        "alexsmobs:bird_song",
+        "alexsmobs:smelly",
+        "alexsmobs:skulk_boom",
+        "alexsmobs:static_spark",
+        "alexsmobs:worm_portal",
+    ] {
+        assert!(
+            alex_engine.mod_sets.contains_key(expected),
+            "missing mod particle {expected}"
+        );
+        assert!(
+            alex_engine
+                .make(&ParticleOptions::named(expected), [0.0; 3], [0.0; 3], 1)
+                .is_some(),
+            "failed to make {expected}"
+        );
+    }
+    assert_eq!(
+        alex_engine
+            .mod_sets
+            .keys()
+            .filter(|k| k.starts_with("alexsmobs:"))
+            .count(),
+        22
+    );
+
+    let mut relics_engine = ParticleEngine::new(
+        &ResourceSource::directory(relics),
+        &HashMap::new(),
+        &HashSet::new(),
+    );
+    for expected in ["relics:basic_colored", "relics:ghostly_fog"] {
+        assert!(
+            relics_engine.mod_sets.contains_key(expected),
+            "missing mod particle {expected}"
+        );
+        assert!(
+            relics_engine
+                .make(&ParticleOptions::named(expected), [0.0; 3], [0.0; 3], 1)
+                .is_some(),
+            "failed to make {expected}"
+        );
+    }
+    assert_eq!(
+        relics_engine
+            .mod_sets
+            .keys()
+            .filter(|k| k.starts_with("relics:"))
+            .count(),
+        2
+    );
+
+    let mut ec_ad_engine = ParticleEngine::new(
+        &ResourceSource::directory(ec_ad),
+        &HashMap::new(),
+        &HashSet::new(),
+    );
+    assert!(ec_ad_engine.mod_sets.contains_key("ec_ad:dust_pillar"));
+    assert_eq!(ec_ad_engine.mod_sets.len(), 1);
+    assert!(
+        ec_ad_engine
+            .make(
+                &ParticleOptions::named("ec_ad:dust_pillar"),
+                [0.0; 3],
+                [0.0; 3],
+                1
+            )
+            .is_some()
+    );
+    assert_eq!(ec_ad_engine.bedrock_registry().len(), 106);
+}

@@ -1,5 +1,9 @@
 //! The down/click state of `KeyMapping` and `ToggleKeyMapping` (sneak,
 //! sprint, attack and use can be toggled instead of held).
+pub use crate::ability_input::{
+    AbilityActivationStage, AbilityInputTracker, AbilityKeySpec, AbilityTriggerEvent,
+    AbilityTriggerMode,
+};
 use std::collections::HashMap;
 
 /// The bound of a mapping's pending clicks: its count's largest value. Nothing in the engine

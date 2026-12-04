@@ -198,7 +198,15 @@ impl ModsState {
                 bases.push(ancestor.to_path_buf());
             }
         }
-        for builtin_dir in ["waystones", "alexsmobs", "archies_dinosaurs", "curios", "artifacts", "relics", "reliquified_artifacts"] {
+        for builtin_dir in [
+            "waystones",
+            "alexsmobs",
+            "archies_dinosaurs",
+            "curios",
+            "artifacts",
+            "relics",
+            "reliquified_artifacts",
+        ] {
             all_enabled.insert(builtin_dir.to_owned());
             let private_builtin = horizon_client::logging::private_home()
                 .join("builtin-mods")
@@ -208,7 +216,15 @@ impl ModsState {
             }
         }
         for base in bases {
-            for builtin_dir in ["waystones", "alexsmobs", "archies_dinosaurs", "curios", "artifacts", "relics", "reliquified_artifacts"] {
+            for builtin_dir in [
+                "waystones",
+                "alexsmobs",
+                "archies_dinosaurs",
+                "curios",
+                "artifacts",
+                "relics",
+                "reliquified_artifacts",
+            ] {
                 let path = base.join("horizon-mods").join(builtin_dir);
                 if path.is_dir() && !dev.iter().any(|p| p.ends_with(builtin_dir)) {
                     dev.push(path);
@@ -305,8 +321,13 @@ fn builtin_registries(root: &Path) -> horizon_client::Result<horizon_protocol::r
 /// With no mod registering any, nothing is installed, which every reader
 /// treats as no custom components, and `registries.json` isn't read.
 pub(super) fn register_components(root: &std::path::Path) -> horizon_client::Result<()> {
-    let mut names = Vec::new();
+    let mut names: Vec<String> = super::mod_contracts::builtin_component_types()
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     Game::native_component_types(&RegistrationContext::new(), &mut names);
+    names.sort();
+    names.dedup();
     if names.is_empty() {
         return Ok(());
     }
@@ -438,11 +459,16 @@ fn collect_fluid_models(
     )
 }
 
-pub(super) fn collect_key_mappings<'declared>(
+pub(super) fn collect_key_mappings(
     role: ExecutionRole,
-    declared: &'declared [(&'static str, mod_api::KeyRegistration)],
-) -> &'declared [(&'static str, mod_api::KeyRegistration)] {
-    if role.is_client() { declared } else { &[] }
+    declared: &[(&'static str, mod_api::KeyRegistration)],
+) -> Vec<(&'static str, mod_api::KeyRegistration)> {
+    if !role.is_client() {
+        return Vec::new();
+    }
+    let mut out = declared.to_vec();
+    out.extend(super::mod_contracts::builtin_key_registrations());
+    out
 }
 
 /// The native mods' entity model layers (`native_register_layer_definitions`), kept
@@ -854,7 +880,16 @@ pub(super) fn content_overlay(
         };
         match mod_content::accept_mod(&mut mods, candidate, known) {
             Ok(_) if source.content_only => {
-                if !matches!(m.id.as_str(), "waystones" | "alexsmobs" | "archies_dinosaurs" | "curios" | "artifacts" | "relics" | "reliquified_artifacts") {
+                if !matches!(
+                    m.id.as_str(),
+                    "waystones"
+                        | "alexsmobs"
+                        | "archies_dinosaurs"
+                        | "curios"
+                        | "artifacts"
+                        | "relics"
+                        | "reliquified_artifacts"
+                ) {
                     content_mods.push(horizon_client::save::level_mods::ModRecord {
                         id: m.id.clone(),
                         version: m.version.clone(),
@@ -1080,6 +1115,7 @@ pub(super) fn content_root(
             .map(|m| (m.id.as_str(), &m.content.namespaces[..])),
     );
     register_mob_effects(&overlay.mods);
+    register_mod_contracts(&overlay.mods);
     resolve_particle_providers(overlay.root.source())?;
     mod_api::__private::resolve_effects(
         horizon_client_core::potions::all_effects()
@@ -1299,19 +1335,38 @@ fn announced_entry(
 /// mob effects reads the same empty list either way.
 fn register_mob_effects(mods: &[horizon_client::mod_content::ContentMod]) {
     use horizon_client::brewing::{self, Category};
+    use horizon_client_core::potions::{ModEffectSpec, register_mod_effects_full};
     use horizon_mod_package::content::EffectCategory;
     let effects = horizon_client::mod_content::mob_effects(mods);
     if effects.is_empty() {
         return;
     }
     let ids: Vec<String> = effects.iter().map(|e| e.id.clone()).collect();
-    let set = brewing::register_mod_effects(effects.into_iter().map(|e| {
+    let set = register_mod_effects_full(effects.into_iter().map(|e| {
         let category = match e.category {
             EffectCategory::Beneficial => Category::Beneficial,
             EffectCategory::Harmful => Category::Harmful,
             EffectCategory::Neutral => Category::Neutral,
         };
-        (e.id.clone(), e.color, category, e.sort_order)
+        ModEffectSpec {
+            id: e.id.clone(),
+            color: e.color,
+            category,
+            instant: e.instant,
+            sort_order: e.sort_order,
+            modifiers: e
+                .attribute_modifiers
+                .iter()
+                .map(|m| {
+                    (
+                        m.attribute.clone(),
+                        m.id.clone(),
+                        m.amount,
+                        m.operation.clone(),
+                    )
+                })
+                .collect(),
+        }
     }));
     if !set
         && brewing::mod_effects()
@@ -1321,6 +1376,55 @@ fn register_mob_effects(mods: &[horizon_client::mod_content::ContentMod]) {
     {
         log::warn!("Horizon: the mods' mob effects changed; restart the game to use them");
     }
+}
+
+fn register_mod_contracts(mods: &[horizon_client::mod_content::ContentMod]) {
+    use super::mod_contracts::{AttributeContract, ModPotionSpec};
+    let potions: Vec<ModPotionSpec> = mods
+        .iter()
+        .flat_map(|m| &m.content.potions)
+        .map(|p| {
+            let name = p.name.clone().unwrap_or_else(|| {
+                p.id.split_once(':')
+                    .map_or_else(|| p.id.clone(), |(_, path)| path.to_owned())
+            });
+            ModPotionSpec {
+                id: p.id.clone(),
+                name,
+                effects: p
+                    .effects
+                    .iter()
+                    .map(|e| (e.effect.clone(), e.duration, e.amplifier))
+                    .collect(),
+            }
+        })
+        .collect();
+    if !potions.is_empty() {
+        let _ = horizon_client_core::potions::register_mod_potions(
+            potions
+                .iter()
+                .map(|p| (p.id.clone(), p.name.clone(), p.effects.clone())),
+        );
+    }
+    let attributes: Vec<AttributeContract> = mods
+        .iter()
+        .flat_map(|m| &m.content.attributes)
+        .map(|a| AttributeContract {
+            id: a.id.clone(),
+            default: a.default,
+            min: a.min,
+            max: a.max,
+            sync_to_client: a.sync_to_client,
+            entity_targets: a
+                .entity_types
+                .iter()
+                .map(|t| (t.clone(), a.default))
+                .collect(),
+        })
+        .collect();
+    super::mod_contracts::init_declarative_contracts(attributes, potions);
+    let selected_ids: Vec<String> = mods.iter().map(|m| m.id.clone()).collect();
+    super::mod_contracts::register_builtin_contracts(&selected_ids);
 }
 
 /// the mods' entity types' templates, which the tracker reads their settings
@@ -1677,6 +1781,26 @@ impl Game<'_> {
         }
         // A mod with a native version built in says so instead, and isn't news.
         self.list_native_mods();
+        if self.options.execution_role.is_client() {
+            for row in &mut self.settings.mods.installed {
+                let mappings = super::mod_contracts::builtin_mod_key_mappings(&row.id);
+                if !mappings.is_empty() {
+                    let page = row.native.get_or_insert_with(|| mod_list::NativePage {
+                        mappings: Vec::new(),
+                        settings: Vec::new(),
+                    });
+                    for mapping in mappings {
+                        if !page
+                            .mappings
+                            .iter()
+                            .any(|existing| existing.id == mapping.id)
+                        {
+                            page.mappings.push(mapping);
+                        }
+                    }
+                }
+            }
+        }
         #[cfg(target_os = "android")]
         self.list_native_builds_row();
         self.sync_native_switches();
@@ -2024,6 +2148,7 @@ pub(in crate::game) static ENCHANTMENT_DAMAGE_EFFECTS: std::sync::OnceLock<
 > = std::sync::OnceLock::new();
 
 pub(super) fn register_enchantment_damage_effects() {
+    super::mod_contracts::ensure_builtin_contracts();
     let mut effects = mod_api::EnchantmentDamageRegistry::default();
     Game::native_register_enchantment_damage_effects(
         &mod_api::RegistrationContext::new(),

@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:spot_sculkraptor",
+  "criteria": {
+    "kill": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:sculkraptor"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:player_killed_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.kill_sculkraptor.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:raptor_talon"
+    },
+    "title": {
+      "translate": "advancement.kill_sculkraptor.title"
+    }
+  },
+  "requirements": [
+    [
+      "kill"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

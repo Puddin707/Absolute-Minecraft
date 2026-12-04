@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:spot_therimoss",
+  "criteria": {
+    "kill": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:therimoss"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:player_killed_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.kill_therimoss.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:mossy_claw"
+    },
+    "title": {
+      "translate": "advancement.kill_therimoss.title"
+    }
+  },
+  "requirements": [
+    [
+      "kill"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

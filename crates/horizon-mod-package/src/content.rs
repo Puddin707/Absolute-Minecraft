@@ -91,8 +91,14 @@ pub(crate) fn check_namespace(name: &str, manifest: &Manifest) -> Result<(), Str
                         .bytes()
                         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
             });
-    let allowed =
-        owned || (top == "data" && shared && rest.starts_with("tags/")) || atlas || villager_poi;
+    let global_loot_modifiers = top == "data"
+        && matches!(namespace, "neoforge" | "forge")
+        && rest == "loot_modifiers/global_loot_modifiers.json";
+    let allowed = owned
+        || (top == "data" && shared && rest.starts_with("tags/"))
+        || atlas
+        || villager_poi
+        || global_loot_modifiers;
     if !allowed {
         return Err(format!(
             "{name}: a mod adds files in its own namespaces ({top}/{id}/ and those listed in namespaces), to vanilla and convention (c) tags, to the villagers' work-block tags (data/horizon/tags/block/villager_secondary_poi/<job>.json, <job> of [a-z0-9_]), or to vanilla's atlases"
@@ -692,8 +698,18 @@ pub enum EffectCategory {
     Neutral,
 }
 
+/// An attribute modifier granted by a declared [`MobEffect`].
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EffectAttributeModifier {
+    pub attribute: String,
+    pub id: String,
+    pub amount: f64,
+    pub operation: String,
+}
+
 /// A mob effect the mod adds: what `new MobEffect(category, color)` takes.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct MobEffect {
     /// `<mod id>:<path>`.
@@ -707,6 +723,90 @@ pub struct MobEffect {
     /// compares the colour, which it is when absent.
     #[serde(default)]
     pub sort_order: Option<i32>,
+    /// Whether the effect applies instantaneously (`InstantenousMobEffect`).
+    #[serde(default)]
+    pub instant: bool,
+    /// Attribute modifiers granted per amplifier + 1 (`MobEffect.addAttributeModifier`).
+    #[serde(default)]
+    pub attribute_modifiers: Vec<EffectAttributeModifier>,
+}
+
+/// Attribute sentiment (`Attribute.Sentiment`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AttributeSentiment {
+    #[default]
+    Positive,
+    Neutral,
+    Negative,
+}
+
+/// A declarative custom attribute (`data/<ns>/horizon/attribute/*.json`).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AttributeDecl {
+    #[serde(skip)]
+    pub id: String,
+    pub default: f64,
+    pub min: f64,
+    pub max: f64,
+    #[serde(default)]
+    pub sync_to_client: bool,
+    #[serde(default)]
+    pub sentiment: AttributeSentiment,
+    #[serde(default)]
+    pub entity_types: Vec<String>,
+}
+
+/// One effect entry inside a declared [`PotionDecl`].
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PotionEffectEntry {
+    pub effect: String,
+    pub duration: i32,
+    #[serde(default)]
+    pub amplifier: i32,
+}
+
+/// A declarative custom potion (`data/<ns>/horizon/potion/*.json`).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PotionDecl {
+    #[serde(skip)]
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub effects: Vec<PotionEffectEntry>,
+}
+
+/// NeoForge/Forge `data/{neoforge,forge}/loot_modifiers/global_loot_modifiers.json`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GlobalLootModifierList {
+    #[serde(default)]
+    pub replace: bool,
+    #[serde(default)]
+    pub entries: Vec<String>,
+}
+
+/// Raw JSON schema for `data/<ns>/loot_modifiers/*.json`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct LootModifierDecl {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub conditions: Vec<serde_json::Value>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+/// Validated loot modifier entry attached to [`Content::loot_modifiers`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LootModifierEntry {
+    pub id: String,
+    pub kind: String,
+    pub conditions: Vec<serde_json::Value>,
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 /// Vanilla's `DyeColor` names, by id.
@@ -863,6 +963,10 @@ pub struct Content {
     pub blocks: Vec<Block>,
     pub items: Vec<Item>,
     pub effects: Vec<MobEffect>,
+    pub attributes: Vec<AttributeDecl>,
+    pub potions: Vec<PotionDecl>,
+    pub loot_modifiers: Vec<LootModifierEntry>,
+    pub global_loot_modifier_lists: Vec<GlobalLootModifierList>,
     /// Its creative inventory tabs, by id.
     pub creative_tabs: Vec<CreativeTab>,
     /// How its fluids look, by id.
@@ -996,6 +1100,10 @@ impl Content {
             blocks: Vec::new(),
             items: Vec::new(),
             effects: Vec::new(),
+            attributes: Vec::new(),
+            potions: Vec::new(),
+            loot_modifiers: Vec::new(),
+            global_loot_modifier_lists: Vec::new(),
             creative_tabs: Vec::new(),
             fluids: Vec::new(),
             entity_types: Vec::new(),
@@ -1016,6 +1124,10 @@ impl Content {
             blocks: Vec::new(),
             items: Vec::new(),
             effects: Vec::new(),
+            attributes: Vec::new(),
+            potions: Vec::new(),
+            loot_modifiers: Vec::new(),
+            global_loot_modifier_lists: Vec::new(),
             creative_tabs: Vec::new(),
             fluids: Vec::new(),
             entity_types: Vec::new(),
@@ -1156,6 +1268,10 @@ impl Content {
         let mut blocks = Vec::new();
         let mut items = Vec::new();
         let mut effects = Vec::new();
+        let mut attributes = Vec::new();
+        let mut potions = Vec::new();
+        let mut loot_modifiers = Vec::new();
+        let mut glm_lists = Vec::new();
         let mut tabs = Vec::new();
         let mut fluids = Vec::new();
         let mut types = Vec::new();
@@ -1169,6 +1285,22 @@ impl Content {
             );
             let owned = manifest.owned_namespaces().any(|owned| owned == namespace);
             check_namespace(name, manifest)?;
+            if top == "data"
+                && matches!(namespace, "neoforge" | "forge")
+                && rest == "loot_modifiers/global_loot_modifiers.json"
+            {
+                glm_lists.push(name.clone());
+                continue;
+            }
+            if owned
+                && top == "data"
+                && let Some(path) = rest
+                    .strip_prefix("loot_modifiers/")
+                    .and_then(|s| s.strip_suffix(".json"))
+            {
+                loot_modifiers.push((format!("{namespace}:{path}"), name.clone()));
+                continue;
+            }
             let Some(decl) = (owned && top == "data")
                 .then(|| rest.strip_prefix("horizon/"))
                 .flatten()
@@ -1194,6 +1326,10 @@ impl Content {
                 items.push((item, name.clone()));
             } else if let Some(effect) = parse("mob_effect") {
                 effects.push((effect, name.clone()));
+            } else if let Some(attribute) = parse("attribute") {
+                attributes.push((attribute, name.clone()));
+            } else if let Some(potion) = parse("potion") {
+                potions.push((potion, name.clone()));
             } else if let Some(tab) = parse("creative_tab") {
                 tabs.push((tab, name.clone()));
             } else if let Some(fluid) = parse("fluid") {
@@ -1204,7 +1340,7 @@ impl Content {
                 menus.push((menu, name.clone()));
             } else {
                 return Err(format!(
-                    "{name}: data/{id}/horizon/ holds block/, item/, mob_effect/, creative_tab/, fluid/, entity_type/ and menu/*.json only"
+                    "{name}: data/{id}/horizon/ holds block/, item/, mob_effect/, attribute/, potion/, creative_tab/, fluid/, entity_type/ and menu/*.json only"
                 ));
             }
         }
@@ -1290,7 +1426,91 @@ impl Content {
             if file.color > 0xFF_FFFF {
                 return Err(format!("{name}: color is RGB, 0 to 16777215 (0xFFFFFF)"));
             }
+            for modifier in &file.attribute_modifiers {
+                if !namespaced_id(&modifier.attribute) || !namespaced_id(&modifier.id) {
+                    return Err(format!(
+                        "{name}: attribute modifier attribute and id must be namespaced (namespace:path)"
+                    ));
+                }
+                if !modifier.amount.is_finite() {
+                    return Err(format!("{name}: attribute modifier amount must be finite"));
+                }
+                if !matches!(
+                    modifier.operation.as_str(),
+                    "add_value" | "add_multiplied_base" | "add_multiplied_total"
+                ) {
+                    return Err(format!(
+                        "{name}: unknown attribute modifier operation {:?}",
+                        modifier.operation
+                    ));
+                }
+            }
             self.effects.push(MobEffect { id: effect, ..file });
+        }
+        for (attribute, name) in attributes {
+            let file: AttributeDecl =
+                serde_json::from_slice(&reader.read(&name)?).map_err(|e| format!("{name}: {e}"))?;
+            if !(file.min.is_finite() && file.default.is_finite() && file.max.is_finite()) {
+                return Err(format!(
+                    "{name}: attribute bounds and default must be finite"
+                ));
+            }
+            if !(file.min <= file.default && file.default <= file.max) {
+                return Err(format!(
+                    "{name}: attribute bounds must satisfy min <= default <= max"
+                ));
+            }
+            if !file.entity_types.iter().all(|e| namespaced_id(e)) {
+                return Err(format!(
+                    "{name}: entity_types entries must be namespaced (namespace:path)"
+                ));
+            }
+            self.attributes.push(AttributeDecl {
+                id: attribute,
+                ..file
+            });
+        }
+        for (potion, name) in potions {
+            let file: PotionDecl =
+                serde_json::from_slice(&reader.read(&name)?).map_err(|e| format!("{name}: {e}"))?;
+            for entry in &file.effects {
+                if !namespaced_id(&entry.effect) {
+                    return Err(format!(
+                        "{name}: potion effect {:?} must be namespaced (namespace:path)",
+                        entry.effect
+                    ));
+                }
+                if entry.amplifier < 0 {
+                    return Err(format!("{name}: potion amplifier must be >= 0"));
+                }
+            }
+            self.potions.push(PotionDecl { id: potion, ..file });
+        }
+        for name in glm_lists {
+            let file: GlobalLootModifierList =
+                serde_json::from_slice(&reader.read(&name)?).map_err(|e| format!("{name}: {e}"))?;
+            if !file.entries.iter().all(|e| namespaced_id(e)) {
+                return Err(format!(
+                    "{name}: global_loot_modifiers entries must be namespaced (namespace:path)"
+                ));
+            }
+            self.global_loot_modifier_lists.push(file);
+        }
+        for (modifier_id, name) in loot_modifiers {
+            let file: LootModifierDecl =
+                serde_json::from_slice(&reader.read(&name)?).map_err(|e| format!("{name}: {e}"))?;
+            if !namespaced_id(&file.kind) {
+                return Err(format!(
+                    "{name}: loot modifier type {:?} must be namespaced (namespace:path)",
+                    file.kind
+                ));
+            }
+            self.loot_modifiers.push(LootModifierEntry {
+                id: modifier_id,
+                kind: file.kind,
+                conditions: file.conditions,
+                extra: file.extra,
+            });
         }
         // After every item, so a remainder may be declared in a later file.
         for (name, rest) in remainders {
@@ -3785,3 +4005,146 @@ mod context_shape_tests {
 #[cfg(test)]
 #[path = "fluid_wire_tests.rs"]
 mod fluid_wire_tests;
+
+#[cfg(test)]
+mod contract_declaration_tests {
+    use super::*;
+
+    fn test_manifest(id: &str) -> Manifest {
+        Manifest::parse(&format!(
+            "id = \"{id}\"\nname = \"Test\"\nversion = \"0.1.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n"
+        ))
+        .unwrap()
+    }
+
+    fn read_temp_mod(name: &str, files: &[(&str, &[u8])]) -> Result<Content, String> {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-content-contract-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = test_manifest("ruby");
+        for (rel, bytes) in files {
+            let full = dir.join(rel);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(full, bytes).unwrap();
+        }
+        let res = Content::read(&dir, &manifest);
+        let _ = std::fs::remove_dir_all(&dir);
+        res
+    }
+
+    #[test]
+    fn attribute_and_potion_declarations_validate_bounds_and_ops() {
+        let content = read_temp_mod(
+            "valid_attr_potion",
+            &[
+                (
+                    "data/ruby/horizon/attribute/jump_charge.json",
+                    br#"{"default": 1.0, "min": 0.0, "max": 10.0, "sync_to_client": true, "sentiment": "positive", "entity_types": ["minecraft:player"]}"#,
+                ),
+                (
+                    "data/ruby/horizon/potion/swift_ruby.json",
+                    br#"{"effects": [{"effect": "minecraft:speed", "duration": 600, "amplifier": 1}]}"#,
+                ),
+            ],
+        )
+        .unwrap();
+        assert_eq!(content.attributes.len(), 1);
+        assert_eq!(content.attributes[0].id, "ruby:jump_charge");
+        assert!(content.attributes[0].sync_to_client);
+        assert_eq!(content.potions.len(), 1);
+        assert_eq!(content.potions[0].id, "ruby:swift_ruby");
+
+        assert!(
+            read_temp_mod(
+                "bad_attr_bounds",
+                &[(
+                    "data/ruby/horizon/attribute/bad.json",
+                    br#"{"default": 11.0, "min": 0.0, "max": 10.0}"#,
+                )],
+            )
+            .is_err()
+        );
+        assert!(
+            read_temp_mod(
+                "bad_potion_amp",
+                &[(
+                    "data/ruby/horizon/potion/bad.json",
+                    br#"{"effects": [{"effect": "minecraft:speed", "duration": 60, "amplifier": -1}]}"#,
+                )],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn mob_effect_parses_instant_and_attribute_modifiers_backwards_compatibly() {
+        let content = read_temp_mod(
+            "mob_effects",
+            &[
+                (
+                    "data/ruby/horizon/mob_effect/legacy.json",
+                    br#"{"category": "beneficial", "color": 65280}"#,
+                ),
+                (
+                    "data/ruby/horizon/mob_effect/swift_strike.json",
+                    br#"{"category": "beneficial", "color": 16711680, "instant": true, "attribute_modifiers": [{"attribute": "minecraft:attack_speed", "id": "ruby:effect.swift_strike", "amount": 0.25, "operation": "add_multiplied_total"}]}"#,
+                ),
+            ],
+        )
+        .unwrap();
+        assert_eq!(content.effects.len(), 2);
+        assert!(!content.effects[0].instant);
+        assert!(content.effects[0].attribute_modifiers.is_empty());
+        assert!(content.effects[1].instant);
+        assert_eq!(content.effects[1].attribute_modifiers.len(), 1);
+
+        assert!(
+            read_temp_mod(
+                "bad_effect_op",
+                &[(
+                    "data/ruby/horizon/mob_effect/bad.json",
+                    br#"{"category": "harmful", "color": 1, "attribute_modifiers": [{"attribute": "minecraft:attack_damage", "id": "ruby:bad", "amount": 1.0, "operation": "multiply_all"}]}"#,
+                )],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn neoforge_and_forge_global_loot_modifiers_pass_namespace_fence() {
+        let content = read_temp_mod(
+            "glm_fence",
+            &[
+                (
+                    "data/neoforge/loot_modifiers/global_loot_modifiers.json",
+                    br#"{"replace": false, "entries": ["ruby:bonus_gem"]}"#,
+                ),
+                (
+                    "data/forge/loot_modifiers/global_loot_modifiers.json",
+                    br#"{"replace": false, "entries": ["ruby:bonus_gem"]}"#,
+                ),
+                (
+                    "data/ruby/loot_modifiers/bonus_gem.json",
+                    br#"{"type": "ruby:add_item", "conditions": [], "item": "minecraft:emerald"}"#,
+                ),
+            ],
+        )
+        .unwrap();
+        assert_eq!(content.global_loot_modifier_lists.len(), 2);
+        assert_eq!(content.loot_modifiers.len(), 1);
+        assert_eq!(content.loot_modifiers[0].id, "ruby:bonus_gem");
+        assert_eq!(content.loot_modifiers[0].kind, "ruby:add_item");
+
+        // Other neoforge/forge paths stay blocked by the namespace fence.
+        assert!(
+            read_temp_mod(
+                "glm_fence_other_blocked",
+                &[("data/neoforge/tags/item/foo.json", br#"{"values":[]}"#)],
+            )
+            .is_err()
+        );
+    }
+}

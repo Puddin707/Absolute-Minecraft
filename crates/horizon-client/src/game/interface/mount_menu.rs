@@ -25,7 +25,7 @@ const COLUMNS: usize = 5;
 /// `AbstractHorse.getInventoryColumns`: five for a donkey's or mule's chest,
 /// a llama's strength for its chest, else none.
 pub(super) fn mount_columns(m: &Mob) -> usize {
-    if m.kind.id == "ec_ad:therimoss" {
+    if matches!(m.kind.id.as_str(), "ec_ad:therimoss" | "ec_ad:coralosaur") {
         return COLUMNS;
     }
     let species = m.species();
@@ -42,7 +42,15 @@ pub(super) fn has_mount_menu(species: Species) -> bool {
     equine::is_equine(species) || llama::is_llama(species) || nautilus::is_nautilus(species)
 }
 pub(super) fn has_mount_menu_mob(m: &Mob) -> bool {
-    has_mount_menu(m.species()) || m.kind.id == "ec_ad:therimoss"
+    has_mount_menu(m.species())
+        || matches!(
+            m.kind.id.as_str(),
+            "ec_ad:therimoss"
+                | "ec_ad:coralosaur"
+                | "ec_ad:lushsaur"
+                | "ec_ad:obsidiceratops"
+                | "ec_ad:chorusoatl"
+        )
 }
 /// The saddle slot is active (`canUseSlot(SADDLE)` and `CAN_EQUIP_SADDLE`):
 /// not on llamas.

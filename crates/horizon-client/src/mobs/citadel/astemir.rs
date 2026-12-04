@@ -1,10 +1,357 @@
-//! Generic AstemirLib (`.astemirmodel` JSON) model & keyframe animation loader
-//! for Archie's Dinosaurs (`ec_ad`).
+//! Generic AstemirLib (`.astemirmodel` binary/JSON & `.astemiranim`) model & keyframe animation loader
+//! for Archie's Dinosaurs (`ec_ad`) and attachable/projectile rendering.
 
 use super::{CORNER, FACES, Mob, Part, Polygon, Poses, State, anim_progress};
+use horizon_assets::resource_source::ResourceSource;
 use serde::Deserialize;
-use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::collections::{HashMap, HashSet};
+use std::f32::consts::PI;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+
+const ASTEMIR_MAGIC: &[u8] = b"ASTEMIR-MODEL-1";
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MolangContext {
+    pub anim_time: f32,
+    pub life_time: f32,
+    pub target_x_rotation: f32,
+    pub target_y_rotation: f32,
+    pub is_sneaking: f32,
+    pub lerp_yaw: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MolangVar {
+    AnimTime,
+    LifeTime,
+    TargetXRot,
+    TargetYRot,
+    IsSneaking,
+    LerpYaw,
+    Zero,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MolangFn {
+    Sin,
+    Cos,
+    Abs,
+    Floor,
+    Ceil,
+    Sqrt,
+    Min,
+    Max,
+    Clamp,
+}
+
+#[derive(Clone, Debug)]
+enum ExprNode {
+    Num(f32),
+    Var(MolangVar),
+    Neg(Box<ExprNode>),
+    Bin(BinOp, Box<ExprNode>, Box<ExprNode>),
+    Call(MolangFn, Vec<ExprNode>),
+}
+
+impl ExprNode {
+    fn eval(&self, ctx: &MolangContext) -> f32 {
+        match self {
+            Self::Num(n) => *n,
+            Self::Var(v) => match v {
+                MolangVar::AnimTime => ctx.anim_time,
+                MolangVar::LifeTime => ctx.life_time,
+                MolangVar::TargetXRot => ctx.target_x_rotation,
+                MolangVar::TargetYRot => ctx.target_y_rotation,
+                MolangVar::IsSneaking => ctx.is_sneaking,
+                MolangVar::LerpYaw => ctx.lerp_yaw,
+                MolangVar::Zero => 0.0,
+            },
+            Self::Neg(inner) => -inner.eval(ctx),
+            Self::Bin(op, a, b) => {
+                let lhs = a.eval(ctx);
+                let rhs = b.eval(ctx);
+                match op {
+                    BinOp::Add => lhs + rhs,
+                    BinOp::Sub => lhs - rhs,
+                    BinOp::Mul => lhs * rhs,
+                    BinOp::Div => {
+                        if rhs.abs() < 1e-7 {
+                            0.0
+                        } else {
+                            lhs / rhs
+                        }
+                    }
+                }
+            }
+            Self::Call(f, args) => match f {
+                MolangFn::Sin => args.first().map_or(0.0, |x| x.eval(ctx).to_radians().sin()),
+                MolangFn::Cos => args.first().map_or(0.0, |x| x.eval(ctx).to_radians().cos()),
+                MolangFn::Abs => args.first().map_or(0.0, |x| x.eval(ctx).abs()),
+                MolangFn::Floor => args.first().map_or(0.0, |x| x.eval(ctx).floor()),
+                MolangFn::Ceil => args.first().map_or(0.0, |x| x.eval(ctx).ceil()),
+                MolangFn::Sqrt => args.first().map_or(0.0, |x| x.eval(ctx).max(0.0).sqrt()),
+                MolangFn::Min => {
+                    let a = args.first().map_or(0.0, |x| x.eval(ctx));
+                    let b = args.get(1).map_or(a, |x| x.eval(ctx));
+                    a.min(b)
+                }
+                MolangFn::Max => {
+                    let a = args.first().map_or(0.0, |x| x.eval(ctx));
+                    let b = args.get(1).map_or(a, |x| x.eval(ctx));
+                    a.max(b)
+                }
+                MolangFn::Clamp => {
+                    let v = args.first().map_or(0.0, |x| x.eval(ctx));
+                    let lo = args.get(1).map_or(0.0, |x| x.eval(ctx));
+                    let hi = args.get(2).map_or(1.0, |x| x.eval(ctx));
+                    if lo <= hi {
+                        v.clamp(lo, hi)
+                    } else {
+                        v.clamp(hi, lo)
+                    }
+                }
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum AstemirExpr {
+    Const(f32),
+    Ast(Arc<ExprNode>),
+}
+
+impl Default for AstemirExpr {
+    fn default() -> Self {
+        Self::Const(0.0)
+    }
+}
+
+impl AstemirExpr {
+    fn eval(&self, ctx: &MolangContext) -> f32 {
+        match self {
+            Self::Const(v) => *v,
+            Self::Ast(node) => node.eval(ctx),
+        }
+    }
+
+    fn from_json(v: &serde_json::Value) -> Self {
+        if let Some(n) = v.as_f64() {
+            return Self::Const(n as f32);
+        }
+        if let Some(b) = v.as_bool() {
+            return Self::Const(if b { 1.0 } else { 0.0 });
+        }
+        if let Some(s) = v.as_str() {
+            let trimmed = s.trim();
+            if let Ok(n) = trimmed.parse::<f32>() {
+                return Self::Const(n);
+            }
+            if let Some(node) = parse_molang(trimmed) {
+                return Self::Ast(Arc::new(node));
+            }
+        }
+        Self::Const(0.0)
+    }
+}
+
+struct MolangParser<'a> {
+    src: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> MolangParser<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src: src.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn skip_ws(&mut self) {
+        while self.pos < self.src.len() && self.src[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.skip_ws();
+        self.src.get(self.pos).copied()
+    }
+
+    fn parse_expr(&mut self) -> Option<ExprNode> {
+        let mut lhs = self.parse_term()?;
+        loop {
+            match self.peek() {
+                Some(b'+') => {
+                    self.pos += 1;
+                    let rhs = self.parse_term()?;
+                    lhs = ExprNode::Bin(BinOp::Add, Box::new(lhs), Box::new(rhs));
+                }
+                Some(b'-') => {
+                    self.pos += 1;
+                    let rhs = self.parse_term()?;
+                    lhs = ExprNode::Bin(BinOp::Sub, Box::new(lhs), Box::new(rhs));
+                }
+                _ => break,
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_term(&mut self) -> Option<ExprNode> {
+        let mut lhs = self.parse_unary()?;
+        loop {
+            match self.peek() {
+                Some(b'*') => {
+                    self.pos += 1;
+                    let rhs = self.parse_unary()?;
+                    lhs = ExprNode::Bin(BinOp::Mul, Box::new(lhs), Box::new(rhs));
+                }
+                Some(b'/') => {
+                    self.pos += 1;
+                    let rhs = self.parse_unary()?;
+                    lhs = ExprNode::Bin(BinOp::Div, Box::new(lhs), Box::new(rhs));
+                }
+                _ => break,
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Option<ExprNode> {
+        match self.peek() {
+            Some(b'-') => {
+                self.pos += 1;
+                Some(ExprNode::Neg(Box::new(self.parse_unary()?)))
+            }
+            Some(b'+') => {
+                self.pos += 1;
+                self.parse_unary()
+            }
+            _ => self.parse_primary(),
+        }
+    }
+
+    fn parse_primary(&mut self) -> Option<ExprNode> {
+        match self.peek()? {
+            b'(' => {
+                self.pos += 1;
+                let inner = self.parse_expr()?;
+                if self.peek() != Some(b')') {
+                    return None;
+                }
+                self.pos += 1;
+                Some(inner)
+            }
+            b'0'..=b'9' | b'.' => {
+                let start = self.pos;
+                while self.pos < self.src.len()
+                    && (self.src[self.pos].is_ascii_digit() || self.src[self.pos] == b'.')
+                {
+                    self.pos += 1;
+                }
+                if self.pos < self.src.len()
+                    && (self.src[self.pos] == b'e' || self.src[self.pos] == b'E')
+                {
+                    self.pos += 1;
+                    if self.pos < self.src.len()
+                        && (self.src[self.pos] == b'+' || self.src[self.pos] == b'-')
+                    {
+                        self.pos += 1;
+                    }
+                    while self.pos < self.src.len() && self.src[self.pos].is_ascii_digit() {
+                        self.pos += 1;
+                    }
+                }
+                let text = std::str::from_utf8(&self.src[start..self.pos]).ok()?;
+                let val = text.parse::<f32>().ok()?;
+                Some(ExprNode::Num(val))
+            }
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                let start = self.pos;
+                while self.pos < self.src.len()
+                    && (self.src[self.pos].is_ascii_alphanumeric()
+                        || self.src[self.pos] == b'_'
+                        || self.src[self.pos] == b'.')
+                {
+                    self.pos += 1;
+                }
+                let ident = std::str::from_utf8(&self.src[start..self.pos])
+                    .ok()?
+                    .to_ascii_lowercase();
+                if self.peek() == Some(b'(') {
+                    self.pos += 1;
+                    let mut args = Vec::new();
+                    if self.peek() != Some(b')') {
+                        loop {
+                            args.push(self.parse_expr()?);
+                            if self.peek() == Some(b',') {
+                                self.pos += 1;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    if self.peek() != Some(b')') {
+                        return None;
+                    }
+                    self.pos += 1;
+                    let func = match ident.as_str() {
+                        "math.sin" | "sin" => MolangFn::Sin,
+                        "math.cos" | "cos" => MolangFn::Cos,
+                        "math.abs" | "abs" => MolangFn::Abs,
+                        "math.floor" | "floor" => MolangFn::Floor,
+                        "math.ceil" | "ceil" => MolangFn::Ceil,
+                        "math.sqrt" | "sqrt" => MolangFn::Sqrt,
+                        "math.min" | "min" => MolangFn::Min,
+                        "math.max" | "max" => MolangFn::Max,
+                        "math.clamp" | "clamp" => MolangFn::Clamp,
+                        _ => return Some(ExprNode::Num(0.0)),
+                    };
+                    Some(ExprNode::Call(func, args))
+                } else {
+                    let var = match ident.as_str() {
+                        "q.anim_time" | "query.anim_time" => MolangVar::AnimTime,
+                        "q.life_time" | "query.life_time" => MolangVar::LifeTime,
+                        "q.target_x_rotation"
+                        | "query.target_x_rotation"
+                        | "v.look_at_target_x_rotation" => MolangVar::TargetXRot,
+                        "q.target_y_rotation" | "query.target_y_rotation" => MolangVar::TargetYRot,
+                        "q.is_sneaking" | "query.is_sneaking" => MolangVar::IsSneaking,
+                        "v.lerp_yaw" => MolangVar::LerpYaw,
+                        _ => MolangVar::Zero,
+                    };
+                    Some(ExprNode::Var(var))
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+fn parse_molang(src: &str) -> Option<ExprNode> {
+    let mut p = MolangParser::new(src);
+    let node = p.parse_expr()?;
+    p.skip_ws();
+    if p.pos == p.src.len() {
+        Some(node)
+    } else {
+        None
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -28,11 +375,16 @@ struct AstemirNamedAnim {
     r#loop: Option<serde_json::Value>,
     #[serde(default)]
     bones: HashMap<String, AstemirBoneAnim>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    effects: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
 struct AstemirFile {
+    #[serde(default)]
     texture_width: f32,
+    #[serde(default)]
     texture_height: f32,
     #[serde(default)]
     bones: Vec<AstemirBone>,
@@ -51,6 +403,8 @@ struct AstemirBone {
     rotation: [f32; 3],
     #[serde(default)]
     cubes: Vec<AstemirCube>,
+    #[serde(default = "default_true")]
+    visible: bool,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +419,8 @@ struct AstemirCube {
     inflate: f32,
     #[serde(default)]
     faces: AstemirFaces,
+    #[serde(default = "default_true")]
+    visible: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -77,22 +433,291 @@ struct AstemirFaces {
     down: Option<AstemirFace>,
 }
 
-#[derive(Deserialize)]
-struct AstemirFace {
-    uv: [f32; 4],
+fn de_opt_opt_string<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::<String>::deserialize(deserializer)?))
 }
 
 #[derive(Deserialize)]
+struct AstemirFace {
+    uv: [f32; 4],
+    #[serde(default)]
+    rotation: f32,
+    #[serde(default, deserialize_with = "de_opt_opt_string")]
+    texture: Option<Option<String>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum InterpolationKind {
+    #[default]
+    Linear,
+    Step,
+    CatmullRom,
+}
+
+impl<'de> Deserialize<'de> for InterpolationKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let opt = Option::<String>::deserialize(deserializer)?;
+        Ok(
+            match opt.as_deref().map(str::to_ascii_lowercase).as_deref() {
+                Some("step") => Self::Step,
+                Some("catmullrom" | "catmull_rom") => Self::CatmullRom,
+                _ => Self::Linear,
+            },
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum AstemirEasing {
+    #[default]
+    Linear,
+    SineIn,
+    SineOut,
+    SineInOut,
+    QuadIn,
+    QuadOut,
+    QuadInOut,
+    CubicIn,
+    CubicOut,
+    CubicInOut,
+    QuartIn,
+    QuartOut,
+    QuartInOut,
+    QuintIn,
+    QuintOut,
+    QuintInOut,
+    ExpoIn,
+    ExpoOut,
+    ExpoInOut,
+    CircIn,
+    CircOut,
+    CircInOut,
+    BackIn,
+    BackOut,
+    BackInOut,
+    ElasticIn,
+    ElasticOut,
+    BounceOut,
+    Spring {
+        bounces: f32,
+        damping: f32,
+    },
+}
+
+impl AstemirEasing {
+    fn from_id(id: &str) -> Self {
+        match id.to_ascii_lowercase().as_str() {
+            "sine_in" | "easeinsine" | "in_sine" => Self::SineIn,
+            "sine_out" | "easeoutsine" | "out_sine" => Self::SineOut,
+            "sine_in_out" | "easeinoutsine" | "in_out_sine" => Self::SineInOut,
+            "quad_in" | "easeinquad" | "in_quad" => Self::QuadIn,
+            "quad_out" | "easeoutquad" | "out_quad" => Self::QuadOut,
+            "quad_in_out" | "easeinoutquad" | "in_out_quad" => Self::QuadInOut,
+            "cubic_in" | "easeincubic" | "in_cubic" => Self::CubicIn,
+            "cubic_out" | "easeoutcubic" | "out_cubic" => Self::CubicOut,
+            "cubic_in_out" | "easeinoutcubic" | "in_out_cubic" => Self::CubicInOut,
+            "quart_in" | "easeinquart" | "in_quart" => Self::QuartIn,
+            "quart_out" | "easeoutquart" | "out_quart" => Self::QuartOut,
+            "quart_in_out" | "easeinoutquart" | "in_out_quart" => Self::QuartInOut,
+            "quint_in" | "easeinquint" | "in_quint" => Self::QuintIn,
+            "quint_out" | "easeoutquint" | "out_quint" => Self::QuintOut,
+            "quint_in_out" | "easeinoutquint" | "in_out_quint" => Self::QuintInOut,
+            "expo_in" | "easeinexpo" | "in_expo" => Self::ExpoIn,
+            "expo_out" | "easeoutexpo" | "out_expo" => Self::ExpoOut,
+            "expo_in_out" | "easeinoutexpo" | "in_out_expo" => Self::ExpoInOut,
+            "circ_in" | "easeincirc" | "in_circ" => Self::CircIn,
+            "circ_out" | "easeoutcirc" | "out_circ" => Self::CircOut,
+            "circ_in_out" | "easeinoutcirc" | "in_out_circ" => Self::CircInOut,
+            "back_in" | "easeinback" | "in_back" => Self::BackIn,
+            "back_out" | "easeoutback" | "out_back" => Self::BackOut,
+            "back_in_out" | "easeinoutback" | "in_out_back" => Self::BackInOut,
+            "elastic_in" | "easeinelastic" | "in_elastic" => Self::ElasticIn,
+            "elastic_out" | "easeoutelastic" | "out_elastic" => Self::ElasticOut,
+            "bounce_out" | "easeoutbounce" | "out_bounce" => Self::BounceOut,
+            _ => Self::Linear,
+        }
+    }
+
+    fn apply(self, a: f32) -> f32 {
+        let a = a.clamp(0.0, 1.0);
+        if a <= 0.0 {
+            return 0.0;
+        }
+        if a >= 1.0 {
+            return 1.0;
+        }
+        match self {
+            Self::Linear => a,
+            Self::SineIn => 1.0 - (a * PI * 0.5).cos(),
+            Self::SineOut => (a * PI * 0.5).sin(),
+            Self::SineInOut => -(PI * a).cos() * 0.5 + 0.5,
+            Self::QuadIn => a * a,
+            Self::QuadOut => 1.0 - (1.0 - a) * (1.0 - a),
+            Self::QuadInOut => {
+                if a < 0.5 {
+                    2.0 * a * a
+                } else {
+                    1.0 - (-2.0 * a + 2.0).powi(2) * 0.5
+                }
+            }
+            Self::CubicIn => a * a * a,
+            Self::CubicOut => 1.0 - (1.0 - a).powi(3),
+            Self::CubicInOut => {
+                if a < 0.5 {
+                    4.0 * a * a * a
+                } else {
+                    1.0 - (-2.0 * a + 2.0).powi(3) * 0.5
+                }
+            }
+            Self::QuartIn => a.powi(4),
+            Self::QuartOut => 1.0 - (1.0 - a).powi(4),
+            Self::QuartInOut => {
+                if a < 0.5 {
+                    8.0 * a.powi(4)
+                } else {
+                    1.0 - (-2.0 * a + 2.0).powi(4) * 0.5
+                }
+            }
+            Self::QuintIn => a.powi(5),
+            Self::QuintOut => 1.0 - (1.0 - a).powi(5),
+            Self::QuintInOut => {
+                if a < 0.5 {
+                    16.0 * a.powi(5)
+                } else {
+                    1.0 - (-2.0 * a + 2.0).powi(5) * 0.5
+                }
+            }
+            Self::ExpoIn => (2.0_f32).powf(10.0 * a - 10.0),
+            Self::ExpoOut => 1.0 - (2.0_f32).powf(-10.0 * a),
+            Self::ExpoInOut => {
+                if a < 0.5 {
+                    (2.0_f32).powf(20.0 * a - 10.0) * 0.5
+                } else {
+                    (2.0 - (2.0_f32).powf(-20.0 * a + 10.0)) * 0.5
+                }
+            }
+            Self::CircIn => 1.0 - (1.0 - a * a).max(0.0).sqrt(),
+            Self::CircOut => (1.0 - (a - 1.0).powi(2)).max(0.0).sqrt(),
+            Self::CircInOut => {
+                if a < 0.5 {
+                    (1.0 - (1.0 - (2.0 * a).powi(2)).max(0.0).sqrt()) * 0.5
+                } else {
+                    ((1.0 - (-2.0 * a + 2.0).powi(2)).max(0.0).sqrt() + 1.0) * 0.5
+                }
+            }
+            Self::BackIn => {
+                const C1: f32 = 1.701_58;
+                const C3: f32 = C1 + 1.0;
+                C3 * a * a * a - C1 * a * a
+            }
+            Self::BackOut => {
+                const C1: f32 = 1.701_58;
+                const C3: f32 = C1 + 1.0;
+                1.0 + C3 * (a - 1.0).powi(3) + C1 * (a - 1.0).powi(2)
+            }
+            Self::BackInOut => {
+                const C1: f32 = 1.701_58;
+                const C2: f32 = C1 * 1.525;
+                if a < 0.5 {
+                    ((2.0 * a).powi(2) * ((C2 + 1.0) * 2.0 * a - C2)) * 0.5
+                } else {
+                    ((2.0 * a - 2.0).powi(2) * ((C2 + 1.0) * (2.0 * a - 2.0) + C2) + 2.0) * 0.5
+                }
+            }
+            Self::ElasticIn => {
+                let c4 = (2.0 * PI) / 3.0;
+                -(2.0_f32).powf(10.0 * a - 10.0) * ((a * 10.0 - 10.75) * c4).sin()
+            }
+            Self::ElasticOut => {
+                let c4 = (2.0 * PI) / 3.0;
+                (2.0_f32).powf(-10.0 * a) * ((a * 10.0 - 0.75) * c4).sin() + 1.0
+            }
+            Self::BounceOut => {
+                let n1 = 7.5625;
+                let d1 = 2.75;
+                if a < 1.0 / d1 {
+                    n1 * a * a
+                } else if a < 2.0 / d1 {
+                    let x = a - 1.5 / d1;
+                    n1 * x * x + 0.75
+                } else if a < 2.5 / d1 {
+                    let x = a - 2.25 / d1;
+                    n1 * x * x + 0.9375
+                } else {
+                    let x = a - 2.625 / d1;
+                    n1 * x * x + 0.984_375
+                }
+            }
+            Self::Spring { bounces, damping } => {
+                let val = 1.0 - (-damping * a).exp() * (bounces * PI * a).cos();
+                let end_offset = (-damping).exp() * (bounces * PI).cos();
+                val + a * end_offset
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AstemirEasing {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let v = serde_json::Value::deserialize(deserializer)?;
+        if let Some(s) = v.as_str() {
+            return Ok(Self::from_id(s));
+        }
+        if let Some(obj) = v.as_object() {
+            let id = obj.get("id").and_then(|x| x.as_str()).unwrap_or("linear");
+            if id.eq_ignore_ascii_case("spring") {
+                let bounces = obj.get("bounces").and_then(|x| x.as_f64()).unwrap_or(1.5) as f32;
+                let damping = obj.get("damping").and_then(|x| x.as_f64()).unwrap_or(4.0) as f32;
+                return Ok(Self::Spring { bounces, damping });
+            }
+            return Ok(Self::from_id(id));
+        }
+        Ok(Self::Linear)
+    }
+}
+
+#[derive(Clone, Deserialize)]
 struct AstemirAnim {
     #[serde(default)]
     length: f32,
     #[serde(default)]
-    r#loop: Option<String>,
+    r#loop: Option<serde_json::Value>,
     #[serde(default)]
     bones: HashMap<String, AstemirBoneAnim>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    effects: Option<serde_json::Value>,
 }
 
-#[derive(Deserialize)]
+impl AstemirAnim {
+    fn is_loop(&self) -> bool {
+        match &self.r#loop {
+            Some(serde_json::Value::Bool(b)) => *b,
+            Some(serde_json::Value::String(s)) => s.eq_ignore_ascii_case("loop"),
+            _ => false,
+        }
+    }
+
+    fn normalize(&mut self) {
+        for ba in self.bones.values_mut() {
+            ba.rotation.sort_by(|a, b| a.time.total_cmp(&b.time));
+            ba.position.sort_by(|a, b| a.time.total_cmp(&b.time));
+            ba.scale.sort_by(|a, b| a.time.total_cmp(&b.time));
+            ba.showing.sort_by(|a, b| a.time.total_cmp(&b.time));
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
 struct AstemirBoneAnim {
     #[serde(default)]
     rotation: Vec<AstemirKeyframe>,
@@ -100,33 +725,483 @@ struct AstemirBoneAnim {
     position: Vec<AstemirKeyframe>,
     #[serde(default)]
     scale: Vec<AstemirKeyframe>,
+    #[serde(default)]
+    showing: Vec<AstemirScalarKeyframe>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    rotation_global: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct AstemirKeyframe {
     #[serde(default)]
     time: f32,
-    #[serde(default, deserialize_with = "de_vec3")]
-    value: [f32; 3],
+    #[serde(default, deserialize_with = "de_opt_expr3")]
+    value: Option<[AstemirExpr; 3]>,
+    #[serde(default, deserialize_with = "de_opt_expr3")]
+    pre: Option<[AstemirExpr; 3]>,
+    #[serde(default, deserialize_with = "de_opt_expr3")]
+    post: Option<[AstemirExpr; 3]>,
+    #[serde(default)]
+    interpolation: InterpolationKind,
+    #[serde(default)]
+    easing: Option<AstemirEasing>,
 }
 
-fn de_vec3<'de, D>(deserializer: D) -> Result<[f32; 3], D::Error>
+impl AstemirKeyframe {
+    fn eval_arr(arr: &[AstemirExpr; 3], ctx: &MolangContext) -> [f32; 3] {
+        [arr[0].eval(ctx), arr[1].eval(ctx), arr[2].eval(ctx)]
+    }
+
+    fn pre_vec(&self, ctx: &MolangContext) -> [f32; 3] {
+        self.pre
+            .as_ref()
+            .or(self.value.as_ref())
+            .or(self.post.as_ref())
+            .map_or([0.0; 3], |arr| Self::eval_arr(arr, ctx))
+    }
+
+    fn post_vec(&self, ctx: &MolangContext) -> [f32; 3] {
+        self.post
+            .as_ref()
+            .or(self.value.as_ref())
+            .or(self.pre.as_ref())
+            .map_or([0.0; 3], |arr| Self::eval_arr(arr, ctx))
+    }
+}
+
+#[derive(Clone, Deserialize)]
+struct AstemirScalarKeyframe {
+    #[serde(default)]
+    time: f32,
+    #[serde(default, deserialize_with = "de_expr")]
+    value: AstemirExpr,
+}
+
+fn de_expr<'de, D>(deserializer: D) -> Result<AstemirExpr, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     let v = serde_json::Value::deserialize(deserializer)?;
+    Ok(AstemirExpr::from_json(&v))
+}
+
+fn de_opt_expr3<'de, D>(deserializer: D) -> Result<Option<[AstemirExpr; 3]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(v) = opt else {
+        return Ok(None);
+    };
     if let Some(arr) = v.as_array() {
-        let x = arr.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
-        let y = arr.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
-        let z = arr.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
-        return Ok([x, y, z]);
+        let x = arr.first().map(AstemirExpr::from_json).unwrap_or_default();
+        let y = arr.get(1).map(AstemirExpr::from_json).unwrap_or_default();
+        let z = arr.get(2).map(AstemirExpr::from_json).unwrap_or_default();
+        return Ok(Some([x, y, z]));
     }
-    Ok([0.0, 0.0, 0.0])
+    if let Some(n) = v.as_f64() {
+        let c = n as f32;
+        return Ok(Some([
+            AstemirExpr::Const(c),
+            AstemirExpr::Const(c),
+            AstemirExpr::Const(c),
+        ]));
+    }
+    Ok(None)
 }
 
 struct CompiledAstemir {
     part: Arc<Part>,
     anims: HashMap<String, AstemirAnim>,
+    default_hidden_bones: Vec<String>,
+}
+
+#[derive(Default)]
+struct AstemirCache {
+    source: Option<ResourceSource>,
+    models: HashMap<String, Option<Arc<CompiledAstemir>>>,
+    anims: HashMap<String, Option<Arc<HashMap<String, AstemirAnim>>>>,
+}
+
+static CACHE: OnceLock<RwLock<AstemirCache>> = OnceLock::new();
+static WARNED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn cache() -> &'static RwLock<AstemirCache> {
+    CACHE.get_or_init(|| RwLock::new(AstemirCache::default()))
+}
+
+fn warn_once(key: &str, msg: &str) {
+    let set = WARNED.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut guard = set
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.len() < 4096 && guard.insert(key.to_owned()) {
+        log::warn!("{msg}");
+    }
+}
+
+/// Synchronizes the Astemir model/animation cache with the active `ResourceSource`.
+/// Uses an O(1) generation pointer check (`ResourceSource::same_generation`) under a read lock.
+pub fn sync_resource_source(source: &ResourceSource) {
+    {
+        let guard = cache()
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard
+            .source
+            .as_ref()
+            .is_some_and(|s| s.same_generation(source))
+        {
+            return;
+        }
+    }
+    let mut guard = cache()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard
+        .source
+        .as_ref()
+        .is_some_and(|s| s.same_generation(source))
+    {
+        return;
+    }
+    guard.source = Some(source.clone());
+    guard.models.clear();
+    guard.anims.clear();
+}
+
+/// Extracts UTF-8 JSON from either plain JSON bytes or AstemirLib's binary `ASTEMIR-MODEL-1`
+/// container (`"ASTEMIR-MODEL-1"` + `u32_le tex_count` + embedded textures + `u32_le json_len` + JSON).
+pub fn extract_astemir_json(bytes: &[u8]) -> Result<&str, String> {
+    if !bytes.starts_with(ASTEMIR_MAGIC) {
+        return std::str::from_utf8(bytes).map_err(|e| format!("invalid UTF-8 JSON: {e}"));
+    }
+    let mut pos = ASTEMIR_MAGIC.len();
+    let read_u32 = |data: &[u8], offset: &mut usize| -> Result<usize, String> {
+        let end = offset
+            .checked_add(4)
+            .ok_or_else(|| "ASTEMIR-MODEL-1 offset overflow".to_owned())?;
+        let slice = data
+            .get(*offset..end)
+            .ok_or_else(|| "truncated ASTEMIR-MODEL-1 header".to_owned())?;
+        *offset = end;
+        Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]) as usize)
+    };
+    let tex_count = read_u32(bytes, &mut pos)?;
+    let min_bytes_needed = tex_count
+        .checked_mul(8)
+        .ok_or_else(|| "ASTEMIR-MODEL-1 texture count overflow".to_owned())?;
+    if bytes.len().saturating_sub(pos) < min_bytes_needed + 4 {
+        return Err("truncated ASTEMIR-MODEL-1 texture table".to_owned());
+    }
+    for _ in 0..tex_count {
+        let name_len = read_u32(bytes, &mut pos)?;
+        pos = pos
+            .checked_add(name_len)
+            .filter(|&end| end <= bytes.len())
+            .ok_or_else(|| "truncated ASTEMIR-MODEL-1 texture name".to_owned())?;
+        let data_len = read_u32(bytes, &mut pos)?;
+        pos = pos
+            .checked_add(data_len)
+            .filter(|&end| end <= bytes.len())
+            .ok_or_else(|| "truncated ASTEMIR-MODEL-1 texture data".to_owned())?;
+    }
+    let json_len = read_u32(bytes, &mut pos)?;
+    let json_end = pos
+        .checked_add(json_len)
+        .filter(|&end| end <= bytes.len())
+        .ok_or_else(|| "truncated ASTEMIR-MODEL-1 JSON payload".to_owned())?;
+    std::str::from_utf8(&bytes[pos..json_end])
+        .map_err(|e| format!("invalid UTF-8 in ASTEMIR-MODEL-1 JSON: {e}"))
+}
+
+fn try_compile_astemir(json_src: &str) -> Result<CompiledAstemir, String> {
+    let file: AstemirFile =
+        serde_json::from_str(json_src).map_err(|e| format!("Astemir JSON parse error: {e}"))?;
+    if file.bones.is_empty() && file.texture_width <= 0.0 {
+        return Err("not an Astemir model (vanilla block/particle JSON without bones)".to_owned());
+    }
+    Ok(compile_astemir_file(file))
+}
+
+fn compile_astemir_file(file: AstemirFile) -> CompiledAstemir {
+    let tex = [file.texture_width.max(1.0), file.texture_height.max(1.0)];
+    let mut children_map: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut root_indices: Vec<usize> = Vec::new();
+    let mut bone_visible_map: HashMap<String, bool> = HashMap::with_capacity(file.bones.len());
+    let mut bone_parent_map: HashMap<String, Option<String>> =
+        HashMap::with_capacity(file.bones.len());
+    for (i, b) in file.bones.iter().enumerate() {
+        bone_visible_map.insert(b.name.clone(), b.visible);
+        bone_parent_map.insert(b.name.clone(), b.parent.clone());
+        if let Some(parent) = &b.parent {
+            children_map.entry(parent.clone()).or_default().push(i);
+        } else {
+            root_indices.push(i);
+        }
+    }
+    if root_indices.is_empty() && !file.bones.is_empty() {
+        root_indices.push(0);
+    }
+    let mut extra_hidden_cube_parts: Vec<String> = Vec::new();
+    let part = if file.bones.is_empty() {
+        Arc::new(empty_part())
+    } else if root_indices.len() == 1 {
+        Arc::new(build_part_tree(
+            root_indices[0],
+            &file.bones,
+            &children_map,
+            [0.0, 0.0, 0.0],
+            tex,
+            true,
+            false,
+            &mut extra_hidden_cube_parts,
+        ))
+    } else {
+        let children = root_indices
+            .iter()
+            .map(|&ri| {
+                build_part_tree(
+                    ri,
+                    &file.bones,
+                    &children_map,
+                    [0.0, 0.0, 0.0],
+                    tex,
+                    false,
+                    false,
+                    &mut extra_hidden_cube_parts,
+                )
+            })
+            .collect();
+        Arc::new(Part {
+            name: "Model$Root".to_owned(),
+            pose: [0.0, 24.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: Vec::new(),
+            children,
+        })
+    };
+    let mut anims = match file.animations {
+        AstemirAnims::Map(m) => m,
+        AstemirAnims::List(list) => list
+            .into_iter()
+            .map(|a| {
+                (
+                    a.name,
+                    AstemirAnim {
+                        length: a.length,
+                        r#loop: a.r#loop,
+                        bones: a.bones,
+                        effects: a.effects,
+                    },
+                )
+            })
+            .collect(),
+    };
+    let mut showing_targets = HashSet::new();
+    for anim in anims.values_mut() {
+        anim.normalize();
+        for (bone_name, ba) in &anim.bones {
+            if !ba.showing.is_empty() {
+                showing_targets.insert(bone_name.clone());
+            }
+        }
+    }
+    let has_hidden_ancestor = |bone: &AstemirBone| -> bool {
+        let mut cur = bone.parent.as_deref();
+        let mut steps = 0usize;
+        while let Some(parent_name) = cur {
+            if steps >= file.bones.len() {
+                break;
+            }
+            steps += 1;
+            if bone_visible_map.get(parent_name).copied() == Some(false) {
+                return true;
+            }
+            cur = bone_parent_map.get(parent_name).and_then(Option::as_deref);
+        }
+        false
+    };
+    let mut default_hidden_bones = Vec::new();
+    for b in &file.bones {
+        if !b.visible {
+            let ancestor_hidden = has_hidden_ancestor(b);
+            if !ancestor_hidden || showing_targets.contains(&b.name) {
+                default_hidden_bones.push(b.name.clone());
+            }
+        }
+    }
+    default_hidden_bones.extend(extra_hidden_cube_parts);
+    CompiledAstemir {
+        part,
+        anims,
+        default_hidden_bones,
+    }
+}
+
+fn empty_part() -> Part {
+    Part {
+        name: "empty".to_owned(),
+        pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        polygons: Vec::new(),
+        children: Vec::new(),
+    }
+}
+
+fn try_compile_player_anims(json_src: &str) -> Result<HashMap<String, AstemirAnim>, String> {
+    let parsed: AstemirAnims =
+        serde_json::from_str(json_src).map_err(|e| format!("Astemir anim parse error: {e}"))?;
+    let mut map = match parsed {
+        AstemirAnims::Map(m) => m,
+        AstemirAnims::List(list) => list
+            .into_iter()
+            .map(|na| {
+                (
+                    na.name,
+                    AstemirAnim {
+                        length: na.length,
+                        r#loop: na.r#loop,
+                        bones: na.bones,
+                        effects: na.effects,
+                    },
+                )
+            })
+            .collect(),
+    };
+    for anim in map.values_mut() {
+        anim.normalize();
+    }
+    Ok(map)
+}
+
+fn load_compiled_model_from_source_opt(
+    source: Option<&ResourceSource>,
+    ns: &str,
+    rel: &str,
+    fallback: Option<&'static str>,
+) -> Option<Arc<CompiledAstemir>> {
+    if let Some(src) = source {
+        let ast_path = format!("assets/{ns}/models/{rel}.astemirmodel");
+        if let Ok(bytes) = src.read(&ast_path) {
+            match extract_astemir_json(&bytes).and_then(try_compile_astemir) {
+                Ok(compiled) => return Some(Arc::new(compiled)),
+                Err(err) => warn_once(&ast_path, &format!("{ast_path}: {err}")),
+            }
+        }
+        let json_path = format!("assets/{ns}/models/{rel}.json");
+        if let Ok(bytes) = src.read(&json_path) {
+            match extract_astemir_json(&bytes).and_then(try_compile_astemir) {
+                Ok(compiled) => return Some(Arc::new(compiled)),
+                Err(err) => {
+                    if !err.starts_with("not an Astemir model") {
+                        warn_once(&json_path, &format!("{json_path}: {err}"));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(fb) = fallback {
+        match try_compile_astemir(fb) {
+            Ok(compiled) => return Some(Arc::new(compiled)),
+            Err(err) => warn_once(
+                &format!("{ns}:{rel}:fb"),
+                &format!("{ns}:{rel} fallback: {err}"),
+            ),
+        }
+    }
+    None
+}
+
+fn load_compiled_model(
+    ns: &str,
+    rel: &str,
+    fallback: Option<&'static str>,
+) -> Option<Arc<CompiledAstemir>> {
+    let key = format!("{ns}:{rel}");
+    let src_snapshot = {
+        let guard = cache()
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = guard.models.get(&key) {
+            return entry.clone();
+        }
+        guard.source.clone()
+    };
+    let loaded = load_compiled_model_from_source_opt(src_snapshot.as_ref(), ns, rel, fallback);
+    let mut guard = cache()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let same_gen = match (&guard.source, &src_snapshot) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.same_generation(b),
+        _ => false,
+    };
+    if same_gen {
+        return guard.models.entry(key).or_insert(loaded).clone();
+    }
+    loaded
+}
+
+fn load_player_anims_from_source_opt(
+    source: Option<&ResourceSource>,
+    ns: &str,
+    rel: &str,
+    fallback: Option<&'static str>,
+) -> Option<Arc<HashMap<String, AstemirAnim>>> {
+    if let Some(src) = source {
+        for ext in ["astemiranim", "json"] {
+            let path = format!("assets/{ns}/animations/{rel}.{ext}");
+            if let Ok(bytes) = src.read(&path) {
+                match std::str::from_utf8(&bytes)
+                    .map_err(|e| format!("invalid UTF-8: {e}"))
+                    .and_then(try_compile_player_anims)
+                {
+                    Ok(map) => return Some(Arc::new(map)),
+                    Err(err) => warn_once(&path, &format!("{path}: {err}")),
+                }
+            }
+        }
+    }
+    if let Some(fb) = fallback {
+        match try_compile_player_anims(fb) {
+            Ok(map) => return Some(Arc::new(map)),
+            Err(err) => warn_once(
+                &format!("{ns}:{rel}:anim_fb"),
+                &format!("{ns}:{rel} anim fallback: {err}"),
+            ),
+        }
+    }
+    None
+}
+
+fn load_player_anims(
+    ns: &str,
+    rel: &str,
+    fallback: Option<&'static str>,
+) -> Option<Arc<HashMap<String, AstemirAnim>>> {
+    let key = format!("{ns}:{rel}");
+    let src_snapshot = {
+        let guard = cache()
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = guard.anims.get(&key) {
+            return entry.clone();
+        }
+        guard.source.clone()
+    };
+    let loaded = load_player_anims_from_source_opt(src_snapshot.as_ref(), ns, rel, fallback);
+    let mut guard = cache()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let same_gen = match (&guard.source, &src_snapshot) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.same_generation(b),
+        _ => false,
+    };
+    if same_gen {
+        return guard.anims.entry(key).or_insert(loaded).clone();
+    }
+    loaded
 }
 
 fn add_per_face_box(out: &mut Vec<Polygon>, tex: [f32; 2], pivot: [f32; 3], cube: &AstemirCube) {
@@ -139,19 +1214,30 @@ fn add_per_face_box(out: &mut Vec<Polygon>, tex: [f32; 2], pivot: [f32; 3], cube
     let corner = |i: usize| -> [f32; 3] {
         std::array::from_fn(|a| if CORNER[i][a] { hi[a] } else { lo[a] })
     };
+    let valid_face = |f: &AstemirFace| -> Option<([f32; 4], f32)> {
+        // Explicit `"texture": null` (`Some(None)`) or `[0, 0, 0, 0]` zero-UV indicates an untextured face;
+        // omitted `"texture"` (`None`) is standard in Blockbench/Astemir models and uses the model's texture.
+        if matches!(f.texture, Some(None)) || f.uv == [0.0, 0.0, 0.0, 0.0] {
+            None
+        } else {
+            Some((f.uv, f.rotation))
+        }
+    };
     let face_uvs = [
-        cube.faces.up.as_ref().map(|f| f.uv),
-        cube.faces.down.as_ref().map(|f| f.uv),
-        cube.faces.west.as_ref().map(|f| f.uv),
-        cube.faces.north.as_ref().map(|f| f.uv),
-        cube.faces.east.as_ref().map(|f| f.uv),
-        cube.faces.south.as_ref().map(|f| f.uv),
+        cube.faces.up.as_ref().and_then(valid_face),
+        cube.faces.down.as_ref().and_then(valid_face),
+        cube.faces.west.as_ref().and_then(valid_face),
+        cube.faces.north.as_ref().and_then(valid_face),
+        cube.faces.east.as_ref().and_then(valid_face),
+        cube.faces.south.as_ref().and_then(valid_face),
     ];
     for ((corners, base_normal), maybe_uv) in FACES.iter().zip(face_uvs) {
-        let Some([u1, v1, u2, v2]) = maybe_uv else {
+        let Some(([u1, v1, u2, v2], rot_deg)) = maybe_uv else {
             continue;
         };
-        let uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
+        let mut uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
+        let steps = ((rot_deg / 90.0).round() as i32).rem_euclid(4) as usize;
+        uvs.rotate_right(steps);
         let vertices: [[f32; 5]; 4] = std::array::from_fn(|k| {
             let [x, y, z] = corner(corners[k]);
             [x, y, z, uvs[k].0 / tex[0], uvs[k].1 / tex[1]]
@@ -164,6 +1250,7 @@ fn add_per_face_box(out: &mut Vec<Polygon>, tex: [f32; 2], pivot: [f32; 3], cube
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_part_tree(
     bone_idx: usize,
     bones: &[AstemirBone],
@@ -171,8 +1258,11 @@ fn build_part_tree(
     parent_pivot: [f32; 3],
     tex: [f32; 2],
     is_root: bool,
+    ancestor_hidden: bool,
+    extra_hidden_cube_parts: &mut Vec<String>,
 ) -> Part {
     let bone = &bones[bone_idx];
+    let chain_hidden = ancestor_hidden || !bone.visible;
     let pos = if is_root {
         [bone.pivot[0], 24.0 - bone.pivot[1], bone.pivot[2]]
     } else {
@@ -190,12 +1280,17 @@ fn build_part_tree(
     let mut polygons = Vec::new();
     let mut children = Vec::new();
     for (ci, cube) in bone.cubes.iter().enumerate() {
+        let hidden_cube_in_visible_bone = !cube.visible && !chain_hidden;
         if let Some(c_rot) = cube.rotation {
             let cp = cube.pivot.unwrap_or(bone.pivot);
             let mut c_polys = Vec::new();
             add_per_face_box(&mut c_polys, tex, cp, cube);
+            let child_name = format!("{}_c{ci}", bone.name);
+            if hidden_cube_in_visible_bone {
+                extra_hidden_cube_parts.push(child_name.clone());
+            }
             children.push(Part {
-                name: format!("{}_c{ci}", bone.name),
+                name: child_name,
                 pose: [
                     cp[0] - bone.pivot[0],
                     -(cp[1] - bone.pivot[1]),
@@ -207,6 +1302,17 @@ fn build_part_tree(
                     1.0,
                     1.0,
                 ],
+                polygons: c_polys,
+                children: Vec::new(),
+            });
+        } else if hidden_cube_in_visible_bone {
+            let mut c_polys = Vec::new();
+            add_per_face_box(&mut c_polys, tex, bone.pivot, cube);
+            let child_name = format!("{}_c{ci}", bone.name);
+            extra_hidden_cube_parts.push(child_name.clone());
+            children.push(Part {
+                name: child_name,
+                pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
                 polygons: c_polys,
                 children: Vec::new(),
             });
@@ -223,6 +1329,8 @@ fn build_part_tree(
                 bone.pivot,
                 tex,
                 false,
+                chain_hidden,
+                extra_hidden_cube_parts,
             ));
         }
     }
@@ -236,218 +1344,171 @@ fn build_part_tree(
     }
 }
 
-fn compile_player_anims(json_src: &str) -> HashMap<String, AstemirAnim> {
-    let list: Vec<AstemirNamedAnim> =
-        serde_json::from_str(json_src).expect("valid player astemiranim json");
-    list.into_iter()
-        .map(|na| {
-            let r#loop = match na.r#loop {
-                Some(serde_json::Value::Bool(true)) => Some("loop".to_string()),
-                Some(serde_json::Value::String(s)) => Some(s),
-                _ => None,
-            };
-            (
-                na.name,
-                AstemirAnim {
-                    length: na.length,
-                    r#loop,
-                    bones: na.bones,
-                },
-            )
-        })
-        .collect()
+fn sample_keyframes(kfs: &[AstemirKeyframe], t: f32, ctx: &MolangContext) -> [f32; 3] {
+    if kfs.is_empty() {
+        return [0.0; 3];
+    }
+    if kfs.len() == 1 {
+        return kfs[0].post_vec(ctx);
+    }
+    if t < kfs[0].time {
+        return kfs[0].pre_vec(ctx);
+    }
+    let last = kfs.len() - 1;
+    if t >= kfs[last].time {
+        let kf = &kfs[last];
+        return kf
+            .post
+            .as_ref()
+            .or(kf.value.as_ref())
+            .or(kf.pre.as_ref())
+            .map_or([0.0; 3], |arr| AstemirKeyframe::eval_arr(arr, ctx));
+    }
+    let idx = kfs.partition_point(|k| k.time <= t).saturating_sub(1);
+    let prev = &kfs[idx];
+    let next = &kfs[(idx + 1).min(last)];
+    if prev.interpolation == InterpolationKind::Step {
+        return prev.post_vec(ctx);
+    }
+    let dt = next.time - prev.time;
+    if dt <= 1e-6 {
+        return next.post_vec(ctx);
+    }
+    let raw_a = ((t - prev.time) / dt).clamp(0.0, 1.0);
+    let a = prev.easing.map_or(raw_a, |e| e.apply(raw_a));
+    let p1 = prev.post_vec(ctx);
+    let p2 = next.pre_vec(ctx);
+    if prev.interpolation == InterpolationKind::CatmullRom
+        || next.interpolation == InterpolationKind::CatmullRom
+    {
+        let p0 = kfs[idx.saturating_sub(1)].post_vec(ctx);
+        let p3 = kfs[(idx + 2).min(last)].pre_vec(ctx);
+        let a2 = a * a;
+        let a3 = a2 * a;
+        return std::array::from_fn(|c| {
+            0.5 * ((2.0 * p1[c])
+                + (-p0[c] + p2[c]) * a
+                + (2.0 * p0[c] - 5.0 * p1[c] + 4.0 * p2[c] - p3[c]) * a2
+                + (-p0[c] + 3.0 * p1[c] - 3.0 * p2[c] + p3[c]) * a3)
+        });
+    }
+    [
+        p1[0] + (p2[0] - p1[0]) * a,
+        p1[1] + (p2[1] - p1[1]) * a,
+        p1[2] + (p2[2] - p1[2]) * a,
+    ]
 }
 
-fn map_player_bone(bone: &str) -> Option<&'static str> {
+fn sample_showing(kfs: &[AstemirScalarKeyframe], t: f32, ctx: &MolangContext) -> Option<bool> {
+    if kfs.is_empty() {
+        return None;
+    }
+    if t < kfs[0].time {
+        return None;
+    }
+    let idx = kfs.partition_point(|k| k.time <= t).saturating_sub(1);
+    Some(kfs[idx].value.eval(ctx) > 0.5)
+}
+
+fn anim_eval_time(anim: &AstemirAnim, age_sec: f32) -> f32 {
+    if anim.is_loop() {
+        if anim.length > 0.0 {
+            age_sec.rem_euclid(anim.length)
+        } else {
+            age_sec
+        }
+    } else if anim.length > 0.0 {
+        age_sec.clamp(0.0, anim.length)
+    } else {
+        0.0
+    }
+}
+
+fn map_player_bone(bone: &str, mirror: bool) -> Option<&'static str> {
     match bone {
-        "waist" => Some("body"),
+        "waist" | "Body" | "body" => Some("body"),
         "head" => Some("head"),
-        "rightArm" => Some("right_arm"),
-        "leftArm" => Some("left_arm"),
-        "rightLeg" => Some("right_leg"),
-        "leftLeg" => Some("left_leg"),
+        "rightArm" => Some(if mirror { "left_arm" } else { "right_arm" }),
+        "leftArm" => Some(if mirror { "right_arm" } else { "left_arm" }),
+        "rightLeg" => Some(if mirror { "left_leg" } else { "right_leg" }),
+        "leftLeg" => Some(if mirror { "right_leg" } else { "left_leg" }),
         _ => None,
     }
 }
 
-fn apply_player_astemir_anim(anim: &AstemirAnim, age_sec: f32, weight: f32, p: &mut Poses) {
-    if weight <= 0.0 || anim.length <= 0.0 {
+fn apply_player_astemir_anim(
+    anim: &AstemirAnim,
+    age_sec: f32,
+    weight: f32,
+    mirror: bool,
+    exclude_legs: bool,
+    ctx: &MolangContext,
+    p: &mut Poses,
+) {
+    if weight <= 0.0 {
         return;
     }
-    let t = if anim.r#loop.as_deref() == Some("loop") {
-        age_sec.rem_euclid(anim.length)
-    } else {
-        age_sec.min(anim.length)
-    };
+    let t = anim_eval_time(anim, age_sec);
+    let mut local_ctx = *ctx;
+    local_ctx.anim_time = t;
+    let mx = if mirror { -1.0 } else { 1.0 };
     for (bone, ba) in &anim.bones {
-        let Some(target) = map_player_bone(bone) else {
+        if exclude_legs && (bone == "leftLeg" || bone == "rightLeg") {
+            continue;
+        }
+        let Some(target) = map_player_bone(bone, mirror) else {
             continue;
         };
         if !ba.rotation.is_empty() {
-            let r = sample_keyframes(&ba.rotation, t);
+            let r = sample_keyframes(&ba.rotation, t, &local_ctx);
             let pose = p.get(target);
             pose[3] += r[0].to_radians() * weight;
-            pose[4] -= r[1].to_radians() * weight;
-            pose[5] -= r[2].to_radians() * weight;
+            pose[4] -= r[1].to_radians() * weight * mx;
+            pose[5] -= r[2].to_radians() * weight * mx;
         }
         if !ba.position.is_empty() {
-            let pos = sample_keyframes(&ba.position, t);
+            let pos = sample_keyframes(&ba.position, t, &local_ctx);
             let pose = p.get(target);
-            pose[0] += pos[0] * weight;
+            pose[0] += pos[0] * weight * mx;
             pose[1] -= pos[1] * weight;
             pose[2] += pos[2] * weight;
         }
     }
 }
 
-/// Applies Archie's Dinosaurs `player/riding/therimoss.astemiranim` onto a riding player's `Poses`.
-pub fn anim_player_therimoss(m: &Mob, s: &State, p: &mut Poses) {
-    static ANIMS: OnceLock<HashMap<String, AstemirAnim>> = OnceLock::new();
-    let anims = ANIMS.get_or_init(|| {
-        compile_player_anims(include_str!(
-            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/riding/therimoss.astemiranim"
-        ))
-    });
-    let anim_name = match m.extra.ints[6] {
-        2 => "therimoss.walk",
-        3 => "therimoss.run",
-        4 => "therimoss.climb_up",
-        5 => "therimoss.jump",
-        6 => "therimoss.fall_idle",
-        7 => "therimoss.player_melee_auto",
-        8 => "therimoss.death",
-        _ => "therimoss.idle",
-    };
-    // Clear vanilla humanoid riding offsets so Astemir's riding pose drives torso/limbs cleanly.
-    for part in ["body", "right_arm", "left_arm", "right_leg", "left_leg"] {
-        let pose = p.get(part);
-        pose[3] = 0.0;
-        pose[4] = 0.0;
-        pose[5] = 0.0;
-    }
-    if let Some(anim) = anims.get(anim_name).or_else(|| anims.get("therimoss.idle")) {
-        apply_player_astemir_anim(anim, s.age / 20.0, 1.0, p);
-    }
-}
-
-/// Applies Archie's Dinosaurs `player/attachable/therimoss_claws.astemiranim` onto a player's `Poses`.
-pub fn anim_player_theri_claws(m: &Mob, s: &State, p: &mut Poses) {
-    static ANIMS: OnceLock<HashMap<String, AstemirAnim>> = OnceLock::new();
-    let anims = ANIMS.get_or_init(|| {
-        compile_player_anims(include_str!(
-            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/therimoss_claws.astemiranim"
-        ))
-    });
-    match m.extra.ints[7] {
-        1 => {
-            if let Some(anim) = anims.get("theri_claws.attack_third_person") {
-                let time = if s.swing > 0.0 {
-                    s.swing * anim.length
-                } else {
-                    s.age / 20.0
-                };
-                apply_player_astemir_anim(anim, time, 1.0, p);
-            }
-        }
-        2 => {
-            if let Some(anim) = anims.get("theri_claws.slide_third_person") {
-                apply_player_astemir_anim(anim, s.age / 20.0, 1.0, p);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn compile_astemir(json_src: &str) -> CompiledAstemir {
-    let file: AstemirFile = serde_json::from_str(json_src).expect("valid astemir model json");
-    let tex = [file.texture_width.max(1.0), file.texture_height.max(1.0)];
-    let mut children_map: HashMap<String, Vec<usize>> = HashMap::new();
-    let mut root_idx = 0usize;
-    for (i, b) in file.bones.iter().enumerate() {
-        if let Some(parent) = &b.parent {
-            children_map.entry(parent.clone()).or_default().push(i);
-        } else {
-            root_idx = i;
-        }
-    }
-    let part = Arc::new(build_part_tree(
-        root_idx,
-        &file.bones,
-        &children_map,
-        [0.0, 0.0, 0.0],
-        tex,
-        true,
-    ));
-    let anims = match file.animations {
-        AstemirAnims::Map(m) => m,
-        AstemirAnims::List(list) => list
-            .into_iter()
-            .map(|a| {
-                (
-                    a.name,
-                    AstemirAnim {
-                        length: a.length,
-                        r#loop: a.r#loop.and_then(|v| match v {
-                            serde_json::Value::String(s) => Some(s),
-                            serde_json::Value::Bool(true) => Some("loop".to_owned()),
-                            _ => None,
-                        }),
-                        bones: a.bones,
-                    },
-                )
-            })
-            .collect(),
-    };
-    CompiledAstemir { part, anims }
-}
-
-fn sample_keyframes(kfs: &[AstemirKeyframe], t: f32) -> [f32; 3] {
-    if kfs.is_empty() {
-        return [0.0; 3];
-    }
-    if t <= kfs[0].time || kfs.len() == 1 {
-        return kfs[0].value;
-    }
-    for w in kfs.windows(2) {
-        if t <= w[1].time {
-            let dt = (w[1].time - w[0].time).max(1e-5);
-            let a = ((t - w[0].time) / dt).clamp(0.0, 1.0);
-            return [
-                w[0].value[0] + (w[1].value[0] - w[0].value[0]) * a,
-                w[0].value[1] + (w[1].value[1] - w[0].value[1]) * a,
-                w[0].value[2] + (w[1].value[2] - w[0].value[2]) * a,
-            ];
-        }
-    }
-    kfs[kfs.len() - 1].value
-}
-
-fn apply_astemir_anim(anim: &AstemirAnim, age_sec: f32, weight: f32, p: &mut Poses) {
-    if weight <= 0.001 || anim.length <= 0.0 {
+fn apply_astemir_anim(
+    anim: &AstemirAnim,
+    age_sec: f32,
+    weight: f32,
+    ctx: &MolangContext,
+    p: &mut Poses,
+) {
+    if weight <= 0.001 {
         return;
     }
-    let t = if anim.r#loop.as_deref() == Some("loop") {
-        age_sec.rem_euclid(anim.length)
-    } else {
-        age_sec.min(anim.length)
-    };
+    let t = anim_eval_time(anim, age_sec);
+    let mut local_ctx = *ctx;
+    local_ctx.anim_time = t;
     for (bone, ba) in &anim.bones {
+        if let Some(vis) = sample_showing(&ba.showing, t, &local_ctx) {
+            p.visible(bone, vis);
+        }
         if !ba.rotation.is_empty() {
-            let r = sample_keyframes(&ba.rotation, t);
+            let r = sample_keyframes(&ba.rotation, t, &local_ctx);
             let pose = p.get(bone);
             pose[3] += r[0].to_radians() * weight;
             pose[4] -= r[1].to_radians() * weight;
             pose[5] -= r[2].to_radians() * weight;
         }
         if !ba.position.is_empty() {
-            let pos = sample_keyframes(&ba.position, t);
+            let pos = sample_keyframes(&ba.position, t, &local_ctx);
             let pose = p.get(bone);
             pose[0] += pos[0] * weight;
             pose[1] -= pos[1] * weight;
             pose[2] += pos[2] * weight;
         }
         if !ba.scale.is_empty() {
-            let sc = sample_keyframes(&ba.scale, t);
+            let sc = sample_keyframes(&ba.scale, t, &local_ctx);
             let pose = p.get(bone);
             pose[6] *= 1.0 + (sc[0] - 1.0) * weight;
             pose[7] *= 1.0 + (sc[1] - 1.0) * weight;
@@ -456,7 +1517,966 @@ fn apply_astemir_anim(anim: &AstemirAnim, age_sec: f32, weight: f32, p: &mut Pos
     }
 }
 
-fn hide_state_bones(m: &Mob, p: &mut Poses) {
+/// Splits `"ns:models/attachable/foo"` or `"ns:foo"` into `(ns, rel)` relative to `models/` or `animations/`.
+pub fn split_asset_key<'a>(asset: &'a str, strip_prefix: &str) -> (&'a str, &'a str) {
+    let (ns, rest) = asset.split_once(':').unwrap_or(("minecraft", asset));
+    let rel = rest.strip_prefix(strip_prefix).unwrap_or(rest);
+    (ns, rel)
+}
+
+/// Dynamically loads a compiled Astemir model (`assets/<ns>/models/<rel>.{astemirmodel,json}`)
+/// using the synced `ResourceSource`.
+pub fn model_by_key(namespace: &str, relative_path: &str) -> Option<Arc<Part>> {
+    load_compiled_model(namespace, relative_path, None).map(|c| c.part.clone())
+}
+
+/// Loads a compiled Astemir model directly from `source` without touching the global cache.
+pub fn model_by_key_from_source(
+    source: &ResourceSource,
+    namespace: &str,
+    relative_path: &str,
+) -> Option<Arc<Part>> {
+    load_compiled_model_from_source_opt(Some(source), namespace, relative_path, None)
+        .map(|c| c.part.clone())
+}
+
+/// Applies `"visible": false` defaults from a compiled Astemir model onto `Poses`.
+pub fn apply_default_visibility(namespace: &str, relative_path: &str, p: &mut Poses) {
+    if let Some(compiled) = load_compiled_model(namespace, relative_path, None) {
+        for bone in &compiled.default_hidden_bones {
+            p.visible(bone, false);
+        }
+    }
+}
+
+/// Applies `"visible": false` defaults directly from `source`.
+pub fn apply_default_visibility_from_source(
+    source: &ResourceSource,
+    namespace: &str,
+    relative_path: &str,
+    p: &mut Poses,
+) {
+    if let Some(compiled) =
+        load_compiled_model_from_source_opt(Some(source), namespace, relative_path, None)
+    {
+        for bone in &compiled.default_hidden_bones {
+            p.visible(bone, false);
+        }
+    }
+}
+
+/// Applies a named animation clip from a model (`assets/<ns>/models/<rel>.{astemirmodel,json}`).
+pub fn apply_model_anim(
+    namespace: &str,
+    relative_path: &str,
+    anim_name: &str,
+    age_sec: f32,
+    weight: f32,
+    ctx: &MolangContext,
+    p: &mut Poses,
+) -> bool {
+    let Some(compiled) = load_compiled_model(namespace, relative_path, None) else {
+        return false;
+    };
+    let Some(anim) = compiled.anims.get(anim_name) else {
+        return false;
+    };
+    apply_astemir_anim(anim, age_sec, weight, ctx, p);
+    true
+}
+
+/// Sampling parameters for [`apply_model_anim_from_source`].
+#[derive(Clone, Copy, Debug)]
+pub struct AnimSampleParams<'a> {
+    pub age_sec: f32,
+    pub weight: f32,
+    pub ctx: &'a MolangContext,
+}
+
+/// Applies a named animation clip from a model read directly from `source`.
+pub fn apply_model_anim_from_source(
+    source: &ResourceSource,
+    namespace: &str,
+    relative_path: &str,
+    anim_name: &str,
+    sample: &AnimSampleParams<'_>,
+    p: &mut Poses,
+) -> bool {
+    let Some(compiled) =
+        load_compiled_model_from_source_opt(Some(source), namespace, relative_path, None)
+    else {
+        return false;
+    };
+    let Some(anim) = compiled.anims.get(anim_name) else {
+        return false;
+    };
+    apply_astemir_anim(anim, sample.age_sec, sample.weight, sample.ctx, p);
+    true
+}
+
+/// Applies a named player animation clip from `assets/<ns>/animations/<rel>.{astemiranim,json}`.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_player_anim(
+    namespace: &str,
+    relative_path: &str,
+    anim_name: &str,
+    age_sec: f32,
+    weight: f32,
+    mirror: bool,
+    exclude_legs: bool,
+    ctx: &MolangContext,
+    p: &mut Poses,
+) -> bool {
+    let Some(anims) = load_player_anims(namespace, relative_path, None) else {
+        return false;
+    };
+    let Some(anim) = anims.get(anim_name) else {
+        return false;
+    };
+    apply_player_astemir_anim(anim, age_sec, weight, mirror, exclude_legs, ctx, p);
+    true
+}
+
+/// Applies a named player animation clip directly from `source`.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_player_anim_from_source(
+    source: &ResourceSource,
+    namespace: &str,
+    relative_path: &str,
+    anim_name: &str,
+    age_sec: f32,
+    weight: f32,
+    mirror: bool,
+    exclude_legs: bool,
+    ctx: &MolangContext,
+    p: &mut Poses,
+) -> bool {
+    let Some(anims) =
+        load_player_anims_from_source_opt(Some(source), namespace, relative_path, None)
+    else {
+        return false;
+    };
+    let Some(anim) = anims.get(anim_name) else {
+        return false;
+    };
+    apply_player_astemir_anim(anim, age_sec, weight, mirror, exclude_legs, ctx, p);
+    true
+}
+
+// ============================================================================
+// Generic 3D Attachable Registry & Pose Evaluation (M1_3 F2.2)
+// ============================================================================
+
+/// Which hand slot(s) an attachable occupies and how bones map to hands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttachableMode {
+    /// Single-slot item attached to whichever hand holds it.
+    SingleHand { mirror_left: bool },
+    /// Dual-hand attachable (e.g. `therimoss_claws`):
+    /// - 1P main-hand draws `main_bone` + `fp_off_bone` (hiding `off_bone`).
+    /// - 1P offhand draws `fp_off_bone` (hiding `main_bone` + `off_bone`).
+    /// - 3P draws `main_bone` on main/right arm and `off_bone` on off/left arm (hiding `fp_off_bone`).
+    DualHand {
+        main_bone: &'static str,
+        off_bone: &'static str,
+        fp_off_bone: &'static str,
+    },
+}
+
+/// Animation clip names for an attachable's own model and optional player `.astemiranim`.
+#[derive(Clone, Debug, Default)]
+pub struct AttachableAnims {
+    pub fp_hold: &'static str,
+    pub fp_use: Option<&'static str>,
+    pub fp_release: Option<&'static str>,
+    pub fp_attack: &'static [&'static str],
+    pub fp_spin: Option<&'static str>,
+    pub tp_hold: &'static str,
+    pub tp_use: Option<&'static str>,
+    pub tp_release: Option<&'static str>,
+    pub player_anim_asset: Option<&'static str>,
+    pub player_use: Option<&'static str>,
+    pub player_release: Option<&'static str>,
+    pub player_attack: &'static [&'static str],
+    pub player_spin: Option<&'static str>,
+    pub player_slide: Option<&'static str>,
+}
+
+/// Dynamic context passed when resolving attachable animation state and visibility.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AttachableCtx<'a> {
+    pub item_id: &'a str,
+    pub off_hand: bool,
+    pub left_arm: bool,
+    pub first_person: bool,
+    pub age_sec: f32,
+    pub swing: f32,
+    pub swing_variant: u8,
+    pub using: bool,
+    pub ticks_used: f32,
+    pub use_duration: f32,
+    pub action_timer_sec: f32,
+    pub sliding: bool,
+    pub sneaking: bool,
+    pub head_pitch: f32,
+    pub head_yaw: f32,
+}
+
+pub struct AttachableSpec {
+    pub id: &'static str,
+    pub items: Vec<(&'static str, &'static str)>,
+    pub emissive_sprite: Option<&'static str>,
+    pub model_asset: &'static str,
+    pub mode: AttachableMode,
+    pub anims: AttachableAnims,
+    pub fp_offset: [f32; 3],
+    pub fp_rotation: [f32; 3],
+    pub tp_offset: [f32; 3],
+    pub tp_rotation: [f32; 3],
+    pub suppress_fp_vanilla_motion: bool,
+    pub hides_other_hand_on_use: bool,
+    pub pose_hook: Option<fn(&AttachableCtx<'_>, &mut Poses)>,
+}
+
+#[derive(Default)]
+struct AttachableRegistry {
+    specs: Vec<Arc<AttachableSpec>>,
+    by_item: HashMap<&'static str, (Arc<AttachableSpec>, &'static str)>,
+    defaults_seeded: bool,
+}
+
+static ATTACHABLES: OnceLock<RwLock<AttachableRegistry>> = OnceLock::new();
+
+fn attachable_registry() -> &'static RwLock<AttachableRegistry> {
+    ATTACHABLES.get_or_init(|| RwLock::new(AttachableRegistry::default()))
+}
+
+fn insert_attachable_locked(reg: &mut AttachableRegistry, spec: AttachableSpec) {
+    let arc = Arc::new(spec);
+    if let Some(pos) = reg.specs.iter().position(|s| s.id == arc.id) {
+        let old = reg.specs.remove(pos);
+        for (item_id, _) in &old.items {
+            reg.by_item.remove(item_id);
+        }
+    }
+    for &(item_id, sprite) in &arc.items {
+        reg.by_item.insert(item_id, (arc.clone(), sprite));
+    }
+    reg.specs.push(arc);
+}
+
+/// Seeds built-in default attachables (`ec_ad:therimoss_claws`) lazily once.
+pub fn ensure_default_attachables() {
+    {
+        let guard = attachable_registry()
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.defaults_seeded {
+            return;
+        }
+    }
+    let mut guard = attachable_registry()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.defaults_seeded {
+        return;
+    }
+    guard.defaults_seeded = true;
+    let therimoss_claws = AttachableSpec {
+        id: "ec_ad:therimoss_claws",
+        items: vec![
+            (
+                "ec_ad:theri_claw_copper",
+                "ec_ad:attachable/theri_claw_copper",
+            ),
+            ("ec_ad:theri_claw_iron", "ec_ad:attachable/theri_claw_iron"),
+            ("ec_ad:theri_claw_gold", "ec_ad:attachable/theri_claw_gold"),
+            (
+                "ec_ad:theri_claw_diamond",
+                "ec_ad:attachable/theri_claw_diamond",
+            ),
+            (
+                "ec_ad:theri_claw_netherite",
+                "ec_ad:attachable/theri_claw_netherite",
+            ),
+        ],
+        emissive_sprite: None,
+        model_asset: "ec_ad:models/attachable/therimoss_claws",
+        mode: AttachableMode::DualHand {
+            main_bone: "main_hand_theri_claws",
+            off_bone: "off_hand_theri_claws",
+            fp_off_bone: "off_hand_first_person",
+        },
+        anims: AttachableAnims {
+            fp_hold: "hold_first_person",
+            fp_use: None,
+            fp_release: None,
+            fp_attack: &["attack_first_person"],
+            fp_spin: None,
+            tp_hold: "hold_third_person",
+            tp_use: None,
+            tp_release: None,
+            player_anim_asset: Some("ec_ad:animations/player/attachable/therimoss_claws"),
+            player_use: None,
+            player_release: None,
+            player_attack: &["theri_claws.attack_third_person"],
+            player_spin: None,
+            player_slide: Some("theri_claws.slide_third_person"),
+        },
+        fp_offset: [0.0, 0.0, 0.0],
+        fp_rotation: [0.0, 90.0, 0.0],
+        tp_offset: [0.0, 0.55, 0.0],
+        tp_rotation: [90.0, 0.0, 0.0],
+        suppress_fp_vanilla_motion: true,
+        hides_other_hand_on_use: false,
+        pose_hook: None,
+    };
+    if !guard.specs.iter().any(|s| s.id == therimoss_claws.id) {
+        insert_attachable_locked(&mut guard, therimoss_claws);
+    }
+    let extra_attachables = [
+        AttachableSpec {
+            id: "ec_ad:chorus_scythe",
+            items: vec![("ec_ad:chorus_scythe", "ec_ad:attachable/chorus_scythe")],
+            emissive_sprite: None,
+            model_asset: "ec_ad:models/attachable/chorus_scythe",
+            mode: AttachableMode::SingleHand { mirror_left: true },
+            anims: AttachableAnims {
+                fp_hold: "hold_first_person",
+                fp_use: None,
+                fp_release: None,
+                fp_attack: &["attack_1_first_person", "attack_2_first_person"],
+                fp_spin: Some("spin_first_person"),
+                tp_hold: "hold_third_person",
+                tp_use: None,
+                tp_release: None,
+                player_anim_asset: Some("ec_ad:animations/player/attachable/chorus_scythe"),
+                player_use: None,
+                player_release: None,
+                player_attack: &["chorus_scythe.attack_1", "chorus_scythe.attack_2"],
+                player_spin: Some("chorus_scythe.spin"),
+                player_slide: None,
+            },
+            fp_offset: [0.0, 0.0, 0.0],
+            fp_rotation: [0.0, 90.0, 0.0],
+            tp_offset: [0.0, 0.5, 0.0],
+            tp_rotation: [90.0, 0.0, 0.0],
+            suppress_fp_vanilla_motion: true,
+            hides_other_hand_on_use: false,
+            pose_hook: None,
+        },
+        AttachableSpec {
+            id: "ec_ad:lush_mace",
+            items: vec![("ec_ad:lush_mace", "ec_ad:attachable/lushsaur_mace")],
+            emissive_sprite: None,
+            model_asset: "ec_ad:models/attachable/lushsaur_mace",
+            mode: AttachableMode::SingleHand { mirror_left: true },
+            anims: AttachableAnims {
+                fp_hold: "hold_first_person",
+                fp_use: None,
+                fp_release: None,
+                fp_attack: &["attack_first_person"],
+                fp_spin: Some("spin_first_person"),
+                tp_hold: "hold_third_person",
+                tp_use: None,
+                tp_release: None,
+                player_anim_asset: Some("ec_ad:animations/player/attachable/lushsaur_mace"),
+                player_use: None,
+                player_release: None,
+                player_attack: &["lushsaur_mace.attack"],
+                player_spin: Some("lushsaur_mace.spin"),
+                player_slide: None,
+            },
+            fp_offset: [0.0, 0.0, 0.0],
+            fp_rotation: [0.0, 90.0, 0.0],
+            tp_offset: [0.0, 0.5, 0.0],
+            tp_rotation: [90.0, 0.0, 0.0],
+            suppress_fp_vanilla_motion: true,
+            hides_other_hand_on_use: false,
+            pose_hook: None,
+        },
+        AttachableSpec {
+            id: "ec_ad:rib_bow",
+            items: vec![("ec_ad:rib_bow", "ec_ad:attachable/rib_bow")],
+            emissive_sprite: None,
+            model_asset: "ec_ad:models/attachable/rib_bow",
+            mode: AttachableMode::SingleHand { mirror_left: true },
+            anims: AttachableAnims {
+                fp_hold: "hold_first_person",
+                fp_use: Some("charge_first_person"),
+                fp_release: Some("release_first_person"),
+                fp_attack: &[],
+                fp_spin: None,
+                tp_hold: "hold_third_person",
+                tp_use: Some("charge_third_person"),
+                tp_release: None,
+                player_anim_asset: Some("ec_ad:animations/player/attachable/rib_bow"),
+                player_use: Some("rib_bow.charge"),
+                player_release: Some("rib_bow.release"),
+                player_attack: &[],
+                player_spin: None,
+                player_slide: None,
+            },
+            fp_offset: [0.0, 0.0, 0.0],
+            fp_rotation: [0.0, 90.0, 0.0],
+            tp_offset: [0.0, 0.5, 0.0],
+            tp_rotation: [90.0, 0.0, 0.0],
+            suppress_fp_vanilla_motion: true,
+            hides_other_hand_on_use: true,
+            pose_hook: None,
+        },
+        AttachableSpec {
+            id: "ec_ad:scorching_horn",
+            items: vec![("ec_ad:scorching_horn", "ec_ad:attachable/scorching_horn")],
+            emissive_sprite: Some("ec_ad:attachable/glow"),
+            model_asset: "ec_ad:models/attachable/scorching_horn",
+            mode: AttachableMode::SingleHand { mirror_left: true },
+            anims: AttachableAnims {
+                fp_hold: "hold_first_person",
+                fp_use: Some("use_first_person"),
+                fp_release: None,
+                fp_attack: &[],
+                fp_spin: None,
+                tp_hold: "hold_third_person",
+                tp_use: Some("use_third_person"),
+                tp_release: None,
+                player_anim_asset: Some("ec_ad:animations/player/attachable/scorching_horn"),
+                player_use: Some("scorching_horn.blow_third_person"),
+                player_release: None,
+                player_attack: &[],
+                player_spin: None,
+                player_slide: None,
+            },
+            fp_offset: [0.0, 0.0, 0.0],
+            fp_rotation: [0.0, 90.0, 0.0],
+            tp_offset: [0.0, 0.5, 0.0],
+            tp_rotation: [90.0, 0.0, 0.0],
+            suppress_fp_vanilla_motion: true,
+            hides_other_hand_on_use: false,
+            pose_hook: None,
+        },
+        AttachableSpec {
+            id: "ec_ad:sculk_bow",
+            items: vec![("ec_ad:sculk_bow", "ec_ad:attachable/sculk_bow")],
+            emissive_sprite: None,
+            model_asset: "ec_ad:models/attachable/sculk_bow",
+            mode: AttachableMode::SingleHand { mirror_left: true },
+            anims: AttachableAnims {
+                fp_hold: "first_person_hold",
+                fp_use: Some("first_person_charge"),
+                fp_release: Some("first_person_release"),
+                fp_attack: &[],
+                fp_spin: None,
+                tp_hold: "third_person_hold",
+                tp_use: Some("third_person_charge"),
+                tp_release: Some("third_person_release"),
+                player_anim_asset: Some("ec_ad:animations/player/attachable/sculk_bow"),
+                player_use: Some("sculk_bow.charge"),
+                player_release: Some("sculk_bow.release"),
+                player_attack: &[],
+                player_spin: None,
+                player_slide: None,
+            },
+            fp_offset: [0.0, 0.0, 0.0],
+            fp_rotation: [0.0, 90.0, 0.0],
+            tp_offset: [0.0, 0.5, 0.0],
+            tp_rotation: [90.0, 0.0, 0.0],
+            suppress_fp_vanilla_motion: true,
+            hides_other_hand_on_use: true,
+            pose_hook: None,
+        },
+    ];
+    for spec in extra_attachables {
+        if !guard.specs.iter().any(|s| s.id == spec.id) {
+            insert_attachable_locked(&mut guard, spec);
+        }
+    }
+}
+
+/// Registers or replaces an `AttachableSpec` by `spec.id`.
+pub fn register_attachable(spec: AttachableSpec) {
+    ensure_default_attachables();
+    let mut guard = attachable_registry()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    insert_attachable_locked(&mut guard, spec);
+}
+
+/// Looks up an attachable specification and atlas sprite key by item ID.
+pub fn lookup_attachable(item_id: &str) -> Option<(Arc<AttachableSpec>, &'static str)> {
+    ensure_default_attachables();
+    let guard = attachable_registry()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard
+        .by_item
+        .get(item_id)
+        .map(|(spec, sprite)| (spec.clone(), *sprite))
+}
+
+fn load_attachable_compiled(spec: &AttachableSpec) -> Option<Arc<CompiledAstemir>> {
+    let (ns, rel) = split_asset_key(spec.model_asset, "models/");
+    let fallback = if ns == "ec_ad" && rel == "attachable/therimoss_claws" {
+        Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/therimoss_claws.json"
+        ))
+    } else {
+        None
+    };
+    load_compiled_model(ns, rel, fallback)
+}
+
+/// Resolves the compiled `Part` tree for an attachable using the synced `ResourceSource`
+/// (with embedded fallback for `therimoss_claws`).
+pub fn attachable_model(spec: &AttachableSpec) -> Option<Arc<Part>> {
+    load_attachable_compiled(spec).map(|c| c.part.clone())
+}
+
+fn apply_attachable_default_visibility(compiled: &CompiledAstemir, poses: &mut Poses) {
+    for bone in &compiled.default_hidden_bones {
+        poses.visible(bone, false);
+    }
+}
+
+fn molang_ctx_from_attachable(ctx: &AttachableCtx<'_>) -> MolangContext {
+    MolangContext {
+        anim_time: ctx.age_sec,
+        life_time: ctx.age_sec,
+        target_x_rotation: ctx.head_pitch,
+        target_y_rotation: ctx.head_yaw,
+        is_sneaking: if ctx.sneaking { 1.0 } else { 0.0 },
+        lerp_yaw: 0.0,
+    }
+}
+
+fn mirror_attachable_poses_left(model: &Part, poses: &mut Poses) {
+    fn walk(part: &Part, is_root: bool, poses: &mut Poses) {
+        if !is_root {
+            let p = poses.get(&part.name);
+            p[0] = -p[0];
+            p[4] = -p[4];
+            p[5] = -p[5];
+        }
+        for c in &part.children {
+            walk(c, false, poses);
+        }
+    }
+    walk(model, true, poses);
+}
+
+/// Poses an attachable model for first-person rendering.
+pub fn pose_attachable_first_person(
+    spec: &AttachableSpec,
+    ctx: &AttachableCtx<'_>,
+    poses: &mut Poses,
+) {
+    let Some(compiled) = load_attachable_compiled(spec) else {
+        return;
+    };
+    apply_attachable_default_visibility(&compiled, poses);
+    let mctx = molang_ctx_from_attachable(ctx);
+
+    let clip_and_time: Option<(&str, f32)> = if ctx.action_timer_sec > 0.0
+        && let Some(spin) = spec.anims.fp_spin
+        && compiled.anims.contains_key(spin)
+    {
+        Some((spin, ctx.action_timer_sec))
+    } else if ctx.swing > 0.0 && !spec.anims.fp_attack.is_empty() {
+        let clip = spec.anims.fp_attack[(ctx.swing_variant as usize) % spec.anims.fp_attack.len()];
+        compiled
+            .anims
+            .get(clip)
+            .map(|a| (clip, ctx.swing * a.length))
+    } else if ctx.using
+        && let Some(use_clip) = spec.anims.fp_use
+        && let Some(a) = compiled.anims.get(use_clip)
+    {
+        let frac = if ctx.use_duration > 0.0 {
+            (ctx.ticks_used / ctx.use_duration).clamp(0.0, 1.0)
+        } else {
+            (ctx.ticks_used / 20.0).clamp(0.0, 1.0)
+        };
+        let t = if a.length > 0.0 {
+            frac * a.length
+        } else {
+            ctx.ticks_used / 20.0
+        };
+        Some((use_clip, t))
+    } else if ctx.action_timer_sec > 0.0
+        && let Some(rel) = spec.anims.fp_release
+        && compiled.anims.contains_key(rel)
+    {
+        Some((rel, ctx.action_timer_sec))
+    } else {
+        None
+    };
+
+    if let Some((clip, time)) = clip_and_time
+        && let Some(anim) = compiled.anims.get(clip)
+    {
+        apply_astemir_anim(anim, time, 1.0, &mctx, poses);
+    } else if let Some(hold) = compiled.anims.get(spec.anims.fp_hold) {
+        apply_astemir_anim(hold, ctx.age_sec, 1.0, &mctx, poses);
+    }
+
+    match spec.mode {
+        AttachableMode::DualHand {
+            main_bone,
+            off_bone,
+            fp_off_bone,
+        } => {
+            poses.visible(off_bone, false);
+            if ctx.off_hand {
+                poses.visible(main_bone, false);
+                poses.visible(fp_off_bone, true);
+            }
+        }
+        AttachableMode::SingleHand { .. } => {
+            // 1P view-X mirroring is applied by the hand transform in frame_geometry.rs.
+        }
+    }
+
+    if let Some(hook) = spec.pose_hook {
+        hook(ctx, poses);
+    }
+}
+
+/// Poses an attachable model for third-person rendering.
+/// For `DualHand`, pass `draw_off_arm_for_dual = false` for the main arm and `true` for the off arm.
+pub fn pose_attachable_third_person(
+    spec: &AttachableSpec,
+    ctx: &AttachableCtx<'_>,
+    draw_off_arm_for_dual: bool,
+    poses: &mut Poses,
+) {
+    let Some(compiled) = load_attachable_compiled(spec) else {
+        return;
+    };
+    apply_attachable_default_visibility(&compiled, poses);
+    let mctx = molang_ctx_from_attachable(ctx);
+
+    let clip_and_time: Option<(&str, f32)> = if ctx.using
+        && let Some(use_clip) = spec.anims.tp_use
+        && let Some(a) = compiled.anims.get(use_clip)
+    {
+        let frac = if ctx.use_duration > 0.0 {
+            (ctx.ticks_used / ctx.use_duration).clamp(0.0, 1.0)
+        } else {
+            (ctx.ticks_used / 20.0).clamp(0.0, 1.0)
+        };
+        let t = if a.length > 0.0 {
+            frac * a.length
+        } else {
+            ctx.ticks_used / 20.0
+        };
+        Some((use_clip, t))
+    } else if ctx.action_timer_sec > 0.0
+        && let Some(rel) = spec.anims.tp_release
+        && compiled.anims.contains_key(rel)
+    {
+        Some((rel, ctx.action_timer_sec))
+    } else {
+        None
+    };
+
+    if let Some((clip, time)) = clip_and_time
+        && let Some(anim) = compiled.anims.get(clip)
+    {
+        apply_astemir_anim(anim, time, 1.0, &mctx, poses);
+    } else if let Some(hold) = compiled.anims.get(spec.anims.tp_hold) {
+        apply_astemir_anim(hold, ctx.age_sec, 1.0, &mctx, poses);
+    }
+
+    match spec.mode {
+        AttachableMode::DualHand {
+            main_bone,
+            off_bone,
+            fp_off_bone,
+        } => {
+            poses.visible(fp_off_bone, false);
+            if draw_off_arm_for_dual {
+                poses.visible(main_bone, false);
+                poses.visible(off_bone, true);
+            } else {
+                poses.visible(off_bone, false);
+                poses.visible(main_bone, true);
+            }
+        }
+        AttachableMode::SingleHand { mirror_left } => {
+            if mirror_left && ctx.left_arm {
+                mirror_attachable_poses_left(&compiled.part, poses);
+            }
+        }
+    }
+
+    if let Some(hook) = spec.pose_hook {
+        hook(ctx, poses);
+    }
+}
+
+fn load_player_attachable_anims(
+    spec: &AttachableSpec,
+) -> Option<Arc<HashMap<String, AstemirAnim>>> {
+    let asset = spec.anims.player_anim_asset?;
+    let (ns, rel) = split_asset_key(asset, "animations/");
+    let fallback = if ns == "ec_ad" && rel == "player/attachable/therimoss_claws" {
+        Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/therimoss_claws.astemiranim"
+        ))
+    } else {
+        None
+    };
+    load_player_anims(ns, rel, fallback)
+}
+
+/// Applies third-person player attachable animations (`animations/player/attachable/*.astemiranim`)
+/// for both local and remote players. Fast-paths out immediately if neither hand holds a registered
+/// attachable.
+pub fn anim_player_attachables(m: &Mob, s: &State, p: &mut Poses) {
+    let main_spec = m.extra.main_hand_id().and_then(lookup_attachable);
+    let off_spec = m.extra.off_hand_id().and_then(lookup_attachable);
+    if main_spec.is_none() && off_spec.is_none() {
+        return;
+    }
+
+    let age_sec = s.age / 20.0;
+    let mctx = MolangContext {
+        anim_time: age_sec,
+        life_time: age_sec,
+        target_x_rotation: s.x_rot,
+        target_y_rotation: s.y_rot,
+        is_sneaking: if m.extra.crouching { 1.0 } else { 0.0 },
+        lerp_yaw: 0.0,
+    };
+
+    let main_dual_id = main_spec
+        .as_ref()
+        .filter(|(spec, _)| matches!(spec.mode, AttachableMode::DualHand { .. }))
+        .map(|(spec, _)| spec.id);
+    let mut applied_slides: Vec<(&'static str, &'static str)> = Vec::new();
+    let swing_right = m.extra.swing_right_arm.unwrap_or(!m.main_arm_left());
+
+    for (off_hand, maybe_entry) in [(false, main_spec), (true, off_spec)] {
+        let Some((spec, _)) = maybe_entry else {
+            continue;
+        };
+        if off_hand
+            && matches!(spec.mode, AttachableMode::DualHand { .. })
+            && main_dual_id == Some(spec.id)
+        {
+            continue;
+        }
+        let Some(anims) = load_player_attachable_anims(&spec) else {
+            continue;
+        };
+        let left_arm = off_hand != m.main_arm_left();
+        let mirror = match spec.mode {
+            AttachableMode::SingleHand { mirror_left } => mirror_left && left_arm,
+            AttachableMode::DualHand { .. } => false,
+        };
+        let using_this = m.extra.using_item > 0 && m.extra.using_off_hand == off_hand;
+        let swing_this = s.swing > 0.0 && (swing_right != left_arm);
+        let sliding = m.extra.ints[7] == 2
+            || (m.extra.crouching
+                && !m.extra.passenger
+                && (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z) > 0.01);
+
+        if using_this
+            && let Some(use_clip) = spec.anims.player_use
+            && let Some(anim) = anims.get(use_clip)
+        {
+            let dur = m.extra.ints[5].max(1) as f32;
+            let frac = (m.extra.using_item as f32 / dur).clamp(0.0, 1.0);
+            let time = if anim.length > 0.0 {
+                frac * anim.length
+            } else {
+                m.extra.using_item as f32 / 20.0
+            };
+            apply_player_astemir_anim(anim, time, 1.0, mirror, true, &mctx, p);
+        } else if swing_this && !spec.anims.player_attack.is_empty() {
+            let clip = spec.anims.player_attack[0];
+            if let Some(anim) = anims.get(clip) {
+                let time = if anim.length > 0.0 {
+                    s.swing * anim.length
+                } else {
+                    age_sec
+                };
+                apply_player_astemir_anim(anim, time, 1.0, mirror, true, &mctx, p);
+            }
+        } else if sliding
+            && let Some(slide_clip) = spec.anims.player_slide
+            && let Some(anim_asset) = spec.anims.player_anim_asset
+            && !applied_slides.contains(&(anim_asset, slide_clip))
+            && let Some(anim) = anims.get(slide_clip)
+        {
+            applied_slides.push((anim_asset, slide_clip));
+            apply_player_astemir_anim(anim, age_sec, 0.3, mirror, true, &mctx, p);
+        }
+    }
+}
+
+/// Applies Archie's Dinosaurs `player/riding/<dino>.astemiranim` onto a riding player's `Poses`.
+/// `m.extra.ints[6]` encodes `(dino_id << 4) | state`:
+/// - `dino_id == 0`: `therimoss` (backward-compatible with raw `1..=12` values)
+/// - `dino_id == 1`: `lushsaur`
+/// - `dino_id == 2`: `obsidiceratops`
+/// - `dino_id == 3`: `coralosaur`
+/// - `dino_id == 4`: `chorusoatl`
+pub fn anim_player_therimoss(m: &Mob, s: &State, p: &mut Poses) {
+    let packed = m.extra.ints[6];
+    let dino_id = (packed >> 4) & 0xF;
+    let state = packed & 0xF;
+    let (asset_path, fallback, anim_name, idle_name) = match dino_id {
+        1 => (
+            "player/riding/lushsaur",
+            include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/riding/lushsaur.astemiranim"
+            ),
+            match state {
+                2 => "lushsaur.walk",
+                3 => "lushsaur.run",
+                7 => "lushsaur.attack1_trigger",
+                8 => "lushsaur.death",
+                9 => "lushsaur.roar",
+                10 => "lushsaur.eat",
+                _ => "lushsaur.idle",
+            },
+            "lushsaur.idle",
+        ),
+        2 => (
+            "player/riding/obsidiceratops",
+            include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/riding/obsidiceratops.astemiranim"
+            ),
+            match state {
+                2 => "obsidiceratops.walk",
+                3 => "obsidiceratops.run",
+                7 => "obsidiceratops.attack1_trigger",
+                8 => "obsidiceratops.death",
+                9 => "obsidiceratops.charge",
+                10 => "obsidiceratops.eat",
+                _ => "obsidiceratops.idle",
+            },
+            "obsidiceratops.idle",
+        ),
+        3 => (
+            "player/riding/coralosaur",
+            include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/riding/coralosaur.astemiranim"
+            ),
+            match state {
+                2 | 3 => "coralosaur.swim",
+                7 => "coralosaur.bite_trigger",
+                8 => "coralosaur.death",
+                9 => "coralosaur.special",
+                _ => "coralosaur.idle",
+            },
+            "coralosaur.idle",
+        ),
+        4 => (
+            "player/riding/chorusoatl",
+            include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/riding/chorusoatl.astemiranim"
+            ),
+            match state {
+                2 => "chorusoatl.walk",
+                3 | 5 => "chorusoatl.fly1",
+                6 => "chorusoatl.fly_idle",
+                7 => "chorusoatl.attack1_trigger",
+                8 => "chorusoatl.death_ground",
+                9 => "chorusoatl.scream",
+                _ => "chorusoatl.idle",
+            },
+            "chorusoatl.idle",
+        ),
+        _ => (
+            "player/riding/therimoss",
+            include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/riding/therimoss.astemiranim"
+            ),
+            match state {
+                2 => "therimoss.walk",
+                3 => "therimoss.run",
+                4 => "therimoss.climb_up",
+                5 => "therimoss.jump",
+                6 => "therimoss.fall_idle",
+                7 => "therimoss.melee_trigger",
+                8 => "therimoss.death",
+                9 => "therimoss.beak",
+                10 => "therimoss.throw_trigger",
+                11 => "therimoss.climb_down",
+                12 => "therimoss.climb_idle",
+                13 => "therimoss_player.eat",
+                _ => "therimoss.idle",
+            },
+            "therimoss.idle",
+        ),
+    };
+    let Some(anims) = load_player_anims("ec_ad", asset_path, Some(fallback)) else {
+        return;
+    };
+    // Clear vanilla humanoid riding offsets so Astemir's riding pose drives torso/limbs cleanly.
+    for part in ["body", "right_arm", "left_arm", "right_leg", "left_leg"] {
+        let pose = p.get(part);
+        pose[3] = 0.0;
+        pose[4] = 0.0;
+        pose[5] = 0.0;
+    }
+    let ctx = MolangContext {
+        anim_time: s.age / 20.0,
+        life_time: s.age / 20.0,
+        target_x_rotation: s.x_rot,
+        target_y_rotation: s.y_rot,
+        is_sneaking: if m.extra.crouching { 1.0 } else { 0.0 },
+        lerp_yaw: 0.0,
+    };
+    if let Some(anim) = anims.get(anim_name).or_else(|| anims.get(idle_name)) {
+        apply_player_astemir_anim(anim, s.age / 20.0, 1.0, false, false, &ctx, p);
+    }
+}
+
+/// Applies Archie's Dinosaurs `player/attachable/therimoss_claws.astemiranim` onto a player's `Poses`.
+pub fn anim_player_theri_claws(m: &Mob, s: &State, p: &mut Poses) {
+    let fallback = include_str!(
+        "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/therimoss_claws.astemiranim"
+    );
+    let Some(anims) =
+        load_player_anims("ec_ad", "player/attachable/therimoss_claws", Some(fallback))
+    else {
+        return;
+    };
+    let ctx = MolangContext {
+        anim_time: s.age / 20.0,
+        life_time: s.age / 20.0,
+        target_x_rotation: s.x_rot,
+        target_y_rotation: s.y_rot,
+        is_sneaking: if m.extra.crouching { 1.0 } else { 0.0 },
+        lerp_yaw: 0.0,
+    };
+    match m.extra.ints[7] {
+        1 => {
+            if let Some(anim) = anims.get("theri_claws.attack_third_person") {
+                let time = if s.swing > 0.0 {
+                    s.swing * anim.length
+                } else {
+                    s.age / 20.0
+                };
+                apply_player_astemir_anim(anim, time, 1.0, false, true, &ctx, p);
+            }
+        }
+        2 => {
+            if let Some(anim) = anims.get("theri_claws.slide_third_person") {
+                apply_player_astemir_anim(anim, s.age / 20.0, 0.3, false, true, &ctx, p);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn hide_state_bones(m: &Mob, compiled: &CompiledAstemir, p: &mut Poses) {
+    for bone in &compiled.default_hidden_bones {
+        p.visible(bone, false);
+    }
     p.visible("vfx", false);
     if !m.extra.saddled() {
         for bone in [
@@ -472,22 +2492,40 @@ fn hide_state_bones(m: &Mob, p: &mut Poses) {
     }
 }
 
-fn lushsaur_compiled(baby: bool) -> &'static CompiledAstemir {
-    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
-    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
-    if baby {
-        BABY.get_or_init(|| {
-            compile_astemir(include_str!(
-                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/lushsaur_baby.json"
-            ))
-        })
-    } else {
-        ADULT.get_or_init(|| {
-            compile_astemir(include_str!(
-                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/lushsaur.json"
-            ))
-        })
+fn mob_molang_ctx(m: &Mob, s: &State) -> MolangContext {
+    MolangContext {
+        anim_time: s.age / 20.0,
+        life_time: s.age / 20.0,
+        target_x_rotation: s.x_rot,
+        target_y_rotation: s.y_rot,
+        is_sneaking: if m.extra.crouching { 1.0 } else { 0.0 },
+        lerp_yaw: 0.0,
     }
+}
+
+fn lushsaur_compiled(baby: bool) -> Arc<CompiledAstemir> {
+    if baby {
+        load_compiled_model(
+            "ec_ad",
+            "entity/lushsaur_baby",
+            Some(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/lushsaur_baby.json"
+            )),
+        )
+    } else {
+        load_compiled_model(
+            "ec_ad",
+            "entity/lushsaur",
+            Some(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/lushsaur.json"
+            )),
+        )
+    }
+    .unwrap_or_else(|| Arc::new(CompiledAstemir {
+        part: Arc::new(empty_part()),
+        anims: HashMap::new(),
+        default_hidden_bones: Vec::new(),
+    }))
 }
 
 pub fn lushsaur_model(baby: bool) -> Arc<Part> {
@@ -498,12 +2536,13 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = lushsaur_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
-    hide_state_bones(m, p);
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
 
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
         return;
     }
 
@@ -513,7 +2552,7 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
             .get("rest")
             .or_else(|| compiled.anims.get("idle"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, p);
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
     } else if s.speed > 0.08 {
         let run_name = if s.speed > 0.45 && compiled.anims.contains_key("run") {
@@ -523,10 +2562,10 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
         };
         if let Some(anim) = compiled.anims.get(run_name) {
             let w = (s.speed * 3.0).clamp(0.45, 1.0);
-            apply_astemir_anim(anim, s.pos * 0.25, w, p);
+            apply_astemir_anim(anim, s.pos * 0.25, w, &ctx, p);
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, p);
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
 
     if st.attack > 0.0
@@ -539,6 +2578,7 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
             anim,
             (5.0 - st.attack) * 0.12,
             (st.attack / 5.0).min(1.0),
+            &ctx,
             p,
         );
     }
@@ -546,35 +2586,48 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
 
-fn therimoss_compiled(baby: bool) -> &'static CompiledAstemir {
-    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
-    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
+fn therimoss_compiled(baby: bool) -> Arc<CompiledAstemir> {
     if baby {
-        BABY.get_or_init(|| {
-            compile_astemir(include_str!(
+        load_compiled_model(
+            "ec_ad",
+            "entity/therimoss_baby",
+            Some(include_str!(
                 "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/therimoss_baby.json"
-            ))
-        })
+            )),
+        )
     } else {
-        ADULT.get_or_init(|| {
-            compile_astemir(include_str!(
+        load_compiled_model(
+            "ec_ad",
+            "entity/therimoss",
+            Some(include_str!(
                 "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/therimoss.json"
-            ))
-        })
+            )),
+        )
     }
+    .unwrap_or_else(|| Arc::new(CompiledAstemir {
+        part: Arc::new(empty_part()),
+        anims: HashMap::new(),
+        default_hidden_bones: Vec::new(),
+    }))
 }
 
 pub fn therimoss_model(baby: bool) -> Arc<Part> {
     therimoss_compiled(baby).part.clone()
 }
 
-fn therimoss_projectile_compiled() -> &'static CompiledAstemir {
-    static MODEL: OnceLock<CompiledAstemir> = OnceLock::new();
-    MODEL.get_or_init(|| {
-        compile_astemir(include_str!(
+fn therimoss_projectile_compiled() -> Arc<CompiledAstemir> {
+    load_compiled_model(
+        "ec_ad",
+        "entity/therimoss_projectile",
+        Some(include_str!(
             "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/therimoss_projectile.json"
-        ))
-    })
+        )),
+    )
+    .unwrap_or_else(|| Arc::new(CompiledAstemir {
+        part: Arc::new(empty_part()),
+        anims: HashMap::new(),
+        default_hidden_bones: Vec::new(),
+    }))
 }
 
 /// 3D model for `ec_ad:therimoss_projectile`.
@@ -584,34 +2637,41 @@ pub fn therimoss_projectile_model() -> Arc<Part> {
 
 /// Applies the spinning `"thrown"` animation of `therimoss_projectile.json`.
 pub fn anim_therimoss_projectile(age_sec: f32, p: &mut Poses) {
-    if let Some(anim) = therimoss_projectile_compiled().anims.get("thrown") {
-        apply_astemir_anim(anim, age_sec, 1.0, p);
+    let compiled = therimoss_projectile_compiled();
+    if let Some(anim) = compiled.anims.get("thrown") {
+        let ctx = MolangContext {
+            anim_time: age_sec,
+            life_time: age_sec,
+            ..Default::default()
+        };
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
 }
 
 /// 3D attachable model for player-held `ec_ad:theri_claw_*` (`therimoss_claws.json`).
 pub fn therimoss_claws_model() -> Arc<Part> {
-    static MODEL: OnceLock<CompiledAstemir> = OnceLock::new();
-    MODEL
-        .get_or_init(|| {
-            compile_astemir(include_str!(
-                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/therimoss_claws.json"
-            ))
-        })
-        .part
-        .clone()
+    load_compiled_model(
+        "ec_ad",
+        "attachable/therimoss_claws",
+        Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/therimoss_claws.json"
+        )),
+    )
+    .map(|c| c.part.clone())
+    .unwrap_or_else(|| Arc::new(empty_part()))
 }
 
 pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = therimoss_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
-    hide_state_bones(m, p);
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
 
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
         return;
     }
 
@@ -621,7 +2681,7 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             .get("resting")
             .or_else(|| compiled.anims.get("idle"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, p);
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
     } else if m.extra.flag2 {
         let climb_name = if m.velocity.y > 0.02 {
@@ -636,7 +2696,15 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             .get(climb_name)
             .or_else(|| compiled.anims.get("climb_idle"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, p);
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+        }
+    } else if !m.on_ground && m.velocity.y > 0.05 {
+        if let Some(anim) = compiled
+            .anims
+            .get("jump")
+            .or_else(|| compiled.anims.get("idle"))
+        {
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
     } else if !m.on_ground && m.velocity.y < -0.15 {
         if let Some(anim) = compiled
@@ -644,7 +2712,7 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             .get("fall_idle")
             .or_else(|| compiled.anims.get("idle"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, p);
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
     } else if s.speed > 0.08 {
         let run_name = if s.speed > 0.45 && compiled.anims.contains_key("run") {
@@ -653,46 +2721,153 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             "walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
+            apply_astemir_anim(
+                anim,
+                s.pos * 0.25,
+                (s.speed * 3.0).clamp(0.45, 1.0),
+                &ctx,
+                p,
+            );
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, p);
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
 
-    if st.attack > 0.0
-        && let Some(anim) = compiled
+    if st.attack > 0.0 {
+        let action_key = match m.extra.ints[1] {
+            2 => "attack2", // beak
+            3 => "attack3", // throw
+            4 => "eat",
+            _ => "attack1", // melee claw
+        };
+        if let Some(anim) = compiled
             .anims
-            .get("attack1")
-            .or_else(|| compiled.anims.get("attack2"))
-            .or_else(|| compiled.anims.get("attack3"))
-    {
-        apply_astemir_anim(
-            anim,
-            (5.0 - st.attack) * 0.12,
-            (st.attack / 5.0).min(1.0),
-            p,
-        );
+            .get(action_key)
+            .or_else(|| compiled.anims.get("attack1"))
+        {
+            apply_astemir_anim(
+                anim,
+                (5.0 - st.attack) * 0.16,
+                (st.attack / 5.0).min(1.0),
+                &ctx,
+                p,
+            );
+        }
     }
 
-    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
+    super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck1", "neck"]);
 }
 
-fn obsidiceratops_compiled(baby: bool) -> &'static CompiledAstemir {
-    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
-    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
-    if baby {
-        BABY.get_or_init(|| {
-            compile_astemir(include_str!(
-                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/obsidiceratops_baby.json"
-            ))
+fn archie_compiled() -> Arc<CompiledAstemir> {
+    load_compiled_model(
+        "ec_ad",
+        "entity/archie",
+        Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/archie.json"
+        )),
+    )
+    .unwrap_or_else(|| {
+        Arc::new(CompiledAstemir {
+            part: Arc::new(empty_part()),
+            anims: HashMap::new(),
+            default_hidden_bones: Vec::new(),
         })
+    })
+}
+
+pub fn archie_model() -> Arc<Part> {
+    archie_compiled().part.clone()
+}
+
+pub fn anim_archie(m: &Mob, s: &State, p: &mut Poses) {
+    let compiled = archie_compiled();
+    let age_sec = s.age / 20.0;
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
+    let anim_name = if m.fluids.in_water {
+        if s.speed > 0.05 { "swim" } else { "swim_idle" }
+    } else if m.hurt_time > 0 {
+        "hurt"
+    } else if s.swing > 0.0 {
+        "attack"
+    } else if m.extra.crouching {
+        if s.speed > 0.05 {
+            "sneak_walk"
+        } else {
+            "sneak_idle"
+        }
+    } else if s.speed > 0.35 {
+        "run"
+    } else if s.speed > 0.05 {
+        "walk"
     } else {
-        ADULT.get_or_init(|| {
-            compile_astemir(include_str!(
-                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/obsidiceratops.json"
-            ))
-        })
+        "idle"
+    };
+    if let Some(anim) = compiled
+        .anims
+        .get(anim_name)
+        .or_else(|| compiled.anims.get("idle"))
+    {
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
+    super::face_target(p, s.y_rot, s.x_rot, 0.9, &["head"]);
+}
+
+fn sculkraptor_nest_compiled() -> Arc<CompiledAstemir> {
+    load_compiled_model(
+        "ec_ad",
+        "entity/sculkraptor_nest",
+        Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/sculkraptor_nest.json"
+        )),
+    )
+    .unwrap_or_else(|| {
+        Arc::new(CompiledAstemir {
+            part: Arc::new(empty_part()),
+            anims: HashMap::new(),
+            default_hidden_bones: Vec::new(),
+        })
+    })
+}
+
+pub fn sculkraptor_nest_model() -> Arc<Part> {
+    sculkraptor_nest_compiled().part.clone()
+}
+
+pub fn anim_sculkraptor_nest(m: &Mob, s: &State, p: &mut Poses) {
+    let compiled = sculkraptor_nest_compiled();
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
+    if m.extra.ints[0] > 0
+        && let Some(anim) = compiled.anims.get("remove_eggs")
+    {
+        apply_astemir_anim(anim, anim.length, 1.0, &ctx, p);
+    }
+}
+
+fn obsidiceratops_compiled(baby: bool) -> Arc<CompiledAstemir> {
+    if baby {
+        load_compiled_model(
+            "ec_ad",
+            "entity/obsidiceratops_baby",
+            Some(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/obsidiceratops_baby.json"
+            )),
+        )
+    } else {
+        load_compiled_model(
+            "ec_ad",
+            "entity/obsidiceratops",
+            Some(include_str!(
+                "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/obsidiceratops.json"
+            )),
+        )
+    }
+    .unwrap_or_else(|| Arc::new(CompiledAstemir {
+        part: Arc::new(empty_part()),
+        anims: HashMap::new(),
+        default_hidden_bones: Vec::new(),
+    }))
 }
 
 pub fn obsidiceratops_model(baby: bool) -> Arc<Part> {
@@ -703,12 +2878,13 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = obsidiceratops_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
-    hide_state_bones(m, p);
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
 
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
         return;
     }
 
@@ -718,7 +2894,7 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
             .get("eat")
             .or_else(|| compiled.anims.get("idle"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, p);
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
     } else if s.speed > 0.08 {
         let run_name = if st.attack > 5.0 && compiled.anims.contains_key("charge") {
@@ -729,10 +2905,16 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
             "walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
+            apply_astemir_anim(
+                anim,
+                s.pos * 0.25,
+                (s.speed * 3.0).clamp(0.45, 1.0),
+                &ctx,
+                p,
+            );
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, p);
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
 
     if st.attack > 0.0
@@ -746,6 +2928,7 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
             anim,
             (5.0 - st.attack) * 0.12,
             (st.attack / 5.0).min(1.0),
+            &ctx,
             p,
         );
     }
@@ -753,22 +2936,29 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
 
-fn sculkraptor_compiled(baby: bool) -> &'static CompiledAstemir {
-    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
-    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
+fn sculkraptor_compiled(baby: bool) -> Arc<CompiledAstemir> {
     if baby {
-        BABY.get_or_init(|| {
-            compile_astemir(include_str!(
+        load_compiled_model(
+            "ec_ad",
+            "entity/sculkraptor_baby",
+            Some(include_str!(
                 "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/sculkraptor_baby.json"
-            ))
-        })
+            )),
+        )
     } else {
-        ADULT.get_or_init(|| {
-            compile_astemir(include_str!(
+        load_compiled_model(
+            "ec_ad",
+            "entity/sculkraptor",
+            Some(include_str!(
                 "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/sculkraptor.json"
-            ))
-        })
+            )),
+        )
     }
+    .unwrap_or_else(|| Arc::new(CompiledAstemir {
+        part: Arc::new(empty_part()),
+        anims: HashMap::new(),
+        default_hidden_bones: Vec::new(),
+    }))
 }
 
 pub fn sculkraptor_model(baby: bool) -> Arc<Part> {
@@ -779,12 +2969,13 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = sculkraptor_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
-    hide_state_bones(m, p);
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
 
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("animation.ec_ad.sculkraptor.death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
         return;
     }
 
@@ -794,7 +2985,7 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
             .get("animation.ec_ad.sculkraptor.sniff")
             .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.idle"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, p);
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
     } else if s.speed > 0.08 {
         let run_name = if s.speed > 0.45
@@ -807,10 +2998,16 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
             "animation.ec_ad.sculkraptor.walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
+            apply_astemir_anim(
+                anim,
+                s.pos * 0.25,
+                (s.speed * 3.0).clamp(0.45, 1.0),
+                &ctx,
+                p,
+            );
         }
     } else if let Some(anim) = compiled.anims.get("animation.ec_ad.sculkraptor.idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, p);
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
 
     if st.attack > 0.0 {
@@ -830,6 +3027,7 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
                 anim,
                 (5.0 - st.attack.min(5.0)) * 0.12,
                 (st.attack / 5.0).min(1.0),
+                &ctx,
                 p,
             );
         }
@@ -838,13 +3036,19 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
 
-fn sculksaur_compiled() -> &'static CompiledAstemir {
-    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
-    ADULT.get_or_init(|| {
-        compile_astemir(include_str!(
+fn sculksaur_compiled() -> Arc<CompiledAstemir> {
+    load_compiled_model(
+        "ec_ad",
+        "entity/sculksaur",
+        Some(include_str!(
             "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/sculksaur.json"
-        ))
-    })
+        )),
+    )
+    .unwrap_or_else(|| Arc::new(CompiledAstemir {
+        part: Arc::new(empty_part()),
+        anims: HashMap::new(),
+        default_hidden_bones: Vec::new(),
+    }))
 }
 
 pub fn sculksaur_model() -> Arc<Part> {
@@ -855,12 +3059,13 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = sculksaur_compiled();
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
-    hide_state_bones(m, p);
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
 
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("animation.ec_ad.sculksaur.death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
         return;
     }
 
@@ -875,10 +3080,16 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
             "animation.ec_ad.sculksaur.walk"
         };
         if let Some(anim) = compiled.anims.get(run_name) {
-            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
+            apply_astemir_anim(
+                anim,
+                s.pos * 0.25,
+                (s.speed * 3.0).clamp(0.45, 1.0),
+                &ctx,
+                p,
+            );
         }
     } else if let Some(anim) = compiled.anims.get("animation.ec_ad.sculksaur.idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, p);
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
 
     if st.attack > 0.0 {
@@ -898,6 +3109,7 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
                 anim,
                 (5.0 - st.attack.min(5.0)) * 0.12,
                 (st.attack / 5.0).min(1.0),
+                &ctx,
                 p,
             );
         }
@@ -906,22 +3118,29 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
 
-fn coralosaur_compiled(baby: bool) -> &'static CompiledAstemir {
-    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
-    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
+fn coralosaur_compiled(baby: bool) -> Arc<CompiledAstemir> {
     if baby {
-        BABY.get_or_init(|| {
-            compile_astemir(include_str!(
+        load_compiled_model(
+            "ec_ad",
+            "entity/coralosaur_baby",
+            Some(include_str!(
                 "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/coralosaur_baby.json"
-            ))
-        })
+            )),
+        )
     } else {
-        ADULT.get_or_init(|| {
-            compile_astemir(include_str!(
+        load_compiled_model(
+            "ec_ad",
+            "entity/coralosaur",
+            Some(include_str!(
                 "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/coralosaur.json"
-            ))
-        })
+            )),
+        )
     }
+    .unwrap_or_else(|| Arc::new(CompiledAstemir {
+        part: Arc::new(empty_part()),
+        anims: HashMap::new(),
+        default_hidden_bones: Vec::new(),
+    }))
 }
 
 pub fn coralosaur_model(baby: bool) -> Arc<Part> {
@@ -932,12 +3151,13 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = coralosaur_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
-    hide_state_bones(m, p);
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
 
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
         return;
     }
 
@@ -947,7 +3167,7 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
             .get("sleep")
             .or_else(|| compiled.anims.get("idle"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, p);
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
     } else if s.speed > 0.08 {
         if let Some(anim) = compiled
@@ -955,10 +3175,16 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
             .get("swim")
             .or_else(|| compiled.anims.get("idle"))
         {
-            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
+            apply_astemir_anim(
+                anim,
+                s.pos * 0.25,
+                (s.speed * 3.0).clamp(0.45, 1.0),
+                &ctx,
+                p,
+            );
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, p);
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
 
     if st.attack > 0.0
@@ -971,6 +3197,7 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
             anim,
             (5.0 - st.attack.min(5.0)) * 0.12,
             (st.attack / 5.0).min(1.0),
+            &ctx,
             p,
         );
     }
@@ -978,22 +3205,29 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
     super::face_target(p, s.y_rot, s.x_rot, 0.85, &["head", "neck"]);
 }
 
-fn chorusoatl_compiled(baby: bool) -> &'static CompiledAstemir {
-    static ADULT: OnceLock<CompiledAstemir> = OnceLock::new();
-    static BABY: OnceLock<CompiledAstemir> = OnceLock::new();
+fn chorusoatl_compiled(baby: bool) -> Arc<CompiledAstemir> {
     if baby {
-        BABY.get_or_init(|| {
-            compile_astemir(include_str!(
+        load_compiled_model(
+            "ec_ad",
+            "entity/chorusoatl_baby",
+            Some(include_str!(
                 "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/chorusoatl_baby.json"
-            ))
-        })
+            )),
+        )
     } else {
-        ADULT.get_or_init(|| {
-            compile_astemir(include_str!(
+        load_compiled_model(
+            "ec_ad",
+            "entity/chorusoatl",
+            Some(include_str!(
                 "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity/chorusoatl.json"
-            ))
-        })
+            )),
+        )
     }
+    .unwrap_or_else(|| Arc::new(CompiledAstemir {
+        part: Arc::new(empty_part()),
+        anims: HashMap::new(),
+        default_hidden_bones: Vec::new(),
+    }))
 }
 
 pub fn chorusoatl_model(baby: bool) -> Arc<Part> {
@@ -1004,12 +3238,13 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = chorusoatl_compiled(m.is_baby());
     let st = anim_progress(m);
     let age_sec = s.age / 20.0;
-    hide_state_bones(m, p);
+    let ctx = mob_molang_ctx(m, s);
+    hide_state_bones(m, &compiled, p);
 
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death_ground")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, p);
+        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
         return;
     }
 
@@ -1024,7 +3259,7 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
             .get(fly_name)
             .or_else(|| compiled.anims.get("idle"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, p);
+            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
         }
     } else if s.speed > 0.08 {
         if let Some(anim) = compiled
@@ -1032,10 +3267,16 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
             .get("walk")
             .or_else(|| compiled.anims.get("idle"))
         {
-            apply_astemir_anim(anim, s.pos * 0.25, (s.speed * 3.0).clamp(0.45, 1.0), p);
+            apply_astemir_anim(
+                anim,
+                s.pos * 0.25,
+                (s.speed * 3.0).clamp(0.45, 1.0),
+                &ctx,
+                p,
+            );
         }
     } else if let Some(anim) = compiled.anims.get("idle") {
-        apply_astemir_anim(anim, age_sec, 1.0, p);
+        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
     }
 
     if st.attack > 0.0 {
@@ -1055,6 +3296,7 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
                 anim,
                 (5.0 - st.attack.min(5.0)) * 0.12,
                 (st.attack / 5.0).min(1.0),
+                &ctx,
                 p,
             );
         }
@@ -1066,20 +3308,646 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use horizon_assets::resource_source::Resource;
+    use std::collections::BTreeMap;
+
+    static GLOBAL_SYNC_LOCK: Mutex<()> = Mutex::new(());
+
+    fn make_astemirmodel_bytes(textures: &[(&str, &[u8])], json: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(ASTEMIR_MAGIC);
+        out.extend_from_slice(&(textures.len() as u32).to_le_bytes());
+        for (name, data) in textures {
+            out.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(data);
+        }
+        out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        out.extend_from_slice(json.as_bytes());
+        out
+    }
 
     #[test]
-    fn all_ec_ad_astemir_models_compile() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/entity");
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().and_then(|s| s.to_str()) == Some("json") {
-                let src = std::fs::read_to_string(&path).unwrap();
-                let res: Result<AstemirFile, _> = serde_json::from_str(&src);
-                if let Err(e) = res {
-                    panic!("{}: {e}", path.display());
+    fn all_ec_ad_astemir_models_and_anims_compile() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../horizon-mods/archies_dinosaurs/assets/ec_ad");
+        for folder in ["models/entity", "models/attachable"] {
+            let dir = base.join(folder);
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().and_then(|s| s.to_str()) == Some("json") {
+                    let src = std::fs::read_to_string(&path).unwrap();
+                    let compiled = try_compile_astemir(&src)
+                        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                    assert_ne!(compiled.part.name, "empty");
                 }
-                let _ = compile_astemir(&src);
+            }
+        }
+        for folder in ["animations/player/riding", "animations/player/attachable"] {
+            let dir = base.join(folder);
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().and_then(|s| s.to_str()) == Some("astemiranim") {
+                    let src = std::fs::read_to_string(&path).unwrap();
+                    let anims = try_compile_player_anims(&src)
+                        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                    assert!(!anims.is_empty(), "{}", path.display());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn synthetic_resource_source_loads_json_binary_egg_attachable_projectile_and_player_anims() {
+        let entity_json = r#"{"texture_width":16,"texture_height":16,"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[0,0,0],"size":[2,2,2]}]}]}"#;
+        let egg_astemir = make_astemirmodel_bytes(
+            &[("egg.png", b"PNGDATA")],
+            r#"{"texture_width":32,"texture_height":32,"bones":[{"name":"egg_root","pivot":[0,0,0],"cubes":[{"origin":[-2,0,-2],"size":[4,5,4]}]}]}"#,
+        );
+        let particle_only_egg_json = r#"{"textures":{"particle":"testmod:block/dino_egg"}}"#;
+        let attachable_astemir = make_astemirmodel_bytes(
+            &[],
+            r#"{"texture_width":16,"texture_height":16,"bones":[{"name":"root","pivot":[0,0,0]},{"name":"ring","parent":"root","pivot":[0,0,0],"visible":false,"cubes":[{"origin":[0,0,0],"size":[1,1,1]}]}],"animations":[{"name":"use","length":1.0,"bones":{"ring":{"showing":[{"time":0,"value":0},{"time":0.5,"value":1}]}}}]}"#,
+        );
+        let proj_astemir = make_astemirmodel_bytes(
+            &[],
+            r#"{"texture_width":16,"texture_height":16,"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2]}]}],"animations":{"idle":{"length":0,"loop":"loop","bones":{"root":{"rotation":[{"time":0,"value":[0,"q.anim_time * 360",0]}]}}}}}"#,
+        );
+        let player_anim = r#"[{"name":"ride.idle","length":0,"loop":"hold","bones":{"rightArm":{"rotation":[{"time":0,"value":[30,0,0]}]}}}]"#;
+
+        let source = ResourceSource::indexed(BTreeMap::from([
+            (
+                "assets/testmod/models/entity/dino.json".to_owned(),
+                Resource::bytes(entity_json.as_bytes().to_vec()),
+            ),
+            (
+                "assets/testmod/models/block/dino_egg.astemirmodel".to_owned(),
+                Resource::bytes(egg_astemir),
+            ),
+            (
+                "assets/testmod/models/block/dino_egg.json".to_owned(),
+                Resource::bytes(particle_only_egg_json.as_bytes().to_vec()),
+            ),
+            (
+                "assets/testmod/models/attachable/horn.astemirmodel".to_owned(),
+                Resource::bytes(attachable_astemir),
+            ),
+            (
+                "assets/testmod/models/entity/spit.astemirmodel".to_owned(),
+                Resource::bytes(proj_astemir),
+            ),
+            (
+                "assets/testmod/animations/player/riding/dino.astemiranim".to_owned(),
+                Resource::bytes(player_anim.as_bytes().to_vec()),
+            ),
+        ]));
+
+        assert!(model_by_key_from_source(&source, "testmod", "entity/dino").is_some());
+        // Binary .astemirmodel egg wins over particle-only dino_egg.json.
+        let egg = model_by_key_from_source(&source, "testmod", "block/dino_egg").unwrap();
+        assert_eq!(egg.name, "egg_root");
+        // Particle-only JSON without .astemirmodel is rejected cleanly.
+        let source_only_particle = ResourceSource::indexed(BTreeMap::from([(
+            "assets/testmod/models/block/dino_egg.json".to_owned(),
+            Resource::bytes(particle_only_egg_json.as_bytes().to_vec()),
+        )]));
+        assert!(
+            model_by_key_from_source(&source_only_particle, "testmod", "block/dino_egg").is_none()
+        );
+
+        // Attachable visibility + showing track.
+        let horn = model_by_key_from_source(&source, "testmod", "attachable/horn").unwrap();
+        let mut poses = Poses::new(&horn);
+        apply_default_visibility_from_source(&source, "testmod", "attachable/horn", &mut poses);
+        assert!(poses.is_hidden_named("ring"));
+        let ctx = MolangContext::default();
+        assert!(apply_model_anim_from_source(
+            &source,
+            "testmod",
+            "attachable/horn",
+            "use",
+            &AnimSampleParams {
+                age_sec: 0.75,
+                weight: 1.0,
+                ctx: &ctx,
+            },
+            &mut poses,
+        ));
+        assert!(!poses.is_hidden_named("ring"));
+
+        // Zero-length looping Molang projectile animation.
+        let spit = model_by_key_from_source(&source, "testmod", "entity/spit").unwrap();
+        let mut sposes = Poses::new(&spit);
+        assert!(apply_model_anim_from_source(
+            &source,
+            "testmod",
+            "entity/spit",
+            "idle",
+            &AnimSampleParams {
+                age_sec: 0.25,
+                weight: 1.0,
+                ctx: &ctx,
+            },
+            &mut sposes,
+        ));
+        let yrot_deg = (-sposes.pose_of("root").unwrap()[4]).to_degrees();
+        assert!((yrot_deg - 90.0).abs() < 1e-3, "got {yrot_deg}");
+
+        // Player riding zero-length hold animation.
+        let player_part = Part {
+            name: "root".to_owned(),
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: Vec::new(),
+            children: vec![Part {
+                name: "right_arm".to_owned(),
+                pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                polygons: Vec::new(),
+                children: Vec::new(),
+            }],
+        };
+        let mut pposes = Poses::new(&player_part);
+        assert!(apply_player_anim_from_source(
+            &source,
+            "testmod",
+            "player/riding/dino",
+            "ride.idle",
+            0.0,
+            1.0,
+            false,
+            false,
+            &ctx,
+            &mut pposes,
+        ));
+        assert!((pposes.pose_of("right_arm").unwrap()[3] - 30.0_f32.to_radians()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn sync_resource_source_invalidates_generations_and_handles_malformed_safely() {
+        let _guard = GLOBAL_SYNC_LOCK.lock().unwrap();
+        let src_a = ResourceSource::indexed(BTreeMap::from([(
+            "assets/genmod/models/entity/box.json".to_owned(),
+            Resource::bytes(
+                br#"{"texture_width":16,"texture_height":16,"bones":[{"name":"root_a","pivot":[0,0,0]}]}"#
+                    .to_vec(),
+            ),
+        )]));
+        sync_resource_source(&src_a);
+        assert_eq!(model_by_key("genmod", "entity/box").unwrap().name, "root_a");
+        assert!(model_by_key("genmod", "entity/does_not_exist").is_none());
+
+        let src_b = ResourceSource::indexed(BTreeMap::from([
+            (
+                "assets/genmod/models/entity/box.json".to_owned(),
+                Resource::bytes(
+                    br#"{"texture_width":16,"texture_height":16,"bones":[{"name":"root_b","pivot":[0,0,0]}]}"#
+                        .to_vec(),
+                ),
+            ),
+            (
+                "assets/genmod/models/entity/bad.astemirmodel".to_owned(),
+                Resource::bytes(b"ASTEMIR-MODEL-1\x99\x00\x00\x00".to_vec()),
+            ),
+        ]));
+        sync_resource_source(&src_b);
+        assert_eq!(model_by_key("genmod", "entity/box").unwrap().name, "root_b");
+        assert!(model_by_key("genmod", "entity/bad").is_none());
+        // Embedded fallbacks remain available even when synced to an unrelated source.
+        assert_ne!(lushsaur_model(false).name, "empty");
+        assert_ne!(therimoss_claws_model().name, "empty");
+        assert_ne!(therimoss_projectile_model().name, "empty");
+    }
+
+    #[test]
+    fn step_catmullrom_spring_pre_post_and_molang_curves() {
+        let ctx = MolangContext {
+            anim_time: 0.5,
+            life_time: 2.0,
+            target_x_rotation: 10.0,
+            target_y_rotation: -30.0,
+            is_sneaking: 1.0,
+            lerp_yaw: 0.0,
+        };
+        // Step holds k[prev] across (0.0, 1.0) and snaps at 1.0.
+        let step_kfs: Vec<AstemirKeyframe> = serde_json::from_str(
+            r#"[{"time":0,"value":[0,360,0],"interpolation":"step"},{"time":1,"value":[0,0,0]}]"#,
+        )
+        .unwrap();
+        assert_eq!(sample_keyframes(&step_kfs, 0.5, &ctx), [0.0, 360.0, 0.0]);
+        assert_eq!(sample_keyframes(&step_kfs, 1.0, &ctx), [0.0, 0.0, 0.0]);
+
+        // Catmull-Rom smooth interpolation differs from linear midpoint.
+        let cat_kfs: Vec<AstemirKeyframe> = serde_json::from_str(
+            r#"[{"time":0,"value":[0,0,0]},{"time":1,"value":[10,0,0],"interpolation":"catmullrom"},{"time":2,"value":[10,0,0],"interpolation":"catmullrom"},{"time":3,"value":[0,0,0]}]"#,
+        )
+        .unwrap();
+        let mid = sample_keyframes(&cat_kfs, 1.5, &ctx)[0];
+        assert!(
+            mid > 10.5,
+            "Catmull-Rom midpoint should overshoot flat plateau, got {mid}"
+        );
+
+        // Spring easing boundaries & oscillation.
+        let spring = AstemirEasing::Spring {
+            bounces: 6.5,
+            damping: 5.0,
+        };
+        assert_eq!(spring.apply(0.0), 0.0);
+        assert_eq!(spring.apply(1.0), 1.0);
+        assert!(spring.apply(0.15) > 1.0 || spring.apply(0.25) != 0.25);
+
+        // Discontinuous pre/post keyframes.
+        let pre_post_kfs: Vec<AstemirKeyframe> = serde_json::from_str(
+            r#"[{"time":0,"pre":[0,0,0],"post":[10,0,0]},{"time":1,"pre":[20,0,0],"post":[100,0,0]}]"#,
+        )
+        .unwrap();
+        assert!((sample_keyframes(&pre_post_kfs, 0.5, &ctx)[0] - 15.0).abs() < 1e-5);
+
+        // Molang expressions (degree trig, clamp, min/max, variables).
+        let expr = |s: &str| AstemirExpr::from_json(&serde_json::Value::String(s.to_owned()));
+        assert!((expr("q.anim_time * 360").eval(&ctx) - 180.0).abs() < 1e-4);
+        assert!((expr("1 - math.sin(query.anim_time * 180) * 0.5").eval(&ctx) - 0.5).abs() < 1e-4);
+        assert!(
+            (expr(
+                "math.clamp(query.target_y_rotation * 0.5 + query.target_x_rotation * 0.5, -20, 20)"
+            )
+            .eval(&ctx)
+                - (-10.0))
+                .abs()
+                < 1e-4
+        );
+        assert!((expr("query.is_sneaking * 5").eval(&ctx) - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn attachable_registry_bone_visibility_and_player_mirroring() {
+        ensure_default_attachables();
+        let (spec, sprite) = lookup_attachable("ec_ad:theri_claw_diamond").unwrap();
+        assert_eq!(spec.id, "ec_ad:therimoss_claws");
+        assert_eq!(sprite, "ec_ad:attachable/theri_claw_diamond");
+        assert!(spec.suppress_fp_vanilla_motion);
+
+        let model = therimoss_claws_model();
+        // 1P main hand: off_hand_theri_claws hidden, main_hand_theri_claws + off_hand_first_person visible.
+        let mut fp_poses = Poses::new(&model);
+        let fp_ctx = AttachableCtx {
+            item_id: "ec_ad:theri_claw_diamond",
+            first_person: true,
+            ..Default::default()
+        };
+        pose_attachable_first_person(&spec, &fp_ctx, &mut fp_poses);
+        assert!(fp_poses.is_hidden_named("off_hand_theri_claws"));
+        assert!(!fp_poses.is_hidden_named("main_hand_theri_claws"));
+        assert!(!fp_poses.is_hidden_named("off_hand_first_person"));
+
+        // 3P main arm vs off arm visibility.
+        let mut tp_main = Poses::new(&model);
+        let tp_ctx = AttachableCtx {
+            item_id: "ec_ad:theri_claw_diamond",
+            first_person: false,
+            ..Default::default()
+        };
+        pose_attachable_third_person(&spec, &tp_ctx, false, &mut tp_main);
+        assert!(tp_main.is_hidden_named("off_hand_theri_claws"));
+        assert!(tp_main.is_hidden_named("off_hand_first_person"));
+        assert!(!tp_main.is_hidden_named("main_hand_theri_claws"));
+
+        let mut tp_off = Poses::new(&model);
+        pose_attachable_third_person(&spec, &tp_ctx, true, &mut tp_off);
+        assert!(tp_off.is_hidden_named("main_hand_theri_claws"));
+        assert!(tp_off.is_hidden_named("off_hand_first_person"));
+        assert!(!tp_off.is_hidden_named("off_hand_theri_claws"));
+
+        // Custom SingleHand registration & offhand mirroring in anim_player_attachables.
+        let custom_anim = r#"[{"name":"custom.charge","length":1.0,"bones":{"rightArm":{"rotation":[{"time":0,"value":[-90,10,0]}]},"leftLeg":{"rotation":[{"time":0,"value":[45,0,0]}]}}}]"#;
+        let _guard = GLOBAL_SYNC_LOCK.lock().unwrap();
+        let src = ResourceSource::indexed(BTreeMap::from([(
+            "assets/testatt/animations/player/attachable/bow.astemiranim".to_owned(),
+            Resource::bytes(custom_anim.as_bytes().to_vec()),
+        )]));
+        sync_resource_source(&src);
+        register_attachable(AttachableSpec {
+            id: "testatt:bow",
+            items: vec![("testatt:bow", "testatt:attachable/bow")],
+            emissive_sprite: None,
+            model_asset: "testatt:models/attachable/bow",
+            mode: AttachableMode::SingleHand { mirror_left: true },
+            anims: AttachableAnims {
+                fp_hold: "hold_first_person",
+                tp_hold: "hold_third_person",
+                player_anim_asset: Some("testatt:animations/player/attachable/bow"),
+                player_use: Some("custom.charge"),
+                ..Default::default()
+            },
+            fp_offset: [0.0, 0.0, 0.0],
+            fp_rotation: [0.0, 90.0, 0.0],
+            tp_offset: [0.0, 0.55, 0.0],
+            tp_rotation: [90.0, 0.0, 0.0],
+            suppress_fp_vanilla_motion: false,
+            hides_other_hand_on_use: true,
+            pose_hook: None,
+        });
+        assert!(lookup_attachable("testatt:bow").is_some());
+
+        let player_tree = Part {
+            name: "root".to_owned(),
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: Vec::new(),
+            children: ["right_arm", "left_arm", "right_leg", "left_leg"]
+                .into_iter()
+                .map(|n| Part {
+                    name: n.to_owned(),
+                    pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                    polygons: Vec::new(),
+                    children: Vec::new(),
+                })
+                .collect(),
+        };
+        let mut pposes = Poses::new(&player_tree);
+        assert!(apply_player_anim(
+            "testatt",
+            "player/attachable/bow",
+            "custom.charge",
+            0.0,
+            1.0,
+            true,
+            true,
+            &MolangContext::default(),
+            &mut pposes,
+        ));
+        // Mirrored rightArm -> left_arm, Y rotation mirrored (+10 deg instead of -10 deg), leftLeg excluded!
+        assert!((pposes.pose_of("left_arm").unwrap()[3] - (-90.0_f32.to_radians())).abs() < 1e-4);
+        assert!((pposes.pose_of("left_arm").unwrap()[4] - 10.0_f32.to_radians()).abs() < 1e-4);
+        assert_eq!(pposes.pose_of("left_leg").unwrap()[3], 0.0);
+    }
+
+    #[test]
+    fn local_ec_ad_extracted_assets_sweep_if_present() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.local/archies-dinosaurs-java/extracted/assets/ec_ad");
+        if !base.exists() {
+            return;
+        }
+        let mut model_count = 0usize;
+        for folder in ["models/entity", "models/block", "models/attachable"] {
+            let dir = base.join(folder);
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().and_then(|s| s.to_str()) == Some("astemirmodel") {
+                    let bytes = std::fs::read(&path).unwrap();
+                    let json = extract_astemir_json(&bytes)
+                        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                    let compiled = try_compile_astemir(json)
+                        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                    assert_ne!(compiled.part.name, "empty");
+                    model_count += 1;
+                }
+            }
+        }
+        assert!(
+            model_count >= 28,
+            "expected 28+ .astemirmodel files, got {model_count}"
+        );
+        let mut anim_count = 0usize;
+        for folder in ["animations/player/riding", "animations/player/attachable"] {
+            let dir = base.join(folder);
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().and_then(|s| s.to_str()) == Some("astemiranim") {
+                    let src = std::fs::read_to_string(&path).unwrap();
+                    let anims = try_compile_player_anims(&src)
+                        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                    assert!(!anims.is_empty(), "{}", path.display());
+                    anim_count += 1;
+                }
+            }
+        }
+        assert!(
+            anim_count >= 11,
+            "expected 11+ .astemiranim files, got {anim_count}"
+        );
+    }
+
+    #[test]
+    fn hidden_cubes_under_hidden_or_showing_bones_preserve_geometry_and_null_textures_skip() {
+        // Simulates scorching_horn (bone+cube visible:false + showing) & rib_bow (parent arrow visible:false
+        // -> child back visible:false + cube visible:false, plus face with explicit "texture": null vs omitted).
+        let json = r#"{
+            "texture_width": 32,
+            "texture_height": 32,
+            "bones": [
+                {"name": "Model$Root", "pivot": [0, 0, 0]},
+                {
+                    "name": "arrow",
+                    "parent": "Model$Root",
+                    "pivot": [0, 0, 0],
+                    "visible": false,
+                    "cubes": []
+                },
+                {
+                    "name": "back",
+                    "parent": "arrow",
+                    "pivot": [0, 0, 0],
+                    "visible": false,
+                    "cubes": [{
+                        "origin": [0, 0, 0],
+                        "size": [0, 4, 4],
+                        "visible": false,
+                        "faces": {
+                            "east": {"uv": [0, 0, 4, 4]},
+                            "west": {"uv": [0, 0, 0, 0], "texture": null},
+                            "north": {"uv": [0, 0, 0, 0]}
+                        }
+                    }]
+                },
+                {
+                    "name": "vis_bone_hidden_cube",
+                    "parent": "Model$Root",
+                    "pivot": [0, 0, 0],
+                    "visible": true,
+                    "cubes": [{
+                        "origin": [0, 0, 0],
+                        "size": [2, 2, 2],
+                        "visible": false,
+                        "faces": {
+                            "north": {"uv": [0, 0, 2, 2]}
+                        }
+                    }]
+                }
+            ],
+            "animations": {
+                "charge": {
+                    "length": 1.0,
+                    "bones": {
+                        "arrow": {"showing": [{"time": 0, "value": 1}]}
+                    }
+                }
+            }
+        }"#;
+        let compiled = try_compile_astemir(json).unwrap();
+        let arrow = compiled
+            .part
+            .children
+            .iter()
+            .find(|p| p.name == "arrow")
+            .unwrap();
+        let back = arrow.children.iter().find(|p| p.name == "back").unwrap();
+        // Only the valid "east" face (omitted texture, non-zero UV) is kept; "west" (null texture) & "north" ([0,0,0,0]) are skipped.
+        assert_eq!(back.polygons.len(), 1);
+        assert!(compiled.default_hidden_bones.contains(&"arrow".to_owned()));
+        assert!(!compiled.default_hidden_bones.contains(&"back".to_owned()));
+        assert!(
+            compiled
+                .default_hidden_bones
+                .contains(&"vis_bone_hidden_cube_c0".to_owned())
+        );
+
+        let mut poses = Poses::new(&compiled.part);
+        for bone in &compiled.default_hidden_bones {
+            poses.visible(bone, false);
+        }
+        assert!(poses.is_hidden_named("arrow"));
+        assert!(poses.is_hidden_named("vis_bone_hidden_cube_c0"));
+        apply_astemir_anim(
+            compiled.anims.get("charge").unwrap(),
+            0.0,
+            1.0,
+            &MolangContext::default(),
+            &mut poses,
+        );
+        assert!(!poses.is_hidden_named("arrow"));
+    }
+
+    #[test]
+    fn spring_easing_applies_only_to_outgoing_segment_and_is_smooth_at_one() {
+        let ctx = MolangContext::default();
+        // Mirrors lushsaur.astemirmodel :: attack3 tail1:
+        // [0 -> 1]: flat 0 -> -32.5 (no easing on kf0 or kf1)
+        // [1 -> 2]: -32.5 -> -35.0 (kf2 has Spring easing, which belongs to [2 -> 3], NOT [1 -> 2]!)
+        // [2 -> 3]: -35.0 -> +22.5 (Spring easing applies here!)
+        let kfs: Vec<AstemirKeyframe> = serde_json::from_str(
+            r#"[
+                {"time": 0.0, "value": [0, 0, 0]},
+                {"time": 0.5, "value": [-32.5, 0, 0]},
+                {"time": 1.0, "value": [-35.0, 0, 0], "easing": {"id": "spring", "bounces": 6.5, "damping": 5.0}},
+                {"time": 2.0, "value": [22.5, 0, 0]}
+            ]"#,
+        )
+        .unwrap();
+        // Midpoint of incoming segment [0.5, 1.0] must be linear (-33.75), NOT spring-oscillating above -35!
+        let incoming_mid = sample_keyframes(&kfs, 0.75, &ctx)[0];
+        assert!(
+            (incoming_mid - (-33.75)).abs() < 1e-4,
+            "Spring easing must not bleed into incoming segment: got {incoming_mid}"
+        );
+        // Outgoing segment [1.0, 2.0] uses Spring easing (overshoots +22.5 early in segment).
+        let outgoing_early = sample_keyframes(&kfs, 1.15, &ctx)[0];
+        assert!(
+            outgoing_early > 22.5,
+            "Expected Spring overshoot on outgoing segment, got {outgoing_early}"
+        );
+
+        // Non-half-integer bounces should be continuous as a -> 1.0.
+        let non_half = AstemirEasing::Spring {
+            bounces: 4.0,
+            damping: 2.0,
+        };
+        assert!((non_half.apply(0.9999) - non_half.apply(1.0)).abs() < 1e-3);
+        assert_eq!(non_half.apply(1.0), 1.0);
+    }
+
+    #[test]
+    fn molang_rejects_unclosed_parens_and_compiler_keeps_multiple_roots() {
+        assert!(parse_molang("(1 + 2").is_none());
+        assert!(parse_molang("math.sin(90").is_none());
+        assert!(parse_molang("((1 + 2) * 3)").is_some());
+
+        let multi_root = r#"{
+            "texture_width": 16,
+            "texture_height": 16,
+            "bones": [
+                {"name": "root_a", "pivot": [0, 0, 0], "cubes": [{"origin": [0, 0, 0], "size": [1, 1, 1]}]},
+                {"name": "root_b", "pivot": [2, 0, 0], "cubes": [{"origin": [2, 0, 0], "size": [1, 1, 1]}]}
+            ]
+        }"#;
+        let compiled = try_compile_astemir(multi_root).unwrap();
+        assert_eq!(compiled.part.name, "Model$Root");
+        let child_names: Vec<&str> = compiled
+            .part
+            .children
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(child_names, vec!["root_a", "root_b"]);
+    }
+
+    #[test]
+    fn anim_player_attachables_does_not_double_apply_dual_hand_slide_or_attack() {
+        let _guard = GLOBAL_SYNC_LOCK.lock().unwrap();
+        ensure_default_attachables();
+        // Verify DualHand in BOTH hands applies therimoss_claws slide/attack only once, not twice.
+        let mut kind = crate::mobs::sensor_scan_tests::kind();
+        Arc::make_mut(&mut kind).anim = crate::mobs::Anim::Humanoid { zombie_arms: false };
+        let mut mob_both = Mob::new(1, kind.clone(), horizon_core::geometry::Vec3::ZERO, 0.0);
+        mob_both.extra.set_slot_id(
+            horizon_items::equipment::MAINHAND,
+            Some("ec_ad:theri_claw_diamond".into()),
+        );
+        mob_both.extra.set_slot_id(
+            horizon_items::equipment::OFFHAND,
+            Some("ec_ad:theri_claw_diamond".into()),
+        );
+        mob_both.extra.ints[7] = 2; // sliding
+
+        let mut mob_one = Mob::new(2, kind, horizon_core::geometry::Vec3::ZERO, 0.0);
+        mob_one.extra.set_slot_id(
+            horizon_items::equipment::MAINHAND,
+            Some("ec_ad:theri_claw_diamond".into()),
+        );
+        mob_one.extra.ints[7] = 2; // sliding
+
+        let player_tree = Part {
+            name: "root".to_owned(),
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: Vec::new(),
+            children: [
+                "body",
+                "head",
+                "right_arm",
+                "left_arm",
+                "right_leg",
+                "left_leg",
+            ]
+            .into_iter()
+            .map(|n| Part {
+                name: n.to_owned(),
+                pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                polygons: Vec::new(),
+                children: Vec::new(),
+            })
+            .collect(),
+        };
+        for swing in [0.0, 0.5] {
+            let state = State {
+                pos: 0.0,
+                speed: 0.0,
+                age: 10.0,
+                y_rot: 0.0,
+                x_rot: 0.0,
+                swing,
+                baby: false,
+                partial: 0.0,
+            };
+            let mut poses_both = Poses::new(&player_tree);
+            let mut poses_one = Poses::new(&player_tree);
+            anim_player_attachables(&mob_both, &state, &mut poses_both);
+            anim_player_attachables(&mob_one, &state, &mut poses_one);
+            for part_name in ["body", "right_arm", "left_arm"] {
+                assert_eq!(
+                    poses_both.pose_of(part_name),
+                    poses_one.pose_of(part_name),
+                    "DualHand in both hands double-applied on {part_name} at swing={swing}"
+                );
             }
         }
     }

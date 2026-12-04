@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:spot_coralosaur",
+  "criteria": {
+    "kill": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:coralosaur"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:player_killed_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.kill_coralosaur.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:coral_rib"
+    },
+    "title": {
+      "translate": "advancement.kill_coralosaur.title"
+    }
+  },
+  "requirements": [
+    [
+      "kill"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

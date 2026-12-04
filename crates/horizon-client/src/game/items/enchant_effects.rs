@@ -153,11 +153,7 @@ impl Game<'_> {
                 .as_mut()
                 .and_then(|p| p.attribute("minecraft:block_break_speed").ok()),
         );
-        if self.has_curio("artifacts:digging_claws") {
-            base * 1.30
-        } else {
-            base
-        }
+        base * crate::game::mod_contracts::mining_speed_multiplier(self)
     }
     /// `Attributes.SUBMERGED_MINING_SPEED` (0.2, raised by aqua affinity).
     pub(super) fn submerged_mining_speed(&self) -> f32 {
@@ -359,9 +355,7 @@ impl Game<'_> {
             .as_mut()
             .and_then(|p| p.attribute("minecraft:attack_knockback").ok())
             .unwrap_or(0.0) as f32;
-        if self.has_curio("artifacts:pocket_piston") {
-            base += 0.75;
-        }
+        base += crate::game::mod_contracts::extra_knockback_bonus(self);
         let enchanted = match self.held().cloned() {
             Some(held) => {
                 let ctx = EffectContext {
@@ -490,6 +484,13 @@ impl Game<'_> {
             self.apply_mob_effect(mob, &effect, level);
         }
         for (id, kind_of, data, level) in hook_calls {
+            crate::game::mod_contracts::dispatch_post_attack_hook(
+                self,
+                &kind_of,
+                &data,
+                level,
+                Who::Mob(victim),
+            );
             self.native_enchant_effect(&id, &kind_of, &data, level, victim);
         }
         self.post_attack_bursts(&held, &kind);
@@ -1516,6 +1517,16 @@ impl Game<'_> {
         let _ = p.clamp_health_to_max();
         self.potions.enchant_modifiers = wanted;
     }
+    /// Extra jump power contributed by registered mod enchantments (e.g. `alexsmobs:straddle_jump`).
+    #[allow(dead_code)]
+    pub(super) fn enchant_jump_boost(&self) -> f32 {
+        crate::game::mod_contracts::enchant_jump_boost(self)
+    }
+    /// Runs registered mod enchantment tick hooks.
+    #[allow(dead_code)]
+    pub(super) fn tick_contract_enchantments(&mut self) {
+        crate::game::mod_contracts::run_enchant_tick_hooks(self);
+    }
 }
 
 /// `EnchantmentHelper.runLocationChangedEffects`: the replace-disk effects of
@@ -2126,5 +2137,26 @@ mod impulse_rounding_tests {
             [v.x, v.y, v.z],
             [-0.6123724579811096, -0.4999999701976776, 0.6123723983764648]
         );
+    }
+
+    #[test]
+    fn custom_enchantment_hook_contributes_jump_and_mining_modifiers() {
+        use horizon_client::items::ItemStack;
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            let base_jump = game.enchant_jump_boost();
+            let mut boots = ItemStack::new("minecraft:diamond_boots", 1);
+            boots.enchant("alexsmobs:straddle_jump", 2);
+            game.armor[3] = Some(boots);
+            assert!((game.enchant_jump_boost() - (base_jump + 0.30)).abs() < 1e-5);
+
+            let base_mining = game.block_break_speed();
+            game.curios.slots[0] = Some(ItemStack::new("artifacts:digging_claws", 1));
+            assert!((game.block_break_speed() - base_mining * 1.30).abs() < 1e-5);
+
+            let (base_kb, _) = game.extra_knockback("minecraft:zombie", 1.0);
+            game.curios.slots[1] = Some(ItemStack::new("artifacts:pocket_piston", 1));
+            let (boosted_kb, _) = game.extra_knockback("minecraft:zombie", 1.0);
+            assert!(boosted_kb > base_kb);
+        });
     }
 }

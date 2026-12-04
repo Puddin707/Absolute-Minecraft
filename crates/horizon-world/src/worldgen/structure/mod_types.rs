@@ -14,7 +14,7 @@ use horizon_core::{
     random::{LegacyRandom, WorldgenRandom},
 };
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// A structure type's engine side: vanilla's `StructureType` bound to the
 /// pieces' `StructurePieceType` loader, as the executable's adapter sees it.
@@ -45,6 +45,15 @@ pub trait ModStructureType: Send + Sync {
         registry: &crate::registry::BlockRegistry,
         tag: &Compound,
     ) -> Option<Box<dyn LegacyPiece>>;
+    /// Variant of [`ModStructureType::load_piece`] receiving full [`super::StructureResources`]
+    /// so template-backed mod pieces can reload their templates and block tags.
+    fn load_piece_with_resources(
+        &self,
+        resources: &super::StructureResources,
+        tag: &Compound,
+    ) -> Option<Box<dyn LegacyPiece>> {
+        self.load_piece(resources.registry, tag)
+    }
 }
 
 /// The installed types, `modid:tower` → type. Set once, before any world opens
@@ -53,17 +62,77 @@ pub trait ModStructureType: Send + Sync {
 pub type ModStructureTypes = BTreeMap<String, Arc<dyn ModStructureType>>;
 
 static MOD_TYPES: OnceLock<ModStructureTypes> = OnceLock::new();
+static EXTRA_TYPES: OnceLock<RwLock<ModStructureTypes>> = OnceLock::new();
 
 #[cfg(test)]
 thread_local! {
     /// The types a test installs, in place of the process-wide table.
     static TEST_TYPES: std::cell::Cell<Option<&'static ModStructureTypes>> =
         const { std::cell::Cell::new(None) };
+    static TEST_EXTRA_TYPES: std::cell::RefCell<Option<ModStructureTypes>> =
+        const { std::cell::RefCell::new(None) };
 }
 
-/// Install the process-wide table once; a second installation keeps the first.
+fn extra_store() -> &'static RwLock<ModStructureTypes> {
+    EXTRA_TYPES.get_or_init(|| RwLock::new(BTreeMap::new()))
+}
+
+/// Register an additive engine/builtin [`ModStructureType`] (e.g. `"ec_ad:custom_template"`).
+/// Any entries registered before [`install_mod_structure_types`] are merged into
+/// [`mod_structure_types()`]; entries registered later remain discoverable via
+/// [`lookup_mod_structure_type`].
+pub fn register_mod_structure_type(id: impl Into<String>, ty: Arc<dyn ModStructureType>) {
+    let id = id.into();
+    #[cfg(test)]
+    if TEST_EXTRA_TYPES.with(|cell| {
+        if let Some(map) = cell.borrow_mut().as_mut() {
+            map.insert(id.clone(), ty.clone());
+            true
+        } else {
+            false
+        }
+    }) {
+        return;
+    }
+    if let Ok(mut guard) = extra_store().write() {
+        guard.insert(id, ty);
+    }
+}
+
+/// Look up a [`ModStructureType`] across the test table, installed table, and
+/// additive [`register_mod_structure_type`] registrations.
+pub fn lookup_mod_structure_type(id: &str) -> Option<Arc<dyn ModStructureType>> {
+    #[cfg(test)]
+    if let Some(found) =
+        TEST_EXTRA_TYPES.with(|cell| cell.borrow().as_ref().and_then(|map| map.get(id).cloned()))
+    {
+        return Some(found);
+    }
+    if let Some(found) = mod_structure_types().get(id).cloned() {
+        return Some(found);
+    }
+    #[cfg(test)]
+    if TEST_TYPES.get().is_some() {
+        return None;
+    }
+    extra_store().read().ok()?.get(id).cloned()
+}
+
+fn merge_extra_types(mut types: ModStructureTypes, extra: &ModStructureTypes) -> ModStructureTypes {
+    for (k, v) in extra {
+        types.entry(k.clone()).or_insert_with(|| v.clone());
+    }
+    types
+}
+
+/// Install the process-wide table once, merging any pre-registered
+/// [`register_mod_structure_type`] entries; a second installation keeps the first.
 pub fn install_mod_structure_types(types: ModStructureTypes) -> Result<(), ModStructureTypes> {
-    MOD_TYPES.set(types)
+    let merged = match extra_store().read() {
+        Ok(extra) => merge_extra_types(types, &extra),
+        Err(_) => types,
+    };
+    MOD_TYPES.set(merged)
 }
 
 /// The installed structure types: empty until the executable installs the
@@ -86,6 +155,22 @@ pub fn with_test_types<T>(types: &ModStructureTypes, with: impl FnOnce() -> T) -
     let out = with();
     TEST_TYPES.set(prev);
     out
+}
+
+#[cfg(test)]
+/// Runs `with` under an isolated thread-local additive structure type registry.
+pub fn with_test_extra_types<T>(extra: &ModStructureTypes, with: impl FnOnce() -> T) -> T {
+    struct Guard(Option<ModStructureTypes>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            TEST_EXTRA_TYPES.with(|cell| {
+                *cell.borrow_mut() = self.0.take();
+            });
+        }
+    }
+    let prev = TEST_EXTRA_TYPES.with(|cell| cell.borrow_mut().replace(extra.clone()));
+    let _guard = Guard(prev);
+    with()
 }
 
 #[cfg(test)]
@@ -263,5 +348,34 @@ mod tests {
             BoundingBox::new([1, 64, 2], [3, 66, 4])
         );
         assert_eq!(piece.type_name(), "testmod:boxed");
+    }
+
+    #[test]
+    fn additive_registration_merges_and_resolves_via_lookup() {
+        use super::super::start::StructureRegistry;
+        let ty = Arc::new(Boxed(vec![[0, 0, 0]])) as Arc<dyn ModStructureType>;
+        let empty = ModStructureTypes::new();
+        with_test_extra_types(&empty, || {
+            register_mod_structure_type("testmod:additive", ty.clone());
+            assert!(lookup_mod_structure_type("testmod:additive").is_some());
+            let structures = BTreeMap::from([(
+                "testmod:s".to_owned(),
+                json!({"type": "testmod:additive", "biomes": "#minecraft:is_forest"}).to_string(),
+            )]);
+            let registry = StructureRegistry::new(
+                &structures,
+                &BTreeMap::new(),
+                BTreeMap::new(),
+                &|_| Ok(BTreeSet::new()),
+                &ModStructureTypes::new(),
+            )
+            .unwrap();
+            assert!(matches!(registry.structures[0].kind, StructureKind::Mod(_)));
+        });
+        assert!(lookup_mod_structure_type("testmod:additive").is_none());
+
+        let pre_extra = BTreeMap::from([("testmod:pre".to_owned(), ty)]);
+        let merged = merge_extra_types(ModStructureTypes::new(), &pre_extra);
+        assert!(merged.contains_key("testmod:pre"));
     }
 }

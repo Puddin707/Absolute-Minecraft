@@ -154,6 +154,14 @@
   {
     "package": "horizon-client",
     "target": "lib",
+    "test": "game::e2e_mods_tests::e2e_suite_runner",
+    "path": "crates/horizon-client/src/game/modding/e2e_mods_tests.rs",
+    "reason": "e2e",
+    "rationale": "Single in-process Game E2E dispatcher invoked explicitly by tools/e2e_mods.py with HORIZON_TEST_RESOURCES and HORIZON_E2E_* filters; manual runner by-hand in tools/ci/ignored-tests/manual-horizon-client-e2e.txt, not selected by daily shards."
+  },
+  {
+    "package": "horizon-client",
+    "target": "lib",
     "test": "game::end::cooldown_tests::gateway_counters_match_actual_vanilla_methods",
     "path": "crates/horizon-client/src/game/world/end/gateway_cooldown_tests.rs",
     "reason": "needs explicit HORIZON_TEST_RESOURCES and HORIZON_PORTAL_REFERENCE",

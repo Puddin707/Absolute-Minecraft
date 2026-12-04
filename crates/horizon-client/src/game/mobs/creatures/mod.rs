@@ -68,7 +68,286 @@ use horizon_core::{
     random::RandomSource,
 };
 use mod_api::{EquipmentSlot, LootDrops, SoundSource};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock, RwLock};
+
+/// Damage/interaction forwarding policy for linked-entity segment mobs
+/// (`alexsmobs:bone_serpent_part`, `anaconda_part`, `centipede_*`, `murmur_head`, `void_worm_part`).
+#[derive(Clone, Copy, Debug)]
+pub(in crate::game) struct LinkedPartRule {
+    pub damage_multiplier: f32,
+    pub forward_damage_to_parent: bool,
+    #[allow(dead_code)]
+    pub forward_interact_to_parent: bool,
+}
+
+/// Per-mod creature lifecycle & combat hooks registered without editing `creatures/mod.rs`.
+#[derive(Clone, Default)]
+pub(in crate::game) struct CreatureModHooks {
+    pub tick: Option<fn(&mut Game<'_>) -> Result<()>>,
+    pub on_mob_spawned: Option<fn(&mut Game<'_>, u32)>,
+    pub on_mob_died: Option<fn(&mut Game<'_>, &Mob)>,
+    pub on_mob_interact: Option<fn(&mut Game<'_>, u32) -> Result<bool>>,
+    pub cancel_player_hurt: Option<fn(&mut Game<'_>, &str) -> bool>,
+    pub modify_player_hurt_push: Option<fn(&Game<'_>, &str) -> bool>,
+    pub on_player_hurt: Option<fn(&mut Game<'_>, &str, Option<u32>, f32)>,
+    pub try_player_death_totem: Option<fn(&mut Game<'_>) -> bool>,
+    pub on_thrown_projectile_hit: Option<fn(&mut Game<'_>, &Projectile, &Hit) -> bool>,
+}
+
+#[derive(Clone)]
+struct CreatureHookEntry {
+    id: String,
+    hooks: CreatureModHooks,
+}
+
+#[derive(Clone)]
+struct CreatureHookRegistry {
+    hooks: Vec<CreatureHookEntry>,
+    linked_rules: HashMap<String, LinkedPartRule>,
+    linked_parents: HashMap<u32, u32>,
+}
+
+fn default_linked_rules() -> HashMap<String, LinkedPartRule> {
+    let mut map = HashMap::new();
+    map.insert(
+        "alexsmobs:void_worm_part".to_owned(),
+        LinkedPartRule {
+            damage_multiplier: 1.0,
+            forward_damage_to_parent: false,
+            forward_interact_to_parent: false,
+        },
+    );
+    for id in [
+        "alexsmobs:bone_serpent_part",
+        "alexsmobs:anaconda_part",
+        "alexsmobs:centipede_body",
+        "alexsmobs:centipede_tail",
+    ] {
+        map.insert(
+            id.to_owned(),
+            LinkedPartRule {
+                damage_multiplier: 1.0,
+                forward_damage_to_parent: true,
+                forward_interact_to_parent: false,
+            },
+        );
+    }
+    map.insert(
+        "alexsmobs:murmur_head".to_owned(),
+        LinkedPartRule {
+            damage_multiplier: 0.5,
+            forward_damage_to_parent: true,
+            forward_interact_to_parent: false,
+        },
+    );
+    map
+}
+
+impl CreatureHookRegistry {
+    fn seeded() -> Self {
+        Self {
+            hooks: Vec::new(),
+            linked_rules: default_linked_rules(),
+            linked_parents: HashMap::new(),
+        }
+    }
+}
+
+static CREATURE_HOOKS: OnceLock<RwLock<CreatureHookRegistry>> = OnceLock::new();
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CREATURE_HOOKS: std::cell::RefCell<Option<CreatureHookRegistry>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn creature_hooks_store() -> &'static RwLock<CreatureHookRegistry> {
+    CREATURE_HOOKS.get_or_init(|| RwLock::new(CreatureHookRegistry::seeded()))
+}
+
+fn read_creature_hooks<R>(f: impl FnOnce(&CreatureHookRegistry) -> R) -> R {
+    #[cfg(test)]
+    {
+        let mut f = Some(f);
+        if let Some(out) =
+            TEST_CREATURE_HOOKS.with(|cell| cell.borrow().as_ref().map(|r| (f.take().unwrap())(r)))
+        {
+            return out;
+        }
+        let guard = creature_hooks_store().read().unwrap();
+        (f.unwrap())(&guard)
+    }
+    #[cfg(not(test))]
+    {
+        let guard = creature_hooks_store().read().unwrap();
+        f(&guard)
+    }
+}
+
+fn write_creature_hooks<R>(f: impl FnOnce(&mut CreatureHookRegistry) -> R) -> R {
+    #[cfg(test)]
+    {
+        let mut f = Some(f);
+        if let Some(out) = TEST_CREATURE_HOOKS
+            .with(|cell| cell.borrow_mut().as_mut().map(|r| (f.take().unwrap())(r)))
+        {
+            return out;
+        }
+        let mut guard = creature_hooks_store().write().unwrap();
+        (f.unwrap())(&mut guard)
+    }
+    #[cfg(not(test))]
+    {
+        let mut guard = creature_hooks_store().write().unwrap();
+        f(&mut guard)
+    }
+}
+
+/// Register (or replace in-place by `id`) a mod's [`CreatureModHooks`].
+#[allow(dead_code)]
+pub(in crate::game) fn register_creature_mod_hooks(id: impl Into<String>, hooks: CreatureModHooks) {
+    let id = id.into();
+    write_creature_hooks(|reg| {
+        if let Some(existing) = reg.hooks.iter_mut().find(|e| e.id == id) {
+            existing.hooks = hooks;
+        } else {
+            reg.hooks.push(CreatureHookEntry { id, hooks });
+        }
+    });
+}
+
+/// Remove a mod's [`CreatureModHooks`] by `id`.
+#[allow(dead_code)]
+pub(in crate::game) fn unregister_creature_mod_hooks(id: &str) -> bool {
+    write_creature_hooks(|reg| {
+        let before = reg.hooks.len();
+        reg.hooks.retain(|e| e.id != id);
+        reg.hooks.len() != before
+    })
+}
+
+/// Registered creature mod hook IDs in execution order.
+#[allow(dead_code)]
+pub(in crate::game) fn creature_mod_hook_ids() -> Vec<String> {
+    read_creature_hooks(|reg| reg.hooks.iter().map(|e| e.id.clone()).collect())
+}
+
+fn snapshot_creature_mod_hooks() -> Vec<CreatureModHooks> {
+    read_creature_hooks(|reg| reg.hooks.iter().map(|e| e.hooks.clone()).collect())
+}
+
+/// Register a [`LinkedPartRule`] for a linked-segment mob type ID.
+#[allow(dead_code)]
+pub(in crate::game) fn register_linked_part_rule(part_kind_id: &'static str, rule: LinkedPartRule) {
+    write_creature_hooks(|reg| {
+        reg.linked_rules.insert(part_kind_id.to_owned(), rule);
+    });
+}
+
+/// Look up the [`LinkedPartRule`] registered for `part_kind_id`.
+pub(in crate::game) fn linked_part_rule(part_kind_id: &str) -> Option<LinkedPartRule> {
+    read_creature_hooks(|reg| reg.linked_rules.get(part_kind_id).copied())
+}
+
+/// Record the parent mob ID for a linked-segment mob entity.
+#[allow(dead_code)]
+pub(in crate::game) fn register_linked_part_parent(part_mob_id: u32, parent_mob_id: u32) {
+    write_creature_hooks(|reg| {
+        reg.linked_parents.insert(part_mob_id, parent_mob_id);
+    });
+}
+
+/// Look up the parent mob ID for a linked-segment mob entity.
+pub(in crate::game) fn linked_part_parent(part_mob_id: u32) -> Option<u32> {
+    read_creature_hooks(|reg| reg.linked_parents.get(&part_mob_id).copied())
+}
+
+/// Clear the parent mapping when a linked-segment mob dies or is removed.
+pub(in crate::game) fn clear_linked_part_parent(part_mob_id: u32) {
+    write_creature_hooks(|reg| {
+        reg.linked_parents.remove(&part_mob_id);
+    });
+}
+
+/// Resolve linked-segment damage forwarding and damage scaling for `hit_id`.
+/// Returns `(resolved_target_id, scaled_amount)`.
+pub(in crate::game) fn resolve_linked_part_damage(
+    mobs: &[Mob],
+    hit_id: u32,
+    amount: f32,
+) -> (u32, f32) {
+    const MAX_HOPS: usize = 64;
+    let Some(hit_mob) = mobs.iter().find(|m| m.id == hit_id) else {
+        return (hit_id, amount);
+    };
+    let Some(hit_rule) = linked_part_rule(&hit_mob.kind.id) else {
+        return (hit_id, amount);
+    };
+    if !hit_rule.forward_damage_to_parent {
+        return (hit_id, amount * hit_rule.damage_multiplier);
+    }
+
+    let mut visited = Vec::with_capacity(8);
+    visited.push(hit_id);
+    let mut cur_id = hit_id;
+    let mut cur_rule = hit_rule;
+    let mut total_mult = 1.0_f32;
+    let mut forwarded = false;
+
+    for _ in 0..MAX_HOPS {
+        if !cur_rule.forward_damage_to_parent {
+            break;
+        }
+        let Some(parent_id) = linked_part_parent(cur_id) else {
+            break;
+        };
+        if visited.contains(&parent_id) {
+            return if forwarded {
+                (cur_id, amount * total_mult)
+            } else {
+                (hit_id, amount)
+            };
+        }
+        let Some(parent_mob) = mobs.iter().find(|m| m.id == parent_id && m.alive()) else {
+            break;
+        };
+        total_mult *= cur_rule.damage_multiplier;
+        forwarded = true;
+        visited.push(parent_id);
+        cur_id = parent_id;
+        match linked_part_rule(&parent_mob.kind.id) {
+            Some(next_rule) => cur_rule = next_rule,
+            None => return (cur_id, amount * total_mult),
+        }
+    }
+
+    if forwarded {
+        if !cur_rule.forward_damage_to_parent {
+            total_mult *= cur_rule.damage_multiplier;
+        }
+        (cur_id, amount * total_mult)
+    } else {
+        // Parent missing, dead, or detached: do not scale unattached part damage.
+        (hit_id, amount)
+    }
+}
+
+#[cfg(test)]
+pub(in crate::game) fn with_test_creature_hooks<T>(with: impl FnOnce() -> T) -> T {
+    struct Guard(Option<CreatureHookRegistry>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            TEST_CREATURE_HOOKS.with(|cell| {
+                *cell.borrow_mut() = self.0.take();
+            });
+        }
+    }
+    let prev =
+        TEST_CREATURE_HOOKS.with(|cell| cell.borrow_mut().replace(CreatureHookRegistry::seeded()));
+    let _guard = Guard(prev);
+    with()
+}
 
 /// `AbstractArrow.onHitEntity` when `hurtOrSimulate` returned false.
 /// An enderman that teleported (`projectileReceivesSideEffectsOnHit` is
@@ -655,6 +934,11 @@ impl Game<'_> {
         if !self.mobs.iter().any(|m| m.id == id) {
             return None;
         }
+        for hook in snapshot_creature_mod_hooks() {
+            if let Some(f) = hook.on_mob_spawned {
+                f(self, id);
+            }
+        }
         Some(id)
     }
     /// `Mob.burnUndead` for a mob in daylight with an item on its sun
@@ -1220,7 +1504,13 @@ impl Game<'_> {
         let ticked =
             horizon_client::spans::time("tick_creature_entities", || self.tick_creature_entities());
         self.dismount_underwater_mob_riders();
-        ticked
+        ticked?;
+        for hook in snapshot_creature_mod_hooks() {
+            if let Some(f) = hook.tick {
+                f(self)?;
+            }
+        }
+        Ok(())
     }
     /// `DistanceManager.inEntityTickingRange` in an entity-ticking chunk
     /// (block coordinates), from every player's tickets (`update_chunk_tickets`).
@@ -1668,6 +1958,12 @@ impl Game<'_> {
             source,
         );
         self.finish_mob_death(m, &mut dying, source);
+        for hook in snapshot_creature_mod_hooks() {
+            if let Some(f) = hook.on_mob_died {
+                f(self, m);
+            }
+        }
+        clear_linked_part_parent(m.id);
     }
     /// `AbstractCubeMob.remove`: split only as the dead body is removed.
     fn split_dead_cube(&mut self, mut dying: Mob) {
@@ -1902,6 +2198,7 @@ impl Game<'_> {
         amount: f32,
         mut source: Damage,
     ) -> bool {
+        let (target, amount) = resolve_linked_part_damage(&self.mobs, target, amount);
         if source.attacker_species.is_none()
             && let Some(Who::Mob(id)) = source.attacker
         {
@@ -4170,7 +4467,11 @@ impl Game<'_> {
         // The hit's own push, held back until after the shield's (`hurtServer`
         // runs `applyItemBlocking` before `dealDefaultKnockback`).
         let mut default_push: Option<([f64; 2], HurtSource<'_>)> = None;
-        if self.artifacts_cancel_player_hurt(damage_type)
+        let creature_hooks = snapshot_creature_mod_hooks();
+        if creature_hooks
+            .iter()
+            .any(|h| h.cancel_player_hurt.is_some_and(|f| f(self, damage_type)))
+            || self.artifacts_cancel_player_hurt(damage_type)
             || self.relics_cancel_player_hurt(damage_type)
         {
             return false;
@@ -4229,8 +4530,18 @@ impl Game<'_> {
             {
                 self.thorns(a);
             }
-            if self.has_curio("artifacts:steadfast_spikes") {
+            if self.has_curio("artifacts:steadfast_spikes")
+                || creature_hooks.iter().any(|h| {
+                    h.modify_player_hurt_push
+                        .is_some_and(|f| f(self, damage_type))
+                })
+            {
                 default_push = None;
+            }
+            for hook in &creature_hooks {
+                if let Some(f) = hook.on_player_hurt {
+                    f(self, damage_type, attacker.or(owner), o.dealt);
+                }
             }
             self.on_artifacts_player_hurt(damage_type, attacker.or(owner), o.dealt);
             self.on_relics_player_hurt(attacker.or(owner), o.dealt);
@@ -4239,7 +4550,12 @@ impl Game<'_> {
                 .as_ref()
                 .is_some_and(|p| p.health.dead_or_dying())
             {
-                let _ = self.try_artifacts_chorus_totem();
+                let saved_by_hook = creature_hooks
+                    .iter()
+                    .any(|h| h.try_player_death_totem.is_some_and(|f| f(self)));
+                if !saved_by_hook {
+                    let _ = self.try_artifacts_chorus_totem();
+                }
             }
         }
         // LivingEntity.playSecondaryHurtSound: a thorns hit that landed whole
@@ -5833,61 +6149,92 @@ impl Game<'_> {
                     }
                     _ => {}
                 }
-                if t.id == "alexsmobs:cockroach_ootheca" {
-                    let count = self.world.random.next_int_bound(3).unwrap_or(1);
-                    for _ in 0..count {
-                        let _ = self.spawn_alexs_mob_at("alexsmobs:cockroach", at, true);
+                let handled_by_hook = snapshot_creature_mod_hooks()
+                    .into_iter()
+                    .any(|h| h.on_thrown_projectile_hit.is_some_and(|f| f(self, p, &hit)));
+                if !handled_by_hook {
+                    if t.id == "alexsmobs:cockroach_ootheca" {
+                        let count = self.world.random.next_int_bound(3).unwrap_or(1);
+                        for _ in 0..count {
+                            let _ = self.spawn_alexs_mob_at("alexsmobs:cockroach", at, true);
+                        }
+                    } else if t.id == "alexsmobs:mosquito_spit"
+                        && let Hit::Entity {
+                            who: Who::Mob(id), ..
+                        } = hit
+                        && let Some(mosq) = self
+                            .mobs
+                            .iter_mut()
+                            .find(|m| m.id == id && m.kind.id == "alexsmobs:crimson_mosquito")
+                    {
+                        mosq.extra.variant = mosq.extra.variant.saturating_add(1).min(4);
                     }
-                } else if t.id == "alexsmobs:mosquito_spit"
-                    && let Hit::Entity {
-                        who: Who::Mob(id), ..
-                    } = hit
-                    && let Some(mosq) = self
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.id == id && m.kind.id == "alexsmobs:crimson_mosquito")
-                {
-                    mosq.extra.variant = mosq.extra.variant.saturating_add(1).min(4);
-                }
-                self.thrown_break_event(p.id, atp);
-                if t.id == "alexsmobs:mosquito_spit" {
-                    self.particles
-                        .llama_spit_burst(atp, [p.velocity.x, p.velocity.y, p.velocity.z]);
-                } else if t.id == "ec_ad:therimoss_projectile" {
-                    for i in 0..8 {
-                        let a = f64::from(i) * std::f64::consts::FRAC_PI_4;
-                        let u0 = f32::from((i % 4) as u8) * 0.125;
-                        let v0 = f32::from(((i / 4) % 4) as u8) * 0.125;
+                    self.thrown_break_event(p.id, atp);
+                    if t.id == "alexsmobs:mosquito_spit" {
+                        self.particles
+                            .llama_spit_burst(atp, [p.velocity.x, p.velocity.y, p.velocity.z]);
+                    } else if t.id == "ec_ad:therimoss_projectile" {
+                        for i in 0..8 {
+                            let a = f64::from(i) * std::f64::consts::FRAC_PI_4;
+                            let u0 = f32::from((i % 4) as u8) * 0.125;
+                            let v0 = f32::from(((i / 4) % 4) as u8) * 0.125;
+                            self.particles.spawn_astemir_particle(
+                                "ec_ad:entity/projectiles/therimoss_projectile",
+                                atp,
+                                [a.cos() * 0.12, 0.18, a.sin() * 0.12],
+                                0.1,
+                                20,
+                                1.0,
+                                None,
+                                Some([u0, v0, u0 + 0.125, v0 + 0.125]),
+                                [1.0; 4],
+                            );
+                        }
                         self.particles.spawn_astemir_particle(
-                            "ec_ad:entity/projectiles/therimoss_projectile",
+                            "ec_ad:emitter/smoke",
                             atp,
-                            [a.cos() * 0.12, 0.18, a.sin() * 0.12],
-                            0.1,
-                            20,
-                            1.0,
+                            [0.0, 0.04, 0.0],
+                            0.45,
+                            14,
+                            0.0,
+                            Some(horizon_client_render::particles::Flipbook {
+                                cols: 10,
+                                rows: 1,
+                                step_x: true,
+                                frames: 9,
+                            }),
                             None,
-                            Some([u0, v0, u0 + 0.125, v0 + 0.125]),
-                            [1.0; 4],
+                            [0.85, 0.95, 0.85, 1.0],
                         );
+                    } else if t.id == "ec_ad:sculkraptor_spit" {
+                        self.spawn_mob_particles(ParticleType::SculkSoul, atp, 0.45, 8);
+                        self.particles.spawn_astemir_particle(
+                            "ec_ad:emitter/sculk_charge_pop",
+                            atp,
+                            [0.0, 0.02, 0.0],
+                            0.5,
+                            10,
+                            0.0,
+                            None,
+                            None,
+                            [0.3, 0.95, 0.95, 1.0],
+                        );
+                    } else if t.id == "ec_ad:chorusoatl_spit" {
+                        self.spawn_mob_particles(ParticleType::Portal, atp, 0.6, 12);
+                        self.particles.spawn_astemir_particle(
+                            "ec_ad:emitter/end_dust",
+                            atp,
+                            [0.0, 0.03, 0.0],
+                            0.45,
+                            14,
+                            0.0,
+                            None,
+                            None,
+                            [0.85, 0.45, 1.0, 1.0],
+                        );
+                    } else {
+                        self.item_burst(atp, t.item);
                     }
-                    self.particles.spawn_astemir_particle(
-                        "ec_ad:emitter/smoke",
-                        atp,
-                        [0.0, 0.04, 0.0],
-                        0.45,
-                        14,
-                        0.0,
-                        Some(horizon_client_render::particles::Flipbook {
-                            cols: 10,
-                            rows: 1,
-                            step_x: true,
-                            frames: 9,
-                        }),
-                        None,
-                        [0.85, 0.95, 0.85, 1.0],
-                    );
-                } else {
-                    self.item_burst(atp, t.item);
                 }
             }
             (ProjectileKind::Egg, hit) => {
@@ -6555,6 +6902,17 @@ impl Game<'_> {
             self.swing_arm();
             return Ok(true);
         }
+        let mob_id = self.mobs[index].id;
+        for hook in snapshot_creature_mod_hooks() {
+            if let Some(f) = hook.on_mob_interact
+                && f(self, mob_id)?
+            {
+                return Ok(true);
+            }
+        }
+        let Some(index) = self.mobs.iter().position(|m| m.id == mob_id) else {
+            return Ok(false);
+        };
         let creative = self.creative;
         // The hand's slot (Player.interactOn passes the hand).
         let selected = self.held_slot();
@@ -10521,3 +10879,170 @@ pub(in crate::game) mod prep;
 #[cfg(test)]
 #[path = "frame_projectile_tests.rs"]
 mod frame_projectile_tests;
+
+#[cfg(test)]
+mod creature_hooks_tests {
+    use super::*;
+    use horizon_client::mobs::{
+        Anim, Brain, Flags, MobType, entity_sounds::Sounds, finalize::AttrBounds,
+    };
+    use std::sync::Arc;
+
+    fn test_mob(id: u32, kind_id: &str) -> Mob {
+        let kind = Arc::new(MobType {
+            shadow: None,
+            id: kind_id.to_owned(),
+            species: Species::Cow,
+            width: 1.0,
+            height: 1.0,
+            eye_height: 0.8,
+            category: "creature".to_owned(),
+            max_health: 20.0,
+            speed: 0.25,
+            flying_speed: 0.4,
+            attack_damage: 2.0,
+            attack_knockback: 0.0,
+            follow_range: 16.0,
+            step_height: 0.6,
+            armor: 0.0,
+            armor_toughness: 0.0,
+            knockback_resistance: 0.0,
+            jump_strength: 0.42,
+            attributes: Arc::new(HashMap::new()),
+            item_stack_limits: Arc::new(HashMap::new()),
+            attribute_bounds: AttrBounds::default(),
+            gravity: 0.08,
+            safe_fall_distance: 3.0,
+            fall_damage_multiplier: 1.0,
+            water_efficiency: 0.0,
+            water_slowdown: 0.8,
+            air_speed: 0.02,
+            baby_scale: 0.5,
+            head_rot_speed: 10.0,
+            max_head_x_rot: 40.0,
+            max_head_y_rot: 75.0,
+            ambient_interval: 80,
+            flags: Flags::default(),
+            model: horizon_client::mobs::citadel::model("alexsmobs:crow").unwrap(),
+            layers: Default::default(),
+            texture: String::new(),
+            brain: Brain::Passive,
+            anim: Anim::Quadruped,
+            sounds: ["", "", ""],
+            sound_overrides: Sounds::default(),
+            food: Arc::from([]),
+            tempt: Arc::from([]),
+            passenger_attachments: Vec::new(),
+        });
+        Mob::new(id, kind, Vec3::ZERO, 0.0)
+    }
+
+    #[test]
+    fn linked_part_damage_forwarding_and_multipliers() {
+        with_test_creature_hooks(|| {
+            let parent = test_mob(100, "alexsmobs:bone_serpent");
+            let bone_part = test_mob(101, "alexsmobs:bone_serpent_part");
+            let murmur_body = test_mob(200, "alexsmobs:murmur");
+            let murmur_head = test_mob(201, "alexsmobs:murmur_head");
+            let worm_part = test_mob(301, "alexsmobs:void_worm_part");
+            register_linked_part_parent(101, 100);
+            register_linked_part_parent(201, 200);
+            register_linked_part_parent(301, 300);
+
+            let mobs = vec![parent, bone_part, murmur_body, murmur_head, worm_part];
+            // 1.0x forwarded to parent:
+            assert_eq!(resolve_linked_part_damage(&mobs, 101, 10.0), (100, 10.0));
+            // 0.5x forwarded to murmur body:
+            assert_eq!(resolve_linked_part_damage(&mobs, 201, 10.0), (200, 5.0));
+            // void_worm_part stays on hit_id (splits on death rather than forwarding):
+            assert_eq!(resolve_linked_part_damage(&mobs, 301, 10.0), (301, 10.0));
+
+            register_linked_part_rule(
+                "testmod:custom_tail",
+                LinkedPartRule {
+                    damage_multiplier: 0.25,
+                    forward_damage_to_parent: true,
+                    forward_interact_to_parent: true,
+                },
+            );
+            let mut mobs = mobs;
+            mobs.push(test_mob(400, "testmod:boss"));
+            mobs.push(test_mob(401, "testmod:custom_tail"));
+            register_linked_part_parent(401, 400);
+            assert_eq!(resolve_linked_part_damage(&mobs, 401, 8.0), (400, 2.0));
+            clear_linked_part_parent(401);
+            assert_eq!(resolve_linked_part_damage(&mobs, 401, 8.0), (401, 8.0));
+
+            // Multi-hop chain: tail (502) -> body (501) -> head (500)
+            register_linked_part_rule(
+                "testmod:chain_body",
+                LinkedPartRule {
+                    damage_multiplier: 0.5,
+                    forward_damage_to_parent: true,
+                    forward_interact_to_parent: false,
+                },
+            );
+            mobs.push(test_mob(500, "testmod:chain_head"));
+            mobs.push(test_mob(501, "testmod:chain_body"));
+            mobs.push(test_mob(502, "testmod:custom_tail"));
+            register_linked_part_parent(502, 501);
+            register_linked_part_parent(501, 500);
+            assert_eq!(resolve_linked_part_damage(&mobs, 502, 8.0), (500, 1.0));
+
+            // Cycle safety: a (600) <-> b (601) must terminate without looping.
+            mobs.push(test_mob(600, "alexsmobs:centipede_tail"));
+            mobs.push(test_mob(601, "alexsmobs:centipede_body"));
+            register_linked_part_parent(600, 601);
+            register_linked_part_parent(601, 600);
+            let (cycle_target, cycle_dmg) = resolve_linked_part_damage(&mobs, 600, 10.0);
+            assert!(cycle_target == 600 || cycle_target == 601);
+            assert!((cycle_dmg - 10.0).abs() < 1e-6);
+        });
+        assert!(linked_part_rule("testmod:custom_tail").is_none());
+    }
+
+    #[test]
+    fn creature_mod_hooks_register_replace_unregister_and_isolate() {
+        with_test_creature_hooks(|| {
+            fn cancel_fire(_: &mut Game<'_>, kind: &str) -> bool {
+                kind == "minecraft:in_fire"
+            }
+            fn never_cancel(_: &mut Game<'_>, _: &str) -> bool {
+                false
+            }
+            register_creature_mod_hooks(
+                "testmod:alpha",
+                CreatureModHooks {
+                    cancel_player_hurt: Some(cancel_fire),
+                    ..Default::default()
+                },
+            );
+            register_creature_mod_hooks(
+                "testmod:beta",
+                CreatureModHooks {
+                    cancel_player_hurt: Some(never_cancel),
+                    ..Default::default()
+                },
+            );
+            assert_eq!(
+                creature_mod_hook_ids(),
+                vec!["testmod:alpha".to_owned(), "testmod:beta".to_owned()]
+            );
+            // Replace in-place:
+            register_creature_mod_hooks("testmod:alpha", CreatureModHooks::default());
+            assert_eq!(
+                creature_mod_hook_ids(),
+                vec!["testmod:alpha".to_owned(), "testmod:beta".to_owned()]
+            );
+            assert!(
+                snapshot_creature_mod_hooks()[0]
+                    .cancel_player_hurt
+                    .is_none()
+            );
+            assert!(unregister_creature_mod_hooks("testmod:alpha"));
+            assert!(!unregister_creature_mod_hooks("testmod:alpha"));
+            assert_eq!(creature_mod_hook_ids(), vec!["testmod:beta".to_owned()]);
+        });
+        assert!(creature_mod_hook_ids().is_empty());
+    }
+}

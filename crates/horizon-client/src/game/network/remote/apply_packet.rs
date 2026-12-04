@@ -52,6 +52,9 @@ impl Game<'_> {
             C::CustomPayload(p) if p.channel == horizon_protocol::passage_sync::CHANNEL => {
                 self.remote_passage_sync(&p.data);
             }
+            C::CustomPayload(p) if p.channel == horizon_protocol::curios_sync::CHANNEL => {
+                self.remote_curios_sync(&p.data);
+            }
             // PingDebugMonitor.onPongReceived.
             C::PongResponse(p) => {
                 let delay = self.debug_millis() - p.time;
@@ -74,6 +77,7 @@ impl Game<'_> {
                     r.reconfiguring = None;
                     r.attachments.clear();
                     r.viewed.clear();
+                    r.curios_by_entity.clear();
                     // A new ClientPacketListener owns a fresh clock manager.
                     r.clocks.clear();
                     r.clock_game_time = 0;

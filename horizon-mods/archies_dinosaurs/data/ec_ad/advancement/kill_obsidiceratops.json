@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:spot_obsidiceratops",
+  "criteria": {
+    "kill": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:obsidiceratops"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:player_killed_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.kill_obsidiceratops.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:obsidian_horn"
+    },
+    "title": {
+      "translate": "advancement.kill_obsidiceratops.title"
+    }
+  },
+  "requirements": [
+    [
+      "kill"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

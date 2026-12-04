@@ -1255,6 +1255,227 @@ fn custom_type(v: &Value) -> Option<&str> {
         .as_str()
         .filter(|t| t.contains(':') && !t.starts_with("minecraft:"))
 }
+
+/// Ranged item entry used by custom trade/conversion recipes (`ec_ad:archie_trade`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RangedRecipeItem {
+    pub item: String,
+    pub min: u32,
+    pub max: u32,
+}
+
+/// Optional sort weight entry on an `ec_ad:archie_trade` recipe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArchieTradeSort {
+    pub ordinal: u32,
+    pub weight: u32,
+}
+
+/// Decoded payload for built-in/custom non-vanilla recipe types.
+#[derive(Clone, Debug)]
+pub enum CustomRecipePayload {
+    ArchieTrade {
+        input_item: String,
+        input_min: u32,
+        input_max: u32,
+        outputs: Vec<RangedRecipeItem>,
+        max_uses: u32,
+        requirement: Option<String>,
+        reward_exp: u32,
+        sort: Vec<ArchieTradeSort>,
+    },
+    Capsid {
+        ingredients: Vec<Ingredient>,
+        result: Template,
+        time: u32,
+    },
+    Json(Value),
+}
+
+/// A parsed non-vanilla recipe entry stored in [`Recipes::custom`].
+#[derive(Clone, Debug)]
+pub struct CustomRecipeEntry {
+    pub id: String,
+    pub recipe_type: String,
+    pub payload: CustomRecipePayload,
+}
+
+fn is_builtin_custom_recipe_type(serializer: &str) -> bool {
+    matches!(serializer, "ec_ad:archie_trade")
+}
+
+fn parse_ranged_item(v: &Value) -> Option<RangedRecipeItem> {
+    let item = horizon_core::identifier::parse_or_keep(v.get("item")?.as_str()?);
+    let min = v.get("min").and_then(Value::as_u64).unwrap_or(1) as u32;
+    let max = v
+        .get("max")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::from(min)) as u32;
+    Some(RangedRecipeItem {
+        item,
+        min,
+        max: max.max(min),
+    })
+}
+
+fn parse_builtin_custom_recipe(
+    id: &str,
+    serializer: &str,
+    json: &Value,
+) -> Option<CustomRecipeEntry> {
+    match serializer {
+        "ec_ad:archie_trade" => {
+            let input = parse_ranged_item(json.get("input")?)?;
+            let outputs: Vec<RangedRecipeItem> = json
+                .get("output")?
+                .as_array()?
+                .iter()
+                .filter_map(parse_ranged_item)
+                .collect();
+            if outputs.is_empty() {
+                return None;
+            }
+            let max_uses = json.get("max_uses").and_then(Value::as_u64).unwrap_or(1) as u32;
+            let requirement = json
+                .get("requirement")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let reward_exp = json.get("reward_exp").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let sort = json
+                .get("sort")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|s| {
+                    Some(ArchieTradeSort {
+                        ordinal: s.get("ordinal")?.as_u64()? as u32,
+                        weight: s.get("weight").and_then(Value::as_u64).unwrap_or(1) as u32,
+                    })
+                })
+                .collect();
+            Some(CustomRecipeEntry {
+                id: id.to_owned(),
+                recipe_type: serializer.to_owned(),
+                payload: CustomRecipePayload::ArchieTrade {
+                    input_item: input.item,
+                    input_min: input.min,
+                    input_max: input.max,
+                    outputs,
+                    max_uses,
+                    requirement,
+                    reward_exp,
+                    sort,
+                },
+            })
+        }
+        _ => None,
+    }
+}
+
+fn normalize_capsid_ingredient(v: &Value) -> Value {
+    match v {
+        Value::Object(map)
+            if !map.contains_key("type") && !map.contains_key("neoforge:ingredient_type") =>
+        {
+            if let Some(item) = map.get("item").and_then(Value::as_str) {
+                Value::String(item.to_owned())
+            } else if let Some(tag) = map.get("tag").and_then(Value::as_str) {
+                Value::String(format!("#{tag}"))
+            } else {
+                v.clone()
+            }
+        }
+        Value::Array(items) => {
+            Value::Array(items.iter().map(normalize_capsid_ingredient).collect())
+        }
+        _ => v.clone(),
+    }
+}
+
+fn normalize_capsid_result(v: &Value) -> Value {
+    let Value::Object(map) = v else {
+        return v.clone();
+    };
+    if map.contains_key("id") {
+        return v.clone();
+    }
+    let Some(item) = map.get("item").and_then(Value::as_str) else {
+        return v.clone();
+    };
+    let mut out = map.clone();
+    out.insert("id".to_owned(), Value::String(item.to_owned()));
+    Value::Object(out)
+}
+
+fn parse_capsid_recipe(id: &str, v: &Value, items: &Items) -> Option<CustomRecipeEntry> {
+    let ingredients: Vec<Ingredient> = v
+        .get("ingredients")?
+        .as_array()?
+        .iter()
+        .map(|entry| Ingredient::parse(&normalize_capsid_ingredient(entry), items))
+        .collect::<Option<Vec<_>>>()?;
+    if ingredients.is_empty() {
+        return None;
+    }
+    let result = Template::parse(&normalize_capsid_result(v.get("result")?))?;
+    let time = v.get("time").and_then(Value::as_u64).unwrap_or(200) as u32;
+    Some(CustomRecipeEntry {
+        id: id.to_owned(),
+        recipe_type: "alexsmobs:capsid_recipes".to_owned(),
+        payload: CustomRecipePayload::Capsid {
+            ingredients,
+            result,
+            time,
+        },
+    })
+}
+
+fn load_capsid_recipes(
+    root: &Path,
+    overlay: &PackOverlay,
+    items: &Items,
+) -> Vec<CustomRecipeEntry> {
+    let mut namespaces = horizon_items::content_namespaces::namespaces(root);
+    if let Ok(entries) = std::fs::read_dir(root.join("data")) {
+        for entry in entries.flatten() {
+            if entry.path().join("capsid_recipes").is_dir()
+                && let Some(ns) = entry.file_name().to_str()
+                && !namespaces.iter().any(|existing| existing == ns)
+            {
+                namespaces.push(ns.to_owned());
+            }
+        }
+    }
+    let mut sources: Vec<(String, Vec<u8>)> = Vec::new();
+    for namespace in namespaces {
+        let dir = root.join(format!("data/{namespace}/capsid_recipes"));
+        if dir.is_dir()
+            && let Ok(folder) = horizon_world::json_folder::read(&dir)
+        {
+            for file in &folder.files {
+                if let Ok(bytes) = file.bytes() {
+                    sources.push((format!("{namespace}:{}", file.name), bytes.to_vec()));
+                }
+            }
+        }
+    }
+    for (id, files) in overlay.kind("capsid_recipes") {
+        let bytes = PackOverlay::top(files).to_vec();
+        match sources.iter_mut().find(|(n, _)| n == id) {
+            Some(slot) => slot.1 = bytes,
+            None => sources.push((id.to_owned(), bytes)),
+        }
+    }
+    sources.sort_by_cached_key(|(name, _)| registration_key(name));
+    sources
+        .into_iter()
+        .filter_map(|(id, bytes)| {
+            let json: Value = serde_json::from_slice(&bytes).ok()?;
+            parse_capsid_recipe(&id, &json, items)
+        })
+        .collect()
+}
+
 pub struct Recipes {
     /// Decoded read-only recipes, retained for their serializers when synchronizing.
     pub mod_read_only: Vec<(String, mod_kinds::ModRecipe)>,
@@ -1264,6 +1485,9 @@ pub struct Recipes {
     /// Every effective recipe's file, by recipe type (`minecraft:smelting`,
     /// `mymod:crusher`), in file order: data packs merged, load conditions held.
     pub by_type: HashMap<String, std::sync::Arc<[crate::crafting::RecipeSnapshot]>>,
+    /// Built-in / declarative custom non-vanilla recipes keyed by recipe type id
+    /// (e.g. `"ec_ad:archie_trade"`, `"alexsmobs:capsid_recipes"`).
+    pub custom: HashMap<String, Vec<CustomRecipeEntry>>,
     /// `category` and `group` of each crafting recipe, by file name.
     pub meta: HashMap<String, (String, String)>,
     facts: HashMap<Arc<str>, Facts>,
@@ -1487,7 +1711,9 @@ impl ResolvedSources {
         // Every consumer keeps vanilla's resource-file registration order.
         sources.sort_by_cached_key(|(name, _)| registration_key(name));
         for (name, file) in &sources {
-            if let Some(serializer) = file["type"].as_str() {
+            if let Some(serializer) = file["type"].as_str()
+                && !is_builtin_custom_recipe_type(serializer)
+            {
                 mod_kinds::recipe_type(name, serializer)?;
             }
         }
@@ -1574,12 +1800,19 @@ impl Recipes {
             crafting: Vec::new(),
             cooking: Vec::new(),
             by_type: HashMap::new(),
+            custom: HashMap::new(),
             meta: HashMap::new(),
             facts: HashMap::new(),
             curses: HashSet::new(),
             cook_index: std::sync::OnceLock::new(),
             property_additions: PropertyAdditions::default(),
         }
+    }
+
+    /// Returns parsed custom recipes for `recipe_type` (e.g. `"ec_ad:archie_trade"` or
+    /// `"alexsmobs:capsid_recipes"`).
+    pub fn custom_recipes(&self, recipe_type: &str) -> &[CustomRecipeEntry] {
+        self.custom.get(recipe_type).map_or(&[], Vec::as_slice)
     }
 
     /// `RecipeManager.byKey`: look up a crafting recipe by its id name.
@@ -1627,7 +1860,9 @@ impl Recipes {
         sources: &ResolvedSources,
     ) -> Result<Self> {
         for recipe in &sources.recipes {
-            if let Some(serializer) = recipe.file["type"].as_str() {
+            if let Some(serializer) = recipe.file["type"].as_str()
+                && !is_builtin_custom_recipe_type(serializer)
+            {
                 mod_kinds::recipe_type(&recipe.name, serializer)?;
             }
         }
@@ -1635,6 +1870,7 @@ impl Recipes {
         let mut crafting = Vec::new();
         let mut cooking = Vec::new();
         let mut by_type: HashMap<String, Vec<crate::crafting::RecipeSnapshot>> = HashMap::new();
+        let mut custom: HashMap<String, Vec<CustomRecipeEntry>> = HashMap::new();
         let mut meta = HashMap::new();
         for (
             ResolvedRecipe {
@@ -1652,6 +1888,23 @@ impl Recipes {
                 } else {
                     format!("minecraft:{name}")
                 };
+                if is_builtin_custom_recipe_type(serializer) {
+                    if let Some(parsed_custom) = parse_builtin_custom_recipe(&id, serializer, json)
+                    {
+                        custom
+                            .entry(serializer.to_owned())
+                            .or_default()
+                            .push(parsed_custom);
+                    }
+                    by_type.entry(serializer.to_owned()).or_default().push(
+                        crate::crafting::RecipeSnapshot::new(
+                            id,
+                            serializer.to_owned(),
+                            json.clone(),
+                        ),
+                    );
+                    continue;
+                }
                 match mod_kinds::recipe_type(name, serializer)? {
                     mod_kinds::Reading::Type(kind) => {
                         entry = Some(crate::crafting::RecipeSnapshot::new(id, kind, json.clone()));
@@ -2045,6 +2298,10 @@ impl Recipes {
         let curses = crate::items::load_tags(root, "enchantment", overlay)?
             .remove("minecraft:curse")
             .unwrap_or_default();
+        let capsid = load_capsid_recipes(root, overlay, items);
+        if !capsid.is_empty() {
+            custom.insert("alexsmobs:capsid_recipes".to_owned(), capsid);
+        }
         Ok(Self {
             mod_read_only,
             mod_crafting: !mod_api::__private::parts_installation::crafting_recipe_kinds()
@@ -2055,6 +2312,7 @@ impl Recipes {
                 .into_iter()
                 .map(|(kind, files)| (kind, files.into()))
                 .collect(),
+            custom,
             meta,
             facts,
             curses,
@@ -2890,6 +3148,7 @@ mod tests {
             crafting: Vec::new(),
             cooking,
             by_type: HashMap::new(),
+            custom: HashMap::new(),
             meta: HashMap::new(),
             facts: HashMap::new(),
             curses: HashSet::new(),
@@ -3339,6 +3598,7 @@ mod tests {
             crafting: Vec::new(),
             cooking: Vec::new(),
             by_type: HashMap::new(),
+            custom: HashMap::new(),
             meta: HashMap::new(),
             facts: HashMap::new(),
             curses: HashSet::new(),
@@ -3490,5 +3750,116 @@ mod crafting_remainder_tests {
             .unwrap();
         assert_eq!(written.generation, 1);
         assert_eq!(written.pages, ["page"]);
+    }
+}
+
+#[cfg(test)]
+mod custom_mod_recipe_tests {
+    use super::*;
+    use horizon_world::native_load_context::{DataLoadOrigin, LoadContext, LoadInputs};
+
+    fn test_items(ids: &[&str]) -> Items {
+        let mut items = Items::for_tests(HashMap::new());
+        for id in ids {
+            items
+                .items
+                .insert(Arc::from(*id), crate::items::ItemInfo::default());
+        }
+        items
+    }
+
+    #[test]
+    fn ec_ad_archie_trade_parses_into_custom_recipes() {
+        let dir =
+            std::env::temp_dir().join(format!("horizon-archie-trade-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let items = test_items(&["minecraft:emerald", "ec_ad:chorus_fossil"]);
+        let trade_json = serde_json::json!({
+            "type": "ec_ad:archie_trade",
+            "input": {"item": "minecraft:emerald", "min": 18, "max": 24},
+            "output": [{"item": "ec_ad:chorus_fossil", "min": 1, "max": 1}],
+            "max_uses": 12,
+            "requirement": "ec_ad:kill_chorusoatl",
+            "reward_exp": 5,
+            "sort": [{"ordinal": 11, "weight": 1}]
+        });
+        let inputs = Arc::new(LoadInputs::new(Default::default(), Default::default()));
+        let context = LoadContext::new(DataLoadOrigin::ServerDataLoad, inputs, std::iter::empty());
+        let recipes = Recipes::from_sources(
+            &dir,
+            &items,
+            &PackOverlay::NONE,
+            vec![("ec_ad:archie_trade/chorus_fossil".to_owned(), trade_json)],
+            &context,
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let trades = recipes.custom_recipes("ec_ad:archie_trade");
+        assert_eq!(trades.len(), 1);
+        assert_eq!(trades[0].id, "ec_ad:archie_trade/chorus_fossil");
+        match &trades[0].payload {
+            CustomRecipePayload::ArchieTrade {
+                input_item,
+                input_min,
+                input_max,
+                outputs,
+                max_uses,
+                requirement,
+                reward_exp,
+                sort,
+            } => {
+                assert_eq!(input_item, "minecraft:emerald");
+                assert_eq!((*input_min, *input_max), (18, 24));
+                assert_eq!(outputs.len(), 1);
+                assert_eq!(outputs[0].item, "ec_ad:chorus_fossil");
+                assert_eq!(*max_uses, 12);
+                assert_eq!(requirement.as_deref(), Some("ec_ad:kill_chorusoatl"));
+                assert_eq!(*reward_exp, 5);
+                assert_eq!(sort.len(), 1);
+                assert_eq!(sort[0].ordinal, 11);
+            }
+            other => panic!("unexpected payload: {other:?}"),
+        }
+        assert!(recipes.by_type.contains_key("ec_ad:archie_trade"));
+    }
+
+    #[test]
+    fn alexsmobs_capsid_recipes_load_from_capsid_recipes_folder() {
+        let dir =
+            std::env::temp_dir().join(format!("horizon-capsid-recipe-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let capsid_dir = dir.join("data/alexsmobs/capsid_recipes");
+        std::fs::create_dir_all(&capsid_dir).unwrap();
+        std::fs::write(
+            capsid_dir.join("cosmic_cod.json"),
+            r#"{"ingredients":[{"item":"minecraft:cod"}],"result":{"item":"alexsmobs:cosmic_cod","count":1},"time":120}"#,
+        )
+        .unwrap();
+        let items = test_items(&["minecraft:cod", "alexsmobs:cosmic_cod"]);
+        let inputs = Arc::new(LoadInputs::new(Default::default(), Default::default()));
+        let context = LoadContext::new(DataLoadOrigin::ServerDataLoad, inputs, std::iter::empty());
+        let recipes =
+            Recipes::from_sources(&dir, &items, &PackOverlay::NONE, vec![], &context).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let capsid = recipes.custom_recipes("alexsmobs:capsid_recipes");
+        assert_eq!(capsid.len(), 1);
+        assert_eq!(capsid[0].id, "alexsmobs:cosmic_cod");
+        match &capsid[0].payload {
+            CustomRecipePayload::Capsid {
+                ingredients,
+                result,
+                time,
+            } => {
+                assert_eq!(ingredients.len(), 1);
+                assert!(ingredients[0].items.contains("minecraft:cod"));
+                assert_eq!(result.item.as_deref(), Some("alexsmobs:cosmic_cod"));
+                assert_eq!(result.count, 1);
+                assert_eq!(*time, 120);
+            }
+            other => panic!("unexpected payload: {other:?}"),
+        }
     }
 }

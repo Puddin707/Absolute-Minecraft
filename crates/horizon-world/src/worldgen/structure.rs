@@ -34,6 +34,8 @@ use std::{
     sync::{Arc, OnceLock, RwLock},
 };
 pub mod block_entity_transform;
+pub mod custom_processor;
+pub mod custom_template;
 
 pub use template::{BlockInfo, EntityInfo, JigsawInfo, StructureTemplate, save_nbt};
 use {

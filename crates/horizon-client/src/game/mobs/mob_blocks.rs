@@ -211,6 +211,7 @@ impl Game<'_> {
         skin: Option<&mut super::creatures::Skinned>,
         out: &mut Vec<Vertex>,
     ) {
+        horizon_client::mobs::citadel::astemir::sync_resource_source(&self.pack.source);
         self.captain_banner_geometry(mob, camera, alpha, light, out);
         self.held_item_geometry(mob, camera, alpha, light, true, skin, out);
         self.worn_block_geometry(mob, camera, alpha, light, out);
@@ -399,6 +400,7 @@ impl Game<'_> {
         mut skin: Option<&mut super::creatures::Skinned>,
         out: &mut Vec<Vertex>,
     ) {
+        horizon_client::mobs::citadel::astemir::sync_resource_source(&self.pack.source);
         let is_local_player = self
             .player_model
             .as_ref()
@@ -570,103 +572,8 @@ impl Game<'_> {
                 }
             }
         }
-        // Archie's Dinosaurs `ec_ad:therimoss`: equipped claws rendered on `hand_left` and `hand_right`.
-        if mob.kind.id == "ec_ad:therimoss" && mob.extra.ints[2] > 0 {
-            let claw_id = match mob.extra.ints[2] {
-                1 => Some("ec_ad:theri_claw_copper"),
-                2 => Some("ec_ad:theri_claw_iron"),
-                3 => Some("ec_ad:theri_claw_gold"),
-                4 => Some("ec_ad:theri_claw_diamond"),
-                5 => Some("ec_ad:theri_claw_netherite"),
-                _ => None,
-            };
-            if let Some(claw_id) = claw_id {
-                let alpha32 = alpha as f32;
-                let base = render::base_transform(mob, alpha32, camera);
-                let (model, poses, _) = render::posed_body(mob, alpha32, self.res.mob_data());
-                let claw_stack = ItemStack::new(claw_id, 1);
-                let owner = super::item_draw::owner_at(
-                    [mob.position.x, mob.position.y, mob.position.z],
-                    mob.body_yaw,
-                    &mob.kind.id,
-                );
-                let state = self.resolve_item_in_hand(
-                    &claw_stack,
-                    horizon_assets::item_model::DisplayContext::ThirdPersonRightHand,
-                    Some(&owner),
-                    mob.id as i32 + 23,
-                    horizon_client::cit::Hand::Main,
-                );
-                for (part_name, rx, ry) in [
-                    ("hand_right", -90.0_f32, 0.0_f32),
-                    ("hand_left", -90.0_f32, 180.0_f32),
-                ] {
-                    if let Some(hm) = render::part_matrix(&model, base, &poses, part_name, 0.0) {
-                        let t = hm
-                            * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.9, -0.05))
-                            * glam::Mat4::from_rotation_x(rx.to_radians())
-                            * glam::Mat4::from_rotation_y(ry.to_radians())
-                            * glam::Mat4::from_scale(glam::Vec3::splat(1.8));
-                        if lit
-                            && let Some(skinned) = skin.as_deref_mut()
-                            && self.skin_item_into(&state, t, light, skinned)
-                        {
-                            continue;
-                        }
-                        if lit {
-                            self.submit_item_world(&state, t, light, out);
-                        } else {
-                            self.submit_item_unlit(&state, t, light, out);
-                        }
-                    }
-                }
-            }
-        }
-        // Archie's Dinosaurs player attachable: 3D `therimoss_claws.json` on the player's hand.
-        if mob.kind.id == "minecraft:player"
-            && let Some(item_id) = mob.extra.main_hand_id()
-            && let Some(tex_name) = match item_id {
-                "ec_ad:theri_claw_copper" => Some("ec_ad:attachable/theri_claw_copper"),
-                "ec_ad:theri_claw_iron" => Some("ec_ad:attachable/theri_claw_iron"),
-                "ec_ad:theri_claw_gold" => Some("ec_ad:attachable/theri_claw_gold"),
-                "ec_ad:theri_claw_diamond" => Some("ec_ad:attachable/theri_claw_diamond"),
-                "ec_ad:theri_claw_netherite" => Some("ec_ad:attachable/theri_claw_netherite"),
-                _ => None,
-            }
-            && let Some(r) = self.gui.atlas.sprites.get(tex_name).copied()
-        {
-            let alpha32 = alpha as f32;
-            let base = render::base_transform(mob, alpha32, camera);
-            let (player_model, player_poses, _) =
-                render::posed_body(mob, alpha32, self.res.mob_data());
-            let arm_name = if mob.main_arm_left() {
-                "left_arm"
-            } else {
-                "right_arm"
-            };
-            if let Some(arm_mat) =
-                render::part_matrix(&player_model, base, &player_poses, arm_name, 0.0)
-            {
-                let claw_model = horizon_client::mobs::citadel::astemir::therimoss_claws_model();
-                let mut claw_poses = horizon_client::mobs::anim::Poses::new(&claw_model);
-                claw_poses.visible("root_off_hand", false);
-                claw_poses.visible("off_hand_first_person", false);
-                let claw_base = arm_mat
-                    * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.55, 0.0))
-                    * glam::Mat4::from_rotation_x(90.0_f32.to_radians());
-                render::draw(
-                    &claw_model,
-                    claw_base,
-                    &claw_poses,
-                    [r.u0, r.v0, r.u1, r.v1],
-                    0xFFFF_FFFF,
-                    light,
-                    0,
-                    out,
-                );
-            }
-        }
         // ItemInHandLayer submits with OverlayTexture.NO_OVERLAY: no hurt tint.
+        let mut drawn_main_dual_id: Option<&'static str> = None;
         for (slot, off_hand) in [
             (horizon_items::equipment::MAINHAND, false),
             (horizon_items::equipment::OFFHAND, true),
@@ -677,6 +584,129 @@ impl Game<'_> {
                 continue;
             };
             let left = off_hand != mob.main_arm_left();
+            if mob.kind.id == "minecraft:player"
+                && let Some((spec, sprite_name)) =
+                    horizon_client::mobs::citadel::astemir::lookup_attachable(item)
+                && let Some(r) = self.gui.atlas.sprites.get(sprite_name).copied()
+                && let Some(attach_model) =
+                    horizon_client::mobs::citadel::astemir::attachable_model(&spec)
+            {
+                use horizon_client::mobs::citadel::astemir;
+                let skip_dual_offhand = off_hand
+                    && matches!(spec.mode, astemir::AttachableMode::DualHand { .. })
+                    && drawn_main_dual_id == Some(spec.id);
+                if skip_dual_offhand {
+                    continue;
+                }
+                if !off_hand && matches!(spec.mode, astemir::AttachableMode::DualHand { .. }) {
+                    drawn_main_dual_id = Some(spec.id);
+                }
+                let alpha32 = alpha as f32;
+                let base = render::base_transform(mob, alpha32, camera);
+                let (player_model, player_poses, _) =
+                    render::posed_body(mob, alpha32, self.res.mob_data());
+                let st = horizon_client::mobs::anim::state(mob, alpha32);
+                let using_this = off_hand == mob.extra.using_off_hand && mob.extra.using_item > 0;
+                let ctx = astemir::AttachableCtx {
+                    item_id: item,
+                    off_hand,
+                    left_arm: left,
+                    first_person: false,
+                    age_sec: (mob.age as f32 + alpha32) / 20.0,
+                    swing: st.swing,
+                    swing_variant: 0,
+                    using: using_this,
+                    ticks_used: if using_this {
+                        mob.extra.using_item as f32 + alpha32
+                    } else {
+                        0.0
+                    },
+                    use_duration: mob.extra.ints[5].max(1) as f32,
+                    action_timer_sec: 0.0,
+                    sliding: false,
+                    sneaking: mob.extra.crouching,
+                    head_pitch: st.x_rot,
+                    head_yaw: st.y_rot,
+                };
+                let draw_arm =
+                    |arm_left: bool, draw_off_arm_for_dual: bool, out: &mut Vec<Vertex>| {
+                        let arm_name = if arm_left { "left_arm" } else { "right_arm" };
+                        if let Some(arm_mat) =
+                            render::part_matrix(&player_model, base, &player_poses, arm_name, 0.0)
+                        {
+                            let mut poses = horizon_client::mobs::anim::Poses::new(&attach_model);
+                            astemir::pose_attachable_third_person(
+                                &spec,
+                                &ctx,
+                                draw_off_arm_for_dual,
+                                &mut poses,
+                            );
+                            let tp_sign = match spec.mode {
+                                astemir::AttachableMode::SingleHand { mirror_left: true }
+                                    if arm_left =>
+                                {
+                                    -1.0
+                                }
+                                _ => 1.0,
+                            };
+                            let attach_base = arm_mat
+                                * glam::Mat4::from_translation(glam::Vec3::new(
+                                    tp_sign * spec.tp_offset[0],
+                                    spec.tp_offset[1],
+                                    spec.tp_offset[2],
+                                ))
+                                * glam::Mat4::from_rotation_y(
+                                    (tp_sign * spec.tp_rotation[1]).to_radians(),
+                                )
+                                * glam::Mat4::from_rotation_x(spec.tp_rotation[0].to_radians())
+                                * glam::Mat4::from_rotation_z(
+                                    (tp_sign * spec.tp_rotation[2]).to_radians(),
+                                );
+                            render::draw(
+                                &attach_model,
+                                attach_base,
+                                &poses,
+                                [r.u0, r.v0, r.u1, r.v1],
+                                0xFFFF_FFFF,
+                                light,
+                                0,
+                                out,
+                            );
+                            if let Some(emissive) = spec.emissive_sprite
+                                && let Some(er) = self.gui.atlas.sprites.get(emissive).copied()
+                            {
+                                render::draw(
+                                    &attach_model,
+                                    attach_base,
+                                    &poses,
+                                    [er.u0, er.v0, er.u1, er.v1],
+                                    0xFFFF_FFFF,
+                                    render::FULL_BRIGHT,
+                                    0,
+                                    out,
+                                );
+                            }
+                        }
+                    };
+                match spec.mode {
+                    astemir::AttachableMode::DualHand { .. } => {
+                        draw_arm(left, left, out);
+                        let off_has_other_attachable = !off_hand
+                            && mob
+                                .extra
+                                .off_hand_id()
+                                .and_then(astemir::lookup_attachable)
+                                .is_some_and(|(os, _)| os.id != spec.id);
+                        if !off_hand && !off_has_other_attachable {
+                            draw_arm(!left, !left, out);
+                        }
+                    }
+                    astemir::AttachableMode::SingleHand { .. } => {
+                        draw_arm(left, false, out);
+                    }
+                }
+                continue;
+            }
             // PlayerItemInHandLayer.submitArmWithItem (avatars only): a spyglass
             // in use, with no swing in progress, is held to the eye (`heldOnHead`).
             let spyglass_to_eye = &**item == "minecraft:spyglass"

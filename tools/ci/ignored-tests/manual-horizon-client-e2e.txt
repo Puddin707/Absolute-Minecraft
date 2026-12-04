@@ -1,0 +1,2 @@
+# Single in-process Game E2E dispatcher for all 11 Horizon mods; driven by tools/e2e_mods.py.
+horizon-client game::e2e_mods_tests::e2e_suite_runner by-hand manual # 4-tier E2E mod suite driven by tools/e2e_mods.py with HORIZON_TEST_RESOURCES and HORIZON_E2E_* filters

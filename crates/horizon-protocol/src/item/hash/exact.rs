@@ -111,16 +111,22 @@ fn components(map: &Compound, names: &dyn Names) -> Option<HashCode> {
         let key = units(&key.0);
         let hashed = match key.strip_prefix('!') {
             Some(_) => HashOps::empty_map(),
-            None => {
-                let short = key.strip_prefix("minecraft:")?;
-                match (short, value) {
+            None => match key.strip_prefix("minecraft:") {
+                Some(short) => match (short, value) {
                     // `enchantment_glint_override` is a bare `Codec.BOOL`.
                     ("enchantment_glint_override", Tag::Byte(b)) => {
                         HashOps::create_boolean(*b != 0)
                     }
                     _ => walk(value, &shape(short)?, names)?,
+                },
+                None => {
+                    if crate::item::custom::id(&key).is_some() {
+                        HashOps::from_nbt(value, &[])
+                    } else {
+                        return None;
+                    }
                 }
-            }
+            },
         };
         entries.push((string(&key), hashed));
     }
@@ -167,4 +173,28 @@ fn walk(tag: &Tag, shape: &Shape, names: &dyn Names) -> Option<HashCode> {
         }
         other => HashOps::from_nbt(other, &[]),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::item::NoNames;
+
+    #[test]
+    fn nested_exact_predicate_hashes_registered_custom_components() {
+        crate::item::custom::ensure_test_types();
+        let mut custom = Compound::new();
+        custom.insert("level".into(), Tag::Int(3));
+        let mut comp = Compound::new();
+        comp.insert("test:custom_comp".into(), Tag::Compound(custom));
+        let tag = Tag::compound([("components", Tag::Compound(comp))]);
+        let hash = predicate(&tag, &NoNames);
+        assert!(hash.is_some());
+        assert_eq!(hash, predicate(&tag, &NoNames));
+
+        let mut unknown = Compound::new();
+        unknown.insert("test:unregistered_comp".into(), Tag::Int(1));
+        let bad_tag = Tag::compound([("components", Tag::Compound(unknown))]);
+        assert_eq!(predicate(&bad_tag, &NoNames), None);
+    }
 }

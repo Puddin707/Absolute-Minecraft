@@ -5,12 +5,7 @@
 
 use crate::game::{BlockStateId, Dim, Fluid, Game, Hit};
 use horizon_client::{
-    actions::Action as Mapping,
-    hud::HudBatch,
-    items::ItemStack,
-    lang,
-    text::Text,
-    ui,
+    actions::Action as Mapping, hud::HudBatch, items::ItemStack, lang, text::Text, ui,
 };
 use horizon_core::{
     geometry::Vec3,
@@ -185,7 +180,9 @@ const MR_PORK_2: &[&str] = &[
 const MR_PORK_3: &[&str] = &[
     "d", "ed", "es", "er", "ark", "arc", "der", "med", "ure", "zur", "mur", "tron", "cred",
 ];
-const ROMAN_NUMERALS: &[&str] = &["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+const ROMAN_NUMERALS: &[&str] = &[
+    "", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
+];
 
 impl Game<'_> {
     /// Returns true if this is the interactive window/client instance (not the server thread
@@ -278,17 +275,7 @@ impl Game<'_> {
             WaystoneKind::Portstone { scope: None } => "block.waystones.portstone".to_owned(),
             WaystoneKind::WarpPlate => "block.waystones.warp_plate".to_owned(),
         };
-        let translated = lang::get(&key);
-        if translated != key {
-            translated
-        } else {
-            match kind {
-                WaystoneKind::Waystone { variant } => variant.replace('_', " "),
-                WaystoneKind::Sharestone { color } => format!("{color} sharestone"),
-                WaystoneKind::Portstone { .. } => "Portstone".to_owned(),
-                WaystoneKind::WarpPlate => "Warp Plate".to_owned(),
-            }
-        }
+        lang::get(&key)
     }
 
     /// Generates a unique name using Java's `MrPorkNameGenerator` and `resolveDuplicate`.
@@ -300,11 +287,17 @@ impl Game<'_> {
             ^ ((pos[0] as u64).wrapping_mul(73856093))
             ^ ((pos[1] as u64).wrapping_mul(19349663))
             ^ ((pos[2] as u64).wrapping_mul(83492791));
-        h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        h = h
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let i1 = ((h >> 16) as usize) % MR_PORK_1.len();
-        h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        h = h
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let i2 = ((h >> 16) as usize) % MR_PORK_2.len();
-        h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        h = h
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let i3 = ((h >> 16) as usize) % MR_PORK_3.len();
 
         let base = format!("{}{}{}", MR_PORK_1[i1], MR_PORK_2[i2], MR_PORK_3[i3]);
@@ -339,16 +332,21 @@ impl Game<'_> {
         out
     }
 
-    /// Translates a mod key from loaded language tables with optional `%s` / `%d` substitution,
-    /// falling back to a clean default string if the key isn't in the active language file.
-    pub(in crate::game) fn tr_waystone(key: &str, args: &[&str], fallback: &str) -> String {
-        let raw = lang::get(key);
-        let template = if raw == key { fallback.to_owned() } else { raw };
-        let mut out = template;
+    /// Translates a mod key from loaded language tables with optional `%s` / `%d` substitution.
+    pub(in crate::game) fn tr_waystone(key: &str, args: &[&str], _fallback: &str) -> String {
+        Self::tr_waystone_fmt(key, args)
+    }
+
+    /// Translates a mod key from loaded language tables with earliest-index `%s` / `%d` substitution.
+    pub(in crate::game) fn tr_waystone_fmt(key: &str, args: &[&str]) -> String {
+        let mut out = lang::get(key);
         for arg in args {
-            if let Some(at) = out.find("%s").or_else(|| out.find("%d")) {
-                out.replace_range(at..at + 2, arg);
-            }
+            let next = match (out.find("%s"), out.find("%d")) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let Some(at) = next else { break };
+            out.replace_range(at..at + 2, arg);
         }
         out
     }
@@ -521,17 +519,19 @@ impl Game<'_> {
     /// Saves the current waystones list to `waystones.json` and notifies peer client/server threads.
     pub fn save_waystones_to_disk(&mut self) {
         let root = self.world_save_root();
-        if !root.as_os_str().is_empty() && root.exists()
-            && let Ok(bytes) = serde_json::to_vec_pretty(&self.waystone_state.waystones) {
-                let primary = self.waystones_save_path();
-                if !primary.as_os_str().is_empty() {
-                    let _ = std::fs::write(&primary, &bytes);
-                }
-                let dim_dir = root.join("dimensions");
-                if dim_dir.exists() {
-                    let _ = std::fs::write(dim_dir.join("waystones.json"), &bytes);
-                }
+        if !root.as_os_str().is_empty()
+            && root.exists()
+            && let Ok(bytes) = serde_json::to_vec_pretty(&self.waystone_state.waystones)
+        {
+            let primary = self.waystones_save_path();
+            if !primary.as_os_str().is_empty() {
+                let _ = std::fs::write(&primary, &bytes);
             }
+            let dim_dir = root.join("dimensions");
+            if dim_dir.exists() {
+                let _ = std::fs::write(dim_dir.join("waystones.json"), &bytes);
+            }
+        }
         let next = WAYSTONE_SYNC_EPOCH.fetch_add(1, Ordering::AcqRel) + 1;
         self.waystone_state.sync_epoch = next;
     }
@@ -603,22 +603,21 @@ impl Game<'_> {
                     .waystones
                     .iter()
                     .find(|w| w.id == (*id as u64))
-                {
-                    return Some(found.clone());
-                }
+            {
+                return Some(found.clone());
+            }
             if let (Some(Tag::Int(x)), Some(Tag::Int(y)), Some(Tag::Int(z))) = (
                 data.get(&JavaString::from("waystone_x")),
                 data.get(&JavaString::from("waystone_y")),
                 data.get(&JavaString::from("waystone_z")),
-            )
-                && let Some(found) = self
-                    .waystone_state
-                    .waystones
-                    .iter()
-                    .find(|w| w.pos == [*x, *y, *z])
-                {
-                    return Some(found.clone());
-                }
+            ) && let Some(found) = self
+                .waystone_state
+                .waystones
+                .iter()
+                .find(|w| w.pos == [*x, *y, *z])
+            {
+                return Some(found.clone());
+            }
         }
         // Fallback: check custom_name parentheses from earlier bindings.
         if let Some(custom) = stack.custom_name()
@@ -627,7 +626,12 @@ impl Game<'_> {
             && end > start
         {
             let name = &custom[start + 1..end];
-            if let Some(found) = self.waystone_state.waystones.iter().find(|w| w.name == name) {
+            if let Some(found) = self
+                .waystone_state
+                .waystones
+                .iter()
+                .find(|w| w.name == name)
+            {
                 return Some(found.clone());
             }
         }
@@ -674,7 +678,11 @@ impl Game<'_> {
     }
 
     /// Ensures a Sharestone or WarpPlate at `pos` has an entry registered.
-    pub fn ensure_special_waystone_registered(&mut self, pos: [i32; 3], kind: &WaystoneKind) -> usize {
+    pub fn ensure_special_waystone_registered(
+        &mut self,
+        pos: [i32; 3],
+        kind: &WaystoneKind,
+    ) -> usize {
         self.ensure_waystones_loaded();
         if let Some(idx) = self
             .waystone_state
@@ -810,12 +818,11 @@ impl Game<'_> {
                     self.audio
                         .play("minecraft:block.beacon.activate", None, 0.6, 1.2);
                     self.enderman_teleport_particles(pos, 0);
-                    let msg = Self::tr_waystone(
+                    let msg = Self::tr_waystone_fmt(
                         "chat.waystones.waystone_activated",
                         &[&generated_name],
-                        &format!("Activated Waystone: {generated_name}"),
                     );
-                    self.send_overlay_message(Text::literal(format!("§e{msg}")));
+                    self.send_overlay_message(Text::literal(format!("\u{00a7}e{msg}")));
                 }
                 Ok(true)
             }
@@ -867,12 +874,7 @@ impl Game<'_> {
             return Ok(false);
         }
 
-        let bound_label = lang::get("item.waystones.bound_scroll");
-        let prefix = if bound_label == "item.waystones.bound_scroll" {
-            "Cuộn giấy ràng buộc".to_owned()
-        } else {
-            bound_label
-        };
+        let prefix = lang::get("item.waystones.bound_scroll");
 
         if is_blank {
             let mut new_scroll = ItemStack::new("waystones:bound_scroll", 1);
@@ -887,12 +889,8 @@ impl Game<'_> {
             self.audio
                 .play("minecraft:block.enchantment_table.use", None, 0.8, 1.1);
             self.enderman_teleport_particles(entry.pos, 0);
-            let msg = Self::tr_waystone(
-                "chat.waystones.scroll_bound",
-                &[&entry.name],
-                &format!("Scroll bound: {}", entry.name),
-            );
-            self.send_overlay_message(Text::literal(format!("§a✨ {msg}")));
+            let msg = Self::tr_waystone_fmt("chat.waystones.scroll_bound", &[&entry.name]);
+            self.send_overlay_message(Text::literal(format!("\u{00a7}a{msg}")));
         }
         Ok(true)
     }
@@ -918,45 +916,41 @@ impl Game<'_> {
                 if is_window {
                     self.audio
                         .play("minecraft:block.amethyst_block.chime", None, 0.9, 1.0);
-                    self.send_overlay_message(Text::literal(format!(
-                        "§b✨ Đang biến tính Mảnh vỡ theo Đĩa [{}]...",
-                        plate.name
-                    )));
+                    let msg =
+                        Self::tr_waystone_fmt("chat.waystones.warp_plate_attuning", &[&plate.name]);
+                    self.send_overlay_message(Text::literal(format!("\u{00a7}b{msg}")));
                 }
                 return Ok(true);
             }
 
             // 2. Attuned Shard or Crumbling Attuned Shard
-            if item_id == "waystones:attuned_shard" || item_id == "waystones:crumbling_attuned_shard"
+            if item_id == "waystones:attuned_shard"
+                || item_id == "waystones:crumbling_attuned_shard"
             {
                 let bound_target = self.bound_waystone_from_stack(stack);
                 match bound_target {
                     None => {
                         // Creative / fresh shard with no binding yet: attune it to THIS Warp Plate!
-                        let shard_name = lang::get("item.waystones.attuned_shard");
-                        let prefix = if shard_name == "item.waystones.attuned_shard" {
-                            "Mảnh vỡ biến tính".to_owned()
-                        } else {
-                            shard_name
-                        };
+                        let prefix = lang::get("item.waystones.attuned_shard");
                         if let Some(s) = self.held_mut() {
                             Self::write_bound_custom_data(s, &plate, &prefix);
                         }
                         if is_window {
                             self.audio
                                 .play("minecraft:block.amethyst_block.chime", None, 0.9, 1.2);
-                            self.send_overlay_message(Text::literal(format!(
-                                "§b✨ Đã biến tính mảnh theo Đĩa [{}]! Mang sang đặt vào Đĩa dịch chuyển khác.",
-                                plate.name
-                            )));
+                            let msg = Self::tr_waystone_fmt(
+                                "chat.waystones.warp_plate_shard_attuned",
+                                &[&plate.name],
+                            );
+                            self.send_overlay_message(Text::literal(format!("\u{00a7}b{msg}")));
                         }
                         return Ok(true);
                     }
                     Some(target) if target.id == plate.id => {
                         if is_window {
-                            self.send_overlay_message(Text::literal(
-                                "§eMảnh vỡ này thuộc về chính Đĩa này! Hãy đặt vào một Đĩa dịch chuyển khác.",
-                            ));
+                            let msg =
+                                Self::tr_waystone_fmt("chat.waystones.warp_plate_same_plate", &[]);
+                            self.send_overlay_message(Text::literal(format!("\u{00a7}e{msg}")));
                         }
                         return Ok(true);
                     }
@@ -973,10 +967,11 @@ impl Game<'_> {
                             self.audio
                                 .play("minecraft:block.amethyst_block.place", None, 0.9, 1.2);
                             self.enderman_teleport_particles(pos, 0);
-                            self.send_overlay_message(Text::literal(format!(
-                                "§a✨ Đã liên kết Đĩa [{}] -> [{}]!",
-                                plate.name, target.name
-                            )));
+                            let msg = Self::tr_waystone_fmt(
+                                "chat.waystones.warp_plate_linked",
+                                &[&plate.name, &target.name],
+                            );
+                            self.send_overlay_message(Text::literal(format!("\u{00a7}a{msg}")));
                         }
                         return Ok(true);
                     }
@@ -1010,10 +1005,10 @@ impl Game<'_> {
                 }
                 self.give_or_drop(returned);
                 if is_window {
-                    self.audio.play("minecraft:entity.item.pickup", None, 0.7, 1.0);
-                    self.send_overlay_message(Text::literal(
-                        "§eĐã rút Mảnh vỡ biến tính khỏi Đĩa dịch chuyển.",
-                    ));
+                    self.audio
+                        .play("minecraft:entity.item.pickup", None, 0.7, 1.0);
+                    let msg = Self::tr_waystone_fmt("chat.waystones.warp_plate_shard_removed", &[]);
+                    self.send_overlay_message(Text::literal(format!("\u{00a7}e{msg}")));
                 }
             } else {
                 // Give an attuned shard bound to THIS Warp Plate so player can link another plate to it
@@ -1024,10 +1019,11 @@ impl Game<'_> {
                 if is_window {
                     self.audio
                         .play("minecraft:block.amethyst_block.chime", None, 0.8, 1.1);
-                    self.send_overlay_message(Text::literal(format!(
-                        "§b✨ Nhận được Mảnh vỡ của Đĩa [{}]! Mang đặt vào Đĩa khác để liên kết.",
-                        plate.name
-                    )));
+                    let msg = Self::tr_waystone_fmt(
+                        "chat.waystones.warp_plate_shard_obtained",
+                        &[&plate.name],
+                    );
+                    self.send_overlay_message(Text::literal(format!("\u{00a7}b{msg}")));
                 }
             }
             return Ok(true);
@@ -1043,15 +1039,17 @@ impl Game<'_> {
                     .iter()
                     .find(|w| w.id == target_id)
                     .map_or_else(|| "???".to_owned(), |w| w.name.clone());
-                self.send_overlay_message(Text::literal(format!(
-                    "§bĐĩa dịch chuyển [{}] §7-> §a[{}] §7(Đứng lên đĩa để dịch chuyển, Shift+Click để rút mảnh)",
-                    plate.name, target_name
-                )));
+                let msg = Self::tr_waystone_fmt(
+                    "chat.waystones.warp_plate_status_linked",
+                    &[&plate.name, &target_name],
+                );
+                self.send_overlay_message(Text::literal(msg));
             } else {
-                self.send_overlay_message(Text::literal(format!(
-                    "§eĐĩa dịch chuyển [{}] §7(Shift+Click để lấy Mảnh biến tính, hoặc dùng Mảnh vỡ lên đĩa để liên kết)",
-                    plate.name
-                )));
+                let msg = Self::tr_waystone_fmt(
+                    "chat.waystones.warp_plate_status_unlinked",
+                    &[&plate.name],
+                );
+                self.send_overlay_message(Text::literal(msg));
             }
         }
         Ok(true)
@@ -1068,12 +1066,8 @@ impl Game<'_> {
 
         if item_id == "waystones:blank_scroll" {
             if is_window {
-                let tip = Self::tr_waystone(
-                    "tooltip.waystones.blank_scroll",
-                    &[],
-                    "Use this scroll on a waystone to bind it.",
-                );
-                self.send_overlay_message(Text::literal(format!("§7{tip}")));
+                let tip = Self::tr_waystone_fmt("tooltip.waystones.blank_scroll", &[]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}7{tip}")));
             }
             return Ok(true);
         }
@@ -1083,12 +1077,8 @@ impl Game<'_> {
         if item_id == "waystones:bound_scroll" {
             let Some(dest) = self.bound_waystone_from_stack(stack) else {
                 if is_window {
-                    let msg = Self::tr_waystone(
-                        "chat.waystones.scroll_not_yet_bound",
-                        &[],
-                        "This scroll is not bound to a waystone.",
-                    );
-                    self.send_overlay_message(Text::literal(format!("§c{msg}")));
+                    let msg = Self::tr_waystone_fmt("chat.waystones.scroll_not_yet_bound", &[]);
+                    self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
                 }
                 return Ok(true);
             };
@@ -1097,16 +1087,8 @@ impl Game<'_> {
             }
             if is_window {
                 self.teleport_to_waystone_direct(dest.clone());
-                let msg = Self::tr_waystone(
-                    "chat.waystones.waystone_activated",
-                    &[&dest.name],
-                    &dest.name,
-                );
-                let _ = msg;
-                self.send_overlay_message(Text::literal(format!(
-                    "§a✨ Đã dịch chuyển đến: {}",
-                    dest.name
-                )));
+                let msg = Self::tr_waystone_fmt("chat.waystones.teleported_to", &[&dest.name]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}a{msg}")));
             }
             self.consume_held();
             return Ok(true);
@@ -1137,12 +1119,11 @@ impl Game<'_> {
 
             let Some(dest) = nearest else {
                 if is_window {
-                    let msg = Self::tr_waystone(
+                    let msg = Self::tr_waystone_fmt(
                         "gui.waystones.waystone_selection.no_waystones_activated",
                         &[],
-                        "You have not activated any waystones yet.",
                     );
-                    self.send_overlay_message(Text::literal(format!("§c{msg}")));
+                    self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
                 }
                 return Ok(true);
             };
@@ -1157,10 +1138,10 @@ impl Game<'_> {
                     (dx * dx + dy * dy + dz * dz).sqrt()
                 });
                 self.teleport_to_waystone_direct(dest.clone());
-                self.send_overlay_message(Text::literal(format!(
-                    "§a✨ Trở về {} ({:.0}m)",
-                    dest.name, dist
-                )));
+                let dist_str = format!("{dist:.0}");
+                let msg =
+                    Self::tr_waystone_fmt("chat.waystones.returned_to", &[&dest.name, &dist_str]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}a{msg}")));
             }
             self.consume_held();
             return Ok(true);
@@ -1179,13 +1160,13 @@ impl Game<'_> {
         let is_stone = item_id == "waystones:warp_stone" || item_id.ends_with("_warp_stone");
         if is_stone && self.waystone_state.warp_stone_cooldown > 0 {
             if is_window {
-                let seconds = self.waystone_state.warp_stone_cooldown.div_ceil(20).to_string();
-                let msg = Self::tr_waystone(
-                    "tooltip.waystones.cooldown_left",
-                    &[&seconds],
-                    &format!("Cooldown: {seconds} seconds"),
-                );
-                self.send_overlay_message(Text::literal(format!("§c⏳ {msg}")));
+                let seconds = self
+                    .waystone_state
+                    .warp_stone_cooldown
+                    .div_ceil(20)
+                    .to_string();
+                let msg = Self::tr_waystone_fmt("tooltip.waystones.cooldown_left", &[&seconds]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
             }
             return Ok(true);
         }
@@ -1205,8 +1186,8 @@ impl Game<'_> {
                         "gui.waystones.waystone_selection.no_waystones_activated"
                     }
                 };
-                let msg = Self::tr_waystone(key, &[], "No destinations available.");
-                self.send_overlay_message(Text::literal(format!("§c{msg}")));
+                let msg = Self::tr_waystone_fmt(key, &[]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
             }
             return Ok(true);
         }
@@ -1250,12 +1231,8 @@ impl Game<'_> {
         // Waystone block at dest.pos is gone (was broken/removed)!
         self.waystone_state.waystones.retain(|w| w.id != dest.id);
         self.save_waystones_to_disk();
-        let msg = Self::tr_waystone(
-            "chat.waystones.waystone_missing",
-            &[],
-            "The waystone you tried to teleport to has gone missing.",
-        );
-        self.send_overlay_message(Text::literal(format!("§c{msg}")));
+        let msg = Self::tr_waystone_fmt("chat.waystones.waystone_missing", &[]);
+        self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
         false
     }
 
@@ -1371,7 +1348,12 @@ impl Game<'_> {
             }
         } else {
             let level = crate::game::Dim::from_id(&dest.dimension);
-            self.teleport_to_level(crate::game::commands::Target::Player, level, target_pos, None);
+            self.teleport_to_level(
+                crate::game::commands::Target::Player,
+                level,
+                target_pos,
+                None,
+            );
             self.teleport_stops(crate::game::commands::Target::Player);
             if let Some(p) = self.player.as_mut() {
                 p.position = target_vec;
@@ -1420,8 +1402,9 @@ impl Game<'_> {
             } else {
                 self.inventory[self.selected].as_ref()
             };
-            let is_stone = held_stack
-                .is_some_and(|s| &*s.item == "waystones:warp_stone" || s.item.ends_with("_warp_stone"));
+            let is_stone = held_stack.is_some_and(|s| {
+                &*s.item == "waystones:warp_stone" || s.item.ends_with("_warp_stone")
+            });
 
             if is_stone {
                 self.waystone_state.warp_stone_cooldown = 200; // 10s cooldown
@@ -1512,23 +1495,19 @@ impl Game<'_> {
             let removed = self.waystone_state.waystones.remove(idx);
             self.save_waystones_to_disk();
             // If this waystone was open in UI on this client, close it
-            if is_window
-                && self
-                    .waystone_ui
-                    .as_ref()
-                    .and_then(|u| u.from_pos)
-                    == Some(base_pos)
-            {
+            if is_window && self.waystone_ui.as_ref().and_then(|u| u.from_pos) == Some(base_pos) {
                 self.close_waystone_ui();
             }
             let _ = removed;
         }
 
         // Drop the exact block item on server side when broken in survival
-        if !self.creative && (!is_window || self.remote.is_none())
-            && let Some(item_id) = Self::waystone_block_item_id(&block_name) {
-                self.drop_item_stack_containers(base_pos, ItemStack::new(&item_id, 1));
-            }
+        if !self.creative
+            && (!is_window || self.remote.is_none())
+            && let Some(item_id) = Self::waystone_block_item_id(&block_name)
+        {
+            self.drop_item_stack_containers(base_pos, ItemStack::new(&item_id, 1));
+        }
 
         // Remove companion half for 2-block pillars (NOT for 1-block Warp Plate)
         if !matches!(kind, WaystoneKind::WarpPlate) {
@@ -1597,9 +1576,11 @@ impl Game<'_> {
 
     fn waystone_layout(w: f32, h: f32, count: usize) -> (f32, f32, f32, usize) {
         let max_h = (h - SCREEN_VERTICAL_MARGIN).max(BASE_IMAGE_HEIGHT);
-        let base_rows = ((BASE_IMAGE_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT) / ENTRY_HEIGHT).floor() as usize;
+        let base_rows =
+            ((BASE_IMAGE_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT) / ENTRY_HEIGHT).floor() as usize;
         let needed_rows = count.max(base_rows);
-        let needed_h = BASE_IMAGE_HEIGHT + 4.0 + (needed_rows.saturating_sub(base_rows) as f32) * ENTRY_HEIGHT;
+        let needed_h =
+            BASE_IMAGE_HEIGHT + 4.0 + (needed_rows.saturating_sub(base_rows) as f32) * ENTRY_HEIGHT;
         let image_h = max_h.min(needed_h);
         let left_pos = ((w - IMAGE_WIDTH) / 2.0).max(0.0).floor();
         let top_pos = ((h - image_h) / 2.0).max(0.0).floor();
@@ -1650,16 +1631,14 @@ impl Game<'_> {
 
         // `WaystoneEditScreen.java`
         if let Some((_id, buffer)) = &ui_state.renaming {
+            let fallback_name = lang::get("container.waystones.waystone");
             let current_name = ui_state
                 .from_name
                 .as_deref()
                 .filter(|s| !s.is_empty())
-                .unwrap_or("Waystone");
-            let title = Self::tr_waystone(
-                "container.waystones.waystone_settings",
-                &[current_name],
-                current_name,
-            );
+                .unwrap_or(fallback_name.as_str());
+            let title =
+                Self::tr_waystone_fmt("container.waystones.waystone_settings", &[current_name]);
             let edit_w = 176.0_f32;
             let edit_left = ((w - edit_w) / 2.0).floor();
             let edit_top = ((h - 140.0) / 2.0).max(16.0).floor();
@@ -1674,17 +1653,23 @@ impl Game<'_> {
             );
 
             let field_y = edit_top + 32.0;
-            let placeholder = Self::tr_waystone(
-                "waystones.untitled_waystone",
-                &[],
-                "Untitled Waystone",
+            let placeholder = Self::tr_waystone_fmt("waystones.untitled_waystone", &[]);
+            Self::draw_edit_box(
+                batch,
+                atlas,
+                edit_left,
+                field_y,
+                edit_w,
+                20.0,
+                buffer,
+                &placeholder,
+                true,
             );
-            Self::draw_edit_box(batch, atlas, edit_left, field_y, edit_w, 20.0, buffer, &placeholder, true);
 
             let save_y = field_y + 32.0;
             let save_w = 100.0_f32;
             let save_x = ((w - save_w) / 2.0).floor();
-            let save_label = Self::tr_waystone("gui.waystones.waystone_settings.save", &[], "Save");
+            let save_label = Self::tr_waystone_fmt("gui.waystones.waystone_settings.save", &[]);
             let save_hover = ui::hovered(self.cursor, save_x, save_y, save_w, 20.0);
             ui::button(
                 batch,
@@ -1698,8 +1683,22 @@ impl Game<'_> {
                 save_hover,
             );
 
-            batch.fill(atlas, self.cursor.0 - 1.0, self.cursor.1 - 4.0, 3.0, 9.0, 0xFFFFFFFF);
-            batch.fill(atlas, self.cursor.0 - 4.0, self.cursor.1 - 1.0, 9.0, 3.0, 0xFFFFFFFF);
+            batch.fill(
+                atlas,
+                self.cursor.0 - 1.0,
+                self.cursor.1 - 4.0,
+                3.0,
+                9.0,
+                0xFFFFFFFF,
+            );
+            batch.fill(
+                atlas,
+                self.cursor.0 - 4.0,
+                self.cursor.1 - 1.0,
+                9.0,
+                3.0,
+                0xFFFFFFFF,
+            );
             batch.fill(atlas, self.cursor.0, self.cursor.1, 1.0, 1.0, 0xFF00FFAA);
             return;
         }
@@ -1715,11 +1714,9 @@ impl Game<'_> {
             WaystoneUiFilter::SharestoneColor(c) => {
                 lang::get(&format!("block.waystones.{c}_sharestone"))
             }
-            WaystoneUiFilter::Waystones => Self::tr_waystone(
-                "container.waystones.waystone_selection",
-                &[],
-                "Select your destination",
-            ),
+            WaystoneUiFilter::Waystones => {
+                Self::tr_waystone_fmt("container.waystones.waystone_selection", &[])
+            }
         };
         let tw = HudBatch::text_width(atlas, &title);
         let title_y = if ui_state.from_pos.is_some() {
@@ -1750,18 +1747,14 @@ impl Game<'_> {
                 .filter(|n| !n.is_empty())
                 .or_else(|| ui_state.from_name.clone().filter(|n| !n.is_empty()))
                 .unwrap_or_else(|| {
-                    Self::tr_waystone(
-                        "gui.waystones.waystone_selection.unnamed_waystone",
-                        &[],
-                        "<unnamed>",
-                    )
+                    Self::tr_waystone_fmt("gui.waystones.waystone_selection.unnamed_waystone", &[])
                 });
+            let loc_arg = format!("\u{00a7}f{loc_name}");
             let full_text = format!(
-                "§e{}",
-                Self::tr_waystone(
+                "\u{00a7}e{}",
+                Self::tr_waystone_fmt(
                     "gui.waystones.waystone_selection.current_location",
-                    &[&format!("§f{loc_name}")],
-                    &format!("Current Location: §f{loc_name}"),
+                    &[&loc_arg],
                 )
             );
             let fw = HudBatch::text_width(atlas, &full_text);
@@ -1773,7 +1766,11 @@ impl Game<'_> {
                 if loc_hover {
                     batch.fill(atlas, loc_x, loc_y + 9.0, fw, 1.0, 0xFFFFFFFF);
                 }
-                if let Some(edit_sprite) = atlas.sprites.get("waystones:gui/sprites/widgets/edit").copied() {
+                if let Some(edit_sprite) = atlas
+                    .sprites
+                    .get("waystones:gui/sprites/widgets/edit")
+                    .copied()
+                {
                     let tint = if loc_hover { 0xFFFFFFFF } else { 0xAAFFFFFF };
                     batch.rect_uv(loc_x + fw + 2.0, loc_y - 4.0, 16.0, 16.0, edit_sprite, tint);
                 }
@@ -1809,7 +1806,14 @@ impl Game<'_> {
             sort_hover,
         );
         if let Some(sort_sprite) = atlas.sprites.get(ui_state.sort_mode.sprite()).copied() {
-            batch.rect_uv(sort_x + 2.0, search_y + 2.0, 16.0, 16.0, sort_sprite, u32::MAX);
+            batch.rect_uv(
+                sort_x + 2.0,
+                search_y + 2.0,
+                16.0,
+                16.0,
+                sort_sprite,
+                u32::MAX,
+            );
         }
 
         // `ManageWaystonesButton` at `left_pos - 8, search_y`
@@ -1830,7 +1834,11 @@ impl Game<'_> {
                 search_y,
                 20.0,
                 20.0,
-                &Text::literal(if ui_state.manage_mode { "§cX" } else { "§e*" }),
+                &Text::literal(if ui_state.manage_mode {
+                    "\u{00a7}cX"
+                } else {
+                    "\u{00a7}e*"
+                }),
                 true,
                 manage_hover,
             );
@@ -1847,7 +1855,7 @@ impl Game<'_> {
                     "gui.waystones.waystone_selection.no_waystones_activated"
                 }
             };
-            let msg = Self::tr_waystone(empty_key, &[], "You have not activated any waystones yet.");
+            let msg = Self::tr_waystone_fmt(empty_key, &[]);
             let mw = HudBatch::text_width(atlas, &msg);
             batch.text(
                 atlas,
@@ -1869,7 +1877,7 @@ impl Game<'_> {
                 let row_y = list_y + i as f32 * ENTRY_HEIGHT;
                 let hovered = ui::hovered(self.cursor, entry_x, row_y, ENTRY_WIDTH, ENTRY_BTN_H);
                 let label = if shift_held {
-                    format!("§c{}", entry.name)
+                    format!("\u{00a7}c{}", entry.name)
                 } else {
                     entry.name.clone()
                 };
@@ -1887,10 +1895,9 @@ impl Game<'_> {
 
                 // Dimension overlay on the right edge (`DIMENSION_OVERLAY_WIDTH = 20`)
                 let mut right_pad = 4.0_f32;
-                let dim_key = entry
-                    .dimension
-                    .split_once(':')
-                    .map(|(ns, p)| format!("waystones:gui/sprites/waystone_selection/dimension/{ns}/{p}"));
+                let dim_key = entry.dimension.split_once(':').map(|(ns, p)| {
+                    format!("waystones:gui/sprites/waystone_selection/dimension/{ns}/{p}")
+                });
                 if let Some(key) = dim_key.as_deref()
                     && let Some(dim_sprite) = atlas.sprites.get(key).copied()
                 {
@@ -1907,7 +1914,10 @@ impl Game<'_> {
 
                 // Delete icon on left when in Manage / Shift-delete mode
                 if shift_held
-                    && let Some(del_sprite) = atlas.sprites.get("waystones:gui/sprites/widgets/delete").copied()
+                    && let Some(del_sprite) = atlas
+                        .sprites
+                        .get("waystones:gui/sprites/widgets/delete")
+                        .copied()
                 {
                     batch.rect_uv(entry_x + 4.0, row_y + 2.0, 16.0, 16.0, del_sprite, u32::MAX);
                 }
@@ -1920,7 +1930,9 @@ impl Game<'_> {
                     let dy = p.y - (entry.pos[1] as f64 + 0.5);
                     let dz = p.z - (entry.pos[2] as f64 + 0.5);
                     let dist = (dx * dx + dy * dy + dz * dz).sqrt() as i32;
-                    let dist_str = if dist < 10_000 && (HudBatch::text_width(atlas, &entry.name) < 120.0 || dist < 1_000) {
+                    let dist_str = if dist < 10_000
+                        && (HudBatch::text_width(atlas, &entry.name) < 120.0 || dist < 1_000)
+                    {
                         format!("{dist}m")
                     } else {
                         let km = format!("{:.1}", dist as f32 / 1000.0);
@@ -1941,22 +1953,73 @@ impl Game<'_> {
             // Pagination controls in footer when list exceeds 1 page
             if pages > 1 {
                 let foot_y = top_pos + image_h - FOOTER_HEIGHT + 2.0;
-                let prev_lbl = Self::tr_waystone("gui.waystones.waystone_selection.previous_page", &[], "Previous");
-                let next_lbl = Self::tr_waystone("gui.waystones.waystone_selection.next_page", &[], "Next");
+                let prev_lbl =
+                    Self::tr_waystone_fmt("gui.waystones.waystone_selection.previous_page", &[]);
+                let next_lbl =
+                    Self::tr_waystone_fmt("gui.waystones.waystone_selection.next_page", &[]);
                 let prev_active = page > 0;
                 let next_active = page + 1 < pages;
-                let prev_hover = prev_active && ui::hovered(self.cursor, entry_x, foot_y, 70.0, 20.0);
-                let next_hover = next_active && ui::hovered(self.cursor, entry_x + ENTRY_WIDTH - 70.0, foot_y, 70.0, 20.0);
-                ui::button(batch, atlas, entry_x, foot_y, 70.0, 20.0, &Text::literal(&prev_lbl), prev_active, prev_hover);
+                let prev_hover =
+                    prev_active && ui::hovered(self.cursor, entry_x, foot_y, 70.0, 20.0);
+                let next_hover = next_active
+                    && ui::hovered(
+                        self.cursor,
+                        entry_x + ENTRY_WIDTH - 70.0,
+                        foot_y,
+                        70.0,
+                        20.0,
+                    );
+                ui::button(
+                    batch,
+                    atlas,
+                    entry_x,
+                    foot_y,
+                    70.0,
+                    20.0,
+                    &Text::literal(&prev_lbl),
+                    prev_active,
+                    prev_hover,
+                );
                 let page_txt = format!("{}/{}", page + 1, pages);
                 let pw = HudBatch::text_width(atlas, &page_txt);
-                batch.text(atlas, &page_txt, entry_x + (ENTRY_WIDTH - pw) / 2.0, foot_y + 6.0, 0xFFAAAAAA, true);
-                ui::button(batch, atlas, entry_x + ENTRY_WIDTH - 70.0, foot_y, 70.0, 20.0, &Text::literal(&next_lbl), next_active, next_hover);
+                batch.text(
+                    atlas,
+                    &page_txt,
+                    entry_x + (ENTRY_WIDTH - pw) / 2.0,
+                    foot_y + 6.0,
+                    0xFFAAAAAA,
+                    true,
+                );
+                ui::button(
+                    batch,
+                    atlas,
+                    entry_x + ENTRY_WIDTH - 70.0,
+                    foot_y,
+                    70.0,
+                    20.0,
+                    &Text::literal(&next_lbl),
+                    next_active,
+                    next_hover,
+                );
             }
         }
 
-        batch.fill(atlas, self.cursor.0 - 1.0, self.cursor.1 - 4.0, 3.0, 9.0, 0xFFFFFFFF);
-        batch.fill(atlas, self.cursor.0 - 4.0, self.cursor.1 - 1.0, 9.0, 3.0, 0xFFFFFFFF);
+        batch.fill(
+            atlas,
+            self.cursor.0 - 1.0,
+            self.cursor.1 - 4.0,
+            3.0,
+            9.0,
+            0xFFFFFFFF,
+        );
+        batch.fill(
+            atlas,
+            self.cursor.0 - 4.0,
+            self.cursor.1 - 1.0,
+            9.0,
+            3.0,
+            0xFFFFFFFF,
+        );
         batch.fill(atlas, self.cursor.0, self.cursor.1, 1.0, 1.0, 0xFF00FFAA);
     }
 
@@ -1998,7 +2061,8 @@ impl Game<'_> {
                     }
                     ui.renaming = None;
                 }
-                self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
             }
             return;
         }
@@ -2019,7 +2083,8 @@ impl Game<'_> {
                     .find(|w| w.pos == fp)
                     .cloned()
             {
-                self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
                 if let Some(ui) = self.waystone_ui.as_mut() {
                     ui.renaming = Some((cur.id, cur.name));
                 }
@@ -2043,7 +2108,8 @@ impl Game<'_> {
         }
 
         if inside(sort_x, search_y, SORT_BUTTON_WIDTH, 20.0) {
-            self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.audio
+                .play("minecraft:ui.button.click", None, 0.25, 1.0);
             if let Some(ui) = self.waystone_ui.as_mut() {
                 ui.sort_mode = ui.sort_mode.next();
                 ui.page = 0;
@@ -2052,7 +2118,8 @@ impl Game<'_> {
         }
 
         if inside(manage_x, search_y, 20.0, 20.0) {
-            self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+            self.audio
+                .play("minecraft:ui.button.click", None, 0.25, 1.0);
             if let Some(ui) = self.waystone_ui.as_mut() {
                 ui.manage_mode = !ui.manage_mode;
             }
@@ -2068,14 +2135,16 @@ impl Game<'_> {
                 if let Some(ui) = self.waystone_ui.as_mut() {
                     ui.page = page - 1;
                 }
-                self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
                 return;
             }
             if page + 1 < pages && inside(entry_x + ENTRY_WIDTH - 70.0, foot_y, 70.0, 20.0) {
                 if let Some(ui) = self.waystone_ui.as_mut() {
                     ui.page = page + 1;
                 }
-                self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
                 return;
             }
         }
@@ -2088,7 +2157,8 @@ impl Game<'_> {
         for (i, entry) in list[start..end].iter().enumerate() {
             let row_y = list_y + i as f32 * ENTRY_HEIGHT;
             if inside(entry_x, row_y, ENTRY_WIDTH, ENTRY_BTN_H) {
-                self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+                self.audio
+                    .play("minecraft:ui.button.click", None, 0.25, 1.0);
                 if shift_held {
                     self.waystone_state.waystones.retain(|w| w.id != entry.id);
                     self.save_waystones_to_disk();
@@ -2309,12 +2379,9 @@ impl Game<'_> {
         }
 
         self.ensure_waystones_loaded();
-        let Some(plate_idx) = self
-            .waystone_state
-            .waystones
-            .iter()
-            .position(|w| w.pos == plate_pos && matches!(WaystoneKind::from_entry(w), WaystoneKind::WarpPlate))
-        else {
+        let Some(plate_idx) = self.waystone_state.waystones.iter().position(|w| {
+            w.pos == plate_pos && matches!(WaystoneKind::from_entry(w), WaystoneKind::WarpPlate)
+        }) else {
             return;
         };
         let plate = self.waystone_state.waystones[plate_idx].clone();
@@ -2322,12 +2389,8 @@ impl Game<'_> {
         let Some(target_id) = plate.target_id else {
             if self.waystone_state.warp_plate_hint_pos != Some(plate_pos) {
                 self.waystone_state.warp_plate_hint_pos = Some(plate_pos);
-                let msg = Self::tr_waystone(
-                    "chat.waystones.warp_plate_has_no_target",
-                    &[],
-                    "This warp plate is not bound to another warp plate yet.",
-                );
-                self.send_overlay_message(Text::literal(format!("§c{msg}")));
+                let msg = Self::tr_waystone_fmt("chat.waystones.warp_plate_has_no_target", &[]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
             }
             return;
         };
@@ -2342,12 +2405,9 @@ impl Game<'_> {
             self.set_warp_plate_status(plate_pos, "warping_invalid");
             if self.waystone_state.warp_plate_hint_pos != Some(plate_pos) {
                 self.waystone_state.warp_plate_hint_pos = Some(plate_pos);
-                let msg = Self::tr_waystone(
-                    "chat.waystones.warp_plate_has_invalid_target",
-                    &[],
-                    "The shard inside this warp plate has lost its attunement.",
-                );
-                self.send_overlay_message(Text::literal(format!("§c{msg}")));
+                let msg =
+                    Self::tr_waystone_fmt("chat.waystones.warp_plate_has_invalid_target", &[]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}c{msg}")));
             }
             return;
         };
@@ -2359,7 +2419,11 @@ impl Game<'_> {
         }
         self.waystone_state.warp_plate_charge_ticks += 1;
 
-        if self.waystone_state.warp_plate_charge_ticks.is_multiple_of(4) {
+        if self
+            .waystone_state
+            .warp_plate_charge_ticks
+            .is_multiple_of(4)
+        {
             self.enderman_teleport_particles(plate_pos, 0);
         }
 
@@ -2472,19 +2536,13 @@ impl Game<'_> {
             {
                 ("waystones:sandstone_waystone", "minecraft:smooth_sandstone")
             }
-            _ if biome.contains("jungle")
-                || biome.contains("swamp")
-                || biome.contains("lush") =>
-            {
-                (
-                    "waystones:mossy_andesite_waystone",
-                    "minecraft:mossy_stone_bricks",
-                )
-            }
-            _ if biome.contains("deep_dark") || sy < 20 => (
-                "waystones:deepslate_waystone",
-                "minecraft:deepslate_bricks",
+            _ if biome.contains("jungle") || biome.contains("swamp") || biome.contains("lush") => (
+                "waystones:mossy_andesite_waystone",
+                "minecraft:mossy_stone_bricks",
             ),
+            _ if biome.contains("deep_dark") || sy < 20 => {
+                ("waystones:deepslate_waystone", "minecraft:deepslate_bricks")
+            }
             _ => ("waystones:waystone", "minecraft:stone_bricks"),
         };
 
@@ -2503,7 +2561,13 @@ impl Game<'_> {
             if let Some(ps) = ped_state {
                 for dx in -1..=1 {
                     for dz in -1..=1 {
-                        b.set_block(level, ticks, BlockPos::new(wx + dx, sy - 1, wz + dz), ps, 276);
+                        b.set_block(
+                            level,
+                            ticks,
+                            BlockPos::new(wx + dx, sy - 1, wz + dz),
+                            ps,
+                            276,
+                        );
                     }
                 }
             }
@@ -2516,5 +2580,226 @@ impl Game<'_> {
                 276,
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn waystones_mod_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../horizon-mods/waystones")
+    }
+
+    #[test]
+    fn waystone_lang_keys_and_kinds_resolve_in_en_us_and_vi_vn() {
+        let dir = waystones_mod_dir();
+        assert!(
+            dir.is_dir(),
+            "missing waystones mod dir at {}",
+            dir.display()
+        );
+
+        let zero_arg_keys = [
+            "item.waystones.bound_scroll",
+            "item.waystones.attuned_shard",
+            "container.waystones.waystone",
+            "container.waystones.waystone_selection",
+            "waystones.untitled_waystone",
+            "gui.waystones.waystone_settings.save",
+            "gui.waystones.waystone_selection.unnamed_waystone",
+            "gui.waystones.waystone_selection.no_waystones_activated",
+            "gui.waystones.waystone_selection.no_sharestones_available",
+            "gui.waystones.waystone_selection.previous_page",
+            "gui.waystones.waystone_selection.next_page",
+            "tooltip.waystones.blank_scroll",
+            "chat.waystones.no_space",
+            "chat.waystones.scroll_not_yet_bound",
+            "chat.waystones.waystone_missing",
+            "chat.waystones.warp_plate_has_no_target",
+            "chat.waystones.warp_plate_has_invalid_target",
+            "chat.waystones.warp_plate_same_plate",
+            "chat.waystones.warp_plate_shard_removed",
+        ];
+
+        let kinds = [
+            WaystoneKind::Waystone {
+                variant: "waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "andesite_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "mossy_andesite_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "sandstone_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "deepslate_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "blackstone_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "end_stone_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "red_nether_bricks_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "purpur_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "prismarine_waystone".to_owned(),
+            },
+            WaystoneKind::Waystone {
+                variant: "mud_bricks_waystone".to_owned(),
+            },
+            WaystoneKind::Sharestone {
+                color: "copper".to_owned(),
+            },
+            WaystoneKind::Sharestone {
+                color: "prismarine".to_owned(),
+            },
+            WaystoneKind::Sharestone {
+                color: "gold".to_owned(),
+            },
+            WaystoneKind::Sharestone {
+                color: "diamond".to_owned(),
+            },
+            WaystoneKind::Sharestone {
+                color: "amethyst".to_owned(),
+            },
+            WaystoneKind::Sharestone {
+                color: "lapis".to_owned(),
+            },
+            WaystoneKind::Sharestone {
+                color: "emerald".to_owned(),
+            },
+            WaystoneKind::Sharestone {
+                color: "redstone".to_owned(),
+            },
+            WaystoneKind::Portstone { scope: None },
+            WaystoneKind::Portstone {
+                scope: Some("copper".to_owned()),
+            },
+            WaystoneKind::Portstone {
+                scope: Some("redstone".to_owned()),
+            },
+            WaystoneKind::WarpPlate,
+        ];
+
+        for code in ["en_us", "vi_vn"] {
+            let ((), missed) = lang::scoped(lang::Language::load(&[&dir], code), || {
+                for key in zero_arg_keys {
+                    let resolved = Game::tr_waystone_fmt(key, &[]);
+                    assert!(!resolved.trim().is_empty(), "{code}: empty {key}");
+                    assert_ne!(resolved, key, "{code}: raw key returned for {key}");
+                    assert!(
+                        !resolved.contains("%s") && !resolved.contains("%d"),
+                        "{code}: unexpanded placeholder in {key}: {resolved}"
+                    );
+                }
+
+                for kind in &kinds {
+                    let label = Game::waystone_kind_display_name(kind);
+                    assert!(!label.trim().is_empty(), "{code}: empty label for {kind:?}");
+                    assert!(
+                        !label.starts_with("block.waystones."),
+                        "{code}: unresolved key {label}"
+                    );
+                }
+
+                for (key, args) in [
+                    ("chat.waystones.waystone_activated", &["Alpha"][..]),
+                    ("chat.waystones.scroll_bound", &["Alpha"][..]),
+                    ("chat.waystones.teleported_to", &["Alpha"][..]),
+                    ("chat.waystones.returned_to", &["Home", "42"][..]),
+                    ("chat.waystones.warp_plate_attuning", &["PlateA"][..]),
+                    ("chat.waystones.warp_plate_shard_attuned", &["PlateA"][..]),
+                    (
+                        "chat.waystones.warp_plate_linked",
+                        &["PlateA", "PlateB"][..],
+                    ),
+                    ("chat.waystones.warp_plate_shard_obtained", &["PlateA"][..]),
+                    (
+                        "chat.waystones.warp_plate_status_linked",
+                        &["PlateA", "PlateB"][..],
+                    ),
+                    ("chat.waystones.warp_plate_status_unlinked", &["PlateA"][..]),
+                    ("tooltip.waystones.cooldown_left", &["7"][..]),
+                    ("container.waystones.waystone_settings", &["North Gate"][..]),
+                    (
+                        "gui.waystones.waystone_selection.current_location",
+                        &["Spawn"][..],
+                    ),
+                ] {
+                    let formatted = Game::tr_waystone_fmt(key, args);
+                    assert_ne!(formatted, key, "{code}: raw key {key}");
+                    assert!(
+                        !formatted.contains("%s") && !formatted.contains("%d"),
+                        "{code}: leftover placeholder in {key}: {formatted}"
+                    );
+                }
+            });
+            assert!(missed.is_empty(), "{code}: missed keys {missed:?}");
+        }
+
+        let (en_samples, en_missed) = lang::scoped(lang::Language::load(&[&dir], "en_us"), || {
+            (
+                Game::tr_waystone_fmt("tooltip.waystones.cooldown_left", &["7"]),
+                Game::tr_waystone_fmt("chat.waystones.warp_plate_linked", &["A", "B"]),
+                Game::tr_waystone_fmt("chat.waystones.returned_to", &["Home", "42"]),
+                Game::tr_waystone_fmt("container.waystones.waystone_settings", &["North"]),
+                Game::tr_waystone("chat.waystones.no_space", &[], "unused"),
+            )
+        });
+        assert!(en_missed.is_empty());
+        assert_eq!(en_samples.0, "Cooldown: 7 seconds");
+        assert_eq!(en_samples.1, "Linked Warp Plate [A] -> [B]!");
+        assert_eq!(en_samples.2, "Returned to Home (42m)");
+        assert_eq!(en_samples.3, "Edit North");
+        assert_eq!(
+            en_samples.4,
+            "Not enough vertical space for Waystone (needs 2 blocks)!"
+        );
+
+        let (vi_samples, vi_missed) = lang::scoped(lang::Language::load(&[&dir], "vi_vn"), || {
+            (
+                Game::tr_waystone_fmt("tooltip.waystones.cooldown_left", &["7"]),
+                Game::tr_waystone_fmt("chat.waystones.warp_plate_linked", &["A", "B"]),
+                Game::tr_waystone_fmt("chat.waystones.returned_to", &["Home", "42"]),
+                Game::tr_waystone_fmt("container.waystones.waystone_settings", &["North"]),
+                Game::tr_waystone("chat.waystones.no_space", &[], "unused"),
+                Game::tr_waystone_fmt("gui.waystones.waystone_settings.save", &[]),
+            )
+        });
+        assert!(vi_missed.is_empty());
+        assert_eq!(vi_samples.0, "\u{0110}ang h\u{1ed3}i: 7 gi\u{00e2}y");
+        assert_eq!(
+            vi_samples.1,
+            "\u{0110}\u{00e3} li\u{00ea}n k\u{1ebf}t \u{0110}\u{0129}a [A] -> [B]!"
+        );
+        assert_eq!(vi_samples.2, "Tr\u{1edf} v\u{1ec1} Home (42m)");
+        assert_eq!(vi_samples.3, "Ch\u{1ec9}nh s\u{1eed}a North");
+        assert_eq!(
+            vi_samples.4,
+            "Kh\u{00f4}ng \u{0111}\u{1ee7} kh\u{00f4}ng gian ph\u{00ed}a tr\u{00ea}n \u{0111}\u{1ec3} \u{0111}\u{1eb7}t Tr\u{1ee5} d\u{1ecb}ch chuy\u{1ec3}n (c\u{1ea7}n 2 \u{00f4})!"
+        );
+        assert_eq!(vi_samples.5, "L\u{01b0}u");
+    }
+
+    #[test]
+    fn tr_waystone_fmt_substitutes_earliest_placeholder_first() {
+        let (out, missed) = lang::scoped(
+            lang::Language::of(
+                "en_us",
+                [("test.order".to_owned(), "%d before %s".to_owned())],
+            ),
+            || Game::tr_waystone_fmt("test.order", &["3", "cats"]),
+        );
+        assert!(missed.is_empty());
+        assert_eq!(out, "3 before cats");
     }
 }

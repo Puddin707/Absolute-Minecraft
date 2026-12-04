@@ -12,8 +12,17 @@ pub enum Category {
     Harmful,
     Neutral,
 }
+/// An attribute modifier template attached to a [`MobEffect`] (`MobEffect.addAttributeModifier`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EffectModifierDef {
+    pub attribute: &'static str,
+    pub id: &'static str,
+    pub amount: f64,
+    pub operation: &'static str,
+}
+
 /// A `MobEffect`: id (vanilla's without namespace, a mod's `<ns>:<path>`),
-/// colour, category, instantaneous.
+/// colour, category, instantaneous, sort order, and attribute modifiers.
 #[derive(Clone, Copy, Debug)]
 pub struct EffectDef {
     pub id: &'static str,
@@ -25,6 +34,19 @@ pub struct EffectDef {
     /// `IMobEffectExtension.getSortOrder`: where the effect sits in the HUD and inventory
     /// lists. The colour, unless a content mod declared an order.
     pub sort_order: i32,
+    /// Attribute modifiers added per `amplifier + 1`.
+    pub modifiers: &'static [EffectModifierDef],
+}
+
+/// Full declarative/native registration payload for a mod mob effect.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModEffectSpec {
+    pub id: String,
+    pub color: u32,
+    pub category: Category,
+    pub instant: bool,
+    pub sort_order: Option<i32>,
+    pub modifiers: Vec<(String, String, f64, String)>,
 }
 /// The colours resource packs give effects (Polytone's `effect.<id>`), by the table's id.
 static PACK_COLORS: RwLock<Option<HashMap<String, u32>>> = RwLock::new(None);
@@ -50,6 +72,7 @@ const fn fx(index: usize, id: &'static str, color: u32, category: Category) -> E
         category,
         instant: false,
         sort_order: color as i32,
+        modifiers: &[],
     }
 }
 use Category::{Beneficial as B, Harmful as H, Neutral as N};
@@ -107,6 +130,52 @@ pub const EFFECTS: &[EffectDef] = &[
 ];
 /// The effects content mods declare, registered after vanilla's.
 static MOD_EFFECTS: OnceLock<Vec<EffectDef>> = OnceLock::new();
+fn build_mod_effect_defs(effects: impl IntoIterator<Item = ModEffectSpec>) -> Vec<EffectDef> {
+    effects
+        .into_iter()
+        .enumerate()
+        .map(|(index, spec)| {
+            debug_assert!(spec.id.contains(':'), "{} has no namespace", spec.id);
+            let modifiers: &'static [EffectModifierDef] = if spec.modifiers.is_empty() {
+                &[]
+            } else {
+                let list: Vec<EffectModifierDef> = spec
+                    .modifiers
+                    .into_iter()
+                    .map(|(attr, id, amount, op)| EffectModifierDef {
+                        attribute: Box::leak(attr.into_boxed_str()),
+                        id: Box::leak(id.into_boxed_str()),
+                        amount,
+                        operation: Box::leak(op.into_boxed_str()),
+                    })
+                    .collect();
+                Box::leak(list.into_boxed_slice())
+            };
+            let def = fx(
+                EFFECTS.len() + index,
+                Box::leak(spec.id.into_boxed_str()),
+                spec.color,
+                spec.category,
+            );
+            EffectDef {
+                instant: spec.instant,
+                sort_order: spec.sort_order.unwrap_or(def.sort_order),
+                modifiers,
+                ..def
+            }
+        })
+        .collect()
+}
+
+/// Registers mod effects with full `instant` and `attribute_modifiers` metadata.
+pub fn register_mod_effects_full(effects: impl IntoIterator<Item = ModEffectSpec>) -> bool {
+    if MOD_EFFECTS.get().is_some() {
+        return false;
+    }
+    let defs = build_mod_effect_defs(effects);
+    MOD_EFFECTS.set(defs).is_ok()
+}
+
 /// Registers the content mods' effects, `<ns>:<path>` ids in registry order.
 /// The list is set once per process: false when it already was, and the
 /// effects stay those of the first call until the game restarts.
@@ -114,27 +183,18 @@ static MOD_EFFECTS: OnceLock<Vec<EffectDef>> = OnceLock::new();
 pub fn register_mod_effects(
     effects: impl IntoIterator<Item = (String, u32, Category, Option<i32>)>,
 ) -> bool {
-    if MOD_EFFECTS.get().is_some() {
-        return false;
-    }
-    let defs: Vec<EffectDef> = effects
-        .into_iter()
-        .enumerate()
-        .map(|(index, (id, color, category, sort_order))| {
-            debug_assert!(id.contains(':'), "{id} has no namespace");
-            let def = fx(
-                EFFECTS.len() + index,
-                Box::leak(id.into_boxed_str()),
+    register_mod_effects_full(
+        effects
+            .into_iter()
+            .map(|(id, color, category, sort_order)| ModEffectSpec {
+                id,
                 color,
                 category,
-            );
-            EffectDef {
-                sort_order: sort_order.unwrap_or(def.sort_order),
-                ..def
-            }
-        })
-        .collect();
-    MOD_EFFECTS.set(defs).is_ok()
+                instant: false,
+                sort_order,
+                modifiers: Vec::new(),
+            }),
+    )
 }
 /// The content mods' effects, in registry order.
 pub fn mod_effects() -> &'static [EffectDef] {
@@ -347,9 +407,43 @@ pub const POTIONS: &[PotionDef] = &[
         &[("alexsmobs:bug_pheromones", 9600, 0)],
     ),
 ];
+static MOD_POTIONS: OnceLock<Vec<PotionDef>> = OnceLock::new();
+
+/// Registers mod potions `(id, name_suffix, [(effect_id, duration, amplifier)])` once per process.
+pub fn register_mod_potions(
+    potions: impl IntoIterator<Item = (String, String, Vec<(String, i32, i32)>)>,
+) -> bool {
+    if MOD_POTIONS.get().is_some() {
+        return false;
+    }
+    let defs: Vec<PotionDef> = potions
+        .into_iter()
+        .map(|(id, name, effects)| {
+            let fx_list: Vec<(&'static str, i32, i32)> = effects
+                .into_iter()
+                .map(|(fx_id, dur, amp)| (&*Box::leak(fx_id.into_boxed_str()), dur, amp))
+                .collect();
+            PotionDef {
+                id: Box::leak(id.into_boxed_str()),
+                name: Box::leak(name.into_boxed_str()),
+                effects: Box::leak(fx_list.into_boxed_slice()),
+            }
+        })
+        .collect();
+    MOD_POTIONS.set(defs).is_ok()
+}
+
+/// The content/native mods' registered potions.
+pub fn mod_potions() -> &'static [PotionDef] {
+    MOD_POTIONS.get().map_or(&[], Vec::as_slice)
+}
+
 pub fn potion(id: &str) -> Option<&'static PotionDef> {
     let id = id.trim_start_matches("minecraft:");
-    POTIONS.iter().find(|p| p.id == id)
+    POTIONS
+        .iter()
+        .find(|p| p.id == id)
+        .or_else(|| mod_potions().iter().find(|p| p.id == id))
 }
 /// `PotionContents.BASE_POTION_COLOR` (ARGB -13083194) as RGB.
 pub const BASE_POTION_COLOR: u32 = 0x385DC6;
@@ -454,5 +548,62 @@ mod tests {
         let ids: Vec<_> = all_effects().map(|e| e.id).collect();
         assert_eq!(ids.len(), EFFECTS.len() + 2);
         assert_eq!(ids.last(), Some(&"ruby:first"));
+    }
+
+    #[test]
+    fn mod_effects_full_preserves_instant_and_multiple_attribute_modifiers() {
+        let defs = build_mod_effect_defs([ModEffectSpec {
+            id: "ruby:fury".to_owned(),
+            color: 0x112233,
+            category: Category::Beneficial,
+            instant: true,
+            sort_order: Some(-7),
+            modifiers: vec![
+                (
+                    "minecraft:attack_damage".to_owned(),
+                    "ruby:fury.dmg".to_owned(),
+                    2.5,
+                    "add_value".to_owned(),
+                ),
+                (
+                    "minecraft:attack_speed".to_owned(),
+                    "ruby:fury.spd".to_owned(),
+                    0.15,
+                    "add_multiplied_total".to_owned(),
+                ),
+            ],
+        }]);
+        assert_eq!(defs.len(), 1);
+        assert_eq!(defs[0].id, "ruby:fury");
+        assert!(defs[0].instant);
+        assert_eq!(defs[0].sort_order, -7);
+        assert_eq!(defs[0].modifiers.len(), 2);
+        assert_eq!(defs[0].modifiers[0].attribute, "minecraft:attack_damage");
+        assert_eq!(defs[0].modifiers[1].amount, 0.15);
+    }
+
+    #[test]
+    fn mod_potions_resolve_and_mix_colors_after_registration() {
+        assert!(register_mod_potions([(
+            "ruby:swift_tonic".to_owned(),
+            "swift_tonic".to_owned(),
+            vec![
+                ("speed".to_owned(), 1200, 0),
+                ("strength".to_owned(), 600, 1)
+            ],
+        )]));
+        assert!(!register_mod_potions([(
+            "ruby:late_potion".to_owned(),
+            "late".to_owned(),
+            vec![],
+        )]));
+        let p = potion("ruby:swift_tonic").unwrap();
+        assert_eq!(p.name, "swift_tonic");
+        assert_eq!(p.effects.len(), 2);
+        assert!(potion("ruby:late_potion").is_none());
+        assert_eq!(
+            potion_color(Some("ruby:swift_tonic")),
+            effects_color([("speed", 0), ("strength", 1)].into_iter())
+        );
     }
 }

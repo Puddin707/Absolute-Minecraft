@@ -103,6 +103,10 @@ pub(super) struct LanHost {
     pub(super) states_next_entity: Option<u32>,
     /// Last tick's states of the idle mobs and items (game/network/lan_idle.rs).
     pub(super) idle_states: super::lan_idle::IdleStates,
+    /// Authoritative Curios slots stored per connected LAN guest connection id.
+    pub(in crate::game) guest_curios: HashMap<u32, Vec<Option<horizon_client::items::ItemStack>>>,
+    /// Last broadcast Curios snapshot per connection id for delta/sync tracking.
+    pub(in crate::game) sent_curios: HashMap<u32, Vec<Option<horizon_client::items::ItemStack>>>,
 }
 
 impl Game<'_> {
@@ -1067,18 +1071,16 @@ pub(super) fn mob_meta_sync(
             defaults.push((19, serializer::INT, Value::Int(0)));
         }
         "alexsmobs:jerboa" => {
-            let packed = i32::from(e.sitting)
-                | (i32::from(e.flag) << 1)
-                | (i32::from(e.flag2) << 2);
+            let packed =
+                i32::from(e.sitting) | (i32::from(e.flag) << 1) | (i32::from(e.flag2) << 2);
             if packed != 0 {
                 meta.push((18, serializer::INT, Value::Int(packed)));
             }
             defaults.push((18, serializer::INT, Value::Int(0)));
         }
         "alexsmobs:cockroach" => {
-            let packed = i32::from(e.flag)
-                | (i32::from(e.flag2) << 1)
-                | (i32::from(e.variant) << 2);
+            let packed =
+                i32::from(e.flag) | (i32::from(e.flag2) << 1) | (i32::from(e.variant) << 2);
             if packed != 0 {
                 meta.push((18, serializer::INT, Value::Int(packed)));
             }
@@ -1098,9 +1100,7 @@ pub(super) fn mob_meta_sync(
             defaults.push((18, serializer::INT, Value::Int(0)));
         }
         "alexsmobs:blobfish" => {
-            let packed = i32::from(e.flag)
-                | (i32::from(e.flag2) << 1)
-                | (e.ints[0] << 2);
+            let packed = i32::from(e.flag) | (i32::from(e.flag2) << 1) | (e.ints[0] << 2);
             if packed != 0 {
                 meta.push((18, serializer::INT, Value::Int(packed)));
             }
@@ -1473,6 +1473,8 @@ impl Game<'_> {
             states: Default::default(),
             states_next_entity: None,
             idle_states: Default::default(),
+            guest_curios: Default::default(),
+            sent_curios: Default::default(),
         });
         self.audio.capture = Some(Vec::new());
         Ok(())
@@ -2496,6 +2498,8 @@ impl Game<'_> {
                     let host = self.lan.as_mut()?;
                     host.play.remove(&guest.conn);
                     host.forget_menus(guest.conn);
+                    host.guest_curios.remove(&guest.conn);
+                    host.sent_curios.remove(&guest.conn);
                     self.clear_guest_book_connection(guest.conn);
                     self.native_guest_left(&guest);
                 }
@@ -3098,6 +3102,7 @@ impl Game<'_> {
         self.lan_update_waypoints();
         self.lan_sync_scoreboard();
         self.lan_sync_border();
+        self.lan_sync_curios();
         if let Some(host) = self.lan.as_mut() {
             host.hub.anticheat_ping();
         }
@@ -3962,6 +3967,8 @@ mod tests {
             states: Default::default(),
             states_next_entity: None,
             idle_states: Default::default(),
+            guest_curios: Default::default(),
+            sent_curios: Default::default(),
         });
         for (block, expected) in [
             ("minecraft:ladder", false),
@@ -5559,10 +5566,16 @@ pub(crate) mod world_spawn_sync_tests {
             // RespawnData.of(level.dimension(), ..): the same block set from the
             // End is a changed RespawnData, sent with the End as its dimension.
             game.as_console(|game| {
-                assert!(game.run_command("execute in minecraft:the_end run setworldspawn 100 140 -20"))
+                assert!(
+                    game.run_command("execute in minecraft:the_end run setworldspawn 100 140 -20")
+                )
             });
             let sent = spawns(&rx);
-            assert_eq!(sent.len(), 1, "a spawn that only changes dimension is broadcast");
+            assert_eq!(
+                sent.len(),
+                1,
+                "a spawn that only changes dimension is broadcast"
+            );
             assert_eq!(sent[0].pos.dimension, "minecraft:the_end");
             assert_eq!(sent[0].pos.pos, [100, 140, -20]);
             game.as_console(|game| {
@@ -6165,7 +6178,9 @@ mod merchant_restock_tests {
         game.set_allow_commands(true);
         let rx = super::world_spawn_sync_tests::host_for(&mut game);
         let mut host = game.lan.take().unwrap();
-        host.hub.guests.update(0, |guest| guest.dimension = "minecraft:overworld".into());
+        host.hub
+            .guests
+            .update(0, |guest| guest.dimension = "minecraft:overworld".into());
         game.lan = Some(host);
         assert!(game.run_command(concat!(
             "summon villager 0.5 80 2.5 {NoAI:1b,Silent:1b,Xp:20,",
@@ -6219,9 +6234,13 @@ mod merchant_restock_tests {
         live.offers[0].uses = 0;
         live.offers[0].demand = 12;
         game.lan.as_mut().unwrap().hub.guests.update(0, |guest| {
-            guest.effects.add(horizon_client::effects::EffectInstance::new(
-                "hero_of_the_village", 1000, 0,
-            ));
+            guest
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "hero_of_the_village",
+                    1000,
+                    0,
+                ));
         });
         game.merchant_restocked(id);
         let restocked = offers();
@@ -6357,6 +6376,8 @@ mod merchant_packet_tests {
                 states: Default::default(),
                 states_next_entity: None,
                 idle_states: Default::default(),
+                guest_curios: Default::default(),
+                sent_curios: Default::default(),
             });
 
             use crate::game::trading::MerchantState;
@@ -6571,6 +6592,41 @@ mod merchant_packet_tests {
             let content = contents.last().expect("level-up take sends contents");
             assert_eq!(content.items[0].as_ref().unwrap().count, 4);
             assert_eq!(content.carried.as_ref().unwrap().count, 3);
+        });
+    }
+}
+
+#[cfg(test)]
+impl Game<'_> {
+    pub(in crate::game) fn install_test_lan_host(&mut self, hub: horizon_client::lan::hub::Hub) {
+        self.lan = Some(LanHost {
+            hub,
+            players_told_left: false,
+            settings: LanSettings {
+                port: 0,
+                guest_commands: false,
+                force_game_mode: false,
+            },
+            play: Default::default(),
+            menus: Default::default(),
+            broken: Vec::new(),
+            mob_state: Default::default(),
+            poses: Default::default(),
+            mob_players: Default::default(),
+            owner: None,
+            waypoints: Default::default(),
+            waypoint_dead: Default::default(),
+            border_sent: None,
+            commands: Default::default(),
+            quiet: Default::default(),
+            far: None,
+            native_commands_sent: None,
+            sleep_ignored: Default::default(),
+            states: Default::default(),
+            states_next_entity: None,
+            idle_states: Default::default(),
+            guest_curios: Default::default(),
+            sent_curios: Default::default(),
         });
     }
 }

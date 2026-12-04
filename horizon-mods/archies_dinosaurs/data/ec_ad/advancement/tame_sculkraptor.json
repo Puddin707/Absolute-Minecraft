@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:kill_sculkraptor",
+  "criteria": {
+    "tame": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:sculkraptor"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:tame_animal"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.tame_sculkraptor.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:sculkraptor_egg"
+    },
+    "title": {
+      "translate": "advancement.tame_sculkraptor.title"
+    }
+  },
+  "requirements": [
+    [
+      "tame"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

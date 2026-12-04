@@ -6,9 +6,10 @@ use super::{
     Mob, Part, Polygon,
     anim::{Poses, State},
 };
+use horizon_core::geometry::{Aabb, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_6, PI};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 #[path = "citadel/astemir.rs"]
 pub mod astemir;
@@ -120,6 +121,7 @@ pub struct AnimProgress {
     pub blood_level: i32,
     pub sick: bool,
     pub from_fly: bool,
+    pub buried: bool,
 }
 
 impl AnimProgress {
@@ -150,8 +152,394 @@ impl AnimProgress {
 
 static ANIM_STATE: OnceLock<Mutex<HashMap<u32, AnimProgress>>> = OnceLock::new();
 
+/// How a single virtual sub-hitbox transforms relative to its parent `Mob`
+/// (matching `ec_ad` `SimplePart` / `alexsmobs` `PartEntity`).
+#[derive(Clone, Copy, Debug)]
+pub struct PartBoxSpec {
+    pub name: &'static str,
+    /// Base `(width, height)` before `model_scale` (`EntityDimensions.scalable(w, h)`).
+    pub base_size: [f32; 2],
+    /// Local `(offset_x, offset_y, offset_z)` relative to parent feet in blocks.
+    /// Positive `z` is forward along parent facing (`body_yaw` or `yaw`).
+    pub offset: [f64; 3],
+    /// True when parent pitch (`m.head_pitch`) tilts the offset (`shouldSyncPartsWithXRot`).
+    pub use_x_rot: bool,
+    /// True = rotate by `m.body_yaw` (`SimplePart`), false = rotate by `m.yaw`.
+    pub use_body_yaw: bool,
+    /// Damage multiplier forwarded to parent (`1.0` default).
+    pub damage_multiplier: f32,
+    /// Whether crosshair raycasts & projectiles can strike this part (`false` for collision-only).
+    pub pickable: bool,
+    /// Whether entity pushing / collision considers this part.
+    pub collidable: bool,
+    /// Optional per-mob dynamic local offset `(dx, dy, dz)` (e.g. `isBuried()` -> `[0.0, -1.0, 0.0]`).
+    pub dynamic_offset: Option<fn(&Mob) -> [f64; 3]>,
+    /// Optional per-mob scale override (`None` = `m.model_scale()`).
+    pub scale_override: Option<fn(&Mob) -> f32>,
+}
+
+/// Complete multipart hitbox definition for an entity ID.
+#[derive(Clone, Debug)]
+pub enum MultipartHitboxSpec {
+    /// Declarative list of rigid/dynamic `SimplePart`-style boxes.
+    Parts(Vec<PartBoxSpec>),
+    /// Custom evaluator for ring-buffer / parametric multi-part mobs.
+    Custom(fn(&Mob, &mut Vec<ResolvedPartHitbox>)),
+}
+
+#[derive(Clone, Debug)]
+pub struct ResolvedPartHitbox {
+    pub index: usize,
+    pub name: &'static str,
+    pub bounds: Aabb,
+    pub damage_multiplier: f32,
+    pub pickable: bool,
+    pub collidable: bool,
+}
+
+/// Exact Java `SimplePart.tick(dx, dy, dz)` transform into a world-space [`Aabb`].
+pub fn resolve_part_box(m: &Mob, index: usize, spec: &PartBoxSpec) -> ResolvedPartHitbox {
+    let scale = spec
+        .scale_override
+        .map_or_else(|| m.model_scale(), |f| f(m));
+    let [dx, dy, dz] = spec.dynamic_offset.map_or([0.0; 3], |f| f(m));
+    let ox = (spec.offset[0] + dx) * f64::from(scale);
+    let oy = (spec.offset[1] + dy) * f64::from(scale);
+    let oz = (spec.offset[2] + dz) * f64::from(scale);
+    let x_rot = if spec.use_x_rot {
+        f64::from(m.head_pitch.to_radians())
+    } else {
+        0.0
+    };
+    let y_deg = if spec.use_body_yaw { m.body_yaw } else { m.yaw };
+    let y_rot = f64::from((-y_deg).to_radians());
+    let (sx, cx) = x_rot.sin_cos();
+    let (x1, y1, z1) = (ox, oy * cx - oz * sx, oz * cx + oy * sx);
+    let (sy, cy) = y_rot.sin_cos();
+    let (rx, ry, rz) = (x1 * cy + z1 * sy, y1, z1 * cy - x1 * sy);
+    let px = m.position.x + rx;
+    let py = m.position.y + ry;
+    let pz = m.position.z + rz;
+    let half_w = f64::from(spec.base_size[0] * scale) * 0.5;
+    let h = f64::from(spec.base_size[1] * scale);
+    let bounds = Aabb::new(
+        Vec3::new(px - half_w, py, pz - half_w),
+        Vec3::new(px + half_w, py + h, pz + half_w),
+    );
+    ResolvedPartHitbox {
+        index,
+        name: spec.name,
+        bounds,
+        damage_multiplier: spec.damage_multiplier,
+        pickable: spec.pickable,
+        collidable: spec.collidable,
+    }
+}
+
+/// Per-mod Citadel entity hooks registered at startup without modifying `citadel.rs`.
+#[derive(Clone, Default)]
+pub struct CitadelEntityEntry {
+    pub dimensions: Option<(f64, f64, f64)>,
+    pub standing_override: Option<fn(&Mob) -> Option<(f32, f32, f32)>>,
+    pub anim_progress_fallback: Option<fn(&Mob) -> AnimProgress>,
+    pub body: Option<fn(&Mob) -> Option<(&'static str, &'static str)>>,
+    pub layers: Option<fn(&Mob) -> Vec<super::render::Layer>>,
+    pub setup_anim: Option<fn(&Mob, &State, &mut Poses)>,
+    pub register_goals: Option<fn(&mut Mob)>,
+    pub ai_step: Option<fn(&mut Mob, &super::MobWorld, &mut Vec<super::MobEvent>)>,
+    pub multipart: Option<MultipartHitboxSpec>,
+}
+
+#[derive(Clone)]
+struct CitadelModelSlot {
+    builder: fn() -> Arc<Part>,
+    cached: Option<Arc<Part>>,
+}
+
+#[derive(Clone)]
+struct CitadelRegistry {
+    entities: HashMap<String, CitadelEntityEntry>,
+    models: HashMap<String, CitadelModelSlot>,
+    multipart: HashMap<String, MultipartHitboxSpec>,
+}
+
+fn simple_part(name: &'static str, base_size: [f32; 2], offset: [f64; 3]) -> PartBoxSpec {
+    PartBoxSpec {
+        name,
+        base_size,
+        offset,
+        use_x_rot: false,
+        use_body_yaw: true,
+        damage_multiplier: 1.0,
+        pickable: true,
+        collidable: true,
+        dynamic_offset: None,
+        scale_override: None,
+    }
+}
+
+fn lushsaur_buried_offset(m: &Mob) -> [f64; 3] {
+    if anim_progress(m).buried {
+        [0.0, -1.0, 0.0]
+    } else {
+        [0.0; 3]
+    }
+}
+
+fn coralosaur_buried_offset(m: &Mob) -> [f64; 3] {
+    if anim_progress(m).buried {
+        [0.0, -2.0, 0.0]
+    } else {
+        [0.0; 3]
+    }
+}
+
+fn builtin_multipart_hitboxes() -> HashMap<String, MultipartHitboxSpec> {
+    let mut map = HashMap::new();
+    map.insert(
+        "ec_ad:lushsaur".to_owned(),
+        MultipartHitboxSpec::Parts(vec![
+            PartBoxSpec {
+                dynamic_offset: Some(lushsaur_buried_offset),
+                ..simple_part("head", [1.5, 1.2], [0.0, 1.0, 2.5])
+            },
+            PartBoxSpec {
+                dynamic_offset: Some(lushsaur_buried_offset),
+                ..simple_part("tail", [1.5, 1.2], [0.0, 1.0, -2.5])
+            },
+        ]),
+    );
+    map.insert(
+        "ec_ad:therimoss".to_owned(),
+        MultipartHitboxSpec::Parts(vec![
+            simple_part("neck1", [1.0, 2.0], [0.0, 2.5, f64::from(1.8_f32)]),
+            simple_part("neck2", [1.0, 1.0], [0.0, 4.5, 2.5]),
+        ]),
+    );
+    map.insert(
+        "ec_ad:obsidiceratops".to_owned(),
+        MultipartHitboxSpec::Parts(vec![
+            simple_part("head", [1.5, 1.2], [0.0, 1.5, 2.5]),
+            simple_part("tail", [1.5, 1.2], [0.0, 1.0, -2.5]),
+        ]),
+    );
+    map.insert(
+        "ec_ad:sculksaur".to_owned(),
+        MultipartHitboxSpec::Parts(vec![
+            simple_part(
+                "neck1",
+                [2.0, 2.5],
+                [0.0, f64::from(2.1_f32), f64::from(2.2_f32)],
+            ),
+            simple_part("neck2", [2.0, 2.0], [0.0, 3.5, f64::from(4.1_f32)]),
+            simple_part("tail1", [1.5, 2.0], [0.0, 2.0, f64::from(-2.2_f32)]),
+            simple_part("tail2", [1.0, 1.0], [0.0, 2.5, f64::from(-3.9_f32)]),
+        ]),
+    );
+    let coralosaur_part = |name: &'static str, z: f64| PartBoxSpec {
+        use_x_rot: true,
+        dynamic_offset: Some(coralosaur_buried_offset),
+        ..simple_part(name, [2.0, 2.0], [0.0, 0.0, z])
+    };
+    map.insert(
+        "ec_ad:coralosaur".to_owned(),
+        MultipartHitboxSpec::Parts(vec![
+            coralosaur_part("head0", 2.0),
+            coralosaur_part("head1", 4.0),
+            coralosaur_part("head2", 6.0),
+            coralosaur_part("tail0", -2.0),
+            coralosaur_part("tail1", -4.0),
+            coralosaur_part("tail2", -6.0),
+            coralosaur_part("tail3", -8.0),
+        ]),
+    );
+    map
+}
+
+impl CitadelRegistry {
+    fn seeded() -> Self {
+        Self {
+            entities: HashMap::new(),
+            models: HashMap::new(),
+            multipart: builtin_multipart_hitboxes(),
+        }
+    }
+}
+
+static CITADEL_REGISTRY: OnceLock<RwLock<CitadelRegistry>> = OnceLock::new();
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CITADEL: std::cell::RefCell<Option<CitadelRegistry>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn registry_store() -> &'static RwLock<CitadelRegistry> {
+    CITADEL_REGISTRY.get_or_init(|| RwLock::new(CitadelRegistry::seeded()))
+}
+
+fn read_registry<R>(f: impl FnOnce(&CitadelRegistry) -> R) -> R {
+    #[cfg(test)]
+    {
+        let mut f = Some(f);
+        if let Some(out) =
+            TEST_CITADEL.with(|cell| cell.borrow().as_ref().map(|reg| (f.take().unwrap())(reg)))
+        {
+            return out;
+        }
+        let guard = registry_store().read().unwrap();
+        (f.unwrap())(&guard)
+    }
+    #[cfg(not(test))]
+    {
+        let guard = registry_store().read().unwrap();
+        f(&guard)
+    }
+}
+
+fn write_registry<R>(f: impl FnOnce(&mut CitadelRegistry) -> R) -> R {
+    #[cfg(test)]
+    {
+        let mut f = Some(f);
+        if let Some(out) = TEST_CITADEL.with(|cell| {
+            cell.borrow_mut()
+                .as_mut()
+                .map(|reg| (f.take().unwrap())(reg))
+        }) {
+            return out;
+        }
+        let mut guard = registry_store().write().unwrap();
+        (f.unwrap())(&mut guard)
+    }
+    #[cfg(not(test))]
+    {
+        let mut guard = registry_store().write().unwrap();
+        f(&mut guard)
+    }
+}
+
+/// Register a multipart hitbox spec for an entity ID (e.g. `"alexsmobs:cachalot_whale"`).
+pub fn register_multipart_hitbox(id: &'static str, spec: MultipartHitboxSpec) {
+    write_registry(|reg| {
+        reg.multipart.insert(id.to_owned(), spec);
+    });
+}
+
+/// Whether `id` has a registered [`MultipartHitboxSpec`].
+pub fn has_multipart_hitbox(id: &str) -> bool {
+    read_registry(|reg| reg.multipart.contains_key(id))
+}
+
+/// Resolve all virtual sub-hitboxes of `m` into `out` (reusing `out`'s buffer).
+pub fn multipart_hitboxes_into(m: &Mob, out: &mut Vec<ResolvedPartHitbox>) {
+    out.clear();
+    let spec = read_registry(|reg| reg.multipart.get(&m.kind.id).cloned());
+    if let Some(spec) = spec {
+        match spec {
+            MultipartHitboxSpec::Parts(parts) => {
+                out.reserve(parts.len());
+                for (index, part) in parts.iter().enumerate() {
+                    out.push(resolve_part_box(m, index, part));
+                }
+            }
+            MultipartHitboxSpec::Custom(eval) => eval(m, out),
+        }
+    }
+}
+
+/// Resolve all virtual sub-hitboxes of `m`.
+pub fn multipart_hitboxes(m: &Mob) -> Vec<ResolvedPartHitbox> {
+    let mut out = Vec::new();
+    multipart_hitboxes_into(m, &mut out);
+    out
+}
+
+/// Raycast against `m.bounds()` and all `pickable` multipart sub-hitboxes of `m`,
+/// returning `(hit_t, Option<part_index>)` for the closest intersection.
+pub fn raycast_mob_with_parts(
+    m: &Mob,
+    eye: [f64; 3],
+    dir: [f64; 3],
+    reach: f64,
+    ray_box_fn: fn([f64; 3], [f64; 3], f64, Aabb) -> Option<f64>,
+) -> Option<(f64, Option<usize>)> {
+    let mut best = ray_box_fn(eye, dir, reach, m.bounds()).map(|t| (t, None));
+    let mut parts = Vec::new();
+    multipart_hitboxes_into(m, &mut parts);
+    for part in parts {
+        if !part.pickable {
+            continue;
+        }
+        if let Some(t) = ray_box_fn(eye, dir, reach, part.bounds)
+            && best.is_none_or(|(cur, _)| t < cur)
+        {
+            best = Some((t, Some(part.index)));
+        }
+    }
+    best
+}
+
+/// Damage multiplier for a multipart hit (`1.0` when `part_index` is `None` or out of range).
+pub fn part_damage_multiplier(m: &Mob, part_index: Option<usize>) -> f32 {
+    let Some(idx) = part_index else {
+        return 1.0;
+    };
+    multipart_hitboxes(m)
+        .into_iter()
+        .find(|p| p.index == idx)
+        .map_or(1.0, |p| p.damage_multiplier)
+}
+
+/// Register per-mod Citadel entity behavior, dimensions, animations, AI, and optional multipart boxes.
+pub fn register_citadel_entity(id: &'static str, entry: CitadelEntityEntry) {
+    write_registry(|reg| {
+        if let Some(multipart) = &entry.multipart {
+            reg.multipart.insert(id.to_owned(), multipart.clone());
+        }
+        reg.entities.insert(id.to_owned(), entry);
+    });
+}
+
+/// Register a lazy Citadel model builder under `key` (e.g. `"ec_ad:archie"`).
+pub fn register_citadel_model(key: &'static str, builder: fn() -> Arc<Part>) {
+    write_registry(|reg| {
+        reg.models.insert(
+            key.to_owned(),
+            CitadelModelSlot {
+                builder,
+                cached: None,
+            },
+        );
+    });
+}
+
+/// Run `with` under an isolated thread-local Citadel/multipart registry seeded with built-in dinos.
+#[cfg(test)]
+pub fn with_test_citadel<T>(with: impl FnOnce() -> T) -> T {
+    struct Guard(Option<CitadelRegistry>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            TEST_CITADEL.with(|cell| {
+                *cell.borrow_mut() = self.0.take();
+            });
+        }
+    }
+    let prev = TEST_CITADEL.with(|cell| cell.borrow_mut().replace(CitadelRegistry::seeded()));
+    let _guard = Guard(prev);
+    with()
+}
+
+/// Run `with` under an isolated thread-local multipart hitbox registry seeded with built-in dinos.
+#[cfg(test)]
+pub fn with_test_multipart_hitboxes<T>(with: impl FnOnce() -> T) -> T {
+    with_test_citadel(with)
+}
+
 /// Built-in Citadel/Alex's Mobs entity types natively supported as first-class Horizon species.
 pub fn is_citadel_type(id: &str) -> bool {
+    if read_registry(|reg| reg.entities.contains_key(id)) {
+        return true;
+    }
     matches!(
         id,
         "alexsmobs:grizzly_bear"
@@ -200,6 +588,13 @@ fn anim_progress(m: &Mob) -> AnimProgress {
         .and_then(|map| map.get(&m.id).copied());
     if let Some(s) = stored {
         return s;
+    }
+    if let Some(fallback) = read_registry(|reg| {
+        reg.entities
+            .get(&m.kind.id)
+            .and_then(|e| e.anim_progress_fallback)
+    }) {
+        return fallback(m);
     }
     let angry = m.extra.anger > 0 || m.extra.angry_at.is_some();
     let sit = if m.extra.sitting { 10.0 } else { 0.0 };
@@ -725,6 +1120,9 @@ fn build_crow_model() -> Part {
 }
 
 pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64) {
+    if let Some(dims) = read_registry(|reg| reg.entities.get(id).and_then(|e| e.dimensions)) {
+        return dims;
+    }
     match id {
         "alexsmobs:grizzly_bear" => (1.7, 1.9, 1.4),
         "alexsmobs:roadrunner" => (0.65, 0.9, 0.75),
@@ -737,12 +1135,21 @@ pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64
         "ec_ad:sculkraptor" => (0.8, 1.2, 1.0),
         "ec_ad:sculksaur" => (2.8, 4.8, 3.6),
         "ec_ad:coralosaur" => (3.6, 3.6, 2.4),
+        "ec_ad:archie" => (0.6, 1.8, 1.62),
+        "ec_ad:sculkraptor_nest" => (1.2, 0.7, 0.5),
         _ => pack1_models::override_dimensions_pack1(id).unwrap_or((w, h, eye)),
     }
 }
 
 /// Dynamic hitbox override (`EntityGrizzlyBear.STANDING_SIZE` = `1.7 x 2.75` when rear-up).
 pub fn standing_override(m: &Mob) -> Option<(f32, f32, f32)> {
+    if let Some(f) = read_registry(|reg| {
+        reg.entities
+            .get(&m.kind.id)
+            .and_then(|e| e.standing_override)
+    }) {
+        return f(m);
+    }
     if m.kind.id == "alexsmobs:grizzly_bear"
         && (m.extra.ints[0] != 0 || anim_progress(m).stand > 5.0)
     {
@@ -910,6 +1317,18 @@ fn build_mimic_chest_model() -> Part {
 }
 
 pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
+    if let Some(cached) = read_registry(|reg| reg.models.get(id).and_then(|s| s.cached.clone())) {
+        return Some(cached);
+    }
+    if let Some(builder) = read_registry(|reg| reg.models.get(id).map(|s| s.builder)) {
+        let built = builder();
+        return Some(write_registry(|reg| {
+            if let Some(slot) = reg.models.get_mut(id) {
+                return slot.cached.get_or_insert_with(|| built.clone()).clone();
+            }
+            built
+        }));
+    }
     static GRIZZLY: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
     static ROADRUNNER: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
     static CROW: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
@@ -941,6 +1360,8 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         "ec_ad:coralosaur_baby" => Some(astemir::coralosaur_model(true)),
         "ec_ad:chorusoatl" => Some(astemir::chorusoatl_model(false)),
         "ec_ad:chorusoatl_baby" => Some(astemir::chorusoatl_model(true)),
+        "ec_ad:archie" => Some(astemir::archie_model()),
+        "ec_ad:sculkraptor_nest" => Some(astemir::sculkraptor_nest_model()),
         "artifacts:mimic" => Some(MIMIC.get_or_init(|| build_mimic_model().into()).clone()),
         "artifacts:mimic_chest" => Some(
             MIMIC_CHEST
@@ -952,6 +1373,9 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
 }
 
 pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
+    if let Some(f) = read_registry(|reg| reg.entities.get(&m.kind.id).and_then(|e| e.body)) {
+        return f(m);
+    }
     match m.kind.id.as_str() {
         "alexsmobs:grizzly_bear" => {
             let st = anim_progress(m);
@@ -1009,6 +1433,11 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         } else {
             ("ec_ad:chorusoatl#main", "ec_ad:entity/chorusoatl")
         }),
+        "ec_ad:archie" => Some(("ec_ad:archie#main", "ec_ad:entity/archie")),
+        "ec_ad:sculkraptor_nest" => Some((
+            "ec_ad:sculkraptor_nest#main",
+            "ec_ad:entity/sculkraptor_nest",
+        )),
         "artifacts:mimic" => Some(("artifacts:mimic#main", "artifacts:entity/mimic")),
         _ => pack1_models::body(m),
     }
@@ -1016,7 +1445,66 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
 
 /// Citadel/Alex's Mobs overlay render layers (`LayerGrizzlyHoney`, `RenderGrizzlyBear.LayerSnow`).
 pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
+    if let Some(f) = read_registry(|reg| reg.entities.get(&m.kind.id).and_then(|e| e.layers)) {
+        return f(m);
+    }
     let mut out = Vec::new();
+    if m.kind.id == "ec_ad:therimoss" && !m.is_baby() && m.extra.ints[2] > 0 {
+        let claw_tex = match m.extra.ints[2] {
+            1 => Some("ec_ad:entity/claw_copper"),
+            2 => Some("ec_ad:entity/claw_iron"),
+            3 => Some("ec_ad:entity/claw_gold"),
+            4 => Some("ec_ad:entity/claw_diamond"),
+            5 => Some("ec_ad:entity/claw_netherite"),
+            _ => None,
+        };
+        if let Some(tex) = claw_tex {
+            out.push(super::render::Layer {
+                model: "ec_ad:therimoss#main".into(),
+                texture: tex.into(),
+                color: 0xFFFF_FFFF,
+                full_bright: false,
+                scroll: 0.0,
+            });
+        }
+        return out;
+    }
+    if m.kind.id == "ec_ad:obsidiceratops" && !m.is_baby() {
+        match m.extra.ints[2] {
+            1 => out.push(super::render::Layer {
+                model: "ec_ad:obsidiceratops#main".into(),
+                texture: "ec_ad:entity/lava_low".into(),
+                color: 0xFFFF_FFFF,
+                full_bright: false,
+                scroll: 0.0,
+            }),
+            2 => out.push(super::render::Layer {
+                model: "ec_ad:obsidiceratops#main".into(),
+                texture: "ec_ad:entity/lava_empty".into(),
+                color: 0xFFFF_FFFF,
+                full_bright: false,
+                scroll: 0.0,
+            }),
+            _ => out.push(super::render::Layer {
+                model: "ec_ad:obsidiceratops#main".into(),
+                texture: "ec_ad:entity/glow".into(),
+                color: 0xFFFF_FFFF,
+                full_bright: true,
+                scroll: 0.0,
+            }),
+        }
+        return out;
+    }
+    if m.kind.id == "ec_ad:sculksaur" {
+        out.push(super::render::Layer {
+            model: "ec_ad:sculksaur#main".into(),
+            texture: "ec_ad:entity/glow".into(),
+            color: 0xFFFF_FFFF,
+            full_bright: true,
+            scroll: 0.0,
+        });
+        return out;
+    }
     if m.kind.id == "artifacts:mimic" {
         out.push(super::render::Layer {
             model: "artifacts:mimic_chest#main".into(),
@@ -1056,8 +1544,9 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                 scroll: 0.0,
             });
         }
+        return out;
     }
-    out
+    pack1_models::layers(m)
 }
 
 // ---------------------------------------------------------------------------
@@ -1365,6 +1854,10 @@ impl<'a> ModelAnimator<'a> {
 }
 
 pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
+    if let Some(f) = read_registry(|reg| reg.entities.get(&m.kind.id).and_then(|e| e.setup_anim)) {
+        f(m, s, p);
+        return;
+    }
     match m.kind.id.as_str() {
         "alexsmobs:grizzly_bear" => anim_grizzly_bear(m, s, p),
         "alexsmobs:roadrunner" => anim_roadrunner(m, s, p),
@@ -1376,6 +1869,8 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "ec_ad:sculksaur" => astemir::anim_sculksaur(m, s, p),
         "ec_ad:coralosaur" => astemir::anim_coralosaur(m, s, p),
         "ec_ad:chorusoatl" => astemir::anim_chorusoatl(m, s, p),
+        "ec_ad:archie" => astemir::anim_archie(m, s, p),
+        "ec_ad:sculkraptor_nest" => astemir::anim_sculkraptor_nest(m, s, p),
         "artifacts:mimic" => {
             let open = if !m.on_ground && !m.extra.flag {
                 1.0
@@ -2271,6 +2766,12 @@ impl super::goals::Goal for CitadelSit {
 /// Registers dedicated Alex's Mobs AI goals & target selectors so template quirks never leak
 /// and every Phase 0 mob matches its Java `registerGoals()` (Alex's Mobs 1.20).
 pub fn register_goals(m: &mut Mob) {
+    if let Some(f) =
+        read_registry(|reg| reg.entities.get(&m.kind.id).and_then(|e| e.register_goals))
+    {
+        f(m);
+        return;
+    }
     use super::Species;
     use super::goals::{
         Float, FollowParent, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic,
@@ -2455,6 +2956,10 @@ pub fn register_goals(m: &mut Mob) {
 
 /// Per-tick physics/AI hook for Alex's Mobs creatures (skips vanilla template ai_step).
 pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEvent>) {
+    if let Some(f) = read_registry(|reg| reg.entities.get(&m.kind.id).and_then(|e| e.ai_step)) {
+        f(m, w, events);
+        return;
+    }
     if m.kind.id == "artifacts:mimic" {
         let pos = [m.position.x, m.position.y, m.position.z];
         if m.extra.flag {
@@ -2611,5 +3116,277 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
         _ => {
             pack1_ai::ai_step_pack1(m, w, events);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mobs::Species;
+
+    fn test_mob(id: &str, species: Species, pos: [f64; 3], body_yaw: f32) -> Mob {
+        let mut kind = (*super::super::sensor_scan_tests::kind()).clone();
+        kind.id = id.into();
+        kind.species = species;
+        kind.width = 2.0;
+        kind.height = 2.0;
+        let mut m = Mob::new(
+            9001,
+            Arc::new(kind),
+            Vec3::new(pos[0], pos[1], pos[2]),
+            body_yaw,
+        );
+        m.body_yaw = body_yaw;
+        m
+    }
+
+    fn test_ray_box(eye: [f64; 3], dir: [f64; 3], reach: f64, box_: Aabb) -> Option<f64> {
+        let lo = box_.min_position();
+        let hi = box_.max_position();
+        let mins = [lo.x, lo.y, lo.z];
+        let maxs = [hi.x, hi.y, hi.z];
+        let mut tmin = 0.0_f64;
+        let mut tmax = reach;
+        for i in 0..3 {
+            if dir[i].abs() < 1e-12 {
+                if eye[i] < mins[i] || eye[i] > maxs[i] {
+                    return None;
+                }
+            } else {
+                let inv = 1.0 / dir[i];
+                let mut t1 = (mins[i] - eye[i]) * inv;
+                let mut t2 = (maxs[i] - eye[i]) * inv;
+                if t1 > t2 {
+                    std::mem::swap(&mut t1, &mut t2);
+                }
+                tmin = tmin.max(t1);
+                tmax = tmax.min(t2);
+                if tmin > tmax {
+                    return None;
+                }
+            }
+        }
+        Some(tmin)
+    }
+
+    #[test]
+    fn therimoss_parts_match_java_simple_part_math() {
+        // Yaw = 0 -> forward is +Z.
+        let m0 = test_mob(
+            "ec_ad:therimoss",
+            Species::Therimoss,
+            [10.0, 64.0, 20.0],
+            0.0,
+        );
+        let parts = multipart_hitboxes(&m0);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].name, "neck1");
+        assert!((parts[0].bounds.min_position().x - 9.5).abs() < 1e-6);
+        assert!((parts[0].bounds.max_position().x - 10.5).abs() < 1e-6);
+        assert!((parts[0].bounds.min_position().y - 66.5).abs() < 1e-6);
+        assert!((parts[0].bounds.max_position().y - 68.5).abs() < 1e-6);
+        assert!(
+            (parts[0].bounds.min_position().z - (20.0 + f64::from(1.8_f32) - 0.5)).abs() < 1e-6
+        );
+        assert_eq!(parts[1].name, "neck2");
+        assert!((parts[1].bounds.min_position().y - 68.5).abs() < 1e-6);
+        assert!((parts[1].bounds.max_position().y - 69.5).abs() < 1e-6);
+        assert!((parts[1].bounds.min_position().z - 22.0).abs() < 1e-6);
+
+        // Yaw = 90 -> forward is -X (`(-sin(90), cos(90)) = (-1, 0)`).
+        let m90 = test_mob(
+            "ec_ad:therimoss",
+            Species::Therimoss,
+            [10.0, 64.0, 20.0],
+            90.0,
+        );
+        let parts90 = multipart_hitboxes(&m90);
+        let center_x =
+            (parts90[1].bounds.min_position().x + parts90[1].bounds.max_position().x) * 0.5;
+        let center_z =
+            (parts90[1].bounds.min_position().z + parts90[1].bounds.max_position().z) * 0.5;
+        assert!((center_x - (10.0 - 2.5)).abs() < 1e-5);
+        assert!((center_z - 20.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn lushsaur_buried_offset_shifts_parts_down_by_one_block() {
+        let mut m = test_mob("ec_ad:lushsaur", Species::Lushsaur, [0.0, 64.0, 0.0], 0.0);
+        m.id = 9101;
+        remove_anim_progress(m.id);
+        let normal = multipart_hitboxes(&m);
+        assert_eq!(normal.len(), 2);
+        assert!((normal[0].bounds.min_position().y - 65.0).abs() < 1e-6);
+        assert!((normal[1].bounds.min_position().z - (-2.5 - 0.75)).abs() < 1e-6);
+
+        set_anim_progress(
+            m.id,
+            AnimProgress {
+                buried: true,
+                ..Default::default()
+            },
+        );
+        let buried = multipart_hitboxes(&m);
+        remove_anim_progress(m.id);
+        assert!((buried[0].bounds.min_position().y - 64.0).abs() < 1e-6);
+        assert!((buried[1].bounds.min_position().y - 64.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn coralosaur_applies_x_rot_yaw_scale_and_buried_offset() {
+        let mut m = test_mob(
+            "ec_ad:coralosaur",
+            Species::Coralosaur,
+            [0.0, 64.0, 0.0],
+            90.0,
+        );
+        m.id = 9102;
+        m.head_pitch = 30.0;
+        m.extra.model_scale = 1.5;
+        set_anim_progress(
+            m.id,
+            AnimProgress {
+                buried: true,
+                ..Default::default()
+            },
+        );
+        let parts = multipart_hitboxes(&m);
+        remove_anim_progress(m.id);
+        assert_eq!(parts.len(), 7);
+        // head0: offset=(0, 0, 2.0) + buried dy=-2.0 -> (0, -3.0, 3.0) after * 1.5 scale.
+        // x_rot = 30 deg -> y1 = -3*cos(30) - 3*sin(30), z1 = 3*cos(30) - 3*sin(30).
+        // y_rot = -90 deg -> rx = -z1, ry = y1, rz = 0.
+        let x_rad = f64::from(30.0_f32.to_radians());
+        let y_rad = f64::from((-90.0_f32).to_radians());
+        let oy = -3.0_f64;
+        let oz = 3.0_f64;
+        let y1 = oy * x_rad.cos() - oz * x_rad.sin();
+        let z1 = oz * x_rad.cos() + oy * x_rad.sin();
+        let expected_rx = z1 * y_rad.sin();
+        let expected_rz = z1 * y_rad.cos();
+        let b0 = parts[0].bounds;
+        let cx = (b0.min_position().x + b0.max_position().x) * 0.5;
+        let cz = (b0.min_position().z + b0.max_position().z) * 0.5;
+        assert!((cx - expected_rx).abs() < 1e-5);
+        assert!((b0.min_position().y - (64.0 + y1)).abs() < 1e-5);
+        assert!((cz - expected_rz).abs() < 1e-5);
+        // Scaled width/height: 2.0 * 1.5 = 3.0.
+        assert!((b0.max_position().y - b0.min_position().y - 3.0).abs() < 1e-5);
+        assert!((b0.max_position().x - b0.min_position().x - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn raycast_skips_unpickable_parts_and_returns_damage_multiplier() {
+        with_test_multipart_hitboxes(|| {
+            register_multipart_hitbox(
+                "testmod:squid_like",
+                MultipartHitboxSpec::Parts(vec![
+                    PartBoxSpec {
+                        name: "collision_only",
+                        base_size: [4.0, 4.0],
+                        offset: [0.0, 0.0, 3.0],
+                        use_x_rot: false,
+                        use_body_yaw: true,
+                        damage_multiplier: 2.0,
+                        pickable: false,
+                        collidable: true,
+                        dynamic_offset: None,
+                        scale_override: None,
+                    },
+                    PartBoxSpec {
+                        name: "weak_tentacle",
+                        base_size: [1.0, 1.0],
+                        offset: [0.0, 0.0, 6.0],
+                        use_x_rot: false,
+                        use_body_yaw: true,
+                        damage_multiplier: 0.5,
+                        pickable: true,
+                        collidable: true,
+                        dynamic_offset: None,
+                        scale_override: None,
+                    },
+                ]),
+            );
+            let m = test_mob("testmod:squid_like", Species::Squid, [0.0, 64.0, 0.0], 0.0);
+            // Shoot ray from z=2.0 toward +Z at y=64.5 (misses root box at z=-1..1,
+            // passes straight through unpickable collision_only at z=1..5, hits weak_tentacle at z=5.5..6.5).
+            let hit =
+                raycast_mob_with_parts(&m, [0.0, 64.5, 2.0], [0.0, 0.0, 1.0], 10.0, test_ray_box);
+            assert_eq!(hit.map(|(_, idx)| idx), Some(Some(1)));
+            assert!((hit.unwrap().0 - 3.5).abs() < 1e-6);
+            assert!((part_damage_multiplier(&m, Some(1)) - 0.5).abs() < 1e-6);
+            assert!((part_damage_multiplier(&m, None) - 1.0).abs() < 1e-6);
+
+            fn custom_non_contiguous(m: &Mob, out: &mut Vec<ResolvedPartHitbox>) {
+                out.push(ResolvedPartHitbox {
+                    index: 5,
+                    name: "custom_part",
+                    bounds: m.bounds(),
+                    damage_multiplier: 0.25,
+                    pickable: true,
+                    collidable: true,
+                });
+            }
+            register_multipart_hitbox(
+                "testmod:custom_multipart",
+                MultipartHitboxSpec::Custom(custom_non_contiguous),
+            );
+            let custom_mob = test_mob(
+                "testmod:custom_multipart",
+                Species::Cow,
+                [0.0, 64.0, 0.0],
+                0.0,
+            );
+            assert!((part_damage_multiplier(&custom_mob, Some(5)) - 0.25).abs() < 1e-6);
+            assert!((part_damage_multiplier(&custom_mob, Some(0)) - 1.0).abs() < 1e-6);
+        });
+        assert!(!has_multipart_hitbox("testmod:squid_like"));
+    }
+
+    #[test]
+    fn per_mod_citadel_entity_registration_and_pack1_layers_delegation() {
+        fn test_body(_: &Mob) -> Option<(&'static str, &'static str)> {
+            Some(("testmod:custom#main", "testmod:entity/custom"))
+        }
+        fn test_model() -> Arc<Part> {
+            Arc::new(Part::parse("root", &serde_json::Value::Null))
+        }
+        with_test_citadel(|| {
+            register_citadel_model("testmod:custom_model", test_model);
+            register_citadel_entity(
+                "testmod:custom_dino",
+                CitadelEntityEntry {
+                    dimensions: Some((1.25, 2.5, 1.9)),
+                    body: Some(test_body),
+                    ..Default::default()
+                },
+            );
+            assert!(is_citadel_type("testmod:custom_dino"));
+            assert_eq!(
+                override_dimensions("testmod:custom_dino", 0.6, 1.8, 1.6),
+                (1.25, 2.5, 1.9)
+            );
+            assert!(model("testmod:custom_model").is_some());
+            let m = test_mob("testmod:custom_dino", Species::Cow, [0.0, 64.0, 0.0], 0.0);
+            assert_eq!(
+                body(&m),
+                Some(("testmod:custom#main", "testmod:entity/custom"))
+            );
+        });
+        assert!(!is_citadel_type("testmod:custom_dino"));
+        assert!(model("testmod:custom_model").is_none());
+
+        // Verify citadel::layers now delegates to pack1_models::layers (e.g. bald_eagle hood).
+        let mut eagle = test_mob(
+            "alexsmobs:bald_eagle",
+            Species::BaldEagle,
+            [0.0, 64.0, 0.0],
+            0.0,
+        );
+        eagle.id = 9103;
+        eagle.extra.flag2 = true;
+        let eagle_layers = layers(&eagle);
+        assert_eq!(eagle_layers.len(), 1);
+        assert_eq!(eagle_layers[0].texture, "alexsmobs:entity/bald_eagle_hood");
     }
 }

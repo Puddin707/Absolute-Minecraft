@@ -552,7 +552,7 @@ impl Game<'_> {
         let ticks_frozen = p.ticks_frozen;
         let (yaw, pitch) = (self.yaw, self.pitch);
         let main = self.inventory[self.selected].clone();
-        let off = self.offhand.as_ref().map(|s| s.item.clone());
+        let off = self.offhand.clone();
         let armor = self.armor.clone();
         let riding = self.riding.is_some();
         let hurt = p.health.hurt_animation_time;
@@ -566,46 +566,62 @@ impl Game<'_> {
         let theri_ride_pose = self
             .riding
             .and_then(|id| self.mobs.iter().find(|v| v.id == id))
-            .filter(|v| v.kind.id == "ec_ad:therimoss")
-            .map_or(0, |v| {
-                if v.death_time > 0 {
+            .and_then(|v| {
+                let dino_id = match v.kind.id.as_str() {
+                    "ec_ad:therimoss" => 0,
+                    "ec_ad:lushsaur" => 1,
+                    "ec_ad:obsidiceratops" => 2,
+                    "ec_ad:coralosaur" => 3,
+                    "ec_ad:chorusoatl" => 4,
+                    _ => return None,
+                };
+                let speed2 = v.velocity.x * v.velocity.x + v.velocity.z * v.velocity.z;
+                let state = if v.death_time > 0 {
                     8
+                } else if dino_id == 0 && v.extra.ints[1] == 2 {
+                    9
+                } else if dino_id == 0 && v.extra.ints[1] == 3 {
+                    10
+                } else if dino_id == 0 && v.extra.ints[1] == 4 {
+                    13
                 } else if v.extra.ints[1] > 0 {
                     7
-                } else if v.extra.flag2 {
-                    4
+                } else if dino_id == 0 && v.extra.flag2 {
+                    if v.velocity.y > 0.02 {
+                        4
+                    } else if v.velocity.y < -0.02 {
+                        11
+                    } else {
+                        12
+                    }
                 } else if !v.on_ground && v.velocity.y > 0.05 {
                     5
                 } else if !v.on_ground && v.velocity.y < -0.05 {
                     6
-                } else if (v.velocity.x * v.velocity.x + v.velocity.z * v.velocity.z) > 0.04 {
+                } else if speed2 > 0.04 {
                     3
-                } else if (v.velocity.x * v.velocity.x + v.velocity.z * v.velocity.z) > 0.002 {
+                } else if speed2 > 0.002 {
                     2
                 } else {
                     1
-                }
-            });
-        let theri_claw_pose = if main
-            .as_ref()
-            .is_some_and(|s| s.item.starts_with("ec_ad:theri_claw_"))
-        {
-            if swinging {
-                1
-            } else if crouching && (velocity.x * velocity.x + velocity.z * velocity.z) > 0.01 {
+                };
+                Some((dino_id << 4) | state)
+            })
+            .unwrap_or(0);
+        let attachable_pose =
+            if crouching && (velocity.x * velocity.x + velocity.z * velocity.z) > 0.01 {
                 2
+            } else if swinging {
+                1
             } else {
                 0
-            }
-        } else {
-            0
-        };
+            };
         let Some(m) = self.player_model.as_mut() else {
             return;
         };
         m.extra.ints[1] = bed;
         m.extra.ints[6] = theri_ride_pose;
-        m.extra.ints[7] = theri_claw_pose;
+        m.extra.ints[7] = attachable_pose;
         m.extra.model_scale = scale;
         m.set_nameplate(nameplate);
         // The crouch flag is still last tick's here.
@@ -678,10 +694,12 @@ impl Game<'_> {
         m.anim.attack_anim = attack.1;
         if self.carried_object.is_some() {
             m.extra.set_main_hand_stack(None);
-            m.extra.set_slot_id(horizon_items::equipment::OFFHAND, None);
+            m.extra
+                .set_slot_stack(horizon_items::equipment::OFFHAND, None);
         } else {
             m.extra.set_main_hand_stack(main);
-            m.extra.set_slot_id(horizon_items::equipment::OFFHAND, off);
+            m.extra
+                .set_slot_stack(horizon_items::equipment::OFFHAND, off);
         }
         // The worn stacks, for the elytra's glint (`WingsLayer`).
         for (slot, stack) in horizon_items::equipment::ARMOR.into_iter().zip(armor) {
@@ -874,6 +892,7 @@ impl Game<'_> {
         if !self.player_model_shown() {
             return;
         }
+        horizon_client::mobs::citadel::astemir::sync_resource_source(&self.pack.source);
         let Some(m) = self.player_model.as_ref() else {
             return;
         };
@@ -1051,6 +1070,7 @@ impl Game<'_> {
         {
             return;
         }
+        horizon_client::mobs::citadel::astemir::sync_resource_source(&self.pack.source);
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let x_angle = ((cx - cursor.0) / 40.0).atan();
         let y_angle = ((cy - cursor.1) / 40.0).atan();

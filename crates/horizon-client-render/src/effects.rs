@@ -167,6 +167,64 @@ pub enum EffectAction {
     /// FoodData.eat(nutrition, saturation modifier).
     Eat(i32, f32),
 }
+/// Engine-layer callback hook for mod-registered `MobEffect` periodic, instant,
+/// particle, and attribute modifier behaviors.
+pub trait ModEffectBehavior: Send + Sync {
+    fn periodic(&self, _id: &str, _tick: i32, _amp: i32) -> Option<EffectAction> {
+        None
+    }
+    fn instant(&self, _id: &str, _amp: i32, _scale: f64) -> Option<EffectAction> {
+        None
+    }
+    fn particle(&self, _id: &str, _ambient: bool) -> Option<ParticleOptions> {
+        None
+    }
+    fn modifiers(&self, _id: &str) -> Vec<(&'static str, &'static str, f64, &'static str)> {
+        Vec::new()
+    }
+}
+
+static MOD_EFFECT_BEHAVIORS: std::sync::RwLock<Vec<std::sync::Arc<dyn ModEffectBehavior>>> =
+    std::sync::RwLock::new(Vec::new());
+
+/// Registers a mod effect behavior handler queried for mod-namespaced effects.
+pub fn register_mod_effect_behavior(handler: std::sync::Arc<dyn ModEffectBehavior>) {
+    MOD_EFFECT_BEHAVIORS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(handler);
+}
+
+fn mod_behavior_periodic(id: &str, tick: i32, amp: i32) -> Option<EffectAction> {
+    if !potions::is_mod_effect(id) {
+        return None;
+    }
+    let list = MOD_EFFECT_BEHAVIORS
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
+    list.iter().rev().find_map(|h| h.periodic(id, tick, amp))
+}
+
+fn mod_behavior_instant(id: &str, amp: i32, scale: f64) -> Option<EffectAction> {
+    if !potions::is_mod_effect(id) {
+        return None;
+    }
+    let list = MOD_EFFECT_BEHAVIORS
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
+    list.iter().rev().find_map(|h| h.instant(id, amp, scale))
+}
+
+fn mod_behavior_particle(id: &str, ambient: bool) -> Option<ParticleOptions> {
+    if !potions::is_mod_effect(id) {
+        return None;
+    }
+    let list = MOD_EFFECT_BEHAVIORS
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
+    list.iter().rev().find_map(|h| h.particle(id, ambient))
+}
+
 /// `shouldApplyEffectTickThisTick` + `applyEffectTick` for the periodic effects.
 fn periodic(id: &str, tick: i32, amp: i32) -> Option<EffectAction> {
     // Java's `>>` and `<<` take the shift distance modulo 32 (`wrapping_*`).
@@ -187,7 +245,7 @@ fn periodic(id: &str, tick: i32, amp: i32) -> Option<EffectAction> {
             "minecraft:magic",
             6i32.wrapping_shl(amp as u32) as f32,
         )),
-        _ => None,
+        _ => mod_behavior_periodic(id, tick, amp),
     }
 }
 /// `HealOrHarmMobEffect.applyInstantaneousEffect` (potions apply these directly;
@@ -202,7 +260,7 @@ pub fn instant(id: &str, amp: i32, scale: f64) -> Option<EffectAction> {
             (scale * f64::from(6i32.wrapping_shl(amp as u32)) + 0.5) as i32 as f32,
         )),
         "saturation" => Some(EffectAction::Eat(amp + 1, 1.0)),
-        _ => None,
+        _ => mod_behavior_instant(id, amp, scale),
     }
 }
 /// `MobEffectInstance.withScaledDuration`: max(floor(d * scale), 1), leaving
@@ -228,6 +286,9 @@ pub fn effect_particle(effect: &str, ambient: bool) -> Option<ParticleOptions> {
         "oozing" => ParticleOptions::simple(ParticleType::ItemSlime),
         "infested" => ParticleOptions::simple(ParticleType::Infested),
         other => {
+            if let Some(custom) = mod_behavior_particle(other, ambient) {
+                return Some(custom);
+            }
             let color = potions::effect(other)?.color;
             let channel = |shift: u32| ((color >> shift) & 255) as f32 / 255.0;
             // MobEffect.AMBIENT_ALPHA is 38 of 255.
@@ -573,8 +634,9 @@ impl PlayerEffects {
     pub fn modifiers(&self) -> Vec<(&'static str, &'static str, f64, &'static str)> {
         let mut out = Vec::new();
         for e in &self.list {
-            if let Some((a, id, amount, op)) = effect_modifier(e.id) {
-                out.push((a, id, amount * f64::from(e.amplifier + 1), op));
+            let scale = f64::from(e.amplifier + 1);
+            for (a, id, amount, op) in effect_modifiers(e.id) {
+                out.push((a, id, amount * scale, op));
             }
         }
         out
@@ -703,6 +765,31 @@ pub fn effect_modifier(effect: &str) -> Option<(&'static str, &'static str, f64,
         )),
         _ => None,
     }
+}
+
+/// All attribute modifiers granted by `effect` at amplifier 0, combining
+/// registered [`potions::EffectDef::modifiers`], built-in [`effect_modifier`],
+/// and registered [`ModEffectBehavior::modifiers`] handlers.
+pub fn effect_modifiers(effect: &str) -> Vec<(&'static str, &'static str, f64, &'static str)> {
+    let mut out = Vec::new();
+    if let Some(def) = potions::effect(effect)
+        && !def.modifiers.is_empty()
+    {
+        for m in def.modifiers {
+            out.push((m.attribute, m.id, m.amount, m.operation));
+        }
+    } else if let Some(m) = effect_modifier(effect) {
+        out.push(m);
+    }
+    if potions::is_mod_effect(effect) {
+        let list = MOD_EFFECT_BEHAVIORS
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        for handler in list.iter() {
+            out.extend(handler.modifiers(effect));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1027,5 +1114,86 @@ mod tests {
         );
         fx.add(EffectInstance::new("invisibility", 600, 2));
         assert_eq!(fx.modifiers()[0].2, -3.0);
+    }
+
+    #[test]
+    fn player_effects_collects_multiple_modifiers_from_registered_mod_effect() {
+        struct MultiMod;
+        impl ModEffectBehavior for MultiMod {
+            fn modifiers(&self, id: &str) -> Vec<(&'static str, &'static str, f64, &'static str)> {
+                if id == "test_fx:multi_buff" {
+                    vec![
+                        (
+                            "minecraft:attack_damage",
+                            "test_fx:multi_buff.dmg",
+                            1.5,
+                            "add_value",
+                        ),
+                        (
+                            "minecraft:movement_speed",
+                            "test_fx:multi_buff.spd",
+                            0.1,
+                            "add_multiplied_total",
+                        ),
+                    ]
+                } else {
+                    Vec::new()
+                }
+            }
+        }
+        register_mod_effect_behavior(std::sync::Arc::new(MultiMod));
+
+        let mut fx = PlayerEffects::default();
+        fx.add(EffectInstance::new("test_fx:multi_buff", 200, 1));
+        assert_eq!(
+            fx.modifiers(),
+            vec![
+                (
+                    "minecraft:attack_damage",
+                    "test_fx:multi_buff.dmg",
+                    3.0,
+                    "add_value"
+                ),
+                (
+                    "minecraft:movement_speed",
+                    "test_fx:multi_buff.spd",
+                    0.2,
+                    "add_multiplied_total"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn registered_mod_effect_behavior_drives_periodic_instant_and_particles() {
+        struct CustomFx;
+        impl ModEffectBehavior for CustomFx {
+            fn periodic(&self, id: &str, tick: i32, amp: i32) -> Option<EffectAction> {
+                (id == "test_fx:bleed" && tick % 20 == 0)
+                    .then_some(EffectAction::Hurt("minecraft:magic", (amp + 1) as f32))
+            }
+            fn instant(&self, id: &str, amp: i32, scale: f64) -> Option<EffectAction> {
+                (id == "test_fx:mend").then_some(EffectAction::Heal(
+                    (scale * f64::from(amp + 1) * 2.0) as f32,
+                ))
+            }
+            fn particle(&self, id: &str, _ambient: bool) -> Option<ParticleOptions> {
+                (id == "test_fx:bleed").then(|| ParticleOptions::simple(ParticleType::Crit))
+            }
+        }
+        register_mod_effect_behavior(std::sync::Arc::new(CustomFx));
+
+        let mut fx = PlayerEffects::default();
+        fx.add(EffectInstance::new("test_fx:bleed", 40, 2));
+        let actions = fx.tick();
+        assert_eq!(actions, vec![EffectAction::Hurt("minecraft:magic", 3.0)]);
+        assert_eq!(
+            instant("test_fx:mend", 1, 0.5),
+            Some(EffectAction::Heal(2.0))
+        );
+        assert_eq!(
+            effect_particle("test_fx:bleed", false),
+            Some(ParticleOptions::simple(ParticleType::Crit))
+        );
     }
 }

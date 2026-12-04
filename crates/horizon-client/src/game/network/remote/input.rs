@@ -31,6 +31,48 @@ impl Game<'_> {
         if stop || !ready {
             self.stop_remote_mining();
         }
+        let specs = crate::game::mod_contracts::ability_key_specs();
+        if !specs.is_empty() {
+            let loaded = self.remote.as_ref().is_some_and(|r| r.loaded_sent);
+            let screen_open = !ready || self.mod_mappings_screen_open();
+            let down_states: std::collections::HashMap<(&'static str, &'static str), bool> = specs
+                .iter()
+                .map(|s| ((s.owner, s.key_id), self.is_down(s.owner, s.key_id)))
+                .collect();
+            let mut tracker = self
+                .remote
+                .as_mut()
+                .map(|r| std::mem::take(&mut r.ability_input))
+                .unwrap_or_default();
+            let events = tracker.poll(
+                &specs,
+                screen_open,
+                |owner, key_id| down_states.get(&(owner, key_id)).copied().unwrap_or(false),
+                |owner, key_id| self.consume_click(owner, key_id),
+            );
+            if let Some(r) = self.remote.as_mut() {
+                r.ability_input = tracker;
+            }
+            if loaded {
+                use horizon_client::keymapping::AbilityActivationStage as Stage;
+                use horizon_protocol::mod_abilities::{AbilityActionPacket, AbilityTriggerKind};
+                for event in events {
+                    let kind = match event.stage {
+                        Stage::CastStart => AbilityTriggerKind::CastStart,
+                        Stage::CastTick => AbilityTriggerKind::CastTick,
+                        Stage::CastEnd => AbilityTriggerKind::CastEnd,
+                        Stage::Toggle => AbilityTriggerKind::Toggle,
+                    };
+                    self.send_mod_ability_action(&AbilityActionPacket {
+                        mod_id: event.owner.to_owned(),
+                        ability_id: event.ability_id.to_owned(),
+                        item_id: None,
+                        slot: Some(self.selected as u16),
+                        kind,
+                    });
+                }
+            }
+        }
         if !ready {
             // A screen's opening released the keys (`KeyMapping.releaseAll`).
             self.hotbar_presses.clear();

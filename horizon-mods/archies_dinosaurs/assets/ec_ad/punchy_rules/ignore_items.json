@@ -1,0 +1,20 @@
+{
+  "id": "ec_ad/ignore_items",
+  "requires_mods": ["ec_ad"],
+    "leave_to_minecraft": {
+      "items": [
+        "ec_ad:rib_bow",
+        "ec_ad:sculk_bow",
+        "ec_ad:scorching_horn"
+      ]
+  },
+  "leave_both_hands_to_minecraft": {
+    "items": [
+      "ec_ad:lush_mace",
+      "ec_ad:chorus_scythe"
+    ],
+    "tags": [
+      "ec_ad:claw"
+    ]
+  }
+}

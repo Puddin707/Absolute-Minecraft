@@ -84,15 +84,7 @@ impl Game<'_> {
     pub(super) fn tick_hud(&mut self) {
         self.titles.tick();
         if let Some(carried) = &self.carried_object {
-            let msg = match carried {
-                crate::game::builtin_carry_on::CarriedObject::Block { block_name, .. } => {
-                    format!("📦 Đang bê: {}", crate::game::builtin_carry_on::friendly_block_name(block_name))
-                }
-                crate::game::builtin_carry_on::CarriedObject::Mob { name, .. } => {
-                    format!("🐾 Đang bế: {}", name)
-                }
-            };
-            self.titles.set_overlay(Text::literal(msg), false);
+            self.titles.set_overlay(carried.display_text(), false);
         }
         self.tick_in_bed_chat();
         // `MinecraftServer.isCurrentlySaving` of single player's server.
@@ -131,5 +123,82 @@ impl Game<'_> {
             self.settings.text_background(0.0),
         );
         hud_layout::paint(batch, &self.gui.atlas, &draws);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::BlockStateId;
+    use crate::game::builtin_carry_on::CarriedObject;
+    use horizon_client::lang::{self, Language, ResourceSource, scoped};
+    use std::collections::HashMap;
+
+    struct MockVanillaLang(HashMap<String, Vec<u8>>);
+
+    impl ResourceSource for MockVanillaLang {
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            self.0.get(path).cloned()
+        }
+    }
+
+    #[test]
+    fn titles_overlay_uses_localized_carried_object_display_text() {
+        let src = MockVanillaLang(HashMap::from([
+            (
+                "assets/minecraft/lang/en_us.json".to_owned(),
+                br#"{"block.minecraft.chest":"Chest"}"#.to_vec(),
+            ),
+            (
+                "assets/minecraft/lang/vi_vn.json".to_owned(),
+                "{\"block.minecraft.chest\":\"R\u{01b0}\u{01a1}ng\"}"
+                    .as_bytes()
+                    .to_vec(),
+            ),
+        ]));
+        let carried = CarriedObject::Block {
+            state: BlockStateId(0),
+            block_name: "minecraft:chest".to_owned(),
+            entity: None,
+            selected_slot: 0,
+            pickup_tick: 0,
+        };
+
+        let (en_overlay, en_missed) = scoped(Language::load(&[&src], "en_us"), || {
+            let mut titles = Titles::default();
+            titles.set_overlay(carried.display_text(), false);
+            titles.overlay.expect("overlay set").plain()
+        });
+        assert!(en_missed.is_empty(), "missed en_us keys: {en_missed:?}");
+        assert_eq!(en_overlay, "Carrying: Chest");
+
+        let (vi_overlay, vi_missed) = scoped(Language::load(&[&src], "vi_vn"), || {
+            let mut titles = Titles::default();
+            titles.set_overlay(carried.display_text(), false);
+            titles.overlay.expect("overlay set").plain()
+        });
+        assert!(vi_missed.is_empty(), "missed vi_vn keys: {vi_missed:?}");
+        assert_eq!(vi_overlay, "\u{0110}ang b\u{00ea}: R\u{01b0}\u{01a1}ng");
+    }
+
+    #[test]
+    fn saving_level_resolves_and_falls_back_cleanly() {
+        let src = MockVanillaLang(HashMap::from([(
+            "assets/minecraft/lang/vi_vn.json".to_owned(),
+            "{\"menu.savingLevel\":\"\u{0110}ang l\u{01b0}u th\u{1ebf} gi\u{1edb}i\"}"
+                .as_bytes()
+                .to_vec(),
+        )]));
+
+        let (vi_text, vi_missed) = scoped(Language::load(&[&src], "vi_vn"), || {
+            lang::get_or("menu.savingLevel", "Saving world")
+        });
+        assert!(vi_missed.is_empty(), "missed vi_vn keys: {vi_missed:?}");
+        assert_eq!(vi_text, "\u{0110}ang l\u{01b0}u th\u{1ebf} gi\u{1edb}i");
+
+        let (fallback_text, _) = scoped(Language::load(&[], "en_us"), || {
+            lang::get_or("menu.savingLevel", "Saving world")
+        });
+        assert_eq!(fallback_text, "Saving world");
     }
 }

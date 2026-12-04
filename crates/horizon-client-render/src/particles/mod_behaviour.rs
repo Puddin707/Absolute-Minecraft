@@ -1,6 +1,6 @@
 //! A mod particle's declared behaviour (`particles/<name>.json` of a native mod): how it moves, walks
 //! through its sprite set and fades, read once when the sprite sets load.
-use super::{Behaviour, Particle};
+use super::{Behaviour, Light, Particle, ParticleBlendMode};
 use horizon_core::random::{LegacyRandom, RandomSource};
 
 /// How a mod particle walks through its sprite set.
@@ -16,6 +16,15 @@ enum ModAnimation {
     /// The first sprite, kept.
     First,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ModBlend {
+    Opaque,
+    Translucent,
+    Additive,
+}
+
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct ModBehaviour {
@@ -30,6 +39,13 @@ pub(super) struct ModBehaviour {
     lifetime: Option<i32>,
     size: Option<[f32; 2]>,
     alpha: Option<[f32; 2]>,
+    blend: Option<ModBlend>,
+    color: Option<[f32; 4]>,
+    full_bright: Option<bool>,
+    has_physics: Option<bool>,
+    roll: Option<f32>,
+    roll_speed: Option<f32>,
+    exact_velocity: Option<bool>,
 }
 impl ModBehaviour {
     /// Whether the particle begins on the first sprite of its set instead of a random one.
@@ -38,6 +54,9 @@ impl ModBehaviour {
             self.animation,
             Some(ModAnimation::First | ModAnimation::Age | ModAnimation::Loop)
         )
+    }
+    pub(super) fn uses_exact_velocity(self) -> bool {
+        self.exact_velocity == Some(true)
     }
     pub(super) fn parse(json: &serde_json::Value) -> Option<Self> {
         let behaviour: Self = serde_json::from_value(json.clone()).ok()?;
@@ -65,6 +84,13 @@ impl ModBehaviour {
             || behaviour
                 .alpha
                 .is_some_and(|v| v.iter().any(|c| !(0.0..=1.0).contains(c)))
+            || behaviour
+                .color
+                .is_some_and(|v| v.iter().any(|c| !(0.0..=1.0).contains(c)))
+            || behaviour.roll.is_some_and(|v| !v.is_finite())
+            || behaviour
+                .roll_speed
+                .is_some_and(|v| !v.is_finite() || v.abs() > 100.0)
         {
             return None;
         }
@@ -94,6 +120,44 @@ impl ModBehaviour {
         }
         if let Some(lifetime) = self.lifetime {
             particle.lifetime = lifetime;
+        }
+        if let Some(color) = self.color {
+            for i in 0..4 {
+                particle.rgba[i] *= color[i];
+            }
+        }
+        if let Some(blend) = self.blend {
+            match blend {
+                ModBlend::Opaque => {
+                    particle.blend_mode = ParticleBlendMode::Opaque;
+                    particle.additive = false;
+                }
+                ModBlend::Translucent => {
+                    particle.blend_mode = ParticleBlendMode::Translucent;
+                    particle.additive = false;
+                }
+                ModBlend::Additive => {
+                    particle.blend_mode = ParticleBlendMode::Additive;
+                    particle.additive = true;
+                }
+            }
+        }
+        if let Some(full_bright) = self.full_bright {
+            particle.light = if full_bright {
+                Light::FullBright
+            } else {
+                Light::World
+            };
+        }
+        if let Some(has_physics) = self.has_physics {
+            particle.has_physics = has_physics;
+        }
+        if let Some(roll) = self.roll {
+            particle.roll = roll;
+            particle.o_roll = roll;
+        }
+        if let Some(roll_speed) = self.roll_speed {
+            particle.roll_speed = roll_speed;
         }
         match self.animation {
             Some(ModAnimation::Loop) => particle.frame_ticks = self.frame_ticks.unwrap_or(2),

@@ -577,6 +577,8 @@ pub(super) struct Remote {
     /// the first teleport, which takes them then.
     abilities: Option<play::PlayerAbilities>,
     loaded_sent: bool,
+    pub(in crate::game) ability_input: horizon_client::keymapping::AbilityInputTracker,
+    pub(in crate::game) curios_by_entity: HashMap<i32, Vec<Option<ItemStack>>>,
     /// The dimension of the client level the mods heard made
     /// (`native_client_level_load`), to be told dropped once.
     pub(super) heard_level: Option<String>,
@@ -913,7 +915,7 @@ impl Game<'_> {
     pub(super) fn send(&self, packet: S) {
         self.send_body(packet)
     }
-    pub(super) fn send_play(&self, packet: S) -> bool {
+    pub(in crate::game) fn send_play(&self, packet: S) -> bool {
         self.send_play_body(packet)
     }
     fn send_action(&self, action: i32) {
@@ -946,13 +948,13 @@ impl Game<'_> {
     fn item_id(&self, name: &str) -> i32 {
         self.item_id_body(name)
     }
-    pub(super) fn to_stack(&self, s: &Option<Stack>) -> Option<ItemStack> {
+    pub(in crate::game) fn to_stack(&self, s: &Option<Stack>) -> Option<ItemStack> {
         self.to_stack_body(s)
     }
-    fn to_network(&self, s: &Option<ItemStack>) -> Option<Stack> {
+    pub(in crate::game) fn to_network(&self, s: &Option<ItemStack>) -> Option<Stack> {
         self.to_network_body(s)
     }
-    fn hashed_stack(&self, s: &Option<ItemStack>) -> Option<Hashed> {
+    pub(in crate::game) fn hashed_stack(&self, s: &Option<ItemStack>) -> Option<Hashed> {
         self.hashed_stack_body(s)
     }
 
@@ -1276,7 +1278,9 @@ impl Game<'_> {
     pub(in crate::game) fn again_skin(&mut self, location: &str) -> bool {
         self.again_skin_body(location)
     }
-    pub(in crate::game) fn remote_stick_mode(&self) -> Option<horizon_client::gamepad::ServerStick> {
+    pub(in crate::game) fn remote_stick_mode(
+        &self,
+    ) -> Option<horizon_client::gamepad::ServerStick> {
         self.remote.as_ref().map(|r| {
             if r.session.address == "local" {
                 horizon_client::gamepad::ServerStick::Analog

@@ -199,19 +199,21 @@ impl Game<'_> {
         // no player-view hand.
         if self.is_falconry_camera()
             || !fov::studio_draws_hand(
-            self.studio.flying(),
-            self.ui.hands_drawn(
-                self.spectator(),
-                self.sleeping.is_some(),
-                self.camera_type.is_first_person(),
-                self.player
-                    .as_ref()
-                    .is_some_and(|p| !p.health.dead_or_dying()),
-                self.screen == Screen::Dead,
-            ),
-        ) {
+                self.studio.flying(),
+                self.ui.hands_drawn(
+                    self.spectator(),
+                    self.sleeping.is_some(),
+                    self.camera_type.is_first_person(),
+                    self.player
+                        .as_ref()
+                        .is_some_and(|p| !p.health.dead_or_dying()),
+                    self.screen == Screen::Dead,
+                ),
+            )
+        {
             return (out, runs);
         }
+        horizon_client::mobs::citadel::astemir::sync_resource_source(&self.pack.source);
         let a = alpha as f32;
         let interpolated_pitch = self.player_model.as_ref().map_or(self.pitch, |model| {
             model.previous_head_pitch + a * (self.pitch - model.previous_head_pitch)
@@ -245,6 +247,13 @@ impl Game<'_> {
             .is_some_and(|p| p.auto_spin_attack_ticks > 0);
         let items = self.visible_hand_items();
         let off_hand_empty = items[1].is_none();
+        let hide_other_hand = used_hand.and_then(|uh| {
+            let idx = usize::from(uh == Hand::Off);
+            let stack = items[idx].as_ref()?;
+            let (spec, _) = horizon_client::mobs::citadel::astemir::lookup_attachable(&stack.item)?;
+            spec.hides_other_hand_on_use.then_some(uh)
+        });
+        let mut drawn_main_dual_id: Option<&'static str> = None;
         // Combat feel Legacy: a sword is held up while use is held, as 1.8.9's block looked.
         // Only the picture changes: the clicks and what they send stay 26.3's.
         let legacy_block = self.pvp_legacy_look()
@@ -261,7 +270,7 @@ impl Game<'_> {
                 Some(Hand::Main) => false,
             };
         for (i, (hand, item)) in Hand::BOTH.into_iter().zip(items).enumerate() {
-            if !shown[i] {
+            if !shown[i] || hide_other_hand.is_some_and(|uh| uh != hand) {
                 continue;
             }
             let scale = item.as_ref().map_or(1.0, |stack| {
@@ -349,11 +358,7 @@ impl Game<'_> {
                     eye[2].floor() as i32,
                 );
                 let carry_base = to_world
-                    * glam::Mat4::from_translation(glam::Vec3::new(
-                        0.0,
-                        -0.36 + dip + lift,
-                        -0.84,
-                    ))
+                    * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.36 + dip + lift, -0.84))
                     * glam::Mat4::from_rotation_x((8.0f32 + lift * 20.0).to_radians());
                 let is_chest = carried.is_chest();
                 match carried {
@@ -371,11 +376,7 @@ impl Game<'_> {
                         let render_stack = ItemStack::new(&visual_id, 1);
                         let item_id = self.rendered_item_id(&render_stack.item);
                         runs.push((out.len() as u32, item_id));
-                        let rot_y = if is_chest {
-                            std::f32::consts::PI
-                        } else {
-                            0.0
-                        };
+                        let rot_y = if is_chest { std::f32::consts::PI } else { 0.0 };
                         let center_pose = carry_base
                             * glam::Mat4::from_rotation_y(rot_y)
                             * glam::Mat4::from_scale(glam::Vec3::splat(0.56));
@@ -428,11 +429,8 @@ impl Game<'_> {
                             * glam::Mat4::from_scale(glam::Vec3::splat(mob_scale));
                         runs.push((out.len() as u32, 0));
                         let atlas_sprites = &self.gui.atlas.sprites;
-                        let lookup = |name: &str| {
-                            atlas_sprites
-                                .get(name)
-                                .map(|r| [r.u0, r.v0, r.u1, r.v1])
-                        };
+                        let lookup =
+                            |name: &str| atlas_sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
                         horizon_client::mobs::render::render_posed(
                             &render_mob,
                             a,
@@ -507,6 +505,145 @@ impl Game<'_> {
             let using = owner.using_this_item && owner.use_item_remaining_ticks > 0;
             let ticks_used =
                 owner.use_duration as f32 - (owner.use_item_remaining_ticks as f32 - a + 1.0);
+            if let Some((spec, sprite_name)) =
+                horizon_client::mobs::citadel::astemir::lookup_attachable(&stack.item)
+            {
+                use horizon_client::mobs::citadel::astemir;
+                if hand == Hand::Off
+                    && drawn_main_dual_id == Some(spec.id)
+                    && matches!(spec.mode, astemir::AttachableMode::DualHand { .. })
+                {
+                    continue;
+                }
+                if let Some(r) = self.gui.atlas.sprites.get(sprite_name).copied()
+                    && let Some(model) = astemir::attachable_model(&spec)
+                {
+                    if hand == Hand::Main
+                        && matches!(spec.mode, astemir::AttachableMode::DualHand { .. })
+                    {
+                        drawn_main_dual_id = Some(spec.id);
+                    }
+                    let (head_yaw, head_pitch) =
+                        self.player_model.as_ref().map_or((0.0, 0.0), |pm| {
+                            let hy =
+                                pm.previous_head_yaw + a * (pm.head_yaw - pm.previous_head_yaw);
+                            let by =
+                                pm.previous_body_yaw + a * (pm.body_yaw - pm.previous_body_yaw);
+                            (hy - by, interpolated_pitch)
+                        });
+                    let sneaking = self
+                        .player
+                        .as_ref()
+                        .is_some_and(|p| p.pose == horizon_client::pose::Pose::Crouching);
+                    let ctx = astemir::AttachableCtx {
+                        item_id: &stack.item,
+                        off_hand: hand == Hand::Off,
+                        left_arm: left,
+                        first_person: true,
+                        age_sec: self.animation_time() as f32,
+                        swing: attack,
+                        swing_variant: (self.world.game_time & 1) as u8,
+                        using,
+                        ticks_used: if using { ticks_used } else { 0.0 },
+                        use_duration: owner.use_duration as f32,
+                        action_timer_sec: 0.0,
+                        sliding: false,
+                        sneaking,
+                        head_pitch,
+                        head_yaw,
+                    };
+                    let mut poses = horizon_client::mobs::anim::Poses::new(&model);
+                    astemir::pose_attachable_first_person(&spec, &ctx, &mut poses);
+                    let suppress = spec.suppress_fp_vanilla_motion && (attack > 0.0 || using);
+                    let eff_height = if suppress { 0.0 } else { inverse_height };
+                    let eff_attack = if suppress { 0.0 } else { attack };
+                    let m_hand = match spec.mode {
+                        astemir::AttachableMode::DualHand { .. } if hand == Hand::Off => {
+                            let main_invert = if self.settings.main_hand_left {
+                                -1.0
+                            } else {
+                                1.0
+                            };
+                            to_world
+                                * glam::Mat4::from_translation(glam::Vec3::new(
+                                    main_invert * 0.56,
+                                    -0.52 - eff_height * 0.6,
+                                    -0.72,
+                                ))
+                                * glam::Mat4::from_translation(glam::Vec3::new(
+                                    main_invert * spec.fp_offset[0],
+                                    spec.fp_offset[1],
+                                    spec.fp_offset[2],
+                                ))
+                                * glam::Mat4::from_rotation_y(
+                                    (main_invert * spec.fp_rotation[1]).to_radians(),
+                                )
+                                * glam::Mat4::from_rotation_x(spec.fp_rotation[0].to_radians())
+                                * glam::Mat4::from_rotation_z(
+                                    (main_invert * spec.fp_rotation[2]).to_radians(),
+                                )
+                                * glam::Mat4::from_scale(glam::Vec3::new(-main_invert, -1.0, 1.0))
+                        }
+                        _ => {
+                            let mirror_sign = match spec.mode {
+                                astemir::AttachableMode::SingleHand { mirror_left }
+                                    if left && !mirror_left =>
+                                {
+                                    1.0
+                                }
+                                _ if left => -1.0,
+                                _ => 1.0,
+                            };
+                            to_world
+                                * horizon_client::first_person::item_pose(
+                                    left,
+                                    eff_height,
+                                    eff_attack,
+                                    horizon_client::first_person::ItemPose::Swing,
+                                )
+                                * glam::Mat4::from_translation(glam::Vec3::new(
+                                    mirror_sign * spec.fp_offset[0],
+                                    spec.fp_offset[1],
+                                    spec.fp_offset[2],
+                                ))
+                                * glam::Mat4::from_rotation_y(
+                                    (mirror_sign * spec.fp_rotation[1]).to_radians(),
+                                )
+                                * glam::Mat4::from_rotation_x(spec.fp_rotation[0].to_radians())
+                                * glam::Mat4::from_rotation_z(
+                                    (mirror_sign * spec.fp_rotation[2]).to_radians(),
+                                )
+                                * glam::Mat4::from_scale(glam::Vec3::new(-mirror_sign, -1.0, 1.0))
+                        }
+                    };
+                    runs.push((out.len() as u32, item_id));
+                    horizon_client::mobs::render::draw(
+                        &model,
+                        m_hand,
+                        &poses,
+                        [r.u0, r.v0, r.u1, r.v1],
+                        0xFFFF_FFFF,
+                        packed,
+                        0,
+                        &mut out,
+                    );
+                    if let Some(emissive) = spec.emissive_sprite
+                        && let Some(er) = self.gui.atlas.sprites.get(emissive).copied()
+                    {
+                        horizon_client::mobs::render::draw(
+                            &model,
+                            m_hand,
+                            &poses,
+                            [er.u0, er.v0, er.u1, er.v1],
+                            0xFFFF_FFFF,
+                            horizon_client::mobs::render::FULL_BRIGHT,
+                            0,
+                            &mut out,
+                        );
+                    }
+                    continue;
+                }
+            }
             use horizon_client::first_person::ItemPose;
             use item_use::ItemUseState;
             let state = using.then(|| self.item_use_state(&stack));

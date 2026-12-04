@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:spot_sculksaur",
+  "criteria": {
+    "kill": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:sculksaur"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:player_killed_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.kill_sculksaur.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:sculk_toxin"
+    },
+    "title": {
+      "translate": "advancement.kill_sculksaur.title"
+    }
+  },
+  "requirements": [
+    [
+      "kill"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

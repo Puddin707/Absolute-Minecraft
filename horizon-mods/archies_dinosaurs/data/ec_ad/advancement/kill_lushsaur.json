@@ -1,0 +1,40 @@
+{
+  "parent": "ec_ad:spot_lushsaur",
+  "criteria": {
+    "kill": {
+      "conditions": {
+        "entity": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "type": "ec_ad:lushsaur"
+            }
+          }
+        ]
+      },
+      "trigger": "minecraft:player_killed_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancement.kill_lushsaur.desc"
+    },
+    "icon": {
+      "count": 1,
+      "id": "ec_ad:lush_core"
+    },
+    "title": {
+      "translate": "advancement.kill_lushsaur.title"
+    }
+  },
+  "requirements": [
+    [
+      "kill"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

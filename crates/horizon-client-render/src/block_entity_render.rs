@@ -11,6 +11,7 @@ use crate::{
     bidi::visual,
     block_entity_anim::{self, EnchantingBook},
     breaking::entity_geometry,
+    chunk::block_entity::{BlockEntity, ModBlockEntity},
     fast_hash::FxHashMap,
     font::{Font, Glyph},
     gfx::mark_oit,
@@ -31,12 +32,13 @@ use horizon_world::{
     block_render::FaceVisibility,
     registry::{BlockRegistry, BlockStateId},
 };
+use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     f32::consts::PI,
     sync::{
-        Arc, Mutex, PoisonError, RwLock,
+        Arc, Mutex, OnceLock, PoisonError, RwLock,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -94,6 +96,392 @@ impl ModelPart {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, c)| c)
+    }
+
+    /// Parses an `.astemirmodel` JSON (bones, parent hierarchy, pivots, ZYX rotations,
+    /// per-face UV cubes with inflate) directly into a `ModelPart` tree.
+    pub fn from_astemir_json(bytes: &[u8]) -> Result<Self> {
+        let model = AstemirBlockModel::from_json(bytes)?;
+        if model.root_name == "root" {
+            Ok(model.root)
+        } else {
+            Ok(ModelPart {
+                pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                polygons: Vec::new(),
+                children: vec![(model.root_name, model.root)],
+            })
+        }
+    }
+}
+
+/// Compiled `.astemirmodel` JSON tree ready for `draw_part` / `emit_astemir_model`.
+#[derive(Clone, Debug)]
+pub struct AstemirBlockModel {
+    pub texture_width: f32,
+    pub texture_height: f32,
+    pub root_name: String,
+    pub root: ModelPart,
+}
+
+#[derive(Deserialize)]
+struct AstemirBlockFile {
+    #[serde(default = "default_astemir_tex")]
+    texture_width: f32,
+    #[serde(default = "default_astemir_tex")]
+    texture_height: f32,
+    #[serde(default)]
+    bones: Vec<AstemirBlockBone>,
+}
+
+fn default_astemir_tex() -> f32 {
+    16.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+const MAX_ASTEMIR_BONE_DEPTH: usize = 256;
+
+#[derive(Deserialize)]
+struct AstemirBlockBone {
+    name: String,
+    #[serde(default)]
+    parent: Option<String>,
+    #[serde(default)]
+    pivot: [f32; 3],
+    #[serde(default)]
+    rotation: [f32; 3],
+    #[serde(default)]
+    cubes: Vec<AstemirBlockCube>,
+    #[serde(default = "default_true")]
+    visible: bool,
+}
+
+#[derive(Deserialize)]
+struct AstemirBlockCube {
+    origin: [f32; 3],
+    size: [f32; 3],
+    #[serde(default)]
+    pivot: Option<[f32; 3]>,
+    #[serde(default)]
+    rotation: Option<[f32; 3]>,
+    #[serde(default)]
+    inflate: f32,
+    #[serde(default)]
+    faces: AstemirBlockFaces,
+    #[serde(default = "default_true")]
+    visible: bool,
+}
+
+#[derive(Default, Deserialize)]
+struct AstemirBlockFaces {
+    north: Option<AstemirBlockFace>,
+    south: Option<AstemirBlockFace>,
+    east: Option<AstemirBlockFace>,
+    west: Option<AstemirBlockFace>,
+    up: Option<AstemirBlockFace>,
+    down: Option<AstemirBlockFace>,
+}
+
+#[derive(Deserialize)]
+struct AstemirBlockFace {
+    uv: [f32; 4],
+    #[serde(default)]
+    rotation: f32,
+    #[serde(default)]
+    #[allow(dead_code)]
+    texture: Option<String>,
+}
+
+const ASTEMIR_FACES: [[usize; 4]; 6] = [
+    [5, 4, 0, 1], // up (-Y)
+    [2, 3, 7, 6], // down (+Y)
+    [0, 4, 7, 3], // west (-X)
+    [1, 0, 3, 2], // north (-Z)
+    [5, 1, 2, 6], // east (+X)
+    [4, 5, 6, 7], // south (+Z)
+];
+
+const ASTEMIR_CORNER: [[bool; 3]; 8] = [
+    [false, false, false],
+    [true, false, false],
+    [true, true, false],
+    [false, true, false],
+    [false, false, true],
+    [true, false, true],
+    [true, true, true],
+    [false, true, true],
+];
+
+fn add_astemir_cube(
+    out: &mut Vec<[[f32; 5]; 4]>,
+    tex: [f32; 2],
+    pivot: [f32; 3],
+    cube: &AstemirBlockCube,
+) {
+    if !cube.visible {
+        return;
+    }
+    let inf = cube.inflate;
+    let [ox, oy, oz] = cube.origin;
+    let [sx, sy, sz] = cube.size;
+    let [px, py, pz] = pivot;
+    let lo = [ox - px - inf, py - (oy + sy) - inf, oz - pz - inf];
+    let hi = [ox + sx - px + inf, py - oy + inf, oz + sz - pz + inf];
+    let corner = |i: usize| -> [f32; 3] {
+        std::array::from_fn(|a| if ASTEMIR_CORNER[i][a] { hi[a] } else { lo[a] })
+    };
+    let face_uvs = [
+        cube.faces.up.as_ref().map(|f| (f.uv, f.rotation)),
+        cube.faces.down.as_ref().map(|f| (f.uv, f.rotation)),
+        cube.faces.west.as_ref().map(|f| (f.uv, f.rotation)),
+        cube.faces.north.as_ref().map(|f| (f.uv, f.rotation)),
+        cube.faces.east.as_ref().map(|f| (f.uv, f.rotation)),
+        cube.faces.south.as_ref().map(|f| (f.uv, f.rotation)),
+    ];
+    for (corners, maybe_uv) in ASTEMIR_FACES.iter().zip(face_uvs) {
+        let Some(([u1, v1, u2, v2], rot_deg)) = maybe_uv else {
+            continue;
+        };
+        let mut uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
+        let steps = ((rot_deg / 90.0).round() as i32).rem_euclid(4) as usize;
+        uvs.rotate_right(steps);
+        let poly: [[f32; 5]; 4] = std::array::from_fn(|k| {
+            let [x, y, z] = corner(corners[k]);
+            [x, y, z, uvs[k].0 / tex[0], uvs[k].1 / tex[1]]
+        });
+        out.push(poly);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_astemir_part_tree(
+    bone_idx: usize,
+    bones: &[AstemirBlockBone],
+    children_map: &HashMap<usize, Vec<usize>>,
+    parent_pivot: [f32; 3],
+    tex: [f32; 2],
+    is_root: bool,
+    active: &mut HashSet<usize>,
+    depth: usize,
+) -> Result<ModelPart> {
+    if depth >= MAX_ASTEMIR_BONE_DEPTH {
+        return Err(format!(
+            "astemir bone hierarchy exceeds max depth {MAX_ASTEMIR_BONE_DEPTH} at '{}'",
+            bones[bone_idx].name
+        )
+        .into());
+    }
+    if !active.insert(bone_idx) {
+        return Err(format!(
+            "cyclic astemir bone parent chain involving '{}'",
+            bones[bone_idx].name
+        )
+        .into());
+    }
+    let bone = &bones[bone_idx];
+    let pos = if is_root {
+        [bone.pivot[0], 24.0 - bone.pivot[1], bone.pivot[2]]
+    } else {
+        [
+            bone.pivot[0] - parent_pivot[0],
+            -(bone.pivot[1] - parent_pivot[1]),
+            bone.pivot[2] - parent_pivot[2],
+        ]
+    };
+    let rot = [
+        bone.rotation[0].to_radians(),
+        -bone.rotation[1].to_radians(),
+        -bone.rotation[2].to_radians(),
+    ];
+    let mut polygons = Vec::new();
+    let mut children = Vec::new();
+    if bone.visible {
+        for (ci, cube) in bone.cubes.iter().enumerate() {
+            if !cube.visible {
+                continue;
+            }
+            if let Some(c_rot) = cube.rotation {
+                let cp = cube.pivot.unwrap_or(bone.pivot);
+                let mut c_polys = Vec::new();
+                add_astemir_cube(&mut c_polys, tex, cp, cube);
+                children.push((
+                    format!("{}_c{ci}", bone.name),
+                    ModelPart {
+                        pose: [
+                            cp[0] - bone.pivot[0],
+                            -(cp[1] - bone.pivot[1]),
+                            cp[2] - bone.pivot[2],
+                            c_rot[0].to_radians(),
+                            -c_rot[1].to_radians(),
+                            -c_rot[2].to_radians(),
+                            1.0,
+                            1.0,
+                            1.0,
+                        ],
+                        polygons: c_polys,
+                        children: Vec::new(),
+                    },
+                ));
+            } else {
+                add_astemir_cube(&mut polygons, tex, bone.pivot, cube);
+            }
+        }
+        if let Some(kids) = children_map.get(&bone_idx) {
+            for &ki in kids {
+                if !bones[ki].visible {
+                    continue;
+                }
+                let child_name = bones[ki].name.clone();
+                let child = build_astemir_part_tree(
+                    ki,
+                    bones,
+                    children_map,
+                    bone.pivot,
+                    tex,
+                    false,
+                    active,
+                    depth + 1,
+                )?;
+                children.push((child_name, child));
+            }
+        }
+    }
+    active.remove(&bone_idx);
+    Ok(ModelPart {
+        pose: [
+            pos[0], pos[1], pos[2], rot[0], rot[1], rot[2], 1.0, 1.0, 1.0,
+        ],
+        polygons,
+        children,
+    })
+}
+
+impl AstemirBlockModel {
+    pub fn from_json(bytes: &[u8]) -> Result<Self> {
+        let file: AstemirBlockFile = serde_json::from_slice(bytes)?;
+        let tex_w = if file.texture_width == 0.0 {
+            16.0
+        } else {
+            file.texture_width
+        };
+        let tex_h = if file.texture_height == 0.0 {
+            16.0
+        } else {
+            file.texture_height
+        };
+        let tex = [tex_w, tex_h];
+        let mut by_name: HashMap<&str, usize> = HashMap::with_capacity(file.bones.len());
+        for (i, bone) in file.bones.iter().enumerate() {
+            if by_name.insert(bone.name.as_str(), i).is_some() {
+                return Err(format!("duplicate astemir bone name '{}'", bone.name).into());
+            }
+        }
+        let mut parent_idx: Vec<Option<usize>> = Vec::with_capacity(file.bones.len());
+        let mut children_map: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut roots = Vec::new();
+        for (i, bone) in file.bones.iter().enumerate() {
+            match bone.parent.as_deref() {
+                Some(parent) => {
+                    if let Some(&pi) = by_name.get(parent) {
+                        parent_idx.push(Some(pi));
+                        children_map.entry(pi).or_default().push(i);
+                    } else {
+                        parent_idx.push(None);
+                        roots.push(i);
+                    }
+                }
+                None => {
+                    parent_idx.push(None);
+                    roots.push(i);
+                }
+            }
+        }
+        let mut visit_state = vec![0u8; file.bones.len()];
+        for start in 0..file.bones.len() {
+            if visit_state[start] != 0 {
+                continue;
+            }
+            let mut chain = Vec::new();
+            let mut cur = Some(start);
+            while let Some(idx) = cur {
+                match visit_state[idx] {
+                    1 => {
+                        return Err(format!(
+                            "cyclic astemir bone parent chain involving '{}'",
+                            file.bones[idx].name
+                        )
+                        .into());
+                    }
+                    2 => break,
+                    _ => {
+                        visit_state[idx] = 1;
+                        chain.push(idx);
+                        if chain.len() > MAX_ASTEMIR_BONE_DEPTH {
+                            return Err(format!(
+                                "astemir bone hierarchy exceeds max depth {MAX_ASTEMIR_BONE_DEPTH}"
+                            )
+                            .into());
+                        }
+                        cur = parent_idx[idx];
+                    }
+                }
+            }
+            for idx in chain {
+                visit_state[idx] = 2;
+            }
+        }
+        let mut active = HashSet::new();
+        let (root_name, root) = if roots.len() == 1 {
+            let ri = roots[0];
+            (
+                file.bones[ri].name.clone(),
+                build_astemir_part_tree(
+                    ri,
+                    &file.bones,
+                    &children_map,
+                    [0.0; 3],
+                    tex,
+                    true,
+                    &mut active,
+                    0,
+                )?,
+            )
+        } else {
+            let mut children = Vec::new();
+            for ri in roots {
+                if !file.bones[ri].visible {
+                    continue;
+                }
+                let name = file.bones[ri].name.clone();
+                let part = build_astemir_part_tree(
+                    ri,
+                    &file.bones,
+                    &children_map,
+                    [0.0; 3],
+                    tex,
+                    true,
+                    &mut active,
+                    0,
+                )?;
+                children.push((name, part));
+            }
+            (
+                "root".to_owned(),
+                ModelPart {
+                    pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                    polygons: Vec::new(),
+                    children,
+                },
+            )
+        };
+        Ok(Self {
+            texture_width: tex_w,
+            texture_height: tex_h,
+            root_name,
+            root,
+        })
     }
 }
 
@@ -368,6 +756,12 @@ enum Kind {
         hanging: bool,
         wall: bool,
         angle: f32,
+    },
+    /// Extensible mod block-entity renderer registered via [`ModBerMatcher`].
+    Mod {
+        block: Arc<str>,
+        properties: Arc<[(String, String)]>,
+        renderer_index: usize,
     },
 }
 fn intern(facing: &str) -> &'static str {
@@ -1022,6 +1416,801 @@ pub struct Scene<'a> {
     pub dynamic_visible: Option<&'a dyn Fn([i32; 3], u32, DVec3, DVec3) -> bool>,
 }
 
+/// How a mod block-entity renderer matches blocks / block entities.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ModBerMatcher {
+    /// Exact block registry id, e.g. `"waystones:fleeting_memorial"`.
+    BlockId(String),
+    /// Block id prefix, e.g. `"waystones:"`.
+    BlockPrefix(String),
+    /// Block id suffix, e.g. `"_waystone"`, `"_sharestone"`, `"_portstone"`.
+    BlockSuffix(String),
+    /// Exact `BlockEntity::Mod` id (`entity.id()`), e.g. `"ec_ad:therimoss_egg"`.
+    BlockEntityId(String),
+}
+
+impl ModBerMatcher {
+    pub fn matches(&self, block_id: &str, block_entity_id: Option<&str>) -> bool {
+        match self {
+            Self::BlockId(id) => block_id == id,
+            Self::BlockPrefix(prefix) => block_id.starts_with(prefix),
+            Self::BlockSuffix(suffix) => block_id.ends_with(suffix),
+            Self::BlockEntityId(id) => block_entity_id == Some(id.as_str()),
+        }
+    }
+}
+
+/// Optional enchantment glint configuration for [`ModBerContext::emit_item`].
+#[derive(Clone, Copy, Debug)]
+pub struct ModGlintOptions {
+    pub millis: f32,
+    /// Vanilla default `0.5`.
+    pub speed: f32,
+    /// Vanilla default `0.75`.
+    pub alpha: f32,
+    /// World items use `0.5` (`ENTITY_GLINT_TEXTURING`).
+    pub scale: f32,
+    /// `true` -> layer `33`, `false` -> layer `7` (`entity.wgsl`).
+    pub translucent: bool,
+}
+
+impl Default for ModGlintOptions {
+    fn default() -> Self {
+        Self {
+            millis: 0.0,
+            speed: 0.5,
+            alpha: 0.75,
+            scale: 0.5,
+            translucent: false,
+        }
+    }
+}
+
+/// Parameters for [`ModBerContext::emit_item`].
+#[derive(Clone, Copy, Debug)]
+pub struct ModItemOptions<'a> {
+    pub sprite: &'a str,
+    pub stack: Option<&'a horizon_items::items::ItemStack>,
+    pub offset: Vec3,
+    pub rotation_deg: Vec3,
+    pub bob_amplitude: f32,
+    pub bob_speed: f32,
+    pub spin_deg_per_tick: f32,
+    pub scale: Vec3,
+    pub tint: u32,
+    pub full_bright: bool,
+    pub glint: Option<ModGlintOptions>,
+}
+
+/// Optional item-stack bridge registered by `horizon-client` so mod BERs can
+/// invoke full 3D `ItemModelResolver` + `WorldSink` item rendering without
+/// violating `horizon-client-render`'s `engine` layer constraint.
+#[allow(clippy::type_complexity)]
+pub type ModItemSubmitter = Arc<
+    dyn Fn(
+            &Scene<'_>,
+            &horizon_items::items::ItemStack,
+            Mat4,
+            u32,
+            Option<ModGlintOptions>,
+            &mut Vec<Vertex>,
+        ) + Send
+        + Sync,
+>;
+
+/// A face UV slice for [`ModBerContext::emit_texel_box`].
+#[derive(Clone, Copy, Debug)]
+pub struct ModCubeFace<'a> {
+    pub sprite: &'a str,
+    /// `[u0, v0, u1, v1]` in texel coordinates over `tex_size`.
+    pub uv: [f32; 4],
+}
+
+/// How [`ModBerContext::emit_world_text`] orients its text quad plane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModTextOrientation {
+    /// Fixed horizontal block facing (`y_rot(facing)` degrees), e.g. FleetingMemorial.
+    FixedYaw(f32),
+    /// Full 3D camera billboard (`scene.orientation`).
+    BillboardCamera,
+    /// Y-axis-only billboard facing the camera horizontally.
+    BillboardYawOnly,
+}
+
+/// Parameters for [`ModBerContext::emit_world_text`].
+#[derive(Clone, Copy, Debug)]
+pub struct ModTextOptions {
+    pub offset: Vec3,
+    pub orientation: ModTextOrientation,
+    pub forward_offset: f32,
+    pub scale: f32,
+    pub max_width: f32,
+    pub line_height: f32,
+    /// ARGB color.
+    pub color: u32,
+    /// ARGB outline color, `0` = none.
+    pub outline: u32,
+    pub full_bright: bool,
+    /// HDR emission tier (`0` = none, `crate::mesher::LOW` / `BRIGHT`).
+    pub tier: u8,
+    pub background: Option<u32>,
+}
+
+impl Default for ModTextOptions {
+    fn default() -> Self {
+        Self {
+            offset: Vec3::ZERO,
+            orientation: ModTextOrientation::BillboardCamera,
+            forward_offset: 0.0,
+            scale: 0.025,
+            max_width: 0.0,
+            line_height: 9.0,
+            color: 0xFFFF_FFFF,
+            outline: 0,
+            full_bright: true,
+            tier: 0,
+            background: None,
+        }
+    }
+}
+
+/// A custom quad emitted by [`ModBerContext::emit_mesh_quads`].
+#[derive(Clone, Copy, Debug)]
+pub struct ModMeshQuad {
+    pub pos: [[f32; 3]; 4],
+    /// Sprite-local `0..=1` UVs.
+    pub uv: [[f32; 2]; 4],
+    /// `0xRRGGBB` tint.
+    pub color: u32,
+    pub alpha: u8,
+    pub full_bright: bool,
+    pub cull_back: bool,
+}
+
+/// Trait implemented by mod block-entity renderers (built-in or native).
+pub trait ModBlockEntityRenderer: Send + Sync {
+    /// Primary world-space render pass at block `ctx.pos` / `ctx.base`.
+    fn render(&self, ctx: &mut ModBerContext<'_, '_, '_>);
+
+    /// Optional item-state / minecart / display render pass (`BlockEntityRenderer::render_state`).
+    fn render_item_state(&self, _ctx: &mut ModBerContext<'_, '_, '_>) {}
+
+    /// Optional breaking overlay pass (`BlockEntityRenderer::render_breaking`).
+    /// Return `true` if geometry was emitted for cracking.
+    fn render_breaking(&self, _ctx: &mut ModBerContext<'_, '_, '_>) -> bool {
+        false
+    }
+
+    /// View distance in blocks (default `VIEW_DISTANCE = 64.0`).
+    fn view_distance(&self) -> f64 {
+        VIEW_DISTANCE
+    }
+
+    /// Conservative world-space AABB `[lo, hi]` for frustum & occlusion culling.
+    fn bounds(&self, pos: [i32; 3], _state: u32) -> (DVec3, DVec3) {
+        let [x, y, z] = pos.map(f64::from);
+        (DVec3::new(x, y, z), DVec3::new(x + 1.0, y + 1.0, z + 1.0))
+    }
+}
+
+/// Render context passed into [`ModBlockEntityRenderer`] callbacks.
+pub struct ModBerContext<'s, 'a, 'b> {
+    pub scene: &'s Scene<'a>,
+    pub pos: [i32; 3],
+    pub state: u32,
+    pub block_id: &'s str,
+    pub properties: &'s [(String, String)],
+    pub block_entity: Option<&'s BlockEntity>,
+    pub mod_entity: Option<&'s ModBlockEntity>,
+    pub nbt: Option<&'s horizon_core::nbt::Compound>,
+    pub base: Mat4,
+    pub packed_light: u8,
+    pub light: u32,
+    pub lights: (Vec3, Vec3),
+    pub crumbling: bool,
+    pub out: &'b mut Vec<Vertex>,
+    poses: Vec<Mat4>,
+    item_submitter: Option<ModItemSubmitter>,
+}
+
+impl<'s, 'a, 'b> ModBerContext<'s, 'a, 'b> {
+    pub fn push(&mut self) {
+        self.poses.push(self.base);
+    }
+
+    pub fn pop(&mut self) {
+        if let Some(prev) = self.poses.pop() {
+            self.base = prev;
+        }
+    }
+
+    pub fn pose(&self) -> Mat4 {
+        self.base
+    }
+
+    pub fn translate(&mut self, v: Vec3) {
+        self.base *= Mat4::from_translation(v);
+    }
+
+    pub fn rotate_x_deg(&mut self, deg: f32) {
+        self.base *= Mat4::from_rotation_x(deg.to_radians());
+    }
+
+    pub fn rotate_y_deg(&mut self, deg: f32) {
+        self.base *= Mat4::from_rotation_y(deg.to_radians());
+    }
+
+    pub fn rotate_z_deg(&mut self, deg: f32) {
+        self.base *= Mat4::from_rotation_z(deg.to_radians());
+    }
+
+    pub fn rotate_quat(&mut self, q: Quat) {
+        self.base *= Mat4::from_quat(q);
+    }
+
+    pub fn scale(&mut self, s: Vec3) {
+        self.base *= Mat4::from_scale(s);
+    }
+
+    pub fn property(&self, key: &str) -> Option<&str> {
+        self.properties
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn sprite_or_crumbling(&self, sprite: &str) -> Option<Rect> {
+        if self.crumbling {
+            Some(Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 16,
+                h: 16,
+            })
+        } else {
+            self.scene.sprites.get(sprite).copied()
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_quad_rgba(
+        &mut self,
+        sprite: &str,
+        corners: [[f32; 3]; 4],
+        uv: [[f32; 2]; 4],
+        rgb: u32,
+        alpha: u32,
+        full_bright: bool,
+        hdr_tier: u8,
+        cull_back: bool,
+    ) -> bool {
+        let Some(r) = self.sprite_or_crumbling(sprite) else {
+            return false;
+        };
+        let pos = corners.map(|c| self.base.transform_point3(Vec3::from_array(c)));
+        let normal = (pos[1] - pos[0]).cross(pos[2] - pos[0]).normalize_or_zero();
+        let normal = if normal == Vec3::ZERO {
+            (pos[2] - pos[1])
+                .cross(pos[3] - pos[1])
+                .normalize_or(Vec3::Y)
+        } else {
+            normal
+        };
+        let (color, light, packed_normal) = if full_bright {
+            (
+                pack_color(rgb, alpha, 1.0),
+                FULL_BRIGHT,
+                if cull_back { CULL_BACK } else { [0; 4] },
+            )
+        } else {
+            let baked =
+                !(self.lights == diffuse_lights(false) || self.lights == diffuse_lights(true));
+            let brightness = if baked {
+                diffuse(normal, self.lights)
+            } else {
+                1.0
+            };
+            let n = if baked {
+                if cull_back { CULL_BACK } else { [0; 4] }
+            } else {
+                let mut pn = pack_normal(normal);
+                if cull_back {
+                    pn[3] = crate::mesher::SHADED_CULL_W;
+                }
+                pn
+            };
+            (pack_color(rgb, alpha, brightness), self.light, n)
+        };
+        let layer = u32::from(hdr_tier) << 16;
+        for (p, t) in pos.into_iter().zip(uv) {
+            self.out.push(Vertex {
+                normal: packed_normal,
+                pos: p.to_array(),
+                uv: [r.u0 + (r.u1 - r.u0) * t[0], r.v0 + (r.v1 - r.v0) * t[1]],
+                layer,
+                color,
+                light,
+                glint_uv: [0.0, 0.0],
+            });
+        }
+        true
+    }
+
+    /// Draws a quad under the current pose. `full_bright` forces `FULL_BRIGHT` (`240 | (240 << 8)`);
+    /// `hdr_tier` (`0` = none, `crate::mesher::LOW`/`BRIGHT`) drives HDR bloom/emission.
+    #[allow(clippy::too_many_arguments)]
+    pub fn emit_quad(
+        &mut self,
+        sprite: &str,
+        corners: [[f32; 3]; 4],
+        uv: [[f32; 2]; 4],
+        tint: u32,
+        full_bright: bool,
+        hdr_tier: u8,
+        cull_back: bool,
+    ) -> bool {
+        let alpha = if (tint >> 24) != 0 {
+            (tint >> 24) & 255
+        } else {
+            255
+        };
+        self.emit_quad_rgba(
+            sprite,
+            corners,
+            uv,
+            tint,
+            alpha,
+            full_bright,
+            hdr_tier,
+            cull_back,
+        )
+    }
+
+    /// Draws an axis-aligned texel box (`from..to` in 1/16th block units) for rune overlays
+    /// (e.g., `waystone_runes.json`, `portstone_runes.json`, `sharestone_runes.json`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn emit_texel_box(
+        &mut self,
+        from: [f32; 3],
+        to: [f32; 3],
+        tex_size: [f32; 2],
+        faces: [Option<ModCubeFace<'_>>; 6],
+        tint: u32,
+        full_bright: bool,
+        hdr_tier: u8,
+        cull_back: bool,
+    ) -> bool {
+        let [x0, y0, z0] = from.map(|v| v / 16.0);
+        let [x1, y1, z1] = to.map(|v| v / 16.0);
+        let tw = if tex_size[0] == 0.0 { 1.0 } else { tex_size[0] };
+        let th = if tex_size[1] == 0.0 { 1.0 } else { tex_size[1] };
+        // [Down, Up, North, South, West, East] wound outward (matching PORTAL_FACES).
+        let face_corners: [[[f32; 3]; 4]; 6] = [
+            [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]], // Down
+            [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], // Up
+            [[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]], // North
+            [[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]], // South
+            [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]], // West
+            [[x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0]], // East
+        ];
+        let mut emitted = false;
+        for (corners, face) in face_corners.into_iter().zip(faces) {
+            let Some(face) = face else {
+                continue;
+            };
+            let [u0, v0, u1, v1] = [
+                face.uv[0] / tw,
+                face.uv[1] / th,
+                face.uv[2] / tw,
+                face.uv[3] / th,
+            ];
+            let uvs = [[u0, v0], [u0, v1], [u1, v1], [u1, v0]];
+            emitted |= self.emit_quad(
+                face.sprite,
+                corners,
+                uvs,
+                tint,
+                full_bright,
+                hdr_tier,
+                cull_back,
+            );
+        }
+        emitted
+    }
+
+    /// Renders an embedded or floating/bobbing/spinning item under the current pose.
+    /// Uses `item_submitter` if registered and `opts.stack.is_some()`, else renders a
+    /// double-sided item quad from `scene.sprites[opts.sprite]` with optional `glint_uv`
+    /// (`layer = 7` or `33`).
+    pub fn emit_item(&mut self, opts: &ModItemOptions<'_>) -> bool {
+        let t = (self.scene.game_time.rem_euclid(720_000) as f32) + self.scene.partial;
+        let bob_y = if opts.bob_amplitude != 0.0 && opts.bob_speed != 0.0 {
+            (t * opts.bob_speed).msin() * opts.bob_amplitude
+        } else {
+            0.0
+        };
+        let spin_deg = if opts.spin_deg_per_tick != 0.0 {
+            ((self.scene.game_time as f64 + f64::from(self.scene.partial))
+                * f64::from(opts.spin_deg_per_tick))
+            .rem_euclid(360.0) as f32
+        } else {
+            0.0
+        };
+        let m = self.base
+            * Mat4::from_translation(opts.offset + Vec3::new(0.0, bob_y, 0.0))
+            * Mat4::from_rotation_y((-spin_deg + opts.rotation_deg.y).to_radians())
+            * Mat4::from_rotation_x(opts.rotation_deg.x.to_radians())
+            * Mat4::from_rotation_z(opts.rotation_deg.z.to_radians())
+            * Mat4::from_scale(opts.scale);
+        let item_light = if opts.full_bright {
+            FULL_BRIGHT
+        } else {
+            self.light
+        };
+        if let (Some(submitter), Some(stack)) = (self.item_submitter.as_ref(), opts.stack) {
+            submitter(self.scene, stack, m, item_light, opts.glint, self.out);
+            return true;
+        }
+        let Some(r) = self.sprite_or_crumbling(opts.sprite) else {
+            return false;
+        };
+        let alpha = if (opts.tint >> 24) != 0 {
+            (opts.tint >> 24) & 255
+        } else {
+            255
+        };
+        let color = pack_color(opts.tint, alpha, 1.0);
+        let (layer, glint_fn): (u32, Option<[f32; 4]>) = if let Some(g) = opts.glint {
+            let ticks = (f64::from(g.millis) * f64::from(g.speed) * 8.0) as i64;
+            let o0 = (ticks.rem_euclid(110_000) as f32) / 110_000.0;
+            let o1 = (ticks.rem_euclid(30_000) as f32) / 30_000.0;
+            let (sin_a, cos_a) = (PI / 18.0).sin_cos();
+            let layer = if g.translucent { 33 } else { 7 };
+            (layer, Some([o0, o1, sin_a * g.scale, cos_a * g.scale]))
+        } else {
+            (0, None)
+        };
+        let front = [
+            [-0.5, 0.5, 0.0],
+            [-0.5, -0.5, 0.0],
+            [0.5, -0.5, 0.0],
+            [0.5, 0.5, 0.0],
+        ];
+        let back = [
+            [0.5, 0.5, 0.0],
+            [0.5, -0.5, 0.0],
+            [-0.5, -0.5, 0.0],
+            [-0.5, 0.5, 0.0],
+        ];
+        let front_uv = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        let back_uv = [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]];
+        for (corners, uvs, normal_dir) in [(front, front_uv, Vec3::Z), (back, back_uv, -Vec3::Z)] {
+            let world_n = m.transform_vector3(normal_dir).normalize_or(normal_dir);
+            let packed_n = if opts.full_bright {
+                CULL_BACK
+            } else {
+                cull_back(pack_normal(world_n))
+            };
+            for (c, [lu, lv]) in corners.into_iter().zip(uvs) {
+                let p = m.transform_point3(Vec3::from_array(c));
+                let glint_uv = if let Some([o0, o1, ss, cs]) = glint_fn {
+                    [lu * cs - lv * ss - o0, lu * ss + lv * cs + o1]
+                } else {
+                    [0.0, 0.0]
+                };
+                self.out.push(Vertex {
+                    normal: packed_n,
+                    pos: p.to_array(),
+                    uv: [r.u0 + (r.u1 - r.u0) * lu, r.v0 + (r.v1 - r.v0) * lv],
+                    layer,
+                    color,
+                    light: item_light,
+                    glint_uv,
+                });
+            }
+        }
+        true
+    }
+
+    /// Wraps, centers, and emits world-space or billboarded nameplate text using
+    /// `scene.font` / `scene.glyph`, `bidi::visual`, and `push_text`.
+    pub fn emit_world_text(&mut self, text: &Text, opts: &ModTextOptions) {
+        let rot = match opts.orientation {
+            ModTextOrientation::FixedYaw(deg) => Mat4::from_rotation_y((-deg).to_radians()),
+            ModTextOrientation::BillboardCamera => Mat4::from_quat(self.scene.orientation),
+            ModTextOrientation::BillboardYawOnly => {
+                let fwd = self.scene.orientation * Vec3::Z;
+                Mat4::from_rotation_y(fwd.x.atan2(fwd.z))
+            }
+        };
+        let m = self.base
+            * Mat4::from_translation(opts.offset)
+            * rot
+            * Mat4::from_translation(Vec3::new(0.0, 0.0, opts.forward_offset))
+            * Mat4::from_scale(Vec3::new(opts.scale, -opts.scale, opts.scale));
+        let advance = |c: char, style: &Style| {
+            let g = self
+                .scene
+                .font
+                .map_or_else(|| (self.scene.glyph)(c), |f| f.glyph_styled(c, style));
+            g.advance + if style.is_bold() { g.offset } else { 0.0 }
+        };
+        let resolved = text.resolved();
+        let lines: Vec<Text> = if opts.max_width > 0.0 {
+            if let Some(font) = self.scene.font {
+                font.split_formatted(&resolved, opts.max_width)
+            } else {
+                wrap_mod_text_lines(&resolved, opts.max_width, &advance)
+            }
+        } else {
+            wrap_mod_text_lines(&resolved, f32::MAX, &advance)
+        };
+        if lines.is_empty() {
+            return;
+        }
+        let line_height = if opts.line_height > 0.0 {
+            opts.line_height
+        } else {
+            9.0
+        };
+        let light = if opts.full_bright {
+            FULL_BRIGHT
+        } else {
+            self.light
+        };
+        let midpoint = (lines.len() as f32 * line_height * 0.5).floor();
+        if let (Some(bg_argb), Some(white)) = (opts.background, self.scene.font.map(Font::white)) {
+            let max_w = lines
+                .iter()
+                .map(|line| {
+                    visual(line)
+                        .chars()
+                        .map(|(c, s)| advance(c, s))
+                        .sum::<f32>()
+                })
+                .fold(0.0f32, f32::max);
+            if max_w > 0.0 {
+                let x0 = -(max_w * 0.5) - 1.0;
+                let x1 = (max_w * 0.5) + 1.0;
+                let y0 = -midpoint - 1.0;
+                let y1 = -midpoint + lines.len() as f32 * line_height;
+                let bg_color = (bg_argb & 0xFF00_0000)
+                    | ((bg_argb & 255) << 16)
+                    | (((bg_argb >> 8) & 255) << 8)
+                    | ((bg_argb >> 16) & 255);
+                let u = (white.u0 + white.u1) * 0.5;
+                let v = (white.v0 + white.v1) * 0.5;
+                for (bx, by) in [(x0, y1), (x1, y1), (x1, y0), (x0, y0)] {
+                    self.out.push(Vertex {
+                        normal: [0; 4],
+                        pos: m.transform_point3(Vec3::new(bx, by, -0.02)).to_array(),
+                        uv: [u, v],
+                        layer: 0,
+                        color: bg_color,
+                        light,
+                        glint_uv: [0.0; 2],
+                    });
+                }
+            }
+        }
+        for (i, line) in lines.iter().enumerate() {
+            let vis = visual(line);
+            let width = vis.chars().map(|(c, s)| advance(c, s)).sum::<f32>().ceil();
+            let x = -((width as i32) / 2) as f32;
+            let y = i as f32 * line_height - midpoint;
+            let mut pen = 0.0;
+            for span in vis.spans.iter().filter(|s| !s.text.is_empty()) {
+                let color = span
+                    .style
+                    .color
+                    .map_or(opts.color, |rgb| 0xFF00_0000 | (rgb & 0x00FF_FFFF));
+                let call = TextCall {
+                    matrix: m,
+                    x: x + pen,
+                    y,
+                    text: span.text.clone(),
+                    style: span.style.clone(),
+                    color,
+                    outline: opts.outline,
+                    light,
+                    tier: opts.tier,
+                };
+                draw_text(self.scene, &call, self.out);
+                pen += span
+                    .text
+                    .chars()
+                    .map(|c| advance(c, &span.style))
+                    .sum::<f32>();
+            }
+        }
+    }
+
+    /// Draws a `ModelPart` tree (vanilla, CEM, or `.astemirmodel`) with optional
+    /// per-bone pose callback, tint, `full_bright`, and explicit or OptiFine `_e` glow sprite.
+    pub fn emit_model_part(
+        &mut self,
+        part: &ModelPart,
+        sprite: &str,
+        adjust: &dyn Fn(&str, &mut [f32; 9]),
+        tint: u32,
+        full_bright: bool,
+        glow_sprite: Option<&str>,
+    ) -> bool {
+        self.emit_model_part_named("root", part, sprite, adjust, tint, full_bright, glow_sprite)
+    }
+
+    /// Draws an [`AstemirBlockModel`] preserving its root bone name for `adjust`.
+    pub fn emit_astemir_model(
+        &mut self,
+        model: &AstemirBlockModel,
+        sprite: &str,
+        adjust: &dyn Fn(&str, &mut [f32; 9]),
+        tint: u32,
+        full_bright: bool,
+        glow_sprite: Option<&str>,
+    ) -> bool {
+        self.emit_model_part_named(
+            &model.root_name,
+            &model.root,
+            sprite,
+            adjust,
+            tint,
+            full_bright,
+            glow_sprite,
+        )
+    }
+
+    /// Draws a `ModelPart` tree using `root_name` as the root part name passed to `adjust`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn emit_model_part_named(
+        &mut self,
+        root_name: &str,
+        part: &ModelPart,
+        sprite: &str,
+        adjust: &dyn Fn(&str, &mut [f32; 9]),
+        tint: u32,
+        full_bright: bool,
+        glow_sprite: Option<&str>,
+    ) -> bool {
+        let Some(r) = self.sprite_or_crumbling(sprite) else {
+            return false;
+        };
+        let glow = (!self.crumbling)
+            .then(|| {
+                glow_sprite
+                    .and_then(|g| self.scene.sprites.get(g).copied())
+                    .or_else(|| {
+                        self.scene
+                            .emissive
+                            .overlay(sprite)
+                            .and_then(|g| self.scene.sprites.get(g).copied())
+                    })
+            })
+            .flatten();
+        draw_part(
+            part,
+            root_name,
+            self.base,
+            adjust,
+            Paint {
+                sprite: r,
+                tint,
+                light: if full_bright { FULL_BRIGHT } else { self.light },
+                lights: self.lights,
+                glow,
+            },
+            self.out,
+        );
+        true
+    }
+
+    /// Emits arbitrary custom quads mapped onto `sprite`.
+    pub fn emit_mesh_quads(&mut self, sprite: &str, quads: &[ModMeshQuad]) -> bool {
+        let mut emitted = false;
+        for q in quads {
+            emitted |= self.emit_quad_rgba(
+                sprite,
+                q.pos,
+                q.uv,
+                q.color,
+                u32::from(q.alpha),
+                q.full_bright,
+                0,
+                q.cull_back,
+            );
+        }
+        emitted
+    }
+}
+
+fn wrap_mod_text_lines(
+    text: &Text,
+    max_width: f32,
+    advance: &dyn Fn(char, &Style) -> f32,
+) -> Vec<Text> {
+    let chars: Vec<char> = text.chars().map(|(c, _)| c).collect();
+    let total = chars.len();
+    if total == 0 {
+        return Vec::new();
+    }
+    let mut lines = Vec::new();
+    let mut pos = 0usize;
+    while pos < total {
+        let remaining = text.slice(pos, total);
+        let line = first_line(&remaining, max_width, advance);
+        let taken = line.chars().count();
+        if taken == 0 {
+            // Leading newline or delimiter.
+            pos += 1;
+            continue;
+        }
+        lines.push(line);
+        pos += taken;
+        if pos < total && (chars[pos] == '\n' || chars[pos] == ' ') {
+            pos += 1;
+        }
+    }
+    lines
+}
+
+#[derive(Default)]
+struct ModBerRegistry {
+    entries: Vec<(ModBerMatcher, Arc<dyn ModBlockEntityRenderer>)>,
+    dynamic_states: FxHashMap<u32, Kind>,
+    by_entity_id: HashMap<String, usize>,
+    item_submitter: Option<ModItemSubmitter>,
+    global_synced_len: usize,
+}
+
+static GLOBAL_MOD_BERS: OnceLock<RwLock<Vec<(ModBerMatcher, Arc<dyn ModBlockEntityRenderer>)>>> =
+    OnceLock::new();
+static GLOBAL_ITEM_SUBMITTER: OnceLock<RwLock<Option<ModItemSubmitter>>> = OnceLock::new();
+
+fn global_mod_bers() -> &'static RwLock<Vec<(ModBerMatcher, Arc<dyn ModBlockEntityRenderer>)>> {
+    GLOBAL_MOD_BERS.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+fn global_item_submitter() -> &'static RwLock<Option<ModItemSubmitter>> {
+    GLOBAL_ITEM_SUBMITTER.get_or_init(|| RwLock::new(None))
+}
+
+/// Registers a global mod block-entity renderer (useful at mod init before `WorldRest` builds
+/// `BlockEntityRenderer`).
+pub fn register_global_mod_renderer(
+    matcher: ModBerMatcher,
+    renderer: Arc<dyn ModBlockEntityRenderer>,
+) {
+    let mut list = global_mod_bers()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    list.push((matcher, renderer));
+}
+
+/// Installs the global 3D `ItemStack` submitter bridge from `horizon-client`.
+pub fn register_global_item_submitter(submitter: ModItemSubmitter) {
+    let mut slot = global_item_submitter()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    *slot = Some(submitter);
+}
+
+enum ResolvedKind<'a> {
+    Static(&'a Kind),
+    Dynamic(Kind),
+}
+
+impl std::ops::Deref for ResolvedKind<'_> {
+    type Target = Kind;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Static(k) => k,
+            Self::Dynamic(k) => k,
+        }
+    }
+}
+
 /// Empty by default (a dedicated server): no state has a block entity model.
 #[derive(Default)]
 pub struct BlockEntityRenderer {
@@ -1037,6 +2226,8 @@ pub struct BlockEntityRenderer {
     /// Stable model geometry, relative to its block, for cacheable entities.
     static_geometry: Mutex<StaticGeometry>,
     sign_cache_enabled: AtomicBool,
+    mod_registry: RwLock<ModBerRegistry>,
+    has_dynamic_mods: AtomicBool,
 }
 /// Individually enabled caches for block entities with static or separable
 /// geometry. Sign boards and beds are block models in the terrain mesh; only
@@ -1556,7 +2747,7 @@ impl BlockEntityRenderer {
                 })
             })
             .collect();
-        Self {
+        let mut renderer = Self {
             shapes: RwLock::new(vanilla.clone()),
             vanilla,
             kinds,
@@ -1565,6 +2756,236 @@ impl BlockEntityRenderer {
             sign_texts: Mutex::default(),
             static_geometry: Mutex::default(),
             sign_cache_enabled: AtomicBool::new(false),
+            mod_registry: RwLock::default(),
+            has_dynamic_mods: AtomicBool::new(false),
+        };
+        renderer.bind_mod_renderers(registry);
+        renderer
+    }
+
+    fn sync_globals_into(reg: &mut ModBerRegistry) {
+        if let Some(lock) = GLOBAL_MOD_BERS.get() {
+            let globals = lock.read().unwrap_or_else(PoisonError::into_inner);
+            if reg.global_synced_len < globals.len() {
+                for (matcher, r) in &globals[reg.global_synced_len..] {
+                    let idx = reg.entries.len();
+                    if let ModBerMatcher::BlockEntityId(id) = matcher {
+                        reg.by_entity_id.insert(id.clone(), idx);
+                    }
+                    reg.entries.push((matcher.clone(), r.clone()));
+                }
+                reg.global_synced_len = globals.len();
+            }
+        }
+    }
+
+    /// Binds all global and instance-registered mod renderers into `self.kinds` for O(1) dispatch
+    /// at runtime. Call right after `add_mod_signs` at startup.
+    pub fn bind_mod_renderers(&mut self, registry: &BlockRegistry) {
+        let mut reg = self
+            .mod_registry
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        Self::sync_globals_into(&mut reg);
+        if reg.entries.is_empty() {
+            return;
+        }
+        for (id, kind) in self.kinds.iter_mut().enumerate() {
+            if !matches!(kind, Kind::None) {
+                continue;
+            }
+            let Some(s) = registry.state(BlockStateId(id as u32)) else {
+                continue;
+            };
+            if let Some((idx, _)) = reg
+                .entries
+                .iter()
+                .enumerate()
+                .find(|(_, (m, _))| m.matches(&s.name, None))
+            {
+                let props: Vec<(String, String)> = s
+                    .properties
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                *kind = Kind::Mod {
+                    block: Arc::from(s.name.as_str()),
+                    properties: Arc::from(props),
+                    renderer_index: idx,
+                };
+            }
+        }
+        if !reg.by_entity_id.is_empty() {
+            self.has_dynamic_mods.store(true, Ordering::Release);
+        }
+    }
+
+    /// Registers a mod block-entity renderer through `&self` (thread-safe after `OnceLock` freeze).
+    /// When `registry` is provided, matching `BlockStateId`s are bound immediately into `dynamic_states`.
+    pub fn register_mod_renderer(
+        &self,
+        matcher: ModBerMatcher,
+        renderer: Arc<dyn ModBlockEntityRenderer>,
+        registry: Option<&BlockRegistry>,
+    ) {
+        let mut reg = self
+            .mod_registry
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        Self::sync_globals_into(&mut reg);
+        let idx = reg.entries.len();
+        match &matcher {
+            ModBerMatcher::BlockEntityId(id) => {
+                reg.by_entity_id.insert(id.clone(), idx);
+            }
+            _ => {
+                if let Some(block_reg) = registry {
+                    for id in 0..block_reg.len() as u32 {
+                        let Some(s) = block_reg.state(BlockStateId(id)) else {
+                            continue;
+                        };
+                        if matcher.matches(&s.name, None) {
+                            let props: Vec<(String, String)> = s
+                                .properties
+                                .iter()
+                                .map(|(k, v)| (k.clone(), v.clone()))
+                                .collect();
+                            reg.dynamic_states.insert(
+                                id,
+                                Kind::Mod {
+                                    block: Arc::from(s.name.as_str()),
+                                    properties: Arc::from(props),
+                                    renderer_index: idx,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        reg.entries.push((matcher, renderer));
+        self.has_dynamic_mods.store(true, Ordering::Release);
+    }
+
+    /// Installs or overrides the `ItemStack` submitter bridge on this `BlockEntityRenderer` instance.
+    pub fn set_mod_item_submitter(&self, submitter: ModItemSubmitter) {
+        let mut reg = self
+            .mod_registry
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        reg.item_submitter = Some(submitter);
+    }
+
+    fn mod_renderer_by_index(&self, idx: usize) -> Option<Arc<dyn ModBlockEntityRenderer>> {
+        let reg = self
+            .mod_registry
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        reg.entries.get(idx).map(|(_, r)| r.clone())
+    }
+
+    fn mod_item_submitter(&self) -> Option<ModItemSubmitter> {
+        let reg = self
+            .mod_registry
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        reg.item_submitter.clone().or_else(|| {
+            GLOBAL_ITEM_SUBMITTER
+                .get()
+                .and_then(|lock| lock.read().unwrap_or_else(PoisonError::into_inner).clone())
+        })
+    }
+
+    fn mod_entity_renderer_at(
+        &self,
+        scene: &Scene,
+        pos: [i32; 3],
+    ) -> Option<(String, Arc<dyn ModBlockEntityRenderer>)> {
+        if pos == [i32::MAX; 3] {
+            return None;
+        }
+        let Some(BlockEntity::Mod(me)) = scene.world.block_entities.get(&(pos[0], pos[1], pos[2]))
+        else {
+            return None;
+        };
+        let be_id = me.id();
+        {
+            let reg = self
+                .mod_registry
+                .read()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(&idx) = reg.by_entity_id.get(be_id)
+                && let Some((_, r)) = reg.entries.get(idx)
+            {
+                return Some((be_id.to_owned(), r.clone()));
+            }
+        }
+        if let Some(lock) = GLOBAL_MOD_BERS.get() {
+            let globals = lock.read().unwrap_or_else(PoisonError::into_inner);
+            if let Some((_, r)) = globals.iter().find(|(m, _)| m.matches("", Some(be_id))) {
+                return Some((be_id.to_owned(), r.clone()));
+            }
+        }
+        None
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make_mod_context<'s, 'a, 'b>(
+        &self,
+        scene: &'s Scene<'a>,
+        pos: [i32; 3],
+        state: u32,
+        block_id: &'s str,
+        properties: &'s [(String, String)],
+        base: Mat4,
+        packed_light: u8,
+        lights: (Vec3, Vec3),
+        crumbling: bool,
+        out: &'b mut Vec<Vertex>,
+    ) -> ModBerContext<'s, 'a, 'b> {
+        let block_entity = if pos == [i32::MAX; 3] {
+            None
+        } else {
+            scene.world.block_entities.get(&(pos[0], pos[1], pos[2]))
+        };
+        let mod_entity = match block_entity {
+            Some(BlockEntity::Mod(me)) => Some(me.as_ref()),
+            _ => None,
+        };
+        let nbt = mod_entity.map(|me| &me.nbt);
+        ModBerContext {
+            scene,
+            pos,
+            state,
+            block_id,
+            properties,
+            block_entity,
+            mod_entity,
+            nbt,
+            base,
+            packed_light,
+            light: vertex_light(packed_light),
+            lights,
+            crumbling,
+            out,
+            poses: Vec::new(),
+            item_submitter: self.mod_item_submitter(),
+        }
+    }
+
+    fn resolved_kind(&self, state: u32) -> ResolvedKind<'_> {
+        let static_kind = self.kinds.get(state as usize).unwrap_or(&Kind::None);
+        if !matches!(static_kind, Kind::None) || !self.has_dynamic_mods.load(Ordering::Acquire) {
+            return ResolvedKind::Static(static_kind);
+        }
+        let reg = self
+            .mod_registry
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(kind) = reg.dynamic_states.get(&state) {
+            ResolvedKind::Dynamic(kind.clone())
+        } else {
+            ResolvedKind::Static(&Kind::None)
         }
     }
     /// The models the packs under `root` give, their `.jem` files over vanilla's, for
@@ -1612,6 +3033,7 @@ impl BlockEntityRenderer {
         &self,
         scene: &Scene,
         pos: [i32; 3],
+        state: u32,
         kind: &Kind,
         chest_openness: Option<(f32, Option<[i32; 3]>)>,
     ) -> (DVec3, DVec3) {
@@ -1740,6 +3162,19 @@ impl BlockEntityRenderer {
                 lo.y -= height;
                 hi.y += height;
             }
+            Kind::Mod { renderer_index, .. } => {
+                if let Some(renderer) = self.mod_renderer_by_index(*renderer_index) {
+                    return renderer.bounds(pos, state);
+                }
+            }
+            Kind::None => {
+                if (self.has_dynamic_mods.load(Ordering::Acquire)
+                    || GLOBAL_MOD_BERS.get().is_some())
+                    && let Some((_, renderer)) = self.mod_entity_renderer_at(scene, pos)
+                {
+                    return renderer.bounds(pos, state);
+                }
+            }
             _ => {}
         }
         (lo, hi)
@@ -1762,10 +3197,10 @@ impl BlockEntityRenderer {
         }
         // A pack model may extend outside the vanilla envelope. Keep that
         // geometry on the uncullable path unless its model bounds are known.
-        if !Arc::ptr_eq(shapes, &self.vanilla) {
+        if !matches!(kind, Kind::Mod { .. }) && !Arc::ptr_eq(shapes, &self.vanilla) {
             return true;
         }
-        let (lo, hi) = self.dynamic_bounds(scene, pos, kind, chest_openness);
+        let (lo, hi) = self.dynamic_bounds(scene, pos, state, kind, chest_openness);
         visible(pos, state, lo, hi)
     }
 
@@ -2047,11 +3482,51 @@ impl BlockEntityRenderer {
                         section_revision.and_then(|revision| revision(section));
                     active_section_has_geometry = cache.section_geometry.contains_key(&section);
                 }
-                let kind = self.kind(state);
-                if matches!(kind, Kind::None) {
+                let kind = self.resolved_kind(state);
+                if matches!(&*kind, Kind::None) {
+                    if !cache_only
+                        && (self.has_dynamic_mods.load(Ordering::Acquire)
+                            || GLOBAL_MOD_BERS.get().is_some())
+                        && let Some((be_id, renderer)) = self.mod_entity_renderer_at(scene, pos)
+                    {
+                        let center = DVec3::new(
+                            f64::from(pos[0]) + 0.5,
+                            f64::from(pos[1]) + 0.5,
+                            f64::from(pos[2]) + 0.5,
+                        );
+                        let distance = renderer.view_distance();
+                        if center.distance_squared(scene.camera) <= distance * distance {
+                            let visible = scene.dynamic_visible.is_none_or(|vis| {
+                                let (lo, hi) = renderer.bounds(pos, state);
+                                vis(pos, state, lo, hi)
+                            });
+                            if visible {
+                                let origin = (DVec3::new(
+                                    f64::from(pos[0]),
+                                    f64::from(pos[1]),
+                                    f64::from(pos[2]),
+                                ) - scene.camera)
+                                    .as_vec3();
+                                let packed = scene.world.light(pos[0], pos[1], pos[2]);
+                                let mut ctx = self.make_mod_context(
+                                    scene,
+                                    pos,
+                                    state,
+                                    &be_id,
+                                    &[],
+                                    Mat4::from_translation(origin),
+                                    packed,
+                                    lights,
+                                    false,
+                                    out,
+                                );
+                                renderer.render(&mut ctx);
+                            }
+                        }
+                    }
                     break 'draw;
                 }
-                if cache_only && !static_candidate(kind, options) {
+                if cache_only && !static_candidate(&kind, options) {
                     break 'draw;
                 }
                 let center = DVec3::new(
@@ -2059,28 +3534,29 @@ impl BlockEntityRenderer {
                     f64::from(pos[1]) + 0.5,
                     f64::from(pos[2]) + 0.5,
                 );
-                // BlockEntityRenderer.getViewDistance: 256 for End gateways.
-                let distance = if matches!(kind, Kind::EndGateway { .. }) {
-                    256.0
-                } else {
-                    VIEW_DISTANCE
+                // BlockEntityRenderer.getViewDistance: 256 for End gateways; dynamic for mods.
+                let distance = match &*kind {
+                    Kind::EndGateway { .. } => 256.0,
+                    Kind::Mod { renderer_index, .. } => self
+                        .mod_renderer_by_index(*renderer_index)
+                        .map_or(VIEW_DISTANCE, |r| r.view_distance()),
+                    _ => VIEW_DISTANCE,
                 };
                 if center.distance_squared(scene.camera) > distance * distance {
                     break 'draw;
                 }
                 let local = static_local_index(pos, section_min_y);
                 let current_section_revision = active_section_revision.unwrap_or_default();
-                let chest_openness = (cache.is_some()
-                    && options.chests
-                    && matches!(kind, Kind::Chest { .. }))
-                .then(|| {
-                    self.chest_openness(
-                        pos,
-                        kind,
-                        &|p| scene.world.block(p[0], p[1], p[2]).0,
-                        scene.lid,
-                    )
-                });
+                let chest_openness =
+                    (cache.is_some() && options.chests && matches!(&*kind, Kind::Chest { .. }))
+                        .then(|| {
+                            self.chest_openness(
+                                pos,
+                                &kind,
+                                &|p| scene.world.block(p[0], p[1], p[2]).0,
+                                scene.lid,
+                            )
+                        });
                 if cache_only && section_revision.is_some() && active_section_revision.is_none() {
                     break 'draw;
                 }
@@ -2092,7 +3568,7 @@ impl BlockEntityRenderer {
                         scene,
                         pos,
                         state,
-                        kind,
+                        &kind,
                         options,
                         &active_entries[index].1,
                         current_section_revision,
@@ -2116,8 +3592,8 @@ impl BlockEntityRenderer {
                             ..*vertex
                         }));
                     }
-                    if matches!(kind, Kind::Banner { .. })
-                        && self.is_dynamic_visible(scene, &shapes, pos, state, kind, None)
+                    if matches!(&*kind, Kind::Banner { .. })
+                        && self.is_dynamic_visible(scene, &shapes, pos, state, &kind, None)
                     {
                         let packed = scene.world.light(pos[0], pos[1], pos[2]);
                         let origin =
@@ -2128,7 +3604,7 @@ impl BlockEntityRenderer {
                             &shapes,
                             scene,
                             pos,
-                            kind,
+                            &kind,
                             Mat4::from_translation(origin),
                             packed,
                             lights,
@@ -2154,8 +3630,8 @@ impl BlockEntityRenderer {
                     - scene.camera)
                     .as_vec3();
                 let mut packed = scene.world.light(pos[0], pos[1], pos[2]);
-                if matches!(kind, Kind::Sign { .. }) && scene.texts.is_none() {
-                    if !self.is_dynamic_visible(scene, &shapes, pos, state, kind, None) {
+                if matches!(&*kind, Kind::Sign { .. }) && scene.texts.is_none() {
+                    if !self.is_dynamic_visible(scene, &shapes, pos, state, &kind, None) {
                         break 'draw;
                     }
                     if options.signs {
@@ -2164,7 +3640,7 @@ impl BlockEntityRenderer {
                         self.render_one(
                             scene,
                             pos,
-                            kind,
+                            &kind,
                             Mat4::from_translation(origin),
                             packed,
                             lights,
@@ -2180,7 +3656,7 @@ impl BlockEntityRenderer {
                         scene,
                         pos,
                         state,
-                        kind,
+                        &kind,
                         options,
                         &mut packed,
                         chest_openness,
@@ -2201,7 +3677,7 @@ impl BlockEntityRenderer {
                                 self.render_static_vertices(
                                     scene,
                                     pos,
-                                    kind,
+                                    &kind,
                                     packed,
                                     lights,
                                     &mut cached.vertices,
@@ -2209,7 +3685,7 @@ impl BlockEntityRenderer {
                                 cached.key = key;
                                 cached.atlas_revision = scene.atlas_revision;
                             }
-                            cached.pot_sherds = static_pot_sherds(scene, pos, kind);
+                            cached.pot_sherds = static_pot_sherds(scene, pos, &kind);
                             if key_changed || snapshot_missing {
                                 cache.mark_section_dirty(section);
                             }
@@ -2223,7 +3699,7 @@ impl BlockEntityRenderer {
                             }
                             let base = Mat4::from_translation(origin);
                             self.render_one(
-                                scene, pos, kind, base, packed, lights, false, true, out,
+                                scene, pos, &kind, base, packed, lights, false, true, out,
                             );
                             break 'draw;
                         }
@@ -2232,7 +3708,7 @@ impl BlockEntityRenderer {
                             self.render_static_vertices(
                                 scene,
                                 pos,
-                                kind,
+                                &kind,
                                 packed,
                                 lights,
                                 &mut vertices,
@@ -2243,7 +3719,7 @@ impl BlockEntityRenderer {
                                     local,
                                     StaticEntry {
                                         key,
-                                        pot_sherds: static_pot_sherds(scene, pos, kind),
+                                        pot_sherds: static_pot_sherds(scene, pos, &kind),
                                         section_revision: current_section_revision,
                                         atlas_revision: scene.atlas_revision,
                                         used: scene.game_time,
@@ -2269,14 +3745,14 @@ impl BlockEntityRenderer {
                             ..*vertex
                         }));
                     }
-                    if matches!(kind, Kind::Banner { .. })
-                        && self.is_dynamic_visible(scene, &shapes, pos, state, kind, None)
+                    if matches!(&*kind, Kind::Banner { .. })
+                        && self.is_dynamic_visible(scene, &shapes, pos, state, &kind, None)
                     {
                         self.render_banner(
                             &shapes,
                             scene,
                             pos,
-                            kind,
+                            &kind,
                             Mat4::from_translation(origin),
                             packed,
                             lights,
@@ -2298,11 +3774,25 @@ impl BlockEntityRenderer {
                 if cache_only {
                     break 'draw;
                 }
-                if !self.is_dynamic_visible(scene, &shapes, pos, state, kind, chest_openness) {
+                if !self.is_dynamic_visible(scene, &shapes, pos, state, &kind, chest_openness) {
                     break 'draw;
                 }
                 let base = Mat4::from_translation(origin);
-                self.render_one(scene, pos, kind, base, packed, lights, false, true, out);
+                if let Kind::Mod {
+                    block,
+                    properties,
+                    renderer_index,
+                } = &*kind
+                {
+                    if let Some(renderer) = self.mod_renderer_by_index(*renderer_index) {
+                        let mut ctx = self.make_mod_context(
+                            scene, pos, state, block, properties, base, packed, lights, false, out,
+                        );
+                        renderer.render(&mut ctx);
+                    }
+                } else {
+                    self.render_one(scene, pos, &kind, base, packed, lights, false, true, out);
+                }
             }
             after(pos, state, start, out);
             if out.len() > start && !cache_only {
@@ -2571,9 +4061,128 @@ impl BlockEntityRenderer {
         packed: u8,
         out: &mut Vec<Vertex>,
     ) {
-        let kind = self.kind(state);
+        let kind = self.resolved_kind(state);
         let lights = diffuse_lights(scene.nether);
-        self.render_one(scene, pos, kind, base, packed, lights, false, false, out);
+        match &*kind {
+            Kind::Mod {
+                block,
+                properties,
+                renderer_index,
+            } => {
+                if let Some(renderer) = self.mod_renderer_by_index(*renderer_index) {
+                    let mut ctx = self.make_mod_context(
+                        scene, pos, state, block, properties, base, packed, lights, false, out,
+                    );
+                    renderer.render(&mut ctx);
+                }
+            }
+            Kind::None => {
+                if (self.has_dynamic_mods.load(Ordering::Acquire)
+                    || GLOBAL_MOD_BERS.get().is_some())
+                    && let Some((be_id, renderer)) = self.mod_entity_renderer_at(scene, pos)
+                {
+                    let mut ctx = self.make_mod_context(
+                        scene,
+                        pos,
+                        state,
+                        &be_id,
+                        &[],
+                        base,
+                        packed,
+                        lights,
+                        false,
+                        out,
+                    );
+                    renderer.render(&mut ctx);
+                }
+            }
+            _ => {
+                self.render_one(scene, pos, &kind, base, packed, lights, false, false, out);
+            }
+        }
+    }
+
+    /// Renders mod block entities passed explicitly (for mod blocks tracked outside
+    /// `SectionMesh::block_entities`, such as `waystones` or `BlockEntity::Mod` entries).
+    pub fn render_mod_blocks<'a>(
+        &self,
+        scene: &Scene,
+        blocks: impl Iterator<Item = &'a ([i32; 3], u32)>,
+        out: &mut Vec<Vertex>,
+    ) {
+        let lights = diffuse_lights(scene.nether);
+        for &(pos, state) in blocks {
+            let kind = self.resolved_kind(state);
+            let center = DVec3::new(
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]) + 0.5,
+                f64::from(pos[2]) + 0.5,
+            );
+            let origin = (DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]))
+                - scene.camera)
+                .as_vec3();
+            let packed = scene.world.light(pos[0], pos[1], pos[2]);
+            let base = Mat4::from_translation(origin);
+            match &*kind {
+                Kind::Mod {
+                    block,
+                    properties,
+                    renderer_index,
+                } => {
+                    if let Some(renderer) = self.mod_renderer_by_index(*renderer_index) {
+                        let distance = renderer.view_distance();
+                        if center.distance_squared(scene.camera) > distance * distance {
+                            continue;
+                        }
+                        if let Some(visible) = scene.dynamic_visible {
+                            let (lo, hi) = renderer.bounds(pos, state);
+                            if !visible(pos, state, lo, hi) {
+                                continue;
+                            }
+                        }
+                        let mut ctx = self.make_mod_context(
+                            scene, pos, state, block, properties, base, packed, lights, false, out,
+                        );
+                        renderer.render(&mut ctx);
+                    }
+                }
+                Kind::None => {
+                    if (self.has_dynamic_mods.load(Ordering::Acquire)
+                        || GLOBAL_MOD_BERS.get().is_some())
+                        && let Some((be_id, renderer)) = self.mod_entity_renderer_at(scene, pos)
+                    {
+                        let distance = renderer.view_distance();
+                        if center.distance_squared(scene.camera) > distance * distance {
+                            continue;
+                        }
+                        if let Some(visible) = scene.dynamic_visible {
+                            let (lo, hi) = renderer.bounds(pos, state);
+                            if !visible(pos, state, lo, hi) {
+                                continue;
+                            }
+                        }
+                        let mut ctx = self.make_mod_context(
+                            scene,
+                            pos,
+                            state,
+                            &be_id,
+                            &[],
+                            base,
+                            packed,
+                            lights,
+                            false,
+                            out,
+                        );
+                        renderer.render(&mut ctx);
+                    }
+                }
+                _ => {
+                    if center.distance_squared(scene.camera) <= VIEW_DISTANCE * VIEW_DISTANCE {
+                        self.render_one(scene, pos, &kind, base, packed, lights, false, true, out);
+                    }
+                }
+            }
+        }
     }
     /// `TheEndGatewayBlockEntity.shouldRenderFace` for each face of the gateway
     /// at `pos`: the faces its portal is drawn on.
@@ -2601,7 +4210,7 @@ impl BlockEntityRenderer {
     }
     /// Whether this block state has a block-entity renderer here.
     pub fn renders(&self, state: u32) -> bool {
-        !matches!(self.kind(state), Kind::None)
+        !matches!(&*self.resolved_kind(state), Kind::None)
     }
     /// `submitCrumblingOverlay` of ChestRenderer.submit, BannerRenderer.submit,
     /// SkullBlockRenderer.submitSkull, ShulkerBoxRenderer.submit,
@@ -2617,36 +4226,91 @@ impl BlockEntityRenderer {
         stage: crate::breaking::CrackSprite,
         out: &mut Vec<Vertex>,
     ) {
-        if !matches!(
-            self.kind(state),
+        let kind = self.resolved_kind(state);
+        match &*kind {
             Kind::Banner { .. }
-                | Kind::Chest { .. }
-                | Kind::Skull { .. }
-                | Kind::Shulker { .. }
-                | Kind::Bell
-                | Kind::Lectern { .. }
-                | Kind::CopperGolem { .. }
-                | Kind::Conduit
-                | Kind::EnchantingTable
-        ) {
-            return;
+            | Kind::Chest { .. }
+            | Kind::Skull { .. }
+            | Kind::Shulker { .. }
+            | Kind::Bell
+            | Kind::Lectern { .. }
+            | Kind::CopperGolem { .. }
+            | Kind::Conduit
+            | Kind::EnchantingTable => {
+                let origin = (DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]))
+                    - scene.camera)
+                    .as_vec3();
+                let start = out.len();
+                self.render_one(
+                    scene,
+                    pos,
+                    &kind,
+                    Mat4::from_translation(origin),
+                    0xff,
+                    diffuse_lights(scene.nether),
+                    true,
+                    false,
+                    out,
+                );
+                entity_geometry(&mut out[start..], origin, stage);
+            }
+            Kind::Mod {
+                block,
+                properties,
+                renderer_index,
+            } => {
+                if let Some(renderer) = self.mod_renderer_by_index(*renderer_index) {
+                    let origin =
+                        (DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]))
+                            - scene.camera)
+                            .as_vec3();
+                    let start = out.len();
+                    let mut ctx = self.make_mod_context(
+                        scene,
+                        pos,
+                        state,
+                        block,
+                        properties,
+                        Mat4::from_translation(origin),
+                        0xff,
+                        diffuse_lights(scene.nether),
+                        true,
+                        out,
+                    );
+                    if renderer.render_breaking(&mut ctx) && out.len() > start {
+                        entity_geometry(&mut out[start..], origin, stage);
+                    }
+                }
+            }
+            Kind::None => {
+                if (self.has_dynamic_mods.load(Ordering::Acquire)
+                    || GLOBAL_MOD_BERS.get().is_some())
+                    && let Some((be_id, renderer)) = self.mod_entity_renderer_at(scene, pos)
+                {
+                    let origin =
+                        (DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]))
+                            - scene.camera)
+                            .as_vec3();
+                    let start = out.len();
+                    let mut ctx = self.make_mod_context(
+                        scene,
+                        pos,
+                        state,
+                        &be_id,
+                        &[],
+                        Mat4::from_translation(origin),
+                        0xff,
+                        diffuse_lights(scene.nether),
+                        true,
+                        out,
+                    );
+                    if renderer.render_breaking(&mut ctx) && out.len() > start {
+                        entity_geometry(&mut out[start..], origin, stage);
+                    }
+                }
+            }
+            _ => {}
         }
-        let origin = (DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]))
-            - scene.camera)
-            .as_vec3();
-        let start = out.len();
-        self.render_one(
-            scene,
-            pos,
-            self.kind(state),
-            Mat4::from_translation(origin),
-            0xff,
-            diffuse_lights(scene.nether),
-            true,
-            false,
-            out,
-        );
-        entity_geometry(&mut out[start..], origin, stage);
     }
     /// `ChestRenderer.extractRenderState`'s openness for the chest of `state`
     /// at `pos`: `ChestBlock.combine` (`DoubleBlockCombiner.combineWithNeigbour`)
@@ -2717,9 +4381,9 @@ impl BlockEntityRenderer {
         packed: u8,
         out: &mut Vec<Vertex>,
     ) {
-        let kind = self.kind(state);
+        let kind = self.resolved_kind(state);
         // EndCubeSpecialRenderer submits all six faces for the model and its outline.
-        let portal = match kind {
+        let portal = match &*kind {
             Kind::EndPortal => Some((end_portal_transform(base), END_PORTAL_LAYER)),
             Kind::EndGateway { .. } => Some((base, END_GATEWAY_LAYER)),
             _ => None,
@@ -2737,12 +4401,36 @@ impl BlockEntityRenderer {
             }
             return;
         }
-        if !matches!(kind, Kind::None) {
+        if let Kind::Mod {
+            block,
+            properties,
+            renderer_index,
+        } = &*kind
+        {
+            if let Some(renderer) = self.mod_renderer_by_index(*renderer_index) {
+                let lights = diffuse_lights(scene.nether);
+                let mut ctx = self.make_mod_context(
+                    scene,
+                    [i32::MAX; 3],
+                    state,
+                    block,
+                    properties,
+                    base,
+                    packed,
+                    lights,
+                    false,
+                    out,
+                );
+                renderer.render_item_state(&mut ctx);
+            }
+            return;
+        }
+        if !matches!(&*kind, Kind::None) {
             let lights = diffuse_lights(scene.nether);
             self.render_one(
                 scene,
                 [i32::MAX; 3],
-                kind,
+                &kind,
                 base,
                 packed,
                 lights,
@@ -2793,6 +4481,23 @@ impl BlockEntityRenderer {
         let none = |_: &str, _: &mut [f32; 9]| {};
         match kind {
             Kind::None => {}
+            Kind::Mod {
+                block,
+                properties,
+                renderer_index,
+            } => {
+                if let Some(renderer) = self.mod_renderer_by_index(*renderer_index) {
+                    let state = if pos == [i32::MAX; 3] {
+                        0
+                    } else {
+                        scene.world.block(pos[0], pos[1], pos[2]).0
+                    };
+                    let mut ctx = self.make_mod_context(
+                        scene, pos, state, block, properties, base, packed, lights, crumbling, out,
+                    );
+                    renderer.render(&mut ctx);
+                }
+            }
             Kind::Sign {
                 hanging,
                 wall,
@@ -4508,6 +6213,8 @@ mod tests {
             sign_texts: Mutex::default(),
             static_geometry: Mutex::default(),
             sign_cache_enabled: AtomicBool::new(false),
+            mod_registry: RwLock::default(),
+            has_dynamic_mods: AtomicBool::new(false),
         };
         let world = World::new(BlockStateId(0), 1);
         let sprites = HashMap::new();
@@ -4807,6 +6514,8 @@ mod tests {
             sign_texts: Mutex::default(),
             static_geometry: Mutex::default(),
             sign_cache_enabled: AtomicBool::new(false),
+            mod_registry: RwLock::default(),
+            has_dynamic_mods: AtomicBool::new(false),
         };
         // No block entity's `.jem` (a mob's only): vanilla's shapes, not a copy.
         let empty = pack("render-none", &[("optifine/cem/zombie.jem", "{}".into())]);
@@ -4921,6 +6630,8 @@ mod tests {
             sign_texts: Mutex::default(),
             static_geometry: Mutex::default(),
             sign_cache_enabled: AtomicBool::new(false),
+            mod_registry: RwLock::default(),
+            has_dynamic_mods: AtomicBool::new(false),
         };
         assert_eq!(
             draw(&renderer, "copper_chest", "entity/chest/copper"),
@@ -4932,6 +6643,1228 @@ mod tests {
             shapes.texture("chest", "entity/chest/normal", &HashMap::new()),
             "entity/chest/normal"
         );
+    }
+
+    fn test_mod_registry() -> (BlockRegistry, [BlockStateId; 4]) {
+        use horizon_core::nbt::{Compound, JavaString, Tag};
+        let state = |name: &str, props: &[(&str, &str)]| {
+            let mut map = Compound::new();
+            map.insert(JavaString::from("id"), Tag::String(name.into()));
+            if !props.is_empty() {
+                let mut p = Compound::new();
+                for (k, v) in props {
+                    p.insert(JavaString::from(*k), Tag::String((*v).into()));
+                }
+                map.insert(JavaString::from("properties"), Tag::Compound(p));
+            }
+            Tag::Compound(map)
+        };
+        let states = [
+            state("minecraft:air", &[]),
+            state("waystones:andesite_waystone", &[("facing", "west")]),
+            state("waystones:diamond_sharestone", &[("facing", "north")]),
+            state("ec_ad:lushsaur_egg", &[("hatch", "2")]),
+        ];
+        let defaults = [
+            ("minecraft:air", 0),
+            ("waystones:andesite_waystone", 1),
+            ("waystones:diamond_sharestone", 2),
+            ("ec_ad:lushsaur_egg", 3),
+        ];
+        let reg = BlockRegistry::from_nbt(&Tag::compound([
+            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("states", Tag::List(states.into())),
+            (
+                "defaults",
+                Tag::compound(defaults.into_iter().map(|(n, id)| (n, Tag::Int(id)))),
+            ),
+        ]))
+        .unwrap();
+        (
+            reg,
+            [
+                BlockStateId(0),
+                BlockStateId(1),
+                BlockStateId(2),
+                BlockStateId(3),
+            ],
+        )
+    }
+
+    fn test_glyph(c: char) -> Glyph {
+        let u = f32::from(c as u8 % 16) / 16.0;
+        let rect = Rect {
+            u0: u,
+            v0: 0.0,
+            u1: u + 0.0625,
+            v1: 0.0625,
+            w: 8,
+            h: 8,
+        };
+        Glyph {
+            rect: (c != ' ').then_some(rect),
+            right: 6.0,
+            bottom: 8.0,
+            advance: if c == ' ' { 4.0 } else { 6.0 },
+            ..Glyph::default()
+        }
+    }
+
+    #[test]
+    fn mod_ber_registry_dispatches_by_block_id_suffix_and_entity_id() {
+        use crate::chunk::block_entity::ModBlockEntityFields;
+        use horizon_core::nbt::Tag;
+        use std::sync::atomic::AtomicUsize;
+
+        struct RecordingBer {
+            tag: &'static str,
+            hits: Arc<AtomicUsize>,
+            seen_prop: Arc<Mutex<Option<String>>>,
+            seen_nbt: Arc<Mutex<Option<i32>>>,
+        }
+        impl ModBlockEntityRenderer for RecordingBer {
+            fn render(&self, ctx: &mut ModBerContext<'_, '_, '_>) {
+                self.hits.fetch_add(1, Ordering::Relaxed);
+                *self.seen_prop.lock().unwrap() = ctx
+                    .property("facing")
+                    .or_else(|| ctx.property("hatch"))
+                    .map(str::to_owned);
+                *self.seen_nbt.lock().unwrap() = ctx
+                    .nbt
+                    .and_then(|n| n.get(&horizon_core::nbt::JavaString::from("charge")))
+                    .and_then(|t| match t {
+                        Tag::Int(v) => Some(*v),
+                        _ => None,
+                    });
+                let _ = self.tag;
+                ctx.emit_quad(
+                    "mod:rune",
+                    [
+                        [0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                        [1.0, 1.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    ],
+                    [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+                    0xFFFF_FFFF,
+                    true,
+                    0,
+                    false,
+                );
+            }
+        }
+
+        let (reg, [air, waystone, sharestone, egg]) = test_mod_registry();
+        let renderer = BlockEntityRenderer::default();
+        assert!(!renderer.renders(air.0));
+        assert!(!renderer.renders(waystone.0));
+
+        let ws_hits = Arc::new(AtomicUsize::new(0));
+        let ws_prop = Arc::new(Mutex::new(None));
+        let ss_hits = Arc::new(AtomicUsize::new(0));
+        let egg_hits = Arc::new(AtomicUsize::new(0));
+        let egg_nbt = Arc::new(Mutex::new(None));
+
+        renderer.register_mod_renderer(
+            ModBerMatcher::BlockSuffix("_waystone".into()),
+            Arc::new(RecordingBer {
+                tag: "waystone",
+                hits: ws_hits.clone(),
+                seen_prop: ws_prop.clone(),
+                seen_nbt: Arc::new(Mutex::new(None)),
+            }),
+            Some(&reg),
+        );
+        renderer.register_mod_renderer(
+            ModBerMatcher::BlockId("waystones:diamond_sharestone".into()),
+            Arc::new(RecordingBer {
+                tag: "sharestone",
+                hits: ss_hits.clone(),
+                seen_prop: Arc::new(Mutex::new(None)),
+                seen_nbt: Arc::new(Mutex::new(None)),
+            }),
+            Some(&reg),
+        );
+        renderer.register_mod_renderer(
+            ModBerMatcher::BlockEntityId("ec_ad:lushsaur_egg".into()),
+            Arc::new(RecordingBer {
+                tag: "egg",
+                hits: egg_hits.clone(),
+                seen_prop: Arc::new(Mutex::new(None)),
+                seen_nbt: egg_nbt.clone(),
+            }),
+            Some(&reg),
+        );
+
+        assert!(!renderer.renders(air.0));
+        assert!(renderer.renders(waystone.0));
+        assert!(renderer.renders(sharestone.0));
+        // BlockEntityId matcher does not match by block state alone.
+        assert!(!renderer.renders(egg.0));
+
+        let mut world = World::new(air, 1);
+        let mut fields = ModBlockEntityFields::default();
+        fields.nbt.insert("charge".into(), Tag::Int(42));
+        world.block_entities.insert(
+            (1, 64, 1),
+            BlockEntity::Mod(Box::new(ModBlockEntity::new(
+                "ec_ad:lushsaur_egg".into(),
+                fields,
+            ))),
+        );
+        let sprites = HashMap::from([(
+            "mod:rune".to_owned(),
+            Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 16,
+                h: 16,
+            },
+        )]);
+        let mut scene = sign_scene!(&world, &sprites, &test_glyph);
+        scene.camera = DVec3::new(1.0, 64.0, 1.0);
+
+        let mut out = Vec::new();
+        renderer.render_block(
+            &scene,
+            [0, 64, 0],
+            waystone.0,
+            Mat4::IDENTITY,
+            0xFF,
+            &mut out,
+        );
+        assert_eq!(ws_hits.load(Ordering::Relaxed), 1);
+        assert_eq!(ws_prop.lock().unwrap().as_deref(), Some("west"));
+        assert_eq!(out.len(), 4);
+
+        let mut out2 = Vec::new();
+        renderer.render(
+            &scene,
+            [([2, 64, 2], sharestone.0), ([1, 64, 1], egg.0)].iter(),
+            &mut out2,
+        );
+        assert_eq!(ss_hits.load(Ordering::Relaxed), 1);
+        assert_eq!(egg_hits.load(Ordering::Relaxed), 1);
+        assert_eq!(*egg_nbt.lock().unwrap(), Some(42));
+        assert_eq!(out2.len(), 8);
+    }
+
+    #[test]
+    fn mod_ber_emits_full_bright_and_hdr_rune_box() {
+        let world = World::new(BlockStateId(0), 1);
+        let sprite = Rect {
+            u0: 0.25,
+            v0: 0.5,
+            u1: 0.75,
+            v1: 1.0,
+            w: 128,
+            h: 32,
+        };
+        let sprites = HashMap::from([("waystones:block/waystone_runes".to_owned(), sprite)]);
+        let mut scene = sign_scene!(&world, &sprites, &test_glyph);
+        scene.camera = DVec3::new(1.0, 64.0, 1.0);
+        let renderer = BlockEntityRenderer::default();
+        let mut out = Vec::new();
+        let mut ctx = renderer.make_mod_context(
+            &scene,
+            [0, 64, 0],
+            0,
+            "waystones:andesite_waystone",
+            &[],
+            Mat4::IDENTITY,
+            0x42,
+            diffuse_lights(false),
+            false,
+            &mut out,
+        );
+        let face = Some(ModCubeFace {
+            sprite: "waystones:block/waystone_runes",
+            uv: [0.0, 0.0, 64.0, 16.0],
+        });
+        assert!(ctx.emit_texel_box(
+            [1.0, 0.0, 1.0],
+            [15.0, 16.0, 15.0],
+            [128.0, 32.0],
+            [None, None, face, face, None, None],
+            0x169C9C,
+            true,
+            crate::mesher::LOW,
+            true,
+        ));
+        assert_eq!(out.len(), 8);
+        let expected_bgr = pack_color(0x169C9C, 255, 1.0);
+        for v in &out {
+            assert_eq!(v.light, FULL_BRIGHT);
+            assert_eq!((v.layer >> 16) as u8, crate::mesher::LOW);
+            assert_eq!(v.color, expected_bgr);
+            assert!((sprite.u0..=sprite.u1).contains(&v.uv[0]));
+            assert!((sprite.v0..=sprite.v1).contains(&v.uv[1]));
+        }
+
+        let mut dim_out = Vec::new();
+        let mut dim_ctx = renderer.make_mod_context(
+            &scene,
+            [0, 64, 0],
+            0,
+            "waystones:andesite_waystone",
+            &[],
+            Mat4::IDENTITY,
+            0x42,
+            diffuse_lights(false),
+            false,
+            &mut dim_out,
+        );
+        assert!(dim_ctx.emit_texel_box(
+            [1.0, 0.0, 1.0],
+            [15.0, 16.0, 15.0],
+            [128.0, 32.0],
+            [None, None, face, None, None, None],
+            0x444444,
+            false,
+            0,
+            false,
+        ));
+        assert_eq!(dim_out.len(), 4);
+        assert!(dim_out.iter().all(|v| v.light == vertex_light(0x42)));
+        assert!(dim_out.iter().all(|v| v.layer == 0));
+    }
+
+    #[test]
+    fn mod_ber_emits_floating_bobbing_item_with_glint_and_submitter() {
+        let world = World::new(BlockStateId(0), 1);
+        let sprites = HashMap::from([(
+            "waystones:item/warp_stone".to_owned(),
+            Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 0.5,
+                v1: 0.5,
+                w: 16,
+                h: 16,
+            },
+        )]);
+        let renderer = BlockEntityRenderer::default();
+        let opts = ModItemOptions {
+            sprite: "waystones:item/warp_stone",
+            stack: None,
+            offset: Vec3::new(0.5, 1.0, 0.5),
+            rotation_deg: Vec3::ZERO,
+            bob_amplitude: 0.025,
+            bob_speed: 1.0 / 8.0,
+            spin_deg_per_tick: 0.5,
+            scale: Vec3::splat(0.5),
+            tint: 0xFFFF_FFFF,
+            full_bright: true,
+            glint: Some(ModGlintOptions {
+                millis: 1234.0,
+                speed: 0.5,
+                alpha: 0.75,
+                scale: 0.5,
+                translucent: false,
+            }),
+        };
+
+        let mut scene0 = sign_scene!(&world, &sprites, &test_glyph);
+        scene0.game_time = 0;
+        let mut out0 = Vec::new();
+        {
+            let mut ctx0 = renderer.make_mod_context(
+                &scene0,
+                [0; 3],
+                0,
+                "waystones:sharestone",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut out0,
+            );
+            assert!(ctx0.emit_item(&opts));
+        }
+        assert_eq!(out0.len(), 8);
+        assert!(out0.iter().all(|v| v.layer == 7));
+        assert!(out0.iter().any(|v| v.glint_uv != [0.0, 0.0]));
+
+        let mut scene1 = sign_scene!(&world, &sprites, &test_glyph);
+        scene1.game_time = 12;
+        scene1.partial = 0.5;
+        let mut out1 = Vec::new();
+        {
+            let mut ctx1 = renderer.make_mod_context(
+                &scene1,
+                [0; 3],
+                0,
+                "waystones:sharestone",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut out1,
+            );
+            assert!(ctx1.emit_item(&opts));
+        }
+        assert_ne!(out0[0].pos, out1[0].pos);
+        let avg_y0 = out0.iter().map(|v| v.pos[1]).sum::<f32>() / out0.len() as f32;
+        let avg_y1 = out1.iter().map(|v| v.pos[1]).sum::<f32>() / out1.len() as f32;
+        let expected_bob = ((12.5f32 / 8.0).sin()) * 0.025;
+        assert!(((avg_y1 - avg_y0) - expected_bob).abs() < 1.0e-5);
+
+        // Verify ModItemSubmitter bridge receives composed matrix and ItemStack.
+        let captured = Arc::new(Mutex::new(None));
+        let captured_clone = captured.clone();
+        renderer.set_mod_item_submitter(Arc::new(move |_scene, stack, mat, light, glint, out| {
+            *captured_clone.lock().unwrap() =
+                Some((stack.item.clone(), mat, light, glint.is_some()));
+            out.push(Vertex {
+                pos: mat.w_axis.truncate().to_array(),
+                uv: [0.0, 0.0],
+                layer: 7,
+                color: 0xFFFF_FFFF,
+                light,
+                normal: [0; 4],
+                glint_uv: [0.0, 0.0],
+            });
+        }));
+        let stack = horizon_items::items::ItemStack::new("waystones:warp_stone", 1);
+        let mut sub_out = Vec::new();
+        let mut sub_ctx = renderer.make_mod_context(
+            &scene1,
+            [0; 3],
+            0,
+            "waystones:sharestone",
+            &[],
+            Mat4::IDENTITY,
+            0xF0,
+            diffuse_lights(false),
+            false,
+            &mut sub_out,
+        );
+        let sub_opts = ModItemOptions {
+            stack: Some(&stack),
+            ..opts
+        };
+        assert!(sub_ctx.emit_item(&sub_opts));
+        assert_eq!(sub_out.len(), 1);
+        let (id, mat, light, has_glint) = captured.lock().unwrap().clone().unwrap();
+        assert_eq!(&*id, "waystones:warp_stone");
+        assert_eq!(light, FULL_BRIGHT);
+        assert!(has_glint);
+        assert!((mat.w_axis.y - (1.0 + expected_bob)).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn mod_ber_emits_wrapped_fixed_and_billboarded_nameplates() {
+        let world = World::new(BlockStateId(0), 1);
+        let sprites = HashMap::new();
+        let mut scene = sign_scene!(&world, &sprites, &test_glyph);
+        let renderer = BlockEntityRenderer::default();
+
+        let mut fixed_out = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0; 3],
+                0,
+                "waystones:fleeting_memorial",
+                &[],
+                Mat4::IDENTITY,
+                0x20,
+                diffuse_lights(false),
+                false,
+                &mut fixed_out,
+            );
+            ctx.emit_world_text(
+                &Text::literal("LongPlayerNameHere"),
+                &ModTextOptions {
+                    offset: Vec3::new(0.5, 0.55, 0.5),
+                    orientation: ModTextOrientation::FixedYaw(90.0),
+                    forward_offset: 1.0 / 16.0,
+                    scale: 0.01,
+                    max_width: 52.0,
+                    line_height: 9.0,
+                    color: 0xFF81_3C9E,
+                    outline: 0,
+                    full_bright: true,
+                    tier: crate::mesher::LOW,
+                    background: None,
+                },
+            );
+        }
+        assert!(!fixed_out.is_empty());
+        assert!(fixed_out.iter().all(|v| v.light == FULL_BRIGHT));
+        assert!(
+            fixed_out
+                .iter()
+                .all(|v| (v.layer >> 16) as u8 == crate::mesher::LOW)
+        );
+        let distinct_y: std::collections::HashSet<i32> = fixed_out
+            .iter()
+            .map(|v| (v.pos[1] * 1000.0).round() as i32)
+            .collect();
+        assert!(
+            distinct_y.len() > 2,
+            "expected wrapped multi-line Y coordinates"
+        );
+
+        let mut bb_id_out = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0; 3],
+                0,
+                "waystones:sharestone",
+                &[],
+                Mat4::IDENTITY,
+                0x20,
+                diffuse_lights(false),
+                false,
+                &mut bb_id_out,
+            );
+            ctx.emit_world_text(
+                &Text::literal("Name"),
+                &ModTextOptions {
+                    orientation: ModTextOrientation::BillboardCamera,
+                    max_width: 0.0,
+                    ..Default::default()
+                },
+            );
+        }
+        scene.orientation = Quat::from_rotation_y(PI * 0.25);
+        let mut bb_rot_out = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0; 3],
+                0,
+                "waystones:sharestone",
+                &[],
+                Mat4::IDENTITY,
+                0x20,
+                diffuse_lights(false),
+                false,
+                &mut bb_rot_out,
+            );
+            ctx.emit_world_text(
+                &Text::literal("Name"),
+                &ModTextOptions {
+                    orientation: ModTextOrientation::BillboardCamera,
+                    max_width: 0.0,
+                    ..Default::default()
+                },
+            );
+        }
+        assert_eq!(bb_id_out.len(), bb_rot_out.len());
+        assert_ne!(bb_id_out[0].pos, bb_rot_out[0].pos);
+    }
+
+    #[test]
+    fn mod_ber_parses_astemir_json_to_model_part_and_renders() {
+        let json = br#"{
+            "texture_width": 64,
+            "texture_height": 64,
+            "bones": [
+                {
+                    "name": "root",
+                    "pivot": [0, 0, 0],
+                    "rotation": [0, 0, 0],
+                    "cubes": [
+                        {
+                            "origin": [-4, 0, -4],
+                            "size": [8, 10, 8],
+                            "inflate": 0.5,
+                            "faces": {
+                                "north": {"uv": [8, 8, 16, 18]},
+                                "south": {"uv": [24, 8, 32, 18]},
+                                "east": {"uv": [0, 8, 8, 18]},
+                                "west": {"uv": [16, 8, 24, 18]},
+                                "up": {"uv": [8, 0, 16, 8]},
+                                "down": {"uv": [16, 0, 24, 8]}
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "cap",
+                    "parent": "root",
+                    "pivot": [0, 10, 0],
+                    "rotation": [15, 0, 0],
+                    "cubes": [
+                        {
+                            "origin": [-2, 10, -2],
+                            "size": [4, 4, 4],
+                            "faces": {
+                                "north": {"uv": [0, 0, 4, 4]}
+                            }
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let part = ModelPart::from_astemir_json(json).expect("valid astemirmodel json");
+        assert_eq!(part.polygons.len(), 6);
+        assert_eq!(part.children.len(), 1);
+        assert_eq!(part.children[0].0, "cap");
+        assert!((part.children[0].1.pose[3] - 15.0f32.to_radians()).abs() < 1.0e-5);
+        for poly in &part.polygons {
+            for v in poly {
+                assert!((0.0..=1.0).contains(&v[3]));
+                assert!((0.0..=1.0).contains(&v[4]));
+            }
+        }
+
+        let world = World::new(BlockStateId(0), 1);
+        let sprites = HashMap::from([
+            (
+                "ec_ad:block/lushsaur_egg".to_owned(),
+                Rect {
+                    u0: 0.0,
+                    v0: 0.0,
+                    u1: 0.5,
+                    v1: 0.5,
+                    w: 64,
+                    h: 64,
+                },
+            ),
+            (
+                "ec_ad:block/lushsaur_egg_e".to_owned(),
+                Rect {
+                    u0: 0.5,
+                    v0: 0.5,
+                    u1: 1.0,
+                    v1: 1.0,
+                    w: 64,
+                    h: 64,
+                },
+            ),
+        ]);
+        let mut scene = sign_scene!(&world, &sprites, &test_glyph);
+        scene.camera = DVec3::new(1.0, 64.0, 1.0);
+        let renderer = BlockEntityRenderer::default();
+        let mut out_a = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0; 3],
+                0,
+                "ec_ad:lushsaur_egg",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut out_a,
+            );
+            assert!(ctx.emit_model_part(
+                &part,
+                "ec_ad:block/lushsaur_egg",
+                &|_, _| {},
+                0xFFFFFF,
+                false,
+                Some("ec_ad:block/lushsaur_egg_e"),
+            ));
+        }
+        // 7 faces * 2 passes (base + glow) * 4 verts = 56.
+        assert_eq!(out_a.len(), 56);
+        assert!(out_a.iter().any(|v| v.light == FULL_BRIGHT));
+
+        let mut out_b = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0; 3],
+                0,
+                "ec_ad:lushsaur_egg",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut out_b,
+            );
+            assert!(ctx.emit_model_part(
+                &part,
+                "ec_ad:block/lushsaur_egg",
+                &|name, pose| {
+                    if name == "cap" {
+                        pose[1] -= 4.0;
+                    }
+                },
+                0xFFFFFF,
+                false,
+                None,
+            ));
+        }
+        assert_eq!(out_b.len(), 28);
+        assert_ne!(out_a[48].pos, out_b[24].pos);
+    }
+
+    #[test]
+    fn mod_ber_breaking_and_item_state_hooks_integrate() {
+        struct BreakingAndStateBer;
+        impl ModBlockEntityRenderer for BreakingAndStateBer {
+            fn render(&self, _ctx: &mut ModBerContext<'_, '_, '_>) {}
+            fn render_item_state(&self, ctx: &mut ModBerContext<'_, '_, '_>) {
+                ctx.emit_quad(
+                    "mod:state",
+                    [
+                        [0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                        [1.0, 1.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    ],
+                    [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+                    0xFFFF_FFFF,
+                    false,
+                    0,
+                    false,
+                );
+            }
+            fn render_breaking(&self, ctx: &mut ModBerContext<'_, '_, '_>) -> bool {
+                ctx.emit_quad(
+                    "mod:state",
+                    [
+                        [0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                        [1.0, 1.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    ],
+                    [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+                    0xFFFF_FFFF,
+                    false,
+                    0,
+                    false,
+                )
+            }
+        }
+
+        let (reg, [air, waystone, _, _]) = test_mod_registry();
+        let renderer = BlockEntityRenderer::default();
+        renderer.register_mod_renderer(
+            ModBerMatcher::BlockId("waystones:andesite_waystone".into()),
+            Arc::new(BreakingAndStateBer),
+            Some(&reg),
+        );
+        let world = World::new(air, 1);
+        let sprites = HashMap::from([(
+            "mod:state".to_owned(),
+            Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 16,
+                h: 16,
+            },
+        )]);
+        let mut scene = sign_scene!(&world, &sprites, &test_glyph);
+        scene.camera = DVec3::new(1.0, 64.0, 1.0);
+
+        let mut state_out = Vec::new();
+        renderer.render_state(&scene, waystone.0, Mat4::IDENTITY, 0xFF, &mut state_out);
+        assert_eq!(state_out.len(), 4);
+
+        let mut break_out = Vec::new();
+        let stage = crate::breaking::CrackSprite {
+            solid: [0.1, 0.2, 0.2, 0.2],
+            translucent: [0.1, 0.2, 0.2, 0.2],
+        };
+        renderer.render_breaking(&scene, [1, 64, 1], waystone.0, stage, &mut break_out);
+        assert_eq!(break_out.len(), 4);
+        assert!(break_out.iter().all(|v| v.layer == 11));
+    }
+
+    #[test]
+    fn mod_ber_render_breaking_falls_back_to_block_entity_id() {
+        use crate::chunk::block_entity::ModBlockEntityFields;
+
+        struct EntityBreakingBer {
+            should_crack: bool,
+            seen_block_id: Arc<Mutex<Option<String>>>,
+            seen_crumbling: Arc<Mutex<Option<bool>>>,
+        }
+        impl ModBlockEntityRenderer for EntityBreakingBer {
+            fn render(&self, _ctx: &mut ModBerContext<'_, '_, '_>) {}
+            fn render_breaking(&self, ctx: &mut ModBerContext<'_, '_, '_>) -> bool {
+                *self.seen_block_id.lock().unwrap() = Some(ctx.block_id.to_owned());
+                *self.seen_crumbling.lock().unwrap() = Some(ctx.crumbling);
+                if !self.should_crack {
+                    return false;
+                }
+                ctx.emit_quad(
+                    "mod:egg",
+                    [
+                        [0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                        [1.0, 1.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    ],
+                    [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+                    0xFFFF_FFFF,
+                    false,
+                    0,
+                    false,
+                )
+            }
+        }
+
+        let (reg, [air, _, _, egg]) = test_mod_registry();
+        let renderer = BlockEntityRenderer::default();
+        let seen_id = Arc::new(Mutex::new(None));
+        let seen_crumbling = Arc::new(Mutex::new(None));
+        renderer.register_mod_renderer(
+            ModBerMatcher::BlockEntityId("ec_ad:lushsaur_egg".into()),
+            Arc::new(EntityBreakingBer {
+                should_crack: true,
+                seen_block_id: seen_id.clone(),
+                seen_crumbling: seen_crumbling.clone(),
+            }),
+            Some(&reg),
+        );
+        renderer.register_mod_renderer(
+            ModBerMatcher::BlockEntityId("ec_ad:no_crack_egg".into()),
+            Arc::new(EntityBreakingBer {
+                should_crack: false,
+                seen_block_id: Arc::new(Mutex::new(None)),
+                seen_crumbling: Arc::new(Mutex::new(None)),
+            }),
+            Some(&reg),
+        );
+        assert!(!renderer.renders(egg.0));
+
+        let mut world = World::new(air, 1);
+        world.block_entities.insert(
+            (1, 64, 1),
+            BlockEntity::Mod(Box::new(ModBlockEntity::new(
+                "ec_ad:lushsaur_egg".into(),
+                ModBlockEntityFields::default(),
+            ))),
+        );
+        world.block_entities.insert(
+            (2, 64, 2),
+            BlockEntity::Mod(Box::new(ModBlockEntity::new(
+                "ec_ad:no_crack_egg".into(),
+                ModBlockEntityFields::default(),
+            ))),
+        );
+        let sprites = HashMap::from([(
+            "mod:egg".to_owned(),
+            Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 16,
+                h: 16,
+            },
+        )]);
+        let mut scene = sign_scene!(&world, &sprites, &test_glyph);
+        scene.camera = DVec3::new(1.0, 64.0, 1.0);
+        let stage = crate::breaking::CrackSprite {
+            solid: [0.1, 0.2, 0.2, 0.2],
+            translucent: [0.1, 0.2, 0.2, 0.2],
+        };
+
+        let mut break_out = Vec::new();
+        renderer.render_breaking(&scene, [1, 64, 1], egg.0, stage, &mut break_out);
+        assert_eq!(
+            seen_id.lock().unwrap().as_deref(),
+            Some("ec_ad:lushsaur_egg")
+        );
+        assert_eq!(*seen_crumbling.lock().unwrap(), Some(true));
+        assert_eq!(break_out.len(), 4);
+        assert!(break_out.iter().all(|v| v.layer == 11));
+
+        let mut no_crack_out = Vec::new();
+        renderer.render_breaking(&scene, [2, 64, 2], egg.0, stage, &mut no_crack_out);
+        assert!(no_crack_out.is_empty());
+    }
+
+    #[test]
+    fn mod_ber_emit_world_text_preserves_background_alpha() {
+        let world = World::new(BlockStateId(0), 1);
+        let sprites = HashMap::new();
+        let font = Font::metrics(&ResourceSource::default());
+        let mut scene = sign_scene!(&world, &sprites, &test_glyph);
+        scene.font = Some(&font);
+        let renderer = BlockEntityRenderer::default();
+
+        let mut out = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0; 3],
+                0,
+                "waystones:sharestone",
+                &[],
+                Mat4::IDENTITY,
+                0x20,
+                diffuse_lights(false),
+                false,
+                &mut out,
+            );
+            ctx.emit_world_text(
+                &Text::literal("Hi"),
+                &ModTextOptions {
+                    background: Some(0x4012_3456),
+                    ..Default::default()
+                },
+            );
+        }
+        assert_eq!(out.len(), 4);
+        assert_eq!(out[0].color, pack_color(0x12_3456, 0x40, 1.0));
+        assert!(out.iter().all(|v| v.color == 0x4056_3412));
+    }
+
+    #[test]
+    fn mod_ber_emit_item_spin_wraps_smoothly_and_culls_back_faces() {
+        let world = World::new(BlockStateId(0), 1);
+        let sprites = HashMap::from([(
+            "waystones:item/warp_stone".to_owned(),
+            Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 16,
+                h: 16,
+            },
+        )]);
+        let renderer = BlockEntityRenderer::default();
+        let mut opts = ModItemOptions {
+            sprite: "waystones:item/warp_stone",
+            stack: None,
+            offset: Vec3::ZERO,
+            rotation_deg: Vec3::ZERO,
+            bob_amplitude: 0.0,
+            bob_speed: 0.0,
+            spin_deg_per_tick: 0.25,
+            scale: Vec3::ONE,
+            tint: 0xFFFF_FFFF,
+            full_bright: true,
+            glint: None,
+        };
+
+        let mut scene719 = sign_scene!(&world, &sprites, &test_glyph);
+        scene719.game_time = 719;
+        let mut out719 = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene719,
+                [0; 3],
+                0,
+                "waystones:sharestone",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut out719,
+            );
+            assert!(ctx.emit_item(&opts));
+        }
+
+        let mut scene720 = sign_scene!(&world, &sprites, &test_glyph);
+        scene720.game_time = 720;
+        let mut out720 = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene720,
+                [0; 3],
+                0,
+                "waystones:sharestone",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut out720,
+            );
+            assert!(ctx.emit_item(&opts));
+        }
+        assert_eq!(out719.len(), 8);
+        assert_eq!(out720.len(), 8);
+
+        let expected719 = Mat4::from_rotation_y((-179.75_f32).to_radians())
+            .transform_point3(Vec3::new(-0.5, 0.5, 0.0));
+        let expected720 = Mat4::from_rotation_y((-180.0_f32).to_radians())
+            .transform_point3(Vec3::new(-0.5, 0.5, 0.0));
+        assert!((Vec3::from_array(out719[0].pos) - expected719).length() < 1.0e-5);
+        assert!((Vec3::from_array(out720[0].pos) - expected720).length() < 1.0e-5);
+
+        assert!(out720.iter().all(|v| crate::mesher::culls_back(v.normal)));
+        assert!(out720.iter().all(|v| v.normal == CULL_BACK));
+        let face_normal = |quad: &[Vertex]| {
+            let p = |i: usize| Vec3::from_array(quad[i].pos);
+            (p(1) - p(0)).cross(p(2) - p(0)).normalize()
+        };
+        let n_front = face_normal(&out720[..4]);
+        let n_back = face_normal(&out720[4..]);
+        assert!(n_front.dot(n_back) < -0.99);
+
+        opts.full_bright = false;
+        let mut shaded_out = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene720,
+                [0; 3],
+                0,
+                "waystones:sharestone",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut shaded_out,
+            );
+            assert!(ctx.emit_item(&opts));
+        }
+        assert!(
+            shaded_out
+                .iter()
+                .all(|v| crate::mesher::culls_back(v.normal)
+                    && v.normal[3] == crate::mesher::SHADED_CULL_W)
+        );
+    }
+
+    #[test]
+    fn mod_ber_astemir_json_rejects_cycles_and_respects_visibility_and_face_rotation() {
+        let self_cycle = br#"{"bones":[{"name":"a","parent":"a"}]}"#;
+        assert!(AstemirBlockModel::from_json(self_cycle).is_err());
+
+        let two_cycle = br#"{"bones":[{"name":"a","parent":"b"},{"name":"b","parent":"a"}]}"#;
+        assert!(AstemirBlockModel::from_json(two_cycle).is_err());
+
+        let detached_cycle =
+            br#"{"bones":[{"name":"root"},{"name":"a","parent":"b"},{"name":"b","parent":"a"}]}"#;
+        assert!(AstemirBlockModel::from_json(detached_cycle).is_err());
+
+        let dup_bones = br#"{"bones":[{"name":"a"},{"name":"a","parent":"a"}]}"#;
+        assert!(AstemirBlockModel::from_json(dup_bones).is_err());
+
+        let json = br#"{
+            "texture_width": 16,
+            "texture_height": 16,
+            "bones": [
+                {
+                    "name": "egg_root",
+                    "pivot": [0, 0, 0],
+                    "cubes": [
+                        {
+                            "origin": [-2, 0, -2],
+                            "size": [4, 4, 4],
+                            "faces": {
+                                "north": {"uv": [0, 0, 8, 8], "rotation": 90}
+                            }
+                        },
+                        {
+                            "origin": [-1, 0, -1],
+                            "size": [2, 2, 2],
+                            "visible": false,
+                            "faces": {
+                                "north": {"uv": [0, 0, 4, 4]},
+                                "south": {"uv": [0, 0, 4, 4]}
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "hidden_bone",
+                    "parent": "egg_root",
+                    "visible": false,
+                    "cubes": [
+                        {
+                            "origin": [-1, 0, -1],
+                            "size": [2, 2, 2],
+                            "faces": {
+                                "up": {"uv": [0, 0, 4, 4]}
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "child_under_hidden",
+                    "parent": "hidden_bone",
+                    "cubes": [
+                        {
+                            "origin": [-1, 0, -1],
+                            "size": [2, 2, 2],
+                            "faces": {
+                                "down": {"uv": [0, 0, 4, 4]}
+                            }
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let model = AstemirBlockModel::from_json(json).expect("valid astemirmodel");
+        assert_eq!(model.root_name, "egg_root");
+        assert_eq!(model.root.polygons.len(), 1);
+        assert!(model.root.children.is_empty());
+        let uv_quad: [[f32; 2]; 4] = model.root.polygons[0].map(|v| [v[3], v[4]]);
+        assert_eq!(uv_quad, [[0.5, 0.5], [0.5, 0.0], [0.0, 0.0], [0.0, 0.5]]);
+
+        let world = World::new(BlockStateId(0), 1);
+        let sprites = HashMap::from([(
+            "ec_ad:block/test_egg".to_owned(),
+            Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 16,
+                h: 16,
+            },
+        )]);
+        let scene = sign_scene!(&world, &sprites, &test_glyph);
+        let renderer = BlockEntityRenderer::default();
+        let seen_names = Arc::new(Mutex::new(Vec::new()));
+        let seen_clone = seen_names.clone();
+        let mut out = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0; 3],
+                0,
+                "ec_ad:test_egg",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut out,
+            );
+            assert!(ctx.emit_astemir_model(
+                &model,
+                "ec_ad:block/test_egg",
+                &|name, _| seen_clone.lock().unwrap().push(name.to_owned()),
+                0xFFFF_FFFF,
+                false,
+                None,
+            ));
+        }
+        assert_eq!(out.len(), 4);
+        assert_eq!(seen_names.lock().unwrap().as_slice(), ["egg_root"]);
+
+        let wrapped = ModelPart::from_astemir_json(json).expect("wrapped part");
+        let seen_wrapped = Arc::new(Mutex::new(Vec::new()));
+        let seen_wrapped_clone = seen_wrapped.clone();
+        let mut out_wrapped = Vec::new();
+        {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0; 3],
+                0,
+                "ec_ad:test_egg",
+                &[],
+                Mat4::IDENTITY,
+                0xF0,
+                diffuse_lights(false),
+                false,
+                &mut out_wrapped,
+            );
+            assert!(ctx.emit_model_part(
+                &wrapped,
+                "ec_ad:block/test_egg",
+                &|name, _| seen_wrapped_clone.lock().unwrap().push(name.to_owned()),
+                0xFFFF_FFFF,
+                false,
+                None,
+            ));
+        }
+        assert_eq!(out_wrapped.len(), 4);
+        assert!(seen_wrapped.lock().unwrap().iter().any(|n| n == "egg_root"));
+    }
+
+    #[test]
+    fn mod_ber_dynamic_bounds_uses_passed_state_and_entity_fallback() {
+        use crate::chunk::block_entity::ModBlockEntityFields;
+
+        struct StateAwareBoundsBer;
+        impl ModBlockEntityRenderer for StateAwareBoundsBer {
+            fn render(&self, ctx: &mut ModBerContext<'_, '_, '_>) {
+                ctx.emit_quad(
+                    "mod:state",
+                    [
+                        [0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                        [1.0, 1.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    ],
+                    [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+                    0xFFFF_FFFF,
+                    false,
+                    0,
+                    false,
+                );
+            }
+
+            fn bounds(&self, pos: [i32; 3], state: u32) -> (DVec3, DVec3) {
+                let [x, y, z] = pos.map(f64::from);
+                (
+                    DVec3::new(x, y, z),
+                    DVec3::new(x + 1.0, y + 1.0 + f64::from(state) * 2.0, z + 1.0),
+                )
+            }
+        }
+
+        let (reg, [air, waystone, _, egg]) = test_mod_registry();
+        let renderer = BlockEntityRenderer::default();
+        renderer.register_mod_renderer(
+            ModBerMatcher::BlockId("waystones:andesite_waystone".into()),
+            Arc::new(StateAwareBoundsBer),
+            Some(&reg),
+        );
+        renderer.register_mod_renderer(
+            ModBerMatcher::BlockEntityId("ec_ad:lushsaur_egg".into()),
+            Arc::new(StateAwareBoundsBer),
+            Some(&reg),
+        );
+
+        let mut world = World::new(air, 1);
+        world.block_entities.insert(
+            (1, 64, 1),
+            BlockEntity::Mod(Box::new(ModBlockEntity::new(
+                "ec_ad:lushsaur_egg".into(),
+                ModBlockEntityFields::default(),
+            ))),
+        );
+        let sprites = HashMap::from([(
+            "mod:state".to_owned(),
+            Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 16,
+                h: 16,
+            },
+        )]);
+        let seen_bounds = Arc::new(Mutex::new(None));
+        let seen_bounds_clone = seen_bounds.clone();
+        let vis = |pos: [i32; 3], state: u32, lo: DVec3, hi: DVec3| {
+            *seen_bounds_clone.lock().unwrap() = Some((pos, state, lo, hi));
+            true
+        };
+        let mut scene = sign_scene!(&world, &sprites, &test_glyph);
+        scene.camera = DVec3::new(1.0, 64.0, 1.0);
+        scene.dynamic_visible = Some(&vis);
+
+        let mut out = Vec::new();
+        renderer.render(&scene, [([0, 64, 0], waystone.0)].iter(), &mut out);
+        assert_eq!(out.len(), 4);
+        let (pos, state, lo, hi) = seen_bounds.lock().unwrap().unwrap();
+        assert_eq!(pos, [0, 64, 0]);
+        assert_eq!(state, waystone.0);
+        assert_eq!(lo, DVec3::new(0.0, 64.0, 0.0));
+        assert_eq!(hi, DVec3::new(1.0, 65.0 + f64::from(waystone.0) * 2.0, 1.0));
+
+        let (be_lo, be_hi) = renderer.dynamic_bounds(&scene, [1, 64, 1], egg.0, &Kind::None, None);
+        assert_eq!(be_lo, DVec3::new(1.0, 64.0, 1.0));
+        assert_eq!(be_hi, DVec3::new(2.0, 65.0 + f64::from(egg.0) * 2.0, 2.0));
     }
 }
 
