@@ -59,6 +59,22 @@ pub const INTEREST: usize = 0;
 pub const SHAKE: usize = 1;
 
 pub fn register(m: &mut Mob) {
+    if m.kind.id == "ec_ad:archie" {
+        let g = &mut m.ai.goals;
+        g.add(1, Float);
+        g.add(2, SitWhenOrdered);
+        g.add(3, MeleeAttack::new(1.0, true));
+        g.add(4, FollowOwner::new(1.0, 10.0, 2.0));
+        g.add(5, Stroll::avoiding_water(1.0));
+        g.add(6, LookAtPlayer::new(8.0));
+        g.add(7, RandomLookAround::default());
+        m.ai.targets.add(1, OwnerHurtBy { timestamp: 0 });
+        m.ai.targets.add(2, OwnerHurt { timestamp: 0 });
+        m.ai.targets.add(3, HurtByTarget::new().alert());
+        m.ai.targets
+            .add(4, NearestTarget::player(true).when(angry_at_player));
+        return;
+    }
     m.extra.color = RED;
     let food = m.kind.food.clone();
     let g = &mut m.ai.goals;
@@ -749,7 +765,7 @@ pub fn interest_tick(m: &mut Mob) {
 /// `Wolf.tick` / `aiStep`: anger, begging tilt and shaking off water.
 pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     update_persistent_anger(m, w);
-    if !m.alive() {
+    if !m.alive() || m.kind.id == "ec_ad:archie" {
         return;
     }
     interest_tick(m);

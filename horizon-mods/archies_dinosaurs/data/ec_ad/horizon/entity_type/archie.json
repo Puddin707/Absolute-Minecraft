@@ -1,8 +1,15 @@
 {
-  "template": "minecraft:villager",
+  "template": "minecraft:wolf",
   "attributes": {
     "minecraft:max_health": 40,
     "minecraft:movement_speed": 0.35,
-    "minecraft:follow_range": 32
+    "minecraft:follow_range": 32,
+    "minecraft:attack_damage": 4
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "minecraft:entity.villager.hurt",
+    "death": "minecraft:entity.villager.death",
+    "step": "none"
   }
 }
