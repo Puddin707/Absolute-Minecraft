@@ -2560,18 +2560,21 @@ fn hide_state_bones(m: &Mob, compiled: &CompiledAstemir, p: &mut Poses) {
             }
         }
         "ec_ad:sculksaur" => {
-            let popped = m.extra.ints[2].clamp(0, 6);
+            // Exact 6-bit wart-group bitmask (`SculksaurEntity.DATA_WARTS`): bit `g` set = group popped.
+            let popped_mask = m.extra.ints[2] & 0x3F;
             const WART_GROUPS: [&[&str]; 6] = [
                 &["wart1", "wart2", "wart3"],
                 &["wart4", "wart5"],
                 &["wart6", "wart7"],
-                &["wart8", "wart9"],
-                &["wart10", "wart11", "wart12"],
+                &["wart8", "wart9", "wart10"],
+                &["wart11", "wart12"],
                 &["wart13", "wart14"],
             ];
-            for group in WART_GROUPS.iter().take(popped as usize) {
-                for bone in *group {
-                    p.visible(bone, false);
+            for (g, group) in WART_GROUPS.iter().enumerate() {
+                if (popped_mask & (1 << g)) != 0 {
+                    for bone in *group {
+                        p.visible(bone, false);
+                    }
                 }
             }
         }
@@ -3623,7 +3626,7 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
     let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
     let base_w = (1.0 - action_w).clamp(0.0, 1.0);
     let state = m.extra.ints[0];
-    let popped_warts = m.extra.ints[2].clamp(0, 6);
+    let popped_warts = (m.extra.ints[2] & 0x3F).count_ones();
     let run_clip = match popped_warts {
         0 => "animation.ec_ad.sculksaur.run1",
         1..=3 => "animation.ec_ad.sculksaur.run2",

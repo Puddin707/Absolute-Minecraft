@@ -115,16 +115,16 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) last_sneak_tap_tick: i64,
     /// Collected stamps (`spot_*`, `tame_*`, `kill_*`, `master_*`).
     pub(crate) stamps: HashSet<String>,
-    /// `SculksaurHandler`: ticks a Warden has been active near the player & spawn cooldown.
-    pub(crate) warden_bait_ticks: u32,
+    /// `SculksaurHandler`: per-Warden random spawn age threshold (`600..=1800`) & 18000t spawn cooldown.
+    pub(crate) warden_spawn_thresholds: HashMap<u32, u32>,
     pub(crate) sculksaur_spawn_cooldown: u32,
     /// `SculksaurEmerging`: active ground-eruption animations `mob_id -> (remaining_ticks, surface_y, target_warden)`.
     pub(crate) sculksaur_emerging: HashMap<u32, (u16, f64, Option<u32>)>,
     /// `ArchieHandler`: natural spawn timer and ambient speech cooldown.
     pub(crate) archie_spawn_timer: u32,
     pub(crate) archie_chatter_cooldown: u32,
-    /// Fueled placed Totems: block pos -> (totem_block_id, remaining_ticks).
-    pub(crate) active_totems: HashMap<[i32; 3], (String, u32)>,
+    /// Cached map of all `powered=true` `ec_ad:*_totem` `BlockStateId.0` -> `(effect_id, amplifier)` for O(sections) 40m scans.
+    pub(crate) powered_totem_states: Option<HashMap<u32, (&'static str, i32)>>,
     /// `SculkraptorNestEntity` proximity-trip cooldown: `(nest_mob_id, player_uuid) -> last_trip_game_time`.
     pub(crate) nest_trips: HashMap<(u32, [i32; 4]), i64>,
     /// `BlockEntitySculkraptorEgg`: placed `ec_ad:sculkraptor_egg` pos -> placing player's UUID.
@@ -259,7 +259,8 @@ fn is_ec_ad_mount_species(id: &str) -> bool {
     )
 }
 
-/// Returns `(species_short, dino_id, fuel_item, aura_a, aura_b, sound_id, required_stamps)`.
+/// Exact `ADBlocks.java` 7 Totem specs:
+/// `(species_short, dino_id, fuel_item, effect_id, amplifier, sound_id, entity_lang_key)`.
 fn totem_spec(
     id: &str,
 ) -> Option<(
@@ -267,73 +268,73 @@ fn totem_spec(
     &'static str,
     &'static str,
     &'static str,
+    i32,
     &'static str,
     &'static str,
-    usize,
 )> {
     match id {
         "ec_ad:lush_totem" => Some((
             "lushsaur",
             "ec_ad:lushsaur",
             "ec_ad:lush_core",
-            "resistance",
-            "regeneration",
+            "haste",
+            0,
             "ec_ad:mob.lushsaur.idle",
-            3,
+            "entity.ec_ad.lushsaur",
         )),
         "ec_ad:tropic_totem" => Some((
             "therimoss",
             "ec_ad:therimoss",
             "ec_ad:mossy_claw",
-            "speed",
             "ec_ad:hunger_reduction",
+            255,
             "ec_ad:mob.therimoss.idle",
-            3,
+            "entity.ec_ad.therimoss",
         )),
         "ec_ad:burning_totem" => Some((
             "obsidiceratops",
             "ec_ad:obsidiceratops",
             "ec_ad:obsidian_horn",
             "fire_resistance",
-            "strength",
+            0,
             "ec_ad:mob.obsidiceratops.idle",
-            3,
+            "entity.ec_ad.obsidiceratops",
         )),
         "ec_ad:tidal_totem" => Some((
             "coralosaur",
             "ec_ad:coralosaur",
             "ec_ad:coral_rib",
             "water_breathing",
-            "conduit_power",
+            0,
             "ec_ad:mob.coralosaur.idle",
-            3,
+            "entity.ec_ad.coralosaur",
         )),
         "ec_ad:soaring_totem" => Some((
             "chorusoatl",
             "ec_ad:chorusoatl",
             "ec_ad:chorus_fossil",
-            "slow_falling",
             "ec_ad:fall_negation",
+            0,
             "ec_ad:mob.chorusoatl.idle",
-            3,
+            "entity.ec_ad.chorusoatl",
         )),
         "ec_ad:echo_totem" => Some((
             "sculkraptor",
             "ec_ad:sculkraptor",
             "ec_ad:raptor_talon",
-            "night_vision",
-            "speed",
+            "strength",
+            0,
             "ec_ad:mob.sculkraptor.idle",
-            3,
+            "entity.ec_ad.sculkraptor",
         )),
         "ec_ad:fearful_totem" => Some((
             "sculksaur",
             "ec_ad:sculksaur",
             "ec_ad:sculk_toxin",
-            "strength",
             "resistance",
+            0,
             "ec_ad:mob.sculksaur.idle",
-            2,
+            "entity.ec_ad.sculksaur",
         )),
         _ => None,
     }
@@ -1147,6 +1148,12 @@ impl Game<'_> {
         n
     }
 
+    /// Whether the player holds `ec_ad:master_<species>` mastery (`TotemItem.place`),
+    /// checking the full mastery advancement (`spot`, `kill`, `tame`, + 4 armor pieces).
+    pub(crate) fn ec_ad_has_mastery(&self, species: &str) -> bool {
+        self.ec_ad_has_stamp(&format!("master_{species}"))
+    }
+
     /// Awards a dinosaur stamp (`spot_*`, `tame_*`, `kill_*`), grants its real advancement,
     /// and forwards the matching criterion (`spot`/`tame`/`kill`) onto `ec_ad:master_<species>`
     /// so crafting the species' gear completes mastery exactly as in the PC Java mod.
@@ -1392,7 +1399,7 @@ impl Game<'_> {
         let bpos = hit.pos;
         let state = self.world.block(bpos[0], bpos[1], bpos[2]);
         let bname = self.res.facts().get(state).name.to_string();
-        if let Some((_sp, _dino, _fuel, _a, _b, sound_id, _req)) = totem_spec(&bname) {
+        if let Some((_sp, _dino, _fuel, _eff, _amp, sound_id, _lang)) = totem_spec(&bname) {
             let at = [
                 bpos[0] as f64 + 0.5,
                 bpos[1] as f64 + 0.9,
@@ -1612,26 +1619,22 @@ impl Game<'_> {
                     }
                 }
             }
-            if let Some((_species, dino_id, fuel_item, aura_a, aura_b, sound_id, _req)) =
+            // `TotemBlock.useItemOn`: permanently power an unpowered Totem with its species fuel tag.
+            if let Some((_species, _dino_id, fuel_item, effect_id, amplifier, sound_id, _lang)) =
                 totem_spec(&block_name)
                 && &*stack.item == fuel_item
+                && self.ec_ad_block_property(cur_state, "powered") != Some("true")
             {
                 if self.remote.is_some() {
                     return Ok(true);
                 }
-                if !self.creative {
-                    self.consume_held();
-                }
-                let at = [
-                    hit.pos[0] as f64 + 0.5,
-                    hit.pos[1] as f64 + 1.0,
-                    hit.pos[2] as f64 + 0.5,
-                ];
-                // Flip blockstate `powered=true` (emits light level 5, matching `TotemBlock.java`).
                 if let Some(powered_state) =
                     self.ec_ad_block_with_property(cur_state, "powered", "true")
                     && powered_state != cur_state
                 {
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.with_level(|b, level, ticks| {
                         b.set_block(
                             level,
@@ -1641,54 +1644,36 @@ impl Game<'_> {
                             276,
                         );
                     });
+                    let at = [
+                        hit.pos[0] as f64 + 0.5,
+                        hit.pos[1] as f64 + 1.0,
+                        hit.pos[2] as f64 + 0.5,
+                    ];
+                    self.potions.effects.add(EffectInstance {
+                        ambient: true,
+                        ..EffectInstance::new(effect_id, 300, amplifier)
+                    });
+                    self.emit_sound(sound_id, at, 1.3, 1.0);
+                    self.emit_sound("minecraft:block.beacon.activate", at, 1.0, 1.15);
+                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.8, 12);
+                    self.spawn_mob_particles(ParticleType::Enchant, at, 1.0, 18);
+                    self.swing_arm();
+                    return Ok(true);
                 }
-                self.archies_dinosaurs
-                    .active_totems
-                    .insert(hit.pos, (block_name.clone(), 4800));
-                self.potions.effects.add(EffectInstance {
-                    ambient: true,
-                    ..EffectInstance::new(aura_a, 300, 0)
-                });
-                self.potions.effects.add(EffectInstance {
-                    ambient: true,
-                    ..EffectInstance::new(aura_b, 300, 0)
-                });
-                self.emit_sound(sound_id, at, 1.3, 1.0);
-                self.emit_sound("minecraft:block.beacon.activate", at, 1.0, 1.15);
-                self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.8, 12);
-                self.spawn_mob_particles(ParticleType::Enchant, at, 1.0, 18);
-                // Attract & highlight nearby dinosaurs of this Totem's species.
-                if self.remote.is_none() {
-                    let tpos = Vec3::new(at[0], at[1], at[2]);
-                    for m in &mut self.mobs {
-                        if m.kind.id == dino_id
-                            && m.alive()
-                            && !m.removed
-                            && m.position.distance_squared(tpos) <= 4096.0
-                        {
-                            m.add_effect("glowing", 240, 0);
-                            let dx = tpos.x - m.position.x;
-                            let dz = tpos.z - m.position.z;
-                            let d = (dx * dx + dz * dz).sqrt().max(1.0);
-                            m.velocity.x += (dx / d) * 0.25;
-                            m.velocity.z += (dz / d) * 0.25;
-                        }
-                    }
-                }
-                self.swing_arm();
-                return Ok(true);
             }
         }
 
-        // 2. Totem placement stamp check (`TotemItem`): require all species stamps in survival.
+        // 2. Totem placement mastery check (`TotemItem.place`): requires `ec_ad:master_<species>` in survival.
         if block_hit.is_some()
             && !self.creative
-            && let Some((species, _dino_id, _fuel, _a, _b, _snd, req)) = totem_spec(&stack.item)
-            && self.ec_ad_species_stamp_count(species) < req
+            && let Some((species, _dino_id, _fuel, _eff, _amp, _snd, entity_lang_key)) =
+                totem_spec(&stack.item)
+            && !self.ec_ad_has_mastery(species)
         {
+            let dino_name = horizon_client::text::Text::tr(entity_lang_key, &[]).plain();
             self.send_overlay_message(horizon_client::text::Text::tr(
                 "message.ec_ad.totem.cant_place",
-                &[&req],
+                &[&dino_name],
             ));
             if let Some(p) = self.player.as_ref() {
                 self.emit_sound(
@@ -1979,41 +1964,7 @@ impl Game<'_> {
             "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:mob.sculksaur.spawn"),
             "ec_ad:coralosaur_spawn_egg" => ("ec_ad:coralosaur", "ec_ad:mob.coralosaur.idle"),
             "ec_ad:chorusoatl_spawn_egg" => ("ec_ad:chorusoatl", "ec_ad:mob.chorusoatl.idle"),
-            _ => {
-                // Check right-clicking placed Totem blocks for passive blessing!
-                if let Some(hit) = block_hit {
-                    let bpos = hit.pos;
-                    let bname = self
-                        .res
-                        .facts()
-                        .get(self.world.block(bpos[0], bpos[1], bpos[2]))
-                        .name
-                        .clone();
-                    let effect = match &*bname {
-                        "ec_ad:lush_totem" => Some("regeneration"),
-                        "ec_ad:tropic_totem" => Some("speed"),
-                        "ec_ad:burning_totem" => Some("fire_resistance"),
-                        "ec_ad:echo_totem" => Some("night_vision"),
-                        "ec_ad:fearful_totem" => Some("strength"),
-                        "ec_ad:tidal_totem" => Some("water_breathing"),
-                        "ec_ad:soaring_totem" => Some("slow_falling"),
-                        _ => None,
-                    };
-                    if let Some(eff) = effect {
-                        self.potions.effects.add(EffectInstance::new(eff, 1200, 0));
-                        let at = [
-                            bpos[0] as f64 + 0.5,
-                            bpos[1] as f64 + 1.0,
-                            bpos[2] as f64 + 0.5,
-                        ];
-                        self.emit_sound("minecraft:block.amethyst_block.chime", at, 1.0, 1.0);
-                        self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.5, 8);
-                        self.swing_arm();
-                        return Ok(true);
-                    }
-                }
-                return Ok(false);
-            }
+            _ => return Ok(false),
         };
         let Some(hit) = block_hit else {
             return Ok(false);
@@ -2069,43 +2020,8 @@ impl Game<'_> {
             self.mobs[idx].position.z,
         ];
 
-        // ec_ad:sculksaur boss: pop DATA_WARTS (max 3) to harvest sculk_toxin & enrage Sculksaur.
+        // ec_ad:sculksaur boss: untameable; warts are popped by shooting arrows (`PopZitMessage`), not right-clicking.
         if kind_id == "ec_ad:sculksaur" {
-            if self.mobs[idx].extra.ints[2] < 3 {
-                self.mobs[idx].extra.ints[2] += 1;
-                let count = 1 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
-                self.spawn_item(
-                    ItemStack::new("ec_ad:sculk_toxin", count),
-                    at,
-                    [0.0, 0.25, 0.0],
-                    10,
-                );
-                self.emit_sound("ec_ad:mob.sculksaur.wart_pop", at, 1.4, 1.0);
-                self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.8, 10);
-                if held_item == "minecraft:shears" && !self.creative {
-                    self.damage_held(1);
-                }
-                let _ = self.mob_hits_mob(
-                    mob_id,
-                    4.0,
-                    Damage {
-                        kind: DamageKind::MobAttack,
-                        attacker: Some(Who::Player),
-                        from: self
-                            .player
-                            .as_ref()
-                            .map(|p| [p.position.x, p.position.y, p.position.z]),
-                        attacker_species: None,
-                    },
-                );
-                if !self.creative
-                    && let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob_id && m.alive())
-                {
-                    m.ai.target = Some(Who::Player);
-                }
-                self.swing_arm();
-                return Ok(true);
-            }
             return Ok(false);
         }
 
@@ -5927,9 +5843,10 @@ impl Game<'_> {
                         roar_impulses.push((m.id, m.position));
                     }
                 } else if self.remote.is_none() {
-                    // Wart popped -> enraged roar!
-                    if m.extra.ints[2] > ai.prev_warts {
-                        ai.prev_warts = m.extra.ints[2];
+                    // Wart popped (`DATA_WARTS` 6-bit mask) -> enraged roar!
+                    let warts = (m.extra.ints[2] & 0x3F).count_ones() as i32;
+                    if warts > ai.prev_warts {
+                        ai.prev_warts = warts;
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_ROAR, 114);
                         sounds.push(("ec_ad:mob.sculksaur.roar", [m.position.x, m.position.y + 2.0, m.position.z], 2.4, 1.05));
                         roar_impulses.push((m.id, m.position));
@@ -5937,7 +5854,6 @@ impl Game<'_> {
                     if let Some((target, tpos)) = target_info {
                         m.extra.ints[0] = ec_ad_anim::SCULK_CHASING;
                         // Enraged speed boost scaled by popped warts (`run1` -> `run2` -> `run3`).
-                        let warts = m.extra.ints[2].clamp(0, 6);
                         if warts > 0 && active_act == 0 {
                             let dx = tpos.x - m.position.x;
                             let dz = tpos.z - m.position.z;
@@ -6866,8 +6782,278 @@ impl Game<'_> {
         for (sound, at, vol, pitch) in sounds {
             self.emit_sound(sound, at, vol, pitch);
         }
+        self.tick_sculksaur_arrow_wart_raytests();
         self.tick_ec_ad_camera_shakes();
         Ok(())
+    }
+
+    /// Exact bone-raytest wart popping (`ClientUtil.handleArrowTick` + `PopZitMessage.execute`):
+    /// checks the segment `[start, end]` against the world-space positions of all 14 Sculksaur
+    /// wart bones (`wart1..wart14`, mapped to the 6 `WartGroup` bits in `m.extra.ints[2]`).
+    pub(in crate::game) fn try_pop_sculksaur_wart_by_ray(
+        &mut self,
+        mob_id: u32,
+        start: Vec3,
+        end: Vec3,
+        shooter: Option<Who>,
+    ) -> bool {
+        if self.remote.is_some() {
+            return false;
+        }
+        let Some(idx) = self
+            .mobs
+            .iter()
+            .position(|m| m.id == mob_id && m.alive() && !m.removed && m.kind.id == "ec_ad:sculksaur")
+        else {
+            return false;
+        };
+        let popped_mask = self.mobs[idx].extra.ints[2] & 0x3F;
+        if popped_mask == 0x3F {
+            return false;
+        }
+        // Exact Blockbench pivots `(px, py, pz)` from `models/entity/sculksaur.json` mapped to Java `WartGroup` (0..=5).
+        const WART_BONES: &[(usize, [f64; 3])] = &[
+            // WARTS_1 (group 0): wart1, wart2, wart3 (right abdomen)
+            (0, [17.0, 55.7, -41.5]),
+            (0, [17.0, 51.7, -23.5]),
+            (0, [17.0, 63.2, -30.0]),
+            // WARTS_2 (group 1): wart4, wart5 (right leg)
+            (1, [23.0, 35.7, -7.5]),
+            (1, [23.0, 43.2, 2.0]),
+            // WARTS_3 (group 2): wart6, wart7 (right tail1)
+            (2, [11.0, 44.7, 25.5]),
+            (2, [11.0, 52.7, 38.5]),
+            // WARTS_4 (group 3): wart8, wart9, wart10 (left abdomen)
+            (3, [-17.0, 55.7, -41.5]),
+            (3, [-17.0, 63.2, -30.0]),
+            (3, [-17.0, 51.7, -23.5]),
+            // WARTS_5 (group 4): wart11, wart12 (left leg)
+            (4, [-23.0, 35.7, -7.5]),
+            (4, [-23.0, 43.2, 2.0]),
+            // WARTS_6 (group 5): wart13, wart14 (left tail1)
+            (5, [-11.0, 44.7, 25.5]),
+            (5, [-11.0, 52.7, 38.5]),
+        ];
+        let mpos = self.mobs[idx].position;
+        let rad = f64::from(self.mobs[idx].body_yaw.to_radians());
+        let fx = -rad.sin();
+        let fz = rad.cos();
+        let lx = rad.cos();
+        let lz = rad.sin();
+        let seg_x = end.x - start.x;
+        let seg_y = end.y - start.y;
+        let seg_z = end.z - start.z;
+        let seg_len2 = seg_x * seg_x + seg_y * seg_y + seg_z * seg_z;
+        let hit_radius2 = 0.85 * 0.85;
+
+        let mut best: Option<(f64, usize, [f64; 3])> = None;
+        for &(group, [px, py, pz]) in WART_BONES {
+            if (popped_mask & (1 << group)) != 0 {
+                continue;
+            }
+            let local_fwd = -pz / 16.0;
+            let local_right = px / 16.0;
+            let wx = mpos.x + fx * local_fwd - lx * local_right;
+            let wy = mpos.y + py / 16.0;
+            let wz = mpos.z + fz * local_fwd - lz * local_right;
+            let t = if seg_len2 > 1e-8 {
+                (((wx - start.x) * seg_x + (wy - start.y) * seg_y + (wz - start.z) * seg_z)
+                    / seg_len2)
+                    .clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let cx = start.x + seg_x * t - wx;
+            let cy = start.y + seg_y * t - wy;
+            let cz = start.z + seg_z * t - wz;
+            let d2 = cx * cx + cy * cy + cz * cz;
+            if d2 <= hit_radius2 && best.is_none_or(|(bd, _, _)| d2 < bd) {
+                best = Some((d2, group, [wx, wy, wz]));
+            }
+        }
+        let Some((_, group, wart_pos)) = best else {
+            return false;
+        };
+
+        self.mobs[idx].extra.ints[2] |= 1 << group;
+        let remaining_warts = 6 - (self.mobs[idx].extra.ints[2] & 0x3F).count_ones();
+        let count = 1 + self.world.random.next_int_bound(2).unwrap_or(0) as u32;
+        self.spawn_item(
+            ItemStack::new("ec_ad:sculk_toxin", count),
+            wart_pos,
+            [0.0, 0.2, 0.0],
+            10,
+        );
+        self.emit_sound("ec_ad:mob.sculksaur.wart_pop", wart_pos, 1.2, 1.0);
+        self.spawn_mob_particles(ParticleType::SculkSoul, wart_pos, 0.45, 6);
+        self.spawn_mob_particles(ParticleType::ItemSlime, wart_pos, 0.4, 6);
+
+        let valid_shooter = match shooter {
+            Some(Who::Player) if !self.creative => Some(Who::Player),
+            Some(Who::Mob(sid)) if sid != mob_id => Some(Who::Mob(sid)),
+            _ => None,
+        };
+        if remaining_warts == 0
+            && let Some(tgt) = valid_shooter
+        {
+            self.mobs[idx].extra.flag2 = true; // `setEnraged(true)` when all 6 wart groups popped!
+            self.mobs[idx].ai.target = Some(tgt);
+            horizon_client::mobs::citadel::astemir::ec_ad_anim::start_action(
+                &mut self.mobs[idx].extra.ints[3],
+                horizon_client::mobs::citadel::astemir::ec_ad_anim::SCULK_ROAR,
+                114,
+            );
+            self.emit_sound(
+                "ec_ad:mob.sculksaur.roar",
+                [mpos.x, mpos.y + 2.0, mpos.z],
+                2.5,
+                1.05,
+            );
+        } else {
+            horizon_client::mobs::citadel::astemir::ec_ad_anim::start_action(
+                &mut self.mobs[idx].extra.ints[3],
+                horizon_client::mobs::citadel::astemir::ec_ad_anim::SCULK_ROAR,
+                114,
+            );
+            if let Some(tgt) = valid_shooter {
+                self.mobs[idx].ai.target = Some(tgt);
+            }
+        }
+        true
+    }
+
+    /// `ClientUtil.handleArrowTick`: tests in-flight arrows grazing Sculksaur's outer wart bones
+    /// (on the legs, flanks, and tail) so shots to side zits pop them even outside the center AABB.
+    fn tick_sculksaur_arrow_wart_raytests(&mut self) {
+        if self.remote.is_some() || self.creatures.projectiles.is_empty() {
+            return;
+        }
+        let sculksaurs: Vec<(u32, Vec3)> = self
+            .mobs
+            .iter()
+            .filter(|m| {
+                m.kind.id == "ec_ad:sculksaur"
+                    && m.alive()
+                    && !m.removed
+                    && (m.extra.ints[2] & 0x3F) != 0x3F
+            })
+            .map(|m| (m.id, m.position))
+            .collect();
+        if sculksaurs.is_empty() {
+            return;
+        }
+        let mut checks: Vec<(u32, Vec3, Vec3, Option<Who>)> = Vec::new();
+        for p in &self.creatures.projectiles {
+            let is_flying_arrow = matches!(
+                p.kind,
+                horizon_client::projectiles::ProjectileKind::Arrow { .. }
+            ) && !p.stuck
+                && !p.arrow.as_ref().is_some_and(|a| a.in_ground);
+            if !is_flying_arrow {
+                continue;
+            }
+            for &(sid, spos) in &sculksaurs {
+                if p.position.distance_squared(spos) <= 49.0 {
+                    let end = Vec3::new(
+                        p.position.x + p.velocity.x,
+                        p.position.y + p.velocity.y,
+                        p.position.z + p.velocity.z,
+                    );
+                    checks.push((sid, p.position, end, p.owner));
+                }
+            }
+        }
+        for (sid, start, end, owner) in checks {
+            let _ = self.try_pop_sculksaur_wart_by_ray(sid, start, end, owner);
+        }
+    }
+
+    /// `VibrationSystemListenerMixin`: returns true if `who` is wearing the full 4-piece
+    /// Sculksaur Armor set (`ec_ad:sculksaur_{helmet,chestplate,leggings,boots}`), cancelling all
+    /// Sculk Sensor, Calibrated Sensor, Shrieker, Warden, Allay, and Sculksaur vibration events.
+    pub(in crate::game) fn is_wearing_full_sculksaur_armor(&self, who: Option<Who>) -> bool {
+        match who {
+            Some(Who::Player) => self.equipped_ec_ad_armor_set() == Some("sculksaur"),
+            Some(Who::Mob(id)) => self
+                .mobs
+                .iter()
+                .find(|m| m.id == id && m.alive())
+                .is_some_and(|m| {
+                    let eq = m.equipment_stacks();
+                    eq[2].as_ref().is_some_and(|s| &*s.item == "ec_ad:sculksaur_boots")
+                        && eq[3]
+                            .as_ref()
+                            .is_some_and(|s| &*s.item == "ec_ad:sculksaur_leggings")
+                        && eq[4]
+                            .as_ref()
+                            .is_some_and(|s| &*s.item == "ec_ad:sculksaur_chestplate")
+                        && eq[5]
+                            .as_ref()
+                            .is_some_and(|s| &*s.item == "ec_ad:sculksaur_helmet")
+                }),
+            None => false,
+        }
+    }
+
+    /// `SculksaurEntity$VibrationUser`: listens for vibrations within 16 blocks and alerts the Sculksaur.
+    pub(in crate::game) fn sculksaur_listen(
+        &mut self,
+        index: usize,
+        event: &'static str,
+        pos: [f64; 3],
+        source: Option<Who>,
+        stepping_carefully: bool,
+        occluded: bool,
+    ) {
+        use horizon_client::mobs::citadel::astemir::ec_ad_anim;
+        if occluded {
+            return;
+        }
+        let Some(m) = self.mobs.get(index) else {
+            return;
+        };
+        if !m.alive() || m.removed || m.extra.ints[0] == ec_ad_anim::SCULK_EMERGING {
+            return;
+        }
+        let mpos = m.position;
+        let dx = pos[0] - mpos.x;
+        let dy = pos[1] - (mpos.y + 1.8);
+        let dz = pos[2] - mpos.z;
+        if dx * dx + dy * dy + dz * dz > 256.0 {
+            return;
+        }
+        if stepping_carefully && horizon_client::sculk::ignored_when_sneaking(event) {
+            return;
+        }
+        // Ignore vibrations originating from any Sculksaur (self or peer).
+        if let Some(Who::Mob(sid)) = source
+            && self
+                .mobs
+                .iter()
+                .any(|o| o.id == sid && o.kind.id == "ec_ad:sculksaur")
+        {
+            return;
+        }
+        let m = &mut self.mobs[index];
+        if dx * dx + dz * dz > 1e-4 {
+            let yaw = (-dx.atan2(dz)).to_degrees() as f32;
+            m.yaw = yaw;
+            m.body_yaw = yaw;
+            m.head_yaw = yaw;
+        }
+        match source {
+            Some(Who::Player) if !self.creative => {
+                m.ai.target = Some(Who::Player);
+            }
+            Some(Who::Mob(sid)) if sid != m.id => {
+                m.ai.target = Some(Who::Mob(sid));
+            }
+            _ => {
+                m.ai.mov.set_wanted(pos[0], pos[1], pos[2], 1.1);
+            }
+        }
+        let sound_at = [mpos.x, mpos.y + 2.0, mpos.z];
+        self.emit_sound("ec_ad:mob.sculksaur.tendril_clicks", sound_at, 1.2, 1.0);
     }
 
     /// `BlockMixin.handleBlockBreak` (Therimoss tree protection) + placed Sculkraptor egg cleanup.
@@ -7584,51 +7770,98 @@ impl Game<'_> {
         }
 
         // 1. SculksaurHandler: Warden baiting -> emerge Boss Sculksaur from underground to hunt the Warden.
+        //    Exact Java `SculksaurHandler.trySummon`: Warden age >= random(600..=1800), 18000t global cooldown,
+        //    no alive Sculksaur within 128m, and `SCULKSAUR_STRAT` 5×5 flat sturdy platform (20 tries in ±5 XZ / ±6 Y).
         if self.archies_dinosaurs.sculksaur_spawn_cooldown > 0 {
             self.archies_dinosaurs.sculksaur_spawn_cooldown -= 1;
         }
         if gt % 10 == 0 {
-            let warden = self
+            let live_wardens: Vec<(u32, u32, Vec3)> = self
                 .mobs
                 .iter()
-                .find(|m| {
-                    m.kind.id == "minecraft:warden"
-                        && m.alive()
-                        && !m.removed
-                        && m.position.distance_squared(ppos) <= 4096.0
-                })
-                .map(|m| (m.id, m.position));
-            let has_sculksaur = self.mobs.iter().any(|m| {
-                m.kind.id == "ec_ad:sculksaur"
-                    && m.alive()
-                    && !m.removed
-                    && m.position.distance_squared(ppos) <= 6400.0
-            });
-            if let Some((warden_id, wpos)) = warden
-                && !has_sculksaur
-                && self.archies_dinosaurs.sculksaur_spawn_cooldown == 0
-            {
-                self.archies_dinosaurs.warden_bait_ticks += 10;
-                if self.archies_dinosaurs.warden_bait_ticks >= 200 {
-                    self.archies_dinosaurs.warden_bait_ticks = 0;
-                    self.archies_dinosaurs.sculksaur_spawn_cooldown = 6000;
-                    let surface_y = wpos.y;
-                    let spawn_pos = Vec3::new(wpos.x + 6.0, surface_y - 3.2, wpos.z + 6.0);
-                    if self.spawn_alexs_mob_at("ec_ad:sculksaur", spawn_pos, false)
-                        && let Some(boss) = self.mobs.last_mut()
-                    {
-                        let boss_id = boss.id;
-                        boss.ai.target = Some(Who::Mob(warden_id));
-                        self.archies_dinosaurs
-                            .sculksaur_emerging
-                            .insert(boss_id, (60, surface_y, Some(warden_id)));
+                .filter(|m| m.kind.id == "minecraft:warden" && m.alive() && !m.removed)
+                .map(|m| (m.id, m.age, m.position))
+                .collect();
+            self.archies_dinosaurs
+                .warden_spawn_thresholds
+                .retain(|wid, _| live_wardens.iter().any(|(id, _, _)| id == wid));
+
+            if self.archies_dinosaurs.sculksaur_spawn_cooldown == 0 {
+                for (warden_id, warden_age, wpos) in live_wardens {
+                    let threshold = *self
+                        .archies_dinosaurs
+                        .warden_spawn_thresholds
+                        .entry(warden_id)
+                        .or_insert_with(|| {
+                            600 + self.world.random.next_int_bound(1201).unwrap_or(0) as u32
+                        });
+                    if warden_age < threshold {
+                        continue;
                     }
-                    let at = [spawn_pos.x, surface_y + 0.5, spawn_pos.z];
-                    self.emit_sound("ec_ad:mob.sculksaur.spawn", at, 2.5, 1.0);
-                    self.spawn_mob_particles(ParticleType::SculkSoul, at, 1.4, 16);
+                    let sculksaur_nearby = self.mobs.iter().any(|m| {
+                        m.kind.id == "ec_ad:sculksaur"
+                            && m.alive()
+                            && !m.removed
+                            && m.position.distance_squared(wpos) < 16_384.0
+                    });
+                    if sculksaur_nearby {
+                        continue;
+                    }
+                    let wx = wpos.x.floor() as i32;
+                    let wy = wpos.y.floor() as i32;
+                    let wz = wpos.z.floor() as i32;
+                    let mut chosen: Option<[i32; 3]> = None;
+                    for _ in 0..20 {
+                        let dx = self.world.random.next_int_bound(11).unwrap_or(5) - 5;
+                        let dy = self.world.random.next_int_bound(13).unwrap_or(6) - 6;
+                        let dz = self.world.random.next_int_bound(11).unwrap_or(5) - 5;
+                        let cx = wx + dx;
+                        let cy = wy + dy;
+                        let cz = wz + dz;
+                        let facts = self.res.facts();
+                        // `SCULKSAUR_STRAT`: 5×5 flat sturdy floor at `cy - 1` with empty air at `cy`.
+                        let mut ok = true;
+                        'plat: for px in -2..=2 {
+                            for pz in -2..=2 {
+                                let floor_s = self.world.block(cx + px, cy - 1, cz + pz);
+                                let above_s = self.world.block(cx + px, cy, cz + pz);
+                                let floor_ok = !facts.is_air(floor_s)
+                                    && facts.get(floor_s).fluid == Fluid::None
+                                    && !facts.get(floor_s).replaceable;
+                                if !floor_ok || !facts.is_air(above_s) {
+                                    ok = false;
+                                    break 'plat;
+                                }
+                            }
+                        }
+                        if ok {
+                            chosen = Some([cx, cy, cz]);
+                            break;
+                        }
+                    }
+                    if let Some([cx, cy, cz]) = chosen {
+                        self.archies_dinosaurs.sculksaur_spawn_cooldown = 18_000;
+                        let surface_y = f64::from(cy);
+                        let spawn_pos = Vec3::new(
+                            f64::from(cx) + 0.5,
+                            surface_y - 3.2,
+                            f64::from(cz) + 0.5,
+                        );
+                        if self.spawn_alexs_mob_at("ec_ad:sculksaur", spawn_pos, false)
+                            && let Some(boss) = self.mobs.last_mut()
+                        {
+                            let boss_id = boss.id;
+                            boss.ai.target = Some(Who::Mob(warden_id));
+                            self.archies_dinosaurs
+                                .sculksaur_emerging
+                                .insert(boss_id, (60, surface_y, Some(warden_id)));
+                        }
+                        let at = [spawn_pos.x, surface_y + 0.5, spawn_pos.z];
+                        self.emit_sound("ec_ad:mob.sculksaur.spawn", at, 2.5, 1.0);
+                        self.spawn_mob_particles(ParticleType::SculkSoul, at, 1.4, 16);
+                        break;
+                    }
                 }
-            } else {
-                self.archies_dinosaurs.warden_bait_ticks = 0;
             }
         }
 
@@ -7747,119 +7980,118 @@ impl Game<'_> {
             }
         }
 
-        // 4. TotemBlockEntity: tick active fueled totems + powered placed totems (40-block / 1600 sq
-        //    range, 80-tick pulse, 300-tick duration, matching `TotemBlock.java`).
-        if gt % 20 == 0 {
-            let mut expired: Vec<[i32; 3]> = Vec::new();
-            let mut pulse_sources: Vec<([i32; 3], &'static str, &'static str)> = Vec::new();
-            let do_pulse = gt % 80 == 0;
-            for (pos, (block_id, rem)) in &mut self.archies_dinosaurs.active_totems {
-                if *rem <= 20 {
-                    expired.push(*pos);
-                    continue;
+        // 4. TotemBlockEntity: exact `TotemBlock.java` 80-tick pulse across the FULL 40-block
+        //    sphere (`1600.0` sq) for all permanently `powered=true` Totems (O(sections) via palette check).
+        if gt % 80 == 0 {
+            if self.archies_dinosaurs.powered_totem_states.is_none() {
+                let mut map = HashMap::new();
+                let len = self.pack.assets.registry.len();
+                for raw in 0..len {
+                    let id = BlockStateId(raw as u32);
+                    if let Some(st) = self.pack.assets.registry.state(id)
+                        && let Some((_sp, _dino, _fuel, eff, amp, _snd, _lang)) =
+                            totem_spec(&st.name)
+                        && st.properties.get("powered").map(String::as_str) == Some("true")
+                    {
+                        map.insert(raw as u32, (eff, amp));
+                    }
                 }
-                *rem -= 20;
-                if do_pulse
-                    && let Some((_sp, _dino_id, _fuel, aura_a, aura_b, _snd, _req)) =
-                        totem_spec(block_id)
-                {
-                    pulse_sources.push((*pos, aura_a, aura_b));
-                }
+                self.archies_dinosaurs.powered_totem_states = Some(map);
             }
-            for k in expired {
-                self.archies_dinosaurs.active_totems.remove(&k);
-                let cur_state = self.world.block(k[0], k[1], k[2]);
-                if let Some(off_state) =
-                    self.ec_ad_block_with_property(cur_state, "powered", "false")
-                    && off_state != cur_state
-                {
-                    self.with_level(|b, level, ticks| {
-                        b.set_block(
-                            level,
-                            ticks,
-                            BlockPos::new(k[0], k[1], k[2]),
-                            off_state,
-                            276,
-                        );
-                    });
-                }
-            }
-            // Scan nearby placed `ec_ad:*_totem` blocks every 80 ticks so `powered=true` totems
-            // persisted across world reloads continue pulsing cleanly.
-            if do_pulse {
-                let mut seen: HashSet<[i32; 3]> = pulse_sources.iter().map(|(p, ..)| *p).collect();
+            let mut pulse_sources: Vec<([i32; 3], &'static str, i32)> = Vec::new();
+            if let Some(powered_map) = self.archies_dinosaurs.powered_totem_states.as_ref()
+                && !powered_map.is_empty()
+            {
+                let mut candidate_chunks: HashSet<(i32, i32)> = HashSet::new();
+                let mut min_y_need = i32::MAX;
+                let mut max_y_need = i32::MIN;
                 for lp in &live_players {
                     let px = lp.pos.x.floor() as i32;
                     let py = lp.pos.y.floor() as i32;
                     let pz = lp.pos.z.floor() as i32;
-                    'totem_scan: for dx in -12..=12 {
-                        for dy in -4..=4 {
-                            for dz in -12..=12 {
-                                let bpos = [px + dx, py + dy, pz + dz];
-                                if !seen.insert(bpos) {
-                                    continue;
-                                }
-                                let st = self.world.block(bpos[0], bpos[1], bpos[2]);
-                                let name = &*self.res.facts().get(st).name;
-                                if let Some((_sp, _dino, _fuel, aura_a, aura_b, _snd, _req)) =
-                                    totem_spec(name)
-                                    && self.ec_ad_block_property(st, "powered") == Some("true")
+                    min_y_need = min_y_need.min(py - 40);
+                    max_y_need = max_y_need.max(py + 40);
+                    for cx in ((px - 40) >> 4)..=((px + 40) >> 4) {
+                        for cz in ((pz - 40) >> 4)..=((pz + 40) >> 4) {
+                            candidate_chunks.insert((cx, cz));
+                        }
+                    }
+                }
+                let min_world_y = self.world.shape.min_y;
+                for (cx, cz) in candidate_chunks {
+                    let Some(chunk) = self.world.chunks.get(&(cx, cz)) else {
+                        continue;
+                    };
+                    let base_x = cx << 4;
+                    let base_z = cz << 4;
+                    for (si, section) in chunk.sections.iter().enumerate() {
+                        let sec_y = min_world_y + (si as i32) * 16;
+                        if sec_y + 15 < min_y_need || sec_y > max_y_need {
+                            continue;
+                        }
+                        if !section.blocks.maybe_has(|id| powered_map.contains_key(&id)) {
+                            continue;
+                        }
+                        for i in 0..4096usize {
+                            let raw = section.blocks.get(i);
+                            if let Some(&(eff, amp)) = powered_map.get(&raw) {
+                                let lx = (i & 15) as i32;
+                                let lz = ((i >> 4) & 15) as i32;
+                                let ly = (i >> 8) as i32;
+                                let bpos = [base_x + lx, sec_y + ly, base_z + lz];
+                                let tp = Vec3::new(
+                                    f64::from(bpos[0]) + 0.5,
+                                    f64::from(bpos[1]) + 0.5,
+                                    f64::from(bpos[2]) + 0.5,
+                                );
+                                if live_players
+                                    .iter()
+                                    .any(|lp| lp.pos.distance_squared(tp) <= 1600.0)
                                 {
-                                    pulse_sources.push((bpos, aura_a, aura_b));
-                                    if pulse_sources.len() >= 8 {
-                                        break 'totem_scan;
-                                    }
+                                    pulse_sources.push((bpos, eff, amp));
                                 }
                             }
                         }
                     }
                 }
-                for (pos, aura_a, aura_b) in pulse_sources {
-                    let tp = Vec3::new(
-                        pos[0] as f64 + 0.5,
-                        pos[1] as f64 + 0.5,
-                        pos[2] as f64 + 0.5,
-                    );
-                    if self.lan.is_some() && self.lan_acting.is_none() {
-                        for conn in self.ec_ad_live_guest_conns_in_dim() {
-                            self.as_guest(conn, |g| {
-                                if g.player
-                                    .as_ref()
-                                    .is_some_and(|p| p.position.distance_squared(tp) <= 1600.0)
-                                {
-                                    g.potions.effects.add(EffectInstance {
-                                        ambient: true,
-                                        ..EffectInstance::new(aura_a, 300, 0)
-                                    });
-                                    g.potions.effects.add(EffectInstance {
-                                        ambient: true,
-                                        ..EffectInstance::new(aura_b, 300, 0)
-                                    });
-                                }
-                            });
-                        }
-                    }
-                    if self
-                        .player
-                        .as_ref()
-                        .is_some_and(|p| p.position.distance_squared(tp) <= 1600.0)
-                    {
-                        self.potions.effects.add(EffectInstance {
-                            ambient: true,
-                            ..EffectInstance::new(aura_a, 300, 0)
-                        });
-                        self.potions.effects.add(EffectInstance {
-                            ambient: true,
-                            ..EffectInstance::new(aura_b, 300, 0)
+            }
+            for (pos, eff, amp) in pulse_sources {
+                let tp = Vec3::new(
+                    f64::from(pos[0]) + 0.5,
+                    f64::from(pos[1]) + 0.5,
+                    f64::from(pos[2]) + 0.5,
+                );
+                if self.lan.is_some() && self.lan_acting.is_none() {
+                    for conn in self.ec_ad_live_guest_conns_in_dim() {
+                        self.as_guest(conn, |g| {
+                            if g.player
+                                .as_ref()
+                                .is_some_and(|p| p.position.distance_squared(tp) <= 1600.0)
+                            {
+                                g.potions.effects.add(EffectInstance {
+                                    ambient: true,
+                                    ..EffectInstance::new(eff, 300, amp)
+                                });
+                            }
                         });
                     }
-                    self.spawn_mob_particles(
-                        ParticleType::Enchant,
-                        [tp.x, pos[1] as f64 + 1.1, tp.z],
-                        0.4,
-                        4,
-                    );
                 }
+                if self
+                    .player
+                    .as_ref()
+                    .is_some_and(|p| p.position.distance_squared(tp) <= 1600.0)
+                {
+                    self.potions.effects.add(EffectInstance {
+                        ambient: true,
+                        ..EffectInstance::new(eff, 300, amp)
+                    });
+                }
+                self.spawn_mob_particles(
+                    ParticleType::Enchant,
+                    [tp.x, f64::from(pos[1]) + 1.1, tp.z],
+                    0.4,
+                    4,
+                );
             }
         }
 

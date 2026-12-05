@@ -788,6 +788,10 @@ impl Game<'_> {
         }
         let ctx = ctx.unwrap_or_else(|| make_ctx(self));
         let ctx = self.with_vibration_uuids(ctx);
+        // `VibrationSystemListenerMixin`: full Sculksaur Armor cancels ALL vibration listeners.
+        if self.is_wearing_full_sculksaur_armor(ctx.source.and_then(|s| s.actor())) {
+            return;
+        }
         for key in near {
             self.sculk_listen(key, event, pos, &ctx);
         }
@@ -825,7 +829,10 @@ impl Game<'_> {
                 self.mobs
                     .iter()
                     .enumerate()
-                    .filter(|(_, m)| matches!(m.species(), Species::Warden | Species::Allay))
+                    .filter(|(_, m)| {
+                        matches!(m.species(), Species::Warden | Species::Allay)
+                            || m.kind.id == "ec_ad:sculksaur"
+                    })
                     .map(|(i, _)| i as u32),
             );
         }
@@ -852,8 +859,15 @@ impl Game<'_> {
             _ => None,
         }
     }
-    /// The mob at `index` hears a game event, if it is a warden or an allay.
+    /// The mob at `index` hears a game event, if it is a warden, an allay, or a Sculksaur.
     fn mob_listen(&mut self, index: usize, event: &'static str, pos: [f64; 3], ctx: &Context) {
+        if self.mobs[index].kind.id == "ec_ad:sculksaur" && self.mobs[index].alive() {
+            let actor = ctx.source.and_then(|s| s.actor());
+            let mpos = self.mobs[index].position;
+            let occluded = self.occluded(pos, [mpos.x, mpos.y + 1.8, mpos.z]);
+            self.sculksaur_listen(index, event, pos, actor, ctx.stepping_carefully, occluded);
+            return;
+        }
         if self.mobs[index].species() == Species::Warden && self.mobs[index].alive() {
             self.warden_listen(index, event, pos, ctx);
         }
@@ -1329,6 +1343,9 @@ impl Game<'_> {
     }
     fn sculk_stand_on(&mut self, standing: &[(Who, [f64; 3])]) {
         for &(who, at) in standing {
+            if self.is_wearing_full_sculksaur_armor(Some(who)) {
+                continue;
+            }
             // getOnPosLegacy: 0.2 below the feet.
             let key = (
                 at[0].floor() as i32,
@@ -1490,6 +1507,20 @@ impl Game<'_> {
     /// `checkSpawnObstruction` fails.
     fn try_summon_warden(&mut self, key: (i32, i32, i32), warning: i32) -> bool {
         if warning < 4 {
+            return false;
+        }
+        // `SculkShriekerBlockEntityMixin`: block Warden summoning if an alive Sculksaur is within 128m.
+        let sx = f64::from(key.0) + 0.5;
+        let sy = f64::from(key.1);
+        let sz = f64::from(key.2) + 0.5;
+        if self.mobs.iter().any(|m| {
+            m.kind.id == "ec_ad:sculksaur" && m.alive() && !m.removed && {
+                let dx = m.position.x - sx;
+                let dy = m.position.y - sy;
+                let dz = m.position.z - sz;
+                dx * dx + dy * dy + dz * dz < 16_384.0
+            }
+        }) {
             return false;
         }
         let Some(kind) = self.res.mob_types().get("minecraft:warden").cloned() else {
@@ -2276,7 +2307,10 @@ impl Game<'_> {
             .mobs
             .iter()
             .enumerate()
-            .filter(|(_, m)| matches!(m.species(), Species::Warden | Species::Allay))
+            .filter(|(_, m)| {
+                matches!(m.species(), Species::Warden | Species::Allay)
+                    || m.kind.id == "ec_ad:sculksaur"
+            })
             .map(|(i, m)| (i, m.id))
             .collect();
         self.sculk.mob_slots = Some(MobSlots {

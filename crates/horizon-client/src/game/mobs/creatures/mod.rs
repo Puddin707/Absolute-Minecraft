@@ -2213,14 +2213,25 @@ impl Game<'_> {
         // So `living_knockback` sees who hit and what they hold.
         let attack = self.attack_of_who(source.attacker);
         if let Some(t) = self.mobs.iter_mut().find(|m| m.id == target) {
+            // `SculksaurEntity.hurt`: each intact wart group (0..6) reduces damage taken by 3/20
+            // (all 6 intact = 2/20 = 10% damage; all 6 popped = 20/20 = 100% damage).
+            let mut effective_amount = amount;
+            if t.kind.id == "ec_ad:sculksaur" {
+                let intact = 6 - (t.extra.ints[2] & 0x3F).count_ones() as i32;
+                let mult = (20 - intact * 3).max(2) as f32 / 20.0;
+                effective_amount *= mult;
+            }
             let previous_invulnerable = t.invulnerable;
             let hit = t.damage_aimed(
                 crate::game::entity::damage_level_of!(self, &attack),
-                amount,
+                effective_amount,
                 source,
                 aim,
             );
             hurt = hit;
+            if hit && t.kind.id == "ec_ad:sculksaur" && t.extra.flag2 && effective_amount > 2.0 {
+                t.extra.flag2 = false; // `SculksaurEntity.hurt`: clear enraged state on hit > 2.0
+            }
             if hit && catch_up && t.invulnerable > previous_invulnerable {
                 t.hurt_time = (t.hurt_time - 1).max(0);
                 t.invulnerable = (t.invulnerable - 1).max(0);
@@ -5900,18 +5911,20 @@ impl Game<'_> {
                 };
                 let mut amount = self.shot_damage(&mut arrow, victim.as_deref(), who);
                 // PusTippedArrowEntity.onHitEntity: 4.0× damage vs `#ec_ad:sculk` mobs, 2.0× otherwise.
-                if p.arrow
+                let is_ooze_arrow = p
+                    .arrow
                     .as_ref()
-                    .is_some_and(|a| &*a.pickup_item.item == "ec_ad:ooze_tipped_arrow")
-                {
+                    .is_some_and(|a| &*a.pickup_item.item == "ec_ad:ooze_tipped_arrow");
+                if is_ooze_arrow {
                     let is_sculk = matches!(
                         victim.as_deref(),
                         Some("ec_ad:sculksaur" | "ec_ad:sculkraptor" | "minecraft:warden")
                     );
                     amount *= if is_sculk { 4.0 } else { 2.0 };
                 }
-                // Archie's Dinosaurs multipart weak-spot hit detection (AskShooterIfHitBone parity):
-                // - Hitting Sculksaur's upper-back warts pops one of its 6 wart groups (drops sculk_toxin + bonus dmg).
+                // Archie's Dinosaurs multipart weak-spot hit detection (`AskShooterIfHitBone` / `PopZitMessage`):
+                // - Arrow bone-raytest against Sculksaur's 14 wart bones (6 groups) pops the struck wart group.
+                // - `#ec_ad:hurts_combat_sculksaur_extra` (`ec_ad:ooze_tipped_arrow`) deals 5× vs non-enraged combat Sculksaur.
                 // - Hitting large dinosaurs in the head zone deals +25% headshot bonus.
                 if let Who::Mob(id) = who
                     && let Some(midx) = self.mobs.iter().position(|m| m.id == id && m.alive())
@@ -5919,26 +5932,24 @@ impl Game<'_> {
                     let m_id = self.mobs[midx].kind.id.as_str();
                     let m_y = self.mobs[midx].position.y;
                     let m_h = f64::from(self.mobs[midx].kind.height);
-                    if m_id == "ec_ad:sculksaur"
-                        && p.position.y >= m_y + 1.4
-                        && self.mobs[midx].extra.ints[2] < 6
-                    {
-                        self.mobs[midx].extra.ints[2] += 1;
-                        amount += 6.0;
-                        let at = [p.position.x, p.position.y, p.position.z];
-                        self.spawn_item(
-                            ItemStack::new("ec_ad:sculk_toxin", 1),
-                            at,
-                            [0.0, 0.25, 0.0],
-                            10,
+                    if m_id == "ec_ad:sculksaur" {
+                        if is_ooze_arrow
+                            && !self.mobs[midx].extra.flag2
+                            && self.mobs[midx].ai.target.is_some()
+                        {
+                            amount *= 5.0;
+                        }
+                        let start = Vec3::new(
+                            p.position.x - p.velocity.x,
+                            p.position.y - p.velocity.y,
+                            p.position.z - p.velocity.z,
                         );
-                        self.emit_sound("ec_ad:mob.sculksaur.wart_pop", at, 1.4, 1.0);
-                        self.spawn_mob_particles(
-                            horizon_client::particles::ParticleType::SculkSoul,
-                            at,
-                            0.6,
-                            8,
+                        let end = Vec3::new(
+                            p.position.x + p.velocity.x * 2.0,
+                            p.position.y + p.velocity.y * 2.0,
+                            p.position.z + p.velocity.z * 2.0,
                         );
+                        let _ = self.try_pop_sculksaur_wart_by_ray(id, start, end, p.owner);
                     } else if matches!(
                         m_id,
                         "ec_ad:therimoss"
@@ -5946,7 +5957,6 @@ impl Game<'_> {
                             | "ec_ad:obsidiceratops"
                             | "ec_ad:coralosaur"
                             | "ec_ad:chorusoatl"
-                            | "ec_ad:sculksaur"
                     ) && p.position.y >= m_y + m_h * 0.72
                     {
                         amount *= 1.25;
