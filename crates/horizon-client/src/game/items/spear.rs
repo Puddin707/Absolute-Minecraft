@@ -27,7 +27,7 @@ pub(super) const OWN: i32 = i32::MIN;
 
 /// What a stab reaches along the view: a mob (its index in `mobs`) or
 /// another player (its index in `stab_players`).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
     Mob(usize),
     Player(usize),
@@ -110,10 +110,16 @@ impl Game<'_> {
     /// The boxes of the mobs a spear can hit: alive, and not the vehicle
     /// ridden (`PiercingWeapon.canHitEntity`), with their index.
     pub(super) fn hittable_mob_boxes(&self) -> Vec<(usize, Aabb)> {
-        (self.mobs.iter().enumerate())
-            .filter(|(_, m)| m.alive() && !m.removed && self.riding != Some(m.id))
-            .map(|(i, m)| (i, m.bounds()))
-            .collect()
+        let mut out = Vec::with_capacity(self.mobs.len());
+        for (i, m) in self.mobs.iter().enumerate() {
+            if m.alive() && !m.removed && self.riding != Some(m.id) {
+                out.push((i, m.bounds()));
+                for part_box in crate::game::archies_config::ec_ad_multipart_boxes(m) {
+                    out.push((i, part_box));
+                }
+            }
+        }
+        out
     }
 
     /// `ProjectileUtil.getHitEntitiesAlong` with the spear's `AttackRange`:
@@ -130,16 +136,18 @@ impl Game<'_> {
         let mobs = self.mobs.len();
         let mut boxes = self.hittable_mob_boxes();
         boxes.extend((self.stab_players.iter().enumerate()).map(|(k, p)| (mobs + k, p.bounds)));
-        hits_in_reach(&boxes, eye, look, movement, reach, clip)
-            .into_iter()
-            .map(|(i, _)| {
-                if i < mobs {
-                    Target::Mob(i)
-                } else {
-                    Target::Player(i - mobs)
-                }
-            })
-            .collect()
+        let mut targets = Vec::new();
+        for (i, _) in hits_in_reach(&boxes, eye, look, movement, reach, clip) {
+            let target = if i < mobs {
+                Target::Mob(i)
+            } else {
+                Target::Player(i - mobs)
+            };
+            if !targets.contains(&target) {
+                targets.push(target);
+            }
+        }
+        targets
     }
 
     /// `KineticWeapon.damageEntities`: one tick of the spear in use, `ticks`

@@ -6171,23 +6171,12 @@ impl Game<'_> {
                 continue;
             }
             let mut hit_t = ray_box(eye, dir, reach, m.bounds());
-            if m.kind.id == "ec_ad:therimoss" && !m.is_baby() {
-                let yaw = f64::from(m.body_yaw.to_radians());
-                let fx = -yaw.sin();
-                let fz = yaw.cos();
-                for (dist, y_off, half_w, h) in [(1.4, 1.8, 0.55, 1.2), (2.2, 2.8, 0.5, 1.2)] {
-                    let cx = m.position.x + fx * dist;
-                    let cy = m.position.y + y_off;
-                    let cz = m.position.z + fz * dist;
-                    let part_box = horizon_core::geometry::Aabb::new(
-                        Vec3::new(cx - half_w, cy, cz - half_w),
-                        Vec3::new(cx + half_w, cy + h, cz + half_w),
-                    );
-                    if let Some(pt) = ray_box(eye, dir, reach, part_box) {
-                        hit_t = Some(hit_t.map_or(pt, |cur| cur.min(pt)));
-                    }
+            for part_box in archies_config::ec_ad_multipart_boxes(m) {
+                if let Some(pt) = ray_box(eye, dir, reach, part_box) {
+                    hit_t = Some(hit_t.map_or(pt, |cur| cur.min(pt)));
                 }
-            } else if m.kind.id == "ec_ad:coralosaur" && m.extra.saddled() && !m.is_baby() {
+            }
+            if m.kind.id == "ec_ad:coralosaur" && m.extra.saddled() && !m.is_baby() {
                 for slot in 0..8 {
                     let spot = builtin_archies_dinosaurs::coralosaur_chest_world_pos(m, slot);
                     let chest_box = horizon_core::geometry::Aabb::new(

@@ -155,8 +155,31 @@ impl Game<'_> {
                 if !horizon_client::living_attributes::modifier_applies(group, slot) {
                     continue;
                 }
+                let mut value = *amount;
+                if slot == "mainhand"
+                    && let Some(w) = self.archies_dinosaurs.server_config.weapon_stats(&stack.item)
+                {
+                    if attribute == "minecraft:attack_damage" {
+                        value = f64::from(w.damage.saturating_sub(1));
+                    } else if attribute == "minecraft:attack_speed" {
+                        value = f64::from(w.attack_speed);
+                    }
+                } else if matches!(slot, "head" | "chest" | "legs" | "feet")
+                    && let Some((armor, slot_stats)) = self
+                        .archies_dinosaurs
+                        .server_config
+                        .armor_slot_stats(&stack.item)
+                {
+                    if attribute == "minecraft:armor" {
+                        value = f64::from(slot_stats.defense);
+                    } else if attribute == "minecraft:armor_toughness" {
+                        value = f64::from(armor.toughness);
+                    } else if attribute == "minecraft:knockback_resistance" {
+                        value = f64::from(armor.knockback_resistance);
+                    }
+                }
                 if player
-                    .set_modifier_unclamped(attribute, id, *amount, op, true)
+                    .set_modifier_unclamped(attribute, id, value, op, true)
                     .is_ok()
                 {
                     self.applied_modifiers.push((attribute.clone(), id.clone()));

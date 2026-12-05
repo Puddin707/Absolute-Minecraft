@@ -901,6 +901,11 @@ impl Game<'_> {
             yaw,
             own,
         );
+        if kind.starts_with("ec_ad:") {
+            self.archies_dinosaurs
+                .server_config
+                .apply_to_mob(&mut mob, true);
+        }
         // `EntityType.create`: the mob is constructed before `finalizeSpawn`.
         self.initialize_entity(mod_api::Holder::Entity(mob.id), &kind);
         mob.persistent = persistent;

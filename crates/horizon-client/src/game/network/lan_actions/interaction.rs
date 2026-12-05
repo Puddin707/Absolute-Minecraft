@@ -133,7 +133,7 @@ impl Game<'_> {
             Some(if on { inside } else { middle })
         };
         let mob_box = self.mobs.iter().find(|m| m.id as i32 == id).map(|m| {
-            let b = m.bounds();
+            let b = crate::game::archies_config::ec_ad_multipart_union_bounds(m);
             let (mn, mx) = (b.min_position(), b.max_position());
             ([mn.x, mn.y, mn.z], [mx.x, mx.y, mx.z])
         });

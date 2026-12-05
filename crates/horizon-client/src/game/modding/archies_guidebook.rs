@@ -2219,6 +2219,7 @@ impl Game<'_> {
                 .play("minecraft:ui.button.click", None, 0.25, 1.0);
             self.close_book();
             if config_clicked {
+                self.reload_ec_ad_server_config();
                 self.send_overlay_message(Text::translate("ec_ad.config.book", &[]));
             }
         } else {

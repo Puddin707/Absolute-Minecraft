@@ -129,6 +129,21 @@ impl Game<'_> {
         let id = self.riding?;
         self.mobs.iter().position(|m| m.id == id)
     }
+    /// Seat index (`0` = controlling driver, `1+` = passenger) of the acting player on a multi-seat mount.
+    pub(in crate::game) fn player_mount_seat(&self, vehicle_id: u32) -> usize {
+        if let Some(r) = self.remote.as_ref() {
+            return r.passenger_index;
+        }
+        if let Some(me) = self.lan_acting_entity
+            && let Some(pos) = self
+                .seated_passengers(vehicle_id)
+                .iter()
+                .position(|&(_, id, _)| id == me)
+        {
+            return pos;
+        }
+        0
+    }
     /// `Entity.interact` / `Mob.canShearEquipment` / `Mob.attemptToShearEquipment`
     /// / `Mob.shearItem`: the saddle of a `#can_equip_saddle` mob comes off
     /// before its mobInteract can ride it, with the saddle's shearing sound.
@@ -596,6 +611,11 @@ impl Game<'_> {
         } else {
             i
         };
+        if self.mobs[i].kind.passenger_attachments.len() > 1
+            && self.player_mount_seat(self.mobs[i].id) > 0
+        {
+            return true;
+        }
         let strafe = f32::from(u8::from(keys.left)) - f32::from(u8::from(keys.right));
         let forward = f32::from(u8::from(keys.forward)) - f32::from(u8::from(keys.backward));
         // LocalPlayer.aiStep: the riding jump charges while space is held.
@@ -681,6 +701,12 @@ impl Game<'_> {
                 m,
                 horizon_client::mobs::riders::happy_ghast_attachment(seat),
             );
+        } else if m.kind.passenger_attachments.len() > 1 {
+            let seat = self.player_mount_seat(m.id);
+            at = seat_of(
+                m,
+                horizon_client::mobs::riders::passenger_attachment_at(m, seat),
+            );
         }
         // AbstractHorse.getPassengerAttachmentPoint: the rider slides back and
         // up while the horse rears.
@@ -708,11 +734,16 @@ impl Game<'_> {
         if !self.native_may_leave(id) {
             return;
         }
+        let clear_driver = self.mobs.iter().find(|m| m.id == id).is_none_or(|m| {
+            m.kind.passenger_attachments.len() <= 1 || self.player_mount_seat(id) == 0
+        });
         self.riding = None;
         let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) else {
             return;
         };
-        m.rider = None;
+        if clear_driver {
+            m.rider = None;
+        }
         if m.species() == Species::HappyGhast {
             let id = m.id;
             self.dismount_happy_ghast(id);

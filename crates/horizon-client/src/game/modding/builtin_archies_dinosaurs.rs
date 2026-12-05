@@ -193,6 +193,9 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) sculksaur_warmup: u8,
     pub(crate) sculksaur_attempt_cd: u8,
     pub(crate) sculksaur_touch_charging: bool,
+    /// `ServerConfig` (`config/ec_ad/server_config.json`), synced to LAN guests via `ec_ad:sync_settings`.
+    pub(crate) server_config: archies_config::EcAdServerConfig,
+    pub(crate) config_loaded: bool,
 }
 
 fn ec_ad_dim_id(dim: Dim) -> String {
@@ -2453,6 +2456,15 @@ impl Game<'_> {
         }
 
         if &*stack.item == "ec_ad:chorus_scythe" {
+            if self
+                .archies_dinosaurs
+                .server_config
+                .weapon_settings
+                .chorus_scythe
+                .disable_fancy_attacks
+            {
+                return Ok(false);
+            }
             if self.cooldowns.is_on_cooldown("ec_ad:chorus_scythe") {
                 return Ok(true);
             }
@@ -2517,6 +2529,15 @@ impl Game<'_> {
         }
 
         if &*stack.item == "ec_ad:lush_mace" {
+            if self
+                .archies_dinosaurs
+                .server_config
+                .weapon_settings
+                .lushsaur_mace
+                .disable_fancy_attacks
+            {
+                return Ok(false);
+            }
             if self.cooldowns.is_on_cooldown("ec_ad:lush_mace") {
                 return Ok(true);
             }
@@ -2857,9 +2878,14 @@ impl Game<'_> {
                         if sit { 0.9 } else { 1.1 },
                     );
                 } else {
-                    self.mobs[idx].extra.sitting = false;
-                    self.mobs[idx].extra.sitting_pose = false;
-                    self.start_riding(mob_id);
+                    let max_seats = self.mobs[idx].kind.passenger_attachments.len().max(1);
+                    let occupied = self.seated_passengers(mob_id).len()
+                        + usize::from(self.lan_acting.is_none() && self.riding == Some(mob_id));
+                    if occupied < max_seats {
+                        self.mobs[idx].extra.sitting = false;
+                        self.mobs[idx].extra.sitting_pose = false;
+                        self.start_riding(mob_id);
+                    }
                 }
                 self.swing_arm();
                 return Ok(true);
@@ -2990,9 +3016,14 @@ impl Game<'_> {
                         if sit { 0.85 } else { 1.1 },
                     );
                 } else {
-                    self.mobs[idx].extra.sitting = false;
-                    self.mobs[idx].extra.sitting_pose = false;
-                    self.start_riding(mob_id);
+                    let max_seats = self.mobs[idx].kind.passenger_attachments.len().max(1);
+                    let occupied = self.seated_passengers(mob_id).len()
+                        + usize::from(self.lan_acting.is_none() && self.riding == Some(mob_id));
+                    if occupied < max_seats {
+                        self.mobs[idx].extra.sitting = false;
+                        self.mobs[idx].extra.sitting_pose = false;
+                        self.start_riding(mob_id);
+                    }
                 }
                 self.swing_arm();
                 return Ok(true);
@@ -3126,9 +3157,14 @@ impl Game<'_> {
                         if sit { 0.85 } else { 1.15 },
                     );
                 } else {
-                    self.mobs[idx].extra.sitting = false;
-                    self.mobs[idx].extra.sitting_pose = false;
-                    self.start_riding(mob_id);
+                    let max_seats = self.mobs[idx].kind.passenger_attachments.len().max(1);
+                    let occupied = self.seated_passengers(mob_id).len()
+                        + usize::from(self.lan_acting.is_none() && self.riding == Some(mob_id));
+                    if occupied < max_seats {
+                        self.mobs[idx].extra.sitting = false;
+                        self.mobs[idx].extra.sitting_pose = false;
+                        self.start_riding(mob_id);
+                    }
                 }
                 self.swing_arm();
                 return Ok(true);
@@ -3137,6 +3173,43 @@ impl Game<'_> {
         }
 
         if kind_id == "ec_ad:coralosaur" {
+            use horizon_client::mobs::citadel::astemir::ec_ad_anim;
+            let buried = self.mobs[idx].extra.ints[0] == ec_ad_anim::CORAL_BURIED;
+            let wake_or_camo = matches!(
+                ec_ad_anim::active_action_id(self.mobs[idx].extra.ints[3]),
+                ec_ad_anim::CORAL_WAKE | ec_ad_anim::CORAL_CAMO
+            );
+            if buried || wake_or_camo {
+                // Exact `CoralosaurEntity.interactFromPart` + `mobInteract`:
+                // While buried, only feeding `ec_ad:coral_stew` to one of the 3 `headParts`
+                // can tame a wild Coralosaur (5 stews -> tame + `actionWake`).
+                // Any other interaction while buried, waking, or burrowing passes.
+                let looking_at_head = if let Some((eye, dir)) = self.aim() {
+                    let reach = self.entity_reach.max(6.0);
+                    let mut hit_head = false;
+                    let mut hit_any_part = false;
+                    for (part_box, is_head) in
+                        super::archies_config::ec_ad_multipart_parts(&self.mobs[idx])
+                    {
+                        if super::ray_box(eye, dir, reach, part_box).is_some() {
+                            hit_any_part = true;
+                            if is_head {
+                                hit_head = true;
+                            }
+                        }
+                    }
+                    hit_head || !hit_any_part
+                } else {
+                    true
+                };
+                if !buried
+                    || self.mobs[idx].extra.tame
+                    || held_item != "ec_ad:coral_stew"
+                    || !looking_at_head
+                {
+                    return Ok(false);
+                }
+            }
             if held_item == "ec_ad:coral_stew" {
                 let mut fed = false;
                 if !self.mobs[idx].extra.tame {
@@ -3155,6 +3228,19 @@ impl Game<'_> {
                         self.mobs[idx].extra.owner = Some(owner);
                         self.mobs[idx].extra.sitting = false;
                         self.mobs[idx].extra.sitting_pose = false;
+                        self.mobs[idx].ai.target = None;
+                        self.mobs[idx].nav_stop();
+                        if buried {
+                            self.mobs[idx].extra.ints[0] = ec_ad_anim::STATE_IDLE;
+                            ec_ad_anim::start_action(
+                                &mut self.mobs[idx].extra.ints[3],
+                                ec_ad_anim::CORAL_WAKE,
+                                294,
+                            );
+                        }
+                        self.archies_dinosaurs
+                            .server_config
+                            .apply_to_mob(&mut self.mobs[idx], false);
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.8, 7);
                         self.emit_sound("ec_ad:mob.coralosaur.wake", at, 1.0, 1.1);
                     } else {
@@ -3289,9 +3375,14 @@ impl Game<'_> {
                         1.0,
                     );
                 } else {
-                    self.mobs[idx].extra.sitting = false;
-                    self.mobs[idx].extra.sitting_pose = false;
-                    self.start_riding(mob_id);
+                    let max_seats = self.mobs[idx].kind.passenger_attachments.len().max(1);
+                    let occupied = self.seated_passengers(mob_id).len()
+                        + usize::from(self.lan_acting.is_none() && self.riding == Some(mob_id));
+                    if occupied < max_seats {
+                        self.mobs[idx].extra.sitting = false;
+                        self.mobs[idx].extra.sitting_pose = false;
+                        self.start_riding(mob_id);
+                    }
                 }
                 self.swing_arm();
                 return Ok(true);
@@ -3455,7 +3546,14 @@ impl Game<'_> {
         if self.remote.is_some() || index >= self.mobs.len() || !self.mobs[index].alive() {
             return;
         }
-        let holding_claws = self.held().is_some_and(|s| is_theri_claws(&s.item));
+        let holding_claws = self.held().is_some_and(|s| {
+            is_theri_claws(&s.item)
+                && !self
+                    .archies_dinosaurs
+                    .server_config
+                    .weapon_stats(&s.item)
+                    .is_some_and(|w| w.disable_fancy_attacks)
+        });
         if holding_claws && self.archies_dinosaurs.theri_claw_followup.is_none() {
             let target_id = self.mobs[index].id;
             self.archies_dinosaurs.theri_claw_followup = Some((target_id, 7, amount.max(1.0)));
@@ -4326,6 +4424,11 @@ impl Game<'_> {
         };
         let mkind = self.mobs[midx].kind.id.clone();
         if !is_ec_ad_mount_species(&mkind) {
+            return;
+        }
+        if self.mobs[midx].kind.passenger_attachments.len() > 1
+            && self.player_mount_seat(mount_id) > 0
+        {
             return;
         }
         let mpos = self.mobs[midx].position;
@@ -5699,6 +5802,9 @@ impl Game<'_> {
             }
         }
 
+        // Ensure `<game_dir>/config/ec_ad/server_config.json` is loaded once per session.
+        self.ensure_ec_ad_server_config_loaded();
+
         // Tick ec_ad:fall_negation, ec_ad:dazed, and ec_ad:tracked on all living mobs.
         let mut tracked_mobs: Vec<(u32, Vec3, bool, Option<[i32; 4]>)> = Vec::new();
         if self.remote.is_none() {
@@ -5994,6 +6100,8 @@ impl Game<'_> {
         let mut lush_shed_mace: Vec<[f64; 3]> = Vec::new();
         let mut nest_place_candidates: Vec<Vec3> = Vec::new();
         let mut archie_low_warn: bool = false;
+        let is_peaceful = self.ui.difficulty == 0;
+        let server_cfg = self.archies_dinosaurs.server_config.clone();
 
         for m in &mut self.mobs {
             let is_lush = m.kind.id == "ec_ad:lushsaur";
@@ -6026,6 +6134,18 @@ impl Game<'_> {
                 }
                 dead_ids.push(m.id);
                 continue;
+            }
+            if self.remote.is_none() {
+                if is_peaceful && !m.extra.tame && server_cfg.despawns_on_peaceful(&m.kind.id) {
+                    m.removed = true;
+                    dead_ids.push(m.id);
+                    continue;
+                }
+                if matches!(m.ai.target, Some(Who::Player))
+                    && !server_cfg.can_target_players(&m.kind.id, m.extra.tame)
+                {
+                    m.ai.target = None;
+                }
             }
 
             if mated.contains(&m.id) {
@@ -7118,12 +7238,31 @@ impl Game<'_> {
                     } else if let Some((target, tpos)) = target_info {
                         m.extra.crouching = false;
                         m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
-                        let d2 = m.position.distance_squared(tpos);
-                        if d2 <= 9.0 && ai.melee_cd == 0 && active_act == 0 {
-                            face_pos(m, tpos);
-                            ai.melee_cd = 28;
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::ARCHIE_ATTACK, 40);
-                            ai.pending_hit = Some((10, target, 4.5, 0.45, 0));
+                        let run_away_low_hp = self
+                            .archies_dinosaurs
+                            .server_config
+                            .entity_settings
+                            .archie
+                            .should_run_away_when_out_of_health
+                            && m.health <= 10.0;
+                        if run_away_low_hp {
+                            let dx = m.position.x - tpos.x;
+                            let dz = m.position.z - tpos.z;
+                            let d = (dx * dx + dz * dz).sqrt().max(0.1);
+                            m.ai.mov.set_wanted(
+                                m.position.x + (dx / d) * 10.0,
+                                m.position.y,
+                                m.position.z + (dz / d) * 10.0,
+                                1.25,
+                            );
+                        } else {
+                            let d2 = m.position.distance_squared(tpos);
+                            if d2 <= 9.0 && ai.melee_cd == 0 && active_act == 0 {
+                                face_pos(m, tpos);
+                                ai.melee_cd = 28;
+                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::ARCHIE_ATTACK, 40);
+                                ai.pending_hit = Some((10, target, 4.5, 0.45, 0));
+                            }
                         }
                     } else {
                         // Sneak cautiously when wild untamed dinosaurs are within 16 blocks!
@@ -9676,14 +9815,36 @@ impl Game<'_> {
                 .warden_spawn_thresholds
                 .retain(|wid, _| live_wardens.iter().any(|(id, _, _)| id == wid));
 
-            if self.archies_dinosaurs.sculksaur_spawn_cooldown == 0 {
+            if self.archies_dinosaurs.sculksaur_spawn_cooldown == 0
+                && self
+                    .archies_dinosaurs
+                    .server_config
+                    .entity_settings
+                    .sculksaur
+                    .can_spawn_due_to_wardens
+            {
+                let min_spawn_time = self
+                    .archies_dinosaurs
+                    .server_config
+                    .entity_settings
+                    .sculksaur
+                    .min_spawn_time
+                    .max(1) as u32;
+                let cfg_spawn_cd = self
+                    .archies_dinosaurs
+                    .server_config
+                    .entity_settings
+                    .sculksaur
+                    .spawn_cooldown
+                    .max(1) as u32;
                 for (warden_id, warden_age, wpos) in live_wardens {
                     let threshold = *self
                         .archies_dinosaurs
                         .warden_spawn_thresholds
                         .entry(warden_id)
                         .or_insert_with(|| {
-                            600 + self.world.random.next_int_bound(1201).unwrap_or(0) as u32
+                            min_spawn_time
+                                + self.world.random.next_int_bound(1201).unwrap_or(0) as u32
                         });
                     if warden_age < threshold {
                         continue;
@@ -9730,7 +9891,7 @@ impl Game<'_> {
                         }
                     }
                     if let Some([cx, cy, cz]) = chosen {
-                        self.archies_dinosaurs.sculksaur_spawn_cooldown = 18_000;
+                        self.archies_dinosaurs.sculksaur_spawn_cooldown = cfg_spawn_cd;
                         let surface_y = f64::from(cy);
                         let spawn_pos = Vec3::new(
                             f64::from(cx) + 0.5,
@@ -9794,7 +9955,14 @@ impl Game<'_> {
                     )
                 });
 
-            if archie_info.is_none() {
+            if archie_info.is_none()
+                && self
+                    .archies_dinosaurs
+                    .server_config
+                    .entity_settings
+                    .archie
+                    .should_spawn_near_players_in_dino_territory
+            {
                 // Exact `ArchieHandler.tick`: works in ALL dimensions (Overworld, Nether, End,
                 // etc.) whenever any live player is in `#ec_ad:spawns_archie` for >= 1200 ticks.
                 let biome_player = live_players.iter().find(|lp| {

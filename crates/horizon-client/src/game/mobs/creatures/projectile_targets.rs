@@ -33,12 +33,13 @@ impl Game<'_> {
     /// the End crystals (under reserved ids, game/dragon.rs), and the vehicles
     /// and item frames.
     pub(in crate::game) fn projectile_targets(&self) -> Vec<(Who, Aabb)> {
-        let mut targets: Vec<(Who, Aabb)> = self
-            .mobs
-            .iter()
-            .filter(|m| m.alive())
-            .map(|m| (Who::Mob(m.id), m.bounds()))
-            .collect();
+        let mut targets: Vec<(Who, Aabb)> = Vec::with_capacity(self.mobs.len());
+        for m in self.mobs.iter().filter(|m| m.alive()) {
+            targets.push((Who::Mob(m.id), m.bounds()));
+            for part_box in crate::game::archies_config::ec_ad_multipart_boxes(m) {
+                targets.push((Who::Mob(m.id), part_box));
+            }
+        }
         if let Some(p) = self.player_view()
             && p.alive
         {

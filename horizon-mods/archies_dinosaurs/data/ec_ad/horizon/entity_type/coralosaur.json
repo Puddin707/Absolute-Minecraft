@@ -1,23 +1,20 @@
 {
-    "template":  "minecraft:wolf",
-    "passenger_attachments":  [
-                                  [
-                                      0.0,
-                                      2.0,
-                                      0.0
-                                  ]
-                              ],
-    "attributes":  {
-                       "minecraft:max_health":  224,
-                       "minecraft:movement_speed":  0.25,
-                       "minecraft:attack_damage":  10,
-                       "minecraft:knockback_resistance":  0.6,
-                       "minecraft:follow_range":  32.0
-                   },
-    "sounds":  {
-                   "ambient":  "ec_ad:mob.coralosaur.idle",
-                   "hurt":  "ec_ad:mob.coralosaur.hurt",
-                   "death":  "ec_ad:mob.coralosaur.death"
-               },
-    "shadow_radius":  1.5
+    "template": "minecraft:wolf",
+    "passenger_attachments": [
+        [0.0, 2.0, 0.45],
+        [0.0, 2.0, -0.85]
+    ],
+    "attributes": {
+        "minecraft:max_health": 224,
+        "minecraft:movement_speed": 0.25,
+        "minecraft:attack_damage": 10,
+        "minecraft:knockback_resistance": 0.6,
+        "minecraft:follow_range": 32.0
+    },
+    "sounds": {
+        "ambient": "ec_ad:mob.coralosaur.idle",
+        "hurt": "ec_ad:mob.coralosaur.hurt",
+        "death": "ec_ad:mob.coralosaur.death"
+    },
+    "shadow_radius": 1.5
 }

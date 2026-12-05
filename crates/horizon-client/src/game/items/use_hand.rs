@@ -997,11 +997,11 @@ impl Game<'_> {
         let effect = dispenser::tipped_effect(&ammo).or_else(|| {
             (&*ammo.item == "minecraft:spectral_arrow").then_some(("minecraft:glowing", 200))
         });
-        let bow_bonus = match &*stack.item {
-            "ec_ad:sculk_bow" => 1.0,
-            "ec_ad:rib_bow" => 0.5,
-            _ => 0.0,
-        };
+        let bow_bonus = self
+            .archies_dinosaurs
+            .server_config
+            .bow_bonus_power(&stack.item)
+            .map_or(0.0, |p| f64::from(p) * 0.5);
         let kind = horizon_client::projectiles::ProjectileKind::Arrow {
             base_damage: 2.0 + power_bonus + bow_bonus,
             critical: power >= 1.0,

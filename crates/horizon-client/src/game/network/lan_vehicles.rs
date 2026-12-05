@@ -327,7 +327,7 @@ impl Game<'_> {
     /// After an interaction: a player that got into a vehicle sits in it,
     /// and its last good vehicle position is where the vehicle is.
     pub(super) fn guest_boarded(&mut self, conn: u32, before: Option<u32>) {
-        let Some(host) = self.lan.as_mut() else {
+        let Some(host) = self.lan.as_ref() else {
             return;
         };
         let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else {
@@ -339,9 +339,14 @@ impl Game<'_> {
         if before == Some(vehicle) {
             return;
         }
-        // The host in the window rides it already.
-        if self.riding == Some(vehicle) {
-            {
+        // The host in the window rides it already (multi-seat mounts allow guests into remaining seats).
+        let max_seats = self
+            .mobs
+            .iter()
+            .find(|m| m.id == vehicle)
+            .map_or(1, |m| m.kind.passenger_attachments.len().max(1));
+        if self.riding == Some(vehicle) && self.seated_passengers(vehicle).len() + 1 > max_seats {
+            if let Some(host) = self.lan.as_mut() {
                 let value = before;
                 host.hub.guests.update(gi, |guest| guest.vehicle = value);
             }
