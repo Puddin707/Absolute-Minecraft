@@ -286,6 +286,7 @@ impl Game<'_> {
             );
             self.on_artifacts_melee_hit(index, amount);
             self.on_relics_melee_hit(index, amount);
+            self.on_ec_ad_melee_hit(index, amount);
         }
         if let Some(p) = self.player.as_mut() {
             if p.attack_log.len() >= 64 {

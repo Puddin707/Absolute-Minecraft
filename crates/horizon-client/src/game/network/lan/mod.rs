@@ -1118,6 +1118,25 @@ pub(super) fn mob_meta_sync(
             }
             defaults.push((18, serializer::INT, Value::Int(0)));
         }
+        id if id.starts_with("ec_ad:") => {
+            use horizon_client::mobs::citadel::astemir::ec_ad_anim;
+            let packed = i32::from(e.sitting)
+                | (i32::from(e.tame) << 1)
+                | (i32::from(e.flag) << 2)
+                | (i32::from(e.flag2) << 3)
+                | (i32::from(e.crouching) << 4)
+                | ((e.ints[2] & 0xFF) << 8)
+                | ((e.ints[0] & 0xFF) << 16);
+            if packed != 0 {
+                meta.push((25, serializer::INT, Value::Int(packed)));
+            }
+            defaults.push((25, serializer::INT, Value::Int(0)));
+            let wire = ec_ad_anim::wire_action(e.ints[3]);
+            if wire != 0 {
+                meta.push((26, serializer::INT, Value::Int(wire)));
+            }
+            defaults.push((26, serializer::INT, Value::Int(0)));
+        }
         _ => {}
     }
     // Camel.DASH and LAST_POSE_CHANGE_TICK (after AbstractHorse's flags).

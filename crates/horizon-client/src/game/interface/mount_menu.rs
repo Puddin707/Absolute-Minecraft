@@ -23,10 +23,13 @@ const CHEST_SIZE: usize = 15;
 const COLUMNS: usize = 5;
 
 /// `AbstractHorse.getInventoryColumns`: five for a donkey's or mule's chest,
-/// a llama's strength for its chest, else none.
+/// a llama's strength for its chest, three (8 visible storage slots) for Coralosaur, else none.
 pub(super) fn mount_columns(m: &Mob) -> usize {
-    if matches!(m.kind.id.as_str(), "ec_ad:therimoss" | "ec_ad:coralosaur") {
-        return COLUMNS;
+    if m.kind.id == "ec_ad:coralosaur" {
+        return 3;
+    }
+    if m.kind.id.starts_with("ec_ad:") {
+        return 0;
     }
     let species = m.species();
     if llama::is_llama(species) {
@@ -35,6 +38,33 @@ pub(super) fn mount_columns(m: &Mob) -> usize {
         COLUMNS
     } else {
         0
+    }
+}
+fn ec_ad_mount_layout(mob_kind: &str) -> u8 {
+    match mob_kind {
+        "ec_ad:therimoss" => 2,
+        "ec_ad:coralosaur" => 3,
+        id if id.starts_with("ec_ad:") => 1,
+        _ => 0,
+    }
+}
+fn blit_subregion(
+    batch: &mut HudBatch,
+    atlas: &horizon_client::hud::HudAtlas,
+    name: &str,
+    [x, y, w, h]: [f32; 4],
+    [u, v, tw, th]: [f32; 4],
+) {
+    if let Some(mut r) = atlas.sprites.get(name).copied() {
+        let du = r.u1 - r.u0;
+        let dv = r.v1 - r.v0;
+        let u0 = r.u0 + du * u / tw;
+        let v0 = r.v0 + dv * v / th;
+        r.u1 = u0 + du * w / tw;
+        r.v1 = v0 + dv * h / th;
+        r.u0 = u0;
+        r.v0 = v0;
+        batch.rect_uv(x, y, w, h, r, u32::MAX);
     }
 }
 /// Whether the mount has a horse inventory (`AbstractHorse`, `AbstractNautilus`).
@@ -57,9 +87,19 @@ pub(super) fn has_mount_menu_mob(m: &Mob) -> bool {
 fn shows_saddle(species: Species) -> bool {
     !llama::is_llama(species)
 }
-/// The body slot is active: horse armour, a llama's carpet, or nautilus armour.
+/// The body slot is active: horse armour, a llama's carpet, nautilus armour, or Therimoss claws.
 fn shows_body(species: Species) -> bool {
     can_wear_horse_armor(species) || llama::is_llama(species) || nautilus::is_nautilus(species)
+}
+fn shows_body_mob(m: &Mob) -> bool {
+    shows_body(m.species()) || m.kind.id == "ec_ad:therimoss"
+}
+fn open_chest_slots(open: &Open) -> usize {
+    if open.mob_kind == "ec_ad:coralosaur" {
+        (open.columns * 3).min(8)
+    } else {
+        open.columns * 3
+    }
 }
 
 /// The open mount menu: copies of the mount's slots, written back on every change.
@@ -107,6 +147,15 @@ impl Game<'_> {
     /// Whether the mount menu is the open screen.
     pub(super) fn mount_active(&self) -> bool {
         self.screen == Screen::Inventory && self.mount_menu.open.is_some()
+    }
+    /// Whether the open mount menu uses Archie's Dinosaurs' 176×188 GUI layout.
+    pub(super) fn mount_is_ec_ad(&self) -> bool {
+        self.mount_active()
+            && self
+                .mount_menu
+                .open
+                .as_ref()
+                .is_some_and(|o| ec_ad_mount_layout(&o.mob_kind) != 0)
     }
     fn mount_mob_index(&self, id: u32) -> Option<usize> {
         self.mobs.iter().position(|m| m.id == id)
@@ -276,8 +325,7 @@ impl Game<'_> {
         Vec<Option<ItemStack>>,
     ) {
         let m = &self.mobs[index];
-        let species = m.species();
-        let body = shows_body(species).then(|| m.equipment_stacks()[6].clone());
+        let body = shows_body_mob(m).then(|| m.equipment_stacks()[6].clone());
         let mut items = m.extra.items.clone();
         items.resize(mount_columns(m) * 3, None);
         (m.saddle_item(), body, items)
@@ -343,6 +391,15 @@ impl Game<'_> {
         let keep = m.extra.items.len().max(CHEST_SIZE);
         items.resize(keep, None);
         m.extra.items = items;
+        if m.kind.id == "ec_ad:coralosaur" {
+            let mut mask = 0i32;
+            for (i, item) in m.extra.items.iter().take(8).enumerate() {
+                if item.is_some() {
+                    mask |= 1 << i;
+                }
+            }
+            m.extra.ints[2] = mask;
+        }
         let (x, z) = (at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4);
         self.world.modified.insert((x, z));
         if let Some(sound) = sound {
@@ -367,7 +424,7 @@ impl Game<'_> {
         if open.show_armor {
             v.push(ARMOR);
         }
-        v.extend((0..open.columns * 3).map(|i| CHEST + i));
+        v.extend((0..open_chest_slots(open)).map(|i| CHEST + i));
         Some(v)
     }
     /// How many slots `mount_slots` lists, counted without building it
@@ -378,14 +435,25 @@ impl Game<'_> {
             .open
             .as_ref()
             .filter(|_| self.mount_active())?;
-        Some(36 + usize::from(open.show_saddle) + usize::from(open.show_armor) + open.columns * 3)
+        Some(
+            36 + usize::from(open.show_saddle)
+                + usize::from(open.show_armor)
+                + open_chest_slots(open),
+        )
     }
-    pub(super) fn mount_layout_inputs(&self) -> Option<(usize, bool, bool)> {
+    pub(super) fn mount_layout_inputs(&self) -> Option<(usize, bool, bool, u8)> {
         self.mount_menu
             .open
             .as_ref()
             .filter(|_| self.mount_active())
-            .map(|s| (s.columns, s.show_saddle, s.show_armor))
+            .map(|s| {
+                (
+                    s.columns,
+                    s.show_saddle,
+                    s.show_armor,
+                    ec_ad_mount_layout(&s.mob_kind),
+                )
+            })
     }
     pub(super) fn mount_slot_position(&self, i: usize) -> Option<(f32, f32)> {
         let open = self
@@ -393,19 +461,48 @@ impl Game<'_> {
             .open
             .as_ref()
             .filter(|_| self.mount_active())?;
-        match i {
-            SADDLE => Some((8.0, 18.0)),
-            ARMOR => Some((8.0, 36.0)),
-            _ if i >= CHEST => {
-                let n = i - CHEST;
-                (n < open.columns * 3).then(|| {
-                    (
-                        80.0 + (n % open.columns) as f32 * 18.0,
-                        18.0 + (n / open.columns) as f32 * 18.0,
-                    )
-                })
-            }
-            _ => None,
+        match ec_ad_mount_layout(&open.mob_kind) {
+            1 => match i {
+                // DinoScreen (`ec_ad:gui/dino`): single saddle slot at (80, 70).
+                SADDLE => Some((80.0, 70.0)),
+                _ => None,
+            },
+            2 => match i {
+                // TherimossScreen (`ec_ad:gui/therimoss`): saddle at (71, 70), claws at (89, 70).
+                SADDLE => Some((71.0, 70.0)),
+                ARMOR => Some((89.0, 70.0)),
+                _ => None,
+            },
+            3 => match i {
+                // CoralosaurScreen (`ec_ad:gui/coralo`): saddle at (80, 70), 8 storage slots
+                // flanking left (44, 16..70) and right (116, 16..70).
+                SADDLE => Some((80.0, 70.0)),
+                _ if i >= CHEST => {
+                    let n = i - CHEST;
+                    (n < open_chest_slots(open)).then(|| {
+                        if n < 4 {
+                            (44.0, 16.0 + n as f32 * 18.0)
+                        } else {
+                            (116.0, 16.0 + (n - 4) as f32 * 18.0)
+                        }
+                    })
+                }
+                _ => None,
+            },
+            _ => match i {
+                SADDLE => Some((8.0, 18.0)),
+                ARMOR => Some((8.0, 36.0)),
+                _ if i >= CHEST => {
+                    let n = i - CHEST;
+                    (n < open.columns * 3).then(|| {
+                        (
+                            80.0 + (n % open.columns) as f32 * 18.0,
+                            18.0 + (n / open.columns) as f32 * 18.0,
+                        )
+                    })
+                }
+                _ => None,
+            },
         }
     }
     pub(super) fn mount_slot(&self, i: usize) -> &Option<ItemStack> {
@@ -446,7 +543,14 @@ impl Game<'_> {
                 },
                 1,
             ),
-            _ => (true, 64),
+            _ => {
+                if open.mob_kind == "ec_ad:coralosaur" {
+                    let n = slot.saturating_sub(CHEST);
+                    (n < 8 && open.saddle.is_some(), 64)
+                } else {
+                    (true, 64)
+                }
+            }
         }
     }
     /// A click in the mount menu before the generic handling.
@@ -485,7 +589,12 @@ impl Game<'_> {
         let Some(open) = self.mount_menu.open.as_ref() else {
             return;
         };
-        let (columns, show_saddle, show_armor) = (open.columns, open.show_saddle, open.show_armor);
+        let (chest_count, show_saddle, show_armor, coralosaur_locked) = (
+            open_chest_slots(open),
+            open.show_saddle,
+            open.show_armor,
+            open.mob_kind == "ec_ad:coralosaur" && open.saddle.is_none(),
+        );
         let Some(mut stack) = self.slot_mut(slot).take() else {
             return;
         };
@@ -502,8 +611,8 @@ impl Game<'_> {
             } else if saddle_ok {
                 self.move_to(&mut stack, &[SADDLE], false);
             } else {
-                let chest: Vec<usize> = (0..columns * 3).map(|i| CHEST + i).collect();
-                let moved = columns > 0 && self.move_to(&mut stack, &chest, false);
+                let chest: Vec<usize> = (0..chest_count).map(|i| CHEST + i).collect();
+                let moved = !coralosaur_locked && chest_count > 0 && self.move_to(&mut stack, &chest, false);
                 if !moved {
                     // Between the hotbar and the main inventory.
                     let other: Vec<usize> = if slot < 9 {
@@ -525,18 +634,105 @@ impl Game<'_> {
             return;
         };
         let atlas = &self.gui.atlas;
-        // NautilusInventoryScreen & Archie's Dinosaurs (`TherimossScreen`, `CoralosaurScreen`, `DinoScreen`)
-        // draw their own species-themed GUI backgrounds when present in the GUI atlas.
-        let custom_bg = match open.mob_kind.as_str() {
-            "ec_ad:therimoss" => Some("ec_ad:gui/therimoss"),
-            "ec_ad:coralosaur" => Some("ec_ad:gui/coralo"),
-            id if id.starts_with("ec_ad:") => Some("ec_ad:gui/dino"),
-            _ => None,
+        let grey = rgba(64, 64, 64, 255);
+        let title = match self.mobs.iter().find(|m| m.id == open.mob) {
+            Some(m) => m.custom_name.clone().unwrap_or_else(|| {
+                let key = match m.kind.id.split_once(':') {
+                    Some((ns, path)) => format!("entity.{ns}.{path}"),
+                    None => format!("entity.minecraft.{}", m.kind.id),
+                };
+                self.translate_with_fallback(&key, &key)
+            }),
+            None => String::new(),
         };
-        let background = match custom_bg {
-            Some(tex) if atlas.sprites.contains_key(tex) => tex,
-            _ if nautilus::is_nautilus(open.species) => "gui/container/nautilus",
-            _ => "gui/container/horse",
+        super::screen_info::name_container(|| title.clone());
+        let inventory = self.translate_with_fallback("container.inventory", "Inventory");
+
+        // Archie's Dinosaurs (`DinoScreen`, `TherimossScreen`, `CoralosaurScreen`):
+        // 176×188 sheet with custom slot frames at y = 188..206 and player inventory at y = 106.
+        let ec_ad_layout = ec_ad_mount_layout(&open.mob_kind);
+        if ec_ad_layout != 0 {
+            let tex = match ec_ad_layout {
+                2 => "ec_ad:gui/therimoss",
+                3 => "ec_ad:gui/coralo",
+                _ => "ec_ad:gui/dino",
+            };
+            if atlas.sprites.contains_key(tex) {
+                batch.sprite_region(atlas, tex, [ox, oy, 176.0, 188.0], 256.0, 256.0);
+                if let Some(m) = self.mobs.iter().find(|m| m.id == open.mob) {
+                    let (px0, px1, scale) = match open.mob_kind.as_str() {
+                        "ec_ad:coralosaur" => (ox + 62.0, ox + 114.0, 6.5),
+                        "ec_ad:lushsaur" | "ec_ad:chorusoatl" => (ox + 34.0, ox + 142.0, 8.0),
+                        _ => (ox + 34.0, ox + 142.0, 9.5),
+                    };
+                    self.draw_mob_preview(batch, m, px0, oy + 14.0, px1, oy + 68.0, scale, 0.2);
+                }
+                match ec_ad_layout {
+                    1 => {
+                        blit_subregion(
+                            batch,
+                            atlas,
+                            tex,
+                            [ox + 79.0, oy + 69.0, 18.0, 18.0],
+                            [0.0, 188.0, 256.0, 256.0],
+                        );
+                    }
+                    2 => {
+                        blit_subregion(
+                            batch,
+                            atlas,
+                            tex,
+                            [ox + 70.0, oy + 69.0, 18.0, 18.0],
+                            [0.0, 188.0, 256.0, 256.0],
+                        );
+                        blit_subregion(
+                            batch,
+                            atlas,
+                            tex,
+                            [ox + 88.0, oy + 69.0, 18.0, 18.0],
+                            [18.0, 188.0, 256.0, 256.0],
+                        );
+                    }
+                    3 => {
+                        blit_subregion(
+                            batch,
+                            atlas,
+                            tex,
+                            [ox + 79.0, oy + 69.0, 18.0, 18.0],
+                            [0.0, 188.0, 256.0, 256.0],
+                        );
+                        let chest_u = if open.saddle.is_some() { 18.0 } else { 36.0 };
+                        for row in 0..4 {
+                            let sy = oy + 15.0 + row as f32 * 18.0;
+                            blit_subregion(
+                                batch,
+                                atlas,
+                                tex,
+                                [ox + 43.0, sy, 18.0, 18.0],
+                                [chest_u, 188.0, 256.0, 256.0],
+                            );
+                            blit_subregion(
+                                batch,
+                                atlas,
+                                tex,
+                                [ox + 115.0, sy, 18.0, 18.0],
+                                [chest_u, 188.0, 256.0, 256.0],
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
+                batch.text(atlas, &title, ox + 8.0, oy + 6.0, grey, false);
+                batch.text(atlas, &inventory, ox + 8.0, oy + 94.0, grey, false);
+                return;
+            }
+        }
+
+        let background = if nautilus::is_nautilus(open.species) {
+            "gui/container/nautilus"
+        } else {
+            "gui/container/horse"
         };
         batch.sprite_region(atlas, background, [ox, oy, 176.0, 166.0], 256.0, 256.0);
         if open.columns > 0 {
@@ -573,20 +769,7 @@ impl Game<'_> {
             };
             batch.sprite(atlas, sprite, ox + 8.0, oy + 36.0);
         }
-        let grey = rgba(64, 64, 64, 255);
-        let title = match self.mobs.iter().find(|m| m.id == open.mob) {
-            Some(m) => m.custom_name.clone().unwrap_or_else(|| {
-                let key = match m.kind.id.split_once(':') {
-                    Some((ns, path)) => format!("entity.{ns}.{path}"),
-                    None => format!("entity.minecraft.{}", m.kind.id),
-                };
-                self.translate_with_fallback(&key, &key)
-            }),
-            None => String::new(),
-        };
-        super::screen_info::name_container(|| title.clone());
         batch.text(atlas, &title, ox + 8.0, oy + 6.0, grey, false);
-        let inventory = self.translate_with_fallback("container.inventory", "Inventory");
         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
         if let Some(m) = self.mobs.iter().find(|m| m.id == open.mob) {
             self.draw_mob_preview(
@@ -604,7 +787,7 @@ impl Game<'_> {
     /// `extractEntityInInventoryFollowsMouse` for a mob: depth-sorted,
     /// back-face-culled quads turned toward the cursor.
     #[allow(clippy::too_many_arguments)]
-    fn draw_mob_preview(
+    pub(in crate::game) fn draw_mob_preview(
         &self,
         batch: &mut HudBatch,
         mob: &Mob,

@@ -470,14 +470,14 @@ impl Goal for AvoidLlamas {
 }
 /// `FollowOwnerGoal(speed, startDistance, stopDistance)`.
 #[derive(Clone, Debug)]
-struct FollowOwner {
+pub(crate) struct FollowOwner {
     speed: f64,
     start: f64,
     stop: f64,
     recalc: i32,
 }
 impl FollowOwner {
-    fn new(speed: f64, start: f64, stop: f64) -> Self {
+    pub(crate) fn new(speed: f64, start: f64, stop: f64) -> Self {
         Self {
             speed,
             start,

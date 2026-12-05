@@ -197,10 +197,15 @@ impl Game<'_> {
         // ContainerScreen (3 rows) shifts the player inventory down by one pixel.
         // ChestMenu: the inventory sits `18 * (rows - 3) + 1` lower than the
         // 3-row layout of the other menus.
-        let shift = match (self.chest_rows(), self.native_screen_inventory_y()) {
-            (_, Some(y)) => y - 84.0,
-            (Some(rows), None) => 1.0 + (rows as f32 - 3.0) * 18.0,
-            (None, None) => 0.0,
+        let shift = match (
+            self.chest_rows(),
+            self.native_screen_inventory_y(),
+            self.mount_is_ec_ad(),
+        ) {
+            (_, Some(y), _) => y - 84.0,
+            (Some(rows), None, _) => 1.0 + (rows as f32 - 3.0) * 18.0,
+            (None, None, true) => 22.0,
+            (None, None, false) => 0.0,
         };
         let inventory_x = self.native_screen_inventory_x().unwrap_or(8.0);
         match i {

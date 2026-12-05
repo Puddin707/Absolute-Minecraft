@@ -39,6 +39,18 @@ pub(super) fn projectile_slot(
     inventory: &[Option<ItemStack>],
     items: &Items,
 ) -> Option<usize> {
+    if weapon == "ec_ad:sculk_bow" {
+        // SculkBowItem.getAllSupportedProjectiles: only accepts Ooze-Tipped Arrows.
+        let is_ooze = |s: &ItemStack| &*s.item == "ec_ad:ooze_tipped_arrow";
+        return hands
+            .into_iter()
+            .find_map(|(slot, s)| s.is_some_and(is_ooze).then_some(slot))
+            .or_else(|| {
+                inventory
+                    .iter()
+                    .position(|s| s.as_ref().is_some_and(is_ooze))
+            });
+    }
     let held =
         |s: &ItemStack| is_arrow(items, s) || weapon == CROSSBOW && &*s.item == FIREWORK_ROCKET;
     hands
@@ -115,7 +127,14 @@ impl Game<'_> {
         let slot = self.projectile_slot(&weapon.item);
         let vanilla = match slot {
             Some(i) => self.stack_in(i).cloned(),
-            None => self.creative.then(|| ItemStack::new(ARROW, 1)),
+            None => self.creative.then(|| {
+                let default_ammo = if &*weapon.item == "ec_ad:sculk_bow" {
+                    "ec_ad:ooze_tipped_arrow"
+                } else {
+                    ARROW
+                };
+                ItemStack::new(default_ammo, 1)
+            }),
         };
         if !mod_api::__private::listened(mod_api::HookId::LivingGetProjectile) {
             return vanilla.map(|stack| Ammo { stack, slot });

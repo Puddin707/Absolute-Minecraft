@@ -1,11 +1,16 @@
 {
-  "template": "minecraft:netherite_chestplate",
+  "template": "minecraft:diamond_chestplate",
   "components": {
     "minecraft:max_damage": 530,
+    "minecraft:enchantable": { "value": 10 },
     "minecraft:repairable": { "items": "ec_ad:chorus_fossil" },
-    "minecraft:equippable": { "slot": "chest", "asset_id": "ec_ad:chorusoatl" },
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "ec_ad:chorusoatl",
+      "equip_sound": "minecraft:item.armor.equip_gold"
+    },
     "minecraft:attribute_modifiers": [
-      { "id": "minecraft:armor.chest", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" }
+      { "id": "minecraft:armor.chorusoatl_chestplate", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" }
     ]
   }
 }

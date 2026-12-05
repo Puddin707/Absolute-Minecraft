@@ -1,7 +1,12 @@
 {
   "processors": [
     {
-      "processor_type": "ec_ad:crater_processor"
+      "processor_type": "ec_ad:liquid_submerged_logger",
+      "force_water": false
+    },
+    {
+      "processor_type": "ec_ad:crater_processor",
+      "max_delta": 5
     }
   ]
 }

@@ -1,15 +1,15 @@
 {
   "type": "minecraft:jigsaw",
   "biomes": "#ec_ad:crater_valid",
-  "step": "surface_structures",
+  "step": "top_layer_modification",
   "spawn_overrides": {},
-  "terrain_adaptation": "none",
+  "terrain_adaptation": "beard_thin",
   "start_pool": "ec_ad:big_crater/start",
   "size": 1,
   "start_height": {
-    "absolute": -4
+    "absolute": -5
   },
-  "project_start_to_heightmap": "OCEAN_FLOOR_WG",
+  "project_start_to_heightmap": "WORLD_SURFACE_WG",
   "max_distance_from_center": 80,
   "use_expansion_hack": false
 }

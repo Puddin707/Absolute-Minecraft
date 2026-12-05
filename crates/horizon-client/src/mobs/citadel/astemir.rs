@@ -2500,9 +2500,79 @@ fn hide_state_bones(m: &Mob, compiled: &CompiledAstemir, p: &mut Poses) {
             "saddle_body",
             "saddle_neck1",
             "saddle_neck2",
+            "bone3",
+            "harness",
+            "harness_top",
+            "harness_leash",
+            "storages",
         ] {
             p.visible(bone, false);
         }
+    }
+    match m.kind.id.as_str() {
+        "ec_ad:lushsaur" => {
+            if m.extra.flag {
+                for bone in ["moss", "moss1", "moss2"] {
+                    p.visible(bone, false);
+                }
+            }
+        }
+        "ec_ad:coralosaur" => {
+            if m.extra.flag {
+                for bone in [
+                    "head_red_coral",
+                    "head_purple_coral",
+                    "t_coral1",
+                    "t_coral2",
+                    "b_coral1",
+                    "b_coral2",
+                    "b_coral3",
+                    "b_flat_coral1",
+                    "b_flat_coral2",
+                    "b_flat_coral3",
+                    "b_flat_coral4",
+                    "b_flat_coral5",
+                    "b_flat_coral6",
+                    "b_flat_coral7",
+                ] {
+                    p.visible(bone, false);
+                }
+            }
+            let mask = if m.extra.saddled() { m.extra.ints[2] } else { 0 };
+            for (i, bone) in [
+                "storage1", "storage2", "storage3", "storage4", "storage5", "storage6", "storage7",
+                "storage8",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if (mask & (1 << i)) == 0 {
+                    p.visible(bone, false);
+                }
+            }
+        }
+        "ec_ad:obsidiceratops" => {
+            for bone in ["gold_spear1", "gold_spear2", "gold_spear3", "gold_spear4"] {
+                p.visible(bone, false);
+            }
+        }
+        "ec_ad:sculksaur" => {
+            let popped = m.extra.ints[2].clamp(0, 6);
+            const WART_GROUPS: [&[&str]; 6] = [
+                &["wart1", "wart2", "wart3"],
+                &["wart4", "wart5"],
+                &["wart6", "wart7"],
+                &["wart8", "wart9"],
+                &["wart10", "wart11", "wart12"],
+                &["wart13", "wart14"],
+            ];
+            for group in WART_GROUPS.iter().take(popped as usize) {
+                for bone in *group {
+                    p.visible(bone, false);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -2517,32 +2587,234 @@ fn mob_molang_ctx(m: &Mob, s: &State) -> MolangContext {
     }
 }
 
-/// Smoothly crossfades an Astemir mob's idle clip into its walk/run clip as limb speed ramps up.
+/// Shared synced state & one-shot action protocol for Archie's Dinosaurs (`ec_ad:*`).
+///
+/// - `m.extra.ints[0]`: persistent behavioral state enum (`0..=15`)
+/// - `m.extra.ints[2]`: species-specific counter (claw tier / 8-slot Coralosaur bitmask / Obsidiceratops lava / Sculksaur warts)
+/// - `m.extra.ints[3]`: packed one-shot action `(action_id:8 | tick:10 | duration:10 | seq:3)`
+pub mod ec_ad_anim {
+    // Persistent behavioral states (`m.extra.ints[0]`).
+    pub const STATE_IDLE: i32 = 0;
+
+    // Lushsaur (`LushsaurState`)
+    pub const LUSH_CHARGING: i32 = 1;
+    pub const LUSH_SITTING: i32 = 2;
+    pub const LUSH_BURIED: i32 = 3;
+
+    // Therimoss (`TherimossState`)
+    pub const THERI_FALLING: i32 = 1;
+    pub const THERI_CLIMBING: i32 = 2;
+    pub const THERI_SITTING: i32 = 3;
+
+    // Obsidiceratops (`ObsidiceratopsState`)
+    pub const OBSIDI_CHARGING: i32 = 1;
+    pub const OBSIDI_SITTING: i32 = 2;
+
+    // Coralosaur (`CoralosaurState`)
+    pub const CORAL_CHARGING: i32 = 1;
+    pub const CORAL_SITTING: i32 = 2;
+    pub const CORAL_BURIED: i32 = 3;
+
+    // Chorusoatl (`ChorusoatlState`)
+    pub const CHORUS_FLYING: i32 = 1;
+    pub const CHORUS_FALLING_DEAD: i32 = 2;
+    pub const CHORUS_SITTING: i32 = 3;
+
+    // Sculkraptor
+    pub const RAPTOR_SNIFFING: i32 = 1;
+    pub const RAPTOR_FLEEING: i32 = 2;
+    pub const RAPTOR_ALERT: i32 = 3;
+
+    // Sculksaur
+    pub const SCULK_EMERGING: i32 = 1;
+    pub const SCULK_CHASING: i32 = 2;
+    pub const SCULK_LISTENING: i32 = 3;
+
+    // Archie
+    pub const ARCHIE_LISTENING: i32 = 1;
+    pub const ARCHIE_SNEAKING: i32 = 2;
+    pub const ARCHIE_DENYING: i32 = 3;
+
+    // One-shot Action IDs packed in `m.extra.ints[3]`.
+    pub const ACT_NONE: u8 = 0;
+
+    // Lushsaur actions (all 17 clips)
+    pub const LUSH_DOWN: u8 = 1;
+    pub const LUSH_UP: u8 = 2;
+    pub const LUSH_BURY: u8 = 3;
+    pub const LUSH_EMERGE: u8 = 4;
+    pub const LUSH_EAT: u8 = 5;
+    pub const LUSH_ROAR: u8 = 6;
+    pub const LUSH_RUN_ATTACK: u8 = 7;
+    pub const LUSH_ATTACK1: u8 = 8;
+    pub const LUSH_ATTACK2: u8 = 9;
+    pub const LUSH_ATTACK3: u8 = 10;
+    pub const LUSH_ATTACK4: u8 = 11;
+
+    // Therimoss actions (all 20 clips)
+    pub const THERI_DOWN: u8 = 1;
+    pub const THERI_UP: u8 = 2;
+    pub const THERI_CLIMB_START: u8 = 3;
+    pub const THERI_CLIMB_STOP: u8 = 4;
+    pub const THERI_CLIMB_FINISH: u8 = 5;
+    pub const THERI_EAT: u8 = 6;
+    pub const THERI_JUMP: u8 = 7;
+    pub const THERI_LAND: u8 = 8;
+    pub const THERI_ATTACK1: u8 = 9;
+    pub const THERI_ATTACK2: u8 = 10;
+    pub const THERI_ATTACK3: u8 = 11;
+
+    // Obsidiceratops actions (all 12 clips)
+    pub const OBSIDI_EAT: u8 = 1;
+    pub const OBSIDI_AGRO: u8 = 2;
+    pub const OBSIDI_ATTACK1: u8 = 3;
+    pub const OBSIDI_ATTACK1_MOVE: u8 = 4;
+    pub const OBSIDI_ATTACK2: u8 = 5;
+    pub const OBSIDI_DRINK1: u8 = 6;
+    pub const OBSIDI_DRINK2: u8 = 7;
+
+    // Coralosaur actions (all 14 clips)
+    pub const CORAL_WAKE: u8 = 1;
+    pub const CORAL_CAMO: u8 = 2;
+    pub const CORAL_BITE: u8 = 3;
+    pub const CORAL_GRAB: u8 = 4;
+    pub const CORAL_DRAG_DOWN: u8 = 5;
+    pub const CORAL_BURY: u8 = 6;
+    pub const CORAL_SPECIAL: u8 = 7;
+    pub const CORAL_BUBBLES: u8 = 8;
+
+    // Chorusoatl actions (all 18 clips)
+    pub const CHORUS_SHAKE: u8 = 1;
+    pub const CHORUS_SCREAM: u8 = 2;
+    pub const CHORUS_ATTACK1: u8 = 3;
+    pub const CHORUS_ATTACK2: u8 = 4;
+    pub const CHORUS_ATTACK3: u8 = 5;
+    pub const CHORUS_UP: u8 = 6;
+    pub const CHORUS_LAND: u8 = 7;
+    pub const CHORUS_FLY_ATTACK: u8 = 8;
+
+    // Sculkraptor actions (all 8 clips)
+    pub const RAPTOR_SNIFF: u8 = 1;
+    pub const RAPTOR_BITE: u8 = 2;
+    pub const RAPTOR_RANGED: u8 = 3;
+    pub const RAPTOR_SCREAM: u8 = 4;
+
+    // Sculksaur actions (all 14 clips)
+    pub const SCULK_LISTEN: u8 = 1;
+    pub const SCULK_ROAR: u8 = 2;
+    pub const SCULK_ATTACK: u8 = 3;
+    pub const SCULK_TAIL_ATTACK: u8 = 4;
+    pub const SCULK_SPAWN: u8 = 5;
+    pub const SCULK_EXPLOSION: u8 = 6;
+
+    // Archie actions (all 11 clips)
+    pub const ARCHIE_ATTACK: u8 = 1;
+    pub const ARCHIE_HURT: u8 = 2;
+    pub const ARCHIE_SWIM_TRANS: u8 = 3;
+
+    #[inline]
+    pub const fn pack_action(action_id: u8, tick: u16, duration: u16, seq: u8) -> i32 {
+        (action_id as i32)
+            | (((tick & 0x3FF) as i32) << 8)
+            | (((duration & 0x3FF) as i32) << 18)
+            | (((seq & 0x7) as i32) << 28)
+    }
+
+    #[inline]
+    pub const fn unpack_action(raw: i32) -> (u8, u16, u16, u8) {
+        let action_id = (raw & 0xFF) as u8;
+        let tick = ((raw >> 8) & 0x3FF) as u16;
+        let duration = ((raw >> 18) & 0x3FF) as u16;
+        let seq = ((raw >> 28) & 0x7) as u8;
+        (action_id, tick, duration, seq)
+    }
+
+    /// Network wire form of `ints[3]` omitting the per-tick clock so LAN sync only fires on start/end.
+    #[inline]
+    pub const fn wire_action(raw: i32) -> i32 {
+        let (id, _, dur, seq) = unpack_action(raw);
+        if id == 0 {
+            0
+        } else {
+            (id as i32) | (((dur & 0x3FF) as i32) << 8) | (((seq & 0x7) as i32) << 18)
+        }
+    }
+
+    #[inline]
+    pub const fn decode_wire_action(wire: i32) -> (u8, u16, u8) {
+        let id = (wire & 0xFF) as u8;
+        let dur = ((wire >> 8) & 0x3FF) as u16;
+        let seq = ((wire >> 18) & 0x7) as u8;
+        (id, dur, seq)
+    }
+
+    #[inline]
+    pub fn start_action(ints3: &mut i32, action_id: u8, duration: u16) {
+        let (_, _, _, old_seq) = unpack_action(*ints3);
+        let next_seq = old_seq.wrapping_add(1) & 0x7;
+        *ints3 = pack_action(action_id, 0, duration.clamp(1, 1023), next_seq);
+    }
+
+    #[inline]
+    pub fn active_action_id(ints3: i32) -> u8 {
+        unpack_action(ints3).0
+    }
+
+    #[inline]
+    pub fn tick_action(ints3: &mut i32, clear_on_end: bool) -> (u8, u16, u16) {
+        let (id, tick, dur, seq) = unpack_action(*ints3);
+        if id == 0 {
+            return (0, 0, 0);
+        }
+        let next = tick.saturating_add(1);
+        if next >= dur {
+            if clear_on_end {
+                *ints3 = 0;
+            } else {
+                *ints3 = pack_action(id, dur, dur, seq);
+            }
+            (id, dur, dur)
+        } else {
+            *ints3 = pack_action(id, next, dur, seq);
+            (id, next, dur)
+        }
+    }
+}
+
+/// Smoothly crossfades an Astemir mob's idle clip into its walk/run clip, scaled by `scale`
+/// so additive blending with a full-body one-shot action preserves total weight `<= 1.0`.
 #[allow(clippy::too_many_arguments)]
-fn apply_locomotion(
+fn apply_locomotion_weighted(
     compiled: &CompiledAstemir,
     idle_name: &str,
     walk_name: &str,
     run_name: Option<&str>,
+    run_threshold: f32,
+    force_run: bool,
     age_sec: f32,
     s: &State,
+    scale: f32,
     ctx: &MolangContext,
     p: &mut Poses,
 ) {
+    if scale <= 0.005 {
+        return;
+    }
     let walk_w = if s.speed > 0.02 {
         (s.speed * 4.0).clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let idle_w = 1.0 - walk_w;
+    let idle_w = (1.0 - walk_w) * scale;
+    let move_w = walk_w * scale;
     if idle_w > 0.01
         && let Some(anim) = compiled.anims.get(idle_name)
     {
         apply_astemir_anim(anim, age_sec, idle_w, ctx, p);
     }
-    if walk_w > 0.01 {
+    if move_w > 0.01 {
         let move_name = if let Some(rn) = run_name
-            && s.speed > 0.45
+            && (force_run || s.speed > run_threshold)
             && compiled.anims.contains_key(rn)
         {
             rn
@@ -2554,11 +2826,23 @@ fn apply_locomotion(
             .get(move_name)
             .or_else(|| compiled.anims.get(idle_name))
         {
-            // Vanilla `s.pos` increments by ~4.0 per block walked; 0.12 gives a natural dino gait
-            // cadence matching Blockbench clip lengths (~1–2s per cycle).
-            apply_astemir_anim(anim, s.pos * 0.12, walk_w, ctx, p);
+            apply_astemir_anim(anim, s.pos * 0.12, move_w, ctx, p);
         }
     }
+}
+
+/// Evaluates an active one-shot action from `m.extra.ints[3]`, returning `(action_id, eval_sec, weight)`.
+fn sample_ec_ad_action(m: &Mob, s: &State) -> Option<(u8, f32, f32)> {
+    let (id, tick, dur, _) = ec_ad_anim::unpack_action(m.extra.ints[3]);
+    if id == 0 || dur == 0 {
+        return None;
+    }
+    let t = ((tick as f32 + s.partial) / 20.0).max(0.0);
+    let total = (dur as f32 / 20.0).max(0.1);
+    let fade_in = (t / 0.12).clamp(0.0, 1.0);
+    let fade_out = ((total - t) / 0.16).clamp(0.0, 1.0);
+    let weight = fade_in.min(fade_out).clamp(0.0, 1.0);
+    Some((id, t.min(total), weight))
 }
 
 /// Applies clamped look-at-target yaw/pitch distributed evenly across the bone chain
@@ -2603,7 +2887,6 @@ pub fn lushsaur_model(baby: bool) -> Arc<Part> {
 
 pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = lushsaur_compiled(m.is_baby());
-    let st = anim_progress(m);
     let age_sec = s.age / 20.0;
     let ctx = mob_molang_ctx(m, s);
     hide_state_bones(m, &compiled, p);
@@ -2611,41 +2894,98 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
+        apply_astemir_anim(anim, (m.death_time as f32 + s.partial) / 20.0, 1.0, &ctx, p);
         return;
     }
 
-    if m.extra.sitting {
-        if let Some(anim) = compiled
-            .anims
-            .get("rest")
-            .or_else(|| compiled.anims.get("idle"))
+    let action = sample_ec_ad_action(m, s);
+    let action_clip = action.and_then(|(id, t, w)| {
+        let name = match id {
+            ec_ad_anim::LUSH_DOWN => "down",
+            ec_ad_anim::LUSH_UP => "up",
+            ec_ad_anim::LUSH_BURY => "bury",
+            ec_ad_anim::LUSH_EMERGE => "emerge",
+            ec_ad_anim::LUSH_EAT => "eat",
+            ec_ad_anim::LUSH_ROAR => "roar",
+            ec_ad_anim::LUSH_RUN_ATTACK => "run_attack",
+            ec_ad_anim::LUSH_ATTACK1 => "attack1",
+            ec_ad_anim::LUSH_ATTACK2 => "attack2",
+            ec_ad_anim::LUSH_ATTACK3 => "attack3",
+            ec_ad_anim::LUSH_ATTACK4 => "attack4",
+            _ => return None,
+        };
+        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("attack1"))?;
+        Some((id, anim, t, w))
+    });
+    let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
+    let base_w = (1.0 - action_w).clamp(0.0, 1.0);
+
+    let state = m.extra.ints[0];
+    if state == ec_ad_anim::LUSH_BURIED {
+        if base_w > 0.01
+            && let Some(anim) = compiled.anims.get("hide").or_else(|| compiled.anims.get("rest"))
         {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+            apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+        }
+    } else if m.extra.sitting || state == ec_ad_anim::LUSH_SITTING {
+        if base_w > 0.01
+            && let Some(anim) = compiled.anims.get("rest").or_else(|| compiled.anims.get("idle"))
+        {
+            apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
         }
     } else {
-        apply_locomotion(&compiled, "idle", "walk", Some("run"), age_sec, s, &ctx, p);
-    }
-
-    if st.attack > 0.0
-        && let Some(anim) = compiled
-            .anims
-            .get("attack1")
-            .or_else(|| compiled.anims.get("roar"))
-    {
-        apply_astemir_anim(
-            anim,
-            (5.0 - st.attack) * 0.12,
-            (st.attack / 5.0).min(1.0),
+        let charging = state == ec_ad_anim::LUSH_CHARGING;
+        apply_locomotion_weighted(
+            &compiled,
+            "idle",
+            "walk",
+            Some("run"),
+            0.35,
+            charging,
+            age_sec,
+            s,
+            base_w,
             &ctx,
             p,
         );
     }
 
-    if m.is_baby() {
-        apply_look_at(p, s, &["head"]);
+    let mut suppress_look = state == ec_ad_anim::LUSH_BURIED || m.extra.sitting;
+    if let Some((id, anim, t, w)) = action_clip {
+        apply_astemir_anim(anim, t, w, &ctx, p);
+        if matches!(
+            id,
+            ec_ad_anim::LUSH_BURY
+                | ec_ad_anim::LUSH_EMERGE
+                | ec_ad_anim::LUSH_DOWN
+                | ec_ad_anim::LUSH_UP
+                | ec_ad_anim::LUSH_EAT
+                | ec_ad_anim::LUSH_ROAR
+        ) {
+            suppress_look = true;
+        }
     } else {
-        apply_look_at(p, s, &["head", "neck"]);
+        // Legacy AnimProgress fallback for unit tests/non-action triggers.
+        let st = anim_progress(m);
+        if st.attack > 0.0
+            && let Some(anim) = compiled.anims.get("attack1").or_else(|| compiled.anims.get("roar"))
+        {
+            apply_astemir_anim(
+                anim,
+                (5.0 - st.attack.min(5.0)) * 0.12,
+                (st.attack / 5.0).min(1.0),
+                &ctx,
+                p,
+            );
+        }
+    }
+
+    if !suppress_look {
+        if m.is_baby() {
+            apply_look_at(p, s, &["head"]);
+        } else {
+            apply_look_at(p, s, &["head", "neck"]);
+        }
     }
 }
 
@@ -2726,7 +3066,6 @@ pub fn therimoss_claws_model() -> Arc<Part> {
 
 pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = therimoss_compiled(m.is_baby());
-    let st = anim_progress(m);
     let age_sec = s.age / 20.0;
     let ctx = mob_molang_ctx(m, s);
     hide_state_bones(m, &compiled, p);
@@ -2734,76 +3073,123 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
+        apply_astemir_anim(anim, (m.death_time as f32 + s.partial) / 20.0, 1.0, &ctx, p);
         return;
     }
 
-    if m.extra.sitting {
-        if let Some(anim) = compiled
-            .anims
-            .get("resting")
-            .or_else(|| compiled.anims.get("idle"))
-        {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
-        }
-    } else if m.extra.flag2 {
-        let climb_name = if m.velocity.y > 0.02 {
-            "climb_up"
-        } else if m.velocity.y < -0.02 {
-            "climb_down"
-        } else {
-            "climb_idle"
+    let action = sample_ec_ad_action(m, s);
+    let action_clip = action.and_then(|(id, t, w)| {
+        let name = match id {
+            ec_ad_anim::THERI_DOWN => "down",
+            ec_ad_anim::THERI_UP => "up",
+            ec_ad_anim::THERI_CLIMB_START => "climb_start",
+            ec_ad_anim::THERI_CLIMB_STOP => "climb_stop",
+            ec_ad_anim::THERI_CLIMB_FINISH => "climb_finish",
+            ec_ad_anim::THERI_EAT => "eat",
+            ec_ad_anim::THERI_JUMP => "jump",
+            ec_ad_anim::THERI_LAND => "land",
+            ec_ad_anim::THERI_ATTACK1 => "attack1",
+            ec_ad_anim::THERI_ATTACK2 => "attack2",
+            ec_ad_anim::THERI_ATTACK3 => "attack3",
+            _ => return None,
         };
-        if let Some(anim) = compiled
-            .anims
-            .get(climb_name)
-            .or_else(|| compiled.anims.get("climb_idle"))
-        {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
-        }
-    } else if !m.on_ground && m.velocity.y > 0.05 {
-        if let Some(anim) = compiled
-            .anims
-            .get("jump")
-            .or_else(|| compiled.anims.get("idle"))
-        {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
-        }
-    } else if !m.on_ground && m.velocity.y < -0.15 {
-        if let Some(anim) = compiled
-            .anims
-            .get("fall_idle")
-            .or_else(|| compiled.anims.get("idle"))
-        {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
-        }
-    } else {
-        apply_locomotion(&compiled, "idle", "walk", Some("run"), age_sec, s, &ctx, p);
-    }
+        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("attack1"))?;
+        Some((id, anim, t, w))
+    });
+    let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
+    let base_w = (1.0 - action_w).clamp(0.0, 1.0);
+    let state = m.extra.ints[0];
 
-    if st.attack > 0.0 {
-        let action_key = match m.extra.ints[1] {
-            2 => "attack2", // beak
-            3 => "attack3", // throw
-            4 => "eat",
-            _ => "attack1", // melee claw
-        };
-        if let Some(anim) = compiled
-            .anims
-            .get(action_key)
-            .or_else(|| compiled.anims.get("attack1"))
-        {
-            apply_astemir_anim(
-                anim,
-                (5.0 - st.attack) * 0.16,
-                (st.attack / 5.0).min(1.0),
+    if base_w > 0.01 {
+        if m.extra.sitting || state == ec_ad_anim::THERI_SITTING {
+            if let Some(anim) = compiled.anims.get("resting").or_else(|| compiled.anims.get("idle"))
+            {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
+        } else if m.extra.flag2 || state == ec_ad_anim::THERI_CLIMBING {
+            let climb_name = if m.velocity.y > 0.02 {
+                "climb_up"
+            } else if m.velocity.y < -0.02 {
+                "climb_down"
+            } else {
+                "climb_idle"
+            };
+            if let Some(anim) = compiled
+                .anims
+                .get(climb_name)
+                .or_else(|| compiled.anims.get("climb_idle"))
+            {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
+        } else if !m.on_ground && m.velocity.y > 0.05 {
+            if let Some(anim) = compiled.anims.get("jump").or_else(|| compiled.anims.get("idle")) {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
+        } else if (!m.on_ground && m.velocity.y < -0.12) || state == ec_ad_anim::THERI_FALLING {
+            if let Some(anim) = compiled
+                .anims
+                .get("fall_idle")
+                .or_else(|| compiled.anims.get("idle"))
+            {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
+        } else {
+            apply_locomotion_weighted(
+                &compiled,
+                "idle",
+                "walk",
+                Some("run"),
+                0.35,
+                false,
+                age_sec,
+                s,
+                base_w,
                 &ctx,
                 p,
             );
         }
     }
 
-    apply_look_at(p, s, &["head", "neck1", "neck"]);
+    let mut suppress_look = m.extra.sitting;
+    if let Some((id, anim, t, w)) = action_clip {
+        apply_astemir_anim(anim, t, w, &ctx, p);
+        if matches!(
+            id,
+            ec_ad_anim::THERI_DOWN
+                | ec_ad_anim::THERI_UP
+                | ec_ad_anim::THERI_EAT
+                | ec_ad_anim::THERI_CLIMB_FINISH
+        ) {
+            suppress_look = true;
+        }
+    } else {
+        let st = anim_progress(m);
+        if st.attack > 0.0 {
+            let action_key = match m.extra.ints[1] {
+                2 => "attack2",
+                3 => "attack3",
+                4 => "eat",
+                _ => "attack1",
+            };
+            if let Some(anim) = compiled
+                .anims
+                .get(action_key)
+                .or_else(|| compiled.anims.get("attack1"))
+            {
+                apply_astemir_anim(
+                    anim,
+                    (5.0 - st.attack.min(5.0)) * 0.16,
+                    (st.attack / 5.0).min(1.0),
+                    &ctx,
+                    p,
+                );
+            }
+        }
+    }
+
+    if !suppress_look {
+        apply_look_at(p, s, &["head", "neck1", "neck"]);
+    }
 }
 
 fn archie_compiled() -> Arc<CompiledAstemir> {
@@ -2832,31 +3218,77 @@ pub fn anim_archie(m: &Mob, s: &State, p: &mut Poses) {
     let age_sec = s.age / 20.0;
     let ctx = mob_molang_ctx(m, s);
     hide_state_bones(m, &compiled, p);
-    let anim_name = if m.fluids.in_water {
-        if s.speed > 0.05 { "swim" } else { "swim_idle" }
-    } else if m.hurt_time > 0 {
-        "hurt"
-    } else if s.swing > 0.0 {
-        "attack"
-    } else if m.extra.crouching {
-        if s.speed > 0.05 {
-            "sneak_walk"
+
+    let action = sample_ec_ad_action(m, s);
+    let action_clip = action.and_then(|(id, t, w)| {
+        let name = match id {
+            ec_ad_anim::ARCHIE_ATTACK => "attack",
+            ec_ad_anim::ARCHIE_HURT => "hurt",
+            ec_ad_anim::ARCHIE_SWIM_TRANS => "swim_idle_transition",
+            _ => return None,
+        };
+        Some((compiled.anims.get(name)?, t, w))
+    });
+    let action_w = action_clip.map_or(0.0, |(_, _, w)| w);
+    let base_w = (1.0 - action_w).clamp(0.0, 1.0);
+
+    if base_w > 0.01 {
+        if m.fluids.in_water {
+            let clip = if s.speed > 0.05 { "swim" } else { "swim_idle" };
+            if let Some(anim) = compiled.anims.get(clip).or_else(|| compiled.anims.get("idle")) {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
+        } else if m.hurt_time > 0 && action_clip.is_none() {
+            if let Some(anim) = compiled.anims.get("hurt").or_else(|| compiled.anims.get("idle")) {
+                apply_astemir_anim(
+                    anim,
+                    ((10 - m.hurt_time.min(10)) as f32 + s.partial) / 20.0,
+                    base_w,
+                    &ctx,
+                    p,
+                );
+            }
+        } else if s.swing > 0.0 && action_clip.is_none() {
+            if let Some(anim) = compiled.anims.get("attack").or_else(|| compiled.anims.get("idle")) {
+                apply_astemir_anim(anim, s.swing * anim.length, base_w, &ctx, p);
+            }
+        } else if m.extra.crouching || m.extra.ints[0] == ec_ad_anim::ARCHIE_SNEAKING {
+            apply_locomotion_weighted(
+                &compiled,
+                "sneak_idle",
+                "sneak_walk",
+                None,
+                1.0,
+                false,
+                age_sec,
+                s,
+                base_w,
+                &ctx,
+                p,
+            );
         } else {
-            "sneak_idle"
+            apply_locomotion_weighted(
+                &compiled,
+                "idle",
+                "walk",
+                Some("run"),
+                0.32,
+                false,
+                age_sec,
+                s,
+                base_w,
+                &ctx,
+                p,
+            );
         }
-    } else if s.speed > 0.35 {
-        "run"
-    } else if s.speed > 0.05 {
-        "walk"
-    } else {
-        "idle"
-    };
-    if let Some(anim) = compiled
-        .anims
-        .get(anim_name)
-        .or_else(|| compiled.anims.get("idle"))
-    {
-        apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+    }
+
+    if let Some((anim, t, w)) = action_clip {
+        apply_astemir_anim(anim, t, w, &ctx, p);
+    }
+
+    if let Some(look) = compiled.anims.get("look_at_target") {
+        apply_astemir_anim(look, 0.0, 1.0, &ctx, p);
     }
     apply_look_at(p, s, &["head"]);
 }
@@ -2924,7 +3356,6 @@ pub fn obsidiceratops_model(baby: bool) -> Arc<Part> {
 
 pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = obsidiceratops_compiled(m.is_baby());
-    let st = anim_progress(m);
     let age_sec = s.age / 20.0;
     let ctx = mob_molang_ctx(m, s);
     hide_state_bones(m, &compiled, p);
@@ -2932,44 +3363,88 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
+        apply_astemir_anim(anim, (m.death_time as f32 + s.partial) / 20.0, 1.0, &ctx, p);
         return;
     }
 
-    if m.extra.sitting {
-        if let Some(anim) = compiled
-            .anims
-            .get("eat")
-            .or_else(|| compiled.anims.get("idle"))
+    let action = sample_ec_ad_action(m, s);
+    let action_clip = action.and_then(|(id, t, w)| {
+        let name = match id {
+            ec_ad_anim::OBSIDI_EAT => "eat",
+            ec_ad_anim::OBSIDI_AGRO => "agro",
+            ec_ad_anim::OBSIDI_ATTACK1 => "attack1",
+            ec_ad_anim::OBSIDI_ATTACK1_MOVE => "attack1_move",
+            ec_ad_anim::OBSIDI_ATTACK2 => "attack2",
+            ec_ad_anim::OBSIDI_DRINK1 => "drink1",
+            ec_ad_anim::OBSIDI_DRINK2 => "drink2",
+            _ => return None,
+        };
+        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("attack1"))?;
+        Some((id, anim, t, w))
+    });
+    let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
+    let base_w = (1.0 - action_w).clamp(0.0, 1.0);
+    let state = m.extra.ints[0];
+
+    if base_w > 0.01 {
+        if state == ec_ad_anim::OBSIDI_CHARGING
+            && let Some(anim) = compiled.anims.get("charge")
         {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
+            apply_astemir_anim(anim, s.pos * 0.14 + age_sec * 0.4, base_w, &ctx, p);
+        } else if m.extra.sitting || state == ec_ad_anim::OBSIDI_SITTING {
+            if let Some(anim) = compiled.anims.get("idle") {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
+        } else {
+            apply_locomotion_weighted(
+                &compiled,
+                "idle",
+                "walk",
+                Some("run"),
+                0.32,
+                false,
+                age_sec,
+                s,
+                base_w,
+                &ctx,
+                p,
+            );
         }
-    } else if st.attack > 5.0
-        && s.speed > 0.08
-        && let Some(anim) = compiled.anims.get("charge")
-    {
-        apply_astemir_anim(anim, s.pos * 0.12, 1.0, &ctx, p);
+    }
+
+    let mut suppress_look = false;
+    if let Some((id, anim, t, w)) = action_clip {
+        apply_astemir_anim(anim, t, w, &ctx, p);
+        if matches!(
+            id,
+            ec_ad_anim::OBSIDI_DRINK1
+                | ec_ad_anim::OBSIDI_DRINK2
+                | ec_ad_anim::OBSIDI_EAT
+                | ec_ad_anim::OBSIDI_AGRO
+        ) {
+            suppress_look = true;
+        }
     } else {
-        apply_locomotion(&compiled, "idle", "walk", Some("run"), age_sec, s, &ctx, p);
+        let st = anim_progress(m);
+        if st.attack > 0.0
+            && let Some(anim) = compiled
+                .anims
+                .get("attack1")
+                .or_else(|| compiled.anims.get("attack2"))
+        {
+            apply_astemir_anim(
+                anim,
+                (5.0 - st.attack.min(5.0)) * 0.12,
+                (st.attack / 5.0).min(1.0),
+                &ctx,
+                p,
+            );
+        }
     }
 
-    if st.attack > 0.0
-        && let Some(anim) = compiled
-            .anims
-            .get("attack1")
-            .or_else(|| compiled.anims.get("attack2"))
-            .or_else(|| compiled.anims.get("agro"))
-    {
-        apply_astemir_anim(
-            anim,
-            (5.0 - st.attack) * 0.12,
-            (st.attack / 5.0).min(1.0),
-            &ctx,
-            p,
-        );
+    if !suppress_look {
+        apply_look_at(p, s, &["head"]);
     }
-
-    apply_look_at(p, s, &["head"]);
 }
 
 fn sculkraptor_compiled(baby: bool) -> Arc<CompiledAstemir> {
@@ -3003,7 +3478,6 @@ pub fn sculkraptor_model(baby: bool) -> Arc<Part> {
 
 pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = sculkraptor_compiled(m.is_baby());
-    let st = anim_progress(m);
     let age_sec = s.age / 20.0;
     let ctx = mob_molang_ctx(m, s);
     hide_state_bones(m, &compiled, p);
@@ -3011,51 +3485,81 @@ pub fn anim_sculkraptor(m: &Mob, s: &State, p: &mut Poses) {
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("animation.ec_ad.sculkraptor.death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
+        apply_astemir_anim(anim, (m.death_time as f32 + s.partial) / 20.0, 1.0, &ctx, p);
         return;
     }
 
-    if m.extra.sitting {
-        if let Some(anim) = compiled
-            .anims
-            .get("animation.ec_ad.sculkraptor.sniff")
-            .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.idle"))
-        {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
-        }
-    } else {
-        apply_locomotion(
-            &compiled,
-            "animation.ec_ad.sculkraptor.idle",
-            "animation.ec_ad.sculkraptor.walk",
-            Some("animation.ec_ad.sculkraptor.run"),
-            age_sec,
-            s,
-            &ctx,
-            p,
-        );
-    }
-
-    if st.attack > 0.0 {
-        let atk_name = if st.attack > 6.0 {
-            "animation.ec_ad.sculkraptor.scream"
-        } else if st.attack > 3.0 {
-            "animation.ec_ad.sculkraptor.ranged"
-        } else {
-            "animation.ec_ad.sculkraptor.bite"
+    let action = sample_ec_ad_action(m, s);
+    let action_clip = action.and_then(|(id, t, w)| {
+        let name = match id {
+            ec_ad_anim::RAPTOR_SNIFF => "animation.ec_ad.sculkraptor.sniff",
+            ec_ad_anim::RAPTOR_BITE => "animation.ec_ad.sculkraptor.bite",
+            ec_ad_anim::RAPTOR_RANGED => "animation.ec_ad.sculkraptor.ranged",
+            ec_ad_anim::RAPTOR_SCREAM => "animation.ec_ad.sculkraptor.scream",
+            _ => return None,
         };
-        if let Some(anim) = compiled
+        let anim = compiled
             .anims
-            .get(atk_name)
-            .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.bite"))
-        {
-            apply_astemir_anim(
-                anim,
-                (5.0 - st.attack.min(5.0)) * 0.12,
-                (st.attack / 5.0).min(1.0),
+            .get(name)
+            .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.bite"))?;
+        Some((id, anim, t, w))
+    });
+    let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
+    let base_w = (1.0 - action_w).clamp(0.0, 1.0);
+    let state = m.extra.ints[0];
+
+    if base_w > 0.01 {
+        if m.extra.sitting {
+            if let Some(anim) = compiled
+                .anims
+                .get("animation.ec_ad.sculkraptor.idle")
+                .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.sniff"))
+            {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
+        } else {
+            let sprinting = matches!(state, ec_ad_anim::RAPTOR_FLEEING | ec_ad_anim::RAPTOR_ALERT);
+            apply_locomotion_weighted(
+                &compiled,
+                "animation.ec_ad.sculkraptor.idle",
+                "animation.ec_ad.sculkraptor.walk",
+                Some("animation.ec_ad.sculkraptor.run"),
+                0.28,
+                sprinting,
+                age_sec,
+                s,
+                base_w,
                 &ctx,
                 p,
             );
+        }
+    }
+
+    if let Some((_, anim, t, w)) = action_clip {
+        apply_astemir_anim(anim, t, w, &ctx, p);
+    } else {
+        let st = anim_progress(m);
+        if st.attack > 0.0 {
+            let atk_name = if st.attack > 6.0 {
+                "animation.ec_ad.sculkraptor.scream"
+            } else if st.attack > 3.0 {
+                "animation.ec_ad.sculkraptor.ranged"
+            } else {
+                "animation.ec_ad.sculkraptor.bite"
+            };
+            if let Some(anim) = compiled
+                .anims
+                .get(atk_name)
+                .or_else(|| compiled.anims.get("animation.ec_ad.sculkraptor.bite"))
+            {
+                apply_astemir_anim(
+                    anim,
+                    (5.0 - st.attack.min(5.0)) * 0.12,
+                    (st.attack / 5.0).min(1.0),
+                    &ctx,
+                    p,
+                );
+            }
         }
     }
 
@@ -3083,7 +3587,6 @@ pub fn sculksaur_model() -> Arc<Part> {
 
 pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = sculksaur_compiled();
-    let st = anim_progress(m);
     let age_sec = s.age / 20.0;
     let ctx = mob_molang_ctx(m, s);
     hide_state_bones(m, &compiled, p);
@@ -3091,45 +3594,109 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("animation.ec_ad.sculksaur.death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
+        apply_astemir_anim(anim, (m.death_time as f32 + s.partial) / 20.0, 1.0, &ctx, p);
         return;
     }
 
-    apply_locomotion(
-        &compiled,
-        "animation.ec_ad.sculksaur.idle",
-        "animation.ec_ad.sculksaur.walk",
-        Some("animation.ec_ad.sculksaur.run1"),
-        age_sec,
-        s,
-        &ctx,
-        p,
-    );
-
-    if st.attack > 0.0 {
-        let atk_name = if st.attack > 7.0 {
-            "animation.ec_ad.sculksaur.explosion"
-        } else if st.attack > 4.0 {
-            "animation.ec_ad.sculksaur.roar"
-        } else {
-            "animation.ec_ad.sculksaur.attack"
+    let action = sample_ec_ad_action(m, s);
+    let action_clip = action.and_then(|(id, t, w)| {
+        let name = match id {
+            ec_ad_anim::SCULK_LISTEN => "animation.ec_ad.sculksaur.listen",
+            ec_ad_anim::SCULK_ROAR => "animation.ec_ad.sculksaur.roar",
+            ec_ad_anim::SCULK_ATTACK => "animation.ec_ad.sculksaur.attack",
+            ec_ad_anim::SCULK_TAIL_ATTACK => "animation.ec_ad.sculksaur.tail_attack",
+            ec_ad_anim::SCULK_SPAWN => "animation.ec_ad.sculksaur.spawn",
+            ec_ad_anim::SCULK_EXPLOSION => "animation.ec_ad.sculksaur.explosion",
+            _ => return None,
         };
-        if let Some(anim) = compiled
+        let anim = compiled
             .anims
-            .get(atk_name)
-            .or_else(|| compiled.anims.get("animation.ec_ad.sculksaur.attack"))
-        {
-            apply_astemir_anim(
-                anim,
-                (5.0 - st.attack.min(5.0)) * 0.12,
-                (st.attack / 5.0).min(1.0),
-                &ctx,
-                p,
-            );
+            .get(name)
+            .or_else(|| compiled.anims.get("animation.ec_ad.sculksaur.attack"))?;
+        // Emergence (`spawn`) plays at full 1.0 weight without fade-in pop.
+        let eff_w = if id == ec_ad_anim::SCULK_SPAWN { 1.0 } else { w };
+        Some((id, anim, t, eff_w))
+    });
+    let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
+    let base_w = (1.0 - action_w).clamp(0.0, 1.0);
+    let state = m.extra.ints[0];
+    let popped_warts = m.extra.ints[2].clamp(0, 6);
+    let run_clip = match popped_warts {
+        0 => "animation.ec_ad.sculksaur.run1",
+        1..=3 => "animation.ec_ad.sculksaur.run2",
+        _ => "animation.ec_ad.sculksaur.run3",
+    };
+
+    if base_w > 0.01 {
+        apply_locomotion_weighted(
+            &compiled,
+            "animation.ec_ad.sculksaur.idle",
+            "animation.ec_ad.sculksaur.walk",
+            Some(run_clip),
+            0.25,
+            state == ec_ad_anim::SCULK_CHASING,
+            age_sec,
+            s,
+            base_w,
+            &ctx,
+            p,
+        );
+    }
+
+    let mut suppress_look = state == ec_ad_anim::SCULK_EMERGING;
+    if let Some((id, anim, t, w)) = action_clip {
+        apply_astemir_anim(anim, t, w, &ctx, p);
+        if matches!(
+            id,
+            ec_ad_anim::SCULK_SPAWN | ec_ad_anim::SCULK_ROAR | ec_ad_anim::SCULK_EXPLOSION
+        ) {
+            suppress_look = true;
+        }
+    } else {
+        let st = anim_progress(m);
+        if st.attack > 0.0 {
+            let atk_name = if st.attack > 7.0 {
+                "animation.ec_ad.sculksaur.explosion"
+            } else if st.attack > 4.0 {
+                "animation.ec_ad.sculksaur.roar"
+            } else {
+                "animation.ec_ad.sculksaur.attack"
+            };
+            if let Some(anim) = compiled
+                .anims
+                .get(atk_name)
+                .or_else(|| compiled.anims.get("animation.ec_ad.sculksaur.attack"))
+            {
+                apply_astemir_anim(
+                    anim,
+                    (5.0 - st.attack.min(5.0)) * 0.12,
+                    (st.attack / 5.0).min(1.0),
+                    &ctx,
+                    p,
+                );
+            }
         }
     }
 
-    apply_look_at(p, s, &["head", "neck"]);
+    // Persistent living sculk details: pulsing warts + twitching tendrils!
+    if let Some(warts) = compiled.anims.get("animation.ec_ad.sculksaur.warts") {
+        apply_astemir_anim(warts, age_sec, 1.0, &ctx, p);
+    }
+    if let Some(tendrils) = compiled.anims.get("animation.ec_ad.sculksaur.tendrils") {
+        let tendril_w = if state == ec_ad_anim::SCULK_CHASING
+            || state == ec_ad_anim::SCULK_LISTENING
+            || popped_warts > 0
+        {
+            1.0
+        } else {
+            0.45
+        };
+        apply_astemir_anim(tendrils, age_sec, tendril_w, &ctx, p);
+    }
+
+    if !suppress_look {
+        apply_look_at(p, s, &["head", "neck"]);
+    }
 }
 
 fn coralosaur_compiled(baby: bool) -> Arc<CompiledAstemir> {
@@ -3163,7 +3730,6 @@ pub fn coralosaur_model(baby: bool) -> Arc<Part> {
 
 pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = coralosaur_compiled(m.is_baby());
-    let st = anim_progress(m);
     let age_sec = s.age / 20.0;
     let ctx = mob_molang_ctx(m, s);
     hide_state_bones(m, &compiled, p);
@@ -3171,39 +3737,92 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
     if m.death_time > 0
         && let Some(anim) = compiled.anims.get("death")
     {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
+        apply_astemir_anim(anim, (m.death_time as f32 + s.partial) / 20.0, 1.0, &ctx, p);
         return;
     }
 
-    if m.extra.sitting {
-        if let Some(anim) = compiled
-            .anims
-            .get("sleep")
-            .or_else(|| compiled.anims.get("idle"))
-        {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
-        }
+    let action = sample_ec_ad_action(m, s);
+    let action_clip = action.and_then(|(id, t, w)| {
+        let name = match id {
+            ec_ad_anim::CORAL_WAKE => "wake",
+            ec_ad_anim::CORAL_CAMO => "camo",
+            ec_ad_anim::CORAL_BITE => "bite",
+            ec_ad_anim::CORAL_GRAB => "grab",
+            ec_ad_anim::CORAL_DRAG_DOWN => "drag_down",
+            ec_ad_anim::CORAL_BURY => "bury",
+            ec_ad_anim::CORAL_SPECIAL => "special",
+            ec_ad_anim::CORAL_BUBBLES => "breathable_bubbles",
+            _ => return None,
+        };
+        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("bite"))?;
+        Some((id, anim, t, w))
+    });
+    let is_overlay_only = action_clip
+        .is_some_and(|(id, _, _, _)| id == ec_ad_anim::CORAL_BUBBLES);
+    let action_w = if is_overlay_only {
+        0.0
     } else {
-        apply_locomotion(&compiled, "idle", "swim", None, age_sec, s, &ctx, p);
+        action_clip.map_or(0.0, |(_, _, _, w)| w)
+    };
+    let base_w = (1.0 - action_w).clamp(0.0, 1.0);
+    let state = m.extra.ints[0];
+    let asleep =
+        m.extra.sitting || state == ec_ad_anim::CORAL_SITTING || state == ec_ad_anim::CORAL_BURIED;
+
+    if base_w > 0.01 {
+        if asleep {
+            if let Some(anim) = compiled.anims.get("sleep").or_else(|| compiled.anims.get("idle")) {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
+        } else {
+            apply_locomotion_weighted(
+                &compiled,
+                "idle",
+                "swim",
+                None,
+                1.0,
+                false,
+                age_sec,
+                s,
+                base_w,
+                &ctx,
+                p,
+            );
+        }
     }
 
-    if st.attack > 0.0
-        && let Some(anim) = compiled
-            .anims
-            .get("bite")
-            .or_else(|| compiled.anims.get("grab"))
+    if let Some((_, anim, t, w)) = action_clip {
+        apply_astemir_anim(anim, t, w, &ctx, p);
+    } else {
+        let st = anim_progress(m);
+        if st.attack > 0.0
+            && let Some(anim) = compiled.anims.get("bite").or_else(|| compiled.anims.get("grab"))
+        {
+            apply_astemir_anim(
+                anim,
+                (5.0 - st.attack.min(5.0)) * 0.12,
+                (st.attack / 5.0).min(1.0),
+                &ctx,
+                p,
+            );
+        }
+    }
+
+    // Awake eye-opening & look-at-target additive clips from coralosaur.json.
+    if !asleep {
+        if let Some(open_eyes) = compiled.anims.get("open_eyes") {
+            apply_astemir_anim(open_eyes, 0.0, 1.0, &ctx, p);
+        }
+        if let Some(look) = compiled.anims.get("look_at_target") {
+            apply_astemir_anim(look, 0.0, 1.0, &ctx, p);
+        }
+        if !m.is_baby() {
+            apply_look_at(p, s, &["head"]);
+        }
+    } else if m.fluids.in_water && (age_sec % 4.0) < 1.0
+        && let Some(bub) = compiled.anims.get("breathable_bubbles")
     {
-        apply_astemir_anim(
-            anim,
-            (5.0 - st.attack.min(5.0)) * 0.12,
-            (st.attack / 5.0).min(1.0),
-            &ctx,
-            p,
-        );
-    }
-
-    if !m.is_baby() {
-        apply_look_at(p, s, &["head"]);
+        apply_astemir_anim(bub, age_sec % 4.0, 1.0, &ctx, p);
     }
 }
 
@@ -3238,56 +3857,123 @@ pub fn chorusoatl_model(baby: bool) -> Arc<Part> {
 
 pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
     let compiled = chorusoatl_compiled(m.is_baby());
-    let st = anim_progress(m);
     let age_sec = s.age / 20.0;
     let ctx = mob_molang_ctx(m, s);
     hide_state_bones(m, &compiled, p);
 
-    if m.death_time > 0
-        && let Some(anim) = compiled.anims.get("death_ground")
-    {
-        apply_astemir_anim(anim, m.death_time as f32 / 20.0, 1.0, &ctx, p);
+    let state = m.extra.ints[0];
+    if m.death_time > 0 {
+        let dt = (m.death_time as f32 + s.partial) / 20.0;
+        let clip = if state == ec_ad_anim::CHORUS_FALLING_DEAD || !m.on_ground {
+            if !m.on_ground && dt > 3.5 {
+                "death_air_fall_idle"
+            } else if m.on_ground && state == ec_ad_anim::CHORUS_FALLING_DEAD {
+                "death_air_ground_impact"
+            } else {
+                "death_air_initial"
+            }
+        } else {
+            "death_ground"
+        };
+        if let Some(anim) = compiled
+            .anims
+            .get(clip)
+            .or_else(|| compiled.anims.get("death_ground"))
+        {
+            apply_astemir_anim(anim, dt, 1.0, &ctx, p);
+        }
         return;
     }
 
-    if !m.on_ground && !m.extra.sitting {
-        let fly_name = if s.speed > 0.15 && compiled.anims.contains_key("fly1") {
-            "fly1"
-        } else {
-            "fly_idle"
+    let action = sample_ec_ad_action(m, s);
+    let action_clip = action.and_then(|(id, t, w)| {
+        let name = match id {
+            ec_ad_anim::CHORUS_SHAKE => "shake",
+            ec_ad_anim::CHORUS_SCREAM => "scream",
+            ec_ad_anim::CHORUS_ATTACK1 => "attack1",
+            ec_ad_anim::CHORUS_ATTACK2 => "attack2",
+            ec_ad_anim::CHORUS_ATTACK3 => "attack3",
+            ec_ad_anim::CHORUS_UP => "up",
+            ec_ad_anim::CHORUS_LAND => "land",
+            ec_ad_anim::CHORUS_FLY_ATTACK => "fly_attack",
+            _ => return None,
         };
-        if let Some(anim) = compiled
-            .anims
-            .get(fly_name)
-            .or_else(|| compiled.anims.get("idle"))
-        {
-            apply_astemir_anim(anim, age_sec, 1.0, &ctx, p);
-        }
-    } else {
-        apply_locomotion(&compiled, "idle", "walk", None, age_sec, s, &ctx, p);
-    }
+        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("attack1"))?;
+        Some((id, anim, t, w))
+    });
+    let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
+    let base_w = (1.0 - action_w).clamp(0.0, 1.0);
+    let flying =
+        !m.extra.sitting && (m.extra.flag || state == ec_ad_anim::CHORUS_FLYING || !m.on_ground);
 
-    if st.attack > 0.0 {
-        let atk_name = if !m.on_ground && compiled.anims.contains_key("fly_attack") {
-            "fly_attack"
-        } else if st.attack > 6.0 && compiled.anims.contains_key("scream") {
-            "scream"
+    if base_w > 0.01 {
+        if flying {
+            let horiz_spd = (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z).sqrt() as f32;
+            let fly_name = if s.speed > 0.12 || horiz_spd > 0.08 {
+                if m.extra.flag2 && compiled.anims.contains_key("fly2") {
+                    "fly2"
+                } else {
+                    "fly1"
+                }
+            } else {
+                "fly_idle"
+            };
+            if let Some(anim) = compiled
+                .anims
+                .get(fly_name)
+                .or_else(|| compiled.anims.get("fly1"))
+                .or_else(|| compiled.anims.get("idle"))
+            {
+                apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
+            }
         } else {
-            "attack1"
-        };
-        if let Some(anim) = compiled
-            .anims
-            .get(atk_name)
-            .or_else(|| compiled.anims.get("attack1"))
-        {
-            apply_astemir_anim(
-                anim,
-                (5.0 - st.attack.min(5.0)) * 0.12,
-                (st.attack / 5.0).min(1.0),
+            apply_locomotion_weighted(
+                &compiled,
+                "idle",
+                "walk",
+                None,
+                1.0,
+                false,
+                age_sec,
+                s,
+                base_w,
                 &ctx,
                 p,
             );
         }
+    }
+
+    if let Some((_, anim, t, w)) = action_clip {
+        apply_astemir_anim(anim, t, w, &ctx, p);
+    } else {
+        let st = anim_progress(m);
+        if st.attack > 0.0 {
+            let atk_name = if flying && compiled.anims.contains_key("fly_attack") {
+                "fly_attack"
+            } else if st.attack > 6.0 && compiled.anims.contains_key("scream") {
+                "scream"
+            } else {
+                "attack1"
+            };
+            if let Some(anim) = compiled.anims.get(atk_name).or_else(|| compiled.anims.get("attack1"))
+            {
+                apply_astemir_anim(
+                    anim,
+                    (5.0 - st.attack.min(5.0)) * 0.12,
+                    (st.attack / 5.0).min(1.0),
+                    &ctx,
+                    p,
+                );
+            }
+        }
+    }
+
+    // Periodic ambient blink overlay.
+    let blink_phase = (age_sec + (m.id as f32) * 0.73) % 6.5;
+    if blink_phase < 2.48
+        && let Some(blink) = compiled.anims.get("blink")
+    {
+        apply_astemir_anim(blink, blink_phase, 1.0, &ctx, p);
     }
 
     apply_look_at(p, s, &["head", "neck2", "neck1"]);

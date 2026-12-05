@@ -19,7 +19,7 @@ pub(super) struct SlotInputs {
     container: Option<std::mem::Discriminant<horizon_client::containers::BlockEntity>>,
     machine: Option<bool>,
     crafter: bool,
-    mount: Option<(usize, bool, bool)>,
+    mount: Option<(usize, bool, bool, u8)>,
     rows: Option<usize>,
     native: Option<(u64, Option<f32>, Option<f32>)>,
 }

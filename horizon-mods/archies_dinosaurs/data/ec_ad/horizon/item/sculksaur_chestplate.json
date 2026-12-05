@@ -1,11 +1,16 @@
 {
-  "template": "minecraft:netherite_chestplate",
+  "template": "minecraft:iron_chestplate",
   "components": {
     "minecraft:max_damage": 530,
+    "minecraft:enchantable": { "value": 9 },
     "minecraft:repairable": { "items": "ec_ad:sculk_toxin" },
-    "minecraft:equippable": { "slot": "chest", "asset_id": "ec_ad:sculksaur" },
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "ec_ad:sculksaur",
+      "equip_sound": "minecraft:item.armor.equip_iron"
+    },
     "minecraft:attribute_modifiers": [
-      { "id": "minecraft:armor.chest", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" }
+      { "id": "minecraft:armor.sculksaur_chestplate", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" }
     ]
   }
 }

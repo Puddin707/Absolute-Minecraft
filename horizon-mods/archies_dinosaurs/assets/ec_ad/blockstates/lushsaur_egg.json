@@ -1,28 +1,9 @@
 {
-    "multipart":  [
-                      {
-                          "when":  {
-                                       "hatch":  "0"
-                                   },
-                          "apply":  {
-                                        "model":  "ec_ad:block/lushsaur_egg"
-                                    }
-                      },
-                      {
-                          "when":  {
-                                       "hatch":  "1"
-                                   },
-                          "apply":  {
-                                        "model":  "ec_ad:block/lushsaur_egg_crack_1"
-                                    }
-                      },
-                      {
-                          "when":  {
-                                       "hatch":  "2"
-                                   },
-                          "apply":  {
-                                        "model":  "ec_ad:block/lushsaur_egg_crack_2"
-                                    }
-                      }
-                  ]
+  "variants": {
+    "hatch=0": { "model": "ec_ad:block/lushsaur_egg_particle" },
+    "hatch=1": { "model": "ec_ad:block/lushsaur_egg_particle" },
+    "hatch=2": { "model": "ec_ad:block/lushsaur_egg_particle" },
+    "hatch=3": { "model": "ec_ad:block/lushsaur_egg_particle" },
+    "hatch=4": { "model": "ec_ad:block/lushsaur_egg_particle" }
+  }
 }

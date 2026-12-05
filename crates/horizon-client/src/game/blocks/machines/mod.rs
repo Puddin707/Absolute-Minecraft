@@ -2181,6 +2181,9 @@ impl Game<'_> {
         if self.container_block_is_shulker() {
             return 167.0;
         }
+        if self.mount_is_ec_ad() {
+            return 188.0;
+        }
         if self.machine_screen() == Some(Screen::Hopper) {
             133.0
         } else {

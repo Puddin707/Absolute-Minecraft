@@ -521,13 +521,25 @@ impl Game<'_> {
     /// Opens a custom non-villager merchant window (e.g. `ec_ad:archie`).
     pub(in crate::game) fn open_custom_merchant(
         &mut self,
+        mob: Option<u32>,
         offers: Vec<merchant::MerchantOffer>,
         name: Text,
     ) {
-        let origin = self
-            .player
-            .as_ref()
-            .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
+        let origin = mob
+            .and_then(|id| self.mobs.iter().find(|m| m.id == id))
+            .map(|m| [m.position.x, m.position.y, m.position.z])
+            .or_else(|| {
+                self.player
+                    .as_ref()
+                    .map(|p| [p.position.x, p.position.y, p.position.z])
+            })
+            .unwrap_or([0.0; 3]);
+        if let Some(m) = mob.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) {
+            m.extra.flag2 = true;
+            m.nav_stop();
+            let trade = m.extra.trade.get_or_insert_default();
+            trade.offers = offers.clone();
+        }
         let mut session = merchant::Session::new(offers, false);
         session.origin = origin;
         let state = MerchantState {
@@ -535,7 +547,7 @@ impl Game<'_> {
             scroll: 0,
             dragging: false,
             focused: None,
-            mob: None,
+            mob,
             name: Some(name),
         };
         if let Some(conn) = self.lan_acting {

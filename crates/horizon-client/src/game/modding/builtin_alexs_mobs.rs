@@ -143,12 +143,12 @@ pub(crate) struct AlexsMobsState {
 
 #[derive(Clone)]
 pub(crate) struct LivePlayerInfo {
-    conn: Option<u32>,
+    pub(crate) conn: Option<u32>,
     pub(crate) uuid: [i32; 4],
     pub(crate) pos: Vec3,
-    crouching: bool,
+    pub(crate) crouching: bool,
     fall_flying: bool,
-    survival: bool,
+    pub(crate) survival: bool,
     riding: Option<u32>,
     last_hurt_mob: Option<(u32, i64)>,
     looting: i32,

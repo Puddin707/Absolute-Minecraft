@@ -1,19 +1,17 @@
 {
-    "template":  "minecraft:turtle_egg",
-    "properties":  {
-                       "hardness":  0.5,
-                       "occludes":  false
-                   },
-    "shapes":  {
-                   "default":  [
-                                   [
-                                       0.125,
-                                       0,
-                                       0.125,
-                                       0.875,
-                                       1,
-                                       0.875
-                                   ]
-                               ]
-               }
+  "template": "minecraft:glass",
+  "properties": {
+    "hardness": 0.5,
+    "occludes": false,
+    "sounds": "minecraft:stone"
+  },
+  "shapes": {
+    "default": [[0.0625, 0.0, 0.0625, 0.9375, 1.0, 0.9375]]
+  },
+  "state_properties": {
+    "hatch": { "type": "enum", "values": ["0", "1", "2", "3", "4"] }
+  },
+  "default_state": {
+    "hatch": "0"
+  }
 }

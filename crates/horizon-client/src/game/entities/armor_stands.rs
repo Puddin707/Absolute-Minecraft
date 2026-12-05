@@ -317,6 +317,23 @@ impl ArmorStandAssets {
 /// every slot, leggings' `humanoid_leggings`, else `humanoid`). A stack with no
 /// asset, or worn in another slot, has none: `carved_pumpkin` and a stick in
 /// the chest slot draw no layer (`shouldRender`).
+fn ec_ad_armor_key(asset: &str) -> Option<&'static str> {
+    match asset {
+        "ec_ad:therimoss" => Some("ec_ad:therimoss"),
+        "ec_ad:lushsaur" => Some("ec_ad:lushsaur"),
+        "ec_ad:obsidiceratops" => Some("ec_ad:obsidiceratops"),
+        "ec_ad:coralosaur" => Some("ec_ad:coralosaur"),
+        "ec_ad:chorusoatl" => Some("ec_ad:chorusoatl"),
+        "ec_ad:sculksaur" => Some("ec_ad:sculksaur"),
+        _ => None,
+    }
+}
+
+fn is_custom_armor_asset(asset: &str) -> bool {
+    matches!(asset, "alexsmobs:roadrunner_boots" | "alexsmobs:frontier_cap")
+        || ec_ad_armor_key(asset).is_some()
+}
+
 pub(super) fn worn_equipment_layers<'a>(
     m: &Mob,
     items: &horizon_client::items::Items,
@@ -328,6 +345,11 @@ pub(super) fn worn_equipment_layers<'a>(
         let asset = horizon_client::item_sync::equippable(stack, items)
             .filter(|e| e.slot == SLOT_NAMES[slot])
             .and_then(|e| e.asset_id)?;
+        // Custom 3D armor models (e.g. 128×128 Archie's Dinosaurs sets) are rendered via
+        // `custom_mob_armor_layers` with their own `Part` instead of vanilla 64×32 layers.
+        if is_custom_armor_asset(&asset) {
+            return None;
+        }
         let kind = if m.is_baby() {
             "humanoid_baby"
         } else if slot == LEGS {
@@ -384,6 +406,26 @@ impl Game<'_> {
             horizon_items::equipment::ARMOR
                 .map(|slot| e.slot_stack(slot).map(|stack| (&*stack.item, Some(stack)))),
         )
+    }
+    /// Custom 3D armour models worn by a non-player humanoid mob (e.g. Zombies/Skeletons
+    /// wearing `ec_ad:*` 128×128 dinosaur sets or Alex's Mobs custom pieces).
+    pub(super) fn custom_mob_armor_layers(
+        &self,
+        m: &Mob,
+    ) -> Vec<(&Part, [f32; 4], u32, u32, bool)> {
+        use horizon_items::equipment::{ARMOR, SLOT_NAMES};
+        let e = &m.extra;
+        let worn = ARMOR.map(|slot| {
+            let stack = e.slot_stack(slot)?;
+            let asset = horizon_client::item_sync::equippable(stack, self.res.items())
+                .filter(|eq| eq.slot == SLOT_NAMES[slot])
+                .and_then(|eq| eq.asset_id)?;
+            is_custom_armor_asset(&asset).then_some((&*stack.item, Some(stack)))
+        });
+        if worn.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        self.armor_layers(worn)
     }
     /// [`worn_equipment_layers`] on the game's item table and equipment assets.
     pub(super) fn mob_armor_layers(&self, m: &Mob) -> horizon_client::mobs::render::WornArmor<'_> {
@@ -442,15 +484,7 @@ impl Game<'_> {
                     .frontier_cap
                     .as_ref()
                     .or_else(|| assets.player.get(layer))
-            } else if let Some(ec_ad_key) = match asset.as_str() {
-                "ec_ad:therimoss" => Some("ec_ad:therimoss"),
-                "ec_ad:lushsaur" => Some("ec_ad:lushsaur"),
-                "ec_ad:obsidiceratops" => Some("ec_ad:obsidiceratops"),
-                "ec_ad:coralosaur" => Some("ec_ad:coralosaur"),
-                "ec_ad:chorusoatl" => Some("ec_ad:chorusoatl"),
-                "ec_ad:sculksaur" => Some("ec_ad:sculksaur"),
-                _ => None,
-            } {
+            } else if let Some(ec_ad_key) = ec_ad_armor_key(&asset) {
                 assets
                     .ec_ad_armor
                     .get(&(ec_ad_key, layer))
@@ -1918,8 +1952,23 @@ impl Game<'_> {
             let Some(layers) = assets.equipment.get(&asset).and_then(|k| k.get(kind)) else {
                 continue;
             };
-            let Some(part) = assets.layers.get(&(layer, a.small)) else {
+            let custom_part = if asset == "alexsmobs:roadrunner_boots" {
+                assets.roadrunner_boots.as_ref()
+            } else if asset == "alexsmobs:frontier_cap" {
+                assets.frontier_cap.as_ref()
+            } else if let Some(ec_ad_key) = ec_ad_armor_key(&asset) {
+                assets.ec_ad_armor.get(&(ec_ad_key, layer))
+            } else {
+                None
+            };
+            let vanilla_part = assets.layers.get(&(layer, a.small));
+            let Some(pose_part) = custom_part.or_else(|| vanilla_part.map(|p| p.as_ref())) else {
                 continue;
+            };
+            let part_base = if custom_part.is_some() && a.small {
+                base * glam::Mat4::from_scale(glam::Vec3::splat(0.5))
+            } else {
+                base
             };
             // ArmorStandRenderer's HumanoidArmorLayer: the armour glint
             // when `stack.hasFoil()`, as on a living entity.
@@ -1936,7 +1985,7 @@ impl Game<'_> {
                 0
             };
             // ArmorStandArmorModel.setupAnim: the same pose as the stand.
-            layer_poses.reset(part);
+            layer_poses.reset(pose_part);
             apply_pose(&mut layer_poses, &a.pose);
             // EquipmentLayerRenderer: every layer of the asset, the leather overlay
             // too; the shader glint goes on the first layer only (renderShaderGlint).
@@ -1946,32 +1995,58 @@ impl Game<'_> {
                     continue;
                 };
                 let color = layer_color(*undyed, Some(stack));
-                put(
-                    &mut skin,
-                    part,
-                    base,
-                    &layer_poses,
-                    uv,
-                    0.0,
-                    color,
-                    packed,
-                    if i == 0 { overlay } else { 0 },
-                    out,
-                );
-                // The layer's OptiFine emissive overlay, full bright without the glint.
-                if let Some(glow) = glow_of(texture) {
-                    put(
-                        &mut skin,
-                        part,
-                        base,
+                let layer_overlay = if i == 0 { overlay } else { 0 };
+                if let Some(cpart) = custom_part {
+                    horizon_client::mobs::render::draw(
+                        cpart,
+                        part_base,
                         &layer_poses,
-                        glow,
-                        0.0,
+                        uv,
                         color,
-                        horizon_client::mobs::render::FULL_BRIGHT,
-                        0,
+                        packed,
+                        layer_overlay,
                         out,
                     );
+                    if let Some(glow) = glow_of(texture) {
+                        horizon_client::mobs::render::draw(
+                            cpart,
+                            part_base,
+                            &layer_poses,
+                            glow,
+                            color,
+                            horizon_client::mobs::render::FULL_BRIGHT,
+                            0,
+                            out,
+                        );
+                    }
+                } else if let Some(vpart) = vanilla_part {
+                    put(
+                        &mut skin,
+                        vpart,
+                        base,
+                        &layer_poses,
+                        uv,
+                        0.0,
+                        color,
+                        packed,
+                        layer_overlay,
+                        out,
+                    );
+                    // The layer's OptiFine emissive overlay, full bright without the glint.
+                    if let Some(glow) = glow_of(texture) {
+                        put(
+                            &mut skin,
+                            vpart,
+                            base,
+                            &layer_poses,
+                            glow,
+                            0.0,
+                            color,
+                            horizon_client::mobs::render::FULL_BRIGHT,
+                            0,
+                            out,
+                        );
+                    }
                 }
             }
             // EquipmentLayerRenderer: the trim layer over the armour.
@@ -1979,18 +2054,31 @@ impl Game<'_> {
                 .trim_texture(&asset, kind, stack)
                 .and_then(|t| uv_of(&t.sprite()))
             {
-                put(
-                    &mut skin,
-                    part,
-                    base,
-                    &layer_poses,
-                    trim,
-                    0.0,
-                    0xFFFF_FFFF,
-                    packed,
-                    overlay,
-                    out,
-                );
+                if let Some(cpart) = custom_part {
+                    horizon_client::mobs::render::draw(
+                        cpart,
+                        part_base,
+                        &layer_poses,
+                        trim,
+                        0xFFFF_FFFF,
+                        packed,
+                        overlay,
+                        out,
+                    );
+                } else if let Some(vpart) = vanilla_part {
+                    put(
+                        &mut skin,
+                        vpart,
+                        base,
+                        &layer_poses,
+                        trim,
+                        0.0,
+                        0xFFFF_FFFF,
+                        packed,
+                        overlay,
+                        out,
+                    );
+                }
             }
         }
         // WingsLayer: ArmorStandRenderer adds it after the armour layers. A stand

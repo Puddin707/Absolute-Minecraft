@@ -1,12 +1,17 @@
 {
-  "template": "minecraft:netherite_chestplate",
+  "template": "minecraft:iron_chestplate",
   "components": {
     "minecraft:max_damage": 530,
+    "minecraft:enchantable": { "value": 9 },
     "minecraft:repairable": { "items": "ec_ad:coral_rib" },
-    "minecraft:equippable": { "slot": "chest", "asset_id": "ec_ad:coralosaur" },
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "ec_ad:coralosaur",
+      "equip_sound": "minecraft:item.armor.equip_turtle"
+    },
     "minecraft:attribute_modifiers": [
-      { "id": "minecraft:armor.chest", "type": "minecraft:armor", "amount": 5, "operation": "add_value", "slot": "chest" },
-      { "id": "minecraft:armor.knockback_resistance.chest", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "chest" }
+      { "id": "minecraft:armor.coralosaur_chestplate", "type": "minecraft:armor", "amount": 5, "operation": "add_value", "slot": "chest" },
+      { "id": "minecraft:armor_kb.coralosaur_chestplate", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "chest" }
     ]
   }
 }

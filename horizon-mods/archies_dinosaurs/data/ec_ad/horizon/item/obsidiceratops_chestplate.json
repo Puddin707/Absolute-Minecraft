@@ -1,11 +1,16 @@
 {
-  "template": "minecraft:netherite_chestplate",
+  "template": "minecraft:diamond_chestplate",
   "components": {
     "minecraft:max_damage": 530,
+    "minecraft:enchantable": { "value": 10 },
     "minecraft:repairable": { "items": "ec_ad:obsidian_horn" },
-    "minecraft:equippable": { "slot": "chest", "asset_id": "ec_ad:obsidiceratops" },
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "ec_ad:obsidiceratops",
+      "equip_sound": "minecraft:item.armor.equip_diamond"
+    },
     "minecraft:attribute_modifiers": [
-      { "id": "minecraft:armor.chest", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" }
+      { "id": "minecraft:armor.obsidiceratops_chestplate", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" }
     ]
   }
 }

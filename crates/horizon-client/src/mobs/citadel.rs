@@ -2833,7 +2833,7 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                     model: "ec_ad:obsidiceratops#main".into(),
                     texture: "ec_ad:entity/lava_low".into(),
                     color: 0xFFFF_FFFF,
-                    full_bright: false,
+                    full_bright: true,
                     scroll: 0.0,
                 }),
                 2 => out.push(super::render::Layer {
@@ -4122,8 +4122,112 @@ impl super::goals::Goal for CitadelSit {
     }
 }
 
-/// Registers dedicated Alex's Mobs AI goals & target selectors so template quirks never leak
-/// and every Phase 0 mob matches its Java `registerGoals()` (Alex's Mobs 1.20).
+/// Holds `MOVE | JUMP` for `ec_ad:*` mobs while sitting, buried/sleeping, emerging,
+/// talking/trading, or performing a stationary full-body one-shot action.
+#[derive(Clone, Debug)]
+struct EcAdHold;
+
+fn ec_ad_is_held(m: &Mob) -> bool {
+    use astemir::ec_ad_anim;
+    if m.rider.is_some() {
+        return false;
+    }
+    if m.extra.sitting {
+        return true;
+    }
+    let state = m.extra.ints[0];
+    let act = ec_ad_anim::active_action_id(m.extra.ints[3]);
+    match m.kind.id.as_str() {
+        "ec_ad:lushsaur" => {
+            state == ec_ad_anim::LUSH_BURIED
+                || state == ec_ad_anim::LUSH_SITTING
+                || matches!(
+                    act,
+                    ec_ad_anim::LUSH_DOWN
+                        | ec_ad_anim::LUSH_UP
+                        | ec_ad_anim::LUSH_BURY
+                        | ec_ad_anim::LUSH_EMERGE
+                        | ec_ad_anim::LUSH_EAT
+                        | ec_ad_anim::LUSH_ROAR
+                )
+        }
+        "ec_ad:therimoss" => {
+            state == ec_ad_anim::THERI_SITTING
+                || matches!(
+                    act,
+                    ec_ad_anim::THERI_DOWN
+                        | ec_ad_anim::THERI_UP
+                        | ec_ad_anim::THERI_EAT
+                )
+        }
+        "ec_ad:obsidiceratops" => {
+            state == ec_ad_anim::OBSIDI_SITTING
+                || matches!(
+                    act,
+                    ec_ad_anim::OBSIDI_EAT
+                        | ec_ad_anim::OBSIDI_AGRO
+                        | ec_ad_anim::OBSIDI_DRINK1
+                        | ec_ad_anim::OBSIDI_DRINK2
+                )
+        }
+        "ec_ad:coralosaur" => {
+            state == ec_ad_anim::CORAL_BURIED
+                || state == ec_ad_anim::CORAL_SITTING
+                || matches!(
+                    act,
+                    ec_ad_anim::CORAL_WAKE
+                        | ec_ad_anim::CORAL_CAMO
+                        | ec_ad_anim::CORAL_SPECIAL
+                )
+        }
+        "ec_ad:chorusoatl" => {
+            state == ec_ad_anim::CHORUS_SITTING
+                || matches!(
+                    act,
+                    ec_ad_anim::CHORUS_SHAKE
+                        | ec_ad_anim::CHORUS_SCREAM
+                        | ec_ad_anim::CHORUS_LAND
+                )
+        }
+        "ec_ad:sculkraptor" => {
+            matches!(act, ec_ad_anim::RAPTOR_SNIFF | ec_ad_anim::RAPTOR_SCREAM)
+        }
+        "ec_ad:sculksaur" => {
+            state == ec_ad_anim::SCULK_EMERGING
+                || matches!(
+                    act,
+                    ec_ad_anim::SCULK_SPAWN
+                        | ec_ad_anim::SCULK_LISTEN
+                        | ec_ad_anim::SCULK_ROAR
+                        | ec_ad_anim::SCULK_EXPLOSION
+                )
+        }
+        "ec_ad:archie" => m.extra.flag2 || state == ec_ad_anim::ARCHIE_LISTENING,
+        _ => false,
+    }
+}
+
+impl super::goals::Goal for EcAdHold {
+    super::goals::goal_clone!();
+    fn flags(&self) -> u8 {
+        super::goals::JUMP | super::goals::MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, _: &mut super::goals::Cx) -> bool {
+        ec_ad_is_held(m)
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut super::goals::Cx) -> bool {
+        ec_ad_is_held(m)
+    }
+    fn start(&mut self, m: &mut Mob, _: &mut super::goals::Cx) {
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, _: &mut super::goals::Cx) {
+        m.nav_stop();
+    }
+}
+
+/// Registers dedicated Alex's Mobs & Archie's Dinosaurs AI goals & target selectors so template
+/// quirks never leak and every mob matches its Java `registerGoals()`.
 pub fn register_goals(m: &mut Mob) {
     if let Some(f) =
         read_registry(|reg| reg.entities.get(&m.kind.id).and_then(|e| e.register_goals))
@@ -4133,8 +4237,8 @@ pub fn register_goals(m: &mut Mob) {
     }
     use super::Species;
     use super::goals::{
-        Float, FollowParent, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic,
-        RandomLookAround, Stroll, Tempt,
+        Avoid, AvoidEntity, Float, FollowParent, HurtByTarget, LookAtPlayer, MeleeAttack,
+        NearestTarget, Panic, RandomLookAround, Stroll, Tempt, TryFindWater,
     };
     if m.kind.id == "artifacts:mimic" {
         let g = &mut m.ai.goals;
@@ -4150,48 +4254,240 @@ pub fn register_goals(m: &mut Mob) {
         return;
     }
     if m.kind.id.starts_with("ec_ad:") {
+        if m.kind.id == "ec_ad:obsidiceratops" {
+            m.set_malus(super::path::PathType::Lava, 0.0);
+            m.set_malus(super::path::PathType::Fire, 0.0);
+            m.set_malus(super::path::PathType::FireInNeighbor, 0.0);
+        }
+        let tempt_list = |items: &[&str]| -> std::sync::Arc<[String]> {
+            items.iter().map(|s| (*s).to_owned()).collect()
+        };
         let g = &mut m.ai.goals;
         let t = &mut m.ai.targets;
         match m.kind.id.as_str() {
+            "ec_ad:sculkraptor_nest" => {
+                // Stationary nest entity: no movement or targeting goals.
+                m.ai.nav.can_float = false;
+            }
+            "ec_ad:lushsaur" => {
+                m.ai.nav.can_float = true;
+                g.add(0, Float);
+                g.add(1, EcAdHold);
+                g.add(
+                    2,
+                    AvoidEntity::new(Avoid::Player, 11.0, 1.0, 1.45).player_when(|m, p| {
+                        !m.extra.tame
+                            && m.ai.target.is_none()
+                            && !p.sneaking
+                            && p.main_hand.as_deref() != Some("minecraft:glow_berries")
+                            && p.off_hand.as_deref() != Some("minecraft:glow_berries")
+                    }),
+                );
+                g.add(3, MeleeAttack::new(1.35, true).no_hit());
+                g.add(4, super::tame::FollowOwner::new(1.15, 10.0, 3.0));
+                g.add(
+                    5,
+                    Tempt::new(
+                        1.0,
+                        tempt_list(&["minecraft:glow_berries", "minecraft:moss_block"]),
+                        false,
+                    ),
+                );
+                g.add(5, FollowParent::new(1.1));
+                g.add(6, Stroll::avoiding_water(0.85));
+                g.add(7, LookAtPlayer::new(8.0));
+                g.add(8, RandomLookAround::default());
+                t.add(1, super::tame::OwnerHurtBy::default());
+                t.add(2, super::tame::OwnerHurt::default());
+                t.add(3, HurtByTarget::new().alert());
+            }
+            "ec_ad:therimoss" => {
+                m.ai.nav.can_float = true;
+                g.add(0, Float);
+                g.add(1, EcAdHold);
+                g.add(2, MeleeAttack::new(1.35, true).no_hit());
+                g.add(3, super::tame::FollowOwner::new(1.2, 10.0, 3.0));
+                g.add(
+                    4,
+                    Tempt::new(
+                        1.0,
+                        tempt_list(&[
+                            "minecraft:melon",
+                            "minecraft:melon_slice",
+                            "minecraft:pumpkin",
+                            "minecraft:bamboo",
+                        ]),
+                        false,
+                    ),
+                );
+                g.add(4, FollowParent::new(1.1));
+                g.add(5, Stroll::avoiding_water(0.85));
+                g.add(6, LookAtPlayer::new(8.0));
+                g.add(7, RandomLookAround::default());
+                t.add(1, super::tame::OwnerHurtBy::default());
+                t.add(2, super::tame::OwnerHurt::default());
+                t.add(3, HurtByTarget::new().alert());
+            }
+            "ec_ad:obsidiceratops" => {
+                m.ai.nav.can_float = false;
+                g.add(0, EcAdHold);
+                g.add(2, MeleeAttack::new(1.35, true).no_hit());
+                g.add(3, super::tame::FollowOwner::new(1.15, 10.0, 3.0));
+                g.add(
+                    4,
+                    Tempt::new(
+                        0.9,
+                        tempt_list(&[
+                            "ec_ad:amber",
+                            "minecraft:magma_cream",
+                            "minecraft:magma_block",
+                        ]),
+                        false,
+                    ),
+                );
+                g.add(4, FollowParent::new(1.0));
+                g.add(5, Stroll::new(0.75));
+                g.add(6, LookAtPlayer::new(8.0));
+                g.add(7, RandomLookAround::default());
+                t.add(1, super::tame::OwnerHurtBy::default());
+                t.add(2, super::tame::OwnerHurt::default());
+                t.add(3, HurtByTarget::new().alert());
+            }
             "ec_ad:coralosaur" => {
                 m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
                     max_turn_x: 85.0,
                     max_turn_y: 10.0,
-                    in_water: 0.02,
+                    in_water: 0.04,
                     outside: 0.1,
                     gravity: false,
                 };
                 m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
                 m.no_gravity = true;
-                g.add(2, MeleeAttack::new(1.25, true));
-                g.add(5, Stroll::new(1.0));
-                g.add(6, LookAtPlayer::new(8.0));
-                g.add(7, RandomLookAround::default());
-                t.add(1, HurtByTarget::new().alert());
+                g.add(0, EcAdHold);
+                g.add(1, TryFindWater::default());
+                g.add(2, MeleeAttack::new(1.5, true).no_hit());
+                g.add(3, super::tame::FollowOwner::new(1.35, 10.0, 4.0));
+                g.add(4, Stroll::swimming(1.0, 25));
+                g.add(5, LookAtPlayer::new(8.0));
+                g.add(6, RandomLookAround::default());
+                t.add(1, super::tame::OwnerHurtBy::default());
+                t.add(2, super::tame::OwnerHurt::default());
+                t.add(3, HurtByTarget::new().alert());
+                t.add(
+                    4,
+                    NearestTarget::species(
+                        &[
+                            Species::Cod,
+                            Species::Salmon,
+                            Species::TropicalFish,
+                            Species::Pufferfish,
+                            Species::Squid,
+                        ],
+                        true,
+                    )
+                    .interval(50)
+                    .when(|m, _| {
+                        !m.extra.tame
+                            && !m.extra.sitting
+                            && m.extra.ints[0] != astemir::ec_ad_anim::CORAL_BURIED
+                    }),
+                );
             }
             "ec_ad:chorusoatl" => {
-                m.ai.mov.kind = super::control::MoveKind::Custom;
-                m.ai.nav.kind = super::nav::NavKind::Flying;
-                m.no_gravity = true;
-                g.add(2, MeleeAttack::new(1.25, true));
-                g.add(5, Stroll::new(1.0));
+                m.ai.mov.kind = super::control::MoveKind::Ground;
+                m.ai.nav.kind = super::nav::NavKind::Ground;
+                m.ai.nav.can_float = true;
+                m.no_gravity = false;
+                g.add(0, Float);
+                g.add(1, EcAdHold);
+                g.add(2, MeleeAttack::new(1.3, true).no_hit());
+                g.add(3, super::tame::FollowOwner::new(1.25, 10.0, 3.0));
+                g.add(
+                    4,
+                    Tempt::new(
+                        1.0,
+                        tempt_list(&["minecraft:chorus_fruit", "minecraft:popped_chorus_fruit"]),
+                        false,
+                    ),
+                );
+                g.add(4, FollowParent::new(1.1));
+                g.add(
+                    5,
+                    Stroll::avoiding_water(0.85).gate(|m, _| !m.extra.flag),
+                );
                 g.add(6, LookAtPlayer::new(8.0));
                 g.add(7, RandomLookAround::default());
-                t.add(1, HurtByTarget::new().alert());
+                t.add(1, super::tame::OwnerHurtBy::default());
+                t.add(2, super::tame::OwnerHurt::default());
+                t.add(3, HurtByTarget::new().alert());
             }
-            "ec_ad:sculkraptor" | "ec_ad:sculksaur" => {
+            "ec_ad:sculkraptor" => {
                 m.ai.nav.can_float = true;
                 g.add(0, Float);
-                g.add(2, MeleeAttack::new(1.25, true));
-                g.add(5, Stroll::avoiding_water(1.0));
+                g.add(1, EcAdHold);
+                g.add(2, MeleeAttack::new(1.35, true).no_hit());
+                g.add(3, super::tame::FollowOwner::new(1.25, 8.0, 2.5));
+                g.add(
+                    4,
+                    Tempt::new(
+                        1.0,
+                        tempt_list(&["minecraft:sculk", "minecraft:echo_shard"]),
+                        false,
+                    ),
+                );
+                g.add(4, FollowParent::new(1.1));
+                g.add(5, Stroll::avoiding_water(0.95));
                 g.add(6, LookAtPlayer::new(8.0));
                 g.add(7, RandomLookAround::default());
+                t.add(1, super::tame::OwnerHurtBy::default());
+                t.add(2, super::tame::OwnerHurt::default());
+                t.add(3, HurtByTarget::new().alert());
+                t.add(
+                    4,
+                    NearestTarget::player(true)
+                        .interval(10)
+                        .when(|m, _| !m.extra.tame),
+                );
+            }
+            "ec_ad:sculksaur" => {
+                m.ai.nav.can_float = true;
+                g.add(0, Float);
+                g.add(1, EcAdHold);
+                g.add(2, MeleeAttack::new(1.35, true).no_hit());
+                g.add(5, Stroll::avoiding_water(0.8));
+                g.add(6, LookAtPlayer::new(10.0));
+                g.add(7, RandomLookAround::default());
                 t.add(1, HurtByTarget::new().alert());
-                t.add(2, NearestTarget::player(true).interval(10));
+                t.add(
+                    2,
+                    NearestTarget::player(true)
+                        .interval(10)
+                        .when(|m, _| m.extra.ints[0] != astemir::ec_ad_anim::SCULK_EMERGING),
+                );
+                t.add(
+                    3,
+                    NearestTarget::species(&[Species::Warden, Species::IronGolem], true)
+                        .interval(20)
+                        .when(|m, _| m.extra.ints[0] != astemir::ec_ad_anim::SCULK_EMERGING),
+                );
+            }
+            "ec_ad:archie" => {
+                m.ai.nav.can_float = true;
+                g.add(0, Float);
+                g.add(1, EcAdHold);
+                g.add(2, MeleeAttack::new(1.2, true).no_hit());
+                g.add(3, super::tame::FollowOwner::new(1.15, 7.0, 2.5));
+                g.add(5, Stroll::avoiding_water(0.85));
+                g.add(6, LookAtPlayer::new(8.0));
+                g.add(7, RandomLookAround::default());
+                t.add(1, super::tame::OwnerHurtBy::default());
+                t.add(2, super::tame::OwnerHurt::default());
+                t.add(3, HurtByTarget::new());
             }
             _ => {
                 m.ai.nav.can_float = true;
                 g.add(0, Float);
+                g.add(1, EcAdHold);
                 g.add(2, MeleeAttack::new(1.2, true));
                 g.add(5, Stroll::avoiding_water(1.0));
                 g.add(6, LookAtPlayer::new(8.0));
@@ -4371,28 +4667,104 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
         return;
     }
     if m.kind.id.starts_with("ec_ad:") {
-        if m.kind.id == "ec_ad:chorusoatl"
-            && !m.extra.sitting
-            && m.rider.is_none()
-            && m.ai.mov.has_wanted()
-        {
-            let dx = m.ai.mov.wanted[0] - m.position.x;
-            let dy = m.ai.mov.wanted[1] - m.position.y;
-            let dz = m.ai.mov.wanted[2] - m.position.z;
-            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-            if dist < 0.8 {
-                m.ai.mov.operation = super::control::Operation::Wait;
-                m.velocity.x *= 0.6;
-                m.velocity.y *= 0.6;
-                m.velocity.z *= 0.6;
-            } else {
-                let scale = m.ai.mov.speed_modifier * 0.04 / dist;
-                m.velocity.x += dx * scale;
-                m.velocity.y += dy * scale;
-                m.velocity.z += dz * scale;
-                let yaw = (-dx.atan2(dz)).to_degrees() as f32;
-                m.yaw = yaw;
-                m.body_yaw = yaw;
+        use astemir::ec_ad_anim;
+        match m.kind.id.as_str() {
+            "ec_ad:sculkraptor_nest" => {
+                m.velocity.x = 0.0;
+                m.velocity.z = 0.0;
+                m.nav_stop();
+            }
+            "ec_ad:coralosaur" => {
+                let sleeping = m.extra.sitting
+                    || m.extra.ints[0] == ec_ad_anim::CORAL_BURIED
+                    || m.extra.ints[0] == ec_ad_anim::CORAL_SITTING;
+                if m.fluids.in_water {
+                    m.no_gravity = !sleeping;
+                    if sleeping && m.rider.is_none() {
+                        m.nav_stop();
+                        m.velocity.x *= 0.6;
+                        m.velocity.z *= 0.6;
+                        if !m.on_ground {
+                            m.velocity.y = (m.velocity.y - 0.025).max(-0.12);
+                        }
+                    } else if m.rider.is_none() && m.ai.mov.has_wanted() {
+                        let dx = m.ai.mov.wanted[0] - m.position.x;
+                        let dy = m.ai.mov.wanted[1] - m.position.y;
+                        let dz = m.ai.mov.wanted[2] - m.position.z;
+                        let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+                        if dist < 1.2 {
+                            m.ai.mov.operation = super::control::Operation::Wait;
+                            m.velocity.x *= 0.7;
+                            m.velocity.y *= 0.7;
+                            m.velocity.z *= 0.7;
+                        } else {
+                            let speed = (m.ai.mov.speed_modifier * 0.065).clamp(0.03, 0.14);
+                            m.velocity.x = m.velocity.x * 0.78 + (dx / dist) * speed;
+                            m.velocity.y = m.velocity.y * 0.78 + (dy / dist) * speed;
+                            m.velocity.z = m.velocity.z * 0.78 + (dz / dist) * speed;
+                            let yaw = (-dx.atan2(dz)).to_degrees() as f32;
+                            m.yaw = yaw;
+                            m.body_yaw = yaw;
+                        }
+                    }
+                } else {
+                    m.no_gravity = false;
+                }
+            }
+            "ec_ad:chorusoatl" => {
+                if m.extra.sitting {
+                    m.extra.flag = false;
+                }
+                let flying = m.extra.flag && m.rider.is_none();
+                if flying {
+                    m.ai.mov.kind = super::control::MoveKind::Custom;
+                    m.ai.nav.kind = super::nav::NavKind::Flying;
+                    m.no_gravity = true;
+                    m.fall_distance = 0.0;
+                    if m.ai.mov.has_wanted() {
+                        let dx = m.ai.mov.wanted[0] - m.position.x;
+                        let dy = m.ai.mov.wanted[1] - m.position.y;
+                        let dz = m.ai.mov.wanted[2] - m.position.z;
+                        let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+                        if dist < 1.5 {
+                            m.ai.mov.operation = super::control::Operation::Wait;
+                            m.velocity.x *= 0.75;
+                            m.velocity.y *= 0.75;
+                            m.velocity.z *= 0.75;
+                        } else {
+                            let thrust = (m.ai.mov.speed_modifier * 0.065).clamp(0.04, 0.16);
+                            m.velocity.x = (m.velocity.x * 0.85 + (dx / dist) * thrust)
+                                .clamp(-0.65, 0.65);
+                            m.velocity.y = (m.velocity.y * 0.85 + (dy / dist) * thrust)
+                                .clamp(-0.45, 0.45);
+                            m.velocity.z = (m.velocity.z * 0.85 + (dz / dist) * thrust)
+                                .clamp(-0.65, 0.65);
+                            let yaw = (-dx.atan2(dz)).to_degrees() as f32;
+                            m.yaw = yaw;
+                            m.body_yaw = yaw;
+                        }
+                    } else {
+                        m.velocity.x *= 0.92;
+                        m.velocity.y *= 0.85;
+                        m.velocity.z *= 0.92;
+                    }
+                } else {
+                    m.ai.mov.kind = super::control::MoveKind::Ground;
+                    m.ai.nav.kind = super::nav::NavKind::Ground;
+                    m.no_gravity = m.rider.is_some() && !m.on_ground;
+                    if !m.on_ground && m.velocity.y < -0.15 {
+                        // Wing-braked slow descent when landing.
+                        m.velocity.y *= 0.78;
+                        m.fall_distance = 0.0;
+                    }
+                }
+            }
+            _ => {
+                if ec_ad_is_held(m) {
+                    m.nav_stop();
+                    m.velocity.x *= 0.35;
+                    m.velocity.z *= 0.35;
+                }
             }
         }
         return;

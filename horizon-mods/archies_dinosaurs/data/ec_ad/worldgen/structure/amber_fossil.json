@@ -3,7 +3,7 @@
   "biomes": "#ec_ad:amber_fossil_valid",
   "step": "surface_structures",
   "spawn_overrides": {},
-  "terrain_adaptation": "none",
+  "terrain_adaptation": "beard_thin",
   "start_pool": "ec_ad:amber_fossil/start",
   "size": 1,
   "start_height": {

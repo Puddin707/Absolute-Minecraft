@@ -1,0 +1,11 @@
+{
+  "processors": [
+    {
+      "processor_type": "ec_ad:liquid_submerged_logger",
+      "force_water": true
+    },
+    {
+      "processor_type": "ec_ad:coral_processor"
+    }
+  ]
+}

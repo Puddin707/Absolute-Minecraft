@@ -1628,7 +1628,18 @@ impl Menu {
 
     fn vanilla_may_place(&self, env: &Env, s: usize, stack: &ItemStack) -> bool {
         match self.state.slots[s].role {
-            Role::Plain | Role::CreativeDisplay => true,
+            Role::Plain => {
+                if matches!(self.state.kind, Kind::Mount(_))
+                    && self.state.mount.as_deref() == Some("ec_ad:coralosaur")
+                    && self.state.slots[s].container == MAIN
+                {
+                    let idx = self.state.slots[s].index;
+                    // CoralosaurMenu has 8 storage slots (indices 2..10), active only while saddled.
+                    return (2..10).contains(&idx) && self.state.containers[MAIN][0].is_some();
+                }
+                true
+            }
+            Role::CreativeDisplay => true,
             Role::Armor(eq) => Self::armor_may_place(env, eq, stack),
             Role::MountEquip(slot) => self.mount_may_place(env, slot, stack),
             Role::Shulker => fits_inside_container_items(env.loop_context, stack),
@@ -2565,19 +2576,30 @@ impl Menu {
                     if !self.move_to(env, &mut stack, 0, 1, false) {
                         return None;
                     }
-                } else if columns == 0 || !self.move_to(env, &mut stack, 2, start, false) {
-                    // Between the inventory and the hotbar: the stack shrinks
-                    // in its slot and EMPTY is returned either way.
-                    let (main_end, hotbar_end) = (start + 27, start + 36);
-                    if (main_end..hotbar_end).contains(&index) {
-                        self.move_to(env, &mut stack, start, main_end, false);
-                    } else if (start..main_end).contains(&index) {
-                        self.move_to(env, &mut stack, main_end, hotbar_end, false);
+                } else {
+                    let chest_end = if self.state.mount.as_deref() == Some("ec_ad:coralosaur") {
+                        if self.state.containers[MAIN][0].is_some() {
+                            start.min(10)
+                        } else {
+                            2
+                        }
+                    } else {
+                        start
+                    };
+                    if chest_end <= 2 || !self.move_to(env, &mut stack, 2, chest_end, false) {
+                        // Between the inventory and the hotbar: the stack shrinks
+                        // in its slot and EMPTY is returned either way.
+                        let (main_end, hotbar_end) = (start + 27, start + 36);
+                        if (main_end..hotbar_end).contains(&index) {
+                            self.move_to(env, &mut stack, start, main_end, false);
+                        } else if (start..main_end).contains(&index) {
+                            self.move_to(env, &mut stack, main_end, hotbar_end, false);
+                        }
+                        let slot = self.state.slots[index];
+                        self.state.containers[slot.container][slot.index] =
+                            (stack.count > 0).then(|| stack.clone());
+                        return None;
                     }
-                    let slot = self.state.slots[index];
-                    self.state.containers[slot.container][slot.index] =
-                        (stack.count > 0).then(|| stack.clone());
-                    return None;
                 }
             }
             Kind::Beacon => {
@@ -4075,6 +4097,41 @@ pub(crate) mod tests {
             );
             menu.click(env, 0, 0, Input::Pickup).unwrap();
             assert_eq!(menu.slot(0).map(|s| &*s.item), Some("minecraft:saddle"));
+        });
+    }
+
+    #[test]
+    fn ec_ad_mount_menu_accepts_saddle_claws_and_coralosaur_storage() {
+        with_menu(Kind::Mount(0), |env, menu| {
+            menu.creative = false;
+            menu.mount = Some("ec_ad:therimoss".into());
+            let saddle = stack("saddle", 1).unwrap();
+            let claws = ItemStack::new("ec_ad:theri_claw_diamond", 1);
+            let horse_armor = stack("diamond_horse_armor", 1).unwrap();
+            assert!(menu.may_place(env, 0, &saddle));
+            assert!(menu.may_place(env, 1, &claws));
+            assert!(!menu.may_place(env, 1, &horse_armor));
+        });
+        with_menu(Kind::Mount(0), |env, menu| {
+            menu.creative = false;
+            menu.mount = Some("ec_ad:lushsaur".into());
+            let saddle = stack("saddle", 1).unwrap();
+            let claws = ItemStack::new("ec_ad:theri_claw_iron", 1);
+            assert!(menu.may_place(env, 0, &saddle));
+            assert!(!menu.may_place(env, 1, &claws));
+        });
+        with_menu(Kind::Mount(3), |env, menu| {
+            menu.creative = false;
+            menu.mount = Some("ec_ad:coralosaur".into());
+            let saddle = stack("saddle", 1).unwrap();
+            let stone = stack("stone", 4).unwrap();
+            // Storage slots 2..10 are locked until a saddle is equipped; slot 10 is hidden.
+            assert!(!menu.may_place(env, 2, &stone));
+            assert!(!menu.may_place(env, 10, &stone));
+            menu.set_slot(env, 0, Some(saddle));
+            assert!(menu.may_place(env, 2, &stone));
+            assert!(menu.may_place(env, 9, &stone));
+            assert!(!menu.may_place(env, 10, &stone));
         });
     }
 

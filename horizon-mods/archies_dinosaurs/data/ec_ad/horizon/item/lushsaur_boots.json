@@ -1,8 +1,8 @@
 {
   "template": "minecraft:diamond_boots",
   "components": {
-    "minecraft:max_damage": 416,
-    "minecraft:enchantable": { "value": 15 },
+    "minecraft:max_damage": 400,
+    "minecraft:enchantable": { "value": 10 },
     "minecraft:repairable": { "items": "ec_ad:lush_core" },
     "minecraft:equippable": {
       "slot": "feet",
@@ -11,7 +11,6 @@
     },
     "minecraft:attribute_modifiers": [
       { "id": "minecraft:armor.lushsaur_boots", "type": "minecraft:armor", "amount": 3, "operation": "add_value", "slot": "feet" },
-      { "id": "minecraft:armor_toughness.lushsaur_boots", "type": "minecraft:armor_toughness", "amount": 2, "operation": "add_value", "slot": "feet" },
       { "id": "minecraft:armor_kb.lushsaur_boots", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "feet" }
     ]
   }

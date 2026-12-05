@@ -1,12 +1,17 @@
 {
-  "template": "minecraft:netherite_leggings",
+  "template": "minecraft:iron_leggings",
   "components": {
     "minecraft:max_damage": 470,
+    "minecraft:enchantable": { "value": 9 },
     "minecraft:repairable": { "items": "ec_ad:coral_rib" },
-    "minecraft:equippable": { "slot": "legs", "asset_id": "ec_ad:coralosaur" },
+    "minecraft:equippable": {
+      "slot": "legs",
+      "asset_id": "ec_ad:coralosaur",
+      "equip_sound": "minecraft:item.armor.equip_turtle"
+    },
     "minecraft:attribute_modifiers": [
-      { "id": "minecraft:armor.legs", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "legs" },
-      { "id": "minecraft:armor.knockback_resistance.legs", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "legs" }
+      { "id": "minecraft:armor.coralosaur_leggings", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "legs" },
+      { "id": "minecraft:armor_kb.coralosaur_leggings", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "legs" }
     ]
   }
 }

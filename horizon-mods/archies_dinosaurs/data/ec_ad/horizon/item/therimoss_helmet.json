@@ -1,12 +1,17 @@
 {
-  "template": "minecraft:netherite_helmet",
+  "template": "minecraft:iron_helmet",
   "components": {
     "minecraft:max_damage": 350,
+    "minecraft:enchantable": { "value": 9 },
     "minecraft:repairable": { "items": "ec_ad:mossy_claw" },
-    "minecraft:equippable": { "slot": "head", "asset_id": "ec_ad:therimoss" },
+    "minecraft:equippable": {
+      "slot": "head",
+      "asset_id": "ec_ad:therimoss",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
     "minecraft:attribute_modifiers": [
-      { "id": "minecraft:armor.head", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "head" },
-      { "id": "minecraft:armor.knockback_resistance.head", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "head" }
+      { "id": "minecraft:armor.therimoss_helmet", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "head" },
+      { "id": "minecraft:armor_kb.therimoss_helmet", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "head" }
     ]
   }
 }

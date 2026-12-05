@@ -5899,8 +5899,19 @@ impl Game<'_> {
                         .map(|m| m.kind.id.clone()),
                 };
                 let mut amount = self.shot_damage(&mut arrow, victim.as_deref(), who);
+                // PusTippedArrowEntity.onHitEntity: 4.0× damage vs `#ec_ad:sculk` mobs, 2.0× otherwise.
+                if p.arrow
+                    .as_ref()
+                    .is_some_and(|a| &*a.pickup_item.item == "ec_ad:ooze_tipped_arrow")
+                {
+                    let is_sculk = matches!(
+                        victim.as_deref(),
+                        Some("ec_ad:sculksaur" | "ec_ad:sculkraptor" | "minecraft:warden")
+                    );
+                    amount *= if is_sculk { 4.0 } else { 2.0 };
+                }
                 // Archie's Dinosaurs multipart weak-spot hit detection (AskShooterIfHitBone parity):
-                // - Hitting Sculksaur's upper-back warts pops a wart (drops sculk_toxin + bonus dmg).
+                // - Hitting Sculksaur's upper-back warts pops one of its 6 wart groups (drops sculk_toxin + bonus dmg).
                 // - Hitting large dinosaurs in the head zone deals +25% headshot bonus.
                 if let Who::Mob(id) = who
                     && let Some(midx) = self.mobs.iter().position(|m| m.id == id && m.alive())
@@ -5909,8 +5920,8 @@ impl Game<'_> {
                     let m_y = self.mobs[midx].position.y;
                     let m_h = f64::from(self.mobs[midx].kind.height);
                     if m_id == "ec_ad:sculksaur"
-                        && p.position.y >= m_y + 1.8
-                        && self.mobs[midx].extra.ints[2] < 3
+                        && p.position.y >= m_y + 1.4
+                        && self.mobs[midx].extra.ints[2] < 6
                     {
                         self.mobs[midx].extra.ints[2] += 1;
                         amount += 6.0;
@@ -8522,11 +8533,13 @@ impl Game<'_> {
                     out,
                 );
             }
-            // Other players on a server: PlayerRenderer's HumanoidArmorLayer.
+            // Other players on a server: PlayerRenderer's HumanoidArmorLayer;
+            // non-player mobs wearing custom 3D armor (e.g. `ec_ad:*` 128×128 sets) also
+            // draw their custom `Part` layers here.
             let armor = if is_player {
                 self.worn_armor_layers(mob)
             } else {
-                Vec::new()
+                self.custom_mob_armor_layers(mob)
             };
             // `HumanoidArmorLayer` for the mob's own equipment: each worn
             // stack's `equippable` asset in the equipment table.

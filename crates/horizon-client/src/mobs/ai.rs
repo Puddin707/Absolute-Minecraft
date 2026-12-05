@@ -3027,7 +3027,7 @@ pub(super) fn server_ai_step(
         // Breeze/Creaking.customServerAiStep: the brain, then updateActivity.
         super::monster_brain::tick(m, w, level, events);
     }
-    if m.species() == Species::Villager {
+    if m.species() == Species::Villager && !m.kind.id.starts_with("ec_ad:") {
         // Villager.customServerAiStep: the brain, then the raid sound roll.
         super::villager::lobotomy::brain_tick(m, w, level, events);
         if let Some(player) = super::villager::ext_mut(m).last_traded_player.take() {
@@ -3088,6 +3088,9 @@ fn armadillo_server_ai_step(m: &mut Mob, mob_drops: bool, events: &mut Vec<MobEv
     }
 }
 fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
+    if m.kind.id.starts_with("ec_ad:") {
+        return;
+    }
     match m.species() {
         Species::Rabbit => {
             let target = m.target_info(cx.w).map(|t| t.position);

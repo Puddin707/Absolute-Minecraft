@@ -1,12 +1,17 @@
 {
-  "template": "minecraft:netherite_chestplate",
+  "template": "minecraft:iron_chestplate",
   "components": {
     "minecraft:max_damage": 530,
+    "minecraft:enchantable": { "value": 9 },
     "minecraft:repairable": { "items": "ec_ad:mossy_claw" },
-    "minecraft:equippable": { "slot": "chest", "asset_id": "ec_ad:therimoss" },
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "ec_ad:therimoss",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
     "minecraft:attribute_modifiers": [
-      { "id": "minecraft:armor.chest", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" },
-      { "id": "minecraft:armor.knockback_resistance.chest", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "chest" }
+      { "id": "minecraft:armor.therimoss_chestplate", "type": "minecraft:armor", "amount": 6, "operation": "add_value", "slot": "chest" },
+      { "id": "minecraft:armor_kb.therimoss_chestplate", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "chest" }
     ]
   }
 }

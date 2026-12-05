@@ -1,12 +1,17 @@
 {
-  "template": "minecraft:netherite_boots",
+  "template": "minecraft:iron_boots",
   "components": {
     "minecraft:max_damage": 400,
+    "minecraft:enchantable": { "value": 9 },
     "minecraft:repairable": { "items": "ec_ad:mossy_claw" },
-    "minecraft:equippable": { "slot": "feet", "asset_id": "ec_ad:therimoss" },
+    "minecraft:equippable": {
+      "slot": "feet",
+      "asset_id": "ec_ad:therimoss",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
     "minecraft:attribute_modifiers": [
-      { "id": "minecraft:armor.feet", "type": "minecraft:armor", "amount": 1, "operation": "add_value", "slot": "feet" },
-      { "id": "minecraft:armor.knockback_resistance.feet", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "feet" }
+      { "id": "minecraft:armor.therimoss_boots", "type": "minecraft:armor", "amount": 1, "operation": "add_value", "slot": "feet" },
+      { "id": "minecraft:armor_kb.therimoss_boots", "type": "minecraft:knockback_resistance", "amount": 0.1, "operation": "add_value", "slot": "feet" }
     ]
   }
 }

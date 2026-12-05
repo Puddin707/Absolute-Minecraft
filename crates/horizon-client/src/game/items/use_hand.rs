@@ -997,7 +997,7 @@ impl Game<'_> {
             (&*ammo.item == "minecraft:spectral_arrow").then_some(("minecraft:glowing", 200))
         });
         let bow_bonus = match &*stack.item {
-            "ec_ad:sculk_bow" => 2.0,
+            "ec_ad:sculk_bow" => 1.0,
             "ec_ad:rib_bow" => 0.5,
             _ => 0.0,
         };

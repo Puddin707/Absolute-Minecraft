@@ -1,14 +1,14 @@
 {
-    "fallback":  "minecraft:empty",
-    "elements":  [
-                     {
-                         "weight":  1,
-                         "element":  {
-                                         "element_type":  "minecraft:single_pool_element",
-                                         "location":  "ec_ad:coralosaur_nest",
-                                         "projection":  "rigid",
-                                         "processors":  "minecraft:empty"
-                                     }
-                     }
-                 ]
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "ec_ad:coralosaur_nest",
+        "projection": "rigid",
+        "processors": "ec_ad:coral"
+      }
+    }
+  ]
 }

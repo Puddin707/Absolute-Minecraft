@@ -77,6 +77,87 @@ impl Game<'_> {
             return true;
         }
         let sneaking = self.keys.held(Action::Sneak);
+        // Archie's Dinosaurs (`ec_ad:*`): predict server interaction so LAN/integrated-server
+        // clients don't fall through to eating food or placing blocks after clicking a dinosaur.
+        if m.kind.id.starts_with("ec_ad:") {
+            return match m.kind.id.as_str() {
+                "ec_ad:archie" | "ec_ad:sculkraptor_nest" => true,
+                "ec_ad:sculksaur" => {
+                    matches!(item, "minecraft:shears" | "minecraft:glass_bottle")
+                }
+                "ec_ad:lushsaur" => {
+                    m.extra.tame
+                        || item == "minecraft:shears"
+                        || matches!(
+                            item,
+                            "minecraft:glow_berries"
+                                | "minecraft:sweet_berries"
+                                | "minecraft:moss_block"
+                                | "minecraft:azalea"
+                                | "minecraft:flowering_azalea"
+                                | "minecraft:spore_blossom"
+                                | "minecraft:big_dripleaf"
+                                | "minecraft:small_dripleaf"
+                                | "minecraft:apple"
+                                | "minecraft:melon_slice"
+                                | "minecraft:wheat"
+                        )
+                }
+                "ec_ad:therimoss" => {
+                    m.extra.tame
+                        || matches!(
+                            item,
+                            "minecraft:melon"
+                                | "minecraft:melon_slice"
+                                | "minecraft:glistering_melon_slice"
+                                | "minecraft:apple"
+                                | "minecraft:golden_apple"
+                                | "minecraft:sweet_berries"
+                                | "minecraft:glow_berries"
+                                | "minecraft:bamboo"
+                                | "minecraft:sugar_cane"
+                                | "minecraft:cocoa_beans"
+                                | "ec_ad:theri_claw_copper"
+                                | "ec_ad:theri_claw_iron"
+                                | "ec_ad:theri_claw_gold"
+                                | "ec_ad:theri_claw_diamond"
+                                | "ec_ad:theri_claw_netherite"
+                        )
+                }
+                "ec_ad:coralosaur" => {
+                    m.extra.tame
+                        || matches!(item, "minecraft:shears" | "ec_ad:coral_stew")
+                }
+                "ec_ad:obsidiceratops" => {
+                    m.extra.tame
+                        || matches!(
+                            item,
+                            "minecraft:lava_bucket"
+                                | "minecraft:bucket"
+                                | "minecraft:magma_block"
+                        )
+                }
+                "ec_ad:chorusoatl" => {
+                    m.extra.tame
+                        || matches!(
+                            item,
+                            "minecraft:chorus_fruit"
+                                | "minecraft:popped_chorus_fruit"
+                                | "minecraft:chorus_flower"
+                        )
+                }
+                "ec_ad:sculkraptor" => {
+                    m.extra.tame
+                        || matches!(
+                            item,
+                            "minecraft:echo_shard"
+                                | "minecraft:sculk_vein"
+                                | "minecraft:rotten_flesh"
+                        )
+                }
+                _ => false,
+            };
+        }
         match m.species() {
             // Villager.mobInteract: trading, or a baby's head shake. A sleeping
             // villager falls back to super.mobInteract, which passes.

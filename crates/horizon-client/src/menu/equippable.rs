@@ -119,8 +119,36 @@ impl Menu {
     /// for the mount the menu belongs to.
     pub(super) fn mount_may_place(&self, env: &Env, slot: &str, stack: &ItemStack) -> bool {
         let tags = &env.enchantments.entity_tags;
-        (self.state.mount.as_deref())
-            .is_some_and(|mount| equippable_in_slot(env.items, tags, stack, slot, mount))
+        self.state.mount.as_deref().is_some_and(|mount| {
+            if mount.starts_with("ec_ad:") {
+                return match slot {
+                    "saddle" => {
+                        &*stack.item == "minecraft:saddle"
+                            && matches!(
+                                mount,
+                                "ec_ad:lushsaur"
+                                    | "ec_ad:therimoss"
+                                    | "ec_ad:coralosaur"
+                                    | "ec_ad:obsidiceratops"
+                                    | "ec_ad:chorusoatl"
+                            )
+                    }
+                    "body" => {
+                        mount == "ec_ad:therimoss"
+                            && matches!(
+                                &*stack.item,
+                                "ec_ad:theri_claw_copper"
+                                    | "ec_ad:theri_claw_iron"
+                                    | "ec_ad:theri_claw_gold"
+                                    | "ec_ad:theri_claw_diamond"
+                                    | "ec_ad:theri_claw_netherite"
+                            )
+                    }
+                    _ => false,
+                };
+            }
+            equippable_in_slot(env.items, tags, stack, slot, mount)
+        })
     }
 }
 

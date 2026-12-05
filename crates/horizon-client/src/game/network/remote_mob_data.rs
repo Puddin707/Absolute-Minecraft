@@ -470,6 +470,33 @@ pub(super) fn apply(
             }
             _ => {}
         }
+        if m.kind.id.starts_with("ec_ad:") {
+            match (*index, value) {
+                (25, Value::Int(packed)) => {
+                    m.extra.sitting = packed & 1 != 0;
+                    m.extra.sitting_pose = m.extra.sitting;
+                    m.extra.tame = packed & 2 != 0;
+                    m.extra.flag = packed & 4 != 0;
+                    m.extra.flag2 = packed & 8 != 0;
+                    m.extra.crouching = packed & 16 != 0;
+                    m.extra.ints[2] = (*packed >> 8) & 0xFF;
+                    m.extra.ints[0] = (*packed >> 16) & 0xFF;
+                }
+                (26, Value::Int(wire)) => {
+                    use horizon_client::mobs::citadel::astemir::ec_ad_anim;
+                    if *wire == 0 {
+                        m.extra.ints[3] = 0;
+                    } else {
+                        let (id, dur, seq) = ec_ad_anim::decode_wire_action(*wire);
+                        let (cur_id, _, _, cur_seq) = ec_ad_anim::unpack_action(m.extra.ints[3]);
+                        if id != cur_id || seq != cur_seq {
+                            m.extra.ints[3] = ec_ad_anim::pack_action(id, 0, dur, seq);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     stare_sound
 }
