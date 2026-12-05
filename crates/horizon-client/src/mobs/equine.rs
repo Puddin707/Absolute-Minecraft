@@ -399,6 +399,16 @@ pub fn controlled(m: &Mob) -> bool {
     if m.kind.id == "alexsmobs:grizzly_bear" {
         return m.extra.tame;
     }
+    if matches!(
+        m.kind.id.as_str(),
+        "ec_ad:therimoss"
+            | "ec_ad:lushsaur"
+            | "ec_ad:obsidiceratops"
+            | "ec_ad:coralosaur"
+            | "ec_ad:chorusoatl"
+    ) {
+        return m.extra.tame && !m.is_baby() && !m.extra.sitting;
+    }
     match m.species() {
         // Pig/Strider.getControllingPassenger: saddled, the rider holding the stick.
         Species::Pig | Species::Strider => m.extra.saddled() && r.steer,
@@ -904,6 +914,123 @@ pub fn ridden_step(m: &mut Mob, context: &LoopContext) {
         m.ai.zza = forward;
         if m.on_ground && r.jumping {
             m.velocity.y = 0.42;
+        }
+        return;
+    }
+    // Archie's Dinosaurs `MountComponent` steering for all 5 rideable dinosaurs:
+    // smooth yaw turn, 3D Chorusoatl flight, 3D Coralosaur swim, Therimoss leap, and ground mounts.
+    if matches!(
+        m.kind.id.as_str(),
+        "ec_ad:therimoss"
+            | "ec_ad:lushsaur"
+            | "ec_ad:obsidiceratops"
+            | "ec_ad:coralosaur"
+            | "ec_ad:chorusoatl"
+    ) {
+        use super::citadel::astemir::ec_ad_anim;
+        let diff = super::living::wrap(r.yaw - m.yaw);
+        m.yaw += diff * 0.25;
+        m.body_yaw = m.yaw;
+        m.head_yaw = m.yaw;
+        m.head_pitch = if m.kind.id == "ec_ad:coralosaur" && m.fluids.in_water {
+            r.pitch.clamp(-60.0, 60.0)
+        } else {
+            r.pitch * 0.5
+        };
+        m.ai.nav.stop();
+        m.ai.mov.operation = super::control::Operation::Wait;
+        let strafe = r.strafe * 0.3;
+        let forward = if r.forward < 0.0 {
+            r.forward * 0.25
+        } else {
+            r.forward
+        };
+        match m.kind.id.as_str() {
+            "ec_ad:chorusoatl" => {
+                // `ChorusoatlEntity.method_6155` + `travelFlying`: Space takes off with a
+                // forward/upward launch burst; once airborne `ai::custom_travel` drives full 3D glide/thrust.
+                if !m.extra.flag && r.jumping && !m.fluids.in_water && !m.fluids.in_lava {
+                    m.extra.flag = true;
+                    m.no_gravity = true;
+                    m.fall_distance = 0.0;
+                    let pitch_r = r.pitch.clamp(-60.0, 60.0).to_radians();
+                    let yaw_r = m.yaw.to_radians();
+                    let look_x = f64::from(-yaw_r.sin() * pitch_r.cos());
+                    let look_y = f64::from(-pitch_r.sin());
+                    let look_z = f64::from(yaw_r.cos() * pitch_r.cos());
+                    let vy = (look_y * 0.9 + 0.45).max(0.7);
+                    m.velocity = Vec3::new(look_x * 2.0, vy, look_z * 2.0);
+                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_UP, 30);
+                }
+                if m.extra.flag {
+                    m.no_gravity = true;
+                    m.fall_distance = 0.0;
+                    m.ai.xxa = r.strafe;
+                    m.ai.yya = if r.jumping { 1.0 } else { 0.0 };
+                    m.ai.zza = r.forward;
+                } else {
+                    m.no_gravity = false;
+                    let mult = if r.sprint { 1.25 } else { 1.0 };
+                    m.set_speed((m.movement_speed() * 0.7 * mult) as f32);
+                    m.ai.xxa = strafe;
+                    m.ai.yya = 0.0;
+                    m.ai.zza = forward;
+                }
+            }
+            "ec_ad:coralosaur" => {
+                if m.fluids.in_water {
+                    m.no_gravity = true;
+                    let pitch_r = r.pitch.to_radians();
+                    let mut y_in = -forward * pitch_r.sin();
+                    let z_in = forward * pitch_r.cos();
+                    if r.jumping {
+                        y_in = (y_in + 0.45).min(1.0);
+                    }
+                    let mult = if r.sprint { 1.3 } else { 1.0 };
+                    m.set_speed((m.movement_speed() * mult) as f32);
+                    m.ai.xxa = strafe;
+                    m.ai.yya = y_in;
+                    m.ai.zza = z_in;
+                } else {
+                    m.no_gravity = false;
+                    m.set_speed((m.movement_speed() * 0.55) as f32);
+                    m.ai.xxa = strafe;
+                    m.ai.yya = 0.0;
+                    m.ai.zza = forward;
+                }
+            }
+            "ec_ad:therimoss" => {
+                let mult = if r.sprint { 1.25 } else { 1.0 };
+                m.set_speed((m.movement_speed() * 0.7 * mult) as f32);
+                m.ai.xxa = strafe;
+                m.ai.yya = 0.0;
+                m.ai.zza = forward;
+                // `TherimossEntity.jumpFar`: powerful forward leap on ground, or kick-off leap when wall-climbing.
+                if (m.on_ground || m.extra.flag2) && r.jumping {
+                    let climbing = m.extra.flag2;
+                    let scale = if climbing { 1.2_f64 } else { 2.2_f64 };
+                    let rad = f64::from(m.yaw.to_radians());
+                    let fx = if climbing { rad.sin() } else { -rad.sin() };
+                    let fz = if climbing { -rad.cos() } else { rad.cos() };
+                    m.velocity.x += fx * scale * 0.45;
+                    m.velocity.y = 0.5 * scale * 0.42 + 0.12;
+                    m.velocity.z += fz * scale * 0.45;
+                    m.extra.flag2 = false;
+                    m.fall_distance = 0.0;
+                    crate::motion::native_living_jump(context, m.id, &m.kind.id);
+                }
+            }
+            _ => {
+                let mult = if r.sprint { 1.25 } else { 1.0 };
+                m.set_speed((m.movement_speed() * 0.7 * mult) as f32);
+                m.ai.xxa = strafe;
+                m.ai.yya = 0.0;
+                m.ai.zza = forward;
+                if m.on_ground && r.jumping {
+                    m.velocity.y = 0.48;
+                    crate::motion::native_living_jump(context, m.id, &m.kind.id);
+                }
+            }
         }
         return;
     }

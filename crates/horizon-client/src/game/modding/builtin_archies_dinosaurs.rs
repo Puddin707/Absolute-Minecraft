@@ -75,10 +75,26 @@ pub(crate) struct EcAdMobAi {
     pub(crate) grabbed_victim: Option<(Who, Option<u32>, u16)>,
 }
 
+/// Active camera shake instance (`ShakeUtil`: step, tail slam, roar, ultrasonic screech, explosion).
+#[derive(Clone, Debug)]
+pub(crate) struct EcAdCameraShake {
+    pub(crate) origin: [f64; 3],
+    pub(crate) radius: f64,
+    pub(crate) amplitude: f32,
+    pub(crate) frequency: f32,
+    pub(crate) remaining: f32,
+    pub(crate) duration: f32,
+    pub(crate) pitch_only: bool,
+    pub(crate) seed: f32,
+}
+
 #[derive(Default)]
 pub(crate) struct ArchiesDinosaursState {
     pub(crate) anim: HashMap<u32, AnimProgress>,
     pub(crate) mob_ai: HashMap<u32, EcAdMobAi>,
+    pub(crate) shakes: Vec<EcAdCameraShake>,
+    /// Tracks each mob's last seen `ec_ad_anim` action id so client-side `ShakeUtil` triggers once on edge.
+    pub(crate) seen_shake_actions: HashMap<u32, u8>,
     pub(crate) roar_cooldown: HashMap<u32, u16>,
     pub(crate) theri_throw_cooldown: HashMap<u32, u16>,
     pub(crate) obsidi_charge_cooldown: HashMap<u32, u16>,
@@ -366,6 +382,76 @@ fn is_therimoss_food(item: &str) -> bool {
             | "minecraft:red_mushroom_block"
             | "minecraft:mushroom_stem"
     )
+}
+
+/// Exact `#ec_ad:lushsaur_break_immune_blocks` tag (plus vanilla wither-immune unbreakables).
+fn is_ec_ad_lushsaur_break_immune(name: &str) -> bool {
+    matches!(
+        name,
+        "minecraft:obsidian"
+            | "minecraft:crying_obsidian"
+            | "minecraft:bedrock"
+            | "minecraft:barrier"
+            | "minecraft:end_portal"
+            | "minecraft:end_portal_frame"
+            | "minecraft:end_gateway"
+            | "minecraft:command_block"
+            | "minecraft:repeating_command_block"
+            | "minecraft:chain_command_block"
+            | "minecraft:structure_block"
+            | "minecraft:jigsaw"
+            | "minecraft:reinforced_deepslate"
+            | "minecraft:moving_piston"
+            | "minecraft:light"
+    )
+}
+
+/// Exact `#ec_ad:lushsaur_break_vegetation_blocks` tag.
+fn is_ec_ad_lushsaur_vegetation(name: &str) -> bool {
+    name.ends_with("_leaves")
+        || matches!(
+            name,
+            "minecraft:bamboo"
+                | "minecraft:big_dripleaf"
+                | "minecraft:big_dripleaf_stem"
+                | "minecraft:moss_block"
+                | "minecraft:moss_carpet"
+                | "minecraft:cave_vines"
+                | "minecraft:cave_vines_plant"
+                | "minecraft:azalea"
+                | "minecraft:flowering_azalea"
+                | "minecraft:lily_pad"
+        )
+}
+
+/// Exact `#ec_ad:wild_obsidiceratops_breaks` tag.
+fn is_ec_ad_obsidi_break(name: &str) -> bool {
+    name.ends_with("_leaves")
+        || matches!(
+            name,
+            "minecraft:nether_wart_block" | "minecraft:warped_wart_block"
+        )
+}
+
+/// Soft ground/underwater foliage & vegetation cleared by Therimoss/Coralosaur/charging dinos.
+fn is_ec_ad_soft_foliage(name: &str) -> bool {
+    is_ec_ad_lushsaur_vegetation(name)
+        || is_ec_ad_obsidi_break(name)
+        || matches!(
+            name,
+            "minecraft:short_grass"
+                | "minecraft:tall_grass"
+                | "minecraft:fern"
+                | "minecraft:large_fern"
+                | "minecraft:vine"
+                | "minecraft:seagrass"
+                | "minecraft:tall_seagrass"
+                | "minecraft:kelp"
+                | "minecraft:kelp_plant"
+                | "minecraft:sugar_cane"
+                | "minecraft:dead_bush"
+                | "minecraft:glow_lichen"
+        )
 }
 
 fn is_theri_claws(item: &str) -> bool {
@@ -2907,6 +2993,189 @@ impl Game<'_> {
         }
     }
 
+    /// Exact `EntityUtils.attackForward(mob, range, minDot, knockback, damage)` directional
+    /// melee cone: hits non-tamed living mobs in front of `yaw` (`dot >= min_dot`) and applies
+    /// directional knockback. Returns the IDs of mobs successfully struck.
+    fn ec_ad_attack_forward(
+        &mut self,
+        attacker_id: u32,
+        from: Vec3,
+        yaw: f32,
+        range: f64,
+        min_dot: f64,
+        damage: f32,
+        knockback: f64,
+    ) -> Vec<u32> {
+        let rad = f64::from(yaw.to_radians());
+        let fwd_x = -rad.sin();
+        let fwd_z = rad.cos();
+        let range2 = range * range;
+        let max_dy = range * 0.75 + 2.0;
+        let candidates: Vec<(u32, f64, f64)> = self
+            .mobs
+            .iter()
+            .filter_map(|o| {
+                if o.id == attacker_id || !o.alive() || o.removed || o.extra.tame {
+                    return None;
+                }
+                let dx = o.position.x - from.x;
+                let dy = (o.position.y - from.y).abs();
+                let dz = o.position.z - from.z;
+                let horiz2 = dx * dx + dz * dz;
+                if horiz2 > range2 || dy > max_dy {
+                    return None;
+                }
+                let horiz = horiz2.sqrt();
+                let (nx, nz) = if horiz > 1e-4 {
+                    (dx / horiz, dz / horiz)
+                } else {
+                    (fwd_x, fwd_z)
+                };
+                if fwd_x * nx + fwd_z * nz < min_dot {
+                    return None;
+                }
+                Some((o.id, nx, nz))
+            })
+            .collect();
+        let mut struck = Vec::new();
+        for (tid, nx, nz) in candidates {
+            let hit = self.mob_hits_mob(
+                tid,
+                damage,
+                Damage {
+                    kind: DamageKind::MobAttack,
+                    attacker: Some(Who::Mob(attacker_id)),
+                    from: Some([from.x, from.y, from.z]),
+                    attacker_species: None,
+                },
+            );
+            if hit {
+                if knockback > 0.0
+                    && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid)
+                {
+                    t.velocity.x += nx * knockback * 0.45;
+                    t.velocity.y = t.velocity.y.max(0.22 * knockback.min(1.5));
+                    t.velocity.z += nz * knockback * 0.45;
+                }
+                struck.push(tid);
+            }
+        }
+        struck
+    }
+
+    /// Exact `EntityUtils.breakBlocksForward` / `CommonUtil.checkWalls`: breaks matching blocks in
+    /// a sphere `forward_dist` blocks ahead of `origin` (respecting `mobGriefing`), replacing with
+    /// air (or water when `preserve_water`) and optionally dropping broken items.
+    fn ec_ad_break_blocks_forward<F>(
+        &mut self,
+        origin: Vec3,
+        yaw: f32,
+        forward_dist: f64,
+        radius: f64,
+        drop_items: bool,
+        preserve_water: bool,
+        pred: F,
+    ) where
+        F: Fn(&str, &horizon_client::blocks::StateFacts) -> bool,
+    {
+        if !self
+            .ui
+            .rules
+            .bool_at(horizon_client::gamerules::vanilla::MOB_GRIEFING)
+        {
+            return;
+        }
+        let replacement = if preserve_water {
+            self.pack.assets.registry.default_state("minecraft:water")
+        } else {
+            self.pack.assets.registry.default_state("minecraft:air")
+        };
+        let Some(replace_state) = replacement else {
+            return;
+        };
+        let rad = f64::from(yaw.to_radians());
+        let cx = origin.x - rad.sin() * forward_dist;
+        let cy = origin.y + 1.2;
+        let cz = origin.z + rad.cos() * forward_dist;
+        let r_ceil = radius.ceil() as i32;
+        let r2 = radius * radius;
+        let bx0 = cx.floor() as i32;
+        let by0 = cy.floor() as i32;
+        let bz0 = cz.floor() as i32;
+        let mut to_break: Vec<([i32; 3], String)> = Vec::new();
+        {
+            let facts = self.res.facts();
+            for dx in -r_ceil..=r_ceil {
+                for dy in -r_ceil..=r_ceil {
+                    for dz in -r_ceil..=r_ceil {
+                        let px = bx0 + dx;
+                        let py = by0 + dy;
+                        let pz = bz0 + dz;
+                        let d2 = (f64::from(px) + 0.5 - cx).powi(2)
+                            + (f64::from(py) + 0.5 - cy).powi(2)
+                            + (f64::from(pz) + 0.5 - cz).powi(2);
+                        if d2 > r2 {
+                            continue;
+                        }
+                        let state = self.world.block(px, py, pz);
+                        if facts.is_air(state) {
+                            continue;
+                        }
+                        let bf = facts.get(state);
+                        if pred(&bf.name, bf) {
+                            to_break.push(([px, py, pz], bf.name.to_string()));
+                            if to_break.len() >= 36 {
+                                break;
+                            }
+                        }
+                    }
+                    if to_break.len() >= 36 {
+                        break;
+                    }
+                }
+                if to_break.len() >= 36 {
+                    break;
+                }
+            }
+        }
+        let mut dropped = 0_usize;
+        for (pos, name) in to_break {
+            self.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    BlockPos::new(pos[0], pos[1], pos[2]),
+                    replace_state,
+                    276,
+                );
+            });
+            if drop_items
+                && dropped < 12
+                && !name.ends_with("_leaves")
+                && name != "minecraft:short_grass"
+                && name != "minecraft:tall_grass"
+            {
+                let drop_id = match name.as_str() {
+                    "minecraft:grass_block" => "minecraft:dirt",
+                    "minecraft:stone" => "minecraft:cobblestone",
+                    "minecraft:deepslate" => "minecraft:cobbled_deepslate",
+                    other => other,
+                };
+                self.spawn_item(
+                    ItemStack::new(drop_id, 1),
+                    [
+                        f64::from(pos[0]) + 0.5,
+                        f64::from(pos[1]) + 0.5,
+                        f64::from(pos[2]) + 0.5,
+                    ],
+                    [0.0, 0.18, 0.0],
+                    10,
+                );
+                dropped += 1;
+            }
+        }
+    }
+
     /// Server/local authoritative execution of mounted dinosaur primary & special attacks.
     pub(crate) fn execute_ec_ad_mount_attack(&mut self, special: bool) {
         if self.remote.is_some() {
@@ -2935,7 +3204,11 @@ impl Game<'_> {
                     self.add_cooldown("ec_ad:theri_mount_throw".into(), 50);
                     let claw_tier = self.mobs[midx].extra.ints[2];
                     self.mobs[midx].extra.ints[1] = 3;
-                    ec_ad_anim::start_action(&mut self.mobs[midx].extra.ints[3], ec_ad_anim::THERI_ATTACK3, 55);
+                    ec_ad_anim::start_action(
+                        &mut self.mobs[midx].extra.ints[3],
+                        ec_ad_anim::THERI_ATTACK3,
+                        55,
+                    );
                     let st = self.archies_dinosaurs.anim.entry(mount_id).or_default();
                     st.attack = 5.0;
                     citadel::set_anim_progress(mount_id, *st);
@@ -2960,8 +3233,15 @@ impl Game<'_> {
                             self.world.game_time ^ i64::from(mount_id),
                         ),
                     );
-                    proj.shoot(&mut rng, dir, 1.6, 0.5);
+                    proj.shoot(&mut rng, dir, 1.65, 0.5);
                     self.add_projectile(proj);
+                    // Exact `TherimossActions.handleAttackThrow`: ground dig burst 2 blocks ahead.
+                    let dig_at = [
+                        mpos.x - f64::from(yaw_r.sin()) * 2.0,
+                        mpos.y + 0.4,
+                        mpos.z + f64::from(yaw_r.cos()) * 2.0,
+                    ];
+                    self.spawn_mob_particles(ParticleType::Cloud, dig_at, 0.45, 6);
                     self.emit_sound(
                         "ec_ad:mob.therimoss.throw",
                         [start.x, start.y, start.z],
@@ -3024,6 +3304,8 @@ impl Game<'_> {
                             None,
                             [1.0; 4],
                         );
+                        // `TherimossActions.handleAttackBite`: wide 360° beak sweep (range 5, kb 2).
+                        let _ = self.ec_ad_attack_forward(mount_id, mpos, pyaw, 5.0, -1.0, dmg, 2.0);
                     } else {
                         self.particles.spawn_astemir_particle(
                             "ec_ad:emitter/claw",
@@ -3041,29 +3323,16 @@ impl Game<'_> {
                             None,
                             [1.0; 4],
                         );
-                    }
-                    let targets: Vec<u32> = self
-                        .mobs
-                        .iter()
-                        .filter(|o| {
-                            o.id != mount_id
-                                && o.alive()
-                                && !o.removed
-                                && !o.extra.tame
-                                && o.position.distance_squared(mpos) <= 22.0
-                        })
-                        .map(|o| o.id)
-                        .collect();
-                    for tid in targets {
-                        self.mob_hits_mob(
-                            tid,
-                            dmg,
-                            Damage {
-                                kind: DamageKind::MobAttack,
-                                attacker: Some(Who::Mob(mount_id)),
-                                from: Some([mpos.x, mpos.y, mpos.z]),
-                                attacker_species: None,
-                            },
+                        // Directional front claw slash + foliage/leaf clearing.
+                        let _ = self.ec_ad_attack_forward(mount_id, mpos, pyaw, 4.8, 0.25, dmg, 0.8);
+                        self.ec_ad_break_blocks_forward(
+                            mpos,
+                            pyaw,
+                            2.5,
+                            2.0,
+                            true,
+                            false,
+                            |name, _| is_ec_ad_soft_foliage(name),
                         );
                     }
                 }
@@ -3075,7 +3344,11 @@ impl Game<'_> {
                     }
                     self.add_cooldown("ec_ad:chorus_mount_spit".into(), 30);
                     self.mobs[midx].extra.ints[1] = 2;
-                    ec_ad_anim::start_action(&mut self.mobs[midx].extra.ints[3], ec_ad_anim::CHORUS_ATTACK3, 34);
+                    ec_ad_anim::start_action(
+                        &mut self.mobs[midx].extra.ints[3],
+                        ec_ad_anim::CHORUS_ATTACK3,
+                        34,
+                    );
                     let st = self.archies_dinosaurs.anim.entry(mount_id).or_default();
                     st.attack = 5.0;
                     citadel::set_anim_progress(mount_id, *st);
@@ -3132,30 +3405,7 @@ impl Game<'_> {
                         1.2,
                         1.0,
                     );
-                    let targets: Vec<u32> = self
-                        .mobs
-                        .iter()
-                        .filter(|o| {
-                            o.id != mount_id
-                                && o.alive()
-                                && !o.removed
-                                && !o.extra.tame
-                                && o.position.distance_squared(mpos) <= 25.0
-                        })
-                        .map(|o| o.id)
-                        .collect();
-                    for tid in targets {
-                        self.mob_hits_mob(
-                            tid,
-                            10.0,
-                            Damage {
-                                kind: DamageKind::MobAttack,
-                                attacker: Some(Who::Mob(mount_id)),
-                                from: Some([mpos.x, mpos.y, mpos.z]),
-                                attacker_species: None,
-                            },
-                        );
-                    }
+                    let _ = self.ec_ad_attack_forward(mount_id, mpos, pyaw, 5.2, 0.2, 10.0, 0.7);
                 }
             }
             "ec_ad:lushsaur" | "ec_ad:obsidiceratops" | "ec_ad:coralosaur" => {
@@ -3167,9 +3417,9 @@ impl Game<'_> {
                 if self.cooldowns.is_on_cooldown(cd_key) {
                     return;
                 }
-                // Mounted Coralosaur underwater Special Attack: jaw-grab nearest target within
-                // 5 blocks (`DATA_VICTIM` -> `CORAL_DRAG_DOWN` -> `CORAL_BURY`); falls back to
-                // Water Surge AoE on land or when no grabbable prey is in reach.
+                // Mounted Coralosaur underwater Special Attack: jaw-grab nearest target in front
+                // cone within 5 blocks (`DATA_VICTIM` -> `CORAL_DRAG_DOWN` -> `CORAL_BURY`); falls
+                // back to Water Surge AoE on land or when no grabbable prey is in reach.
                 if mkind == "ec_ad:coralosaur"
                     && special
                     && self.mobs[midx].fluids.in_water
@@ -3179,16 +3429,25 @@ impl Game<'_> {
                         .get(&mount_id)
                         .is_none_or(|ai| ai.grabbed_victim.is_none())
                 {
+                    let rad = f64::from(pyaw.to_radians());
+                    let (fx, fz) = (-rad.sin(), rad.cos());
                     let grab_target = self
                         .mobs
                         .iter()
                         .filter(|o| {
-                            o.id != mount_id
-                                && o.alive()
-                                && !o.removed
-                                && !o.extra.tame
-                                && o.kind.width <= 2.5
-                                && o.position.distance_squared(mpos) <= 25.0
+                            if o.id == mount_id
+                                || !o.alive()
+                                || o.removed
+                                || o.extra.tame
+                                || o.kind.width > 2.5
+                            {
+                                return false;
+                            }
+                            let dx = o.position.x - mpos.x;
+                            let dz = o.position.z - mpos.z;
+                            let d2 = o.position.distance_squared(mpos);
+                            let h = (dx * dx + dz * dz).sqrt().max(1e-4);
+                            d2 <= 25.0 && (fx * (dx / h) + fz * (dz / h)) >= 0.1
                         })
                         .min_by(|a, b| {
                             a.position
@@ -3258,57 +3517,78 @@ impl Game<'_> {
                 let st = self.archies_dinosaurs.anim.entry(mount_id).or_default();
                 st.attack = 5.0;
                 citadel::set_anim_progress(mount_id, *st);
-                let (dmg, range2, snd) = match (mkind.as_str(), special) {
-                    ("ec_ad:lushsaur", false) => (12.0, 25.0, "ec_ad:mob.lushsaur.stomp_explosion"),
-                    ("ec_ad:lushsaur", true) => (9.0, 49.0, "ec_ad:mob.lushsaur.roar"),
+                let in_water = self.mobs[midx].fluids.in_water;
+                let (dmg, range, min_dot, kb, snd) = match (mkind.as_str(), special) {
+                    ("ec_ad:lushsaur", false) => {
+                        (12.0, 5.0, 0.2, 0.85, "ec_ad:mob.lushsaur.stomp_explosion")
+                    }
+                    ("ec_ad:lushsaur", true) => (9.0, 6.0, -1.0, 1.0, "ec_ad:mob.lushsaur.roar"),
                     ("ec_ad:obsidiceratops", false) => {
                         let rad = f64::from(pyaw.to_radians());
                         self.mobs[midx].velocity.x += -rad.sin() * 0.9;
                         self.mobs[midx].velocity.z += rad.cos() * 0.9;
-                        (14.0, 28.0, "ec_ad:mob.obsidiceratops.charge_attack")
+                        (14.0, 5.2, 0.25, 1.1, "ec_ad:mob.obsidiceratops.charge_attack")
                     }
                     ("ec_ad:obsidiceratops", true) => {
-                        (11.0, 36.0, "ec_ad:mob.obsidiceratops.charge_agro")
+                        (11.0, 5.5, -0.5, 1.2, "ec_ad:mob.obsidiceratops.charge_agro")
                     }
-                    ("ec_ad:coralosaur", false) => (11.0, 25.0, "ec_ad:mob.coralosaur.bite"),
-                    _ => (10.0, 64.0, "ec_ad:mob.coralosaur.wake"),
+                    ("ec_ad:coralosaur", false) => {
+                        (11.0, 5.0, 0.25, 0.7, "ec_ad:mob.coralosaur.bite")
+                    }
+                    _ => (10.0, 6.0, -0.75, 1.0, "ec_ad:mob.coralosaur.wake"),
                 };
                 self.emit_sound(snd, [mpos.x, mpos.y + 1.5, mpos.z], 1.25, 1.0);
-                let targets: Vec<u32> = self
-                    .mobs
-                    .iter()
-                    .filter(|o| {
-                        o.id != mount_id
-                            && o.alive()
-                            && !o.removed
-                            && !o.extra.tame
-                            && o.position.distance_squared(mpos) <= range2
-                    })
-                    .map(|o| o.id)
-                    .collect();
-                for tid in targets {
-                    let hit = self.mob_hits_mob(
-                        tid,
-                        dmg,
-                        Damage {
-                            kind: DamageKind::MobAttack,
-                            attacker: Some(Who::Mob(mount_id)),
-                            from: Some([mpos.x, mpos.y, mpos.z]),
-                            attacker_species: None,
-                        },
-                    );
-                    if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
+                // Exact Java `breakBlocksForward` / `CommonUtil.checkWalls` mounted block breaking.
+                match (mkind.as_str(), special) {
+                    ("ec_ad:lushsaur", false) => {
+                        self.ec_ad_break_blocks_forward(
+                            mpos,
+                            pyaw,
+                            3.0,
+                            2.2,
+                            true,
+                            false,
+                            |name, bf| {
+                                !is_ec_ad_lushsaur_break_immune(name)
+                                    && bf.fluid == Fluid::None
+                                    && bf.hardness >= 0.0
+                                    && bf.hardness <= 3.0
+                            },
+                        );
+                    }
+                    ("ec_ad:obsidiceratops", false) => {
+                        self.ec_ad_break_blocks_forward(
+                            mpos,
+                            pyaw,
+                            2.5,
+                            2.2,
+                            true,
+                            false,
+                            |name, _| is_ec_ad_obsidi_break(name) || is_ec_ad_soft_foliage(name),
+                        );
+                    }
+                    ("ec_ad:coralosaur", true) => {
+                        self.ec_ad_break_blocks_forward(
+                            mpos,
+                            pyaw,
+                            3.5,
+                            2.2,
+                            false,
+                            in_water,
+                            |name, _| is_ec_ad_soft_foliage(name),
+                        );
+                    }
+                    _ => {}
+                }
+                let struck = self.ec_ad_attack_forward(mount_id, mpos, pyaw, range, min_dot, dmg, kb);
+                for tid in struck {
+                    if let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
                         if special && mkind == "ec_ad:lushsaur" {
-                            t.add_effect("ec_ad:dazed", 80, 0);
+                            t.add_effect("ec_ad:dazed", 60, 0);
                         } else if mkind == "ec_ad:obsidiceratops" {
                             t.fire_ticks = t.fire_ticks.max(100);
                         } else if special && mkind == "ec_ad:coralosaur" {
                             t.add_effect("slowness", 80, 1);
-                            let dx = t.position.x - mpos.x;
-                            let dz = t.position.z - mpos.z;
-                            let d = (dx * dx + dz * dz).sqrt().max(0.1);
-                            t.velocity.x += (dx / d) * 0.9;
-                            t.velocity.z += (dz / d) * 0.9;
                         }
                     }
                 }
@@ -3693,19 +3973,50 @@ impl Game<'_> {
                 self.execute_ec_ad_mount_attack(true);
             }
         } else if mkind == "ec_ad:chorusoatl" {
-            if jumping {
-                self.mobs[midx].velocity.y = 0.35;
-                self.mobs[midx].extra.flag = true;
-                self.mobs[midx].fall_distance = 0.0;
-            } else if !self.mobs[midx].on_ground && self.mobs[midx].velocity.y < -0.12 {
-                self.mobs[midx].velocity.y = -0.12;
-                self.mobs[midx].fall_distance = 0.0;
+            // 3D flight physics live in `equine::ridden_step` + `ai::custom_travel` (`travelFlying`);
+            // emit wing-flap / glide sounds rhythmically while flying and route swing attacks cleanly.
+            if self.mobs[midx].extra.flag && self.world.game_time % 14 == 0 {
+                let snd = if jumping || self.mobs[midx].velocity.y > 0.08 {
+                    "ec_ad:mob.chorusoatl.flap_down"
+                } else {
+                    "ec_ad:mob.chorusoatl.glide"
+                };
+                self.emit_sound(snd, [mpos.x, mpos.y + 1.5, mpos.z], 0.85, 0.95);
             }
             if swinging {
-                self.execute_ec_ad_mount_attack(true);
+                self.execute_ec_ad_mount_attack(false);
             }
-        } else if swinging && is_ec_ad_mount_species(&mkind) {
-            self.execute_ec_ad_mount_attack(false);
+        } else if is_ec_ad_mount_species(&mkind) {
+            // Sprinting Lushsaur / Obsidiceratops clears foliage/vegetation along its path.
+            if self.world.game_time % 6 == 0
+                && self.keys.held(Mapping::Sprint)
+                && forward
+            {
+                if mkind == "ec_ad:lushsaur" {
+                    self.ec_ad_break_blocks_forward(
+                        mpos,
+                        pyaw,
+                        2.0,
+                        1.8,
+                        true,
+                        false,
+                        |name, _| is_ec_ad_lushsaur_vegetation(name),
+                    );
+                } else if mkind == "ec_ad:obsidiceratops" {
+                    self.ec_ad_break_blocks_forward(
+                        mpos,
+                        pyaw,
+                        2.0,
+                        1.8,
+                        true,
+                        false,
+                        |name, _| is_ec_ad_obsidi_break(name),
+                    );
+                }
+            }
+            if swinging {
+                self.execute_ec_ad_mount_attack(false);
+            }
         }
     }
 
@@ -5999,10 +6310,11 @@ impl Game<'_> {
         for (sound, at, vol, pitch) in sounds {
             self.emit_sound(sound, at, vol, pitch);
         }
+        self.tick_ec_ad_camera_shakes();
         Ok(())
     }
 
-    /// Client-side animation progress & armor bonus tick on remote servers.
+    /// Client-side animation progress, armor bonus, & `ShakeUtil` tick on remote servers.
     pub(crate) fn tick_archies_dinosaurs_client(&mut self, running: bool) {
         use horizon_client::mobs::citadel::astemir::ec_ad_anim;
         if !running {
@@ -6027,6 +6339,222 @@ impl Game<'_> {
             st.buried = (m.kind.id == "ec_ad:lushsaur" && m.extra.ints[0] == ec_ad_anim::LUSH_BURIED)
                 || (m.kind.id == "ec_ad:coralosaur" && m.extra.ints[0] == ec_ad_anim::CORAL_BURIED);
             citadel::set_anim_progress(m.id, *st);
+        }
+        self.tick_ec_ad_camera_shakes();
+    }
+
+    /// Queues a distance-attenuated camera shake (`ShakeUtil`), capped at 8 concurrent instances.
+    pub(in crate::game) fn add_ec_ad_shake(
+        &mut self,
+        origin: [f64; 3],
+        radius: f64,
+        amplitude: f32,
+        frequency: f32,
+        duration: f32,
+        pitch_only: bool,
+    ) {
+        if radius <= 0.1 || amplitude <= 0.001 || duration <= 0.5 {
+            return;
+        }
+        if self.archies_dinosaurs.shakes.len() >= 8 {
+            self.archies_dinosaurs.shakes.remove(0);
+        }
+        let seed = ((self.world.game_time as u64).wrapping_mul(2654435761) & 1023) as f32 * 0.01;
+        self.archies_dinosaurs.shakes.push(EcAdCameraShake {
+            origin,
+            radius,
+            amplitude,
+            frequency,
+            remaining: duration,
+            duration,
+            pitch_only,
+            seed,
+        });
+    }
+
+    /// `ShakeUtil.shakeStep`: subtle pitch-only footstep thud from heavy adult dinosaurs.
+    pub(in crate::game) fn shake_ec_ad_step(&mut self, origin: [f64; 3], weight: f32) {
+        let w = weight.max(0.1);
+        let radius = f64::from((5.0 + w.sqrt() * 2.0).min(18.0));
+        let amp = (0.4 + (1.0 + w * 0.2).log10()).clamp(0.4, 3.0) * 0.32;
+        self.add_ec_ad_shake(origin, radius, amp, 1.65, 6.0, true);
+    }
+
+    /// `ShakeUtil.shakeTailSlam`: heavy directional pitch/yaw/roll jolt on tail slams & stomps.
+    pub(in crate::game) fn shake_ec_ad_tail_slam(
+        &mut self,
+        origin: [f64; 3],
+        radius: f64,
+        intensity: f32,
+    ) {
+        self.add_ec_ad_shake(origin, radius, 2.4 * intensity.min(1.5), 2.1, 14.0, false);
+    }
+
+    /// `ShakeUtil.shakeRoar` / `shakeUltrasonicScreech`: rapid sustained vibration.
+    pub(in crate::game) fn shake_ec_ad_roar(
+        &mut self,
+        origin: [f64; 3],
+        radius: f64,
+        intensity: f32,
+        duration: f32,
+    ) {
+        self.add_ec_ad_shake(
+            origin,
+            radius,
+            2.0 * intensity.min(1.5),
+            2.9,
+            duration.max(8.0),
+            false,
+        );
+    }
+
+    /// `ShakeUtil.shakeExplosion`: heavy impact shake for sonic booms & boulder smashes.
+    pub(in crate::game) fn shake_ec_ad_explosion(
+        &mut self,
+        origin: [f64; 3],
+        radius: f64,
+        intensity: f32,
+    ) {
+        self.add_ec_ad_shake(origin, radius, 3.5 * intensity.min(1.5), 3.1, 18.0, false);
+    }
+
+    /// Evaluates active `ShakeUtil` offsets `(dyaw, dpitch, droll)` in degrees at render `partial`.
+    pub(in crate::game) fn ec_ad_camera_shake(
+        &self,
+        cam_pos: [f64; 3],
+        partial: f32,
+    ) -> (f32, f32, f32) {
+        if self.archies_dinosaurs.shakes.is_empty() {
+            return (0.0, 0.0, 0.0);
+        }
+        let mut dyaw = 0.0_f32;
+        let mut dpitch = 0.0_f32;
+        let mut droll = 0.0_f32;
+        for s in &self.archies_dinosaurs.shakes {
+            let rem = (s.remaining - partial).max(0.0);
+            if rem <= 0.0 {
+                continue;
+            }
+            let dx = cam_pos[0] - s.origin[0];
+            let dy = cam_pos[1] - s.origin[1];
+            let dz = cam_pos[2] - s.origin[2];
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+            if dist >= s.radius {
+                continue;
+            }
+            let falloff = (1.0 - dist / s.radius) as f32;
+            let env = (rem / s.duration).powf(1.5);
+            let mag = s.amplitude * falloff * env;
+            let t = (s.duration - rem) * s.frequency + s.seed;
+            dpitch += t.sin() * mag;
+            if !s.pitch_only {
+                dyaw += (t * 0.83 + 1.3).cos() * mag * 0.6;
+                droll += (t * 1.17 + 2.7).sin() * mag * 0.85;
+            }
+        }
+        (
+            dyaw.clamp(-6.0, 6.0),
+            dpitch.clamp(-6.0, 6.0),
+            droll.clamp(-6.0, 6.0),
+        )
+    }
+
+    /// Ticks active camera shakes and triggers `ShakeUtil` events from nearby giant dinosaurs
+    /// (action edges + footsteps — works on Singleplayer, LAN Host, and remote LAN Clients).
+    fn tick_ec_ad_camera_shakes(&mut self) {
+        use horizon_client::mobs::citadel::astemir::ec_ad_anim;
+        for s in &mut self.archies_dinosaurs.shakes {
+            s.remaining -= 1.0;
+        }
+        self.archies_dinosaurs.shakes.retain(|s| s.remaining > 0.0);
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let gt = self.world.game_time;
+        let mut live_ids: HashSet<u32> = HashSet::new();
+        let mut triggers: Vec<(u8, [f64; 3], f64, f32, f32)> = Vec::new();
+        for m in &self.mobs {
+            if !m.kind.id.starts_with("ec_ad:") || !m.alive() || m.removed || m.is_baby() {
+                continue;
+            }
+            if m.position.distance_squared(ppos) > 1024.0 {
+                continue;
+            }
+            live_ids.insert(m.id);
+            let at = [m.position.x, m.position.y + 1.0, m.position.z];
+            let act = ec_ad_anim::active_action_id(m.extra.ints[3]);
+            let prev = self
+                .archies_dinosaurs
+                .seen_shake_actions
+                .insert(m.id, act)
+                .unwrap_or(0);
+            if act != 0 && act != prev {
+                match (m.kind.id.as_str(), act) {
+                    ("ec_ad:lushsaur", ec_ad_anim::LUSH_ROAR) => {
+                        triggers.push((2, at, 26.0, 0.9, 26.0));
+                    }
+                    (
+                        "ec_ad:lushsaur",
+                        ec_ad_anim::LUSH_ATTACK4 | ec_ad_anim::LUSH_RUN_ATTACK,
+                    ) => {
+                        triggers.push((1, at, 20.0, 1.0, 14.0));
+                    }
+                    ("ec_ad:obsidiceratops", ec_ad_anim::OBSIDI_ATTACK1_MOVE | ec_ad_anim::OBSIDI_ATTACK2) => {
+                        triggers.push((1, at, 18.0, 0.9, 14.0));
+                    }
+                    ("ec_ad:therimoss", ec_ad_anim::THERI_ATTACK2 | ec_ad_anim::THERI_ATTACK3) => {
+                        triggers.push((1, at, 16.0, 0.7, 12.0));
+                    }
+                    ("ec_ad:chorusoatl", ec_ad_anim::CHORUS_SCREAM) => {
+                        triggers.push((2, at, 24.0, 1.0, 22.0));
+                    }
+                    ("ec_ad:coralosaur", ec_ad_anim::CORAL_SPECIAL | ec_ad_anim::CORAL_BURY) => {
+                        triggers.push((1, at, 20.0, 0.85, 14.0));
+                    }
+                    ("ec_ad:sculksaur", ec_ad_anim::SCULK_ROAR) => {
+                        triggers.push((2, at, 32.0, 1.25, 30.0));
+                    }
+                    ("ec_ad:sculksaur", ec_ad_anim::SCULK_EXPLOSION) => {
+                        triggers.push((3, at, 30.0, 1.2, 18.0));
+                    }
+                    (
+                        "ec_ad:sculksaur",
+                        ec_ad_anim::SCULK_ATTACK
+                        | ec_ad_anim::SCULK_TAIL_ATTACK
+                        | ec_ad_anim::SCULK_SPAWN,
+                    ) => {
+                        triggers.push((1, at, 22.0, 1.05, 14.0));
+                    }
+                    _ => {}
+                }
+            }
+            // Rhythmic `ShakeUtil.shakeStep` footsteps when giant dinosaurs stride on solid ground.
+            if m.on_ground && (gt + i64::from(m.id)) % 14 == 0 {
+                let speed2 = m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z;
+                if speed2 > 0.015 {
+                    let weight = match m.kind.id.as_str() {
+                        "ec_ad:sculksaur" => Some(8.0_f32),
+                        "ec_ad:lushsaur" => Some(6.0),
+                        "ec_ad:obsidiceratops" => Some(5.5),
+                        "ec_ad:therimoss" => Some(4.0),
+                        _ => None,
+                    };
+                    if let Some(w) = weight {
+                        triggers.push((0, at, 0.0, w, 0.0));
+                    }
+                }
+            }
+        }
+        self.archies_dinosaurs
+            .seen_shake_actions
+            .retain(|id, _| live_ids.contains(id));
+        for (kind, at, radius, val, dur) in triggers {
+            match kind {
+                0 => self.shake_ec_ad_step(at, val),
+                1 => self.shake_ec_ad_tail_slam(at, radius, val),
+                2 => self.shake_ec_ad_roar(at, radius, val, dur),
+                _ => self.shake_ec_ad_explosion(at, radius, val),
+            }
         }
     }
 

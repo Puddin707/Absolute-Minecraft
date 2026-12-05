@@ -439,8 +439,9 @@ impl Game<'_> {
                 _ => None,
             })
         });
-        // Camera.update: the living mount's scale and camera distance
-        // attributes (the happy ghast's is 8, the default 4).
+        // Camera.update + Archie's Dinosaurs `CameraMixin`: living mount scale and camera
+        // distance (`Chorusoatl`: 12 adult / 6 baby; `Coralosaur`, `Therimoss`, `Lushsaur`,
+        // `Obsidiceratops`: 8; happy ghast: 8; default: 4).
         let mount = self
             .riding
             .and_then(|id| self.mobs.iter().find(|m| m.id == id))
@@ -448,9 +449,18 @@ impl Game<'_> {
                 let attribute = |name: &str, default: f64| {
                     m.kind.attributes.get(name).copied().unwrap_or(default)
                 };
+                let ec_ad_distance = match m.kind.id.as_str() {
+                    "ec_ad:chorusoatl" => Some(if m.is_baby() { 6.0 } else { 12.0 }),
+                    "ec_ad:coralosaur"
+                    | "ec_ad:therimoss"
+                    | "ec_ad:lushsaur"
+                    | "ec_ad:obsidiceratops" => Some(8.0),
+                    _ => None,
+                };
                 (
                     attribute("minecraft:scale", 1.0) as f32,
-                    attribute("minecraft:camera_distance", 4.0),
+                    ec_ad_distance
+                        .unwrap_or_else(|| attribute("minecraft:camera_distance", 4.0)),
                 )
             });
         // AbstractBoat.positionRider turns a passenger by the boat's

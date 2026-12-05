@@ -3873,6 +3873,105 @@ pub fn custom_travel(
     input: Vec3,
     events: &mut Vec<MobEvent>,
 ) -> bool {
+    // Archie's Dinosaurs `ChorusoatlEntity.travelFlying`: 3D pitch/yaw flight with aerodynamic
+    // glide lift, diving speed-up, air braking, banking strafe, Space climb, and touchdown landing.
+    if m.kind.id == "ec_ad:chorusoatl"
+        && m.extra.flag
+        && let Some(r) = m.rider
+    {
+        if m.fluids.in_water || m.fluids.in_lava {
+            m.move_relative(0.02, input);
+            m.do_move(w, level, events, &mut horizon_world::move_gate::MoveGate::new());
+            let drag = if m.fluids.in_water { 0.8 } else { 0.5 };
+            m.velocity = Vec3::new(
+                m.velocity.x * drag,
+                m.velocity.y * drag,
+                m.velocity.z * drag,
+            );
+            m.extra.flag = false;
+            m.no_gravity = false;
+            return true;
+        }
+        let pitch_r = r.pitch.clamp(-60.0, 60.0).to_radians();
+        let yaw_r = m.yaw.to_radians();
+        let look = Vec3::new(
+            f64::from(-yaw_r.sin() * pitch_r.cos()),
+            f64::from(-pitch_r.sin()),
+            f64::from(yaw_r.cos() * pitch_r.cos()),
+        );
+        let flying_speed = 0.6_f64;
+        let mut vel = m.velocity;
+        if r.forward > 0.0 {
+            let thrust = 0.06 * flying_speed * if r.sprint { 1.35 } else { 1.0 };
+            vel.x += look.x * thrust;
+            vel.y += look.y * thrust;
+            vel.z += look.z * thrust;
+        } else if r.forward < 0.0 {
+            vel = Vec3::new(vel.x * 0.9, vel.y * 0.9, vel.z * 0.9);
+        }
+        if r.strafe.abs() > 0.01 {
+            let side_r = (m.yaw + 90.0).to_radians();
+            let sx = f64::from(-side_r.sin());
+            let sz = f64::from(side_r.cos());
+            vel.x += sx * f64::from(-r.strafe) * 0.03;
+            vel.z += sz * f64::from(-r.strafe) * 0.03;
+        }
+        if r.jumping {
+            vel.y = (vel.y + 0.075).min(0.65);
+        }
+        let horiz_speed = (vel.x * vel.x + vel.z * vel.z).sqrt();
+        vel.y -= 0.04;
+        if vel.y < 0.0 && horiz_speed > 0.05 {
+            let lift = (-vel.y).min(horiz_speed * 0.12);
+            vel.y += lift;
+            vel.x += look.x * lift * 0.5;
+            vel.z += look.z * lift * 0.5;
+        }
+        if look.y < -0.1 {
+            let dive = (-look.y) * 0.04;
+            vel.x += look.x * dive;
+            vel.z += look.z * dive;
+        }
+        let speed = (vel.x * vel.x + vel.y * vel.y + vel.z * vel.z).sqrt();
+        if speed > 0.01 {
+            let target = Vec3::new(look.x * speed, look.y * speed, look.z * speed);
+            let align = if r.forward > 0.0 { 0.12 } else { 0.04 };
+            vel = Vec3::new(
+                vel.x + (target.x - vel.x) * align,
+                vel.y + (target.y - vel.y) * align,
+                vel.z + (target.z - vel.z) * align,
+            );
+        }
+        let speed = (vel.x * vel.x + vel.y * vel.y + vel.z * vel.z).sqrt();
+        if speed > 1.4 {
+            let s = 1.4 / speed;
+            vel = Vec3::new(vel.x * s, vel.y * s, vel.z * s);
+        }
+        m.velocity = Vec3::new(vel.x * 0.97, vel.y * 0.97, vel.z * 0.97);
+        m.fall_distance = 0.0;
+        m.do_move(w, level, events, &mut horizon_world::move_gate::MoveGate::new());
+        if m.on_ground && !r.jumping && m.velocity.y <= 0.05 {
+            m.extra.flag = false;
+            m.no_gravity = false;
+            super::citadel::astemir::ec_ad_anim::start_action(
+                &mut m.extra.ints[3],
+                super::citadel::astemir::ec_ad_anim::CHORUS_LAND,
+                20,
+            );
+        }
+        return true;
+    }
+    // Archie's Dinosaurs `CoralosaurEntity.travel`: 3D pitch-steered underwater swim (`0.25f` + `0.7d` drag).
+    if m.kind.id == "ec_ad:coralosaur"
+        && m.fluids.in_water
+        && let Some(r) = m.rider
+    {
+        let mult = if r.sprint { 1.3 } else { 1.0 };
+        m.move_relative(0.25 * mult, input);
+        m.do_move(w, level, events, &mut horizon_world::move_gate::MoveGate::new());
+        m.velocity = Vec3::new(m.velocity.x * 0.7, m.velocity.y * 0.7, m.velocity.z * 0.7);
+        return true;
+    }
     if m.species() == Species::Drowned {
         return undead::drowned_travel(m, w, level, input, events);
     }

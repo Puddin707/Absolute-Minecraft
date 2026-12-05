@@ -8172,7 +8172,7 @@ impl Game<'_> {
         self.apply_requested_camera_type();
         let vanilla = self.camera_view(camera_alpha as f32);
         let mod_camera = !self.shows_panorama() && !self.studio.flying();
-        let view = vanilla.map(|view| {
+        let mut view = vanilla.map(|view| {
             if mod_camera {
                 self.native_camera_pose_now(camera_alpha as f32, view)
             } else {
@@ -8185,6 +8185,16 @@ impl Game<'_> {
         } else {
             0.0
         };
+        // Archie's Dinosaurs `ShakeUtil`: damped camera shake on footsteps, tail slams, roars,
+        // ultrasonic screeches, and sonic-boom / boulder explosions.
+        if mod_camera && let Some((pos, yaw, pitch)) = view {
+            let (dyaw, dpitch, droll) =
+                self.ec_ad_camera_shake([pos.x, pos.y, pos.z], camera_alpha as f32);
+            if dyaw != 0.0 || dpitch != 0.0 || droll != 0.0 {
+                view = Some((pos, yaw + dyaw, (pitch + dpitch).clamp(-90.0, 90.0)));
+                self.posed_roll += droll;
+            }
+        }
         // What faces the camera (particles, item sprites, block entity text) faces a mod's.
         // A spectated entity's view is not the local player's yaw and pitch
         // (`Camera.setup` reads the camera entity), so it is kept too.

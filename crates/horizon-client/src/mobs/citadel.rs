@@ -4827,11 +4827,18 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                 } else {
                     m.ai.mov.kind = super::control::MoveKind::Ground;
                     m.ai.nav.kind = super::nav::NavKind::Ground;
-                    m.no_gravity = m.rider.is_some() && !m.on_ground;
-                    if !m.on_ground && m.velocity.y < -0.15 {
-                        // Wing-braked slow descent when landing.
-                        m.velocity.y *= 0.78;
-                        m.fall_distance = 0.0;
+                    if m.rider.is_some() {
+                        m.no_gravity = m.extra.flag;
+                        if m.extra.flag || !m.on_ground {
+                            m.fall_distance = 0.0;
+                        }
+                    } else {
+                        m.no_gravity = false;
+                        if !m.on_ground && m.velocity.y < -0.15 {
+                            // Wing-braked slow descent when landing.
+                            m.velocity.y *= 0.78;
+                            m.fall_distance = 0.0;
+                        }
                     }
                 }
             }

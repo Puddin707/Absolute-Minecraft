@@ -6249,6 +6249,51 @@ impl Game<'_> {
                         self.particles
                             .llama_spit_burst(atp, [p.velocity.x, p.velocity.y, p.velocity.z]);
                     } else if t.id == "ec_ad:therimoss_projectile" {
+                        self.emit_sound("ec_ad:mob.therimoss.block.land", atp, 1.0, 1.0);
+                        self.shake_ec_ad_explosion(atp, 14.0, 0.55);
+                        let owner_id = match p.owner {
+                            Some(Who::Mob(id)) => Some(id),
+                            _ => None,
+                        };
+                        let direct_hit = match hit {
+                            Hit::Entity {
+                                who: Who::Mob(id), ..
+                            } => Some(id),
+                            _ => None,
+                        };
+                        let splash_targets: Vec<u32> = self
+                            .mobs
+                            .iter()
+                            .filter(|m| {
+                                m.alive()
+                                    && !m.removed
+                                    && Some(m.id) != owner_id
+                                    && Some(m.id) != direct_hit
+                                    && !m.extra.tame
+                                    && m.position.distance_squared(at) <= 6.25
+                            })
+                            .map(|m| m.id)
+                            .collect();
+                        for sid in splash_targets {
+                            let hit_s = self.mob_hits_mob(
+                                sid,
+                                4.0,
+                                Damage {
+                                    kind: DamageKind::Thrown,
+                                    attacker: p.owner,
+                                    from: Some(atp),
+                                    attacker_species: None,
+                                },
+                            );
+                            if hit_s && let Some(m) = self.mobs.iter_mut().find(|m| m.id == sid) {
+                                let dx = m.position.x - at.x;
+                                let dz = m.position.z - at.z;
+                                let d = (dx * dx + dz * dz).sqrt().max(0.1);
+                                m.velocity.x += (dx / d) * 0.45;
+                                m.velocity.y = m.velocity.y.max(0.25);
+                                m.velocity.z += (dz / d) * 0.45;
+                            }
+                        }
                         for i in 0..8 {
                             let a = f64::from(i) * std::f64::consts::FRAC_PI_4;
                             let u0 = f32::from((i % 4) as u8) * 0.125;
