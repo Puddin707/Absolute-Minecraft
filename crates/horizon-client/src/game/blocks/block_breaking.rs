@@ -44,15 +44,23 @@ impl Game<'_> {
     /// A break inside another (a mod breaking more blocks from its
     /// `native_destroy_block`) keeps the outer break's own events.
     pub(super) fn player_break_block(&mut self, pos: [i32; 3]) -> Result<bool> {
+        let broken_name = self
+            .res
+            .facts()
+            .get(self.world.block(pos[0], pos[1], pos[2]))
+            .name
+            .to_string();
         let outer = self.lan_break_pos.replace(pos);
         let broken = self.with_player_actor(|game| game.break_block_as_player(pos));
         self.lan_break_pos = outer;
-        if matches!(broken, Ok(true))
-            && let Some(conn) = self.lan_acting
-            && let Some(host) = self.lan.as_mut()
-        {
-            host.hub
-                .reveal_terrain_after_break(conn, &mut self.world, pos);
+        if matches!(broken, Ok(true)) {
+            self.on_ec_ad_player_broke_block(pos, &broken_name);
+            if let Some(conn) = self.lan_acting
+                && let Some(host) = self.lan.as_mut()
+            {
+                host.hub
+                    .reveal_terrain_after_break(conn, &mut self.world, pos);
+            }
         }
         broken
     }

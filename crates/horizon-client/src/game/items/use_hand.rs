@@ -722,6 +722,7 @@ impl Game<'_> {
             }
             return Ok(true);
         };
+        self.on_ec_ad_player_placed_block([pos.x, pos.y, pos.z], &stack.item);
 
         // Native Waystones: place companion top half for 2-block tall pillars, and register Sharestones/Warp Plates
         let mut state = state;

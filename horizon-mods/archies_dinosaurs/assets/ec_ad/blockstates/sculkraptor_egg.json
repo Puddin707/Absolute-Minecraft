@@ -1,9 +1,14 @@
 {
   "variants": {
-    "hatch=0": { "model": "ec_ad:block/sculkraptor_egg_particle" },
-    "hatch=1": { "model": "ec_ad:block/sculkraptor_egg_particle" },
-    "hatch=2": { "model": "ec_ad:block/sculkraptor_egg_particle" },
-    "hatch=3": { "model": "ec_ad:block/sculkraptor_egg_particle" },
-    "hatch=4": { "model": "ec_ad:block/sculkraptor_egg_particle" }
+    "hatch=0,waxed=false": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=0,waxed=true": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=1,waxed=false": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=1,waxed=true": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=2,waxed=false": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=2,waxed=true": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=3,waxed=false": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=3,waxed=true": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=4,waxed=false": { "model": "ec_ad:block/sculkraptor_egg_particle" },
+    "hatch=4,waxed=true": { "model": "ec_ad:block/sculkraptor_egg_particle" }
   }
 }

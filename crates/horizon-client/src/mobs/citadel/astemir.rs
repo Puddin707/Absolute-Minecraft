@@ -2516,6 +2516,9 @@ fn hide_state_bones(m: &Mob, compiled: &CompiledAstemir, p: &mut Poses) {
                     p.visible(bone, false);
                 }
             }
+            if m.extra.flag2 {
+                p.visible("mase", false);
+            }
         }
         "ec_ad:coralosaur" => {
             if m.extra.flag {

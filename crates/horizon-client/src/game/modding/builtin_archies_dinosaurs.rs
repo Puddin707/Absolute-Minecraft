@@ -73,6 +73,16 @@ pub(crate) struct EcAdMobAi {
     /// Active Coralosaur jaw-grab victim (`CoralosaurEntity.DATA_VICTIM`):
     /// `(victim, lan_guest_conn, remaining_ticks)`.
     pub(crate) grabbed_victim: Option<(Who, Option<u32>, u16)>,
+    /// Per-species hand-feeding progress counter (`fedForTameCount` / `stewCount`).
+    pub(crate) fed_tame_count: u16,
+    /// `TherimossEntity.eatenFoodBlocks`: wild Therimoss must eat ≥2 food blocks before 14% taming.
+    pub(crate) eaten_food_blocks: u8,
+    /// `LushsaurEntity.noMaceTicks`: tail mace regrowth countdown (2000 ticks after shedding `lush_core`).
+    pub(crate) no_mace_ticks: u16,
+    /// Previous baby state for detecting `AgeableMob.ageBoundaryReached` (Lushsaur sheds `lush_core`).
+    pub(crate) was_baby: Option<bool>,
+    /// `ObsidiceratopsEntity.DATA_LAVA_COUNT` (`0..=15`), lazily synced with `m.extra.ints[2]`.
+    pub(crate) lava_charges: Option<u8>,
 }
 
 /// Active camera shake instance (`ShakeUtil`: step, tail slam, roar, ultrasonic screech, explosion).
@@ -115,8 +125,10 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) archie_chatter_cooldown: u32,
     /// Fueled placed Totems: block pos -> (totem_block_id, remaining_ticks).
     pub(crate) active_totems: HashMap<[i32; 3], (String, u32)>,
-    /// Waxed placed Dino Eggs (Honeycomb right-click prevents hatching, matching `DinoEggBlock.WAXED`).
-    pub(crate) waxed_eggs: HashSet<[i32; 3]>,
+    /// `SculkraptorNestEntity` proximity-trip cooldown: `(nest_mob_id, player_uuid) -> last_trip_game_time`.
+    pub(crate) nest_trips: HashMap<(u32, [i32; 4]), i64>,
+    /// `BlockEntitySculkraptorEgg`: placed `ec_ad:sculkraptor_egg` pos -> placing player's UUID.
+    pub(crate) sculkraptor_egg_owners: HashMap<[i32; 3], [i32; 4]>,
     /// Cross-dimension registry of owned tamed `ec_ad` pets for `ScorchingHorn`.
     pub(crate) known_pets: HashMap<(Dim, u32), CrossDimPet>,
     /// Old `(dim, mob_id)` copies already summoned to another dimension, pruned on return.
@@ -384,6 +396,50 @@ fn is_therimoss_food(item: &str) -> bool {
     )
 }
 
+fn is_therimoss_food_block(item: &str) -> bool {
+    matches!(
+        item,
+        "minecraft:melon"
+            | "minecraft:pumpkin"
+            | "minecraft:cake"
+            | "minecraft:bamboo_block"
+            | "minecraft:flowering_azalea_leaves"
+            | "minecraft:brown_mushroom_block"
+            | "minecraft:red_mushroom_block"
+            | "minecraft:mushroom_stem"
+    )
+}
+
+/// Exact `#ec_ad:therimoss_protected` (`#minecraft:logs` and `minecraft:bamboo`).
+fn is_therimoss_protected_block(name: &str) -> bool {
+    name == "minecraft:bamboo"
+        || name.ends_with("_log")
+        || name.ends_with("_wood")
+        || name.ends_with("_stem")
+        || name.ends_with("_hyphae")
+}
+
+fn get_obsidi_lava_charges(m: &horizon_client::mobs::Mob, ai: &mut EcAdMobAi) -> u8 {
+    *ai.lava_charges.get_or_insert_with(|| match m.extra.ints[2] {
+        2 => 0,
+        1 => 7,
+        _ => 15,
+    })
+}
+
+fn set_obsidi_lava_charges(m: &mut horizon_client::mobs::Mob, ai: &mut EcAdMobAi, charges: u8) {
+    let clamped = charges.min(15);
+    ai.lava_charges = Some(clamped);
+    m.extra.ints[2] = if clamped == 0 {
+        2
+    } else if clamped <= 7 {
+        1
+    } else {
+        0
+    };
+    m.extra.flag = clamped == 0;
+}
+
 /// Exact `#ec_ad:lushsaur_break_immune_blocks` tag (plus vanilla wither-immune unbreakables).
 fn is_ec_ad_lushsaur_break_immune(name: &str) -> bool {
     matches!(
@@ -482,8 +538,12 @@ impl horizon_client_render::block_entity_render::ModBlockEntityRenderer for Dino
             .find_map(|(k, v)| (k == "hatch").then(|| v.parse::<usize>().ok()).flatten())
             .unwrap_or(0)
             .min(4);
+        let waxed = ctx
+            .properties
+            .iter()
+            .any(|(k, v)| k == "waxed" && v == "true");
         let sprite = self.sprites[hatch];
-        let wobble = if hatch > 0 {
+        let wobble = if hatch > 0 && !waxed {
             let t = ctx.scene.game_time as f32 + ctx.scene.partial;
             let phase = (ctx.pos[0] as f32 * 0.7 + ctx.pos[2] as f32 * 1.1).sin();
             (t * 0.14 + phase).sin() * (0.018 + 0.012 * hatch as f32)
@@ -1357,7 +1417,7 @@ impl Game<'_> {
                         276,
                     );
                 });
-                self.archies_dinosaurs.waxed_eggs.remove(&bpos);
+                self.archies_dinosaurs.sculkraptor_egg_owners.remove(&bpos);
                 let item = ItemStack::new(bname.as_str(), 1);
                 let at = [
                     bpos[0] as f64 + 0.5,
@@ -1367,7 +1427,7 @@ impl Game<'_> {
                 if let Some(rest) = self.add_stack_to_inventory(item) {
                     self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
                 }
-                self.emit_sound("minecraft:entity.item.pickup", at, 0.7, 1.1);
+                self.emit_sound("ec_ad:mob.dino.egg.pickup", at, 0.9, 1.0);
                 self.swing_arm();
                 return true;
             }
@@ -1487,24 +1547,69 @@ impl Game<'_> {
         if let Some(hit) = block_hit {
             let cur_state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
             let block_name = self.res.facts().get(cur_state).name.to_string();
-            // Wax a placed Dino Egg with Honeycomb (`DinoEggBlock.useItemOn`).
-            if is_ec_ad_egg_block(&block_name) && &*stack.item == "minecraft:honeycomb" {
-                if self.remote.is_some() {
-                    return Ok(true);
-                }
-                if self.archies_dinosaurs.waxed_eggs.insert(hit.pos) {
-                    if !self.creative {
-                        self.consume_held();
+            // Wax / scrape a placed Dino Egg (`DinoEggBlock.useItemOn` using persistent `waxed` property).
+            if is_ec_ad_egg_block(&block_name) {
+                let is_waxed = self.ec_ad_block_property(cur_state, "waxed") == Some("true");
+                if &*stack.item == "minecraft:honeycomb" && !is_waxed {
+                    if self.remote.is_some() {
+                        return Ok(true);
                     }
-                    let at = [
-                        hit.pos[0] as f64 + 0.5,
-                        hit.pos[1] as f64 + 0.5,
-                        hit.pos[2] as f64 + 0.5,
-                    ];
-                    self.emit_sound("minecraft:item.honeycomb.wax_on", at, 1.0, 1.0);
-                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.4, 8);
-                    self.swing_arm();
-                    return Ok(true);
+                    if let Some(waxed_state) =
+                        self.ec_ad_block_with_property(cur_state, "waxed", "true")
+                        && waxed_state != cur_state
+                    {
+                        self.with_level(|b, level, ticks| {
+                            b.set_block(
+                                level,
+                                ticks,
+                                BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]),
+                                waxed_state,
+                                276,
+                            );
+                        });
+                        if !self.creative {
+                            self.consume_held();
+                        }
+                        let at = [
+                            hit.pos[0] as f64 + 0.5,
+                            hit.pos[1] as f64 + 0.5,
+                            hit.pos[2] as f64 + 0.5,
+                        ];
+                        self.emit_sound("minecraft:item.honeycomb.wax_on", at, 1.0, 1.0);
+                        self.spawn_mob_particles(ParticleType::WaxOn, at, 0.45, 10);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                } else if stack.item.ends_with("_axe") && is_waxed {
+                    if self.remote.is_some() {
+                        return Ok(true);
+                    }
+                    if let Some(unwaxed_state) =
+                        self.ec_ad_block_with_property(cur_state, "waxed", "false")
+                        && unwaxed_state != cur_state
+                    {
+                        self.with_level(|b, level, ticks| {
+                            b.set_block(
+                                level,
+                                ticks,
+                                BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]),
+                                unwaxed_state,
+                                276,
+                            );
+                        });
+                        if !self.creative {
+                            self.damage_held(1);
+                        }
+                        let at = [
+                            hit.pos[0] as f64 + 0.5,
+                            hit.pos[1] as f64 + 0.5,
+                            hit.pos[2] as f64 + 0.5,
+                        ];
+                        self.emit_sound("minecraft:item.axe.wax_off", at, 1.0, 1.0);
+                        self.spawn_mob_particles(ParticleType::WaxOff, at, 0.45, 10);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
                 }
             }
             if let Some((_species, dino_id, fuel_item, aura_a, aura_b, sound_id, _req)) =
@@ -1863,39 +1968,17 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        let (entity_id, spawn_sound, is_egg) = match &*stack.item {
-            "ec_ad:lushsaur_spawn_egg" => ("ec_ad:lushsaur", "ec_ad:mob.lushsaur.idle", false),
-            "ec_ad:therimoss_spawn_egg" => ("ec_ad:therimoss", "ec_ad:mob.therimoss.idle", false),
+        let (entity_id, spawn_sound) = match &*stack.item {
+            "ec_ad:lushsaur_spawn_egg" => ("ec_ad:lushsaur", "ec_ad:mob.lushsaur.idle"),
+            "ec_ad:therimoss_spawn_egg" => ("ec_ad:therimoss", "ec_ad:mob.therimoss.idle"),
             "ec_ad:obsidiceratops_spawn_egg" => (
                 "ec_ad:obsidiceratops",
                 "ec_ad:mob.obsidiceratops.idle",
-                false,
             ),
-            "ec_ad:sculkraptor_spawn_egg" => {
-                ("ec_ad:sculkraptor", "ec_ad:mob.sculkraptor.idle", false)
-            }
-            "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:mob.sculksaur.spawn", false),
-            "ec_ad:coralosaur_spawn_egg" => {
-                ("ec_ad:coralosaur", "ec_ad:mob.coralosaur.idle", false)
-            }
-            "ec_ad:chorusoatl_spawn_egg" => {
-                ("ec_ad:chorusoatl", "ec_ad:mob.chorusoatl.idle", false)
-            }
-            "ec_ad:lushsaur_egg" if self.keys.held(Mapping::Sneak) => {
-                ("ec_ad:lushsaur", "ec_ad:mob.dino.egg.hatches", true)
-            }
-            "ec_ad:therimoss_egg" if self.keys.held(Mapping::Sneak) => {
-                ("ec_ad:therimoss", "ec_ad:mob.dino.egg.hatches", true)
-            }
-            "ec_ad:obsidiceratops_egg" if self.keys.held(Mapping::Sneak) => {
-                ("ec_ad:obsidiceratops", "ec_ad:mob.dino.egg.hatches", true)
-            }
-            "ec_ad:sculkraptor_egg" if self.keys.held(Mapping::Sneak) => {
-                ("ec_ad:sculkraptor", "ec_ad:mob.dino.egg.hatches", true)
-            }
-            "ec_ad:chorusoatl_egg" if self.keys.held(Mapping::Sneak) => {
-                ("ec_ad:chorusoatl", "ec_ad:mob.dino.egg.hatches", true)
-            }
+            "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:mob.sculkraptor.idle"),
+            "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:mob.sculksaur.spawn"),
+            "ec_ad:coralosaur_spawn_egg" => ("ec_ad:coralosaur", "ec_ad:mob.coralosaur.idle"),
+            "ec_ad:chorusoatl_spawn_egg" => ("ec_ad:chorusoatl", "ec_ad:mob.chorusoatl.idle"),
             _ => {
                 // Check right-clicking placed Totem blocks for passive blessing!
                 if let Some(hit) = block_hit {
@@ -1944,22 +2027,11 @@ impl Game<'_> {
             spawn_pos[1] as f64 + 0.05,
             spawn_pos[2] as f64 + 0.5,
         );
-        if self.spawn_alexs_mob_at(entity_id, pos, is_egg) {
-            if is_egg {
-                let owner = self.ec_ad_acting_player_uuid();
-                if let Some(baby) = self.mobs.last_mut() {
-                    baby.extra.tame = true;
-                    baby.extra.owner = owner;
-                }
-                self.spawn_mob_particles(
-                    ParticleType::HappyVillager,
-                    [pos.x, pos.y + 0.6, pos.z],
-                    0.5,
-                    8,
-                );
-            }
+        if self.spawn_alexs_mob_at(entity_id, pos, false) {
             self.emit_sound(spawn_sound, [pos.x, pos.y, pos.z], 0.9, 1.0);
-            self.consume_held();
+            if !self.creative {
+                self.consume_held();
+            }
             self.swing_arm();
         }
         Ok(true)
@@ -2089,9 +2161,36 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        // ec_ad:sculkraptor_nest: harvest Sculkraptor Egg & alert nearby Sculkraptors.
+        // ec_ad:sculkraptor_nest: harvest Sculkraptor Egg ONLY when no wild Sculkraptors guard within 16m
+        // (`SculkraptorNestEntity.interact` -> `getNearbyRaptors().isEmpty()`).
         if kind_id == "ec_ad:sculkraptor_nest" {
             if self.mobs[idx].extra.ints[0] == 0 {
+                let nest_pos = self.mobs[idx].position;
+                let guarded = self.mobs.iter().any(|m| {
+                    m.kind.id == "ec_ad:sculkraptor"
+                        && m.alive()
+                        && !m.removed
+                        && !m.extra.tame
+                        && m.position.distance_squared(nest_pos) <= 256.0
+                });
+                if guarded {
+                    if !self.creative {
+                        for m in &mut self.mobs {
+                            if m.kind.id == "ec_ad:sculkraptor"
+                                && m.alive()
+                                && !m.removed
+                                && !m.extra.tame
+                                && m.position.distance_squared(nest_pos) <= 400.0
+                            {
+                                m.ai.target = Some(Who::Player);
+                            }
+                        }
+                    }
+                    self.emit_sound("ec_ad:mob.sculkraptor.scream", at, 1.2, 1.0);
+                    self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.6, 8);
+                    self.swing_arm();
+                    return Ok(true);
+                }
                 self.mobs[idx].extra.ints[0] = 1;
                 let egg = ItemStack::new("ec_ad:sculkraptor_egg", 1);
                 if let Some(rest) = self.add_stack_to_inventory(egg) {
@@ -2099,16 +2198,6 @@ impl Game<'_> {
                 }
                 self.emit_sound("ec_ad:mob.sculkraptor.nest.egg", at, 1.0, 1.0);
                 self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.5, 6);
-                let nest_pos = self.mobs[idx].position;
-                for m in &mut self.mobs {
-                    if m.kind.id == "ec_ad:sculkraptor"
-                        && m.alive()
-                        && !m.extra.tame
-                        && m.position.distance_squared(nest_pos) <= 400.0
-                    {
-                        m.ai.target = Some(Who::Player);
-                    }
-                }
                 self.swing_arm();
                 return Ok(true);
             }
@@ -2139,8 +2228,19 @@ impl Game<'_> {
             if held_item == "minecraft:glow_berries" {
                 if !self.mobs[idx].extra.tame {
                     let owner = self.ec_ad_acting_player_uuid().unwrap_or([0, 0, 0, 1]);
-                    self.consume_held();
-                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    let fed_count = {
+                        let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                        ai.fed_tame_count = ai.fed_tame_count.saturating_add(1);
+                        ai.fed_tame_count
+                    };
+                    // `LushsaurEntity.tryToTame`: >=5 glow berries, then 1/5 (20%) chance.
+                    if fed_count >= 5 && self.world.random.next_int_bound(5).unwrap_or(1) == 0 {
+                        if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&mob_id) {
+                            ai.fed_tame_count = 0;
+                        }
                         self.mobs[idx].extra.tame = true;
                         self.mobs[idx].extra.owner = Some(owner);
                         self.mobs[idx].extra.sitting = false;
@@ -2149,8 +2249,14 @@ impl Game<'_> {
                         self.emit_sound("ec_ad:mob.lushsaur.idle", at, 1.0, 1.15);
                     } else {
                         self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
+                        self.emit_sound("ec_ad:mob.lushsaur.eat", at, 0.9, 1.0);
                     }
                     self.swing_arm();
+                    return Ok(true);
+                }
+
+                if self.try_accelerate_ec_ad_baby(idx, at, "ec_ad:mob.lushsaur.eat") {
+                    self.mobs[idx].extra.ints[1] = 1200;
                     return Ok(true);
                 }
 
@@ -2158,7 +2264,9 @@ impl Game<'_> {
                 if self.mobs[idx].health < max_hp {
                     self.mobs[idx].health = (self.mobs[idx].health + 6.0).min(max_hp);
                     self.mobs[idx].extra.ints[1] = 1200;
-                    self.consume_held();
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
                     self.emit_sound("ec_ad:mob.lushsaur.eat", at, 0.9, 1.0);
                     self.swing_arm();
@@ -2171,8 +2279,22 @@ impl Game<'_> {
                 {
                     self.mobs[idx].extra.in_love = 600;
                     self.mobs[idx].extra.ints[1] = 1200;
-                    self.consume_held();
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
+                    self.emit_sound("ec_ad:mob.lushsaur.eat", at, 0.9, 1.0);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+
+                // `LushsaurEntity.eatFromHand`: refresh 1200t speed boost when tamed.
+                if self.mobs[idx].extra.ints[1] < 600 {
+                    self.mobs[idx].extra.ints[1] = 1200;
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.6, 5);
                     self.emit_sound("ec_ad:mob.lushsaur.eat", at, 0.9, 1.0);
                     self.swing_arm();
                     return Ok(true);
@@ -2208,8 +2330,21 @@ impl Game<'_> {
             if is_therimoss_food(&held_item) {
                 if !self.mobs[idx].extra.tame {
                     let owner = self.ec_ad_acting_player_uuid().unwrap_or([0, 0, 0, 1]);
-                    self.consume_held();
-                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    let eaten = {
+                        let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                        if is_therimoss_food_block(&held_item) {
+                            ai.eaten_food_blocks = ai.eaten_food_blocks.saturating_add(1);
+                        }
+                        ai.eaten_food_blocks
+                    };
+                    // `TherimossEntity.tryToTame`: >=2 eaten food blocks, then 14% chance.
+                    if eaten >= 2 && self.world.random.next_float() < 0.14 {
+                        if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&mob_id) {
+                            ai.eaten_food_blocks = 0;
+                        }
                         self.mobs[idx].extra.tame = true;
                         self.mobs[idx].extra.owner = Some(owner);
                         self.mobs[idx].extra.sitting = false;
@@ -2224,10 +2359,16 @@ impl Game<'_> {
                     return Ok(true);
                 }
 
+                if self.try_accelerate_ec_ad_baby(idx, at, "ec_ad:mob.therimoss.eat") {
+                    return Ok(true);
+                }
+
                 let max_hp = self.mobs[idx].kind.max_health;
                 if self.mobs[idx].health < max_hp {
                     self.mobs[idx].health = (self.mobs[idx].health + 6.0).min(max_hp);
-                    self.consume_held();
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
                     self.emit_sound("ec_ad:mob.therimoss.eat", at, 0.9, 1.0);
                     self.swing_arm();
@@ -2239,7 +2380,9 @@ impl Game<'_> {
                     && self.mobs[idx].extra.age == 0
                 {
                     self.mobs[idx].extra.in_love = 600;
-                    self.consume_held();
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
                     self.emit_sound("ec_ad:mob.therimoss.eat", at, 0.9, 1.0);
                     self.swing_arm();
@@ -2317,33 +2460,26 @@ impl Game<'_> {
         }
 
         if kind_id == "ec_ad:sculkraptor" {
+            // Wild Sculkraptors CANNOT be hand-tamed; only hatched player-placed eggs tame them
+            // (`BlockEntitySculkraptorEgg` -> `OwnableBlockEntity`).
+            if !self.mobs[idx].extra.tame {
+                return Ok(false);
+            }
             let is_food = matches!(
                 held_item.as_str(),
                 "minecraft:echo_shard" | "minecraft:sculk_vein" | "minecraft:rotten_flesh"
             );
             if is_food {
-                if !self.mobs[idx].extra.tame {
-                    let owner = self.ec_ad_acting_player_uuid().unwrap_or([0, 0, 0, 1]);
-                    self.consume_held();
-                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
-                        self.mobs[idx].extra.tame = true;
-                        self.mobs[idx].extra.owner = Some(owner);
-                        self.mobs[idx].extra.sitting = false;
-                        self.mobs[idx].extra.sitting_pose = false;
-                        self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 7);
-                        self.emit_sound("ec_ad:mob.sculkraptor.idle", at, 1.0, 1.2);
-                    } else {
-                        self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
-                        self.emit_sound("ec_ad:mob.sculkraptor.sniff", at, 0.9, 1.0);
-                    }
-                    self.swing_arm();
+                if self.try_accelerate_ec_ad_baby(idx, at, "ec_ad:mob.sculkraptor.idle") {
                     return Ok(true);
                 }
 
                 let max_hp = self.mobs[idx].kind.max_health;
                 if self.mobs[idx].health < max_hp {
                     self.mobs[idx].health = (self.mobs[idx].health + 6.0).min(max_hp);
-                    self.consume_held();
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.5, 4);
                     self.emit_sound("ec_ad:mob.sculkraptor.idle", at, 0.9, 1.15);
                     self.swing_arm();
@@ -2355,36 +2491,38 @@ impl Game<'_> {
                     && self.mobs[idx].extra.age == 0
                 {
                     self.mobs[idx].extra.in_love = 600;
-                    self.consume_held();
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 7);
                     self.swing_arm();
                     return Ok(true);
                 }
             }
 
-            if self.mobs[idx].extra.tame {
-                let sit = !self.mobs[idx].extra.sitting;
-                self.mobs[idx].extra.sitting = sit;
-                self.mobs[idx].extra.sitting_pose = sit;
-                self.mobs[idx].nav_stop();
-                self.emit_sound(
-                    "ec_ad:mob.sculkraptor.sniff",
-                    at,
-                    0.85,
-                    if sit { 0.85 } else { 1.15 },
-                );
-                self.swing_arm();
-                return Ok(true);
-            }
-            return Ok(false);
+            let sit = !self.mobs[idx].extra.sitting;
+            self.mobs[idx].extra.sitting = sit;
+            self.mobs[idx].extra.sitting_pose = sit;
+            self.mobs[idx].nav_stop();
+            self.emit_sound(
+                "ec_ad:mob.sculkraptor.sniff",
+                at,
+                0.85,
+                if sit { 0.85 } else { 1.15 },
+            );
+            self.swing_arm();
+            return Ok(true);
         }
 
         if kind_id == "ec_ad:chorusoatl" {
             if held_item == "minecraft:chorus_fruit" {
                 if !self.mobs[idx].extra.tame {
                     let owner = self.ec_ad_acting_player_uuid().unwrap_or([0, 0, 0, 1]);
-                    self.consume_held();
-                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    // `ChorusoatlEntity.tryToTame`: 50% (nextInt(2) == 0); failure triggers aggro + CHORUS_SCREAM!
+                    if self.world.random.next_int_bound(2).unwrap_or(1) == 0 {
                         self.mobs[idx].extra.tame = true;
                         self.mobs[idx].extra.owner = Some(owner);
                         self.mobs[idx].extra.sitting = false;
@@ -2392,17 +2530,26 @@ impl Game<'_> {
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
                         self.emit_sound("ec_ad:mob.chorusoatl.tame", at, 1.0, 1.0);
                     } else {
+                        if !self.creative {
+                            self.mobs[idx].ai.target = Some(Who::Player);
+                        }
                         self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 5);
-                        self.emit_sound("ec_ad:mob.chorusoatl.idle", at, 0.9, 1.0);
+                        self.emit_sound("ec_ad:mob.chorusoatl.scream", at, 1.2, 1.0);
                     }
                     self.swing_arm();
+                    return Ok(true);
+                }
+
+                if self.try_accelerate_ec_ad_baby(idx, at, "ec_ad:mob.chorusoatl.idle") {
                     return Ok(true);
                 }
 
                 let max_hp = self.mobs[idx].kind.max_health;
                 if self.mobs[idx].health < max_hp {
                     self.mobs[idx].health = (self.mobs[idx].health + 10.0).min(max_hp);
-                    self.consume_held();
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.6, 4);
                     self.emit_sound("ec_ad:mob.chorusoatl.idle", at, 0.9, 1.15);
                     self.swing_arm();
@@ -2414,7 +2561,9 @@ impl Game<'_> {
                     && self.mobs[idx].extra.age == 0
                 {
                     self.mobs[idx].extra.in_love = 600;
-                    self.consume_held();
+                    if !self.creative {
+                        self.consume_held();
+                    }
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 7);
                     self.swing_arm();
                     return Ok(true);
@@ -2451,7 +2600,16 @@ impl Game<'_> {
                 let mut fed = false;
                 if !self.mobs[idx].extra.tame {
                     let owner = self.ec_ad_acting_player_uuid().unwrap_or([0, 0, 0, 1]);
-                    if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                    let stew_count = {
+                        let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                        ai.fed_tame_count = ai.fed_tame_count.saturating_add(1);
+                        ai.fed_tame_count
+                    };
+                    // `CoralosaurEntity.tryToTame`: guaranteed tame on 5th Coral Stew.
+                    if stew_count >= 5 {
+                        if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&mob_id) {
+                            ai.fed_tame_count = 0;
+                        }
                         self.mobs[idx].extra.tame = true;
                         self.mobs[idx].extra.owner = Some(owner);
                         self.mobs[idx].extra.sitting = false;
@@ -2463,6 +2621,8 @@ impl Game<'_> {
                         self.emit_sound("ec_ad:mob.coralosaur.idle", at, 0.9, 1.0);
                     }
                     fed = true;
+                } else if self.try_accelerate_ec_ad_baby(idx, at, "ec_ad:mob.coralosaur.idle") {
+                    return Ok(true);
                 } else {
                     let max_hp = self.mobs[idx].kind.max_health;
                     if self.mobs[idx].health < max_hp {
@@ -2555,47 +2715,68 @@ impl Game<'_> {
         }
 
         // ec_ad:obsidiceratops interaction:
-        // 1. Lava bucket feeds & heals + speed boost, returning empty bucket and refilling glow layer.
-        if held_item == "minecraft:lava_bucket" {
-            let max_hp = self.mobs[idx].kind.max_health;
-            self.mobs[idx].health = (self.mobs[idx].health + 15.0).min(max_hp);
-            self.mobs[idx].extra.ints[1] = 600;
-            self.mobs[idx].extra.ints[2] = 0; // full glowing lava
-            self.mobs[idx].extra.flag = false; // refilled lava
-            if !self.creative {
-                *self.held_mut() = Some(ItemStack::new("minecraft:bucket", 1));
-            }
-            self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
-            self.emit_sound("ec_ad:mob.obsidiceratops.feed_lava", at, 1.0, 1.0);
-            self.swing_arm();
-            return Ok(true);
-        }
-
-        // 2. Empty bucket harvests lava from an adult Obsidiceratops (0 -> 1 lava_low -> 2 lava_empty).
-        if held_item == "minecraft:bucket"
-            && !self.mobs[idx].is_baby()
-            && self.mobs[idx].extra.ints[2] < 2
-        {
-            self.mobs[idx].extra.ints[2] = (self.mobs[idx].extra.ints[2] + 1).min(2);
-            self.mobs[idx].extra.flag = self.mobs[idx].extra.ints[2] >= 2;
-            if !self.creative {
-                self.consume_held();
-                let filled = ItemStack::new("minecraft:lava_bucket", 1);
-                if let Some(rest) = self.add_stack_to_inventory(filled) {
-                    self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+        // 1. Lava bucket feeds reservoir (`DATA_LAVA_COUNT` 0..=15), heals + speed boost, returns empty bucket.
+        if held_item == "minecraft:lava_bucket" && !self.mobs[idx].is_baby() {
+            let charges = {
+                let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                get_obsidi_lava_charges(&self.mobs[idx], ai)
+            };
+            if charges < 15 {
+                let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                set_obsidi_lava_charges(&mut self.mobs[idx], ai, charges + 1);
+                ai.lava_cool_ticks = 0;
+                let max_hp = self.mobs[idx].kind.max_health;
+                self.mobs[idx].health = (self.mobs[idx].health + 15.0).min(max_hp);
+                self.mobs[idx].extra.ints[1] = 600;
+                if !self.creative {
+                    *self.held_mut() = Some(ItemStack::new("minecraft:bucket", 1));
                 }
+                self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
+                self.emit_sound("ec_ad:mob.obsidiceratops.feed_lava", at, 1.0, 1.0);
+                self.swing_arm();
+                return Ok(true);
             }
-            self.emit_sound("ec_ad:mob.obsidiceratops.harvest_lava", at, 1.0, 1.0);
-            self.swing_arm();
-            return Ok(true);
         }
 
-        // 3. Magma block tames, heals, and breeds Obsidiceratops.
+        // 2. Empty bucket harvests lava from an adult Obsidiceratops reservoir (`charges > 0`).
+        if held_item == "minecraft:bucket" && !self.mobs[idx].is_baby() {
+            let charges = {
+                let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                get_obsidi_lava_charges(&self.mobs[idx], ai)
+            };
+            if charges > 0 {
+                let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                set_obsidi_lava_charges(&mut self.mobs[idx], ai, charges - 1);
+                if !self.creative {
+                    self.consume_held();
+                    let filled = ItemStack::new("minecraft:lava_bucket", 1);
+                    if let Some(rest) = self.add_stack_to_inventory(filled) {
+                        self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                    }
+                }
+                self.emit_sound("ec_ad:mob.obsidiceratops.harvest_lava", at, 1.0, 1.0);
+                self.swing_arm();
+                return Ok(true);
+            }
+        }
+
+        // 3. Magma block tames (>=14 fed then 1/10 chance), accelerates baby growth, heals, and breeds Obsidiceratops.
         if held_item == "minecraft:magma_block" {
             if !self.mobs[idx].extra.tame {
                 let owner = self.ec_ad_acting_player_uuid().unwrap_or([0, 0, 0, 1]);
-                self.consume_held();
-                if self.world.random.next_int_bound(3).unwrap_or(0) == 0 {
+                if !self.creative {
+                    self.consume_held();
+                }
+                let fed_count = {
+                    let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                    ai.fed_tame_count = ai.fed_tame_count.saturating_add(1);
+                    ai.fed_tame_count
+                };
+                // `ObsidiceratopsEntity.tryToTame`: >=14 magma blocks, then 1/10 (10%) chance.
+                if fed_count >= 14 && self.world.random.next_int_bound(10).unwrap_or(1) == 0 {
+                    if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&mob_id) {
+                        ai.fed_tame_count = 0;
+                    }
                     self.mobs[idx].extra.tame = true;
                     self.mobs[idx].extra.owner = Some(owner);
                     self.mobs[idx].extra.sitting = false;
@@ -2610,10 +2791,16 @@ impl Game<'_> {
                 return Ok(true);
             }
 
+            if self.try_accelerate_ec_ad_baby(idx, at, "ec_ad:mob.obsidiceratops.eat") {
+                return Ok(true);
+            }
+
             let max_hp = self.mobs[idx].kind.max_health;
             if self.mobs[idx].health < max_hp {
                 self.mobs[idx].health = (self.mobs[idx].health + 10.0).min(max_hp);
-                self.consume_held();
+                if !self.creative {
+                    self.consume_held();
+                }
                 self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 5);
                 self.emit_sound("ec_ad:mob.obsidiceratops.eat", at, 0.9, 1.0);
                 self.swing_arm();
@@ -2625,7 +2812,9 @@ impl Game<'_> {
                 && self.mobs[idx].extra.age == 0
             {
                 self.mobs[idx].extra.in_love = 600;
-                self.consume_held();
+                if !self.creative {
+                    self.consume_held();
+                }
                 self.spawn_mob_particles(ParticleType::Heart, at, 0.8, 7);
                 self.emit_sound("ec_ad:mob.obsidiceratops.eat", at, 0.9, 1.0);
                 self.swing_arm();
@@ -2657,6 +2846,23 @@ impl Game<'_> {
         }
 
         Ok(false)
+    }
+
+    /// Vanilla `AgeableMob` / `AbstractComplexMob` baby growth acceleration when hand-fed edible food.
+    fn try_accelerate_ec_ad_baby(&mut self, idx: usize, at: [f64; 3], eat_sound: &str) -> bool {
+        if !self.mobs[idx].is_baby() {
+            return false;
+        }
+        let age = self.mobs[idx].extra.age;
+        let boost = ((-age) / 10).max(200);
+        self.mobs[idx].extra.age = (age + boost).min(0);
+        if !self.creative {
+            self.consume_held();
+        }
+        self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.55, 6);
+        self.emit_sound(eat_sound, at, 0.9, 1.15);
+        self.swing_arm();
+        true
     }
 
     /// `TherimossClawsItem` double-hit combo: queues the second slash 7 ticks after a melee hit.
@@ -4048,6 +4254,9 @@ impl Game<'_> {
             let mut visited: HashSet<[i32; 3]> = HashSet::new();
             let mut crack_list: Vec<([i32; 3], BlockStateId, bool)> = Vec::new();
             let mut hatch_list: Vec<([i32; 3], &'static str, Option<[i32; 4]>)> = Vec::new();
+            let mut break_list: Vec<[i32; 3]> = Vec::new();
+            let day_time = self.world.day_time.rem_euclid(24_000);
+            let is_day = day_time < 12_000;
             for lp in &live_players {
                 let px = lp.pos.x.floor() as i32;
                 let py = lp.pos.y.floor() as i32;
@@ -4056,9 +4265,7 @@ impl Game<'_> {
                     for dy in -3..=3 {
                         for dz in -8..=8 {
                             let bpos = [px + dx, py + dy, pz + dz];
-                            if !visited.insert(bpos)
-                                || self.archies_dinosaurs.waxed_eggs.contains(&bpos)
-                            {
+                            if !visited.insert(bpos) {
                                 continue;
                             }
                             let cur_state = self.world.block(bpos[0], bpos[1], bpos[2]);
@@ -4071,57 +4278,190 @@ impl Game<'_> {
                                 "ec_ad:chorusoatl_egg" => Some("ec_ad:chorusoatl"),
                                 _ => None,
                             };
-                            if let Some(kind) = baby_kind {
-                                let near_heat = kind == "ec_ad:obsidiceratops"
-                                    && [(0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)]
-                                        .into_iter()
-                                        .any(|(ox, oy, oz)| {
-                                            let nb = self.res.facts().get(self.world.block(
-                                                bpos[0] + ox,
-                                                bpos[1] + oy,
-                                                bpos[2] + oz,
-                                            ));
-                                            nb.fluid == Fluid::Lava
-                                                || matches!(
-                                                    &*nb.name,
-                                                    "minecraft:magma_block"
-                                                        | "minecraft:fire"
-                                                        | "minecraft:soul_fire"
-                                                )
-                                        });
-                                let bound = if near_heat {
-                                    2
-                                } else if kind == "ec_ad:obsidiceratops" && self.dim != Dim::Nether
-                                {
-                                    10
-                                } else {
-                                    4
-                                };
-                                if self.world.random.next_int_bound(bound).unwrap_or(1) == 0 {
-                                    let cur_hatch = self
-                                        .ec_ad_block_property(cur_state, "hatch")
-                                        .and_then(|v| v.parse::<u8>().ok())
-                                        .unwrap_or(4);
-                                    let next_hatch = match cur_hatch {
-                                        0 => Some("1"),
-                                        1 => Some("2"),
-                                        2 => Some("3"),
-                                        3 => Some("4"),
-                                        _ => None,
-                                    };
-                                    if let Some(next_val) = next_hatch
-                                        && let Some(next_state) = self.ec_ad_block_with_property(
-                                            cur_state, "hatch", next_val,
-                                        )
-                                    {
-                                        crack_list.push((bpos, next_state, near_heat));
+                            let Some(kind) = baby_kind else {
+                                continue;
+                            };
+                            // Waxed eggs never crack, break, or hatch (`DinoEggBlock.WAXED`).
+                            if self.ec_ad_block_property(cur_state, "waxed") == Some("true") {
+                                continue;
+                            }
+
+                            let below_name = self
+                                .res
+                                .facts()
+                                .get(self.world.block(bpos[0], bpos[1] - 1, bpos[2]))
+                                .name
+                                .clone();
+                            let light_byte = self.world.light(bpos[0], bpos[1], bpos[2]);
+                            let sky_light = light_byte >> 4;
+                            let block_light = light_byte & 15;
+
+                            let (can_hatch, bound, near_heat) = match kind {
+                                // `LushsaurEggBlock`: grass_block | moss_block; faster in day or near >=2 Lushsaurs.
+                                "ec_ad:lushsaur" => {
+                                    let ok = matches!(
+                                        &*below_name,
+                                        "minecraft:grass_block" | "minecraft:moss_block"
+                                    );
+                                    let egg_v = Vec3::new(
+                                        bpos[0] as f64 + 0.5,
+                                        bpos[1] as f64 + 0.5,
+                                        bpos[2] as f64 + 0.5,
+                                    );
+                                    let lush_near = self
+                                        .mobs
+                                        .iter()
+                                        .filter(|m| {
+                                            m.kind.id == "ec_ad:lushsaur"
+                                                && m.alive()
+                                                && m.position.distance_squared(egg_v) <= 256.0
+                                        })
+                                        .count();
+                                    let b = if lush_near >= 2 {
+                                        2
+                                    } else if is_day {
+                                        3
                                     } else {
-                                        hatch_list.push((bpos, kind, Some(lp.uuid)));
+                                        6
+                                    };
+                                    (ok, b, false)
+                                }
+                                // `TherimossEggBlock`: grass_block (`#ec_ad:therimoss_egg_hatchable`).
+                                "ec_ad:therimoss" => {
+                                    let ok = &*below_name == "minecraft:grass_block";
+                                    (ok, if is_day { 3 } else { 6 }, false)
+                                }
+                                // `ObsidiceratopsEggBlock`: must be within 5 blocks of Lava or breaks without hatching!
+                                "ec_ad:obsidiceratops" => {
+                                    let mut near_lava = false;
+                                    'lava: for lx in -5..=5 {
+                                        for ly in -5..=5 {
+                                            for lz in -5..=5 {
+                                                if self
+                                                    .res
+                                                    .facts()
+                                                    .get(self.world.block(
+                                                        bpos[0] + lx,
+                                                        bpos[1] + ly,
+                                                        bpos[2] + lz,
+                                                    ))
+                                                    .fluid
+                                                    == Fluid::Lava
+                                                {
+                                                    near_lava = true;
+                                                    break 'lava;
+                                                }
+                                            }
+                                        }
                                     }
+                                    if !near_lava {
+                                        if self.world.random.next_int_bound(3).unwrap_or(1) == 0 {
+                                            break_list.push(bpos);
+                                        }
+                                        continue;
+                                    }
+                                    let ok = matches!(
+                                        &*below_name,
+                                        "minecraft:crimson_nylium"
+                                            | "minecraft:netherrack"
+                                            | "minecraft:magma_block"
+                                    );
+                                    (ok, 2, true)
+                                }
+                                // `ChorusoatlEggBlock`: always hatches in The End; outside End requires
+                                // total darkness (sky==0 && block==0), end_stone below, and >=5 chorus blocks in ±3.
+                                "ec_ad:chorusoatl" => {
+                                    if self.dim == Dim::End {
+                                        (true, 3, false)
+                                    } else {
+                                        let ok = if sky_light == 0
+                                            && block_light == 0
+                                            && &*below_name == "minecraft:end_stone"
+                                        {
+                                            let mut chorus_blocks = 0u32;
+                                            for cx in -3..=3 {
+                                                for cy in -3..=3 {
+                                                    for cz in -3..=3 {
+                                                        let cn = &*self
+                                                            .res
+                                                            .facts()
+                                                            .get(self.world.block(
+                                                                bpos[0] + cx,
+                                                                bpos[1] + cy,
+                                                                bpos[2] + cz,
+                                                            ))
+                                                            .name;
+                                                        if matches!(
+                                                            cn,
+                                                            "minecraft:chorus_plant"
+                                                                | "minecraft:chorus_flower"
+                                                        ) {
+                                                            chorus_blocks += 1;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            chorus_blocks >= 5
+                                        } else {
+                                            false
+                                        };
+                                        (ok, 5, false)
+                                    }
+                                }
+                                // `SculkraptorEggBlock`: darkness (`sky_light <= 5 && block_light <= 5`).
+                                "ec_ad:sculkraptor" => {
+                                    (sky_light <= 5 && block_light <= 5, 4, false)
+                                }
+                                _ => (false, 4, false),
+                            };
+                            if !can_hatch {
+                                continue;
+                            }
+                            if self.world.random.next_int_bound(bound).unwrap_or(1) == 0 {
+                                let cur_hatch = self
+                                    .ec_ad_block_property(cur_state, "hatch")
+                                    .and_then(|v| v.parse::<u8>().ok())
+                                    .unwrap_or(4);
+                                let next_hatch = match cur_hatch {
+                                    0 => Some("1"),
+                                    1 => Some("2"),
+                                    2 => Some("3"),
+                                    3 => Some("4"),
+                                    _ => None,
+                                };
+                                if let Some(next_val) = next_hatch
+                                    && let Some(next_state) =
+                                        self.ec_ad_block_with_property(cur_state, "hatch", next_val)
+                                {
+                                    crack_list.push((bpos, next_state, near_heat));
+                                } else {
+                                    hatch_list.push((bpos, kind, Some(lp.uuid)));
                                 }
                             }
                         }
                     }
+                }
+            }
+            if !break_list.is_empty()
+                && let Some(air) = self.pack.assets.registry.default_state("minecraft:air")
+            {
+                for bpos in break_list {
+                    self.with_level(|b, level, ticks| {
+                        b.set_block(
+                            level,
+                            ticks,
+                            BlockPos::new(bpos[0], bpos[1], bpos[2]),
+                            air,
+                            276,
+                        );
+                    });
+                    let ep = [
+                        bpos[0] as f64 + 0.5,
+                        bpos[1] as f64 + 0.5,
+                        bpos[2] as f64 + 0.5,
+                    ];
+                    self.emit_sound("ec_ad:mob.dino.egg.breaks", ep, 1.0, 1.0);
+                    self.spawn_mob_particles(ParticleType::Smoke, ep, 0.4, 8);
                 }
             }
             for (bpos, next_state, near_heat) in crack_list {
@@ -4163,7 +4503,7 @@ impl Game<'_> {
             if !hatch_list.is_empty()
                 && let Some(air) = self.pack.assets.registry.default_state("minecraft:air")
             {
-                for (bpos, kind, owner) in hatch_list {
+                for (bpos, kind, fallback_owner) in hatch_list {
                     self.with_level(|b, level, ticks| {
                         b.set_block(
                             level,
@@ -4173,17 +4513,21 @@ impl Game<'_> {
                             276,
                         );
                     });
-                    self.archies_dinosaurs.waxed_eggs.remove(&bpos);
+                    let recorded_owner = self.archies_dinosaurs.sculkraptor_egg_owners.remove(&bpos);
                     let pos = Vec3::new(
                         bpos[0] as f64 + 0.5,
                         bpos[1] as f64 + 0.05,
                         bpos[2] as f64 + 0.5,
                     );
                     if self.spawn_alexs_mob_at(kind, pos, true)
+                        && kind == "ec_ad:sculkraptor"
                         && let Some(baby) = self.mobs.last_mut()
                     {
-                        baby.extra.tame = true;
-                        baby.extra.owner = owner.or(self.level.player_uuid);
+                        // Only `BlockEntitySculkraptorEgg` implements `OwnableBlockEntity` and tames on hatch.
+                        if let Some(owner) = recorded_owner.or(fallback_owner).or(self.level.player_uuid) {
+                            baby.extra.tame = true;
+                            baby.extra.owner = Some(owner);
+                        }
                     }
                     self.emit_sound(
                         "ec_ad:mob.dino.egg.hatches",
@@ -4382,6 +4726,23 @@ impl Game<'_> {
             .filter(|m| m.alive() && !m.removed && m.kind.id == "ec_ad:chorusoatl")
             .map(|m| (m.id, m.position))
             .collect();
+        let wild_raptor_positions: Vec<(u32, Vec3)> = self
+            .mobs
+            .iter()
+            .filter(|m| {
+                m.alive()
+                    && !m.removed
+                    && !m.extra.tame
+                    && m.kind.id == "ec_ad:sculkraptor"
+            })
+            .map(|m| (m.id, m.position))
+            .collect();
+        let mut nest_positions: Vec<(u32, Vec3)> = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive() && !m.removed && m.kind.id == "ec_ad:sculkraptor_nest")
+            .map(|m| (m.id, m.position))
+            .collect();
 
         // Environment scans (throttled cleanly) before mutating `self.mobs`.
         let gt = self.world.game_time;
@@ -4469,17 +4830,39 @@ impl Game<'_> {
                     }
                     "ec_ad:lushsaur" if (gt + i64::from(m.id)) % 60 == 0 => {
                         let below = &*facts.get(self.world.block(bx, by - 1, bz)).name;
-                        lush_moss_nearby.insert(
-                            m.id,
-                            matches!(
-                                below,
-                                "minecraft:moss_block"
-                                    | "minecraft:grass_block"
-                                    | "minecraft:rooted_dirt"
-                                    | "minecraft:mud"
-                                    | "minecraft:clay"
-                            ),
+                        let on_lush_ground = matches!(
+                            below,
+                            "minecraft:moss_block"
+                                | "minecraft:grass_block"
+                                | "minecraft:rooted_dirt"
+                                | "minecraft:mud"
+                                | "minecraft:clay"
                         );
+                        // Also check `#ec_ad:lushsaur_edible` blocks nearby so sheared Lushsaurs regrow moss.
+                        let mut near_edible = on_lush_ground;
+                        if !near_edible {
+                            'edible: for dx in -2..=2 {
+                                for dy in -1..=2 {
+                                    for dz in -2..=2 {
+                                        let bn = &*facts
+                                            .get(self.world.block(bx + dx, by + dy, bz + dz))
+                                            .name;
+                                        if matches!(
+                                            bn,
+                                            "minecraft:flowering_azalea"
+                                                | "minecraft:moss_carpet"
+                                                | "minecraft:cave_vines_plant"
+                                                | "minecraft:cave_vines"
+                                                | "minecraft:moss_block"
+                                        ) {
+                                            near_edible = true;
+                                            break 'edible;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        lush_moss_nearby.insert(m.id, near_edible);
                     }
                     "ec_ad:chorusoatl" => {
                         let mut gy = f64::from(by - 20);
@@ -4538,6 +4921,8 @@ impl Game<'_> {
         let mut proj_fires: Vec<(u32, Who, Vec3, u8)> = Vec::new();
         let mut pack_alerts: Vec<(Vec3, Who, u8)> = Vec::new();
         let mut theri_eat_blocks: Vec<(u32, [i32; 3], Vec3)> = Vec::new();
+        let mut lush_shed_mace: Vec<[f64; 3]> = Vec::new();
+        let mut nest_place_candidates: Vec<Vec3> = Vec::new();
         let mut archie_low_warn: bool = false;
 
         for m in &mut self.mobs {
@@ -4700,6 +5085,32 @@ impl Game<'_> {
             // 1. LUSHSAUR (`LushsaurAI` + Hide/Bury + Graze + Roar + 4-Hit + Charge)
             // ================================================================
             if is_lush {
+                // `LushsaurEntity.ageBoundaryReached`: baby -> adult sheds tail mace (`ec_ad:lush_core`),
+                // regrowing after `no_mace_ticks` (2000 ticks).
+                if self.remote.is_none() {
+                    let is_baby_now = m.is_baby();
+                    if ai.was_baby == Some(true) && !is_baby_now {
+                        m.extra.flag2 = true;
+                        ai.no_mace_ticks = 2000;
+                        lush_shed_mace.push([m.position.x, m.position.y + 1.0, m.position.z]);
+                        sounds.push((
+                            "ec_ad:mob.lushsaur.shear",
+                            [m.position.x, m.position.y + 1.0, m.position.z],
+                            1.0,
+                            0.9,
+                        ));
+                    }
+                    ai.was_baby = Some(is_baby_now);
+                    if ai.no_mace_ticks > 0 {
+                        ai.no_mace_ticks -= 1;
+                        if ai.no_mace_ticks == 0 {
+                            m.extra.flag2 = false;
+                        }
+                    }
+                    if m.extra.ints[1] > 0 && gt % 20 == 0 {
+                        m.add_effect("speed", 40, 0);
+                    }
+                }
                 if m.extra.sitting != ai.prev_sitting {
                     ai.prev_sitting = m.extra.sitting;
                     if m.extra.sitting {
@@ -4811,6 +5222,8 @@ impl Game<'_> {
                                 ai.ambient_cd = 380;
                                 ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_EAT, 95);
                                 m.health = (m.health + 2.0).min(m.kind.max_health);
+                                // Grazing `#ec_ad:lushsaur_edible` / moss regrows sheared moss (`setSheared(false)`).
+                                m.extra.flag = false;
                                 sounds.push(("ec_ad:mob.lushsaur.eat", [m.position.x, m.position.y + 1.0, m.position.z], 0.9, 1.0));
                                 particles.push((ParticleType::Composter, [m.position.x, m.position.y + 0.8, m.position.z], 0.6, 6));
                             }
@@ -4975,13 +5388,14 @@ impl Game<'_> {
                     m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                 }
 
-                // Lava metabolism: gradually cools down when out of lava (`0 -> 1 -> 2`).
+                // Lava metabolism: gradually cools down reservoir (`0..=15`) when out of lava.
                 if self.remote.is_none() && !m.fluids.in_lava {
                     ai.lava_cool_ticks = ai.lava_cool_ticks.saturating_add(1);
                     if ai.lava_cool_ticks >= 1800 {
                         ai.lava_cool_ticks = 0;
-                        if m.extra.ints[2] < 2 {
-                            m.extra.ints[2] += 1;
+                        let cur = get_obsidi_lava_charges(m, ai);
+                        if cur > 0 {
+                            set_obsidi_lava_charges(m, ai, cur - 1);
                         }
                     }
                 }
@@ -5026,8 +5440,9 @@ impl Game<'_> {
                                 sounds.push(("ec_ad:mob.obsidiceratops.charge_attack", [m.position.x, m.position.y + 1.2, m.position.z], 1.5, 1.0));
                                 particles.push((ParticleType::Lava, [tpos.x, tpos.y + 0.8, tpos.z], 0.6, 8));
                                 hit_events.push((m.id, m.position, target, 14.0, 1.35, 1));
-                                if m.extra.ints[2] < 2 {
-                                    m.extra.ints[2] += 1;
+                                let cur = get_obsidi_lava_charges(m, ai);
+                                if cur > 0 {
+                                    set_obsidi_lava_charges(m, ai, cur.saturating_sub(2));
                                 }
                             } else if ai.charge_ticks == 0 {
                                 m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
@@ -5078,7 +5493,7 @@ impl Game<'_> {
                                         if deep { ec_ad_anim::OBSIDI_DRINK2 } else { ec_ad_anim::OBSIDI_DRINK1 },
                                         if deep { 160 } else { 80 },
                                     );
-                                    m.extra.ints[2] = 0;
+                                    set_obsidi_lava_charges(m, ai, 15);
                                     ai.lava_cool_ticks = 0;
                                     m.health = (m.health + 10.0).min(m.kind.max_health);
                                     sounds.push(("ec_ad:mob.obsidiceratops.drink", [m.position.x, m.position.y + 1.0, m.position.z], 1.1, 1.0));
@@ -5386,9 +5801,31 @@ impl Game<'_> {
                 }
             }
             // ================================================================
-            // 6. SCULKRAPTOR (`SculkraptorAI`: Sniff + Flee + Pack Scream + Spit + Bite)
+            // 6. SCULKRAPTOR (`SculkraptorAI`: Sniff + Flee + Pack Scream + Spit + Bite + Auto-Nest)
             // ================================================================
             else if is_raptor {
+                // `SculkraptorEntity.tick`: every 80t, wild adult pack (>=3 other wild raptors within 32m,
+                // no existing nest within 32m) builds a `ec_ad:sculkraptor_nest`.
+                if self.remote.is_none()
+                    && !m.extra.tame
+                    && !m.is_baby()
+                    && (gt + i64::from(m.id)) % 80 == 0
+                {
+                    let peers = wild_raptor_positions
+                        .iter()
+                        .filter(|&&(rid, rpos)| {
+                            rid != m.id && rpos.distance_squared(m.position) <= 1024.0
+                        })
+                        .count();
+                    let has_nest = nest_positions.iter().any(|&(_, npos)| {
+                        (npos.x - m.position.x).abs() <= 32.0
+                            && (npos.y - m.position.y).abs() <= 32.0
+                            && (npos.z - m.position.z).abs() <= 32.0
+                    });
+                    if peers >= 3 && !has_nest {
+                        nest_place_candidates.push(m.position);
+                    }
+                }
                 if self.remote.is_none() && !m.extra.sitting {
                     // Low-health tactical flee when wild (`health < 10.0`).
                     if !m.extra.tame && m.health < 10.0 && m.hurt_time >= 8 && ai.flee_ticks == 0 {
@@ -6134,6 +6571,8 @@ impl Game<'_> {
                 if let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob_id && m.alive()) {
                     m.health = (m.health + 6.0).min(m.kind.max_health);
                 }
+                let ai = self.archies_dinosaurs.mob_ai.entry(mob_id).or_default();
+                ai.eaten_food_blocks = ai.eaten_food_blocks.saturating_add(1);
                 self.emit_sound(
                     "ec_ad:mob.therimoss.eat",
                     [mpos.x, mpos.y + 1.2, mpos.z],
@@ -6216,6 +6655,106 @@ impl Game<'_> {
             }
         }
 
+        // Drop `ec_ad:lush_core` when a baby Lushsaur finishes growing up (`ageBoundaryReached`).
+        for at in lush_shed_mace {
+            self.spawn_item(
+                ItemStack::new("ec_ad:lush_core", 1),
+                at,
+                [0.0, 0.25, 0.0],
+                10,
+            );
+            self.spawn_mob_particles(ParticleType::Composter, at, 0.6, 8);
+        }
+
+        // Execute wild Sculkraptor pack auto-nest placement (up to 20 random tries in ±5 XZ / ±6 Y).
+        if self.remote.is_none() && !nest_place_candidates.is_empty() {
+            for origin in nest_place_candidates {
+                let already_near = nest_positions.iter().any(|&(_, npos)| {
+                    (npos.x - origin.x).abs() <= 32.0
+                        && (npos.y - origin.y).abs() <= 32.0
+                        && (npos.z - origin.z).abs() <= 32.0
+                });
+                if already_near {
+                    continue;
+                }
+                let ox = origin.x.floor() as i32;
+                let oy = origin.y.floor() as i32;
+                let oz = origin.z.floor() as i32;
+                let mut chosen: Option<[i32; 3]> = None;
+                for _ in 0..20 {
+                    let dx = self.world.random.next_int_bound(11).unwrap_or(5) - 5;
+                    let dy = self.world.random.next_int_bound(13).unwrap_or(6) - 6;
+                    let dz = self.world.random.next_int_bound(11).unwrap_or(5) - 5;
+                    let tx = ox + dx;
+                    let ty = oy + dy;
+                    let tz = oz + dz;
+                    let facts = self.res.facts();
+                    let below = self.world.block(tx, ty - 1, tz);
+                    let here = self.world.block(tx, ty, tz);
+                    let above = self.world.block(tx, ty + 1, tz);
+                    let floor_solid = !facts.is_air(below)
+                        && facts.get(below).fluid == Fluid::None
+                        && !facts.get(below).replaceable;
+                    if floor_solid && facts.is_air(here) && facts.is_air(above) {
+                        chosen = Some([tx, ty, tz]);
+                        break;
+                    }
+                }
+                if let Some([tx, ty, tz]) = chosen {
+                    let pos = Vec3::new(tx as f64 + 0.5, ty as f64, tz as f64 + 0.5);
+                    if self.spawn_alexs_mob_at("ec_ad:sculkraptor_nest", pos, false)
+                        && let Some(nest) = self.mobs.last_mut()
+                    {
+                        nest.extra.ints[0] = 0; // holds egg
+                        nest_positions.push((nest.id, pos));
+                        self.emit_sound(
+                            "ec_ad:mob.dino.egg.lay",
+                            [pos.x, pos.y + 0.5, pos.z],
+                            1.0,
+                            1.0,
+                        );
+                    }
+                }
+            }
+        }
+
+        // `SculkraptorNestEntity.tick`: survival player within 4m trips nest alert (12000t per-player cooldown).
+        if self.remote.is_none() && gt % 10 == 0 && !nest_positions.is_empty() {
+            let mut tripped_nests: Vec<Vec3> = Vec::new();
+            for &(nest_id, npos) in &nest_positions {
+                for lp in &live_players {
+                    if !lp.survival || lp.pos.distance_squared(npos) > 16.0 {
+                        continue;
+                    }
+                    let key = (nest_id, lp.uuid);
+                    let ready = self
+                        .archies_dinosaurs
+                        .nest_trips
+                        .get(&key)
+                        .is_none_or(|&last| gt.saturating_sub(last) >= 12_000);
+                    if ready {
+                        self.archies_dinosaurs.nest_trips.insert(key, gt);
+                        tripped_nests.push(npos);
+                    }
+                }
+            }
+            for npos in tripped_nests {
+                for m in &mut self.mobs {
+                    if m.kind.id == "ec_ad:sculkraptor"
+                        && m.alive()
+                        && !m.removed
+                        && !m.extra.tame
+                        && m.position.distance_squared(npos) <= 576.0
+                    {
+                        m.ai.target = Some(Who::Player);
+                    }
+                }
+                let at = [npos.x, npos.y + 0.6, npos.z];
+                self.emit_sound("ec_ad:mob.sculkraptor.sculk_tracker", at, 1.8, 1.0);
+                self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.7, 10);
+            }
+        }
+
         if archie_low_warn {
             self.send_overlay_message(horizon_client::text::Text::tr(
                 "message.ec_ad.archie.low",
@@ -6245,6 +6784,23 @@ impl Game<'_> {
                 self.with_level(|b, level, ticks| {
                     b.set_block(level, ticks, BlockPos::new(bx, by, bz), egg_state, 276);
                 });
+                if egg_id == "ec_ad:sculkraptor_egg" {
+                    let parent_owner = self
+                        .mobs
+                        .iter()
+                        .filter(|m| {
+                            m.kind.id == "ec_ad:sculkraptor"
+                                && m.alive()
+                                && m.extra.tame
+                                && m.position.distance_squared(pos) <= 36.0
+                        })
+                        .find_map(|m| m.extra.owner);
+                    if let Some(owner) = parent_owner {
+                        self.archies_dinosaurs
+                            .sculkraptor_egg_owners
+                            .insert([bx, by, bz], owner);
+                    }
+                }
                 self.emit_sound(
                     "ec_ad:mob.dino.egg.lay",
                     [pos.x, pos.y + 0.5, pos.z],
@@ -6312,6 +6868,55 @@ impl Game<'_> {
         }
         self.tick_ec_ad_camera_shakes();
         Ok(())
+    }
+
+    /// `BlockMixin.handleBlockBreak` (Therimoss tree protection) + placed Sculkraptor egg cleanup.
+    pub(in crate::game) fn on_ec_ad_player_broke_block(&mut self, pos: [i32; 3], block_name: &str) {
+        if is_ec_ad_egg_block(block_name) {
+            self.archies_dinosaurs.sculkraptor_egg_owners.remove(&pos);
+        }
+        if self.remote.is_some() || self.creative || !is_therimoss_protected_block(block_name) {
+            return;
+        }
+        let bpos = Vec3::new(pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5);
+        let nearest_idx = self
+            .mobs
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| {
+                m.kind.id == "ec_ad:therimoss"
+                    && m.alive()
+                    && !m.removed
+                    && !m.extra.tame
+                    && !m.is_baby()
+            })
+            .map(|(i, m)| (i, m.position.distance_squared(bpos)))
+            .filter(|&(_, d2)| d2 <= 256.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i);
+        if let Some(idx) = nearest_idx
+            && self.world.random.next_float() < 0.25
+        {
+            self.mobs[idx].ai.target = Some(Who::Player);
+            let at = [
+                self.mobs[idx].position.x,
+                self.mobs[idx].position.y + 1.6,
+                self.mobs[idx].position.z,
+            ];
+            self.emit_sound("ec_ad:mob.therimoss.beak", at, 1.2, 0.95);
+        }
+    }
+
+    /// `BlockEntitySculkraptorEgg`: records the placing player's UUID so the hatched Sculkraptor tames to them.
+    pub(in crate::game) fn on_ec_ad_player_placed_block(&mut self, pos: [i32; 3], item: &str) {
+        if self.remote.is_none()
+            && item == "ec_ad:sculkraptor_egg"
+            && let Some(owner) = self.ec_ad_acting_player_uuid()
+        {
+            self.archies_dinosaurs
+                .sculkraptor_egg_owners
+                .insert(pos, owner);
+        }
     }
 
     /// Client-side animation progress, armor bonus, & `ShakeUtil` tick on remote servers.
