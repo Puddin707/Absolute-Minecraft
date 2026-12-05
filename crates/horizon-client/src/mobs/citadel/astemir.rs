@@ -2290,12 +2290,22 @@ pub fn anim_player_attachables(m: &Mob, s: &State, p: &mut Poses) {
         };
         let using_this = m.extra.using_item > 0 && m.extra.using_off_hand == off_hand;
         let swing_this = s.swing > 0.0 && (swing_right != left_arm);
+        let action_timer_sec = if m.extra.ints[7] >= 100 {
+            (m.extra.ints[7] - 100) as f32 / 20.0
+        } else {
+            0.0
+        };
         let sliding = m.extra.ints[7] == 2
             || (m.extra.crouching
                 && !m.extra.passenger
                 && (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z) > 0.01);
 
-        if using_this
+        if action_timer_sec > 0.0
+            && let Some(spin_clip) = spec.anims.player_spin
+            && let Some(anim) = anims.get(spin_clip)
+        {
+            apply_player_astemir_anim(anim, action_timer_sec, 1.0, mirror, true, &mctx, p);
+        } else if using_this
             && let Some(use_clip) = spec.anims.player_use
             && let Some(anim) = anims.get(use_clip)
         {
@@ -2307,6 +2317,11 @@ pub fn anim_player_attachables(m: &Mob, s: &State, p: &mut Poses) {
                 m.extra.using_item as f32 / 20.0
             };
             apply_player_astemir_anim(anim, time, 1.0, mirror, true, &mctx, p);
+        } else if action_timer_sec > 0.0
+            && let Some(rel_clip) = spec.anims.player_release
+            && let Some(anim) = anims.get(rel_clip)
+        {
+            apply_player_astemir_anim(anim, action_timer_sec, 1.0, mirror, true, &mctx, p);
         } else if swing_this && !spec.anims.player_attack.is_empty() {
             let clip = spec.anims.player_attack[0];
             if let Some(anim) = anims.get(clip) {

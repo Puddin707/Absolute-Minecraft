@@ -29,10 +29,50 @@ pub(crate) const BOOK_H: f32 = 320.0;
 const SCALE_FACTOR: f32 = 0.75;
 const DEFAULT_TEXT_COLOR: u32 = 0x573D19;
 
+const EMBEDDED_DE_DE_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/de_de.xml");
 const EMBEDDED_EN_US_XML: &str =
     include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/en_us.xml");
+const EMBEDDED_ES_ES_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/es_es.xml");
+const EMBEDDED_ES_MX_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/es_mx.xml");
+const EMBEDDED_FR_FR_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/fr_fr.xml");
+const EMBEDDED_JA_JP_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/ja_jp.xml");
+const EMBEDDED_KO_KR_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/ko_kr.xml");
+const EMBEDDED_PL_PL_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/pl_pl.xml");
+const EMBEDDED_PT_BR_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/pt_br.xml");
+const EMBEDDED_PT_PT_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/pt_pt.xml");
+const EMBEDDED_RU_RU_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/ru_ru.xml");
+const EMBEDDED_UK_UA_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/uk_ua.xml");
 const EMBEDDED_VI_VN_XML: &str =
     include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/vi_vn.xml");
+const EMBEDDED_ZH_CN_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/zh_cn.xml");
+const EMBEDDED_ZH_TW_XML: &str =
+    include_str!("../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/guidebook/zh_tw.xml");
+
+const PAGE_CURL_DURATION_SEC: f32 = 0.28;
+
+#[derive(Clone, Debug)]
+struct PageCurlAnim {
+    /// `true` = turning forward (right-to-left sweep), `false` = turning backward (left-to-right).
+    forward: bool,
+    /// Normalized animation progress `0.0..=1.0`.
+    progress: f32,
+    /// Previous spread's category/badges background sprite for curling reveal.
+    prev_bg: Option<String>,
+    /// Previous spread's foreground page sprite for curling reveal.
+    prev_page: Option<String>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GuidebookViewport {
@@ -375,6 +415,8 @@ pub(crate) struct ArchiesGuidebookState {
     cat_hover: [f32; 8],
     sub_hover: [f32; 6],
     container_hover: HashMap<usize, f32>,
+    /// Active `PageCurlMesh`-style animated page-turn transition.
+    curl: Option<PageCurlAnim>,
     last_frame: Instant,
 }
 
@@ -390,14 +432,50 @@ impl ArchiesGuidebookState {
             cat_hover: [0.0; 8],
             sub_hover: [0.0; 6],
             container_hover: HashMap::new(),
+            curl: None,
             last_frame: Instant::now(),
         };
         if entry == "badges" {
             state.on_badges = true;
         } else if !entry.is_empty() && entry != "root" && entry != "introduction" {
             state.jump_to_category(entry, 0);
+            state.curl = None;
         }
         state
+    }
+
+    fn current_spread_sprites(&self) -> (Option<String>, Option<String>) {
+        if self.on_badges {
+            return (
+                Some("ec_ad:gui/guidebook/badges/background".to_owned()),
+                Some(format!(
+                    "ec_ad:gui/guidebook/badges/{}",
+                    self.data.badges_src
+                )),
+            );
+        }
+        if let Some((ci, pi)) = self.spread_location(self.spread)
+            && let Some(cat) = self.data.categories.get(ci)
+            && let Some(page) = cat.pages.get(pi)
+        {
+            return (
+                Some(format!("ec_ad:gui/guidebook/categories/{}/background", cat.id)),
+                Some(format!(
+                    "ec_ad:gui/guidebook/categories/{}/{}",
+                    cat.id, page.src
+                )),
+            );
+        }
+        (None, None)
+    }
+
+    fn trigger_page_curl(&mut self, forward: bool, prev_bg: Option<String>, prev_page: Option<String>) {
+        self.curl = Some(PageCurlAnim {
+            forward,
+            progress: 0.0,
+            prev_bg,
+            prev_page,
+        });
     }
 
     pub(crate) fn total_spreads(&self) -> usize {
@@ -432,11 +510,16 @@ impl ArchiesGuidebookState {
             if cat.id == cat_id {
                 let target = offset + page_idx.min(cat.pages.len().saturating_sub(1));
                 let changed = self.on_badges || self.spread != target;
+                let (prev_bg, prev_page) = self.current_spread_sprites();
+                let forward = self.on_badges || target >= self.spread;
                 self.on_badges = false;
                 self.popup = None;
                 self.tapped_stamp = None;
                 self.spread = target;
                 self.container_hover.clear();
+                if changed {
+                    self.trigger_page_curl(forward, prev_bg, prev_page);
+                }
                 return changed;
             }
             offset += cat.pages.len();
@@ -460,12 +543,23 @@ impl ArchiesGuidebookState {
         self.on_badges || self.spread + 1 < self.total_spreads()
     }
 
+    pub(crate) fn toggle_badges(&mut self) {
+        let (prev_bg, prev_page) = self.current_spread_sprites();
+        let forward = !self.on_badges;
+        self.on_badges = !self.on_badges;
+        self.tapped_stamp = None;
+        self.popup = None;
+        self.trigger_page_curl(forward, prev_bg, prev_page);
+    }
+
     pub(crate) fn turn_page(&mut self, forward: bool) -> bool {
+        let (prev_bg, prev_page) = self.current_spread_sprites();
         self.popup = None;
         self.tapped_stamp = None;
         if self.on_badges {
             if forward {
                 self.on_badges = false;
+                self.trigger_page_curl(true, prev_bg, prev_page);
                 return true;
             }
             return false;
@@ -474,24 +568,73 @@ impl ArchiesGuidebookState {
             if self.spread + 1 < self.total_spreads() {
                 self.spread += 1;
                 self.container_hover.clear();
+                self.trigger_page_curl(true, prev_bg, prev_page);
                 return true;
             }
         } else if self.spread > 0 {
             self.spread -= 1;
             self.container_hover.clear();
+            self.trigger_page_curl(false, prev_bg, prev_page);
             return true;
         }
         false
     }
 }
 
+fn embedded_guidebook_xml(code: &str) -> Option<&'static str> {
+    match code {
+        "de_de" => Some(EMBEDDED_DE_DE_XML),
+        "en_us" => Some(EMBEDDED_EN_US_XML),
+        "es_es" => Some(EMBEDDED_ES_ES_XML),
+        "es_mx" => Some(EMBEDDED_ES_MX_XML),
+        "fr_fr" => Some(EMBEDDED_FR_FR_XML),
+        "ja_jp" => Some(EMBEDDED_JA_JP_XML),
+        "ko_kr" => Some(EMBEDDED_KO_KR_XML),
+        "pl_pl" => Some(EMBEDDED_PL_PL_XML),
+        "pt_br" => Some(EMBEDDED_PT_BR_XML),
+        "pt_pt" => Some(EMBEDDED_PT_PT_XML),
+        "ru_ru" => Some(EMBEDDED_RU_RU_XML),
+        "uk_ua" => Some(EMBEDDED_UK_UA_XML),
+        "vi_vn" => Some(EMBEDDED_VI_VN_XML),
+        "zh_cn" => Some(EMBEDDED_ZH_CN_XML),
+        "zh_tw" => Some(EMBEDDED_ZH_TW_XML),
+        _ => None,
+    }
+}
+
+fn guidebook_lang_family_fallback(code: &str) -> Option<&'static str> {
+    match code {
+        "zh_hk" | "zh_mo" => Some("zh_tw"),
+        c if c.starts_with("zh_") => Some("zh_cn"),
+        c if c.starts_with("es_") => Some("es_es"),
+        c if c.starts_with("pt_") => Some("pt_br"),
+        c if c.starts_with("de_") => Some("de_de"),
+        c if c.starts_with("fr_") => Some("fr_fr"),
+        c if c.starts_with("ja_") => Some("ja_jp"),
+        c if c.starts_with("ko_") => Some("ko_kr"),
+        c if c.starts_with("pl_") => Some("pl_pl"),
+        c if c.starts_with("ru_") => Some("ru_ru"),
+        c if c.starts_with("uk_") => Some("uk_ua"),
+        c if c.starts_with("vi_") => Some("vi_vn"),
+        _ => None,
+    }
+}
+
 pub(crate) fn load_guidebook_data(resources: &Path, lang: &str) -> GuidebookData {
     let norm = lang.trim().to_ascii_lowercase().replace('-', "_");
-    let candidates = [norm.as_str(), "en_us"];
+    let mut candidates: Vec<&str> = Vec::with_capacity(3);
+    if !norm.is_empty() {
+        candidates.push(norm.as_str());
+    }
+    if let Some(fam) = guidebook_lang_family_fallback(norm.as_str())
+        && !candidates.contains(&fam)
+    {
+        candidates.push(fam);
+    }
+    if !candidates.contains(&"en_us") {
+        candidates.push("en_us");
+    }
     for code in candidates {
-        if code.is_empty() {
-            continue;
-        }
         let disk_path = resources.join(format!("assets/ec_ad/guidebook/{code}.xml"));
         if let Ok(xml) = std::fs::read_to_string(&disk_path) {
             let parsed = parse_guidebook_xml(&xml);
@@ -499,12 +642,7 @@ pub(crate) fn load_guidebook_data(resources: &Path, lang: &str) -> GuidebookData
                 return parsed;
             }
         }
-        let embedded = match code {
-            "vi_vn" => Some(EMBEDDED_VI_VN_XML),
-            "en_us" => Some(EMBEDDED_EN_US_XML),
-            _ => None,
-        };
-        if let Some(xml) = embedded {
+        if let Some(xml) = embedded_guidebook_xml(code) {
             let parsed = parse_guidebook_xml(xml);
             if !parsed.categories.is_empty() {
                 return parsed;
@@ -1079,20 +1217,58 @@ fn lang_or(key: &str, fallback: &str) -> String {
     if val == key { fallback.to_owned() } else { val }
 }
 
-fn resolve_keybind_label(id: &str) -> String {
-    match id {
+fn format_bound_input(bound: &str, fallback: &str) -> String {
+    let disp = horizon_client::keybinds::display_name(bound).plain();
+    if !disp.is_empty() && disp != bound {
+        return disp;
+    }
+    let tr = lang_or(bound, "");
+    if !tr.is_empty() {
+        return tr;
+    }
+    match bound {
+        "key.mouse.left" => "Left Click".into(),
+        "key.mouse.right" => "Right Click".into(),
+        "key.mouse.middle" => "Middle Click".into(),
+        "key.keyboard.space" => "Space".into(),
+        "key.keyboard.left.shift" => "Left Shift".into(),
+        "key.keyboard.left.control" => "Left Ctrl".into(),
         "key.keyboard.escape" => "ESC".into(),
-        "key.use" => lang_or("key.mouse.right", "Right Click"),
-        "key.jump" => lang_or("key.keyboard.space", "Space"),
-        "key.sneak" => lang_or("key.keyboard.left.shift", "Shift"),
-        "ec_ad.armor" => "R".into(),
-        "ec_ad.mount_primary_attack" => "G".into(),
-        "ec_ad.mount_special_attack" => "V".into(),
-        other => lang_or(other, other),
+        _ => fallback.to_owned(),
     }
 }
 
-fn build_label_paragraphs(label: &LabelNode) -> Vec<Text> {
+fn resolve_keybind_label(id: &str, keys: &horizon_client::keybinds::KeyBinds) -> String {
+    match id {
+        "ec_ad.armor" => "R".into(),
+        "ec_ad.mount_primary_attack" => "G".into(),
+        "ec_ad.mount_special_attack" => "V".into(),
+        "key.keyboard.escape" => format_bound_input(id, "ESC"),
+        other => {
+            if other.starts_with("key.keyboard.") || other.starts_with("key.mouse.") {
+                return format_bound_input(other, other);
+            }
+            let bound = keys.get(other);
+            if !bound.is_empty() && bound != other {
+                let fallback = match other {
+                    "key.use" => "Right Click",
+                    "key.attack" => "Left Click",
+                    "key.jump" => "Space",
+                    "key.sneak" => "Shift",
+                    "key.sprint" => "Ctrl",
+                    _ => bound,
+                };
+                return format_bound_input(bound, fallback);
+            }
+            lang_or(other, other)
+        }
+    }
+}
+
+fn build_label_paragraphs(
+    label: &LabelNode,
+    keys: &horizon_client::keybinds::KeyBinds,
+) -> Vec<Text> {
     let mut paragraphs: Vec<Vec<Text>> = vec![Vec::new()];
     for seg in &label.segments {
         match seg {
@@ -1132,7 +1308,7 @@ fn build_label_paragraphs(label: &LabelNode) -> Vec<Text> {
                 paragraphs
                     .last_mut()
                     .expect("non-empty")
-                    .push(Text::literal(resolve_keybind_label(id)).with_style(&style));
+                    .push(Text::literal(resolve_keybind_label(id, keys)).with_style(&style));
             }
         }
     }
@@ -1208,10 +1384,17 @@ fn lookup_crafting_grid(
     (grid, result)
 }
 
-fn draw_label_in_book(batch: &mut HudBatch, atlas: &HudAtlas, label: &LabelNode, ox: f32, oy: f32) {
+fn draw_label_in_book(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    keys: &horizon_client::keybinds::KeyBinds,
+    label: &LabelNode,
+    ox: f32,
+    oy: f32,
+) {
     let scale = label.scale.clamp(0.4, 2.0);
     let max_w = label.w.map(|w| (w / scale).max(16.0)).unwrap_or(BOOK_W);
-    let paragraphs = build_label_paragraphs(label);
+    let paragraphs = build_label_paragraphs(label, keys);
     let line_h = 10.0 * scale;
     let mut cy = oy + label.y;
     for para in &paragraphs {
@@ -1289,6 +1472,12 @@ impl Game<'_> {
             .clamp(0.0, 0.1);
         state.last_frame = now;
         let anim_step = (dt * 7.5).min(1.0);
+        if let Some(curl) = state.curl.as_mut() {
+            curl.progress += dt / PAGE_CURL_DURATION_SEC;
+            if curl.progress >= 1.0 {
+                state.curl = None;
+            }
+        }
 
         let (win_w, win_h) = (batch.width, batch.height);
         let vp = GuidebookViewport::compute(win_w, win_h);
@@ -1480,6 +1669,106 @@ impl Game<'_> {
                 &mut next_cid,
                 &mut tooltip_lines,
             );
+        }
+
+        // 5b. `PageCurlMesh`-style animated curling page transition over the open spread.
+        if let Some(curl) = state.curl.as_ref() {
+            const PAGE_X0: f32 = 52.0;
+            const PAGE_X1: f32 = 524.0;
+            const PAGE_Y0: f32 = 24.0;
+            const PAGE_H: f32 = 268.0;
+            let t = curl.progress.clamp(0.0, 1.0);
+            let ease = 0.5 - 0.5 * (t * std::f32::consts::PI).cos();
+            let arc = (ease * std::f32::consts::PI).sin();
+            let fold_x = if curl.forward {
+                PAGE_X1 - (PAGE_X1 - PAGE_X0) * ease
+            } else {
+                PAGE_X0 + (PAGE_X1 - PAGE_X0) * ease
+            };
+            // Draw the remaining unturned portion of the outgoing spread on the far side of the fold.
+            let (rem_x, rem_w) = if curl.forward {
+                (PAGE_X0, (fold_x - PAGE_X0).max(0.0))
+            } else {
+                (fold_x, (PAGE_X1 - fold_x).max(0.0))
+            };
+            if rem_w > 1.0 {
+                let fade = ((1.0 - t * 0.25) * 255.0).round() as u8;
+                let tint = rgba(255, 255, 255, fade);
+                if let Some(prev_bg) = curl.prev_bg.as_deref() {
+                    blit_subrect(
+                        batch,
+                        &self.gui.atlas,
+                        prev_bg,
+                        [rem_x, PAGE_Y0, rem_w, PAGE_H],
+                        [rem_x, PAGE_Y0, rem_w, PAGE_H],
+                        BOOK_W,
+                        BOOK_H,
+                        tint,
+                    );
+                }
+                if let Some(prev_page) = curl.prev_page.as_deref() {
+                    blit_subrect(
+                        batch,
+                        &self.gui.atlas,
+                        prev_page,
+                        [rem_x, PAGE_Y0, rem_w, PAGE_H],
+                        [rem_x, PAGE_Y0, rem_w, PAGE_H],
+                        BOOK_W,
+                        BOOK_H,
+                        tint,
+                    );
+                }
+            }
+            // Cast shadow onto the newly revealed page + curling back-of-leaf parchment strip.
+            let curl_w = (46.0 * arc).max(2.0);
+            let shadow_w = (24.0 * arc).max(1.0);
+            let shadow_alpha = (95.0 * arc).round() as u8;
+            let (leaf_x, sh_x) = if curl.forward {
+                (fold_x, (fold_x + curl_w).min(PAGE_X1 - shadow_w))
+            } else {
+                ((fold_x - curl_w).max(PAGE_X0), (fold_x - curl_w - shadow_w).max(PAGE_X0))
+            };
+            let leaf_w = curl_w.min(PAGE_X1 - leaf_x).max(0.0);
+            if shadow_alpha > 1 {
+                batch.fill(
+                    &self.gui.atlas,
+                    sh_x,
+                    PAGE_Y0,
+                    shadow_w,
+                    PAGE_H,
+                    rgba(32, 20, 8, shadow_alpha),
+                );
+            }
+            if leaf_w > 1.0 {
+                // Layered parchment shading strips simulating curved cylinder normal across the fold.
+                let strips = 4usize;
+                let sw = leaf_w / strips as f32;
+                for s in 0..strips {
+                    let frac = (s as f32 + 0.5) / strips as f32;
+                    let shade = (frac * std::f32::consts::PI).sin();
+                    let r = (205.0 + 36.0 * shade).round() as u8;
+                    let g = (182.0 + 34.0 * shade).round() as u8;
+                    let b = (138.0 + 28.0 * shade).round() as u8;
+                    let a = (225.0 * (0.65 + 0.35 * arc)).round() as u8;
+                    batch.fill(
+                        &self.gui.atlas,
+                        leaf_x + s as f32 * sw,
+                        PAGE_Y0 - 2.0 * arc,
+                        sw + 0.4,
+                        PAGE_H + 4.0 * arc,
+                        rgba(r, g, b, a),
+                    );
+                }
+                // Crisp crease highlight along the leading fold edge.
+                batch.fill(
+                    &self.gui.atlas,
+                    fold_x - 1.0,
+                    PAGE_Y0 - 2.0 * arc,
+                    2.0,
+                    PAGE_H + 4.0 * arc,
+                    rgba(120, 88, 52, (160.0 * arc).round() as u8),
+                );
+            }
         }
 
         // 6. Navigation Arrows (Prev at 64,280; Next at 480,280).
@@ -1718,7 +2007,7 @@ impl Game<'_> {
                     }
                 }
                 BookElement::Label(lbl) => {
-                    draw_label_in_book(batch, &self.gui.atlas, lbl, ox, oy);
+                    draw_label_in_book(batch, &self.gui.atlas, &self.settings.keys, lbl, ox, oy);
                 }
                 BookElement::Recipe(rec) => {
                     let rx = ox + rec.x;
@@ -1772,7 +2061,14 @@ impl Game<'_> {
                         *tooltip_lines = Some(vec![self.item_display_name(&result.item)]);
                     }
                     for lbl in &rec.labels {
-                        draw_label_in_book(batch, &self.gui.atlas, lbl, rx, ry - 11.0);
+                        draw_label_in_book(
+                            batch,
+                            &self.gui.atlas,
+                            &self.settings.keys,
+                            lbl,
+                            rx,
+                            ry - 11.0,
+                        );
                     }
                 }
             }
@@ -1815,8 +2111,7 @@ impl Game<'_> {
 
         // 3. Bottom 3 bookmarks: Badges (128), Config (176), Credits (224).
         if !close_book && hit_rect(bx, by, 128.0, 272.0, 32.0, 48.0) {
-            state.on_badges = !state.on_badges;
-            state.tapped_stamp = None;
+            state.toggle_badges();
             self.audio
                 .play("minecraft:item.book.page_turn", None, 1.0, 1.4);
         } else if !close_book && hit_rect(bx, by, 176.0, 272.0, 32.0, 48.0) {
@@ -2217,5 +2512,34 @@ mod tests {
                 .is_some_and(|a| a.iter().any(|b| b.as_str() == Some("minecraft:jungle"))),
             "spawn_therimoss.json must list concrete jungle biomes"
         );
+    }
+
+    #[test]
+    fn guidebook_embeds_all_15_languages_resolves_real_keybinds_and_curls_pages() {
+        let missing = std::path::Path::new("nonexistent-guidebook-dir");
+        for lang in [
+            "de_de", "en_us", "es_es", "es_mx", "fr_fr", "ja_jp", "ko_kr", "pl_pl", "pt_br",
+            "pt_pt", "ru_ru", "uk_ua", "vi_vn", "zh_cn", "zh_tw",
+        ] {
+            let data = load_guidebook_data(missing, lang);
+            assert!(
+                !data.categories.is_empty(),
+                "embedded guidebook XML for {lang} must parse categories"
+            );
+        }
+        assert_eq!(guidebook_lang_family_fallback("es_ar"), Some("es_es"));
+        assert_eq!(guidebook_lang_family_fallback("zh_hk"), Some("zh_tw"));
+
+        let mut keys = horizon_client::keybinds::KeyBinds::default();
+        keys.set("key.jump", "key.keyboard.k");
+        assert_eq!(resolve_keybind_label("key.jump", &keys), "K");
+        assert_eq!(resolve_keybind_label("ec_ad.armor", &keys), "R");
+
+        let mut state = ArchiesGuidebookState::open(missing, "en_us", "root");
+        assert!(state.curl.is_none());
+        assert!(state.turn_page(true));
+        assert!(state.curl.as_ref().is_some_and(|c| c.forward));
+        assert!(state.turn_page(false));
+        assert!(state.curl.as_ref().is_some_and(|c| !c.forward));
     }
 }

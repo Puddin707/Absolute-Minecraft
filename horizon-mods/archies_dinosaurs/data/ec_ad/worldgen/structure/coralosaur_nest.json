@@ -1,17 +1,23 @@
 {
-    "type":  "minecraft:jigsaw",
-    "biomes":  "#ec_ad:spawns_coralosaurs",
-    "step":  "underground_structures",
-    "spawn_overrides":  {
-
-                        },
-    "terrain_adaptation":  "none",
-    "start_pool":  "ec_ad:coralosaur_nest/start",
-    "size":  1,
-    "start_height":  {
-                         "absolute":  -1
-                     },
-    "project_start_to_heightmap":  "OCEAN_FLOOR_WG",
-    "max_distance_from_center":  80,
-    "use_expansion_hack":  false
+  "type": "ec_ad:custom_template",
+  "biomes": "#ec_ad:spawns_coralosaurs",
+  "setups": [
+    {
+      "air_pocket_probability": 0.0,
+      "archie_processor": "process_coral",
+      "delta": 0,
+      "depth": -42,
+      "keep_liquids": "force_water",
+      "placement": "sunken",
+      "structure_locations": [
+        {
+          "location": "ec_ad:coralosaur_nest",
+          "weight": 1
+        }
+      ],
+      "weight": 1.0
+    }
+  ],
+  "spawn_overrides": {},
+  "step": "underground_structures"
 }

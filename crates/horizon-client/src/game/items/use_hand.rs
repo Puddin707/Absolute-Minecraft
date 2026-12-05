@@ -1084,6 +1084,9 @@ impl Game<'_> {
             .map_or(eye, |pl| [pl.position.x, pl.position.y, pl.position.z]);
         self.audio
             .play("minecraft:entity.arrow.shoot", Some(feet), 1.0, pitch);
+        if matches!(&*stack.item, "ec_ad:rib_bow" | "ec_ad:sculk_bow") {
+            self.start_ec_ad_attachable_action(&stack.item, 12);
+        }
         self.award_stat("used", "minecraft:bow", 1);
         // useAmmo takes one arrow for the first drawn projectile and none for
         // the rest, and none at all when the weapon draws none.

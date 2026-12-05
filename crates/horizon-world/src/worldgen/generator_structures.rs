@@ -641,10 +641,8 @@ impl StructureState {
         if let Some(legacy) = super::structure::saved_legacy::read(vanilla, piece, def) {
             return Some(Piece::Legacy(legacy));
         }
-        let types = super::structure::mod_types::mod_structure_types();
-        types
-            .get(&*id)?
-            .load_piece(resources.registry, map)
+        super::structure::mod_types::lookup_mod_structure_type(&id)?
+            .load_piece_with_resources(resources, map)
             .map(Piece::Legacy)
     }
     pub(super) fn set_saved_starts(&self, source: Arc<super::generator::SavedStructureStarts>) {

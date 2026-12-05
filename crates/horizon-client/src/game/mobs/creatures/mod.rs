@@ -6387,32 +6387,25 @@ impl Game<'_> {
                             None,
                             [0.85, 0.95, 0.85, 1.0],
                         );
+                        self.spawn_ec_ad_bedrock("ec_ad:therimoss_ranged_impact_1", atp, 0.0, 1.0);
+                        self.spawn_ec_ad_dust_pillar(atp, 0.28, 10, 1.1);
                     } else if t.id == "ec_ad:sculkraptor_spit" {
                         self.spawn_mob_particles(ParticleType::SculkSoul, atp, 0.45, 8);
-                        self.particles.spawn_astemir_particle(
-                            "ec_ad:emitter/sculk_charge_pop",
+                        self.spawn_ec_ad_bedrock(
+                            "ec_ad:sculkraptor_projectile_impact",
                             atp,
-                            [0.0, 0.02, 0.0],
-                            0.5,
-                            10,
                             0.0,
-                            None,
-                            None,
-                            [0.3, 0.95, 0.95, 1.0],
+                            1.0,
+                        );
+                        self.spawn_ec_ad_bedrock(
+                            "ec_ad:sculkraptor_projectile_impact_2",
+                            atp,
+                            0.0,
+                            1.0,
                         );
                     } else if t.id == "ec_ad:chorusoatl_spit" {
                         self.spawn_mob_particles(ParticleType::Portal, atp, 0.6, 12);
-                        self.particles.spawn_astemir_particle(
-                            "ec_ad:emitter/end_dust",
-                            atp,
-                            [0.0, 0.03, 0.0],
-                            0.45,
-                            14,
-                            0.0,
-                            None,
-                            None,
-                            [0.85, 0.45, 1.0, 1.0],
-                        );
+                        self.spawn_ec_ad_bedrock("ec_ad:chorusoatl_spit_aoe", atp, 0.0, 1.0);
                     } else {
                         self.item_burst(atp, t.item);
                     }

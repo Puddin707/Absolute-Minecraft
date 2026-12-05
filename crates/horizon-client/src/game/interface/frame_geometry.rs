@@ -535,6 +535,8 @@ impl Game<'_> {
                         .player
                         .as_ref()
                         .is_some_and(|p| p.pose == horizon_client::pose::Pose::Crouching);
+                    let (action_timer_sec, sliding) =
+                        self.ec_ad_attachable_state(&stack.item, a);
                     let ctx = astemir::AttachableCtx {
                         item_id: &stack.item,
                         off_hand: hand == Hand::Off,
@@ -546,15 +548,16 @@ impl Game<'_> {
                         using,
                         ticks_used: if using { ticks_used } else { 0.0 },
                         use_duration: owner.use_duration as f32,
-                        action_timer_sec: 0.0,
-                        sliding: false,
+                        action_timer_sec,
+                        sliding,
                         sneaking,
                         head_pitch,
                         head_yaw,
                     };
                     let mut poses = horizon_client::mobs::anim::Poses::new(&model);
                     astemir::pose_attachable_first_person(&spec, &ctx, &mut poses);
-                    let suppress = spec.suppress_fp_vanilla_motion && (attack > 0.0 || using);
+                    let suppress = spec.suppress_fp_vanilla_motion
+                        && (attack > 0.0 || using || action_timer_sec > 0.0);
                     let eff_height = if suppress { 0.0 } else { inverse_height };
                     let eff_attack = if suppress { 0.0 } else { attack };
                     let m_hand = match spec.mode {

@@ -143,6 +143,14 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) shakes: Vec<EcAdCameraShake>,
     /// Tracks each mob's last seen `ec_ad_anim` action id so client-side `ShakeUtil` triggers once on edge.
     pub(crate) seen_shake_actions: HashMap<u32, u8>,
+    /// Tracks each mob's last seen `ec_ad_anim` action id so Bedrock particle emitters trigger once on edge.
+    pub(crate) seen_particle_actions: HashMap<u32, u8>,
+    /// Tracks dead Sculksaurs that have already emitted their death Bedrock particle burst.
+    pub(crate) seen_dead_sculksaurs: HashSet<u32>,
+    /// Active 3D attachable action clip (`item_id`, elapsed ticks, max duration ticks) for `AttachableCtx.action_timer_sec`.
+    pub(crate) attachable_action: Option<(String, u16, u16)>,
+    /// Whether the local player is actively wall-sliding with Theri Claws (`AttachableCtx.sliding`).
+    pub(crate) theri_claws_sliding: bool,
     pub(crate) roar_cooldown: HashMap<u32, u16>,
     pub(crate) theri_throw_cooldown: HashMap<u32, u16>,
     pub(crate) obsidi_charge_cooldown: HashMap<u32, u16>,
@@ -1056,6 +1064,324 @@ impl horizon_world::worldgen::structure::custom_processor::CustomProcessorFactor
     }
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct EcAdWeightedLocation {
+    location: String,
+    #[serde(default = "ec_ad_default_u32_one")]
+    weight: u32,
+}
+
+fn ec_ad_default_u32_one() -> u32 {
+    1
+}
+
+fn ec_ad_default_f32_one() -> f32 {
+    1.0
+}
+
+fn ec_ad_default_keep_liquids() -> String {
+    "keep_liquids".to_owned()
+}
+
+fn ec_ad_default_archie_processor() -> String {
+    "none".to_owned()
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct EcAdCustomTemplateSetup {
+    structure_locations: Vec<EcAdWeightedLocation>,
+    placement: String,
+    #[serde(default)]
+    depth: Option<i32>,
+    #[serde(default)]
+    delta: i32,
+    #[serde(default)]
+    air_pocket_probability: f32,
+    #[serde(default = "ec_ad_default_keep_liquids")]
+    keep_liquids: String,
+    #[serde(default = "ec_ad_default_archie_processor")]
+    archie_processor: String,
+    #[serde(default = "ec_ad_default_f32_one")]
+    weight: f32,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct EcAdCustomTemplateConfig {
+    setups: Vec<EcAdCustomTemplateSetup>,
+    #[serde(default)]
+    terrain_adaptation: Option<String>,
+}
+
+fn ec_ad_custom_template_processors(
+    archie_processor: &str,
+    keep_liquids: &str,
+    delta: i32,
+) -> (
+    std::sync::Arc<horizon_world::worldgen::structure::processor::ProcessorList>,
+    bool,
+) {
+    use horizon_world::worldgen::structure::processor::{Processor, ProcessorList};
+    let mut list: Vec<Processor> = Vec::new();
+    let max_delta = delta.max(0);
+    match archie_processor {
+        "process_bone" => {
+            list.push(Processor::Custom(std::sync::Arc::new(
+                EcAdStructureProcessor {
+                    id: "ec_ad:bone_processor",
+                    force_water: false,
+                    max_delta,
+                },
+            )));
+        }
+        "process_coral" => {
+            list.push(Processor::Custom(std::sync::Arc::new(
+                EcAdStructureProcessor {
+                    id: "ec_ad:coral_processor",
+                    force_water: false,
+                    max_delta,
+                },
+            )));
+        }
+        "process_crater" => {
+            list.push(Processor::Custom(std::sync::Arc::new(
+                EcAdStructureProcessor {
+                    id: "ec_ad:crater_processor",
+                    force_water: false,
+                    max_delta,
+                },
+            )));
+        }
+        _ => {}
+    }
+    let waterlogging = match keep_liquids {
+        "force_water" => {
+            list.push(Processor::Custom(std::sync::Arc::new(
+                EcAdStructureProcessor {
+                    id: "ec_ad:liquid_submerged_logger",
+                    force_water: true,
+                    max_delta,
+                },
+            )));
+            true
+        }
+        "keep_liquids" => {
+            list.push(Processor::Custom(std::sync::Arc::new(
+                EcAdStructureProcessor {
+                    id: "ec_ad:liquid_submerged_logger",
+                    force_water: false,
+                    max_delta,
+                },
+            )));
+            true
+        }
+        "ignore_liquids" => false,
+        _ => true,
+    };
+    (std::sync::Arc::new(ProcessorList(list)), waterlogging)
+}
+
+fn ec_ad_terrain_adjustment(name: Option<&str>) -> horizon_core::density::TerrainAdjustment {
+    use horizon_core::density::TerrainAdjustment;
+    match name {
+        Some("bury") => TerrainAdjustment::Bury,
+        Some("beard_thin") => TerrainAdjustment::BeardThin,
+        Some("beard_box") => TerrainAdjustment::BeardBox,
+        Some("encapsulate") => TerrainAdjustment::Encapsulate,
+        _ => TerrainAdjustment::None,
+    }
+}
+
+/// Official `GenericTemplateStructure` (`ec_ad:custom_template`) worldgen parity:
+/// weighted setups + weighted template pools, Java `VerticalPlacement.findSuitableY`,
+/// `Mirror::LeftRight` 50% roll, center pivot, `archie_processor` + `keep_liquids`
+/// processors, beardifier terrain adaptation, and lossless piece save/reload.
+struct EcAdCustomTemplateStructure;
+
+impl horizon_world::worldgen::structure::mod_types::ModStructureType
+    for EcAdCustomTemplateStructure
+{
+    fn prepare_config(
+        &self,
+        config: &serde_json::Value,
+    ) -> std::result::Result<std::sync::Arc<horizon_core::nbt::Tag>, String> {
+        use horizon_core::nbt::{Compound, JavaString, Tag};
+        use horizon_world::worldgen::structure::custom_template::VerticalPlacement;
+        let parsed: EcAdCustomTemplateConfig =
+            serde_json::from_value(config.clone()).map_err(|e| format!("invalid ec_ad:custom_template: {e}"))?;
+        if parsed.setups.is_empty() {
+            return Err("ec_ad:custom_template requires at least one setup".to_owned());
+        }
+        for setup in &parsed.setups {
+            if VerticalPlacement::from_name(&setup.placement).is_none() {
+                return Err(format!("unknown placement '{}'", setup.placement));
+            }
+            if setup.structure_locations.is_empty() {
+                return Err("setup requires at least one structure_locations entry".to_owned());
+            }
+        }
+        let json = serde_json::to_string(&parsed)
+            .map_err(|e| format!("failed to serialize ec_ad:custom_template config: {e}"))?;
+        let mut map = Compound::new();
+        map.insert(
+            JavaString::from("json"),
+            Tag::String(JavaString::from(json.as_str())),
+        );
+        Ok(std::sync::Arc::new(Tag::Compound(map)))
+    }
+
+    fn find_generation_point(
+        &self,
+        context: &mut dyn horizon_world::worldgen::structure::start::StartContext,
+        resources: &horizon_world::worldgen::structure::StructureResources,
+        chunk: horizon_core::position::ChunkPos,
+        config: &std::sync::Arc<horizon_core::nbt::Tag>,
+        random: &mut horizon_core::random::WorldgenRandom<horizon_core::random::LegacyRandom>,
+    ) -> Option<(
+        [i32; 3],
+        Vec<Box<dyn horizon_world::worldgen::structure::legacy::LegacyPiece>>,
+    )> {
+        use horizon_core::nbt::{Compound, JavaString, Tag};
+        use horizon_core::random::RandomSource;
+        use horizon_world::worldgen::structure::{
+            Mirror, Rotation,
+            custom_template::{CustomTemplatePiece, VerticalPlacement},
+            legacy::LegacyPiece,
+        };
+        let Tag::Compound(map) = config.as_ref() else {
+            return None;
+        };
+        let Tag::String(raw) = map.get(&JavaString::from("json"))? else {
+            return None;
+        };
+        let cfg: EcAdCustomTemplateConfig = serde_json::from_str(&raw.to_string_lossy()).ok()?;
+        let setup = if cfg.setups.len() == 1 {
+            &cfg.setups[0]
+        } else {
+            let total: f32 = cfg.setups.iter().map(|s| s.weight.max(0.0)).sum();
+            let mut pick = random.next_float() * total;
+            let mut chosen = &cfg.setups[0];
+            for s in &cfg.setups {
+                pick -= s.weight.max(0.0);
+                if pick < 0.0 {
+                    chosen = s;
+                    break;
+                }
+            }
+            chosen
+        };
+        let placement = VerticalPlacement::from_name(&setup.placement)?;
+        let air_pocket = if setup.air_pocket_probability <= 0.0 {
+            false
+        } else if setup.air_pocket_probability >= 1.0 {
+            true
+        } else {
+            random.next_float() < setup.air_pocket_probability
+        };
+        let template_name = if setup.structure_locations.len() == 1 {
+            setup.structure_locations[0].location.as_str()
+        } else {
+            let total: i32 = setup
+                .structure_locations
+                .iter()
+                .map(|w| w.weight.max(1) as i32)
+                .sum();
+            let mut roll = random.next_int_bound(total.max(1)).unwrap_or(0);
+            let mut chosen = setup.structure_locations[0].location.as_str();
+            for entry in &setup.structure_locations {
+                let w = entry.weight.max(1) as i32;
+                if roll < w {
+                    chosen = entry.location.as_str();
+                    break;
+                }
+                roll -= w;
+            }
+            chosen
+        };
+        let template = resources.template(template_name)?;
+        let rotation = Rotation::ALL[random.next_int_bound(4).unwrap_or(0) as usize];
+        let mirror = if random.next_float() < 0.5 {
+            Mirror::LeftRight
+        } else {
+            Mirror::None
+        };
+        let pivot = [template.size[0] / 2, 0, template.size[2] / 2];
+        let initial_bb = template.bounding_box([chunk.x * 16, 0, chunk.z * 16], rotation, pivot, mirror);
+        let y = placement.find_suitable_y(context, air_pocket, setup.depth, initial_bb, random);
+        let center = initial_bb.center();
+        let pos = [center[0], y, center[2]];
+
+        let (processors, waterlogging) = ec_ad_custom_template_processors(
+            &setup.archie_processor,
+            &setup.keep_liquids,
+            setup.delta,
+        );
+        let mut extra = Compound::new();
+        extra.insert(
+            JavaString::from("ArchieProcessor"),
+            Tag::String(JavaString::from(setup.archie_processor.as_str())),
+        );
+        extra.insert(
+            JavaString::from("KeepLiquids"),
+            Tag::String(JavaString::from(setup.keep_liquids.as_str())),
+        );
+        extra.insert(JavaString::from("Delta"), Tag::Int(setup.delta));
+
+        let mut piece = CustomTemplatePiece::new(
+            "ec_ad:custom_template",
+            template_name,
+            template,
+            pos,
+            rotation,
+            mirror,
+            pivot,
+            processors,
+            waterlogging,
+            vec!["minecraft:structure_block".to_owned()],
+        )
+        .with_extra_save(extra);
+        let adj = ec_ad_terrain_adjustment(cfg.terrain_adaptation.as_deref());
+        if adj != horizon_core::density::TerrainAdjustment::None {
+            piece = piece.with_beardifier(adj, 0);
+        }
+        Some((pos, vec![Box::new(piece) as Box<dyn LegacyPiece>]))
+    }
+
+    fn load_piece(
+        &self,
+        _registry: &horizon_world::registry::BlockRegistry,
+        _tag: &horizon_core::nbt::Compound,
+    ) -> Option<Box<dyn horizon_world::worldgen::structure::legacy::LegacyPiece>> {
+        None
+    }
+
+    fn load_piece_with_resources(
+        &self,
+        resources: &horizon_world::worldgen::structure::StructureResources,
+        tag: &horizon_core::nbt::Compound,
+    ) -> Option<Box<dyn horizon_world::worldgen::structure::legacy::LegacyPiece>> {
+        use horizon_core::nbt::{JavaString, Tag};
+        use horizon_world::worldgen::structure::{
+            custom_template::CustomTemplatePiece, legacy::LegacyPiece,
+        };
+        let archie_processor = match tag.get(&JavaString::from("ArchieProcessor")) {
+            Some(Tag::String(s)) => s.to_string_lossy(),
+            _ => "none".to_owned(),
+        };
+        let keep_liquids = match tag.get(&JavaString::from("KeepLiquids")) {
+            Some(Tag::String(s)) => s.to_string_lossy(),
+            _ => "keep_liquids".to_owned(),
+        };
+        let delta = match tag.get(&JavaString::from("Delta")) {
+            Some(Tag::Int(v)) => *v,
+            _ => 0,
+        };
+        let (processors, _) =
+            ec_ad_custom_template_processors(&archie_processor, &keep_liquids, delta);
+        CustomTemplatePiece::load("ec_ad:custom_template", resources, tag, processors)
+            .map(|p| Box::new(p) as Box<dyn LegacyPiece>)
+    }
+}
+
 pub(crate) fn ensure_ec_ad_structure_processors() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
@@ -1070,6 +1396,10 @@ pub(crate) fn ensure_ec_ad_structure_processors() {
                 std::sync::Arc::new(EcAdProcessorFactory(id)),
             );
         }
+        horizon_world::worldgen::structure::mod_types::register_mod_structure_type(
+            "ec_ad:custom_template",
+            std::sync::Arc::new(EcAdCustomTemplateStructure),
+        );
     });
 }
 
@@ -1984,6 +2314,7 @@ impl Game<'_> {
                     self.emit_sound("minecraft:block.beacon.activate", at, 1.0, 1.15);
                     self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.8, 12);
                     self.spawn_mob_particles(ParticleType::Enchant, at, 1.0, 18);
+                    self.spawn_ec_ad_bedrock("ec_ad:totem_shine", at, 0.0, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -2133,6 +2464,7 @@ impl Game<'_> {
             let look = (-f64::from(r.sin()), f64::from(r.cos()));
             let pat = [ppos.x, ppos.y + 1.0, ppos.z];
             self.add_cooldown("ec_ad:chorus_scythe".into(), 400);
+            self.start_ec_ad_attachable_action("ec_ad:chorus_scythe", 20);
             self.emit_sound("ec_ad:item.chorus_scythe.spin", pat, 3.0, 1.0);
             self.spawn_mob_particles(ParticleType::SweepAttack, pat, 2.5, 16);
             self.spawn_mob_particles(ParticleType::Portal, pat, 2.8, 24);
@@ -2196,6 +2528,7 @@ impl Game<'_> {
             let look = (-f64::from(r.sin()), f64::from(r.cos()));
             let pat = [ppos.x, ppos.y + 1.0, ppos.z];
             self.add_cooldown("ec_ad:lush_mace".into(), 600);
+            self.start_ec_ad_attachable_action("ec_ad:lush_mace", 24);
             self.emit_sound("ec_ad:item.lushsaur_mace.spin", pat, 3.0, 1.0);
             self.spawn_mob_particles(ParticleType::SweepAttack, pat, 1.8, 12);
             self.swing_arm();
@@ -3451,6 +3784,16 @@ impl Game<'_> {
                     self.emit_sound("ec_ad:item.armor.explosion", pat, 3.0, 1.0);
                     self.spawn_mob_particles(ParticleType::SonicBoom, pat, 2.0, 8);
                     self.spawn_mob_particles(ParticleType::SculkSoul, pat, 2.5, 24);
+                    for id in [
+                        "ec_ad:sculksaur_explosion_2",
+                        "ec_ad:sculksaur_explosion_3",
+                        "ec_ad:sculksaur_explosion_4",
+                        "ec_ad:sculksaur_explosion_5",
+                        "ec_ad:sculksaur_explosion_6",
+                    ] {
+                        self.spawn_ec_ad_bedrock(id, pat, self.yaw, 1.0);
+                    }
+                    self.spawn_ec_ad_dust_pillar([ppos.x, ppos.y, ppos.z], 0.35, 20, 2.2);
                     // Exact `SculksaurArmorItem.activateServerSetAbility`: 32m AABB, hostile /
                     // targeting-player / `#ec_ad:sculk` filter, 2.0 SonicBoom damage, knockback
                     // `2.5 * (1 - kb_res)` horiz + `0.5 * (1 - kb_res)` vert, Blindness + Nausea
@@ -4358,12 +4701,29 @@ impl Game<'_> {
             }
         }
 
+        // 0c. Advance 3D attachable action clip timer (`action_timer_sec` for Mace/Scythe spin & Bow release).
+        if let Some((item, ticks, max_ticks)) = self.archies_dinosaurs.attachable_action.clone() {
+            let next_ticks = ticks.saturating_add(1);
+            let still_held = self.held().is_some_and(|s| &*s.item == item.as_str())
+                || self
+                    .offhand
+                    .as_ref()
+                    .is_some_and(|s| &*s.item == item.as_str());
+            if next_ticks >= max_ticks || !still_held {
+                self.archies_dinosaurs.attachable_action = None;
+            } else {
+                self.archies_dinosaurs.attachable_action = Some((item, next_ticks, max_ticks));
+            }
+        }
+
         // 1. Theri Claws wall-sliding when airborne against a solid block.
         let holding_claws = self.held().is_some_and(|s| is_theri_claws(&s.item))
             || self
                 .offhand
                 .as_ref()
                 .is_some_and(|s| is_theri_claws(&s.item));
+        let mut wall_sliding = false;
+        let mut slide_dust_pos: Option<[f64; 3]> = None;
         if holding_claws
             && let Some(p) = self.player.as_mut()
             && !p.ground.on_ground
@@ -4385,14 +4745,22 @@ impl Game<'_> {
                 !facts.is_air(b) && facts.get(b).fluid == Fluid::None
             });
             if against_wall {
+                wall_sliding = true;
                 p.velocity.y = -0.12;
                 p.fall_distance = 0.0;
+                slide_dust_pos = Some([px, p.position.y + 0.4, pz]);
                 self.potions.effects.add(EffectInstance {
                     ambient: true,
                     visible: false,
                     ..EffectInstance::new("ec_ad:fall_negation", 30, 0)
                 });
             }
+        }
+        self.archies_dinosaurs.theri_claws_sliding = wall_sliding;
+        if let Some(spos) = slide_dust_pos
+            && self.world.game_time % 4 == 0
+        {
+            self.spawn_ec_ad_dust_pillar(spos, 0.08, 2, 0.35);
         }
 
         let armor_set = self.equipped_ec_ad_armor_set();
@@ -7814,7 +8182,8 @@ impl Game<'_> {
         }
     }
 
-    /// `BlockEntitySculkraptorEgg`: records the placing player's UUID so the hatched Sculkraptor tames to them.
+    /// `BlockEntitySculkraptorEgg` + `TotemBlock.setPlacedBy`: records egg ownership and spawns
+    /// `ec_ad:totem_on_place` + `ec_ad:totem_on_place_under` Bedrock emitters when placing a Totem.
     pub(in crate::game) fn on_ec_ad_player_placed_block(&mut self, pos: [i32; 3], item: &str) {
         if self.remote.is_none()
             && item == "ec_ad:sculkraptor_egg"
@@ -7823,6 +8192,21 @@ impl Game<'_> {
             self.archies_dinosaurs
                 .sculkraptor_egg_owners
                 .insert(pos, owner);
+        }
+        if totem_spec(item).is_some() {
+            let top = [
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]) + 0.85,
+                f64::from(pos[2]) + 0.5,
+            ];
+            let under = [
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]) + 0.1,
+                f64::from(pos[2]) + 0.5,
+            ];
+            self.spawn_ec_ad_bedrock("ec_ad:totem_on_place", top, self.yaw, 1.0);
+            self.spawn_ec_ad_bedrock("ec_ad:totem_on_place_under", under, self.yaw, 1.0);
+            self.spawn_ec_ad_dust_pillar(under, 0.25, 10, 0.7);
         }
     }
 
@@ -8067,6 +8451,477 @@ impl Game<'_> {
                 2 => self.shake_ec_ad_roar(at, radius, val, dur),
                 _ => self.shake_ec_ad_explosion(at, radius, val),
             }
+        }
+        self.tick_ec_ad_bedrock_particles();
+    }
+
+    /// Starts a timed 3D attachable animation clip (e.g., Lush Mace / Chorus Scythe spin or Bow release).
+    pub(in crate::game) fn start_ec_ad_attachable_action(&mut self, item: &str, max_ticks: u16) {
+        self.archies_dinosaurs.attachable_action = Some((item.to_owned(), 0, max_ticks.max(1)));
+    }
+
+    /// Returns `(action_timer_sec, sliding)` for `astemir::AttachableCtx` in first-person & third-person rendering.
+    pub(in crate::game) fn ec_ad_attachable_state(&self, item: &str, partial: f32) -> (f32, bool) {
+        let action_timer_sec = self
+            .archies_dinosaurs
+            .attachable_action
+            .as_ref()
+            .filter(|(active_item, _, _)| active_item == item)
+            .map_or(0.0, |(_, ticks, _)| (f32::from(*ticks) + partial) / 20.0);
+        let sliding = self.archies_dinosaurs.theri_claws_sliding && is_theri_claws(item);
+        (action_timer_sec, sliding)
+    }
+
+    /// Spawns one of Archie's Dinosaurs' 106 Bedrock `.particle.json` emitters via Horizon's
+    /// full Molang/curve/flipbook `ParticleEngine::spawn_bedrock_emitter` runtime.
+    pub(in crate::game) fn spawn_ec_ad_bedrock(
+        &mut self,
+        id: &str,
+        pos: [f64; 3],
+        yaw_deg: f32,
+        scale: f32,
+    ) {
+        let rot = glam::Quat::from_rotation_y((-yaw_deg).to_radians());
+        let _ = self.particles.spawn_bedrock_emitter(id, pos, rot, scale);
+    }
+
+    /// Spawns Archie's `DustPillarParticle` (`dust_pillar.json`: upward terrain-textured dust pillar
+    /// with `vx=gauss/30, vy=vy_base+gauss/2, vz=gauss/30, lifetime=20..40`) from the ground block below `pos`.
+    pub(in crate::game) fn spawn_ec_ad_dust_pillar(
+        &mut self,
+        pos: [f64; 3],
+        vy_base: f64,
+        count: usize,
+        spread: f64,
+    ) {
+        let bx = pos[0].floor() as i32;
+        let bz = pos[2].floor() as i32;
+        let mut by = (pos[1] - 0.1).floor() as i32;
+        let mut state = self.world.block(bx, by, bz);
+        if self.res.facts().is_air(state) {
+            by -= 1;
+            state = self.world.block(bx, by, bz);
+        }
+        if self.res.facts().is_air(state) {
+            return;
+        }
+        let Some((sprite, tint)) = self.particle_sprite(state, [bx, by, bz]) else {
+            return;
+        };
+        let options =
+            horizon_client::particles::ParticleOptions::block(ParticleType::DustPillar, sprite, tint);
+        let y_top = f64::from(by) + 1.02;
+        for _ in 0..count {
+            let r = self.particles.random();
+            let ox = (r.next_double() - 0.5) * 2.0 * spread;
+            let oz = (r.next_double() - 0.5) * 2.0 * spread;
+            self.particles
+                .add(&options, [pos[0] + ox, y_top, pos[2] + oz], [0.0, vy_base, 0.0]);
+        }
+    }
+
+    /// Drives all 106 `assets/ec_ad/particles/**/*.particle.json` Bedrock emitters and `DustPillarParticle`
+    /// bursts from dinosaur animation edges, ongoing movement/ambient loops, projectile trails, and Amber blocks.
+    fn tick_ec_ad_bedrock_particles(&mut self) {
+        use horizon_client::mobs::citadel::astemir::ec_ad_anim;
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let gt = self.world.game_time;
+        let mut live_ids: HashSet<u32> = HashSet::new();
+        let mut emitters: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
+        let mut dust_pillars: Vec<([f64; 3], f64, usize, f64)> = Vec::new();
+
+        for m in &self.mobs {
+            if !m.kind.id.starts_with("ec_ad:") || m.removed {
+                continue;
+            }
+            if m.position.distance_squared(ppos) > 1024.0 {
+                continue;
+            }
+            let yaw = m.body_yaw;
+            let ground_at = [m.position.x, m.position.y + 0.1, m.position.z];
+            let mid_at = [
+                m.position.x,
+                m.position.y + f64::from(m.kind.height) * 0.5,
+                m.position.z,
+            ];
+            let head_at = [
+                m.position.x,
+                m.position.y + f64::from(m.kind.height) * 0.85,
+                m.position.z,
+            ];
+
+            // Sculksaur death Bedrock emitters (`sculksaur_death_1..4` + `sculksaur_death_ground`).
+            if !m.alive() {
+                if m.kind.id == "ec_ad:sculksaur"
+                    && self.archies_dinosaurs.seen_dead_sculksaurs.insert(m.id)
+                {
+                    for id in [
+                        "ec_ad:sculksaur_death_1",
+                        "ec_ad:sculksaur_death_2",
+                        "ec_ad:sculksaur_death_3",
+                        "ec_ad:sculksaur_death_4",
+                    ] {
+                        emitters.push((id, mid_at, yaw, 1.0));
+                    }
+                    emitters.push(("ec_ad:sculksaur_death_ground", ground_at, yaw, 1.0));
+                    dust_pillars.push((ground_at, 0.35, 20, 2.2));
+                }
+                continue;
+            }
+
+            live_ids.insert(m.id);
+            let act = ec_ad_anim::active_action_id(m.extra.ints[3]);
+            let prev = self
+                .archies_dinosaurs
+                .seen_particle_actions
+                .insert(m.id, act)
+                .unwrap_or(0);
+            let baby = m.is_baby();
+            let scale = if baby { 0.55 } else { 1.0 };
+
+            // 1. Action-edge Bedrock emitters (fires once when each animation clip starts).
+            if act != 0 && act != prev {
+                match (m.kind.id.as_str(), act) {
+                    ("ec_ad:lushsaur", ec_ad_anim::LUSH_ROAR) => {
+                        emitters.push(("ec_ad:lushsaur_roar", head_at, yaw, scale));
+                        emitters.push(("ec_ad:lushsaur_roar_2", head_at, yaw, scale));
+                    }
+                    ("ec_ad:lushsaur", ec_ad_anim::LUSH_ATTACK3) => {
+                        emitters.push(("ec_ad:lushsaur_attack3", mid_at, yaw, scale));
+                        dust_pillars.push((ground_at, 0.3, 14, 1.8));
+                    }
+                    (
+                        "ec_ad:lushsaur",
+                        ec_ad_anim::LUSH_ATTACK4 | ec_ad_anim::LUSH_RUN_ATTACK,
+                    ) => {
+                        emitters.push(("ec_ad:lushsaur_charge_trail", ground_at, yaw, scale));
+                        emitters.push(("ec_ad:lushsaur_charge_trail_2", ground_at, yaw, scale));
+                        emitters.push(("ec_ad:lushsaur_charge_trail_3", ground_at, yaw, scale));
+                        dust_pillars.push((ground_at, 0.32, 16, 2.0));
+                    }
+                    ("ec_ad:lushsaur", ec_ad_anim::LUSH_DOWN | ec_ad_anim::LUSH_BURY) => {
+                        emitters.push(("ec_ad:lushsaur_down_ground", ground_at, yaw, scale));
+                        dust_pillars.push((ground_at, 0.25, 14, 1.6));
+                    }
+                    ("ec_ad:lushsaur", ec_ad_anim::LUSH_UP | ec_ad_anim::LUSH_EMERGE) => {
+                        emitters.push(("ec_ad:lushsaur_up", mid_at, yaw, scale));
+                        emitters.push(("ec_ad:lushsaur_up_ground", ground_at, yaw, scale));
+                        emitters.push(("ec_ad:lushsaur_up_ground_2", ground_at, yaw, scale));
+                        dust_pillars.push((ground_at, 0.38, 18, 1.9));
+                    }
+                    ("ec_ad:lushsaur", ec_ad_anim::LUSH_EAT) => {
+                        emitters.push(("ec_ad:lushsaur_eat", head_at, yaw, scale));
+                    }
+
+                    ("ec_ad:therimoss", ec_ad_anim::THERI_ATTACK1) => {
+                        emitters.push(("ec_ad:therimoss_attack_1", mid_at, yaw, scale));
+                        emitters.push(("ec_ad:therimoss_attack_2", mid_at, yaw, scale));
+                    }
+                    ("ec_ad:therimoss", ec_ad_anim::THERI_ATTACK2) => {
+                        emitters.push(("ec_ad:therimoss_beak_attack", head_at, yaw, scale));
+                        emitters.push(("ec_ad:therimoss_beak_attack_2", head_at, yaw, scale));
+                        emitters.push(("ec_ad:beak_attack", head_at, yaw, scale));
+                    }
+                    ("ec_ad:therimoss", ec_ad_anim::THERI_ATTACK3) => {
+                        emitters.push(("ec_ad:therimoss_ranged_attack", mid_at, yaw, scale));
+                    }
+                    ("ec_ad:therimoss", ec_ad_anim::THERI_EAT) => {
+                        emitters.push(("ec_ad:therimoss_eat", head_at, yaw, scale));
+                    }
+                    ("ec_ad:therimoss", ec_ad_anim::THERI_DOWN | ec_ad_anim::THERI_LAND) => {
+                        emitters.push(("ec_ad:therimoss_diging", ground_at, yaw, scale));
+                        dust_pillars.push((ground_at, 0.25, 12, 1.4));
+                    }
+
+                    ("ec_ad:obsidiceratops", ec_ad_anim::OBSIDI_AGRO) => {
+                        for id in [
+                            "ec_ad:obsidiceratops_agro_1",
+                            "ec_ad:obsidiceratops_agro_2",
+                            "ec_ad:obsidiceratops_agro_3",
+                            "ec_ad:obsidiceratops_agro_4",
+                        ] {
+                            emitters.push((id, head_at, yaw, scale));
+                        }
+                    }
+                    (
+                        "ec_ad:obsidiceratops",
+                        ec_ad_anim::OBSIDI_ATTACK1
+                        | ec_ad_anim::OBSIDI_ATTACK1_MOVE
+                        | ec_ad_anim::OBSIDI_ATTACK2,
+                    ) => {
+                        emitters.push(("ec_ad:obsidiceratops_attack", mid_at, yaw, scale));
+                        dust_pillars.push((ground_at, 0.3, 14, 1.7));
+                    }
+                    (
+                        "ec_ad:obsidiceratops",
+                        ec_ad_anim::OBSIDI_DRINK1 | ec_ad_anim::OBSIDI_DRINK2,
+                    ) => {
+                        emitters.push(("ec_ad:obsidiceratops_drink", head_at, yaw, scale));
+                    }
+                    ("ec_ad:obsidiceratops", ec_ad_anim::OBSIDI_EAT) => {
+                        emitters.push(("ec_ad:obsidiceratops_eat", head_at, yaw, scale));
+                        emitters.push(("ec_ad:obsidiceratops_eat_2", head_at, yaw, scale));
+                        emitters.push(("ec_ad:obsidiceratops_eat_3", head_at, yaw, scale));
+                    }
+
+                    ("ec_ad:coralosaur", ec_ad_anim::CORAL_WAKE) => {
+                        if baby {
+                            emitters.push(("ec_ad:coralosaurus_wake_b_1", ground_at, yaw, 1.0));
+                            emitters.push(("ec_ad:coralosaurus_wake_b_2", ground_at, yaw, 1.0));
+                        } else {
+                            for id in [
+                                "ec_ad:coralosaurus_wake_1",
+                                "ec_ad:coralosaurus_wake_2",
+                                "ec_ad:coralosaurus_wake_3",
+                                "ec_ad:coralosaurus_wake_4",
+                                "ec_ad:coralosaurus_wake_5",
+                            ] {
+                                emitters.push((id, ground_at, yaw, 1.0));
+                            }
+                        }
+                    }
+                    ("ec_ad:coralosaur", ec_ad_anim::CORAL_SPECIAL) => {
+                        if baby {
+                            emitters.push(("ec_ad:coralosaurus_roar_b", head_at, yaw, 1.0));
+                        } else {
+                            emitters.push(("ec_ad:coralosaurus_roar", head_at, yaw, 1.0));
+                            emitters.push(("ec_ad:coralosaurus_roar_2", head_at, yaw, 1.0));
+                        }
+                    }
+                    ("ec_ad:coralosaur", ec_ad_anim::CORAL_BUBBLES) => {
+                        emitters.push(("ec_ad:coralosaurus_breathable_bubbles", head_at, yaw, scale));
+                    }
+                    ("ec_ad:coralosaur", ec_ad_anim::CORAL_BURY) => {
+                        for id in [
+                            "ec_ad:coralosaurus_upwater",
+                            "ec_ad:coralosaurus_upwater_2",
+                            "ec_ad:coralosaurus_upwater_3",
+                            "ec_ad:coralosaurus_upwater_4",
+                            "ec_ad:coralosaurus_upwater_event",
+                        ] {
+                            emitters.push((id, mid_at, yaw, scale));
+                        }
+                    }
+
+                    ("ec_ad:chorusoatl", ec_ad_anim::CHORUS_SCREAM) => {
+                        for id in [
+                            "ec_ad:chorusoatl_scream_1",
+                            "ec_ad:chorusoatl_scream_2",
+                            "ec_ad:chorusoatl_scream_3",
+                            "ec_ad:chorusoatl_scream_4",
+                        ] {
+                            emitters.push((id, head_at, yaw, scale));
+                        }
+                    }
+                    (
+                        "ec_ad:chorusoatl",
+                        ec_ad_anim::CHORUS_ATTACK1 | ec_ad_anim::CHORUS_FLY_ATTACK,
+                    ) => {
+                        emitters.push(("ec_ad:chorusoatl_bite", head_at, yaw, scale));
+                    }
+                    ("ec_ad:chorusoatl", ec_ad_anim::CHORUS_ATTACK2) => {
+                        emitters.push(("ec_ad:chorusoatl_stomp", ground_at, yaw, scale));
+                        dust_pillars.push((ground_at, 0.3, 14, 1.7));
+                    }
+                    ("ec_ad:chorusoatl", ec_ad_anim::CHORUS_ATTACK3) => {
+                        emitters.push(("ec_ad:chorusoatl_spit", head_at, yaw, scale));
+                        emitters.push(("ec_ad:chorusoatl_spit_2", head_at, yaw, scale));
+                    }
+                    ("ec_ad:chorusoatl", ec_ad_anim::CHORUS_UP) => {
+                        emitters.push(("ec_ad:chorusoatl_take_off_1", ground_at, yaw, scale));
+                    }
+                    ("ec_ad:chorusoatl", ec_ad_anim::CHORUS_LAND) => {
+                        emitters.push(("ec_ad:chorusoatl_land", ground_at, yaw, scale));
+                        dust_pillars.push((ground_at, 0.28, 12, 1.6));
+                    }
+
+                    ("ec_ad:sculkraptor", ec_ad_anim::RAPTOR_RANGED) => {
+                        emitters.push(("ec_ad:sculkraptor_range_attack", head_at, yaw, scale));
+                    }
+
+                    ("ec_ad:sculksaur", ec_ad_anim::SCULK_SPAWN) => {
+                        emitters.push(("ec_ad:sculksaur_spawn", ground_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_spawn_2", ground_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_spawn_3", ground_at, yaw, 1.0));
+                        dust_pillars.push((ground_at, 0.4, 22, 2.2));
+                    }
+                    ("ec_ad:sculksaur", ec_ad_anim::SCULK_ROAR) => {
+                        emitters.push(("ec_ad:sculksaur_roar", head_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_roar_2", head_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_roar_3", head_at, yaw, 1.0));
+                    }
+                    ("ec_ad:sculksaur", ec_ad_anim::SCULK_EXPLOSION) => {
+                        emitters.push(("ec_ad:sculksaur_explosion_roar", head_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_explosion_ground", ground_at, yaw, 1.0));
+                        for id in [
+                            "ec_ad:sculksaur_explosion_2",
+                            "ec_ad:sculksaur_explosion_3",
+                            "ec_ad:sculksaur_explosion_4",
+                            "ec_ad:sculksaur_explosion_5",
+                            "ec_ad:sculksaur_explosion_6",
+                        ] {
+                            emitters.push((id, mid_at, yaw, 1.0));
+                        }
+                        dust_pillars.push((ground_at, 0.42, 24, 2.5));
+                    }
+                    (
+                        "ec_ad:sculksaur",
+                        ec_ad_anim::SCULK_TAIL_ATTACK | ec_ad_anim::SCULK_ATTACK,
+                    ) => {
+                        emitters.push(("ec_ad:sculksaur_tail", mid_at, yaw, 1.0));
+                        dust_pillars.push((ground_at, 0.32, 16, 2.0));
+                    }
+                    ("ec_ad:sculksaur", ec_ad_anim::SCULK_LISTEN) => {
+                        emitters.push(("ec_ad:sculksaur_listen", head_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_listen_2", head_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_listen_3", head_at, yaw, 1.0));
+                    }
+                    _ => {}
+                }
+            }
+
+            // 2. Ongoing ambient / locomotion Bedrock emitters (throttled per mob).
+            let phase = gt + i64::from(m.id);
+            let speed2 = m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z;
+            match m.kind.id.as_str() {
+                "ec_ad:lushsaur" => {
+                    if m.extra.sitting && phase % 30 == 0 {
+                        emitters.push(("ec_ad:lushsaur_rest", head_at, yaw, scale));
+                    } else if m.on_ground && speed2 > 0.04 && phase % 6 == 0 {
+                        emitters.push(("ec_ad:lushsaur_charge_trail", ground_at, yaw, scale));
+                    }
+                }
+                "ec_ad:therimoss" if phase % 50 == 0 => {
+                    emitters.push(("ec_ad:therimoss_flies", head_at, yaw, scale));
+                }
+                "ec_ad:obsidiceratops" if m.on_ground && speed2 > 0.035 && phase % 8 == 0 => {
+                    emitters.push(("ec_ad:obsidiceratops_run", ground_at, yaw, scale));
+                    emitters.push(("ec_ad:obsidiceratops_run_2", ground_at, yaw, scale));
+                    dust_pillars.push((ground_at, 0.2, 4, 0.9));
+                }
+                "ec_ad:coralosaur" => {
+                    let in_water = self
+                        .res
+                        .facts()
+                        .get(self.world.block(
+                            m.position.x.floor() as i32,
+                            m.position.y.floor() as i32,
+                            m.position.z.floor() as i32,
+                        ))
+                        .fluid
+                        == Fluid::Water;
+                    if (m.extra.sitting || m.extra.ints[0] == ec_ad_anim::CORAL_BURIED)
+                        && phase % 30 == 0
+                    {
+                        if baby {
+                            emitters.push(("ec_ad:coralosaurus_sleep_b", head_at, yaw, 1.0));
+                        } else {
+                            emitters.push(("ec_ad:coralosaurus_sleep", mid_at, yaw, 1.0));
+                            emitters.push(("ec_ad:coralosaurus_sleep_head", head_at, yaw, 1.0));
+                        }
+                    } else if in_water && speed2 > 0.008 && phase % 12 == 0 {
+                        if baby {
+                            emitters.push(("ec_ad:coralosaurus_swim_b", mid_at, yaw, 1.0));
+                        } else {
+                            emitters.push(("ec_ad:coralosaurus_swim", mid_at, yaw, 1.0));
+                            emitters.push(("ec_ad:coralosaurus_swim_2", mid_at, yaw, 1.0));
+                            emitters.push(("ec_ad:coralosaurus_swim_3", mid_at, yaw, 1.0));
+                        }
+                    }
+                    if in_water && m.extra.tame && phase % 24 == 0 {
+                        emitters.push(("ec_ad:coralosaurus_breathable_bubbles", head_at, yaw, scale));
+                    }
+                }
+                "ec_ad:sculksaur" => {
+                    if m.on_ground && speed2 > 0.035 && phase % 8 == 0 {
+                        emitters.push(("ec_ad:sculksaur_run_1", ground_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_run_2", ground_at, yaw, 1.0));
+                    } else if m.on_ground && speed2 > 0.006 && phase % 14 == 0 {
+                        emitters.push(("ec_ad:sculksaur_walk_1", ground_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_walk_2", ground_at, yaw, 1.0));
+                    } else if speed2 <= 0.006 && phase % 40 == 0 {
+                        emitters.push(("ec_ad:sculksaur_idle", mid_at, yaw, 1.0));
+                        emitters.push(("ec_ad:sculksaur_idle_2", head_at, yaw, 1.0));
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.archies_dinosaurs
+            .seen_particle_actions
+            .retain(|id, _| live_ids.contains(id));
+        if self.archies_dinosaurs.seen_dead_sculksaurs.len() > 64 {
+            self.archies_dinosaurs.seen_dead_sculksaurs.clear();
+        }
+
+        // 3. In-flight projectile Bedrock trails (`rib_bow_arrow_trail`, `chorusoatl_spit_projectile`,
+        //    `sculkraptor_projectile_1/2`).
+        if gt % 2 == 0 {
+            for proj in &self.creatures.projectiles {
+                let at = [proj.position.x, proj.position.y, proj.position.z];
+                match &proj.kind {
+                    horizon_client::projectiles::ProjectileKind::Arrow { .. } => {
+                        if let Some(a) = proj.arrow.as_ref()
+                            && !a.in_ground
+                            && a.fired_from_weapon
+                                .as_ref()
+                                .is_some_and(|w| &*w.item == "ec_ad:rib_bow")
+                        {
+                            emitters.push(("ec_ad:rib_bow_arrow_trail", at, 0.0, 1.0));
+                        }
+                    }
+                    horizon_client::projectiles::ProjectileKind::Thrown(t) => match t.id {
+                        "ec_ad:chorusoatl_spit" => {
+                            emitters.push(("ec_ad:chorusoatl_spit_projectile", at, 0.0, 1.0));
+                        }
+                        "ec_ad:sculkraptor_spit" => {
+                            emitters.push(("ec_ad:sculkraptor_projectile_1", at, 0.0, 1.0));
+                            emitters.push(("ec_ad:sculkraptor_projectile_2", at, 0.0, 1.0));
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            }
+        }
+
+        // 4. Ambient `ec_ad:amber` emitter on nearby Amber Blocks & Amber Ore (`ADParticles.AMBER`).
+        if gt % 20 == 0 {
+            let px = ppos.x.floor() as i32;
+            let py = ppos.y.floor() as i32;
+            let pz = ppos.z.floor() as i32;
+            let facts = self.res.facts();
+            let mut h = (gt as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (px as u64);
+            for _ in 0..16 {
+                h ^= h >> 30;
+                h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                h ^= h >> 27;
+                let ox = ((h & 15) as i32) - 7;
+                let oy = (((h >> 4) & 7) as i32) - 3;
+                let oz = (((h >> 8) & 15) as i32) - 7;
+                let bname = &*facts.get(self.world.block(px + ox, py + oy, pz + oz)).name;
+                if matches!(bname, "ec_ad:amber_block" | "ec_ad:amber_ore") {
+                    emitters.push((
+                        "ec_ad:amber",
+                        [
+                            f64::from(px + ox) + 0.5,
+                            f64::from(py + oy) + 0.5,
+                            f64::from(pz + oz) + 0.5,
+                        ],
+                        0.0,
+                        1.0,
+                    ));
+                }
+            }
+        }
+
+        for (id, at, yaw, scale) in emitters {
+            self.spawn_ec_ad_bedrock(id, at, yaw, scale);
+        }
+        for (at, vy, count, spread) in dust_pillars {
+            self.spawn_ec_ad_dust_pillar(at, vy, count, spread);
         }
     }
 
@@ -9060,6 +9915,12 @@ impl Game<'_> {
                     [tp.x, f64::from(pos[1]) + 1.1, tp.z],
                     0.4,
                     4,
+                );
+                self.spawn_ec_ad_bedrock(
+                    "ec_ad:totem_shine",
+                    [tp.x, f64::from(pos[1]) + 0.85, tp.z],
+                    0.0,
+                    1.0,
                 );
             }
         }
@@ -10096,5 +10957,36 @@ mod ec_ad_parity_tests {
             }
         }
         assert_eq!(ec_ad_dead_to_living_coral("minecraft:stone"), None);
+    }
+
+    #[test]
+    fn custom_template_structure_registers_and_decodes_all_7_worldgen_jsons() {
+        ensure_ec_ad_structure_processors();
+        let ty = horizon_world::worldgen::structure::mod_types::lookup_mod_structure_type(
+            "ec_ad:custom_template",
+        )
+        .expect("ec_ad:custom_template must be registered");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../horizon-mods/archies_dinosaurs/data/ec_ad/worldgen/structure");
+        for name in [
+            "amber_fossil",
+            "big_crater",
+            "coralosaur_nest",
+            "crater",
+            "lushsaur",
+            "obsidiceratops",
+            "therimoss",
+        ] {
+            let path = dir.join(format!("{name}.json"));
+            let raw = std::fs::read_to_string(&path).expect("structure json readable");
+            let val: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+            assert_eq!(
+                val["type"].as_str(),
+                Some("ec_ad:custom_template"),
+                "{name}.json type"
+            );
+            ty.prepare_config(&val)
+                .unwrap_or_else(|e| panic!("{name}.json prepare_config failed: {e}"));
+        }
     }
 }

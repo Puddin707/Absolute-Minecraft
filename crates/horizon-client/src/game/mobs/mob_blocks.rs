@@ -622,8 +622,12 @@ impl Game<'_> {
                         0.0
                     },
                     use_duration: mob.extra.ints[5].max(1) as f32,
-                    action_timer_sec: 0.0,
-                    sliding: false,
+                    action_timer_sec: if mob.extra.ints[7] >= 100 {
+                        ((mob.extra.ints[7] - 100) as f32 + alpha32) / 20.0
+                    } else {
+                        0.0
+                    },
+                    sliding: mob.extra.ints[7] == 2,
                     sneaking: mob.extra.crouching,
                     head_pitch: st.x_rot,
                     head_yaw: st.y_rot,

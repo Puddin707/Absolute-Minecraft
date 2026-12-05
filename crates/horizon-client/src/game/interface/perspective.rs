@@ -618,14 +618,19 @@ impl Game<'_> {
                 Some((dino_id << 4) | state)
             })
             .unwrap_or(0);
-        let attachable_pose =
-            if crouching && (velocity.x * velocity.x + velocity.z * velocity.z) > 0.01 {
-                2
-            } else if swinging {
-                1
-            } else {
-                0
-            };
+        let attachable_pose = if let Some((_, ticks, _)) =
+            self.archies_dinosaurs.attachable_action.as_ref()
+        {
+            100 + i32::from((*ticks).min(99))
+        } else if self.archies_dinosaurs.theri_claws_sliding
+            || (crouching && (velocity.x * velocity.x + velocity.z * velocity.z) > 0.01)
+        {
+            2
+        } else if swinging {
+            1
+        } else {
+            0
+        };
         let Some(m) = self.player_model.as_mut() else {
             return;
         };
