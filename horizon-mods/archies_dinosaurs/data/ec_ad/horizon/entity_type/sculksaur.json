@@ -12,5 +12,6 @@
                    "step":  "ec_ad:mob.sculksaur.step",
                    "hurt":  "ec_ad:mob.sculksaur.hurt",
                    "death":  "ec_ad:mob.sculksaur.death"
-               }
+               },
+    "shadow_radius":  1.6
 }

@@ -1553,7 +1553,8 @@ impl Game<'_> {
                 candidates.clear();
                 for (pos, &(ai, ci)) in list.iter().enumerate() {
                     let a = &tree.list[ai];
-                    if self.adv.progress.done(a) || self.adv.progress.has(&a.id, &a.criteria[ci].name)
+                    if self.adv.progress.done(a)
+                        || self.adv.progress.has(&a.id, &a.criteria[ci].name)
                     {
                         continue;
                     }
@@ -2811,7 +2812,12 @@ impl Game<'_> {
             self.adv.progress.criteria.remove(id);
         }
         for a in p.added {
-            list.retain(|o| o.id != a.id);
+            while let Some(existing) = list.iter().position(|o| o.id == a.id) {
+                list.remove(existing);
+                if existing < positions.len() {
+                    positions.remove(existing);
+                }
+            }
             let display = a.display.map(|d| adv::Display {
                 icon: self.remote_advancement_icon(d.icon),
                 title: tag_to_json(&d.title),
@@ -3971,6 +3977,68 @@ mod movement_predicate_tests {
             failures.is_empty(),
             "actual movement predicate mismatches: {failures:?}"
         );
+    }
+
+    #[test]
+    fn remote_advancements_replace_preserves_positions_alignment() {
+        use horizon_protocol::packets::play::{Advancement, UpdateAdvancements};
+
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            let entry = |id: &str, parent: Option<&str>, x: f32, y: f32| Advancement {
+                id: id.into(),
+                parent: parent.map(Into::into),
+                display: None,
+                x,
+                y,
+                requirements: vec![vec!["done".into()]],
+                telemetry: false,
+            };
+            game.remote_advancements(UpdateAdvancements {
+                reset: true,
+                added: vec![
+                    entry("minecraft:story/root", None, 0.0, 0.0),
+                    entry(
+                        "minecraft:story/mine_stone",
+                        Some("minecraft:story/root"),
+                        1.0,
+                        2.0,
+                    ),
+                    entry("ec_ad:root", None, 0.0, 0.0),
+                    entry("ec_ad:spot_lushsaur", Some("ec_ad:root"), 3.0, 4.0),
+                ],
+                removed: vec![],
+                progress: vec![],
+                show: false,
+            });
+            // Incremental update replacing an existing advancement must remove its old position
+            // too, so subsequent entries (like `ec_ad:spot_lushsaur`) keep their exact coordinates.
+            game.remote_advancements(UpdateAdvancements {
+                reset: false,
+                added: vec![entry(
+                    "minecraft:story/mine_stone",
+                    Some("minecraft:story/root"),
+                    1.5,
+                    2.5,
+                )],
+                removed: vec![],
+                progress: vec![],
+                show: false,
+            });
+            let pos = game.adv.positions.as_ref().expect("remote positions");
+            assert_eq!(game.adv.tree.list.len(), 4);
+            assert_eq!(pos.len(), 4);
+            let idx_of = |id: &str| {
+                game.adv
+                    .tree
+                    .list
+                    .iter()
+                    .position(|a| a.id == id)
+                    .expect(id)
+            };
+            assert_eq!(pos[idx_of("minecraft:story/root")], (0.0, 0.0));
+            assert_eq!(pos[idx_of("ec_ad:spot_lushsaur")], (3.0, 4.0));
+            assert_eq!(pos[idx_of("minecraft:story/mine_stone")], (1.5, 2.5));
+        });
     }
 }
 

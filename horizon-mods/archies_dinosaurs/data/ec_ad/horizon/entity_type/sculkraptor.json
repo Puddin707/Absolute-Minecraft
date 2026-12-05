@@ -11,5 +11,6 @@
                    "step":  "ec_ad:mob.sculkraptor.step",
                    "hurt":  "ec_ad:mob.sculkraptor.hurt",
                    "death":  "ec_ad:mob.sculkraptor.death"
-               }
+               },
+    "shadow_radius":  0.55
 }

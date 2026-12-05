@@ -1,1 +1,26 @@
-{ "template": "minecraft:stone" }
+{
+  "template": "minecraft:white_glazed_terracotta",
+  "properties": {
+    "hardness": 0.5,
+    "occludes": false,
+    "sounds": "minecraft:stone"
+  },
+  "shapes": {
+    "default": [[0.0625, 0.0, 0.0625, 0.9375, 1.0, 0.9375]]
+  },
+  "state_properties": {
+    "powered": { "type": "boolean" },
+    "waterlogged": { "type": "boolean" }
+  },
+  "default_state": {
+    "powered": "false",
+    "waterlogged": "false"
+  },
+  "state_light": {
+    "property": "powered",
+    "values": {
+      "false": 0,
+      "true": 5
+    }
+  }
+}

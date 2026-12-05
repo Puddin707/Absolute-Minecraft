@@ -1609,11 +1609,11 @@ pub const BUILTIN: &[Def] = &[
         "ec_ad:textures/entity/lushsaur.png",
         A::Quadruped,
         [
-            "ec_ad:lushsaur.idle",
-            "ec_ad:lushsaur.hurt",
-            "ec_ad:lushsaur.death"
+            "ec_ad:mob.lushsaur.idle",
+            "ec_ad:mob.lushsaur.hurt",
+            "ec_ad:mob.lushsaur.death"
         ],
-        Some("entity.polar_bear.step"),
+        Some("ec_ad:mob.lushsaur.step"),
         Baby::Scale(1.0, None)
     ),
     def!(
@@ -1623,11 +1623,11 @@ pub const BUILTIN: &[Def] = &[
         "ec_ad:textures/entity/therimoss.png",
         A::Quadruped,
         [
-            "ec_ad:therimoss.idle",
-            "ec_ad:therimoss.hurt",
-            "ec_ad:therimoss.death"
+            "ec_ad:mob.therimoss.idle",
+            "ec_ad:mob.therimoss.hurt",
+            "ec_ad:mob.therimoss.death"
         ],
-        Some("ec_ad:therimoss.step"),
+        Some("ec_ad:mob.therimoss.step"),
         Baby::Scale(1.0, None)
     ),
     def!(
@@ -1637,11 +1637,11 @@ pub const BUILTIN: &[Def] = &[
         "ec_ad:textures/entity/obsidiceratops.png",
         A::Quadruped,
         [
-            "ec_ad:obsidiceratops.idle",
-            "ec_ad:obsidiceratops.hurt",
-            "ec_ad:obsidiceratops.death"
+            "ec_ad:mob.obsidiceratops.idle",
+            "ec_ad:mob.obsidiceratops.hurt",
+            "ec_ad:mob.obsidiceratops.death"
         ],
-        Some("ec_ad:obsidiceratops.step"),
+        Some("ec_ad:mob.obsidiceratops.step"),
         Baby::Scale(1.0, None)
     ),
     def!(
@@ -1651,11 +1651,11 @@ pub const BUILTIN: &[Def] = &[
         "ec_ad:textures/entity/sculkraptor.png",
         A::Quadruped,
         [
-            "ec_ad:sculkraptor.idle",
-            "ec_ad:sculkraptor.hurt",
-            "ec_ad:sculkraptor.death"
+            "ec_ad:mob.sculkraptor.idle",
+            "ec_ad:mob.sculkraptor.hurt",
+            "ec_ad:mob.sculkraptor.death"
         ],
-        Some("ec_ad:sculkraptor.step"),
+        Some("ec_ad:mob.sculkraptor.step"),
         Baby::Scale(1.0, None)
     ),
     def!(
@@ -1665,11 +1665,11 @@ pub const BUILTIN: &[Def] = &[
         "ec_ad:textures/entity/sculksaur.png",
         A::Quadruped,
         [
-            "ec_ad:sculksaur.idle",
-            "ec_ad:sculksaur.hurt",
-            "ec_ad:sculksaur.death"
+            "ec_ad:mob.sculksaur.idle",
+            "ec_ad:mob.sculksaur.hurt",
+            "ec_ad:mob.sculksaur.death"
         ],
-        Some("ec_ad:sculksaur.step"),
+        Some("ec_ad:mob.sculksaur.step"),
         Baby::None
     ),
     def!(
@@ -1679,9 +1679,9 @@ pub const BUILTIN: &[Def] = &[
         "ec_ad:textures/entity/coralosaur.png",
         A::Quadruped,
         [
-            "ec_ad:coralosaur.idle",
-            "ec_ad:coralosaur.hurt",
-            "ec_ad:coralosaur.death"
+            "ec_ad:mob.coralosaur.idle",
+            "ec_ad:mob.coralosaur.hurt",
+            "ec_ad:mob.coralosaur.death"
         ],
         None,
         Baby::Scale(1.0, None)
@@ -1693,11 +1693,11 @@ pub const BUILTIN: &[Def] = &[
         "ec_ad:textures/entity/chorusoatl.png",
         A::Quadruped,
         [
-            "ec_ad:chorusoatl.idle",
-            "ec_ad:chorusoatl.hurt",
-            "ec_ad:chorusoatl.death"
+            "ec_ad:mob.chorusoatl.idle",
+            "ec_ad:mob.chorusoatl.hurt",
+            "ec_ad:mob.chorusoatl.death_ground"
         ],
-        Some("ec_ad:chorusoatl.step"),
+        Some("ec_ad:mob.chorusoatl.step_heavy"),
         Baby::Scale(1.0, None)
     ),
 ];
@@ -1916,7 +1916,7 @@ impl Def {
             // WaterAnimal.handleAirSupply: it dries out on land; Nautilus's
             // does the same. Dolphin.handleAirSupply is empty, so a dolphin
             // takes LivingEntity.baseTick's air like a land mob.
-            needs_water: (aquatic && s != S::Dolphin) || s == S::Nautilus,
+            needs_water: (aquatic && !matches!(s, S::Dolphin | S::Coralosaur)) || s == S::Nautilus,
             water_sensitive: matches!(s, S::Enderman | S::Blaze | S::SnowGolem | S::Strider),
             animal: !matches!(s, S::Bat | S::SulfurCube | S::Mannequin)
                 && !self.hostile_class()

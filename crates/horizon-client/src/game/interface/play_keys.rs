@@ -188,11 +188,21 @@ impl Game<'_> {
                 let slot = (key as u32).wrapping_sub(KeyCode::Digit1 as u32) as usize;
                 self.close_emote_wheel(Some(slot));
             }
-            // key.quickActions: only open if a datapack provides dialog actions.
+            // Archie's Dinosaurs active armor set ability keybind (`R`).
+            KeyCode::KeyR if self.screen == Screen::Playing => {
+                self.trigger_ec_ad_armor_ability();
+            }
+            // key.quickActions / Archie's Dinosaurs mounted primary attack (`G`).
             KeyCode::KeyG if self.screen == Screen::Playing => {
-                if self.has_quick_actions() {
+                if self.is_riding_ec_ad_mount() {
+                    self.trigger_ec_ad_mount_attack(false);
+                } else if self.has_quick_actions() {
                     self.open_quick_actions();
                 }
+            }
+            // Archie's Dinosaurs mounted special attack (`V`, only while riding an ec_ad mount).
+            KeyCode::KeyV if self.screen == Screen::Playing && self.is_riding_ec_ad_mount() => {
+                self.trigger_ec_ad_mount_attack(true);
             }
             KeyCode::Slash if self.screen == Screen::Playing => self.open_chat_method("/"),
             // key.toggleGui is a KeyMapping: it clicks only with no screen open.

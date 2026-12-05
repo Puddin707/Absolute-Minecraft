@@ -55,6 +55,9 @@ impl Game<'_> {
             C::CustomPayload(p) if p.channel == horizon_protocol::curios_sync::CHANNEL => {
                 self.remote_curios_sync(&p.data);
             }
+            C::CustomPayload(p) if p.channel == "ec_ad:ui" => {
+                self.remote_ec_ad_ui(&p.data);
+            }
             // PingDebugMonitor.onPongReceived.
             C::PongResponse(p) => {
                 let delay = self.debug_millis() - p.time;

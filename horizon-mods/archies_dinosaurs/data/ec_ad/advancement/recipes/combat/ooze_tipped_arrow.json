@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:ooze_tipped_arrow"
+        "recipes": "ec_ad:ooze_tipped_arrow"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

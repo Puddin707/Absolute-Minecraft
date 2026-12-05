@@ -9,7 +9,7 @@
   },
   "display": {
     "announce_to_chat": false,
-    "background": "ec_ad:textures/gui/back.png",
+    "background": "ec_ad:gui/back",
     "description": {
       "translate": "advancement.root.desc"
     },

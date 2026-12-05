@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:chorusoatl_leggings"
+        "recipes": "ec_ad:chorusoatl_leggings"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

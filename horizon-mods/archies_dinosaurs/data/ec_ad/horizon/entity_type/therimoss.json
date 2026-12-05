@@ -19,5 +19,6 @@
                    "step":  "ec_ad:mob.therimoss.step",
                    "hurt":  "ec_ad:mob.therimoss.hurt",
                    "death":  "ec_ad:mob.therimoss.death"
-               }
+               },
+    "shadow_radius":  1.25
 }

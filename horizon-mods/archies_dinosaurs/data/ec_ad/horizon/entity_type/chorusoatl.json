@@ -18,5 +18,6 @@
                    "step":  "ec_ad:mob.chorusoatl.step_heavy",
                    "hurt":  "ec_ad:mob.chorusoatl.hurt",
                    "death":  "ec_ad:mob.chorusoatl.death_ground"
-               }
+               },
+    "shadow_radius":  1.5
 }

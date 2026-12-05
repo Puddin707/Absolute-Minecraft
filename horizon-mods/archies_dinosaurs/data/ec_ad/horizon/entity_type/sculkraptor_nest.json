@@ -4,5 +4,6 @@
                        "minecraft:max_health":  60,
                        "minecraft:movement_speed":  0,
                        "minecraft:knockback_resistance":  1
-                   }
+                   },
+    "shadow_radius":  0.75
 }

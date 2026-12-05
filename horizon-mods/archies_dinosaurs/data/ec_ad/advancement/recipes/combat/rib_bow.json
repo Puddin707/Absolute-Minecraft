@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:rib_bow"
+        "recipes": "ec_ad:rib_bow"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

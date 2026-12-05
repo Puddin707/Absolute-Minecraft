@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:amber_bricks_from_amber_block_stonecutting"
+        "recipes": "ec_ad:amber_bricks_from_amber_block_stonecutting"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

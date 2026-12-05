@@ -530,14 +530,19 @@ impl Game<'_> {
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
         let mut session = merchant::Session::new(offers, false);
         session.origin = origin;
-        self.open_merchant_state(MerchantState {
+        let state = MerchantState {
             session: Box::new(session),
             scroll: 0,
             dragging: false,
             focused: None,
             mob: None,
             name: Some(name),
-        });
+        };
+        if let Some(conn) = self.lan_acting {
+            self.lan_open_merchant(conn, state);
+        } else {
+            self.open_merchant_state(state);
+        }
     }
     fn open_merchant_state(&mut self, state: MerchantState) {
         let mut s = Station::new_kind(Kind::Merchant, [0, 0, 0]);

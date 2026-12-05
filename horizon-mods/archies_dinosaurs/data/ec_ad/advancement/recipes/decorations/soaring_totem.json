@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:soaring_totem"
+        "recipes": "ec_ad:soaring_totem"
       },
       "trigger": "minecraft:recipe_unlocked"
     },

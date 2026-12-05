@@ -1,1 +1,19 @@
-{ "template": "minecraft:turtle_egg" }
+{
+    "template":  "minecraft:turtle_egg",
+    "properties":  {
+                       "hardness":  0.5,
+                       "occludes":  false
+                   },
+    "shapes":  {
+                   "default":  [
+                                   [
+                                       0.0625,
+                                       0,
+                                       0.0625,
+                                       0.9375,
+                                       1,
+                                       0.9375
+                                   ]
+                               ]
+               }
+}

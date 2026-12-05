@@ -1,0 +1,872 @@
+<root badges="info">
+    <category id="introduction" no-markers="true">
+        <page src="infos/1">
+            <label x="308" y="32" w="190" color="#573d19">
+                Chào mừng đến với Archie's Dino Mod!
+                Đây là cẩm nang giúp bạn tìm hiểu mọi thứ
+                về các loài khủng long mới trong thế giới!
+            </label>
+            <label x="368" y="95" w="120" color="#573d19">
+                Để tra cứu, hãy di chuột và nhấn vào
+                bất kỳ hình nào có viền trắng.
+            </label>
+            <label x="368" y="165" w="130" color="#573d19">
+                Để mở thẳng trang của một loài khủng long,
+                hãy nhấn vào các thẻ mục bên phải!
+            </label>
+            <label x="368" y="230" w="120" color="#573d19">
+                Nhấn <b><keybind id="key.keyboard.escape"/></b>
+                để đóng cuốn sách hướng dẫn!
+            </label>
+        </page>
+        <page src="infos/2">
+            <label x="75" y="49" w="190" color="#573d19" align="center">
+                Không ai biết thứ gì đã rơi từ bầu trời đêm đó.
+                Chỉ biết rằng các mảnh hổ phách luôn ấm nóng.
+                Như thể có sinh vật vẫn còn sống bên trong.
+            </label>
+            <label x="58" y="168" w="220" color="#573d19">
+                Hãy tìm những hố thiên thạch cháy xém nơi các
+                sinh vật lang thang, và những bộ xương cổ đại
+                ở sa mạc, vùng đất xấu. Nơi hổ phách rơi xuống,
+                thứ gì đó cổ xưa đang ẩn náu gần đó.
+            </label>
+            <label x="374" y="50" w="140" color="#573d19">
+                Đào quặng và giữ một mảnh hổ phách bên người.
+                Các loài khủng long bị thu hút bởi nó.
+                Người mang hổ phách không bao giờ phải tìm lâu.
+            </label>
+            <label x="304" y="122" w="210" color="#573d19">
+                Archie trả giá rất hậu cho mỗi mảnh hổ phách bạn mang tới.
+                Ông nói để phục vụ nghiên cứu. Hổ phách tinh chế
+                có thể cắt và xây dựng như đá nếu bạn còn dư.
+            </label>
+            <label x="304" y="178" w="148" color="#573d19">
+                Và thêm một điều nữa. Ai thực sự tinh thông một
+                loài sinh vật sẽ biết cách đúc tượng nó bằng hổ phách.
+            </label>
+            <label x="304" y="230" w="148" color="#573d19">
+                Họ gọi đó là Vật Tổ (Totem). Bằng chứng rằng bạn
+                không săn bắn, không giam cầm, mà đã chinh phục được nó.
+            </label>
+        </page>
+    </category>
+    <category id="lushsaur">
+        <page src="infos/1">
+            <container popup="popups/1" hover-animation="scale" x="63" y="63" w="140" h="70">
+                <image src="images/1" absolute="true" w="576" h="320"/>
+            </container>
+            <label hex="#573d19" x="81" y="48">Ăn cỏ</label>
+            <label hex="#573d19" x="236" y="48">Quần xã</label>
+            <label hex="#947546" x="243" y="106" align="center" scale="0.7">Hang Thạch Nhũ</label>
+            <label hex="#947546" x="209" y="166" align="center" scale="0.7">Hang Tươi Tốt</label>
+            <label hex="#573d19" x="244" y="133">Rơi ra</label>
+            <label hex="#947546" x="248" y="170" align="center" scale="0.7" w="24">Lõi Tươi Tốt</label>
+            <label hex="#573d19" x="60" y="204" w="214">
+                Lushsaur là loài ăn cỏ ẩn dật sống trong Hang Tươi Tốt và Hang Thạch Nhũ.
+                Nó ngụy trang hòa vào môi trường khi nghỉ ngơi, chỉ lộ diện trước những ai
+                giành được lòng tin của nó.
+            </label>
+            <label hex="#573d19" x="343" y="70" w="170">Tàng hình khi nghỉ ngơi. Khi đã thuần hóa sẽ tắt kỹ năng này.</label>
+            <label hex="#573d19" x="372" y="103" w="130">Đập đuôi để đẩy lùi kẻ thù ở gần.</label>
+            <label hex="#573d19" x="345" y="130" w="155">Lao húc mục tiêu kết hợp chuỗi đòn đánh tiếp theo.</label>
+            <label hex="#573d19" x="370" y="162" w="170">Tỷ lệ cao phản xạ lại các đòn bắn tầm xa.</label>
+            <label hex="#573d19" x="344" y="192" w="170">Cú húc đầu gây choáng và phá vỡ địa hình.</label>
+            <label hex="#573d19" x="369" y="222" w="170">Quật đuôi diện rộng hất văng kẻ địch.</label>
+        </page>
+        <page src="infos/2">
+            <label hex="#573d19" x="65" y="55" w="165">
+                Lushsaur chỉ chịu tiếp nhận nếu bạn đủ kiên nhẫn.
+            </label>
+            <label hex="#573d19" x="65" y="88" w="125">
+                Hãy liên tục cho nó ăn Quả Mọng Phát Sáng cho đến khi nó chấp nhận bạn.
+            </label>
+            <label hex="#573d19" x="65" y="145" w="210">
+                Nó sẽ không phản hồi khi đang ngụy trang hoặc đang né tránh nguy hiểm.
+            </label>
+            <label hex="#573d19" x="60" y="230" w="214">
+                Khi đã thuần hóa, nó trở nên điềm tĩnh thay vì cảnh giác,
+                bạn có thể tương tác an toàn với nó.
+            </label>
+            <label hex="#573d19" x="305" y="48" w="210">
+                Nhân giống bằng cách cho hai con Lushsaur trưởng thành đã thuần hóa ăn Quả Mọng Phát Sáng.
+                Nó sẽ đẻ trứng xuống đất. Bạn có thể nhặt trứng bằng cách nhấn chuột phải.
+                Trứng Lushsaur rất bền và chỉ cần đặt trên khối cỏ hoặc rêu để nở.
+            </label>
+            <label hex="#573d19" x="389" y="125" w="130">
+                Thời gian ấp sẽ nhanh hơn khi có Lushsaur trưởng thành ở gần.
+                <br/><br/>
+                Khi nở, cho ăn Quả Mọng Phát Sáng để lớn nhanh hơn.
+            </label>
+            <label hex="#573d19" x="320" y="210" w="140">
+                Khi trưởng thành, Lushsaur sẽ rụng Lõi Tươi Tốt
+                và mọc lại từ từ theo thời gian.
+            </label>
+        </page>
+        <page src="infos/3">
+            <container popup="popups/3" hover-animation="scale" x="317" y="102" w="34" h="34">
+                <image src="images/2"
+                       src-x="317" src-y="102"
+                       texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:lush_mace" x="296" y="97">
+                        <label x="58" scale="0.8"><b>Chùy Tươi Tốt</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+            <container popup="popups/4" hover-animation="scale" x="337" y="260" w="142" h="43">
+                <image src="images/2"
+                       src-x="337" src-y="260"
+                       texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:lushsaur_helmet" x="296" y="25">
+                        <label x="58" scale="0.8"><b>Mũ Lushsaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:lushsaur_chestplate" x="296" y="96">
+                        <label x="58" scale="0.8"><b>Áo Giáp Lushsaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:lushsaur_leggings" x="296" y="167">
+                        <label x="58" scale="0.8"><b>Quần Giáp Lushsaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:lushsaur_boots" x="296" y="238">
+                        <label x="58" scale="0.8"><b>Ủng Lushsaur</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+            <label hex="#573d19" x="60" y="54" w="214">
+                Sau khi thuần hóa, Lushsaur không còn tàng hình nữa.
+                Thay vào đó nó sẽ ngủ và thức định kỳ, luôn hiện rõ hình dáng.
+            </label>
+            <label hex="#573d19" x="60" y="105" w="214">
+                Có thể gắn yên và cưỡi Lushsaur xuyên hang động.
+                Đòn tấn công của nó phá được khối đá, giúp mở lối đi riêng.
+            </label>
+            <label hex="#573d19" x="61" y="165" w="200" align="center">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_primary_attack"/></u> →</color>
+                Húc đầu
+                <color hex="#947546">(phá địa hình)</color>
+            </label>
+            <label hex="#573d19" x="61" y="195" w="200" align="center">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_special_attack"/></u> →</color>
+                Quật đuôi
+                <color hex="#947546">(đẩy lùi / phá cây cối)</color>
+            </label>
+            <label hex="#573d19" x="58" y="230" w="224">
+                Cho ăn Quả Mọng Phát Sáng khi đang cưỡi
+                để tăng tốc độ tạm thời.
+            </label>
+            <label hex="#573d19" x="305" y="54" w="210">
+                Chùy Tươi Tốt được chế tạo từ Lõi Tươi Tốt
+                thu được khi nuôi hoặc đánh bại Lushsaur.
+            </label>
+            <container x="360" y="100">
+                <label hex="#573d19">Xoay Chùy <color hex="#947546">(30s ⌚)</color></label>
+                <label hex="#947546" y="10" w="150"><u><keybind id="key.use"/></u> →</label>
+                <label hex="#573d19" align="left" x="75" y="10" w="80">
+                    Hất văng toàn bộ sinh vật xung quanh.
+                </label>
+            </container>
+            <label hex="#573d19" x="305" y="156" w="210">
+                Bạn có thể chế tạo bộ giáp Lushsaur bằng Lõi Tươi Tốt.
+            </label>
+            <container x="315" y="180">
+                <label hex="#947546" w="180">→ Hiệu ứng cả bộ:</label>
+                <label hex="#573d19" x="12" y="10">Nhận Kháng Sát Thương I</label>
+                <label hex="#947546" y="25" w="180">→ Đặc biệt: <color hex="#573d19">Ngụy Trang</color></label>
+                <label hex="#573d19" x="12" y="35" w="170">
+                    Ngồi lén di chuyển giúp quái bỏ qua bạn.
+                    Đứng yên sẽ tàng hình hoàn toàn.
+                </label>
+            </container>
+        </page>
+    </category>
+    <category id="therimoss">
+        <page src="infos/1">
+            <container popup="popups/1" hover-animation="scale" x="63" y="63" w="70" h="90">
+                <image src="images/1" absolute="true" w="576" h="320" y="10"/>
+            </container>
+            <label hex="#573d19" x="81" y="58">Ăn cỏ</label>
+            <label hex="#573d19" x="158" y="58">Quần xã</label>
+            <label hex="#947546" x="172" y="115" align="center" scale="0.85">Rừng Rậm</label>
+            <label hex="#573d19" x="222" y="71">Rơi ra</label>
+            <label hex="#947546" x="236" y="90" align="center" scale="0.7" w="28">Vuốt Rêu</label>
+            <label hex="#573d19" x="60" y="180" w="214">
+                Therimoss là gã khổng lồ chậm rãi, cao lớn sống sâu trong rừng rậm.
+                Nó bình thản băng qua tán lá, đôi khi tựa vào thân cây hoặc leo
+                nửa chừng để nhìn xuống thế giới bên dưới.
+            </label>
+            <label hex="#573d19" x="360" y="59" w="160">
+                Có thể nhảy vọt từ mặt đất lên ngọn cây.
+            </label>
+            <label hex="#573d19" x="376" y="96" w="160">
+                Leo cây và xé toạc tán lá cản đường.
+            </label>
+            <label hex="#573d19" x="362" y="129" w="160">
+                Đòn giáng nặng nề nhấn chìm mục tiêu.
+            </label>
+            <label hex="#573d19" x="372" y="164" w="160">
+                Liên hoàn cào ba nhát ở cự ly gần.
+            </label>
+            <label hex="#573d19" x="355" y="198" w="160">
+                Ném khối đất gây sát thương tầm xa.
+            </label>
+            <label hex="#573d19" x="358" y="227" w="160">
+                Cẩn thận khi chặt gỗ, nó rất ghét nạn phá rừng.
+            </label>
+        </page>
+        <page src="infos/2">
+            <label hex="#573d19" x="60" y="54" w="214">
+                Therimoss chỉ để mắt tới những lễ vật lớn.
+                Hãy xây một kim tự tháp 4x4 <color hex="#947546">(20 khối)</color>
+                hoàn toàn bằng khối thức ăn để thu hút nó.
+            </label>
+            <label hex="#573d19" x="168" y="110" w="130">
+                <color hex="#947546">•</color> Dưa Hấu<br/>
+                <color hex="#947546">•</color> Bí Ngô<br/>
+                <color hex="#947546">•</color> Bánh Kem<br/>
+                <color hex="#947546">•</color> Khối Tre<br/>
+                <color hex="#947546">•</color> Lá Đỗ Quyên<br/>
+                <color hex="#947546">•</color> Khối Nấm
+            </label>
+            <label hex="#573d19" x="60" y="212" w="214">
+                Khi nó bắt đầu ăn, hãy tiếp tục cho nó ăn Tre để thuần hóa.
+                Mỗi lần đều có tỷ lệ thành công, đòi hỏi sự kiên nhẫn.
+            </label>
+            <label hex="#573d19" x="305" y="54" w="210">
+                Nhân giống bằng cách cho hai con Therimoss trưởng thành đã thuần hóa ăn Tre.
+            </label>
+            <label hex="#573d19" x="365" y="154" w="150">
+                Trứng sẽ được đẻ xuống đất và có thể nhặt lên bằng cách tương tác.
+                Trứng Therimoss rất dễ nở, không cần điều kiện đặc biệt.
+            </label>
+            <label hex="#573d19" x="305" y="214" w="150">
+                Khi nở, cho Therimoss con ăn các loại thức ăn trong kim tự tháp để lớn nhanh hơn.
+            </label>
+        </page>
+        <page src="infos/3">
+            <label hex="#573d19" x="145" y="48" w="130">
+                Khi thuần hóa, Therimoss trở nên hiền hòa và nghe lời.
+            </label>
+            <label hex="#573d19" x="145" y="88" w="130">
+                Đây là thú cưỡi thám hiểm cực mạnh qua địa hình hiểm trở.
+            </label>
+            <label hex="#573d19" x="60" y="150" w="214" align="center">
+                <color hex="#947546"><u><keybind id="key.jump"/></u> →</color> Nhảy vọt lên ngọn cây.
+            </label>
+            <label hex="#573d19" x="60" y="170" w="220" align="center">
+                <color hex="#947546"><u>Leo</u> →</color>
+                Trèo cây và dọn tán lá theo điều khiển.
+            </label>
+            <label hex="#573d19" x="60" y="200" w="200" align="center">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_primary_attack"/></u> →</color>
+                Liên hoàn cào ba nhát tầm gần.
+            </label>
+            <label hex="#573d19" x="60" y="230" w="220" align="center">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_special_attack"/></u> →</color>
+                Ném khối đất vào kẻ thù gần nhất.
+            </label>
+            <label hex="#573d19" x="305" y="48" w="210">
+                Vuốt Theri được chế từ Vuốt Rêu thu bằng cách
+                dùng kéo cắt Therimoss hoặc đánh bại nó.
+            </label>
+            <label hex="#573d19" x="305" y="148" w="210">
+                Khi rơi sát vách tường, bạn có thể trượt xuống an toàn.
+            </label>
+            <label hex="#573d19" x="305" y="184" w="210">
+                Bạn có thể chế tạo bộ giáp Therimoss từ Vuốt Rêu.
+            </label>
+            <container x="315" y="212">
+                <label hex="#947546" w="180">→ Hiệu ứng cả bộ:</label>
+                <label hex="#573d19" x="12" y="10">Giảm tốc độ tiêu hao độ đói.</label>
+                <label hex="#947546" y="25" w="180">→ Đặc biệt: <color hex="#573d19">Thần Tốc</color> (10s ⌚)</label>
+                <label hex="#573d19" x="12" y="35" w="170">
+                    Nhấn <color hex="#947546"><u><keybind id="ec_ad.armor"/></u></color> để bứt tốc mạnh mẽ.
+                </label>
+            </container>
+            <container popup="popups/3" hover-animation="scale" x="317" y="102" w="180" h="35">
+                <image src="images/2" src-x="317" src-y="102" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:theri_claw_iron" x="296" y="27">
+                        <label x="58" scale="0.8"><b>Vuốt Theri Sắt</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:theri_claw_copper" x="296" y="98">
+                        <label x="58" scale="0.8"><b>Vuốt Theri Đồng</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:theri_claw_gold" x="296" y="169">
+                        <label x="58" scale="0.8"><b>Vuốt Theri Vàng</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:theri_claw_diamond" x="296" y="238">
+                        <label x="58" scale="0.8"><b>Vuốt Theri Kim Cương</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+            <container popup="popups/4" hover-animation="scale" x="337" y="260" w="142" h="43">
+                <image src="images/2" src-x="337" src-y="260" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:therimoss_helmet" x="296" y="27">
+                        <label x="58" scale="0.8"><b>Mũ Therimoss</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:therimoss_chestplate" x="296" y="98">
+                        <label x="58" scale="0.8"><b>Áo Giáp Therimoss</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:therimoss_leggings" x="296" y="169">
+                        <label x="58" scale="0.8"><b>Quần Giáp Therimoss</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:therimoss_boots" x="296" y="240">
+                        <label x="58" scale="0.8"><b>Ủng Therimoss</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+        </page>
+    </category>
+    <category id="coralosaur">
+        <page src="infos/1">
+            <container popup="popups/1" hover-animation="scale" x="63" y="63" w="99" h="99">
+                <image src="images/1" absolute="true" w="576" h="320"/>
+            </container>
+            <label hex="#573d19" x="100" y="56">Ăn thịt</label>
+            <label hex="#573d19" x="186" y="62">Quần xã</label>
+            <label hex="#947546" x="199" y="121" align="center" scale="0.85">Biển Ấm</label>
+            <label hex="#573d19" x="244" y="62">Rơi ra</label>
+            <label hex="#947546" x="238" y="100" align="center" scale="0.7" w="28">Sườn San Hô</label>
+            <label hex="#573d19" x="64" y="186" w="214">
+                Coralosaur là vệ thần đại dương khổng lồ tuần tra dưới đáy biển sâu,
+                đôi khi vùi mình dưới lớp cát biển ấm. Nó ngủ yên cho tới khi những
+                luồng bong bóng hé lộ nơi sinh vật khổng lồ đang nghỉ ngơi.
+            </label>
+            <label hex="#573d19" x="337" y="62" w="190">
+                Phun luồng bong bóng hồi đầy oxy cho người chơi.
+            </label>
+            <label hex="#573d19" x="358" y="88" w="140">
+                Lặn rút lui dưới đáy biển khi mục tiêu ở quá xa.
+            </label>
+            <label hex="#573d19" x="348" y="128" w="160">
+                Khi gắn yên, có thể dùng dây buộc kéo theo thuyền.
+            </label>
+            <label hex="#573d19" x="335" y="170" w="160">
+                Kho chứa rộng lớn, mở rộng thêm bằng cách gắn rương.
+            </label>
+            <label hex="#573d19" x="352" y="200" w="160">
+                Cú cắn về phía trước gây sát thương diện rộng.
+            </label>
+            <label hex="#573d19" x="338" y="238" w="160">
+                Ra lệnh cho sinh vật biển xung quanh bảo vệ bạn.
+            </label>
+        </page>
+        <page src="infos/2">
+            <label hex="#573d19" x="68" y="52" w="200">
+                Để thuần hóa Coralosaur, lần theo vệt bong bóng để tìm đầu nó đang vùi dưới cát.
+            </label>
+            <label hex="#573d19" x="68" y="172" w="200">
+                Hãy liên tục cho nó ăn Súp San Hô cho tới khi nó chấp nhận bạn.
+            </label>
+            <label hex="#573d19" x="162" y="199" w="120">
+                Khi thành công, Coralosaur sẽ thức tỉnh và gắn kết với bạn,
+                không còn vùi ngủ dưới đáy cát nữa.
+            </label>
+            <label hex="#573d19" x="305" y="58" w="218">
+                Nhân giống bằng cách cho hai con Coralosaur trưởng thành ăn san hô hoặc Súp San Hô.
+            </label>
+            <label hex="#573d19" x="305" y="198" w="210">
+                Một bé Coralosaur con sẽ xuất hiện ngay sau đó.
+                Chúng lớn lên dưới nước và lớn nhanh hơn khi được cho ăn Súp San Hô hoặc cá.
+            </label>
+        </page>
+        <page src="infos/3">
+            <label hex="#573d19" x="60" y="142" w="214">
+                Coralosaur có thể kéo thuyền và mở rộng kho chứa bằng cách
+                gắn thêm rương vào yên. Dùng kéo để tháo yên.
+            </label>
+            <label hex="#573d19" x="60" y="208" w="214">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_primary_attack"/></u> → </color>
+                Cú cắn vòng cung gây sát thương lớn phía trước.
+            </label>
+            <label hex="#573d19" x="60" y="240" w="214">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_special_attack"/></u> → </color>
+                Hiệu triệu sinh vật biển gần đó chiến đấu giúp bạn.
+            </label>
+            <label hex="#573d19" x="305" y="52" w="150">
+                Cung Xương Sườn được chế từ Sườn San Hô khi hạ Coralosaur.
+                <br/><br/>
+                Mũi tên bắn từ Cung Xương Sườn gần như không bị rơi khi bay dưới nước.
+            </label>
+            <container popup="popups/3" hover-animation="scale" x="458" y="72" w="34" h="34">
+                <image src="images/2" src-x="458" src-y="72" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:rib_bow" x="297" y="99">
+                        <label x="58" scale="0.8"><b>Cung Xương Sườn</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+            <label hex="#573d19" x="305" y="150" w="210">
+                Bạn có thể chế tạo bộ giáp Coralosaur bằng Sườn San Hô.
+            </label>
+            <container x="315" y="180">
+                <label hex="#947546" w="180">→ Hiệu ứng cả bộ:</label>
+                <label hex="#573d19" x="12" y="10" w="180">Tăng tốc bơi, đào nhanh dưới nước &amp; Quyền Năng Ống Dẫn</label>
+                <label hex="#947546" y="50" w="180">→ Đặc biệt: <color hex="#573d19">Hiệu Triệu Biển</color> (4s ⌚)</label>
+                <label hex="#573d19" x="12" y="62" w="170">
+                    Nhấn <color hex="#947546"><u><keybind id="ec_ad.armor"/></u></color> khi ở dưới nước để triệu hồi sinh vật biển bảo vệ bạn.
+                </label>
+            </container>
+            <container popup="popups/4" hover-animation="scale" x="337" y="260" w="142" h="43">
+                <image src="images/2" src-x="337" src-y="260" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:coralosaur_helmet" x="296" y="27">
+                        <label x="58" scale="0.8"><b>Mũ Coralosaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:coralosaur_chestplate" x="296" y="98">
+                        <label x="58" scale="0.8"><b>Áo Giáp Coralosaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:coralosaur_leggings" x="296" y="169">
+                        <label x="58" scale="0.8"><b>Quần Giáp Coralosaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:coralosaur_boots" x="296" y="240">
+                        <label x="58" scale="0.8"><b>Ủng Coralosaur</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+        </page>
+    </category>
+    <category id="obsidiceratops">
+        <page src="infos/1">
+            <container popup="popups/1" hover-animation="scale" x="63" y="63" w="104" h="80">
+                <image src="images/1" absolute="true" w="576" h="320"/>
+            </container>
+            <label hex="#573d19" x="98" y="48">Ăn cỏ</label>
+            <label hex="#573d19" x="189" y="48">Quần xã</label>
+            <label hex="#947546" x="170" y="106" align="center" w="60" scale="0.85">Thung Lũng Linh Hồn</label>
+            <label hex="#947546" x="228" y="112" align="center" w="40" scale="0.85">Rừng Đỏ Thẫm</label>
+            <label hex="#573d19" x="198" y="131">Rơi ra</label>
+            <label hex="#947546" x="216" y="151" align="center" scale="0.7" w="28">Sừng Hắc Diện</label>
+            <label hex="#573d19" x="60" y="194" w="214">
+                Obsidiceratops là chiến xa siêu nhiệt mê uống dung nham,
+                hiếm khi đi xa khỏi những đại dương dung nham ở Địa Ngục.
+            </label>
+            <label hex="#573d19" x="60" y="242" w="214">
+                Cẩn thận khi bắt gặp nó. Nó rất hiền khi no dung nham,
+                nhưng cực kỳ hung dữ khi dung nham cạn dần.
+            </label>
+            <label hex="#573d19" x="361" y="74" w="160">
+                Tự tìm hồ dung nham để uống nạp lại năng lượng.
+            </label>
+            <label hex="#573d19" x="368" y="102" w="160">
+                Lưu trữ dung nham và chiết ra xô cho chủ khi đã thuần hóa.
+            </label>
+            <label hex="#573d19" x="364" y="130" w="150">
+                Có sẵn kho chứa tương đương một chiếc rương đơn.
+            </label>
+            <label hex="#573d19" x="370" y="166" w="150">
+                Húc đầu gây sát thương nặng ở cự ly gần.
+            </label>
+            <label hex="#573d19" x="345" y="194" w="170">
+                Đòn quật đuôi hất văng cực mạnh.
+            </label>
+            <label hex="#573d19" x="352" y="220" w="160">
+                Có thể bị làm choáng tạm thời nếu thổi Sừng Hắc Diện gần nó.
+            </label>
+        </page>
+        <page src="infos/2">
+            <label hex="#573d19" x="68" y="62" w="140">
+                Chỉ thuần hóa được Obsidiceratops khi nó bình tĩnh,
+                cần 14–25 Khối Dung Nham để giành lòng tin.
+            </label>
+            <label hex="#573d19" x="184" y="160" w="95">
+                Phải giữ mức dung nham của nó luôn cao khi thuần hóa,
+                để cạn quá sẽ mất hết tiến độ.
+            </label>
+            <label hex="#573d19" x="64" y="244" w="214">
+                Sau khi thuần hóa, có thể gắn yên và cưỡi Obsidiceratops.
+            </label>
+            <label hex="#573d19" x="305" y="48" w="220">
+                Nhân giống bằng cách cho hai con Obsidiceratops trưởng thành ăn Khối Dung Nham.<br/><br/>Trứng
+                Obsidiceratops sẽ được đẻ xuống đất và có thể nhặt lên.
+            </label>
+            <label hex="#573d19" x="375" y="200" w="140">
+                Trứng có thể nhặt lên nhưng gây bỏng khi chạm vào.
+            </label>
+            <label hex="#573d19" x="375" y="238" w="130">
+                Phải đặt gần dung nham để ấp, nếu không trứng sẽ vỡ.
+            </label>
+        </page>
+        <page src="infos/3">
+            <label hex="#573d19" x="60" y="54" w="214">
+                Obsidiceratops là thú cưỡi vững chắc,
+                có thể chở cả dung nham lẫn vật phẩm suốt hành trình Địa Ngục.
+            </label>
+            <label hex="#573d19" x="60" y="110" w="214" align="center">
+                <color hex="#947546"><u>Kho Dung Nham</u> →</color> Chứa tối đa 15 xô dung nham.
+            </label>
+            <label hex="#573d19" x="60" y="140" w="220" align="center">
+                <color hex="#947546"><u>Nạp thêm</u> →</color>
+                Tương tác với xô dung nham để nạp đầy.
+            </label>
+            <label hex="#573d19" x="60" y="170" w="200" align="center">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_primary_attack"/></u> →</color>
+                Húc đầu tấn công cận chiến.
+            </label>
+            <label hex="#573d19" x="60" y="200" w="220" align="center">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_special_attack"/></u> →</color>
+                Quật đuôi đẩy lùi cực mạnh.
+            </label>
+            <label hex="#573d19" x="305" y="48" w="210">
+                Tù Và Thiêu Đốt được chế từ Sừng Hắc Diện thu khi đánh bại Obsidiceratops.
+            </label>
+            <container x="342" y="88">
+                <label hex="#573d19">Triệu Hồi Thú <color hex="#947546">(5s ⌚)</color></label>
+                <label hex="#947546" y="10" w="150"><u><keybind id="key.use"/></u> →</label>
+                <label hex="#573d19" align="left" x="75" y="10" w="120">
+                    Thổi Tù Và Thiêu Đốt để triệu hồi thú cưng khủng long.
+                </label>
+            </container>
+            <container popup="popups/3" hover-animation="scale" x="304" y="88" w="34" h="34">
+                <image src="images/2" src-x="447" src-y="88" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:scorching_horn" x="296" y="99">
+                        <label x="58" scale="0.8"><b>Tù Và Thiêu Đốt</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+            <label hex="#573d19" x="305" y="148" w="210">
+                Bạn có thể chế tạo bộ giáp Obsidiceratops từ Sừng Hắc Diện.
+            </label>
+            <container x="315" y="180">
+                <label hex="#947546" w="180">→ Hiệu ứng cả bộ:</label>
+                <label hex="#573d19" x="12" y="10" w="180">Đi trên mặt dung nham &amp; Kháng Lửa.</label>
+                <label hex="#947546" y="40" w="180">→ Đặc biệt: <color hex="#573d19">Lặn Dung Nham</color></label>
+                <label hex="#573d19" x="12" y="52" w="170">
+                    Giữ <color hex="#947546"><u><keybind id="key.sneak"/></u></color> để lặn xuống dung nham.
+                </label>
+            </container>
+            <container popup="popups/4" hover-animation="scale" x="337" y="260" w="142" h="43">
+                <image src="images/2" src-x="337" src-y="260" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:obsidiceratops_helmet" x="296" y="27">
+                        <label x="58" scale="0.8"><b>Mũ Obsidiceratops</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:obsidiceratops_chestplate" x="296" y="98">
+                        <label x="58" scale="0.8"><b>Áo Giáp Obsidiceratops</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:obsidiceratops_leggings" x="296" y="169">
+                        <label x="58" scale="0.8"><b>Quần Giáp Obsidiceratops</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:obsidiceratops_boots" x="296" y="240">
+                        <label x="58" scale="0.8"><b>Ủng Obsidiceratops</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+        </page>
+    </category>
+    <category id="sculkraptor">
+        <page src="infos/1">
+            <container popup="popups/1" hover-animation="scale" x="71" y="58" w="85" h="85">
+                <image src="images/1" absolute="true" w="576" h="320"/>
+            </container>
+            <label hex="#573d19" x="98" y="48">Ăn thịt</label>
+            <label hex="#573d19" x="214" y="48">Quần xã</label>
+            <label hex="#947546" x="221" y="106" align="center" scale="0.85">Vực Sâu Tối</label>
+            <label hex="#573d19" x="202" y="131">Rơi ra</label>
+            <label hex="#947546" x="215" y="150" align="center" scale="0.7" w="28">Móng Raptor</label>
+            <label hex="#573d19" x="60" y="190" w="214">
+                Sculkraptor là loài săn mồi đi theo bầy trong Vực Sâu Tối,
+                bị thu hút bởi mọi rung động và âm thanh. Khi đi lẻ nó sẽ lẩn tránh,
+                nhưng theo đàn sẽ cực kỳ nguy hiểm.
+            </label>
+            <label hex="#573d19" x="363" y="66" w="160">
+                Chỉ giao chiến khi đi theo bầy đàn.
+            </label>
+            <label hex="#573d19" x="340" y="92" w="160">
+                Truy tìm mục tiêu qua rung động và âm thanh.
+            </label>
+            <label hex="#573d19" x="358" y="122" w="160">
+                Phun đạn độc tầm xa có tỷ lệ gây Trúng Độc.
+            </label>
+            <label hex="#573d19" x="339" y="150" w="160">
+                Khi đi theo đàn sẽ rít tiếng điếc tai đẩy lùi và gây choáng.
+            </label>
+            <label hex="#573d19" x="348" y="192" w="160">
+                Đánh dấu mục tiêu để quái vật Vực Sâu Tối khác lao tới.
+            </label>
+        </page>
+        <page src="infos/2">
+            <label hex="#573d19" x="60" y="48" w="130">
+                Không thể thuần hóa Sculkraptor hoang trực tiếp.
+                Bạn phải tìm tổ của chúng nơi cả đàn tụ tập.
+            </label>
+            <label hex="#573d19" x="165" y="120" w="110">
+                Lại gần tổ sẽ báo động đàn Sculkraptor gần đó lao tới bảo vệ trứng.
+            </label>
+            <label hex="#573d19" x="60" y="196" w="150">
+                Khi hạ hết chúng, bạn có thể lấy Trứng Sculkraptor khỏi tổ.
+                Mỗi tổ chỉ cho duy nhất một quả trứng có thể nở.
+            </label>
+            <label hex="#573d19" x="308" y="52" w="120">
+                Trứng Sculkraptor phải được ấp ở nơi tối.
+            </label>
+            <label hex="#573d19" x="305" y="95" w="175">
+                Sculkraptor con nở ra sẽ tự thuần hóa và đi theo bạn khắp nơi.
+            </label>
+            <label hex="#573d19" x="305" y="138" w="210">
+                Cho ăn thịt thối, mắt nhện hoặc xương để giúp nó lớn nhanh hơn.
+            </label>
+        </page>
+        <page src="infos/3">
+            <label hex="#573d19" x="160" y="48" w="120">
+                Bạn có thể hiệu triệu đàn Sculkraptor tới điểm ngắm bằng Móng Raptor
+                <color hex="#947546">(30s ⌚)</color> thu từ Sculkraptor hoang.
+            </label>
+            <label hex="#573d19" x="64" y="134" w="130">
+                Sculkraptor đã thuần hóa chỉ tấn công kẻ địch bị bắn trúng bởi
+                Tên Tẩm Sculk từ Cung Sculk. Cả đàn sẽ dồn sát thương vào mục tiêu bị đánh dấu.
+            </label>
+            <label hex="#573d19" x="60" y="222" w="220">
+                Đạn của Sculkraptor cũng có tỷ lệ đánh dấu người chơi,
+                thu hút các quái vật Vực Sâu Tối khác tấn công.
+            </label>
+            <label hex="#573d19" x="305" y="48" w="210">
+                Sculkraptor mạnh nhất khi đi đông và chỉ chiến đấu khi có đồng bọn yểm trợ.
+                Khi hợp sức, chúng tung ra tiếng thét đẩy lùi và gây choáng.
+                Bên cạnh cắn cận chiến, chúng còn có đòn phun độc tầm xa.
+            </label>
+        </page>
+    </category>
+    <category id="chorusoatl">
+        <page src="infos/1">
+            <container popup="popups/1" hover-animation="scale" x="63" y="63" w="120" h="70">
+                <image src="images/1" absolute="true" w="576" h="320"/>
+            </container>
+            <label hex="#573d19" x="98" y="48">Ăn cỏ</label>
+            <label hex="#573d19" x="214" y="48">Quần xã</label>
+            <label hex="#947546" x="229" y="106" align="center" scale="0.85">Đảo The End</label>
+            <label hex="#573d19" x="206" y="121">Rơi ra</label>
+            <label hex="#947546" x="221" y="142" align="center" scale="0.7" w="28">Hóa Thạch Chorus</label>
+            <label hex="#573d19" x="60" y="204" w="214">
+                Chorusoatl là loài bay uyển chuyển của The End, lượn theo đàn
+                qua các hòn đảo ngoài rìa. Khi bị đe dọa, cả đàn sẽ đáp trả
+                bằng tiếng thét dữ dội và đòn tấn công áp đảo.
+            </label>
+            <label hex="#573d19" x="340" y="66" w="180">Đàn hoang luôn tấn công hợp lực.</label>
+            <label hex="#573d19" x="354" y="90" w="180">Tiếng thét mạnh mẽ hất văng kẻ thù.</label>
+            <label hex="#573d19" x="339" y="122" w="180">Khi gắn yên, cho phép người chơi bay lượn tự do.</label>
+            <label hex="#573d19" x="354" y="156" w="180">Cú mổ cự ly gần.</label>
+            <label hex="#573d19" x="344" y="182" w="170">Phun cầu năng lượng tầm xa hất bay mục tiêu.</label>
+        </page>
+        <page src="infos/2">
+            <label hex="#573d19" x="60" y="48" w="214">
+                Chorusoatl hiếm khi đi một mình. Để thuần hóa,
+                bạn cần tách nó khỏi đàn bằng Quả Chorus.
+            </label>
+            <label hex="#573d19" x="60" y="84" w="136">
+                Cầm Quả Chorus trên tay sẽ ngăn nó bay đi ngay.<br/>Nếu lại gần tay không, nó sẽ cảnh cáo một lần trước khi tấn công.
+            </label>
+            <label hex="#573d19" x="174" y="158" w="100">
+                Ngay cả khi cho ăn, vẫn có tỷ lệ nó từ chối,
+                thét lên rồi bay mất.
+            </label>
+            <label hex="#573d19" x="60" y="238" w="214">
+                Sau khi thuần hóa, có thể gắn yên và cưỡi Chorusoatl.
+            </label>
+            <label hex="#573d19" x="305" y="48" w="210">
+                Nhân giống bằng cách cho hai con Chorusoatl trưởng thành ăn Quả Chorus.
+                Trứng sẽ đẻ xuống đất và có thể nhặt lên, nhưng rất dễ vỡ nếu
+                nhấc lên đặt xuống quá nhiều lần.
+            </label>
+            <label hex="#573d19" x="368" y="198" w="154">
+                Trứng ấp tốt nhất ở The End, nhưng vẫn nở ở nơi khác nếu
+                hoàn toàn tối, đặt trên Đá End và có cây Chorus gần đó.
+                Cho ăn Quả Chorus để con non lớn nhanh hơn.
+            </label>
+        </page>
+        <page src="infos/3">
+            <label hex="#573d19" x="60" y="128" w="214">
+                Gắn yên lên Chorusoatl cho phép bạn bay tự do qua các đảo The End.
+            </label>
+            <label hex="#573d19" x="60" y="162" w="200" align="center">
+                <color hex="#947546"><u><keybind id="key.jump"/></u> →</color> Cất cánh và hạ cánh
+            </label>
+            <label hex="#573d19" x="61" y="186" w="200" align="center">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_primary_attack"/></u> →</color>
+                Cú mổ cận chiến.
+            </label>
+            <label hex="#573d19" x="61" y="216" w="200" align="center">
+                <color hex="#947546"><u><keybind id="ec_ad.mount_special_attack"/></u> →</color>
+                Phun cầu năng lượng tầm xa.
+            </label>
+            <label hex="#573d19" x="305" y="48" w="210">
+                Lưỡi Hái Chorus được chế từ Hóa Thạch Chorus thu khi hạ Chorusoatl.
+            </label>
+            <container x="360" y="94">
+                <label hex="#573d19">Xoay Lưỡi Hái <color hex="#947546">(20s ⌚)</color></label>
+                <label hex="#947546" y="10" w="150"><u><keybind id="key.use"/></u> →</label>
+                <label hex="#573d19" align="left" x="75" y="10" w="80">
+                    Gây sát thương và hất tung kẻ thù xung quanh lên trời.
+                </label>
+            </container>
+            <container popup="popups/3" hover-animation="scale" x="317" y="98" w="34" h="34">
+                <image src="images/2" src-x="447" src-y="78" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:chorus_scythe" x="296" y="98">
+                        <label x="58" scale="0.8"><b>Lưỡi Hái Chorus</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+            <label hex="#573d19" x="305" y="166" w="210">
+                Bạn có thể chế tạo bộ giáp Chorusoatl bằng Hóa Thạch Chorus.
+            </label>
+            <container x="315" y="192">
+                <label hex="#947546" w="180">→ Hiệu ứng cả bộ:</label>
+                <label hex="#573d19" x="12" y="10" w="180">Nhận Rơi Chậm.</label>
+                <label hex="#947546" y="30" w="180">→ Đặc biệt: <color hex="#573d19">Dịch Chuyển</color> (15s ⌚)</label>
+                <label hex="#573d19" x="12" y="42" w="170">
+                    Nhấn <color hex="#947546"><u><keybind id="ec_ad.armor"/></u></color> để dịch chuyển tới hướng bạn đang nhìn.
+                </label>
+            </container>
+            <container popup="popups/4" hover-animation="scale" x="337" y="260" w="142" h="43">
+                <image src="images/2" src-x="337" src-y="260" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:chorusoatl_helmet" x="296" y="28">
+                        <label x="58" scale="0.8"><b>Mũ Chorusoatl</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:chorusoatl_chestplate" x="296" y="98">
+                        <label x="58" scale="0.8"><b>Áo Giáp Chorusoatl</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:chorusoatl_leggings" x="296" y="169">
+                        <label x="58" scale="0.8"><b>Quần Giáp Chorusoatl</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:chorusoatl_boots" x="296" y="240">
+                        <label x="58" scale="0.8"><b>Ủng Chorusoatl</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+        </page>
+    </category>
+    <category id="sculksaur">
+        <page src="infos/1">
+            <container popup="popups/1" hover-animation="scale" x="63" y="63" w="115" h="85">
+                <image src="images/1" absolute="true" w="576" h="320"/>
+            </container>
+            <label hex="#573d19" x="98" y="48">Ăn thịt</label>
+            <label hex="#573d19" x="216" y="48">Quần xã</label>
+            <label hex="#947546" x="221" y="106" align="center" scale="0.85">Vực Sâu Tối</label>
+            <label hex="#573d19" x="216" y="129">Rơi ra</label>
+            <label hex="#947546" x="226" y="151" align="center" scale="0.7" w="28">Độc Tố Sculk</label>
+            <label hex="#573d19" x="60" y="200" w="214">
+                Sculksaur là kẻ săn mồi đỉnh chuỗi thức ăn của Vực Sâu Tối.
+                Ngay cả Warden cũng không phải đối thủ trước cơn cuồng nộ của nó.
+            </label>
+            <label hex="#573d19" x="300" y="48" w="220">
+                <color hex="#947546">→</color> Xuất hiện ngay sau khi Warden trồi lên.<br/><br/>
+                <color hex="#947546">→</color> Cực kỳ hung hãn.<br/><br/>
+                <color hex="#947546">→</color> Đặc biệt thù địch với Warden.<br/><br/>
+                <color hex="#947546">→</color> Không thể thuần hóa hay nhân giống.
+            </label>
+            <label hex="#573d19" x="305" y="214" w="210">
+                Đánh thức con quái vật này sẽ mang lại thảm họa.
+                Nó nuốt chửng mọi thứ xung quanh và tấn công bất kỳ ai nó cảm nhận được.
+            </label>
+            <label hex="#573d19" x="345" y="254" w="210">
+                Bạn đã được cảnh báo.
+            </label>
+        </page>
+        <page src="infos/2">
+            <label hex="#573d19" x="95" y="74" w="184">
+                Nhận sức mạnh tăng vọt khi mới xuất hiện, đủ áp đảo cả Warden.
+            </label>
+            <label hex="#573d19" x="108" y="112" w="165">
+                Đánh hơi người chơi qua âm thanh, rung động và mùi hương.
+            </label>
+            <label hex="#573d19" x="120" y="142" w="160">
+                Cú ngoạm uy lực gây sát thương cực cao.
+            </label>
+            <label hex="#573d19" x="148" y="178" w="130">
+                Đòn quật đuôi gây sát thương và hất văng.
+            </label>
+            <label hex="#573d19" x="120" y="212" w="150">
+                Tung tiếng gầm điếc tai gây sát thương sóng âm.
+            </label>
+            <label hex="#573d19" x="328" y="48" w="190">
+                Bắn tên vào các khối u bên hông Sculksaur sẽ làm rơi ra
+                Độc Tố Sculk dùng để chế tạo trang bị Sculk.
+            </label>
+            <label hex="#573d19" x="350" y="100" w="165">
+                <color hex="#947546">→ </color>Gây Bóng Tối và Trúng Độc.
+                <br/>
+                <color hex="#947546">→ </color>Sát thương cực mạnh lên quái Vực Sâu Tối.
+            </label>
+            <container popup="popups/2" hover-animation="scale" x="307" y="94" w="34" h="34">
+                <image src="images/2" src-x="317" src-y="102" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:ooze_tipped_arrow" x="296" y="98">
+                        <label x="58" scale="0.8"><b>Tên Tẩm Sculk</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+            <label hex="#573d19" x="305" y="140" w="210">
+                Bạn có thể chế tạo bộ giáp Sculksaur từ Độc Tố Sculk.
+            </label>
+            <container x="315" y="168">
+                <label hex="#947546" w="180">→ Hiệu ứng cả bộ:</label>
+                <label hex="#573d19" x="12" y="10" w="180">Đòn đánh gây Trúng Độc trong 5 giây.</label>
+                <label hex="#947546" y="34" w="180">→ Đặc biệt: <color hex="#573d19">Tiếng Gầm Sculk</color> (30s ⌚)</label>
+                <label hex="#573d19" x="12" y="46" w="170">
+                    Nhấn <color hex="#947546"><u><keybind id="ec_ad.armor"/></u></color> để gầm sóng âm,
+                    gây Mù Lòa và Buồn Nôn lên kẻ địch gần đó.
+                    Quái vật Vực Sâu Tối bị làm choáng.
+                </label>
+            </container>
+            <container popup="popups/3" hover-animation="scale" x="337" y="260" w="142" h="43">
+                <image src="images/2" src-x="337" src-y="260" texture-width="576" texture-height="320"/>
+                <popup-content>
+                    <recipe item="ec_ad:sculksaur_helmet" x="296" y="28">
+                        <label x="58" scale="0.8"><b>Mũ Sculksaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:sculksaur_chestplate" x="296" y="97">
+                        <label x="58" scale="0.8"><b>Áo Giáp Sculksaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:sculksaur_leggings" x="296" y="169">
+                        <label x="58" scale="0.8"><b>Quần Giáp Sculksaur</b></label>
+                    </recipe>
+                    <recipe item="ec_ad:sculksaur_boots" x="296" y="240">
+                        <label x="58" scale="0.8"><b>Ủng Sculksaur</b></label>
+                    </recipe>
+                </popup-content>
+            </container>
+        </page>
+    </category>
+    <category id="credits" no-markers="true">
+        <page src="infos/1">
+            <label x="168" y="41" color="#573d19" align="center"><b>Thực hiện bởi</b></label>
+            <label x="168" y="251" color="#573d19" align="center"><b>Trang chủ</b></label>
+            <label x="170" y="261" color="#573d19" align="center">
+                <a href="https://www.eternalcreations.games">
+                    www.eternalcreations.games
+                </a>
+            </label>
+            <label x="328" y="32" color="#573d19" w="160" align="center">
+                Theo dõi để cập nhật Mod này
+                và các nội dung tương lai!
+            </label>
+            <label x="346" y="100" w="160" color="#573d19">
+                <b>Tham gia Discord!</b>
+                <br/>
+                <a href="https://discord.gg/eternalcreations">
+                    <color hex="#947546">discord.gg/</color>eternalcreations
+                </a>
+            </label>
+            <label x="346" y="160" w="160" color="#573d19">
+                <b>Theo dõi X/Twitter!</b>
+                <br/>
+                <a href="https://x.com/EternalCrtns">
+                    <color hex="#947546">x.com/</color>EternalCrtns
+                </a>
+            </label>
+            <label x="346" y="220" w="160" color="#573d19">
+                <b>Theo dõi TikTok!</b>
+                <br/>
+                <a href="https://tiktok.com/@eternalxcreations">
+                    <color hex="#947546">tiktok.com/</color>eternalxcreations
+                </a>
+            </label>
+        </page>
+    </category>
+</root>

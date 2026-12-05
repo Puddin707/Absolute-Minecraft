@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:chorusoatl_chestplate"
+        "recipes": "ec_ad:chorusoatl_chestplate"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

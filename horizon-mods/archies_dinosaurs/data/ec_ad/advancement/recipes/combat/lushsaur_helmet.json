@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:lushsaur_helmet"
+        "recipes": "ec_ad:lushsaur_helmet"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

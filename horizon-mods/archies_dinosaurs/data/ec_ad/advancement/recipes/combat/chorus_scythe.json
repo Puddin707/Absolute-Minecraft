@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:chorus_scythe"
+        "recipes": "ec_ad:chorus_scythe"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

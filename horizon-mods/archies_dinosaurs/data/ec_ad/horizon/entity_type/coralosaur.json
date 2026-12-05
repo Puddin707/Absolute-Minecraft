@@ -18,5 +18,6 @@
                    "ambient":  "ec_ad:mob.coralosaur.idle",
                    "hurt":  "ec_ad:mob.coralosaur.hurt",
                    "death":  "ec_ad:mob.coralosaur.death"
-               }
+               },
+    "shadow_radius":  1.5
 }

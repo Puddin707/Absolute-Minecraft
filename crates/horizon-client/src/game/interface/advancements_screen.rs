@@ -104,11 +104,26 @@ struct Cache {
     /// Widget pixel position (`x * 28`, `y * 27`).
     pos: Vec<Option<(i32, i32)>>,
 }
+/// Normalizes an advancement tab background path (`minecraft:textures/foo.png`,
+/// `ec_ad:textures/gui/back.png`, or 26.3 `ec_ad:gui/back`) to its `HudAtlas` sprite key.
+fn normalize_advancement_background(raw: &str) -> String {
+    let stripped = raw.strip_prefix("minecraft:").unwrap_or(raw);
+    if let Some((ns, path)) = stripped.split_once(':') {
+        let path = path.strip_prefix("textures/").unwrap_or(path);
+        let path = path.strip_suffix(".png").unwrap_or(path);
+        format!("{ns}:{path}")
+    } else {
+        let path = stripped.strip_prefix("textures/").unwrap_or(stripped);
+        let path = path.strip_suffix(".png").unwrap_or(path);
+        path.to_owned()
+    }
+}
+
 #[derive(Default)]
 pub(super) struct AdvUi {
     cache: Option<Cache>,
-    /// The selected tab's root advancement (kept between openings).
-    tab: Option<usize>,
+    /// The selected tab's root advancement id (kept between openings and across tree updates).
+    tab: Option<String>,
     /// Scroll of the selected tab; `None` until centred.
     scroll: Option<(f64, f64)>,
     fade: f32,
@@ -153,7 +168,7 @@ pub(super) fn closed_screen() -> horizon_protocol::packets::play::SeenAdvancemen
 impl Game<'_> {
     pub(super) fn open_advancements(&mut self, from_pause: bool) {
         self.load_advancements();
-        let tab = self.adv_ui.tab;
+        let tab = self.adv_ui.tab.clone();
         self.adv_ui = AdvUi {
             cache: self.adv_ui.cache.take(),
             tab,
@@ -241,7 +256,8 @@ impl Game<'_> {
         let tab = self
             .adv_ui
             .tab
-            .filter(|t| tabs.contains(t))
+            .as_deref()
+            .and_then(|id| tabs.iter().copied().find(|&i| tree.list[i].id == id))
             .or_else(|| tabs.first().copied());
         let mut parent = vec![None; tree.list.len()];
         let mut widgets = Vec::new();
@@ -268,7 +284,7 @@ impl Game<'_> {
                 }
             }
         }
-        self.adv_ui.tab = tab;
+        self.adv_ui.tab = tab.map(|t| tree.list[t].id.clone());
         View {
             tabs,
             widgets,
@@ -362,7 +378,11 @@ impl Game<'_> {
         let atlas = &self.gui.atlas;
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
         let tree = self.adv.tree.clone();
-        let tab = self.adv_ui.tab;
+        let tab = self
+            .adv_ui
+            .tab
+            .as_deref()
+            .and_then(|id| view.tabs.iter().copied().find(|&i| tree.list[i].id == id));
         match tab {
             None => batch.fill(atlas, ix, iy, 234.0, 113.0, 0xFF00_0000),
             Some(root) => {
@@ -372,7 +392,7 @@ impl Game<'_> {
                     .as_ref()
                     .and_then(|d| d.background.clone())
                     .unwrap_or_default();
-                let bg = bg.strip_prefix("minecraft:").unwrap_or(&bg).to_owned();
+                let bg = normalize_advancement_background(&bg);
                 let (l, t) = ((sx % 16) as f32, (sy % 16) as f32);
                 for x in -1..=15 {
                     for y in -1..=8 {
@@ -811,8 +831,8 @@ impl Game<'_> {
                 self.send(
                     horizon_protocol::packets::play::Serverbound::SeenAdvancements(opened_tab(&id)),
                 );
-                if self.adv_ui.tab != Some(t) {
-                    self.adv_ui.tab = Some(t);
+                if self.adv_ui.tab.as_deref() != Some(id.as_str()) {
+                    self.adv_ui.tab = Some(id);
                     self.adv_ui.scroll = None;
                 }
                 return;
@@ -891,6 +911,24 @@ mod seen_advancement_tests {
         assert_eq!(
             SeenAdvancements::read(&mut r).ok(),
             Some(opened_tab("minecraft:story/root"))
+        );
+    }
+
+    #[test]
+    fn normalize_advancement_background_strips_prefix_and_png() {
+        assert_eq!(
+            normalize_advancement_background("ec_ad:textures/gui/back.png"),
+            "ec_ad:gui/back"
+        );
+        assert_eq!(
+            normalize_advancement_background("ec_ad:gui/back"),
+            "ec_ad:gui/back"
+        );
+        assert_eq!(
+            normalize_advancement_background(
+                "minecraft:textures/gui/advancements/backgrounds/stone.png"
+            ),
+            "gui/advancements/backgrounds/stone"
         );
     }
 }

@@ -1138,7 +1138,7 @@ pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64
         "ec_ad:sculksaur" => (2.8, 4.8, 3.6),
         "ec_ad:coralosaur" => (3.6, 3.6, 2.4),
         "ec_ad:archie" => (0.6, 1.8, 1.62),
-        "ec_ad:sculkraptor_nest" => (1.2, 0.7, 0.5),
+        "ec_ad:sculkraptor_nest" => (1.5, 1.0, 0.5),
         _ => pack1_models::override_dimensions_pack1(id).unwrap_or((w, h, eye)),
     }
 }

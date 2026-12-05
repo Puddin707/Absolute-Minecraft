@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:theri_claw_diamond"
+        "recipes": "ec_ad:theri_claw_diamond"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:polished_amber"
+        "recipes": "ec_ad:polished_amber"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

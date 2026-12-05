@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:theri_claw_gold"
+        "recipes": "ec_ad:theri_claw_gold"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

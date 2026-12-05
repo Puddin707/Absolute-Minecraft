@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:coralosaur_helmet"
+        "recipes": "ec_ad:coralosaur_helmet"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

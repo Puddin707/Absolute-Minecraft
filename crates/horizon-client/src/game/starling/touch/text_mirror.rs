@@ -301,6 +301,7 @@ impl Game<'_> {
                 ),
                 BookScreen::View { .. }
                 | BookScreen::AnimalDictionary(_)
+                | BookScreen::ArchiesGuidebook(_)
                 | BookScreen::ArchieDialog(_)
                 | BookScreen::ScorchingHorn(_) => return None,
             },

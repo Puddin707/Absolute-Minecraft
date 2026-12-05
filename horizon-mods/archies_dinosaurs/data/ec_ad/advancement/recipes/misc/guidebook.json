@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:guidebook"
+        "recipes": "ec_ad:guidebook"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

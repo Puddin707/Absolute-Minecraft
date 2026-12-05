@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:burning_totem"
+        "recipes": "ec_ad:burning_totem"
       },
       "trigger": "minecraft:recipe_unlocked"
     },

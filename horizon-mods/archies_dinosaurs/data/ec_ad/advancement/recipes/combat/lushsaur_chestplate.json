@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:lushsaur_chestplate"
+        "recipes": "ec_ad:lushsaur_chestplate"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

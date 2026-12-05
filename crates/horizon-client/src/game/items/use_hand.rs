@@ -152,6 +152,9 @@ impl Game<'_> {
         if use_block.or(!(sneaking && hands_full))
             && let Some(hit) = block_hit
         {
+            if self.try_use_archies_dinosaurs_block(*hit, sneaking, !hands_full) {
+                return Ok(true);
+            }
             let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
             let mut block_answer =
                 self.use_item_on_block(hit, self.hand, held.as_ref(), mod_api::UsePhase::Block);

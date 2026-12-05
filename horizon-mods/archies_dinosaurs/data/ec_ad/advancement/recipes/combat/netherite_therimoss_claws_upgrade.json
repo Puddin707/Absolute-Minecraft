@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:netherite_therimoss_claws_upgrade"
+        "recipes": "ec_ad:netherite_therimoss_claws_upgrade"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

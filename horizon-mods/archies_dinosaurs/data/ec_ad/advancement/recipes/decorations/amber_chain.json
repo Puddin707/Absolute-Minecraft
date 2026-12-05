@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:amber_chain"
+        "recipes": "ec_ad:amber_chain"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

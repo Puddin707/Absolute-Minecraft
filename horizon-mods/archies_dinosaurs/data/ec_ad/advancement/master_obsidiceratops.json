@@ -1,110 +1,107 @@
 {
-  "parent": "ec_ad:tame_obsidiceratops",
-  "criteria": {
-    "craft_boots": {
-      "conditions": {
-        "recipe_id": "ec_ad:obsidiceratops_boots"
-      },
-      "trigger": "minecraft:recipe_crafted"
-    },
-    "craft_chestplate": {
-      "conditions": {
-        "recipe_id": "ec_ad:obsidiceratops_chestplate"
-      },
-      "trigger": "minecraft:recipe_crafted"
-    },
-    "craft_helmet": {
-      "conditions": {
-        "recipe_id": "ec_ad:obsidiceratops_helmet"
-      },
-      "trigger": "minecraft:recipe_crafted"
-    },
-    "craft_leggings": {
-      "conditions": {
-        "recipe_id": "ec_ad:obsidiceratops_leggings"
-      },
-      "trigger": "minecraft:recipe_crafted"
-    },
-    "kill": {
-      "conditions": {
-        "entity": { "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:entity_type": "ec_ad:obsidiceratops" } }
-      },
-      "trigger": "minecraft:player_killed_entity"
-    },
-    "spot": {
-      "conditions": {
-        "entity": { "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:entity_type": "ec_ad:obsidiceratops" } }
-      },
-      "trigger": "ec_ad:spotted_entity"
-    },
-    "tame": {
-      "conditions": {
-        "entity": { "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:entity_type": "ec_ad:obsidiceratops" } }
-      },
-      "trigger": "minecraft:tame_animal"
-    }
-  },
-  "display": {
-    "description": {
-      "translate": "advancement.master_obsidiceratops.desc"
-    },
-    "frame": "challenge",
-    "icon": {
-      "components": {
-        "minecraft:attribute_modifiers": {
-          "modifiers": [
-            {
-              "type": "minecraft:generic.armor",
-              "amount": 2.0,
-              "id": "minecraft:armor.helmet",
-              "operation": "add_value",
-              "slot": "head"
-            },
-            {
-              "type": "minecraft:generic.armor_toughness",
-              "amount": 0.0,
-              "id": "minecraft:armor.helmet",
-              "operation": "add_value",
-              "slot": "head"
-            }
-          ]
-        },
-        "minecraft:max_damage": 350
-      },
-      "count": 1,
-      "id": "ec_ad:obsidiceratops_helmet"
-    },
-    "title": {
-      "translate": "advancement.master_obsidiceratops.title"
-    }
-  },
-  "requirements": [
-    [
-      "spot"
-    ],
-    [
-      "kill"
-    ],
-    [
-      "craft_boots"
-    ],
-    [
-      "craft_chestplate"
-    ],
-    [
-      "craft_helmet"
-    ],
-    [
-      "craft_leggings"
-    ],
-    [
-      "tame"
-    ]
-  ],
-  "rewards": {
-    "recipes": [
-      "ec_ad:burning_totem"
-    ]
-  },
-  "sends_telemetry_event": true
+    "parent":  "ec_ad:tame_obsidiceratops",
+    "criteria":  {
+                     "craft_boots":  {
+                                         "conditions":  {
+                                                            "recipes":  "ec_ad:obsidiceratops_boots"
+                                                        },
+                                         "trigger":  "minecraft:recipe_crafted"
+                                     },
+                     "craft_chestplate":  {
+                                              "conditions":  {
+                                                                 "recipes":  "ec_ad:obsidiceratops_chestplate"
+                                                             },
+                                              "trigger":  "minecraft:recipe_crafted"
+                                          },
+                     "craft_helmet":  {
+                                          "conditions":  {
+                                                             "recipes":  "ec_ad:obsidiceratops_helmet"
+                                                         },
+                                          "trigger":  "minecraft:recipe_crafted"
+                                      },
+                     "craft_leggings":  {
+                                            "conditions":  {
+                                                               "recipes":  "ec_ad:obsidiceratops_leggings"
+                                                           },
+                                            "trigger":  "minecraft:recipe_crafted"
+                                        },
+                     "kill":  {
+                                  "conditions":  {
+                                                     "entity":  {
+                                                                    "type":  "minecraft:entity_properties",
+                                                                    "entity":  "this",
+                                                                    "predicate":  {
+                                                                                      "minecraft:entity_type":  "ec_ad:obsidiceratops"
+                                                                                  }
+                                                                }
+                                                 },
+                                  "trigger":  "minecraft:player_killed_entity"
+                              },
+                     "spot":  {
+                                  "conditions":  {
+                                                     "entity":  {
+                                                                    "type":  "minecraft:entity_properties",
+                                                                    "entity":  "this",
+                                                                    "predicate":  {
+                                                                                      "minecraft:entity_type":  "ec_ad:obsidiceratops"
+                                                                                  }
+                                                                }
+                                                 },
+                                  "trigger":  "ec_ad:spotted_entity"
+                              },
+                     "tame":  {
+                                  "conditions":  {
+                                                     "entity":  {
+                                                                    "type":  "minecraft:entity_properties",
+                                                                    "entity":  "this",
+                                                                    "predicate":  {
+                                                                                      "minecraft:entity_type":  "ec_ad:obsidiceratops"
+                                                                                  }
+                                                                }
+                                                 },
+                                  "trigger":  "minecraft:tame_animal"
+                              }
+                 },
+    "display":  {
+                    "description":  {
+                                        "translate":  "advancement.master_obsidiceratops.desc"
+                                    },
+                    "frame":  "challenge",
+                    "icon":  {
+                                 "count":  1,
+                                 "id":  "ec_ad:obsidiceratops_helmet"
+                             },
+                    "title":  {
+                                  "translate":  "advancement.master_obsidiceratops.title"
+                              }
+                },
+    "requirements":  [
+                         [
+                             "spot"
+                         ],
+                         [
+                             "kill"
+                         ],
+                         [
+                             "craft_boots"
+                         ],
+                         [
+                             "craft_chestplate"
+                         ],
+                         [
+                             "craft_helmet"
+                         ],
+                         [
+                             "craft_leggings"
+                         ],
+                         [
+                             "tame"
+                         ]
+                     ],
+    "rewards":  {
+                    "recipes":  [
+                                    "ec_ad:burning_totem"
+                                ]
+                },
+    "sends_telemetry_event":  true
 }

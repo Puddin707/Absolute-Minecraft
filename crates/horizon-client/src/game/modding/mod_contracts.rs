@@ -828,6 +828,10 @@ pub(in crate::game) fn ensure_builtin_contracts() {
                 guard.ability_keys.push(spec);
             }
         }
+        guard.ability_handlers.insert(
+            ("ec_ad".to_owned(), "*".to_owned()),
+            crate::game::builtin_archies_dinosaurs::handle_ec_ad_ability_packet,
+        );
         guard.mining_speed_hooks.push(artifacts_mining_speed_hook);
         guard.knockback_hooks.push(artifacts_knockback_hook);
         guard.jump_boost_hooks.push(alexsmobs_straddle_jump_hook);

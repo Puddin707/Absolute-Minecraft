@@ -1,7 +1,28 @@
 {
-  "variants": {
-    "": {
-      "model": "ec_ad:block/sculkraptor_egg"
-    }
-  }
+    "multipart":  [
+                      {
+                          "when":  {
+                                       "hatch":  "0"
+                                   },
+                          "apply":  {
+                                        "model":  "ec_ad:block/sculkraptor_egg"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "hatch":  "1"
+                                   },
+                          "apply":  {
+                                        "model":  "ec_ad:block/sculkraptor_egg_crack_1"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "hatch":  "2"
+                                   },
+                          "apply":  {
+                                        "model":  "ec_ad:block/sculkraptor_egg_crack_2"
+                                    }
+                      }
+                  ]
 }

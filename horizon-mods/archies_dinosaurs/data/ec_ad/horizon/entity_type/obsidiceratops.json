@@ -19,5 +19,6 @@
                    "step":  "ec_ad:mob.obsidiceratops.step",
                    "hurt":  "ec_ad:mob.obsidiceratops.hurt",
                    "death":  "ec_ad:mob.obsidiceratops.death"
-               }
+               },
+    "shadow_radius":  1.35
 }

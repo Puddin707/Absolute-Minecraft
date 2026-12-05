@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:chiseled_amber_from_amber_bricks_stonecutting"
+        "recipes": "ec_ad:chiseled_amber_from_amber_bricks_stonecutting"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

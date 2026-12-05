@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "ec_ad:lush_mace"
+        "recipes": "ec_ad:lush_mace"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

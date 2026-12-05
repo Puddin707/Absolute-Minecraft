@@ -74,6 +74,8 @@ pub(crate) enum BookScreen {
     },
     /// Citadel / Alex's Mobs 2-page `GUIAnimalDictionary` encyclopedia UI.
     AnimalDictionary(Box<crate::game::citadel_book::CitadelBookState>),
+    /// Official PC 576×320 illustrated Archie's Dinosaurs `GuidebookScreen`.
+    ArchiesGuidebook(Box<crate::game::archies_guidebook::ArchiesGuidebookState>),
     /// Archie's Dinosaurs interactive Archie dialogue screen (Info / Trade / Follow).
     ArchieDialog(crate::game::builtin_archies_dinosaurs::ArchieDialogState),
     /// Archie's Dinosaurs Scorching Horn pet selector screen.
@@ -104,6 +106,7 @@ impl BookScreen {
             } => "lectern",
             Self::View { .. } => "book_view",
             Self::AnimalDictionary(_) => "alexsmobs:animal_dictionary",
+            Self::ArchiesGuidebook(_) => "ec_ad:dinosaur_guidebook",
             Self::ArchieDialog(_) => "ec_ad:archie_dialog",
             Self::ScorchingHorn(_) => "ec_ad:scorching_horn",
         }
@@ -341,8 +344,12 @@ impl Game<'_> {
             "alexsmobs:animal_dictionary" => BookScreen::AnimalDictionary(Box::new(
                 crate::game::citadel_book::CitadelBookState::animal_dictionary("root"),
             )),
-            "ec_ad:dinosaur_guidebook" => BookScreen::AnimalDictionary(Box::new(
-                crate::game::citadel_book::CitadelBookState::archies_guidebook("root"),
+            "ec_ad:dinosaur_guidebook" => BookScreen::ArchiesGuidebook(Box::new(
+                crate::game::archies_guidebook::ArchiesGuidebookState::open(
+                    &self.options.resources,
+                    &self.settings.language,
+                    "root",
+                ),
             )),
             _ => return None,
         })
@@ -373,12 +380,16 @@ impl Game<'_> {
                         | "ec_ad:dinosaur_guidebook"
                 )
             })?;
-            // Avoid resetting an already-open Citadel guidebook when both client prediction
+            // Avoid resetting an already-open guidebook when both client prediction
             // and the server's `OpenBook` packet arrive for the same click.
+            if &*stack.item == "ec_ad:dinosaur_guidebook"
+                && matches!(g.book.as_ref(), Some(BookScreen::ArchiesGuidebook(_)))
+            {
+                return None;
+            }
             if let Some(BookScreen::AnimalDictionary(open)) = g.book.as_ref()
-                && ((&*stack.item == "ec_ad:dinosaur_guidebook" && open.namespace == "ec_ad")
-                    || (&*stack.item == "alexsmobs:animal_dictionary"
-                        && open.namespace == "alexsmobs"))
+                && &*stack.item == "alexsmobs:animal_dictionary"
+                && open.namespace == "alexsmobs"
             {
                 return None;
             }
@@ -403,10 +414,14 @@ impl Game<'_> {
             crate::game::citadel_book::CitadelBookState::animal_dictionary(entry),
         )));
     }
-    /// Opens Archie's Dinosaurs Guidebook directly to `entry` ("root", "lushsaur", etc.).
+    /// Opens Archie's Dinosaurs Guidebook directly to `entry` ("root", "lushsaur", "badges", etc.).
     pub(crate) fn open_archies_guidebook_screen(&mut self, entry: &str) {
-        self.open_book(BookScreen::AnimalDictionary(Box::new(
-            crate::game::citadel_book::CitadelBookState::archies_guidebook(entry),
+        self.open_book(BookScreen::ArchiesGuidebook(Box::new(
+            crate::game::archies_guidebook::ArchiesGuidebookState::open(
+                &self.options.resources,
+                &self.settings.language,
+                entry,
+            ),
         )));
     }
     /// Opens Archie's interactive dialogue screen (`ArchieDialogScreen`).
@@ -596,6 +611,20 @@ impl Game<'_> {
             },
             Some(BookScreen::AnimalDictionary(_)) => match key {
                 Some(KeyCode::Escape) => self.close_book(),
+                Some(KeyCode::PageUp | KeyCode::ArrowLeft) => self.turn_page(false),
+                Some(KeyCode::PageDown | KeyCode::ArrowRight) => self.turn_page(true),
+                _ => {}
+            },
+            Some(BookScreen::ArchiesGuidebook(state)) => match key {
+                Some(KeyCode::Escape) => {
+                    if state.popup.is_some() {
+                        state.popup = None;
+                        self.audio
+                            .play("minecraft:item.book.page_turn", None, 0.9, 1.15);
+                    } else {
+                        self.close_book();
+                    }
+                }
                 Some(KeyCode::PageUp | KeyCode::ArrowLeft) => self.turn_page(false),
                 Some(KeyCode::PageDown | KeyCode::ArrowRight) => self.turn_page(true),
                 _ => {}
@@ -966,6 +995,11 @@ impl Game<'_> {
                     return;
                 }
             }
+            Some(BookScreen::ArchiesGuidebook(state)) => {
+                if !state.turn_page(forward) {
+                    return;
+                }
+            }
             Some(BookScreen::ArchieDialog(_) | BookScreen::ScorchingHorn(_)) => return,
             None => return,
         }
@@ -1200,6 +1234,7 @@ impl Game<'_> {
             Some(
                 BookScreen::Edit { .. }
                 | BookScreen::AnimalDictionary(_)
+                | BookScreen::ArchiesGuidebook(_)
                 | BookScreen::ArchieDialog(_)
                 | BookScreen::ScorchingHorn(_),
             ) => None,
@@ -1249,6 +1284,16 @@ impl Game<'_> {
                     "entry": state.entry_name(),
                     "page": state.page,
                     "pages": state.page_count(),
+                    "lectern": null
+                })
+            }
+            Some(BookScreen::ArchiesGuidebook(state)) => {
+                serde_json::json!({
+                    "category": state.current_category_id(),
+                    "spread": state.spread,
+                    "spreads": state.total_spreads(),
+                    "badges": state.on_badges,
+                    "popup": state.popup.is_some(),
                     "lectern": null
                 })
             }
@@ -1469,6 +1514,9 @@ impl Game<'_> {
             Some(BookScreen::AnimalDictionary(_)) => {
                 self.click_citadel_book(size);
             }
+            Some(BookScreen::ArchiesGuidebook(_)) => {
+                self.click_archies_guidebook(size);
+            }
             Some(BookScreen::ArchieDialog(_)) => {
                 self.click_archie_dialog(size);
             }
@@ -1485,6 +1533,14 @@ impl Game<'_> {
             };
             self.draw_citadel_book(batch, &mut state);
             self.book = Some(BookScreen::AnimalDictionary(state));
+            return;
+        }
+        if matches!(self.book, Some(BookScreen::ArchiesGuidebook(_))) {
+            let Some(BookScreen::ArchiesGuidebook(mut state)) = self.book.take() else {
+                return;
+            };
+            self.draw_archies_guidebook(batch, &mut state);
+            self.book = Some(BookScreen::ArchiesGuidebook(state));
             return;
         }
         if let Some(BookScreen::ArchieDialog(state)) = &self.book {
@@ -1850,6 +1906,7 @@ impl Game<'_> {
                 hovered = pages.get(*page).and_then(|t| self.book_style_at(t, left));
             }
             BookScreen::AnimalDictionary(_)
+            | BookScreen::ArchiesGuidebook(_)
             | BookScreen::ArchieDialog(_)
             | BookScreen::ScorchingHorn(_) => {
                 return;
@@ -2322,6 +2379,7 @@ mod sign_tests {
             BookScreen::Edit { title_edit, .. } => title_edit.value.clone(),
             BookScreen::View { .. }
             | BookScreen::AnimalDictionary { .. }
+            | BookScreen::ArchiesGuidebook(_)
             | BookScreen::ArchieDialog(_)
             | BookScreen::ScorchingHorn(_) => String::new(),
         }
