@@ -9506,6 +9506,11 @@ impl Game<'_> {
                     }
                 }
                 WindowEvent::MouseWheel { delta, .. }
+                    if matches!(self.book, Some(books::BookScreen::ScorchingHorn(_))) =>
+                {
+                    self.scorching_horn_scroll(delta);
+                }
+                WindowEvent::MouseWheel { delta, .. }
                     if self.screen == Screen::Waystone || self.waystone_ui.is_some() =>
                 {
                     self.waystone_scroll(delta);

@@ -177,6 +177,31 @@ impl Game<'_> {
             }
             return;
         }
+        if &*stack.item == "ec_ad:scorching_horn" {
+            // Exact `ScorchingHornItem.onUseTick`: use duration 70; at `remaining == 10`
+            // (after holding 60 ticks = 3s), open `ScorchingHornScreen` and set 100t cooldown.
+            let total = self.use_duration.max(1) as u32;
+            let remaining = total.saturating_sub(ticks);
+            if remaining == 10 {
+                self.using = None;
+                self.finish_scorching_horn_blow();
+            } else if ticks + 1 < total {
+                if ticks.is_multiple_of(8)
+                    && let Some(p) = self.player.as_ref()
+                {
+                    self.spawn_mob_particles(
+                        horizon_client::particles::ParticleType::Flame,
+                        [p.position.x, p.position.y + 1.4, p.position.z],
+                        0.35,
+                        2,
+                    );
+                }
+                self.using = Some((slot, ticks + 1));
+            } else {
+                self.stop_using_item(&stack);
+            }
+            return;
+        }
         if let Some(duration) = self
             .res
             .items()

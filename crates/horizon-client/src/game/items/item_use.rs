@@ -63,7 +63,7 @@ impl Game<'_> {
             "minecraft:trident" => Some(UseAnimation::Trident),
             "minecraft:brush" => Some(UseAnimation::Brush),
             "minecraft:spyglass" => Some(UseAnimation::Spyglass),
-            "minecraft:goat_horn" => Some(UseAnimation::TootHorn),
+            "minecraft:goat_horn" | "ec_ad:scorching_horn" => Some(UseAnimation::TootHorn),
             _ if info.is_some_and(|i| i.bundle) => Some(UseAnimation::Bundle),
             _ => None,
         };
@@ -144,6 +144,7 @@ impl Game<'_> {
             _ if info.is_some_and(|i| i.bundle) => 200,
             "minecraft:ender_eye" => 0,
             "minecraft:goat_horn" => self.native_item_instrument_duration(stack),
+            "ec_ad:scorching_horn" => 70,
             _ => {
                 if let Some(ticks) = patched_ticks {
                     ticks

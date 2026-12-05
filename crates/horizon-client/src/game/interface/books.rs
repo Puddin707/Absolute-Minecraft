@@ -629,10 +629,13 @@ impl Game<'_> {
                 Some(KeyCode::PageDown | KeyCode::ArrowRight) => self.turn_page(true),
                 _ => {}
             },
-            Some(BookScreen::ArchieDialog(_) | BookScreen::ScorchingHorn(_)) => {
+            Some(BookScreen::ArchieDialog(_)) => {
                 if key == Some(KeyCode::Escape) {
                     self.close_book();
                 }
+            }
+            Some(BookScreen::ScorchingHorn(_)) => {
+                self.scorching_horn_key(key, text);
             }
             Some(BookScreen::Edit { signing: true, .. }) => match key {
                 // `BookSignScreen` overrides neither `onClose` nor
