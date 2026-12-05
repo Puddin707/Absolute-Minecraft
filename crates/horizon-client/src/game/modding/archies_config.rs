@@ -755,7 +755,7 @@ pub(in crate::game) fn ec_ad_multipart_parts_at(
 ) -> Vec<(Aabb, bool)> {
     let (specs, sync_x_rot, extra_y) = match kind_id {
         "ec_ad:coralosaur" => (CORALOSAUR_PARTS, true, if buried { -2.0_f64 } else { 0.0 }),
-        "ec_ad:lushsaur" => (LUSHSAUR_PARTS, false, 0.0),
+        "ec_ad:lushsaur" => (LUSHSAUR_PARTS, false, if buried { -1.0_f64 } else { 0.0 }),
         "ec_ad:obsidiceratops" => (OBSIDICERATOPS_PARTS, false, 0.0),
         "ec_ad:sculksaur" => (SCULKSAUR_PARTS, false, 0.0),
         "ec_ad:therimoss" => (THERIMOSS_PARTS, false, 0.0),
@@ -799,7 +799,9 @@ pub(in crate::game) fn ec_ad_multipart_parts_at(
 /// `Therimoss`), returning `(part_aabb, is_head)`.
 pub(in crate::game) fn ec_ad_multipart_parts(mob: &Mob) -> Vec<(Aabb, bool)> {
     let scale = f64::from(mob.model_scale()) * if mob.is_baby() { 0.5 } else { 1.0 };
-    let buried = mob.extra.ints[0] == ec_ad_anim::CORAL_BURIED;
+    let buried = (mob.kind.id == "ec_ad:coralosaur"
+        && mob.extra.ints[0] == ec_ad_anim::CORAL_BURIED)
+        || (mob.kind.id == "ec_ad:lushsaur" && mob.extra.ints[0] == ec_ad_anim::LUSH_BURIED);
     ec_ad_multipart_parts_at(
         &mob.kind.id,
         mob.position,
@@ -974,5 +976,11 @@ mod tests {
         let lparts = ec_ad_multipart_parts_at("ec_ad:lushsaur", pos, 0.0, 0.0, 0.5, false);
         assert_eq!(lparts.len(), 2);
         assert!(((lparts[0].0.min_position().z + lparts[0].0.max_position().z) * 0.5 - 21.25).abs() < 1e-4);
+
+        // Buried Lushsaur drops both parts by -1.0 * scale on Y (`LushsaurEntity.aiStep`).
+        let lbparts = ec_ad_multipart_parts_at("ec_ad:lushsaur", pos, 0.0, 0.0, 1.0, true);
+        let lnormal = ec_ad_multipart_parts_at("ec_ad:lushsaur", pos, 0.0, 0.0, 1.0, false);
+        assert!((lbparts[0].0.min_position().y - (lnormal[0].0.min_position().y - 1.0)).abs() < 1e-4);
+        assert!((lbparts[1].0.min_position().y - (lnormal[1].0.min_position().y - 1.0)).abs() < 1e-4);
     }
 }

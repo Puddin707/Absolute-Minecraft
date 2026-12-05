@@ -1506,7 +1506,9 @@ pub(crate) fn effects_from_blocks(
                 position: horizon_core::position::BlockPos::new(x, y, z),
             },
         );
-        if name == "minecraft:magma_block" {
+        if name == "minecraft:magma_block"
+            || (name == "ec_ad:obsidiceratops_egg" && m.kind.id != "ec_ad:obsidiceratops")
+        {
             m.damage(level, 1.0, Damage::of(DamageKind::HotFloor));
             // Enderman.hurtServer finishes before stepOn returns; the scan
             // below still uses the movements captured before that hurt.

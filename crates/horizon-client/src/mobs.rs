@@ -3240,6 +3240,21 @@ impl PlayerView {
         if let Some(head) = self.head.as_deref() {
             visibility *= f64::from(mob_visibility(head, looking));
         }
+        // Archie's Dinosaurs `LivingEntityMixin.onGetVisibilityPercent`: full Lushsaur Armor
+        // crouching halves visibility while moving (horiz_sq > 1e-7) and zeroes it while still.
+        if self.sneaking
+            && self.head.as_deref() == Some("ec_ad:lushsaur_helmet")
+            && self.chest.as_deref() == Some("ec_ad:lushsaur_chestplate")
+            && self.legs.as_deref() == Some("ec_ad:lushsaur_leggings")
+            && self.feet.as_deref() == Some("ec_ad:lushsaur_boots")
+        {
+            let horiz_sq = self.velocity.x * self.velocity.x + self.velocity.z * self.velocity.z;
+            if horiz_sq > 1e-7 {
+                visibility *= 0.5;
+            } else {
+                visibility = 0.0;
+            }
+        }
         visibility
     }
     /// `LivingEntity.hasEffect`, by id without namespace.
@@ -6918,6 +6933,17 @@ mod visibility_percent_tests {
         sneaking.head = Some(Arc::from("minecraft:skeleton_skull"));
         sneaking.sneaking = true;
         assert_eq!(sneaking.visibility_percent(Species::Skeleton), 0.4);
+
+        let mut lush = world::test_player(Vec3::ZERO);
+        lush.head = Some(Arc::from("ec_ad:lushsaur_helmet"));
+        lush.chest = Some(Arc::from("ec_ad:lushsaur_chestplate"));
+        lush.legs = Some(Arc::from("ec_ad:lushsaur_leggings"));
+        lush.feet = Some(Arc::from("ec_ad:lushsaur_boots"));
+        assert_eq!(lush.visibility_percent(Species::Zombie), 1.0);
+        lush.sneaking = true;
+        assert_eq!(lush.visibility_percent(Species::Zombie), 0.0);
+        lush.velocity = Vec3::new(0.05, 0.0, 0.0);
+        assert!((lush.visibility_percent(Species::Zombie) - 0.4).abs() < 1e-9);
     }
 }
 

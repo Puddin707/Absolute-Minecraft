@@ -67,6 +67,9 @@ impl Game<'_> {
         if spear.is_some() && self.cannot_attack_with_item(self.hand_strength.ticker, 0) {
             return false;
         }
+        if self.ec_ad_blocks_attack_input() {
+            return false;
+        }
         // InputEvent.InteractionKeyMappingTriggered, after the checks that stop
         // an attack: a cancel ends it there, swinging unless the mod said not to.
         if let Some(swing) = self
@@ -181,6 +184,12 @@ impl Game<'_> {
                 .held()
                 .is_some_and(|s| horizon_client::spear::Kinetic::of(&s.item).is_some())
         {
+            return;
+        }
+        if self.ec_ad_blocks_attack_input() {
+            if self.stop_remote_mining() {
+                self.mining = None;
+            }
             return;
         }
         let entity = self.entity_targeted();

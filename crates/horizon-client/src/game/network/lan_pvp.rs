@@ -71,6 +71,9 @@ pub(super) struct Strike {
     /// The weapon's `minecraft:ignite` (Fire Aspect) on the victim, in
     /// seconds (`EnchantmentHelper.doPostAttackEffects`).
     ignite: f32,
+    /// Full `ec_ad:sculksaur_*` armor worn by the attacker (`EnchantmentHelperMixin`):
+    /// inflicts Poison (100 ticks, amplifier 0) on the victim.
+    sculksaur_poison: bool,
 }
 
 /// A player's blow on another player as the native hooks name it: the hit's
@@ -102,6 +105,7 @@ impl Strike {
             team: None,
             item: None,
             ignite: 0.0,
+            sculksaur_poison: false,
         }
     }
 }
@@ -207,6 +211,7 @@ impl Game<'_> {
                 .map_or(0.0, |stack| self.items().weapon_disable_blocking(stack))
         };
         let ignite = self.weapon_ignite_seconds();
+        let sculksaur_poison = self.equipped_ec_ad_armor_set() == Some("sculksaur");
         Some(Strike {
             attacker: self.lan_acting,
             creative: self.creative,
@@ -222,6 +227,7 @@ impl Game<'_> {
             team: self.player_team().cloned(),
             item: self.main_hand_custom_name(),
             ignite,
+            sculksaur_poison,
         })
     }
 
@@ -425,6 +431,13 @@ impl Game<'_> {
                     && let Some(p) = g.player.as_mut()
                 {
                     let _ = p.ignite_for_ticks((s.ignite * 20.0) as i32);
+                }
+                if hurt && s.sculksaur_poison {
+                    g.potions
+                        .effects
+                        .add(horizon_client::effects::EffectInstance::new(
+                            "poison", 100, 0,
+                        ));
                 }
                 // The victim's thorns, dealt to the attacker below.
                 let thorns = if hurt { g.thorns_damage() } else { Vec::new() };

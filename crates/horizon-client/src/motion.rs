@@ -1995,7 +1995,9 @@ impl MotionWorld<'_, '_, '_> {
                     },
                 );
             }
-            let magma = under.is_some_and(|s| s.name == "minecraft:magma_block");
+            let magma = under.is_some_and(|s| {
+                s.name == "minecraft:magma_block" || s.name == "ec_ad:obsidiceratops_egg"
+            });
             let slime = under.is_some_and(|s| s.name == "minecraft:slime_block");
             if magma && !self.player.shift_key_down {
                 self.environment_hurt("minecraft:hot_floor", 1.0)?;

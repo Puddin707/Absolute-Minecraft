@@ -2200,6 +2200,7 @@ impl Game<'_> {
         // The world opens with its test instances (`Registries.TEST_INSTANCE`).
         self.snapshot_test_defs();
         self.sync_rules();
+        self.load_ec_ad_world_state();
         self.carrier_world_opened()
     }
     /// Save the clock beside level.dat (Level.write saves the game rules: a
@@ -2268,6 +2269,7 @@ impl Game<'_> {
         if let Err(e) = horizon_client::save::write_dat(&path, root) {
             log::warn!("the world clocks were not written: {e}");
         }
+        self.save_ec_ad_world_state();
     }
     /// F1 hides the HUD (see `hud`); the screenshot key still works.
     pub(super) fn toggle_hide_gui(&mut self) {

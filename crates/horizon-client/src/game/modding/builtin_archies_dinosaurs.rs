@@ -3541,10 +3541,14 @@ impl Game<'_> {
         true
     }
 
-    /// `TherimossClawsItem` double-hit combo: queues the second slash 7 ticks after a melee hit.
+    /// `TherimossClawsItem` double-hit combo + `EnchantmentHelperMixin.onPostDamageEffects`
+    /// (full Sculksaur Armor inflicts Poison I for 100 ticks on every melee hit).
     pub(in crate::game) fn on_ec_ad_melee_hit(&mut self, index: usize, amount: f32) {
         if self.remote.is_some() || index >= self.mobs.len() || !self.mobs[index].alive() {
             return;
+        }
+        if self.equipped_ec_ad_armor_set() == Some("sculksaur") {
+            self.mobs[index].add_effect("poison", 100, 0);
         }
         let holding_claws = self.held().is_some_and(|s| {
             is_theri_claws(&s.item)
@@ -3557,6 +3561,94 @@ impl Game<'_> {
         if holding_claws && self.archies_dinosaurs.theri_claw_followup.is_none() {
             let target_id = self.mobs[index].id;
             self.archies_dinosaurs.theri_claw_followup = Some((target_id, 7, amount.max(1.0)));
+        }
+    }
+
+    /// `MinecraftMixin.onStartAttack` & `onContinueAttack`: weapons implementing
+    /// `ItemCombatAction.Handler` (`chorus_scythe`, `lush_mace`, `theri_claw_*`, unless
+    /// `disableFancyAttacks` is set) block starting or continuing attacks/digs while
+    /// `player.getAttackStrengthScale(1.0) < 1.0`.
+    pub(in crate::game) fn ec_ad_blocks_attack_input(&self) -> bool {
+        if self.legacy_rules() {
+            return false;
+        }
+        let Some(stack) = self.held() else {
+            return false;
+        };
+        let is_handler = matches!(
+            &*stack.item,
+            "ec_ad:chorus_scythe" | "ec_ad:lush_mace"
+        ) || is_theri_claws(&stack.item);
+        if !is_handler {
+            return false;
+        }
+        if self
+            .archies_dinosaurs
+            .server_config
+            .weapon_stats(&stack.item)
+            .is_some_and(|w| w.disable_fancy_attacks)
+        {
+            return false;
+        }
+        let scale = if self.remote.is_some() {
+            let speed = self.main_hand_attack_speed();
+            self.hand_strength.scale(1.0, speed)
+        } else {
+            self.attack_strength_scale_at(1.0).unwrap_or(1.0)
+        };
+        scale < 1.0
+    }
+
+    /// `PrimaryLevelDataMixin` load hook: restores persisted `ArchieHandler` and
+    /// `SculksaurHandler` timers from `<world_root>/data/ec_ad_handlers.dat`.
+    pub(in crate::game) fn load_ec_ad_world_state(&mut self) {
+        self.archies_dinosaurs.archie_spawn_timer = 0;
+        self.archies_dinosaurs.sculksaur_spawn_cooldown = 0;
+        if self.world_root.as_os_str().is_empty() {
+            return;
+        }
+        let path = self.world_root.join("data/ec_ad_handlers.dat");
+        let Some(root) = horizon_client::save::read_dat(&path) else {
+            return;
+        };
+        let Some(data) = root.get("data") else {
+            return;
+        };
+        use horizon_core::nbt::Tag;
+        if let Some(Tag::Int(t)) = data.get("archie_spawn_timer") {
+            self.archies_dinosaurs.archie_spawn_timer = (*t).max(0) as u32;
+        }
+        if let Some(Tag::Int(cd)) = data.get("sculksaur_spawn_cooldown") {
+            self.archies_dinosaurs.sculksaur_spawn_cooldown = (*cd).max(0) as u32;
+        }
+    }
+
+    /// `PrimaryLevelDataMixin` save hook: persists `ArchieHandler` and `SculksaurHandler`
+    /// timers to `<world_root>/data/ec_ad_handlers.dat` across world save/load.
+    pub(in crate::game) fn save_ec_ad_world_state(&self) {
+        if self.world_root.as_os_str().is_empty() {
+            return;
+        }
+        let timer = self.archies_dinosaurs.archie_spawn_timer;
+        let cooldown = self.archies_dinosaurs.sculksaur_spawn_cooldown;
+        let path = self.world_root.join("data/ec_ad_handlers.dat");
+        if timer == 0 && cooldown == 0 && !path.exists() {
+            return;
+        }
+        use horizon_core::nbt::Tag;
+        let data = Tag::compound([
+            ("archie_spawn_timer", Tag::Int(timer.min(i32::MAX as u32) as i32)),
+            (
+                "sculksaur_spawn_cooldown",
+                Tag::Int(cooldown.min(i32::MAX as u32) as i32),
+            ),
+        ]);
+        let root = Tag::compound([
+            ("data", data),
+            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+        ]);
+        if let Err(e) = horizon_client::save::write_dat(&path, root) {
+            log::warn!("ec_ad handler state was not written: {e}");
         }
     }
 
@@ -3618,7 +3710,7 @@ impl Game<'_> {
     }
 
     /// Returns which full `ec_ad` dinosaur armor set the acting player is wearing, if any.
-    fn equipped_ec_ad_armor_set(&self) -> Option<&'static str> {
+    pub(in crate::game) fn equipped_ec_ad_armor_set(&self) -> Option<&'static str> {
         let pieces = [
             self.armor[0].as_ref().map(|s| &*s.item),
             self.armor[1].as_ref().map(|s| &*s.item),
@@ -5038,20 +5130,20 @@ impl Game<'_> {
                     ambient: true,
                     ..EffectInstance::new("resistance", 25, 0)
                 });
-                if sneak_held && let Some(p) = self.player.as_ref() {
-                    let moving = p.velocity.x * p.velocity.x + p.velocity.z * p.velocity.z > 0.0005;
-                    if !moving {
-                        self.potions.effects.add(
-                            EffectInstance::new("invisibility", 10, 0).with_flags(false, false),
-                        );
-                    }
-                    if self.remote.is_none() {
-                        let ppos = p.position;
-                        let max_d2 = if moving { 64.0 } else { 4.0 };
-                        for m in &mut self.mobs {
-                            if m.ai.target.is_some() && m.position.distance_squared(ppos) > max_d2 {
-                                m.ai.target = None;
-                            }
+                // Stealth is driven natively by `PlayerView::visibility_percent`
+                // (`LivingEntityMixin.onGetVisibilityPercent`, 0.5x moving / 0.0x still)
+                // without applying a fake Invisibility potion. Also drop existing mob aggro
+                // beyond the crouched detection radius.
+                if sneak_held
+                    && self.remote.is_none()
+                    && let Some(p) = self.player.as_ref()
+                {
+                    let moving = p.velocity.x * p.velocity.x + p.velocity.z * p.velocity.z > 1e-7;
+                    let ppos = p.position;
+                    let max_d2 = if moving { 64.0 } else { 4.0 };
+                    for m in &mut self.mobs {
+                        if m.ai.target.is_some() && m.position.distance_squared(ppos) > max_d2 {
+                            m.ai.target = None;
                         }
                     }
                 }
@@ -5069,6 +5161,11 @@ impl Game<'_> {
                     ambient: true,
                     ..EffectInstance::new("fire_resistance", 25, 0)
                 });
+                // `EntityMixin.archiesDinoDisableFire`: full Obsidiceratops Armor wearer is
+                // completely fire-immune (clears burning ticks & fire overlay immediately).
+                if let Some(p) = self.player.as_mut() {
+                    p.fire_ticks = 0;
+                }
                 if !sneak_held && let Some(p) = self.player.as_mut() {
                     let bx = p.position.x.floor() as i32;
                     let by = (p.position.y - 0.15).floor() as i32;
@@ -5503,22 +5600,19 @@ impl Game<'_> {
                                     let ok = &*below_name == "minecraft:grass_block";
                                     (ok, if is_day { 3 } else { 6 }, false)
                                 }
-                                // `ObsidiceratopsEggBlock`: must be within 5 blocks of Lava or breaks without hatching!
+                                // `ObsidiceratopsEggBlock`: must be within 5 blocks of Lava or Magma Block or breaks without hatching!
                                 "ec_ad:obsidiceratops" => {
                                     let mut near_lava = false;
                                     'lava: for lx in -5..=5 {
                                         for ly in -5..=5 {
                                             for lz in -5..=5 {
-                                                if self
-                                                    .res
-                                                    .facts()
-                                                    .get(self.world.block(
-                                                        bpos[0] + lx,
-                                                        bpos[1] + ly,
-                                                        bpos[2] + lz,
-                                                    ))
-                                                    .fluid
-                                                    == Fluid::Lava
+                                                let f = self.res.facts().get(self.world.block(
+                                                    bpos[0] + lx,
+                                                    bpos[1] + ly,
+                                                    bpos[2] + lz,
+                                                ));
+                                                if f.fluid == Fluid::Lava
+                                                    || &*f.name == "minecraft:magma_block"
                                                 {
                                                     near_lava = true;
                                                     break 'lava;
@@ -7375,11 +7469,13 @@ impl Game<'_> {
 
         // Execute synchronized combat hits against BOTH Players (host + LAN guests) AND Mobs!
         for (attacker_id, from, target, dmg, kb, kind) in hit_events {
-            let attacker_is_obsidi = self
+            let attacker_kind = self
                 .mobs
                 .iter()
                 .find(|m| m.id == attacker_id)
-                .is_some_and(|m| m.kind.id == "ec_ad:obsidiceratops");
+                .map(|m| m.kind.id.as_str());
+            let attacker_is_obsidi = attacker_kind == Some("ec_ad:obsidiceratops");
+            let attacker_is_sculksaur = attacker_kind == Some("ec_ad:sculksaur");
             let from_arr = [from.x, from.y + 1.0, from.z];
 
             // Special AoE hits: Tail Slam (kind 3) & Coralosaur Water Surge (kind 4).
@@ -7390,7 +7486,7 @@ impl Game<'_> {
                 } else {
                     particles.push((ParticleType::SonicBoom, [from.x, from.y + 1.0, from.z], 1.4, 3));
                 }
-                let victims: Vec<u32> = self
+                let victims: Vec<(u32, bool)> = self
                     .mobs
                     .iter()
                     .filter(|m| {
@@ -7399,12 +7495,18 @@ impl Game<'_> {
                             && !m.removed
                             && m.position.distance_squared(from) <= rad2
                     })
-                    .map(|m| m.id)
+                    .map(|m| (m.id, m.kind.id == "minecraft:warden"))
                     .collect();
-                for vid in victims {
+                for (vid, victim_is_warden) in victims {
+                    // `WardenMixin.archiesDino$onHurt`: Sculksaur damage insta-kills a Warden.
+                    let hit_dmg = if attacker_is_sculksaur && victim_is_warden {
+                        dmg.max(100_000.0)
+                    } else {
+                        dmg
+                    };
                     let hit = self.mob_hits_mob(
                         vid,
-                        dmg,
+                        hit_dmg,
                         Damage {
                             kind: DamageKind::MobAttack,
                             attacker: Some(Who::Mob(attacker_id)),
@@ -7549,9 +7651,20 @@ impl Game<'_> {
                     if let Some(tpos) = target_positions.get(&tid).copied()
                         && tpos.distance_squared(from) <= max_reach2
                     {
+                        // `WardenMixin.archiesDino$onHurt`: Sculksaur damage insta-kills a Warden.
+                        let victim_is_warden = self
+                            .mobs
+                            .iter()
+                            .find(|m| m.id == tid)
+                            .is_some_and(|m| m.kind.id == "minecraft:warden");
+                        let hit_dmg = if attacker_is_sculksaur && victim_is_warden {
+                            dmg.max(100_000.0)
+                        } else {
+                            dmg
+                        };
                         let hit = self.mob_hits_mob(
                             tid,
-                            dmg,
+                            hit_dmg,
                             Damage {
                                 kind: if kind == 2 {
                                     DamageKind::SonicBoom

@@ -1066,6 +1066,33 @@ impl Game<'_> {
                 true,
                 view,
             );
+            // Archie's Dinosaurs `EntityRenderDispatcherMixin.onRenderHitbox`: render green
+            // wireframe hitboxes for every `SimplePart` of an `IMultipartEntity` dinosaur.
+            let body_delta = (m.body_yaw - m.previous_body_yaw + 180.0).rem_euclid(360.0) - 180.0;
+            let body_yaw = m.previous_body_yaw + alpha * body_delta;
+            let scale = f64::from(m.model_scale()) * if m.is_baby() { 0.5 } else { 1.0 };
+            let buried = (m.kind.id == "ec_ad:coralosaur"
+                && m.extra.ints[0]
+                    == horizon_client::mobs::citadel::astemir::ec_ad_anim::CORAL_BURIED)
+                || (m.kind.id == "ec_ad:lushsaur"
+                    && m.extra.ints[0]
+                        == horizon_client::mobs::citadel::astemir::ec_ad_anim::LUSH_BURIED);
+            for (part_box, _) in super::archies_config::ec_ad_multipart_parts_at(
+                &m.kind.id,
+                Vec3::new(pos[0], pos[1], pos[2]),
+                body_yaw,
+                view.0,
+                scale,
+                buried,
+            ) {
+                let (pmin, pmax) = (part_box.min_position(), part_box.max_position());
+                g.cuboid(
+                    [pmin.x, pmin.y, pmin.z],
+                    [pmax.x, pmax.y, pmax.z],
+                    horizon_client::gizmos::DRAGON_PART,
+                    horizon_client::gizmos::STROKE_WIDTH,
+                );
+            }
         }
         for item in &self.dropped {
             let pos = [

@@ -425,7 +425,7 @@ impl Game<'_> {
             let mut clicks = std::mem::take(&mut self.clicks);
             // keyAttack.isDown(); playing implies the grabbed mouse here
             // (scripts under --control hold buttons without grabbing it).
-            let down = self.left;
+            let down = self.left && !self.ec_ad_blocks_attack_input();
             let ticks = self.clicks.destroying.ticks;
             // Minecraft.hitResult is picked once per tick, before the number
             // keys: a creative break does not move the use that follows it
@@ -1102,6 +1102,9 @@ impl HandWorld for GameHands<'_, '_> {
         self.game.creative
     }
     fn cannot_attack(&mut self) -> bool {
+        if self.game.ec_ad_blocks_attack_input() {
+            return true;
+        }
         let ticker = self.game.hand_strength.ticker;
         self.game.cannot_attack_with_item(ticker, 0)
     }
