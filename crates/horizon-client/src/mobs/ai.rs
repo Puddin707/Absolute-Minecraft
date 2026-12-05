@@ -2448,7 +2448,10 @@ fn count_fall_fly_ticks(m: &mut Mob) {
 /// `LivingEntity.aiStep`: both flight effects discard accumulated fall before
 /// travel, even when NoAI skips the server AI step.
 fn reset_effect_fall_distance(m: &mut Mob) {
-    if m.has_effect("minecraft:slow_falling") || m.has_effect("minecraft:levitation") {
+    if m.has_effect("minecraft:slow_falling")
+        || m.has_effect("minecraft:levitation")
+        || m.has_effect("ec_ad:fall_negation")
+    {
         m.fall_distance = 0.0;
     }
 }

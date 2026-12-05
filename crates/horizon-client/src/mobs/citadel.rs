@@ -562,6 +562,24 @@ fn anim_map() -> &'static Mutex<HashMap<u32, AnimProgress>> {
     ANIM_STATE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn walk_command_map() -> &'static Mutex<HashMap<u32, ([f64; 3], u16)>> {
+    static MAP: OnceLock<Mutex<HashMap<u32, ([f64; 3], u16)>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Sets a persistent `WALK_COMMAND` destination (`RaptorTalonItem.useOn`) for a tamed Sculkraptor.
+pub fn set_ec_ad_walk_command(mob_id: u32, pos: [f64; 3], ticks: u16) {
+    if let Ok(mut map) = walk_command_map().lock() {
+        map.insert(mob_id, (pos, ticks));
+    }
+}
+
+pub fn clear_ec_ad_walk_command(mob_id: u32) {
+    if let Ok(mut map) = walk_command_map().lock() {
+        map.remove(&mob_id);
+    }
+}
+
 pub fn set_anim_progress(mob_id: u32, state: AnimProgress) {
     if let Ok(mut map) = anim_map().lock() {
         map.insert(mob_id, state);
@@ -572,6 +590,7 @@ pub fn remove_anim_progress(mob_id: u32) {
     if let Ok(mut map) = anim_map().lock() {
         map.remove(&mob_id);
     }
+    clear_ec_ad_walk_command(mob_id);
 }
 
 pub fn get_anim_progress(m: &Mob) -> AnimProgress {
@@ -4226,6 +4245,62 @@ impl super::goals::Goal for EcAdHold {
     }
 }
 
+/// Persistent A* walk-command goal for tamed Sculkraptors (`RaptorTalonItem.useOn` / `WALK_COMMAND`).
+#[derive(Clone, Debug, Default)]
+struct RaptorWalkCommand {
+    recalc: i32,
+}
+
+impl super::goals::Goal for RaptorWalkCommand {
+    super::goals::goal_clone!();
+    fn flags(&self) -> u8 {
+        super::goals::MOVE | super::goals::LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, _: &mut super::goals::Cx) -> bool {
+        if m.extra.sitting || !m.extra.tame {
+            return false;
+        }
+        walk_command_map()
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&m.id).copied())
+            .is_some_and(|(dest, rem)| rem > 0 && m.distance_sqr(Vec3::new(dest[0], dest[1], dest[2])) > 2.25)
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut super::goals::Cx) -> bool {
+        self.can_use(m, cx)
+    }
+    fn start(&mut self, _: &mut Mob, _: &mut super::goals::Cx) {
+        self.recalc = 0;
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut super::goals::Cx) {
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut super::goals::Cx) {
+        let next = walk_command_map().lock().ok().and_then(|mut map| {
+            let entry = map.get_mut(&m.id)?;
+            let dest = entry.0;
+            if entry.1 <= 1 || m.distance_sqr(Vec3::new(dest[0], dest[1], dest[2])) <= 2.25 {
+                map.remove(&m.id);
+                None
+            } else {
+                entry.1 -= 1;
+                Some(dest)
+            }
+        });
+        let Some(dest) = next else {
+            m.nav_stop();
+            return;
+        };
+        let max_x = m.max_head_x_rot();
+        m.look_at_speed(dest, 10.0, max_x);
+        self.recalc -= 1;
+        if self.recalc <= 0 || m.ai.nav.is_done() {
+            self.recalc = 8;
+            m.nav_move_to_entity(cx.w, dest, 1, 1.35);
+        }
+    }
+}
+
 /// Registers dedicated Alex's Mobs & Archie's Dinosaurs AI goals & target selectors so template
 /// quirks never leak and every mob matches its Java `registerGoals()`.
 pub fn register_goals(m: &mut Mob) {
@@ -4425,8 +4500,9 @@ pub fn register_goals(m: &mut Mob) {
                 m.ai.nav.can_float = true;
                 g.add(0, Float);
                 g.add(1, EcAdHold);
-                g.add(2, MeleeAttack::new(1.35, true).no_hit());
-                g.add(3, super::tame::FollowOwner::new(1.25, 8.0, 2.5));
+                g.add(2, RaptorWalkCommand::default());
+                g.add(3, MeleeAttack::new(1.35, true).no_hit());
+                g.add(4, super::tame::FollowOwner::new(1.25, 8.0, 2.5));
                 g.add(
                     4,
                     Tempt::new(

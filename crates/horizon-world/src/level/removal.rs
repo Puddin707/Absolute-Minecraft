@@ -153,9 +153,11 @@ pub fn break_experience<R: RandomSource>(random: &mut R, name: &str) -> Option<u
         "coal_ore" | "deepslate_coal_ore" => uniform(0, 2),
         "nether_gold_ore" => uniform(0, 1),
         "lapis_ore" | "deepslate_lapis_ore" | "nether_quartz_ore" => uniform(2, 5),
-        "diamond_ore" | "deepslate_diamond_ore" | "emerald_ore" | "deepslate_emerald_ore" => {
-            uniform(3, 7)
-        }
+        "diamond_ore"
+        | "deepslate_diamond_ore"
+        | "emerald_ore"
+        | "deepslate_emerald_ore"
+        | "ec_ad:amber_ore" => uniform(3, 7),
         "redstone_ore" | "deepslate_redstone_ore" => uniform(1, 5),
         "sculk" => 1,
         "sculk_catalyst" | "sculk_sensor" | "calibrated_sculk_sensor" | "sculk_shrieker" => 5,

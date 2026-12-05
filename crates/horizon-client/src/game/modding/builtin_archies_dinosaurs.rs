@@ -104,6 +104,12 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) pending_dim_removals: HashSet<(Dim, u32)>,
     /// `TherimossClawsItem` double-hit combo: `(target_mob_id, ticks_until_second_hit, damage)`.
     pub(crate) theri_claw_followup: Option<(u32, u8, f32)>,
+    /// Previous tick's player food exhaustion for exact `MobEffectHungerReduction` amplifier scaling.
+    pub(crate) prev_food_exhaustion: f32,
+    /// Tracks whether the local player was already `ec_ad:dazed` last tick (`MobEffectDazed.onEffectStarted`).
+    pub(crate) prev_player_dazed: bool,
+    /// Tracks mobs that already fired `MobEffectDazed.onEffectStarted` for their current dazed application.
+    pub(crate) dazed_mobs: HashSet<u32>,
 }
 
 fn ec_ad_dim_label(dim: Dim) -> &'static str {
@@ -1542,22 +1548,22 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        // RaptorTalonItem.useOn: rally owned tamed Sculkraptors to the clicked block (`WALK_COMMAND`, 600t CD).
+        // RaptorTalonItem.useOn: command all owned tamed Sculkraptors in this dimension to pathfind
+        // to the clicked block (`WALK_COMMAND`), clearing `ATTACK_TARGET`, with 600t (30s) cooldown.
         if &*stack.item == "ec_ad:raptor_talon"
             && let Some(hit) = block_hit
         {
             if self.cooldowns.is_on_cooldown("ec_ad:raptor_talon") {
                 return Ok(true);
             }
-            let target = Vec3::new(
+            let target = [
                 hit.pos[0] as f64 + 0.5,
                 hit.pos[1] as f64 + 1.0,
                 hit.pos[2] as f64 + 0.5,
-            );
-            let at = [target.x, target.y, target.z];
+            ];
             self.add_cooldown("ec_ad:raptor_talon".into(), 600);
-            self.emit_sound("ec_ad:mob.sculkraptor.tendril_clicks", at, 1.3, 1.15);
-            self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.5, 8);
+            self.emit_sound("ec_ad:mob.sculkraptor.tendril_clicks", target, 1.3, 1.15);
+            self.spawn_mob_particles(ParticleType::SculkSoul, target, 0.5, 8);
             self.swing_arm();
             self.award_stat("used", "ec_ad:raptor_talon", 1);
             if self.remote.is_none() {
@@ -1571,22 +1577,16 @@ impl Game<'_> {
                     {
                         m.extra.sitting = false;
                         m.extra.sitting_pose = false;
-                        let dx = target.x - m.position.x;
-                        let dz = target.z - m.position.z;
-                        let d = (dx * dx + dz * dz).sqrt().max(1e-4);
-                        if d <= 64.0 {
-                            m.velocity.x += (dx / d) * 0.45;
-                            m.velocity.z += (dz / d) * 0.45;
-                            m.yaw = (-dx).atan2(dz).to_degrees() as f32;
-                            m.body_yaw = m.yaw;
-                            m.head_yaw = m.yaw;
-                        }
+                        m.ai.target = None;
+                        citadel::set_ec_ad_walk_command(m.id, target, 300);
                     }
                 }
             }
             return Ok(true);
         }
 
+        // ObsidiceratopsHornItem.releaseUsing: slows & weakens nearby Obsidiceratops within 10 blocks
+        // (Slowness III + Weakness III for 40 ticks, matching exact Java bytecode).
         if &*stack.item == "ec_ad:obsidian_horn" {
             if self.cooldowns.is_on_cooldown("ec_ad:obsidian_horn") {
                 return Ok(true);
@@ -1600,47 +1600,22 @@ impl Game<'_> {
             self.emit_sound("minecraft:item.goat_horn.sound.0", pat, 3.0, 0.75);
             self.swing_arm();
             self.award_stat("used", "ec_ad:obsidian_horn", 1);
-            // ObsidiceratopsHornItem: grants Speed + Strength to player & nearby allies/dinos within 10 blocks.
-            self.potions
-                .effects
-                .add(EffectInstance::new("speed", 160, 1));
-            self.potions
-                .effects
-                .add(EffectInstance::new("strength", 160, 0));
 
             if self.remote.is_none() {
-                let mut buffed: Vec<[f64; 3]> = Vec::new();
-                let mut stunned: Vec<[f64; 3]> = Vec::new();
+                let mut affected: Vec<[f64; 3]> = Vec::new();
                 for m in &mut self.mobs {
-                    if !m.alive() || m.removed {
-                        continue;
-                    }
-                    let d2 = m.position.distance_squared(ppos);
-                    // Guidebook parity: blowing an Obsidian Horn near a wild/hostile Obsidiceratops stuns it!
-                    if m.kind.id == "ec_ad:obsidiceratops" && !m.extra.tame && d2 <= 256.0 {
-                        m.add_effect("ec_ad:dazed", 120, 0);
-                        m.add_effect("slowness", 120, 3);
-                        m.ai.target = None;
-                        m.nav_stop();
-                        m.velocity.x *= 0.1;
-                        m.velocity.z *= 0.1;
-                        stunned.push([m.position.x, m.position.y + 1.6, m.position.z]);
-                    } else if (m.kind.id == "ec_ad:obsidiceratops" || m.extra.tame) && d2 <= 100.0 {
-                        m.add_effect("speed", 160, 1);
-                        m.add_effect("strength", 160, 0);
-                        if m.kind.id == "ec_ad:obsidiceratops" {
-                            m.health = (m.health + 10.0).min(m.kind.max_health);
-                            m.extra.ints[1] = 160;
-                        }
-                        buffed.push([m.position.x, m.position.y + 1.4, m.position.z]);
+                    if m.kind.id == "ec_ad:obsidiceratops"
+                        && m.alive()
+                        && !m.removed
+                        && m.position.distance_squared(ppos) <= 100.0
+                    {
+                        m.add_effect("slowness", 40, 2);
+                        m.add_effect("weakness", 40, 2);
+                        affected.push([m.position.x, m.position.y + 1.5, m.position.z]);
                     }
                 }
-                for at in buffed {
-                    self.spawn_mob_particles(ParticleType::Flame, at, 0.6, 8);
-                }
-                for at in stunned {
-                    self.emit_sound("ec_ad:mob.obsidiceratops.hurt", at, 1.1, 0.8);
-                    self.spawn_mob_particles(ParticleType::Crit, at, 0.8, 12);
+                for at in affected {
+                    self.spawn_mob_particles(ParticleType::Smoke, at, 0.6, 8);
                 }
             }
             return Ok(true);
@@ -3200,58 +3175,86 @@ impl Game<'_> {
     /// Applies Lushsaur, Therimoss, Obsidiceratops, Sculksaur, Coralosaur, and Chorusoatl armor set
     /// bonuses + Theri Claws wall sliding + double-tap Sneak active ability trigger.
     fn tick_archies_gear_effects(&mut self) {
-        // 0. Custom ec_ad status effects on the player:
-        //    - ec_ad:fall_negation: cancels accumulated fall distance.
-        //    - ec_ad:hunger_reduction: halves hunger exhaustion buildup.
-        //    - ec_ad:dazed: applies brief slowness + camera stagger.
-        //    - ec_ad:tracked: alerts nearby sculk predators every 20 ticks.
+        // 0. Custom ec_ad status effects on the player (exact Java MobEffect* parity):
+        //    - ec_ad:fall_negation (`MobEffectFallNegation`): cancels accumulated fall distance.
+        //    - ec_ad:hunger_reduction (`MobEffectHungerReduction`): scales exhaustion by 1 - (amp+1)^0.25 / 4.
+        //    - ec_ad:dazed (`MobEffectDazed`): on apply, grants Nausea(amp), Slowness(amp), Blindness(0)
+        //      for (amp+1)*100 ticks and plays `ec_ad:mob.lushsaur.ear_ringing` (vol 0.5).
+        //    - ec_ad:tracked (`MobEffectTracker`): every `80 - amp/5` ticks, emits `sculk_tracker`
+        //      sound (vol 3.0, pitch 0.75..1.0) and draws aggro from nearby sculk predators.
         if self.potions.effects.get("ec_ad:fall_negation").is_some()
             && let Some(p) = self.player.as_mut()
         {
             p.fall_distance = 0.0;
         }
-        if self.potions.effects.get("ec_ad:hunger_reduction").is_some()
-            && let Some(p) = self.player.as_mut()
-        {
-            p.health.food.exhaustion = (p.health.food.exhaustion * 0.5).min(0.4);
-        }
-        if self.potions.effects.get("ec_ad:dazed").is_some() {
-            self.potions.effects.add(EffectInstance {
-                ambient: true,
-                visible: false,
-                ..EffectInstance::new("slowness", 20, 2)
-            });
-            if let Some(p) = self.player.as_mut() {
-                p.velocity.x *= 0.65;
-                p.velocity.z *= 0.65;
-            }
-        }
-        if self.remote.is_none()
-            && self.world.game_time % 20 == 0
-            && self.potions.effects.get("ec_ad:tracked").is_some()
-            && let Some(ppos) = self.player.as_ref().map(|p| p.position)
-        {
-            let mut alerted = false;
-            for m in &mut self.mobs {
-                if matches!(
-                    m.kind.id.as_str(),
-                    "ec_ad:sculkraptor" | "ec_ad:sculksaur" | "minecraft:warden"
-                ) && m.alive()
-                    && !m.removed
-                    && !m.extra.tame
-                    && m.position.distance_squared(ppos) <= 2304.0
-                {
-                    m.ai.target = Some(Who::Player);
-                    alerted = true;
+        if let Some(p) = self.player.as_mut() {
+            if let Some(eff) = self.potions.effects.get("ec_ad:hunger_reduction") {
+                let reduction = ((f64::from(eff.amplifier.max(0)) + 1.0).powf(0.25) / 4.0)
+                    .clamp(0.0, 1.0) as f32;
+                if p.health.food.exhaustion > self.archies_dinosaurs.prev_food_exhaustion {
+                    let delta = p.health.food.exhaustion - self.archies_dinosaurs.prev_food_exhaustion;
+                    p.health.food.exhaustion = (self.archies_dinosaurs.prev_food_exhaustion
+                        + delta * (1.0 - reduction))
+                        .max(0.0);
                 }
             }
-            if alerted {
-                self.emit_sound(
-                    "ec_ad:mob.sculkraptor.sculk_tracker",
-                    [ppos.x, ppos.y + 1.0, ppos.z],
-                    0.9,
-                    1.0,
-                );
+            self.archies_dinosaurs.prev_food_exhaustion = p.health.food.exhaustion;
+        }
+        if let Some(amp) = self
+            .potions
+            .effects
+            .get("ec_ad:dazed")
+            .map(|e| e.amplifier.max(0))
+        {
+            if !self.archies_dinosaurs.prev_player_dazed {
+                self.archies_dinosaurs.prev_player_dazed = true;
+                let dur = (amp + 1).saturating_mul(100);
+                for (id, a) in [("nausea", amp), ("slowness", amp), ("blindness", 0)] {
+                    self.potions.effects.add(EffectInstance {
+                        ambient: false,
+                        visible: false,
+                        show_icon: false,
+                        ..EffectInstance::new(id, dur, a)
+                    });
+                }
+                if let Some(ppos) = self.player.as_ref().map(|p| p.position) {
+                    self.emit_sound(
+                        "ec_ad:mob.lushsaur.ear_ringing",
+                        [ppos.x, ppos.y + 1.5, ppos.z],
+                        0.5,
+                        1.0,
+                    );
+                }
+            }
+        } else {
+            self.archies_dinosaurs.prev_player_dazed = false;
+        }
+        if self.remote.is_none()
+            && let Some((dur, amp)) = self
+                .potions
+                .effects
+                .get("ec_ad:tracked")
+                .map(|e| (e.duration, e.amplifier.max(0)))
+            && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+        {
+            let interval = (80 - amp / 5).max(1);
+            if dur % interval == 0 {
+                for m in &mut self.mobs {
+                    if matches!(
+                        m.kind.id.as_str(),
+                        "ec_ad:sculkraptor" | "ec_ad:sculksaur" | "minecraft:warden"
+                    ) && m.alive()
+                        && !m.removed
+                        && !m.extra.tame
+                        && m.position.distance_squared(ppos) <= 2304.0
+                    {
+                        m.ai.target = Some(Who::Player);
+                    }
+                }
+                let pitch = 0.75 + (self.world.random.next_int_bound(26).unwrap_or(0) as f32) * 0.01;
+                let at = [ppos.x, ppos.y + 1.0, ppos.z];
+                self.emit_sound("ec_ad:mob.sculkraptor.sculk_tracker", at, 3.0, pitch);
+                self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.5, 6);
             }
         }
 
@@ -3363,11 +3366,10 @@ impl Game<'_> {
             Some("therimoss") => {
                 self.potions.effects.add(EffectInstance {
                     ambient: true,
-                    ..EffectInstance::new("ec_ad:hunger_reduction", 25, 0)
+                    visible: false,
+                    show_icon: true,
+                    ..EffectInstance::new("ec_ad:hunger_reduction", 20, 0)
                 });
-                if let Some(p) = self.player.as_mut() {
-                    p.health.food.exhaustion = (p.health.food.exhaustion * 0.5).min(0.4);
-                }
             }
             Some("obsidiceratops") => {
                 self.potions.effects.add(EffectInstance {
@@ -3828,24 +3830,47 @@ impl Game<'_> {
             }
         }
 
-        // Tick ec_ad:dazed and ec_ad:tracked on all living mobs.
-        let mut tracked_mobs: Vec<(u32, Vec3)> = Vec::new();
+        // Tick ec_ad:fall_negation, ec_ad:dazed, and ec_ad:tracked on all living mobs.
+        let mut tracked_mobs: Vec<(u32, Vec3, bool, Option<[i32; 4]>)> = Vec::new();
         if self.remote.is_none() {
             for m in &mut self.mobs {
                 if !m.alive() || m.removed {
+                    self.archies_dinosaurs.dazed_mobs.remove(&m.id);
                     continue;
                 }
-                if m.has_effect("ec_ad:dazed") {
-                    m.velocity.x *= 0.55;
-                    m.velocity.z *= 0.55;
-                    m.nav_stop();
+                if m.has_effect("ec_ad:fall_negation") {
+                    m.fall_distance = 0.0;
                 }
-                if self.world.game_time % 20 == 0 && m.has_effect("ec_ad:tracked") {
-                    tracked_mobs.push((m.id, m.position));
+                if let Some(amp) = m
+                    .extra
+                    .effects
+                    .iter()
+                    .find(|e| e.id == "ec_ad:dazed")
+                    .map(|e| e.amplifier.max(0))
+                {
+                    if self.archies_dinosaurs.dazed_mobs.insert(m.id) {
+                        let dur = (amp + 1).saturating_mul(100);
+                        m.add_effect("nausea", dur, amp);
+                        m.add_effect("slowness", dur, amp);
+                        m.add_effect("blindness", dur, 0);
+                    }
+                } else {
+                    self.archies_dinosaurs.dazed_mobs.remove(&m.id);
+                }
+                if let Some((dur, amp)) = m
+                    .extra
+                    .effects
+                    .iter()
+                    .find(|e| e.id == "ec_ad:tracked")
+                    .map(|e| (e.duration, e.amplifier.max(0)))
+                {
+                    let interval = (80 - amp / 5).max(1);
+                    if dur % interval == 0 {
+                        tracked_mobs.push((m.id, m.position, m.extra.tame, m.extra.owner));
+                    }
                 }
             }
-            for (tid, tpos) in tracked_mobs {
-                let mut alerted = false;
+            for (tid, tpos, target_tame, target_owner) in tracked_mobs {
                 for m in &mut self.mobs {
                     if m.id != tid
                         && matches!(
@@ -3854,21 +3879,16 @@ impl Game<'_> {
                         )
                         && m.alive()
                         && !m.removed
-                        && !m.extra.tame
+                        && !(m.extra.tame && target_tame && m.extra.owner == target_owner)
                         && m.position.distance_squared(tpos) <= 2304.0
                     {
                         m.ai.target = Some(Who::Mob(tid));
-                        alerted = true;
                     }
                 }
-                if alerted {
-                    self.emit_sound(
-                        "ec_ad:mob.sculkraptor.sculk_tracker",
-                        [tpos.x, tpos.y + 1.0, tpos.z],
-                        0.9,
-                        1.0,
-                    );
-                }
+                let pitch = 0.75 + (self.world.random.next_int_bound(26).unwrap_or(0) as f32) * 0.01;
+                let at = [tpos.x, tpos.y + 1.0, tpos.z];
+                self.emit_sound("ec_ad:mob.sculkraptor.sculk_tracker", at, 3.0, pitch);
+                self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.5, 6);
             }
         }
 
@@ -5581,6 +5601,7 @@ impl Game<'_> {
         for id in dead_ids {
             self.archies_dinosaurs.anim.remove(&id);
             self.archies_dinosaurs.mob_ai.remove(&id);
+            self.archies_dinosaurs.dazed_mobs.remove(&id);
             self.archies_dinosaurs.roar_cooldown.remove(&id);
             self.archies_dinosaurs.theri_throw_cooldown.remove(&id);
             self.archies_dinosaurs.obsidi_charge_cooldown.remove(&id);
