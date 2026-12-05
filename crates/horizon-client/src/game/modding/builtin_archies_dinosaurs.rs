@@ -70,6 +70,9 @@ pub(crate) struct EcAdMobAi {
     pub(crate) safe_ticks: u16,
     pub(crate) lava_cool_ticks: u16,
     pub(crate) seek_block: Option<[i32; 3]>,
+    /// Active Coralosaur jaw-grab victim (`CoralosaurEntity.DATA_VICTIM`):
+    /// `(victim, lan_guest_conn, remaining_ticks)`.
+    pub(crate) grabbed_victim: Option<(Who, Option<u32>, u16)>,
 }
 
 #[derive(Default)]
@@ -133,6 +136,28 @@ fn ec_ad_dim_from_label(label: &str) -> Option<&'static str> {
 
 const EC_AD_UI_CHANNEL: &str = "ec_ad:ui";
 
+/// Virtual container placeholder X coordinate for Coralosaur's 8×54 double-chest sub-containers
+/// (distinct from carts/boats which use `i32::MAX - 15`, sharing `minecarts::CART_KEY_Y`).
+pub(in crate::game) const CORAL_CHEST_KEY_X: i32 = i32::MAX - 16;
+
+pub(in crate::game) fn coral_chest_key(mob_id: u32, slot: usize) -> (i32, i32, i32) {
+    (
+        CORAL_CHEST_KEY_X,
+        crate::game::minecarts::CART_KEY_Y,
+        ((mob_id as i32) << 3) | ((slot & 7) as i32),
+    )
+}
+
+pub(in crate::game) fn decode_coral_chest_key(key: (i32, i32, i32)) -> Option<(u32, usize)> {
+    if key.0 == CORAL_CHEST_KEY_X && key.1 == crate::game::minecarts::CART_KEY_Y {
+        let slot = (key.2 & 7) as usize;
+        let mob_id = ((key.2 as u32) >> 3) as u32;
+        (mob_id > 0 && slot < 8).then_some((mob_id, slot))
+    } else {
+        None
+    }
+}
+
 pub(in crate::game) fn handle_ec_ad_ability_packet(
     game: &mut Game<'_>,
     ctx: &crate::game::mod_contracts::AbilityDispatchContext<'_>,
@@ -141,6 +166,13 @@ pub(in crate::game) fn handle_ec_ad_ability_packet(
         "ec_ad:armor_ability" => game.execute_ec_ad_armor_ability(),
         "ec_ad:mount_attack" => game.execute_ec_ad_mount_attack(false),
         "ec_ad:mount_special" => game.execute_ec_ad_mount_attack(true),
+        "ec_ad:coralosaur_chest" => {
+            if let Some((mob_s, slot_s)) = ctx.item_id.and_then(|s| s.split_once(':'))
+                && let (Ok(mob_id), Ok(slot)) = (mob_s.parse::<u32>(), slot_s.parse::<usize>())
+            {
+                game.open_coralosaur_chest(mob_id, slot);
+            }
+        }
         "ec_ad:archie_trade" => {
             let mob_id = ctx.item_id.and_then(|s| s.parse::<u32>().ok());
             let offers = game.archie_merchant_offers();
@@ -2364,8 +2396,44 @@ impl Game<'_> {
                 }
                 if fed {
                     if !self.creative {
-                        *self.held_mut() = Some(ItemStack::new("minecraft:bowl", 1));
+                        self.consume_held();
                     }
+                    self.swing_arm();
+                    return Ok(true);
+                }
+            }
+
+            // Allow native leash handling (`BoatMixin` / `CoralosaurEntity.mobInteract`) on Lead or Shears when leashed.
+            if held_item == "minecraft:lead"
+                || (held_item == "minecraft:shears" && self.mobs[idx].extra.leash.is_some())
+            {
+                return Ok(false);
+            }
+
+            // Right-clicking a saddled tamed Coralosaur with a Chest installs it directly into the first free slot.
+            if self.mobs[idx].extra.tame
+                && self.mobs[idx].extra.saddled()
+                && !self.mobs[idx].is_baby()
+                && held_item == "minecraft:chest"
+                && !sneaking
+            {
+                let items = &mut self.mobs[idx].extra.items;
+                if items.len() < 8 {
+                    items.resize(8, None);
+                }
+                if let Some(free) = items.iter().take(8).position(Option::is_none) {
+                    items[free] = Some(ItemStack::new("minecraft:chest", 1));
+                    let mut mask = 0i32;
+                    for (i, it) in items.iter().take(8).enumerate() {
+                        if it.is_some() {
+                            mask |= 1 << i;
+                        }
+                    }
+                    self.mobs[idx].extra.ints[2] = mask;
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.emit_sound("minecraft:entity.donkey.chest", at, 1.0, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -3098,6 +3166,83 @@ impl Game<'_> {
                 };
                 if self.cooldowns.is_on_cooldown(cd_key) {
                     return;
+                }
+                // Mounted Coralosaur underwater Special Attack: jaw-grab nearest target within
+                // 5 blocks (`DATA_VICTIM` -> `CORAL_DRAG_DOWN` -> `CORAL_BURY`); falls back to
+                // Water Surge AoE on land or when no grabbable prey is in reach.
+                if mkind == "ec_ad:coralosaur"
+                    && special
+                    && self.mobs[midx].fluids.in_water
+                    && self
+                        .archies_dinosaurs
+                        .mob_ai
+                        .get(&mount_id)
+                        .is_none_or(|ai| ai.grabbed_victim.is_none())
+                {
+                    let grab_target = self
+                        .mobs
+                        .iter()
+                        .filter(|o| {
+                            o.id != mount_id
+                                && o.alive()
+                                && !o.removed
+                                && !o.extra.tame
+                                && o.kind.width <= 2.5
+                                && o.position.distance_squared(mpos) <= 25.0
+                        })
+                        .min_by(|a, b| {
+                            a.position
+                                .distance_squared(mpos)
+                                .total_cmp(&b.position.distance_squared(mpos))
+                        })
+                        .map(|o| o.id);
+                    if let Some(tid) = grab_target {
+                        self.add_cooldown(cd_key.into(), 50);
+                        self.mobs[midx].extra.ints[1] = 2;
+                        ec_ad_anim::start_action(
+                            &mut self.mobs[midx].extra.ints[3],
+                            ec_ad_anim::CORAL_DRAG_DOWN,
+                            45,
+                        );
+                        let st = self.archies_dinosaurs.anim.entry(mount_id).or_default();
+                        st.attack = 5.0;
+                        citadel::set_anim_progress(mount_id, *st);
+                        self.emit_sound(
+                            "ec_ad:mob.coralosaur.bite",
+                            [mpos.x, mpos.y + 1.2, mpos.z],
+                            1.25,
+                            0.9,
+                        );
+                        self.spawn_mob_particles(
+                            ParticleType::Bubble,
+                            [mpos.x, mpos.y + 1.0, mpos.z],
+                            0.9,
+                            12,
+                        );
+                        let hit = self.mob_hits_mob(
+                            tid,
+                            6.0,
+                            Damage {
+                                kind: DamageKind::MobAttack,
+                                attacker: Some(Who::Mob(mount_id)),
+                                from: Some([mpos.x, mpos.y, mpos.z]),
+                                attacker_species: None,
+                            },
+                        );
+                        if hit
+                            && self
+                                .mobs
+                                .iter()
+                                .any(|o| o.id == tid && o.alive() && !o.removed)
+                        {
+                            self.archies_dinosaurs
+                                .mob_ai
+                                .entry(mount_id)
+                                .or_default()
+                                .grabbed_victim = Some((Who::Mob(tid), None, 40));
+                        }
+                        return;
+                    }
                 }
                 self.add_cooldown(cd_key.into(), if special { 40 } else { 22 });
                 self.mobs[midx].extra.ints[1] = if special { 2 } else { 1 };
@@ -4660,14 +4805,11 @@ impl Game<'_> {
                     m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                 }
 
-                // Chain Grab -> Drag Down -> Bury sequence!
-                if finished_now && finished_act == ec_ad_anim::CORAL_GRAB && let Some((target, _)) = target_info {
-                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_DRAG_DOWN, 30);
-                    ai.pending_hit = Some((10, target, 4.0, 0.0, 5));
-                } else if finished_now && finished_act == ec_ad_anim::CORAL_DRAG_DOWN && let Some((target, _)) = target_info {
-                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_BURY, 96);
-                    sounds.push(("ec_ad:mob.coralosaur.bury", [m.position.x, m.position.y + 0.6, m.position.z], 1.2, 1.0));
-                    ai.pending_hit = Some((20, target, 10.0, 0.0, 5));
+                // While actively holding a jaw-grab victim (`DATA_VICTIM`), dive downward;
+                // `CORAL_DRAG_DOWN` -> `CORAL_BURY` is driven by the jaw-grab tick below so
+                // missed grabs never play a ghost drag/bury sequence.
+                if ai.grabbed_victim.is_some() && m.fluids.in_water && !m.extra.sitting {
+                    m.velocity.y = m.velocity.y.min(if m.rider.is_some() { -0.20 } else { -0.35 });
                 }
 
                 if self.remote.is_none() && m.rider.is_none() && !m.extra.sitting {
@@ -4687,10 +4829,10 @@ impl Game<'_> {
                         }
                     } else if let Some((target, tpos)) = target_info {
                         let d2 = m.position.distance_squared(tpos);
-                        if m.fluids.in_water && d2 > 14.0 {
+                        if m.fluids.in_water && d2 > 14.0 && ai.grabbed_victim.is_none() {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.6);
                         }
-                        if active_act == 0 {
+                        if active_act == 0 && ai.grabbed_victim.is_none() {
                             if d2 <= 22.0 && ai.melee_cd == 0 {
                                 face_pos(m, tpos);
                                 if m.fluids.in_water && ai.special_cd == 0 && ai.attack_seq % 3 == 2 {
@@ -5412,6 +5554,29 @@ impl Game<'_> {
                         }
                         if kind == 5 {
                             particles.push((ParticleType::Bubble, [ppos.x, ppos.y + 0.5, ppos.z], 0.7, 10));
+                            // Initiate authentic Coralosaur jaw-grab (`DATA_VICTIM` -> `CORAL_DRAG_DOWN`).
+                            if let Some(cm) = self.mobs.iter_mut().find(|m| {
+                                m.id == attacker_id
+                                    && m.kind.id == "ec_ad:coralosaur"
+                                    && m.alive()
+                                    && !m.removed
+                                    && !m.extra.sitting
+                                    && m.fluids.in_water
+                            }) {
+                                let ai = self
+                                    .archies_dinosaurs
+                                    .mob_ai
+                                    .entry(attacker_id)
+                                    .or_default();
+                                if ai.grabbed_victim.is_none() {
+                                    ai.grabbed_victim = Some((Who::Player, conn_opt, 40));
+                                    ec_ad_anim::start_action(
+                                        &mut cm.extra.ints[3],
+                                        ec_ad_anim::CORAL_DRAG_DOWN,
+                                        45,
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -5433,12 +5598,16 @@ impl Game<'_> {
                                 attacker_species: None,
                             },
                         );
+                        let mut grabbed_mob = false;
                         if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
                             if kind == 5 {
                                 t.velocity.x += (from.x - t.position.x) * 0.1;
                                 t.velocity.y = t.velocity.y.min(-0.48);
                                 t.velocity.z += (from.z - t.position.z) * 0.1;
                                 particles.push((ParticleType::Bubble, [t.position.x, t.position.y + 0.5, t.position.z], 0.7, 8));
+                                if t.alive() && !t.removed && t.kind.width <= 2.5 {
+                                    grabbed_mob = true;
+                                }
                             } else {
                                 let dx = t.position.x - from.x;
                                 let dz = t.position.z - from.z;
@@ -5451,8 +5620,189 @@ impl Game<'_> {
                                 }
                             }
                         }
+                        if grabbed_mob
+                            && let Some(cm) = self.mobs.iter_mut().find(|m| {
+                                m.id == attacker_id
+                                    && m.kind.id == "ec_ad:coralosaur"
+                                    && m.alive()
+                                    && !m.removed
+                                    && !m.extra.sitting
+                                    && m.fluids.in_water
+                            })
+                        {
+                            let ai = self
+                                .archies_dinosaurs
+                                .mob_ai
+                                .entry(attacker_id)
+                                .or_default();
+                            if ai.grabbed_victim.is_none() {
+                                ai.grabbed_victim = Some((Who::Mob(tid), None, 40));
+                                ec_ad_anim::start_action(
+                                    &mut cm.extra.ints[3],
+                                    ec_ad_anim::CORAL_DRAG_DOWN,
+                                    45,
+                                );
+                            }
+                        }
                     }
                 }
+            }
+        }
+
+        // Tick active Coralosaur jaw-grabs (`CoralosaurEntity.DATA_VICTIM` / `MultiPassengerLayer`):
+        // physically clamp the grabbed victim to Coralosaur's jaws while dragging it downward to
+        // the seabed, then execute `CORAL_BURY` slam + release (or release early on interruption).
+        let active_grabs: Vec<(u32, Who, Option<u32>, u16)> = self
+            .archies_dinosaurs
+            .mob_ai
+            .iter()
+            .filter_map(|(&cid, ai)| ai.grabbed_victim.map(|(v, c, r)| (cid, v, c, r)))
+            .collect();
+        for (coral_id, victim, conn_opt, rem) in active_grabs {
+            let coral_snap = self.mobs.iter().find_map(|m| {
+                (m.id == coral_id
+                    && m.kind.id == "ec_ad:coralosaur"
+                    && m.alive()
+                    && !m.removed
+                    && !m.extra.sitting
+                    && m.fluids.in_water
+                    && m.hurt_time < 8)
+                .then_some((m.position, m.yaw, m.velocity, m.on_ground))
+            });
+            let Some((coral_pos, coral_yaw, coral_vel, coral_on_ground)) = coral_snap else {
+                if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&coral_id) {
+                    ai.grabbed_victim = None;
+                }
+                if let Some(cm) = self.mobs.iter_mut().find(|m| m.id == coral_id)
+                    && ec_ad_anim::active_action_id(cm.extra.ints[3]) == ec_ad_anim::CORAL_DRAG_DOWN
+                {
+                    cm.extra.ints[3] = 0;
+                }
+                continue;
+            };
+            let victim_alive = match victim {
+                Who::Player => live_players
+                    .iter()
+                    .any(|lp| lp.conn == conn_opt && lp.survival),
+                Who::Mob(tid) => self
+                    .mobs
+                    .iter()
+                    .any(|t| t.id == tid && t.alive() && !t.removed),
+            };
+            if !victim_alive {
+                if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&coral_id) {
+                    ai.grabbed_victim = None;
+                }
+                continue;
+            }
+            let rad = f64::from(coral_yaw.to_radians());
+            let mut jaw = Vec3::new(
+                coral_pos.x - rad.sin() * 2.1,
+                coral_pos.y + 0.65,
+                coral_pos.z + rad.cos() * 2.1,
+            );
+            let jblock = self.world.block(
+                jaw.x.floor() as i32,
+                jaw.y.floor() as i32,
+                jaw.z.floor() as i32,
+            );
+            if self.res.facts().get(jblock).solid_render {
+                jaw.x = coral_pos.x - rad.sin() * 1.3;
+                jaw.y = coral_pos.y + 1.0;
+                jaw.z = coral_pos.z + rad.cos() * 1.3;
+            }
+            let drag_vel = Vec3::new(coral_vel.x, coral_vel.y.min(-0.2), coral_vel.z);
+            match victim {
+                Who::Mob(tid) => {
+                    if let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
+                        t.position = jaw;
+                        t.previous = jaw;
+                        t.velocity = drag_vel;
+                        t.fall_distance = 0.0;
+                        t.on_ground = false;
+                        t.nav_stop();
+                    }
+                }
+                Who::Player => {
+                    let apply_clamp = |g: &mut Game<'_>| {
+                        if let Some(p) = g.player.as_mut() {
+                            p.position = jaw;
+                            p.velocity = drag_vel;
+                            p.fall_distance = 0.0;
+                        }
+                        if rem % 10 == 0 && g.player.is_some() {
+                            g.send_overlay_message(horizon_client::text::Text::tr(
+                                "message.ec_ad.status.buried",
+                                &[],
+                            ));
+                        }
+                    };
+                    match conn_opt {
+                        Some(conn) => {
+                            let _ = self.as_guest(conn, apply_clamp);
+                        }
+                        None => apply_clamp(self),
+                    }
+                }
+            }
+            if rem % 3 == 0 {
+                particles.push((ParticleType::Bubble, [jaw.x, jaw.y + 0.4, jaw.z], 0.55, 5));
+            }
+            let near_floor =
+                coral_near_floor.get(&coral_id).copied().unwrap_or(false) || coral_on_ground;
+            if rem <= 1 || (rem <= 32 && near_floor) {
+                if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&coral_id) {
+                    ai.grabbed_victim = None;
+                }
+                if let Some(cm) = self.mobs.iter_mut().find(|m| m.id == coral_id) {
+                    ec_ad_anim::start_action(&mut cm.extra.ints[3], ec_ad_anim::CORAL_BURY, 45);
+                }
+                let jaw_arr = [jaw.x, jaw.y + 0.5, jaw.z];
+                sounds.push(("ec_ad:mob.coralosaur.bury", jaw_arr, 1.25, 1.0));
+                sounds.push(("ec_ad:mob.coralosaur.bite", jaw_arr, 1.15, 0.9));
+                particles.push((ParticleType::Bubble, jaw_arr, 1.0, 14));
+                let from_arr = [coral_pos.x, coral_pos.y, coral_pos.z];
+                match victim {
+                    Who::Player => {
+                        let apply_bury = |g: &mut Game<'_>| {
+                            g.mob_hits_player(8.0, from_arr, "minecraft:mob_attack");
+                            if let Some(p) = g.player.as_mut() {
+                                p.velocity.y = p.velocity.y.min(-0.5);
+                            }
+                            g.potions.effects.add(EffectInstance::new("slowness", 60, 1));
+                            if g.player.is_some() {
+                                g.send_overlay_message(horizon_client::text::Text::tr(
+                                    "message.ec_ad.status.buried",
+                                    &[],
+                                ));
+                            }
+                        };
+                        match conn_opt {
+                            Some(conn) => {
+                                let _ = self.as_guest(conn, apply_bury);
+                            }
+                            None => apply_bury(self),
+                        }
+                    }
+                    Who::Mob(tid) => {
+                        let hit = self.mob_hits_mob(
+                            tid,
+                            8.0,
+                            Damage {
+                                kind: DamageKind::MobAttack,
+                                attacker: Some(Who::Mob(coral_id)),
+                                from: Some(from_arr),
+                                attacker_species: None,
+                            },
+                        );
+                        if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
+                            t.velocity.y = t.velocity.y.min(-0.5);
+                            t.add_effect("slowness", 60, 1);
+                        }
+                    }
+                }
+            } else if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&coral_id) {
+                ai.grabbed_victim = Some((victim, conn_opt, rem - 1));
             }
         }
 
@@ -5599,6 +5949,39 @@ impl Game<'_> {
             self.grant_ec_ad_stamp(&format!("kill_{sp}"));
         }
         for id in dead_ids {
+            // Spill Coralosaur installed chests & all 8×54 stored items on death (`CoralosaurEntity.dropEquipment`).
+            if let Some(idx) = self
+                .mobs
+                .iter()
+                .position(|m| m.id == id && m.kind.id == "ec_ad:coralosaur")
+            {
+                for slot in 0..8 {
+                    let key = coral_chest_key(id, slot);
+                    self.store_cart_items(key);
+                    self.world.block_entities.remove(&key);
+                    if self.container == Some(key) {
+                        self.container = None;
+                    }
+                }
+                let at = [
+                    self.mobs[idx].position.x,
+                    self.mobs[idx].position.y + 0.8,
+                    self.mobs[idx].position.z,
+                ];
+                let mut drops: Vec<ItemStack> = Vec::new();
+                for it in self.mobs[idx].extra.items.iter_mut().take(8) {
+                    if let Some(st) = it.take() {
+                        drops.push(st);
+                    }
+                }
+                for slot in 0..8 {
+                    drops.extend(self.mobs[idx].extra.drain_coralosaur_chest(slot));
+                }
+                self.mobs[idx].extra.ints[2] = 0;
+                for st in drops {
+                    self.spawn_item_own(st, at, 0);
+                }
+            }
             self.archies_dinosaurs.anim.remove(&id);
             self.archies_dinosaurs.mob_ai.remove(&id);
             self.archies_dinosaurs.dazed_mobs.remove(&id);
@@ -5645,6 +6028,68 @@ impl Game<'_> {
                 || (m.kind.id == "ec_ad:coralosaur" && m.extra.ints[0] == ec_ad_anim::CORAL_BURIED);
             citadel::set_anim_progress(m.id, *st);
         }
+    }
+
+    /// `CoralosaurEntity.openChest`: opens one of Coralosaur's 8 installed 54-slot double chests
+    /// (`ChestMenu.sixRows` / `minecraft:generic_9x6`) for singleplayer host or LAN guest.
+    pub(in crate::game) fn open_coralosaur_chest(&mut self, mob_id: u32, slot: usize) -> bool {
+        if slot >= 8 || self.remote.is_some() {
+            return false;
+        }
+        let Some(idx) = self.mobs.iter().position(|m| {
+            m.id == mob_id
+                && m.kind.id == "ec_ad:coralosaur"
+                && m.alive()
+                && !m.removed
+                && m.extra.tame
+                && m.extra.saddled()
+                && m.extra.items.get(slot).and_then(Option::as_ref).is_some()
+        }) else {
+            return false;
+        };
+        let key = coral_chest_key(mob_id, slot);
+        let at = [
+            self.mobs[idx].position.x,
+            self.mobs[idx].position.y + 1.0,
+            self.mobs[idx].position.z,
+        ];
+        let items = self.mobs[idx].extra.coralosaur_chest_mut(slot).clone();
+        if !self.world.block_entities.contains_key(&key) {
+            self.world
+                .block_entities
+                .insert(key, horizon_client::containers::BlockEntity::Chest(items));
+        }
+        self.emit_sound("minecraft:block.chest.open", at, 0.5, 1.0);
+        if let Some(conn) = self.lan_acting {
+            return self.lan_open_container(conn, key);
+        }
+        self.mount_closed();
+        self.station = None;
+        self.container = Some(key);
+        self.open_container_slots = Some((key, 54));
+        self.set_screen(crate::game::Screen::Inventory);
+        self.capture(false);
+        self.right = false;
+        true
+    }
+
+    /// Whether Coralosaur `mob_id`'s chest `slot` is still valid & within reach of `at`.
+    pub(in crate::game) fn coralosaur_chest_still_valid(
+        &self,
+        mob_id: u32,
+        slot: usize,
+        at: Vec3,
+    ) -> bool {
+        slot < 8
+            && self.mobs.iter().any(|m| {
+                m.id == mob_id
+                    && m.kind.id == "ec_ad:coralosaur"
+                    && m.alive()
+                    && !m.removed
+                    && m.extra.saddled()
+                    && m.extra.items.get(slot).and_then(Option::as_ref).is_some()
+                    && m.position.distance_squared(at) <= 144.0
+            })
     }
 
     /// Deterministically scatters small `ec_ad:amber_ore` veins in newly generated Overworld chunks.
@@ -6411,48 +6856,19 @@ impl Game<'_> {
             }
         }
 
-        // 8. Coralosaur Boat Towing (`BoatMixin` / `BoatLeadLayer`) & `MultiPassengerLayer` Archie hitching.
-        let swimming_corals: Vec<(u32, Vec3, f32, Vec3, bool)> = self
-            .mobs
-            .iter()
-            .filter(|m| {
-                m.kind.id == "ec_ad:coralosaur"
-                    && m.alive()
-                    && !m.removed
-                    && m.extra.tame
-                    && m.fluids.in_water
-            })
-            .map(|m| (m.id, m.position, m.yaw, m.velocity, m.rider.is_some()))
-            .collect();
-        for (_cid, cpos, cyaw, cvel, _) in &swimming_corals {
-            let rad = f64::from(cyaw.to_radians());
-            let back_x = rad.sin();
-            let back_z = -rad.cos();
-            let anchor = Vec3::new(cpos.x + back_x * 3.6, cpos.y, cpos.z + back_z * 3.6);
-            for i in 0..self.boats.len() {
-                let bpos = self.boats[i].position;
-                let d2 = bpos.distance_squared(*cpos);
-                if (4.0..=64.0).contains(&d2) {
-                    let dx = anchor.x - bpos.x;
-                    let dz = anchor.z - bpos.z;
-                    let dist = (dx * dx + dz * dz).sqrt();
-                    if dist > 0.6 {
-                        self.boats.update(i, |b| {
-                            b.velocity.x =
-                                (b.velocity.x * 0.6 + dx * 0.14 + cvel.x * 0.35).clamp(-0.6, 0.6);
-                            b.velocity.z =
-                                (b.velocity.z * 0.6 + dz * 0.14 + cvel.z * 0.35).clamp(-0.6, 0.6);
-                            b.yaw = *cyaw;
-                        });
-                    }
-                }
-            }
-        }
-        // When riding Coralosaur (local or LAN guest), tamed following Archie hitches right beside it over water.
-        if let Some((_, cpos, cyaw, _, _)) = swimming_corals
-            .iter()
-            .find(|(id, _, _, _, has_rider)| *has_rider || self.riding == Some(*id))
-        {
+        // 8. When riding a swimming Coralosaur (local or LAN guest), a tamed following Archie
+        //    hitches right beside it over water. (Boat towing is handled authentically via
+        //    `BoatMixin` / `BoatLeadLayer` in `boat_leads.rs` and `leads.rs`.)
+        let ridden_coral = self.mobs.iter().find_map(|m| {
+            (m.kind.id == "ec_ad:coralosaur"
+                && m.alive()
+                && !m.removed
+                && m.extra.tame
+                && m.fluids.in_water
+                && (m.rider.is_some() || self.riding == Some(m.id)))
+            .then_some((m.position, m.yaw))
+        });
+        if let Some((cpos, cyaw)) = ridden_coral {
             let rad = f64::from(cyaw.to_radians());
             let hitch = Vec3::new(
                 cpos.x + rad.sin() * 2.2,
@@ -6465,7 +6881,7 @@ impl Game<'_> {
                     && !m.removed
                     && m.extra.tame
                     && !m.extra.sitting
-                    && m.position.distance_squared(*cpos) <= 144.0
+                    && m.position.distance_squared(cpos) <= 144.0
                 {
                     m.position = hitch;
                     m.velocity = Vec3::ZERO;

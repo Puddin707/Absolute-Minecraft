@@ -1907,6 +1907,23 @@ impl Game<'_> {
             return;
         };
         let items = items.clone();
+        if let Some((mob_id, slot)) = crate::game::builtin_archies_dinosaurs::decode_coral_chest_key(key) {
+            if let Some(m) = self
+                .mobs
+                .iter_mut()
+                .find(|m| m.id == mob_id && m.kind.id == "ec_ad:coralosaur")
+            {
+                let mut resized = items;
+                resized.resize(54, None);
+                *m.extra.coralosaur_chest_mut(slot) = resized;
+                let (cx, cz) = (
+                    m.position.x.floor() as i32 >> 4,
+                    m.position.z.floor() as i32 >> 4,
+                );
+                self.world.modified.insert((cx, cz));
+            }
+            return;
+        }
         if let Some(i) = self.carts.iter().position(|c| c.id as i32 == key.2) {
             self.carts.update(i, |c| c.items = items);
         } else if let Some(i) = self.boats.iter().position(|b| b.id as i32 == key.2) {
@@ -1918,6 +1935,9 @@ impl Game<'_> {
     /// The open cart's kind when a cart container is shown.
     pub(super) fn open_cart_kind(&self) -> Option<CartKind> {
         let key = self.container.filter(|k| k.1 == CART_KEY_Y)?;
+        if crate::game::builtin_archies_dinosaurs::decode_coral_chest_key(key).is_some() {
+            return Some(CartKind::Chest);
+        }
         // A chest boat's chest shows like a chest minecart's.
         self.carts
             .iter()

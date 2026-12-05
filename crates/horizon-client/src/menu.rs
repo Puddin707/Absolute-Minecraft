@@ -1634,8 +1634,11 @@ impl Menu {
                     && self.state.slots[s].container == MAIN
                 {
                     let idx = self.state.slots[s].index;
-                    // CoralosaurMenu has 8 storage slots (indices 2..10), active only while saddled.
-                    return (2..10).contains(&idx) && self.state.containers[MAIN][0].is_some();
+                    // CoralosaurMenu$ChestSlot: 8 chest slots (indices 2..10), active only while
+                    // saddled, accepting only `minecraft:chest` (maxStackSize = 1).
+                    return (2..10).contains(&idx)
+                        && self.state.containers[MAIN][0].is_some()
+                        && &*stack.item == "minecraft:chest";
                 }
                 true
             }
@@ -1848,9 +1851,13 @@ impl Menu {
             | Role::Potion
             | Role::EnchantItem
             | Role::BeaconPay => 1,
-            // The lectern's bookAccess holds one.
+            // The lectern's bookAccess holds one, and CoralosaurMenu$ChestSlot holds 1 chest each.
             Role::Plain
-                if self.state.kind == Kind::Lectern && self.state.slots[s].container == MAIN =>
+                if (self.state.kind == Kind::Lectern && self.state.slots[s].container == MAIN)
+                    || (matches!(self.state.kind, Kind::Mount(_))
+                        && self.state.mount.as_deref() == Some("ec_ad:coralosaur")
+                        && self.state.slots[s].container == MAIN
+                        && (2..10).contains(&self.state.slots[s].index)) =>
             {
                 1
             }
@@ -4124,14 +4131,16 @@ pub(crate) mod tests {
             menu.creative = false;
             menu.mount = Some("ec_ad:coralosaur".into());
             let saddle = stack("saddle", 1).unwrap();
+            let chest = stack("chest", 4).unwrap();
             let stone = stack("stone", 4).unwrap();
-            // Storage slots 2..10 are locked until a saddle is equipped; slot 10 is hidden.
-            assert!(!menu.may_place(env, 2, &stone));
-            assert!(!menu.may_place(env, 10, &stone));
+            // Chest slots 2..10 are locked until a saddle is equipped; slot 10 is hidden.
+            assert!(!menu.may_place(env, 2, &chest));
+            assert!(!menu.may_place(env, 10, &chest));
             menu.set_slot(env, 0, Some(saddle));
-            assert!(menu.may_place(env, 2, &stone));
-            assert!(menu.may_place(env, 9, &stone));
-            assert!(!menu.may_place(env, 10, &stone));
+            assert!(menu.may_place(env, 2, &chest));
+            assert!(menu.may_place(env, 9, &chest));
+            assert!(!menu.may_place(env, 2, &stone));
+            assert!(!menu.may_place(env, 10, &chest));
         });
     }
 

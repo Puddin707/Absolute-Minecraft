@@ -247,6 +247,9 @@ impl Game<'_> {
                         return true;
                     }
                 }
+                if self.try_click_coralosaur_open_button(&batch, x, y) {
+                    return true;
+                }
                 if self.touch_on_player(t.location) {
                     self.touch.slots.turning = Some((t.id, t.location.x));
                     return true;

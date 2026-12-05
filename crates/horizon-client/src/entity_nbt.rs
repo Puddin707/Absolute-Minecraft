@@ -1341,6 +1341,43 @@ pub fn mob_to_nbt(
             };
             map.insert("MosquitoScale".into(), Tag::Float(scale.to_bits()));
         }
+        id if id.starts_with("ec_ad:") => {
+            map.insert("Tame".into(), Tag::Byte(i8::from(m.extra.tame)));
+            if let Some(owner) = m.extra.owner {
+                map.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
+            } else {
+                map.remove(&"Owner".into());
+            }
+            map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
+            map.insert("EcAdFlag".into(), Tag::Byte(i8::from(m.extra.flag)));
+            map.insert("EcAdInts2".into(), Tag::Int(m.extra.ints[2]));
+            if id == "ec_ad:coralosaur" {
+                let head: Vec<_> = m.extra.items.iter().take(8).cloned().collect();
+                if head.iter().any(Option::is_some) {
+                    map.insert("Items".into(), crate::save::encode_items(&head));
+                } else {
+                    map.remove(&"Items".into());
+                }
+                if let Some(chests) = m.extra.coralosaur_chests.as_deref() {
+                    let mut list = Vec::new();
+                    for (slot, chest) in chests.iter().enumerate() {
+                        if chest.iter().any(Option::is_some) {
+                            list.push(Tag::compound([
+                                ("Slot", Tag::Byte(slot as i8)),
+                                ("Items", crate::save::encode_items(chest)),
+                            ]));
+                        }
+                    }
+                    if list.is_empty() {
+                        map.remove(&"CoralosaurChests".into());
+                    } else {
+                        map.insert("CoralosaurChests".into(), Tag::List(list));
+                    }
+                } else {
+                    map.remove(&"CoralosaurChests".into());
+                }
+            }
+        }
         "minecraft:salmon" => {
             let size = SALMON_SIZES[usize::from(m.extra.variant).min(2)];
             map.insert("type".into(), string(size));
@@ -2357,6 +2394,39 @@ fn mob_from_nbt_at(
             } else {
                 0.7
             };
+        }
+    }
+    if m.kind.id.starts_with("ec_ad:") {
+        m.extra.tame = flag(tag, "Tame") || tag.get("Owner").is_some();
+        m.extra.owner = crate::save::uuid_from_tag(tag.get("Owner"));
+        m.extra.sitting = flag(tag, "Sitting");
+        m.extra.sitting_pose = m.extra.sitting;
+        m.extra.flag = flag(tag, "EcAdFlag");
+        if let Some(v) = tag.get("EcAdInts2").and_then(int_value) {
+            m.extra.ints[2] = v;
+        }
+        if m.kind.id == "ec_ad:coralosaur" {
+            m.extra.items = crate::save::decode_items(tag.get("Items"), 8);
+            let mut mask = 0i32;
+            for (i, item) in m.extra.items.iter().take(8).enumerate() {
+                if item.is_some() {
+                    mask |= 1 << i;
+                }
+            }
+            m.extra.ints[2] = mask;
+            if let Some(Tag::List(chests)) = tag.get("CoralosaurChests") {
+                for entry in chests {
+                    if let Some(slot) = entry
+                        .get("Slot")
+                        .and_then(int_value)
+                        .and_then(|s| usize::try_from(s).ok())
+                        .filter(|&s| s < 8)
+                    {
+                        let decoded = crate::save::decode_items(entry.get("Items"), 54);
+                        *m.extra.coralosaur_chest_mut(slot) = decoded;
+                    }
+                }
+            }
         }
     }
     if crate::mobs::finalize::saves_variant_name(m.species())

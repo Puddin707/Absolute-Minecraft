@@ -71,6 +71,8 @@ struct Rope {
     offset: [f64; 3],
     /// `getQuadLeashOffsets`, when the entity supports a quad lead.
     quad: Option<[[f64; 3]; 4]>,
+    /// Whether the leashed entity is a boat (`BoatLeadLayer` dual tow-rope support).
+    is_boat: bool,
 }
 /// Whether a mob's lead is held by `acting` (`getLeashHolder() == player`).
 fn held_by_acting_player(
@@ -861,26 +863,12 @@ impl Game<'_> {
                     offset: leash::leash_offset(m),
                     quad: leash::supports_quad_leash(m.species())
                         .then(|| leash::quad_leash_offsets(m)),
+                    is_boat: false,
                 });
             }
         }
         for b in &self.boats {
-            let holder = b.leash.or_else(|| {
-                // Archie's Dinosaurs `BoatLeadLayer`: draw 3D catenary tow rope from any swimming
-                // tamed Coralosaur towing this boat within 10 blocks.
-                self.mobs
-                    .iter()
-                    .find(|m| {
-                        m.kind.id == "ec_ad:coralosaur"
-                            && m.alive()
-                            && !m.removed
-                            && m.extra.tame
-                            && m.fluids.in_water
-                            && (4.0..=100.0).contains(&b.position.distance_squared(m.position))
-                    })
-                    .map(|m| Holder::Mob(m.id))
-            });
-            if let Some(holder) = holder {
+            if let Some(holder) = b.leash {
                 ropes.push(Rope {
                     holder,
                     here: lerp3(b.previous, b.position),
@@ -888,6 +876,7 @@ impl Game<'_> {
                     body: body_of(b.previous_yaw, b.yaw),
                     offset: leash::boat_leash_offset(),
                     quad: Some(leash::boat_quad_leash_offsets()),
+                    is_boat: true,
                 });
             }
         }
@@ -898,12 +887,23 @@ impl Game<'_> {
                 body,
                 offset,
                 quad,
+                is_boat,
             } = rope;
             // One lead from the leash offset to the holder's rope hold
             // position, or, when the holder is a happy ghast and the leashee
             // supports a quad lead, four from `getQuadLeashOffsets` to
-            // `getQuadLeashHolderOffsets`.
+            // `getQuadLeashHolderOffsets`. Boats towed by a Coralosaur draw
+            // two parallel harness ropes (`BoatLeadLayer`).
             let mut ends: Vec<(glam::DVec3, glam::DVec3, bool)> = Vec::new();
+            let coral_tow = if is_boat
+                && let Holder::Mob(id) = holder
+            {
+                self.mobs
+                    .iter()
+                    .find(|o| o.id == id && o.kind.id == "ec_ad:coralosaur")
+            } else {
+                None
+            };
             let quad = match (holder, quad) {
                 (Holder::Mob(id), Some(offsets)) => self
                     .mobs
@@ -912,7 +912,15 @@ impl Game<'_> {
                     .and_then(|o| leash::quad_holder_offsets(o).map(|h| (o, h, offsets))),
                 _ => None,
             };
-            if let Some((roper, holder_points, own)) = quad {
+            if let Some(coral) = coral_tow {
+                let coral_body = body_of(coral.previous_body_yaw, coral.body_yaw);
+                let coral_pos = lerp3(coral.previous, coral.position);
+                for side in [-0.5_f64, 0.5_f64] {
+                    let start = here + rot_y(glam::DVec3::new(side, 0.45, 0.85), -body);
+                    let end = coral_pos + rot_y(glam::DVec3::new(side, 1.35, 0.2), -coral_body);
+                    ends.push((start, end, true));
+                }
+            } else if let Some((roper, holder_points, own)) = quad {
                 let roper_body = body_of(roper.previous_body_yaw, roper.body_yaw);
                 let holder_pos = lerp3(roper.previous, roper.position);
                 for (mine, theirs) in own.iter().zip(holder_points) {

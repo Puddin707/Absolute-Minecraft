@@ -286,25 +286,46 @@ impl Game<'_> {
     /// `ChestMenu` for a chest boat or a chest minecart, a `HopperMenu` for a
     /// hopper minecart - titled with the vehicle's name.
     pub(super) fn lan_open_vehicle_container(&mut self, conn: u32, pos: (i32, i32, i32)) -> bool {
-        let entity_type = if let Some(cart) = self.carts.iter().find(|c| c.id as i32 == pos.2) {
-            cart.kind.id().to_owned()
-        } else if let Some(boat) = self.boats.iter().find(|b| b.id as i32 == pos.2) {
-            if !boat.chest {
-                return false;
-            }
-            boat.entity_type()
-        } else {
-            return false;
-        };
-        // `createMenu` (ChestMenu.threeRows or a HopperMenu), and
-        // `MenuProvider.getDisplayName`, the vehicle's name key.
-        let Some((menu, _)) = horizon_client::containers::vehicle_menu(&entity_type) else {
-            return false;
-        };
-        let title = horizon_protocol::text::translatable(
-            &horizon_client::containers::vehicle_menu_name(&entity_type),
-            &[],
-        );
+        let (menu, title) =
+            if let Some((mob_id, slot)) = crate::game::builtin_archies_dinosaurs::decode_coral_chest_key(pos) {
+                let exists = self.mobs.iter().any(|m| {
+                    m.id == mob_id
+                        && m.kind.id == "ec_ad:coralosaur"
+                        && m.alive()
+                        && !m.removed
+                        && m.extra.saddled()
+                        && m.extra.items.get(slot).and_then(Option::as_ref).is_some()
+                });
+                if !exists {
+                    return false;
+                }
+                (
+                    "minecraft:generic_9x6",
+                    horizon_protocol::text::translatable("entity.ec_ad.coralosaur", &[]),
+                )
+            } else {
+                let entity_type =
+                    if let Some(cart) = self.carts.iter().find(|c| c.id as i32 == pos.2) {
+                        cart.kind.id().to_owned()
+                    } else if let Some(boat) = self.boats.iter().find(|b| b.id as i32 == pos.2) {
+                        if !boat.chest {
+                            return false;
+                        }
+                        boat.entity_type()
+                    } else {
+                        return false;
+                    };
+                // `createMenu` (ChestMenu.threeRows or a HopperMenu), and
+                // `MenuProvider.getDisplayName`, the vehicle's name key.
+                let Some((menu, _)) = horizon_client::containers::vehicle_menu(&entity_type) else {
+                    return false;
+                };
+                let title = horizon_protocol::text::translatable(
+                    &horizon_client::containers::vehicle_menu_name(&entity_type),
+                    &[],
+                );
+                (menu, title)
+            };
         let slots = Slots::Block(pos);
         let Some(host) = self.lan.as_ref() else {
             return false;
@@ -491,7 +512,12 @@ impl Game<'_> {
         if !other_viewers {
             self.world.block_entities.remove(&key);
         }
-        let at = if let Some(b) = self.boats.iter().find(|b| b.id as i32 == key.2) {
+        let at = if let Some((mob_id, _)) = crate::game::builtin_archies_dinosaurs::decode_coral_chest_key(key) {
+            self.mobs
+                .iter()
+                .find(|m| m.id == mob_id)
+                .map(|m| [m.position.x, m.position.y + 1.0, m.position.z])
+        } else if let Some(b) = self.boats.iter().find(|b| b.id as i32 == key.2) {
             Some([b.position.x, b.position.y, b.position.z])
         } else if let Some(c) = self.carts.iter().find(|c| c.id as i32 == key.2) {
             (c.kind == crate::game::minecarts::CartKind::Chest).then_some([
@@ -553,8 +579,20 @@ impl Game<'_> {
             m.slots.valid(&self.world)
                 && m.still_valid(&host.hub.loop_context, &self.world, g)
                 && !m.pos.is_some_and(|k| {
-                    k.1 == crate::game::minecarts::CART_KEY_Y
-                        && !self.chest_vehicle_still_valid(k.2, g)
+                    if let Some((mob_id, slot)) = crate::game::builtin_archies_dinosaurs::decode_coral_chest_key(k) {
+                        !self.coralosaur_chest_still_valid(
+                            mob_id,
+                            slot,
+                            horizon_core::geometry::Vec3::new(
+                                g.position[0],
+                                g.position[1],
+                                g.position[2],
+                            ),
+                        )
+                    } else {
+                        k.1 == crate::game::minecarts::CART_KEY_Y
+                            && !self.chest_vehicle_still_valid(k.2, g)
+                    }
                 })
         })
     }

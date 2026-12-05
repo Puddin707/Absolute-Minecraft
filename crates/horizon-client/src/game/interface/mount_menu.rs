@@ -390,6 +390,17 @@ impl Game<'_> {
         let mut items = items;
         let keep = m.extra.items.len().max(CHEST_SIZE);
         items.resize(keep, None);
+        let mut removed_coral_drops: Vec<ItemStack> = Vec::new();
+        let mut removed_coral_slots: Vec<usize> = Vec::new();
+        if m.kind.id == "ec_ad:coralosaur" {
+            for slot in 0..8 {
+                let had = m.extra.items.get(slot).and_then(Option::as_ref).is_some();
+                let now = items.get(slot).and_then(Option::as_ref).is_some();
+                if had && !now {
+                    removed_coral_slots.push(slot);
+                }
+            }
+        }
         m.extra.items = items;
         if m.kind.id == "ec_ad:coralosaur" {
             let mut mask = 0i32;
@@ -402,6 +413,23 @@ impl Game<'_> {
         }
         let (x, z) = (at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4);
         self.world.modified.insert((x, z));
+        // Spill & close any Coralosaur 54-slot sub-chest whose chest item was just removed.
+        if !removed_coral_slots.is_empty() {
+            for slot in removed_coral_slots {
+                let key = crate::game::builtin_archies_dinosaurs::coral_chest_key(id, slot);
+                self.store_cart_items(key);
+                self.world.block_entities.remove(&key);
+                if self.container == Some(key) {
+                    self.container = None;
+                }
+                if let Some(m) = self.mobs.get_mut(index) {
+                    removed_coral_drops.extend(m.extra.drain_coralosaur_chest(slot));
+                }
+            }
+            for stack in removed_coral_drops {
+                self.spawn_item_own(stack, at, 0);
+            }
+        }
         if let Some(sound) = sound {
             self.audio.play(&sound, Some(at), 1.0, 1.0);
         }
@@ -546,17 +574,94 @@ impl Game<'_> {
             _ => {
                 if open.mob_kind == "ec_ad:coralosaur" {
                     let n = slot.saturating_sub(CHEST);
-                    (n < 8 && open.saddle.is_some(), 64)
+                    (
+                        n < 8 && open.saddle.is_some() && &*stack.item == "minecraft:chest",
+                        1,
+                    )
                 } else {
                     (true, 64)
                 }
             }
         }
     }
+    /// Exact Java `CoralosaurScreen` 8 `"Open"` button bounds (`36×18` flanking the 8 chest slots).
+    fn coralosaur_open_button_rect(ox: f32, oy: f32, idx: usize) -> [f32; 4] {
+        if idx < 4 {
+            [ox + 7.0, oy + 15.0 + idx as f32 * 18.0, 36.0, 18.0]
+        } else {
+            [ox + 133.0, oy + 15.0 + (idx - 4) as f32 * 18.0, 36.0, 18.0]
+        }
+    }
+    /// If `(x, y)` hits one of the 8 active `"Open"` buttons on `CoralosaurScreen`, opens that
+    /// chest (locally or via `ec_ad:coralosaur_chest` packet on Integrated Server / LAN).
+    pub(in crate::game) fn try_click_coralosaur_open_button(
+        &mut self,
+        batch: &HudBatch,
+        x: f32,
+        y: f32,
+    ) -> bool {
+        let Some(open) = self
+            .mount_menu
+            .open
+            .as_ref()
+            .filter(|o| self.mount_active() && o.mob_kind == "ec_ad:coralosaur")
+        else {
+            return false;
+        };
+        if open.saddle.is_none() {
+            return false;
+        }
+        let (ox, oy) = self.inventory_origin(batch);
+        let mut hit = None;
+        for idx in 0..8 {
+            if open.items.get(idx).and_then(Option::as_ref).is_none() {
+                continue;
+            }
+            let [bx, by, bw, bh] = Self::coralosaur_open_button_rect(ox, oy, idx);
+            if x >= bx && y >= by && x < bx + bw && y < by + bh {
+                hit = Some((open.mob, idx));
+                break;
+            }
+        }
+        let Some((mob_id, idx)) = hit else {
+            return false;
+        };
+        self.audio
+            .play("minecraft:ui.button.click", None, 0.25, 1.0);
+        if self.remote.is_some() {
+            let _ = self.send_mod_ability_action(
+                &horizon_protocol::mod_abilities::AbilityActionPacket {
+                    mod_id: "ec_ad".to_owned(),
+                    ability_id: "ec_ad:coralosaur_chest".to_owned(),
+                    item_id: Some(format!("{mob_id}:{idx}")),
+                    slot: None,
+                    kind: horizon_protocol::mod_abilities::AbilityTriggerKind::CastStart,
+                },
+            );
+        } else {
+            self.mount_sync();
+            self.open_coralosaur_chest(mob_id, idx);
+        }
+        true
+    }
     /// A click in the mount menu before the generic handling.
     pub(super) fn mount_click(&mut self, right: bool) -> bool {
+        if !self.mount_active() {
+            return false;
+        }
+        if !right
+            && let Some(r) = self.renderer.as_ref()
+        {
+            let batch = HudBatch::new(
+                [r.config.width, r.config.height],
+                self.settings.gui_scale_inputs(),
+            );
+            if self.try_click_coralosaur_open_button(&batch, self.cursor.0, self.cursor.1) {
+                return true;
+            }
+        }
         // A server's menu: the click goes out like any container click.
-        if !self.mount_active() || self.remote.is_some() {
+        if self.remote.is_some() {
             return false;
         }
         let Some(r) = self.renderer.as_ref() else {
@@ -717,6 +822,27 @@ impl Game<'_> {
                                 tex,
                                 [ox + 115.0, sy, 18.0, 18.0],
                                 [chest_u, 188.0, 256.0, 256.0],
+                            );
+                        }
+                        let open_label =
+                            horizon_client::text::Text::tr("gui.ec_ad.coralosaur.open_button", &[]);
+                        let (mx, my) = self.cursor;
+                        for idx in 0..8 {
+                            let [bx, by, bw, bh] = Self::coralosaur_open_button_rect(ox, oy, idx);
+                            let active = open.saddle.is_some()
+                                && open.items.get(idx).and_then(Option::as_ref).is_some();
+                            let hovered =
+                                active && mx >= bx && my >= by && mx < bx + bw && my < by + bh;
+                            horizon_client::ui::button(
+                                batch,
+                                atlas,
+                                bx,
+                                by,
+                                bw,
+                                bh,
+                                &open_label,
+                                active,
+                                hovered,
                             );
                         }
                     }

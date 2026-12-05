@@ -238,7 +238,51 @@ impl Game<'_> {
         {
             horizon_client::mobs::happy_ghast::notify_leash_holder(m);
         }
+        // Archie's Dinosaurs `BoatMixin`: a boat leashed to a Coralosaur stays afloat,
+        // pulls horizontally past 6 blocks (`horizontalLeashPull`), steers smoothly toward
+        // the Coralosaur when unmanned, and tolerates a longer tow-line before snapping.
+        let coral_tow = matches!(holder, Holder::Mob(id) if self
+            .mobs
+            .iter()
+            .any(|m| m.id == id && m.kind.id == "ec_ad:coralosaur"));
         let away = distance(state.center, center(b));
+        if coral_tow {
+            const CORAL_SNAP: f64 = 24.0;
+            const CORAL_SLACK: f64 = 6.0;
+            if away > CORAL_SNAP {
+                let p = state.position;
+                self.lead_sound("break", [p.x, p.y, p.z]);
+                self.release_boat_leash(b, true);
+                return;
+            }
+            // `BoatMixin.keepAfloat`: prevent the towed boat from sinking beneath the waves.
+            if b.in_liquid() && b.velocity.y < 0.0 {
+                b.velocity.y = b.velocity.y.max(0.06);
+            }
+            // `BoatMixin.horizontalLeashPull`: horizontal elastic pull past 6 blocks.
+            if away > CORAL_SLACK {
+                let dx = state.position.x - b.position.x;
+                let dz = state.position.z - b.position.z;
+                let horiz = (dx * dx + dz * dz).sqrt();
+                if horiz > 1e-4 {
+                    let stretch = (away - CORAL_SLACK).min(6.0);
+                    let dir_x = (dx / horiz) * stretch;
+                    let dir_z = (dz / horiz) * stretch;
+                    let dot = b.velocity.x * dir_x + b.velocity.z * dir_z;
+                    let scale = if dot > 0.0 { 0.15 } else { 0.20 };
+                    b.velocity.x += dir_x * scale;
+                    b.velocity.z += dir_z * scale;
+                    // Smoothly steer the unmanned boat toward its Coralosaur (max 6 deg/tick).
+                    if self.boat_players(b.id) == 0 {
+                        let target_yaw = (-dx).atan2(dz).to_degrees() as f32;
+                        let diff = horizon_client::mobs::living::wrap(target_yaw - b.yaw);
+                        b.yaw += diff.clamp(-6.0, 6.0);
+                    }
+                }
+            }
+            b.leash_spin = 0.0;
+            return;
+        }
         if away > leash::SNAP {
             let p = state.position;
             self.lead_sound("break", [p.x, p.y, p.z]);
@@ -466,6 +510,46 @@ impl Game<'_> {
         let c = center(&self.boats[i]);
         let at = [c.x, c.y, c.z];
         let id = self.boats[i].id;
+        // Archie's Dinosaurs `BoatMixin.onInteract`: right-clicking a boat while leading a
+        // tamed saddled Coralosaur transfers the lead from the player onto the boat.
+        let acting_uuid = self.acting_player_uuid();
+        let coral_holder = self
+            .mobs
+            .iter()
+            .filter(|m| {
+                m.kind.id == "ec_ad:coralosaur"
+                    && m.alive()
+                    && !m.removed
+                    && m.extra.tame
+                    && m.extra.saddled()
+                    && m.extra.leash == Some(Holder::Player)
+                    && m.extra.leash_player.is_none_or(|u| u == acting_uuid)
+                    && m.position.distance_squared(c) <= 1024.0
+            })
+            .min_by(|a, b| {
+                a.position
+                    .distance_squared(c)
+                    .total_cmp(&b.position.distance_squared(c))
+            })
+            .map(|m| m.id);
+        if let Some(coral_id) = coral_holder {
+            self.release_stored_boat_leash(i, true);
+            if let Some(bi) = self.boats.iter().position(|boat| boat.id == id) {
+                if let Some(m) = self.mobs.iter_mut().find(|m| m.id == coral_id) {
+                    m.extra.leash = None;
+                    m.extra.leash_player = None;
+                    m.extra.leash_pending = None;
+                }
+                self.boats.update(bi, |b| {
+                    b.leash = Some(Holder::Mob(coral_id));
+                    b.leash_pending = None;
+                    b.leash_player = None;
+                });
+                self.lead_game_event("minecraft:entity_action", at);
+                self.lead_sound("tied", at);
+            }
+            return true;
+        }
         // The sneak branch: the player's mobs and boats on leads are re-tied
         // to this boat.
         let sneaking = self.keys.held(Action::Sneak);

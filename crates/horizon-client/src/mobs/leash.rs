@@ -316,6 +316,11 @@ pub(super) fn check_fall_distance(m: &mut Mob) {
 }
 /// Whether a mob can be put on a lead (`Mob.canBeLeashed` and overrides).
 pub fn can_be_leashed(m: &Mob) -> bool {
+    // Archie's Dinosaurs `CoralosaurEntity`: only tamed saddled Coralosaurs can be leashed
+    // so the player can transfer the lead onto a boat for towing (`BoatMixin`).
+    if m.kind.id == "ec_ad:coralosaur" {
+        return m.extra.tame && m.extra.saddled() && !m.removed;
+    }
     use Species as S;
     match m.species() {
         S::Hoglin | S::Zoglin => true,

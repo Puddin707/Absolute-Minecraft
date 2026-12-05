@@ -367,6 +367,21 @@ impl Game<'_> {
         let Some(eye) = self.eye_position() else {
             return;
         };
+        if let Some(k) = self.container
+            && let Some((mob_id, slot)) =
+                super::builtin_archies_dinosaurs::decode_coral_chest_key(k)
+        {
+            if !self.coralosaur_chest_still_valid(
+                mob_id,
+                slot,
+                horizon_core::geometry::Vec3::new(eye[0], eye[1], eye[2]),
+            ) {
+                self.close_container();
+                self.set_screen(super::Screen::Playing);
+                self.capture(true);
+            }
+            return;
+        }
         if self
             .container
             .is_none_or(|k| k.1 == super::minecarts::CART_KEY_Y)
@@ -488,6 +503,13 @@ impl Game<'_> {
     fn chest_title(&self, rows: usize) -> Text {
         if let Some((_, title)) = self.remote_chest_menu() {
             return title;
+        }
+        if let Some((_, slot)) = self
+            .container
+            .and_then(crate::game::builtin_archies_dinosaurs::decode_coral_chest_key)
+        {
+            let name = self.translate_with_fallback("entity.ec_ad.coralosaur", "Coralosaur");
+            return Text::literal(format!("{name} #{}", slot + 1)).resolve_legacy();
         }
         let (key, fallback) = match self.container_block().as_deref() {
             Some("minecraft:barrel") => ("container.barrel", "Barrel"),

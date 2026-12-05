@@ -1319,6 +1319,9 @@ pub struct Extra {
     /// components (`game/totem.rs`); `None` until it has, when the totem's id
     /// stands in for the component.
     pub hand_protection: Option<HandProtection>,
+    /// Archie's Dinosaurs `CoralosaurEntity.containers`: 8 double-chest (54-slot) sub-containers
+    /// (432 slots total), lazily allocated when a chest is opened or loaded from NBT.
+    pub coralosaur_chests: Option<Box<[Vec<Option<crate::items::ItemStack>>; 8]>>,
 }
 /// The knockback resistance modifiers of the items a mob wears or holds, with
 /// the stacks they were read from: the game reads them again only when one
@@ -1337,6 +1340,34 @@ pub struct HandProtection {
     pub off: Option<Vec<crate::items::ConsumeEffect>>,
 }
 impl Extra {
+    /// Returns the 54-slot storage slice for Coralosaur chest `slot` (`0..8`), if allocated.
+    pub fn coralosaur_chest(&self, slot: usize) -> Option<&[Option<crate::items::ItemStack>]> {
+        self.coralosaur_chests
+            .as_deref()
+            .and_then(|c| c.get(slot))
+            .map(Vec::as_slice)
+    }
+    /// Lazily allocates and returns the mutable 54-slot vector for Coralosaur chest `slot` (`0..8`).
+    pub fn coralosaur_chest_mut(&mut self, slot: usize) -> &mut Vec<Option<crate::items::ItemStack>> {
+        let chests = self.coralosaur_chests.get_or_insert_with(|| {
+            Box::new(std::array::from_fn(|_| vec![None; 54]))
+        });
+        let idx = slot.min(7);
+        if chests[idx].len() != 54 {
+            chests[idx].resize(54, None);
+        }
+        &mut chests[idx]
+    }
+    /// Removes and returns all stored items from Coralosaur chest `slot` (`0..8`), clearing it.
+    pub fn drain_coralosaur_chest(&mut self, slot: usize) -> Vec<crate::items::ItemStack> {
+        let Some(chests) = self.coralosaur_chests.as_deref_mut() else {
+            return Vec::new();
+        };
+        let Some(chest) = chests.get_mut(slot) else {
+            return Vec::new();
+        };
+        chest.iter_mut().filter_map(Option::take).collect()
+    }
     /// The body item id (`getItemBySlot(BODY)`).
     pub fn body_id(&self) -> Option<&str> {
         self.body_stack().map(|s| &*s.item)
