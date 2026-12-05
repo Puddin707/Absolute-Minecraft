@@ -188,19 +188,28 @@ impl Game<'_> {
                 let slot = (key as u32).wrapping_sub(KeyCode::Digit1 as u32) as usize;
                 self.close_emote_wheel(Some(slot));
             }
-            // Archie's Dinosaurs active armor set ability keybind (`R`).
+            // Archie's Dinosaurs active armor set ability keybind (`ec_ad.armor`, default `R`).
             KeyCode::KeyR if self.screen == Screen::Playing => {
                 self.on_ec_ad_armor_key_pressed();
             }
-            // key.quickActions / Archie's Dinosaurs mounted primary attack (`G`).
+            // key.quickActions / Archie's Dinosaurs mounted primary attack (`ec_ad.mount_primary_attack`, default `G`).
             KeyCode::KeyG if self.screen == Screen::Playing => {
-                if self.is_riding_ec_ad_mount() {
+                let raw_name = horizon_client::keybinds::key_name(raw);
+                let mount_key = self.settings.keys.get("ec_ad.mount_primary_attack");
+                let quick_key = self.settings.keys.get("key.quickActions");
+                let mount_matches = raw_name.is_none_or(|n| {
+                    mount_key == n || (raw == key && !mount_key.starts_with("key.keyboard."))
+                });
+                let quick_matches = raw_name.is_none_or(|n| {
+                    quick_key == n || (raw == key && !quick_key.starts_with("key.keyboard."))
+                });
+                if mount_matches && self.is_riding_ec_ad_mount() {
                     self.trigger_ec_ad_mount_attack(false);
-                } else if self.has_quick_actions() {
+                } else if quick_matches && self.has_quick_actions() {
                     self.open_quick_actions();
                 }
             }
-            // Archie's Dinosaurs mounted special attack (`V`, only while riding an ec_ad mount).
+            // Archie's Dinosaurs mounted special attack (`ec_ad.mount_special_attack`, default `V`).
             KeyCode::KeyV if self.screen == Screen::Playing && self.is_riding_ec_ad_mount() => {
                 self.trigger_ec_ad_mount_attack(true);
             }

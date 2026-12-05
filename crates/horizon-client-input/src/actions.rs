@@ -96,6 +96,9 @@ actions! {
     DebugLightmapTexture, "key.debug.lightmapTexture", None;
     DebugImprovedTransparency, "key.debug.improvedTransparency", None;
     Emote, "key.emote", Some(KeyCode::KeyB);
+    EcAdArmor, "ec_ad.armor", Some(KeyCode::KeyR);
+    EcAdMountPrimary, "ec_ad.mount_primary_attack", Some(KeyCode::KeyG);
+    EcAdMountSpecial, "ec_ad.mount_special_attack", Some(KeyCode::KeyV);
     HotbarPrevious, "pad.hotbarPrevious", None;
     HotbarNext, "pad.hotbarNext", None;
     Radial, "pad.radial", None;

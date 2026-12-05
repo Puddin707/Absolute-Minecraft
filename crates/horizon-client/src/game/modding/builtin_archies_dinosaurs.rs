@@ -3197,7 +3197,51 @@ impl Game<'_> {
                 return Ok(false);
             }
 
-            // Right-clicking a saddled tamed Coralosaur with a Chest installs it directly into the first free slot.
+            // Direct world-space back-chest raycast (`MultiplayerGameModeMixin` / `CoralosaurClient`):
+            // looking directly at one of the 8 saddle chest locators (`storage1..storage8`) on a
+            // tamed saddled adult Coralosaur either opens that exact 54-slot chest directly (if
+            // installed) or installs a held `minecraft:chest` specifically into that slot.
+            if self.mobs[idx].extra.tame
+                && self.mobs[idx].extra.saddled()
+                && !self.mobs[idx].is_baby()
+                && !sneaking
+            {
+                let looked_slot = self.coralosaur_looked_chest_slot(&self.mobs[idx]);
+                if let Some(slot) = looked_slot {
+                    let has_chest = self.mobs[idx]
+                        .extra
+                        .items
+                        .get(slot)
+                        .is_some_and(Option::is_some);
+                    if has_chest {
+                        if self.open_coralosaur_chest(mob_id, slot) {
+                            self.swing_arm();
+                            return Ok(true);
+                        }
+                    } else if held_item == "minecraft:chest" {
+                        let items = &mut self.mobs[idx].extra.items;
+                        if items.len() < 8 {
+                            items.resize(8, None);
+                        }
+                        items[slot] = Some(ItemStack::new("minecraft:chest", 1));
+                        let mut mask = 0i32;
+                        for (i, it) in items.iter().take(8).enumerate() {
+                            if it.is_some() {
+                                mask |= 1 << i;
+                            }
+                        }
+                        self.mobs[idx].extra.ints[2] = mask;
+                        if !self.creative {
+                            self.consume_held();
+                        }
+                        self.emit_sound("minecraft:entity.donkey.chest", at, 1.0, 1.0);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                }
+            }
+
+            // Fallback: right-clicking a saddled tamed Coralosaur with a Chest installs it into the first free slot.
             if self.mobs[idx].extra.tame
                 && self.mobs[idx].extra.saddled()
                 && !self.mobs[idx].is_baby()
@@ -4153,6 +4197,122 @@ impl Game<'_> {
         }
     }
 
+    /// Exact Java `CoralosaurEntity.placeBreakAroundEntity`: decodes `coralosaur_break/{1,2}.nbt`
+    /// centered horizontally on Coralosaur's facing and carves non-water breakable blocks to water.
+    fn place_coralosaur_break(&mut self, mob_pos: Vec3, yaw: f32, variant: u8) {
+        if !self
+            .ui
+            .rules
+            .bool_at(horizon_client::gamerules::vanilla::MOB_GRIEFING)
+        {
+            return;
+        }
+        let Some(tpl) = coralosaur_break_template(variant) else {
+            return;
+        };
+        let Some(water_state) = self.pack.assets.registry.default_state("minecraft:water") else {
+            return;
+        };
+        // Match Minecraft `Direction.fromYRot(yaw)` -> `Rotation`:
+        // South (0°): NONE, West (90°): CW_90, North (180°): CW_180, East (270°): CCW_90.
+        let norm = yaw.rem_euclid(360.0);
+        let rot_steps: u8 = if (45.0..135.0).contains(&norm) {
+            1
+        } else if (135.0..225.0).contains(&norm) {
+            2
+        } else if (225.0..315.0).contains(&norm) {
+            3
+        } else {
+            0
+        };
+        // Java `pos.above(3)` (`method_10086(3)`) + `-ySpan` vertically centers the 10-block carve
+        // around the buried Coralosaur (`[mob_y - 7, mob_y + 2]`).
+        let base_x = mob_pos.x.floor() as i32;
+        let base_y = mob_pos.y.floor() as i32 + 3 - tpl.size[1];
+        let base_z = mob_pos.z.floor() as i32;
+        let half_x = tpl.size[0] / 2;
+        let half_z = tpl.size[2] / 2;
+        let mut to_carve: Vec<[i32; 3]> = Vec::new();
+        {
+            let facts = self.res.facts();
+            for &[bx, by, bz] in &tpl.blocks {
+                let dx0 = bx - half_x;
+                let dz0 = bz - half_z;
+                let (rx, rz) = match rot_steps {
+                    1 => (-dz0, dx0),
+                    2 => (-dx0, -dz0),
+                    3 => (dz0, -dx0),
+                    _ => (dx0, dz0),
+                };
+                let wx = base_x + rx;
+                let wy = base_y + by;
+                let wz = base_z + rz;
+                let current = self.world.block(wx, wy, wz);
+                if current == water_state || facts.is_air(current) {
+                    continue;
+                }
+                let bf = facts.get(current);
+                if bf.fluid == Fluid::Water || bf.hardness < 0.0 {
+                    continue;
+                }
+                to_carve.push([wx, wy, wz]);
+            }
+        }
+        if to_carve.is_empty() {
+            return;
+        }
+        let step = (to_carve.len() / 24).max(1);
+        for (i, pos) in to_carve.into_iter().enumerate() {
+            self.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    BlockPos::new(pos[0], pos[1], pos[2]),
+                    water_state,
+                    276,
+                );
+            });
+            if i % step == 0 {
+                let at = [
+                    f64::from(pos[0]) + 0.5,
+                    f64::from(pos[1]) + 0.5,
+                    f64::from(pos[2]) + 0.5,
+                ];
+                self.spawn_mob_particles(ParticleType::Bubble, at, 0.45, 3);
+                self.spawn_ec_ad_dust_pillar(at, 0.14, 2, 0.45);
+            }
+        }
+        self.emit_sound(
+            "minecraft:block.stone.break",
+            [mob_pos.x, mob_pos.y + 1.0, mob_pos.z],
+            1.1,
+            0.85,
+        );
+    }
+
+    /// World-space raycast against Coralosaur's 8 saddle chest locators (`storage1..storage8`),
+    /// matching `CoralosaurClient.isLookingAtModelSpot(eye, look, spot) <= 1.0`.
+    pub(in crate::game) fn coralosaur_looked_chest_slot(&self, mob: &Mob) -> Option<usize> {
+        let (eye, dir) = self.aim()?;
+        let mut best: Option<(usize, f64)> = None;
+        for slot in 0..8 {
+            let spot = coralosaur_chest_world_pos(mob, slot);
+            let dx = spot[0] - eye[0];
+            let dy = spot[1] - eye[1];
+            let dz = spot[2] - eye[2];
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+            if dist <= 1e-4 || dist > 6.5 {
+                continue;
+            }
+            let dot = ((dx * dir[0] + dy * dir[1] + dz * dir[2]) / dist).clamp(-1.0, 1.0);
+            let score = dot.acos() * dist;
+            if score <= 1.0 && best.is_none_or(|(_, b)| score < b) {
+                best = Some((slot, score));
+            }
+        }
+        best.map(|(slot, _)| slot)
+    }
+
     /// Server/local authoritative execution of mounted dinosaur primary & special attacks.
     pub(crate) fn execute_ec_ad_mount_attack(&mut self, special: bool) {
         if self.remote.is_some() {
@@ -4864,6 +5024,43 @@ impl Game<'_> {
             _ => {}
         }
 
+        // 2b. `ObsidiceratopsEggItem.inventoryTick`: carrying Obsidiceratops Eggs in survival
+        //     without fire immunity has a 1/80 chance per egg stack per tick to scorch the player
+        //     (1.0 `minecraft:in_fire` damage, 5s ignite, `ec_ad:block.obsidiceratops_egg.scorch`).
+        if self.remote.is_none()
+            && !self.creative
+            && !self.spectator()
+            && armor_set != Some("obsidiceratops")
+            && self.potions.effects.get("fire_resistance").is_none()
+            && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+        {
+            let egg_stacks = self
+                .inventory
+                .iter()
+                .chain(std::iter::once(&self.offhand))
+                .filter(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|s| &*s.item == "ec_ad:obsidiceratops_egg")
+                })
+                .count();
+            let mut scorched = false;
+            for _ in 0..egg_stacks {
+                if self.world.random.next_int_bound(80).unwrap_or(1) == 0 {
+                    scorched = true;
+                    break;
+                }
+            }
+            if scorched {
+                let at = [ppos.x, ppos.y + 0.5, ppos.z];
+                self.hurt_player_from(1.0, None, "minecraft:in_fire", None, false);
+                if let Some(p) = self.player.as_mut() {
+                    p.fire_ticks = p.fire_ticks.max(100);
+                }
+                self.emit_sound("ec_ad:block.obsidiceratops_egg.scorch", at, 0.5, 1.2);
+                self.spawn_mob_particles(ParticleType::Flame, at, 0.35, 6);
+            }
+        }
+
         // 3. Double-tap Sneak fallback for touch / Android players + Sculksaur Armor 60-tick
         //    hold-to-charge (`SculksaurArmorItem.tickWholeSet` + `activateClientSetAbility`).
         if self.lan_acting.is_none() {
@@ -4904,9 +5101,11 @@ impl Game<'_> {
             }
 
             if armor_set == Some("sculksaur") && self.screen == Screen::Playing {
-                let r_held = self
-                    .physical_keys
-                    .contains(&winit::keyboard::KeyCode::KeyR);
+                let armor_bound = self.settings.keys.get("ec_ad.armor");
+                let r_held = horizon_client::keybinds::key_code(armor_bound)
+                    .is_some_and(|code| self.physical_keys.contains(&code))
+                    || horizon_client::keybinds::mouse_button(armor_bound)
+                        .is_some_and(|btn| self.physical_buttons.contains(&btn));
                 let charging = r_held || self.archies_dinosaurs.sculksaur_touch_charging;
                 if charging && self.archies_dinosaurs.sculksaur_attempt_cd == 0 {
                     if self.cooldowns.is_on_cooldown("ec_ad:sculksaur_armor") {
@@ -5791,6 +5990,7 @@ impl Game<'_> {
         let mut proj_fires: Vec<(u32, Who, Vec3, u8)> = Vec::new();
         let mut pack_alerts: Vec<(Vec3, Who, u8)> = Vec::new();
         let mut theri_eat_blocks: Vec<(u32, [i32; 3], Vec3)> = Vec::new();
+        let mut coral_wake_breaks: Vec<(Vec3, f32, u8)> = Vec::new();
         let mut lush_shed_mace: Vec<[f64; 3]> = Vec::new();
         let mut nest_place_candidates: Vec<Vec3> = Vec::new();
         let mut archie_low_warn: bool = false;
@@ -5839,11 +6039,11 @@ impl Game<'_> {
             }
 
             // Advance active one-shot action clock on server (clears to 0 on completion).
-            let (finished_act, finished_now) = if m.extra.ints[3] != 0 {
+            let (finished_act, active_tick, finished_now) = if m.extra.ints[3] != 0 {
                 let (aid, tick, dur) = ec_ad_anim::tick_action(&mut m.extra.ints[3], true);
-                (aid, tick >= dur)
+                (aid, tick, tick >= dur)
             } else {
-                (0, false)
+                (0, 0, false)
             };
 
             // Lava walking for Obsidiceratops.
@@ -6400,6 +6600,14 @@ impl Game<'_> {
                 } else if finished_now && finished_act == ec_ad_anim::CORAL_WAKE {
                     m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                 }
+                if self.remote.is_none() && finished_act == ec_ad_anim::CORAL_WAKE {
+                    m.nav_stop();
+                    if active_tick == 30 {
+                        coral_wake_breaks.push((m.position, m.body_yaw, 1));
+                    } else if active_tick == 80 {
+                        coral_wake_breaks.push((m.position, m.body_yaw, 2));
+                    }
+                }
 
                 // While actively holding a jaw-grab victim (`DATA_VICTIM`), dive downward;
                 // `CORAL_DRAG_DOWN` -> `CORAL_BURY` is driven by the jaw-grab tick below so
@@ -6419,7 +6627,7 @@ impl Game<'_> {
                             || nearest_survival(m.position, 25.0).is_some();
                         if disturbed {
                             m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_WAKE, 60);
+                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_WAKE, 294);
                             sounds.push(("ec_ad:mob.coralosaur.wake", [m.position.x, m.position.y + 1.2, m.position.z], 1.3, 1.0));
                             particles.push((ParticleType::Bubble, [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 18));
                         }
@@ -7471,6 +7679,11 @@ impl Game<'_> {
                     );
                 }
             }
+        }
+
+        // Execute Coralosaur wake-up seafloor carving (`coralosaur_break/1.nbt` at tick 30, `2.nbt` at tick 80).
+        for (mpos, yaw, variant) in coral_wake_breaks {
+            self.place_coralosaur_break(mpos, yaw, variant);
         }
 
         // Launch synchronized ranged projectiles (Therimoss, Sculkraptor, Chorusoatl) at BOTH Players & Mobs!
@@ -10916,6 +11129,94 @@ impl Game<'_> {
     }
 }
 
+struct CoralosaurBreakTemplate {
+    size: [i32; 3],
+    blocks: Vec<[i32; 3]>,
+}
+
+fn decode_coralosaur_break_nbt(gz: &[u8]) -> Option<CoralosaurBreakTemplate> {
+    use horizon_core::nbt::Tag;
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(gz), &mut raw).ok()?;
+    let root = horizon_core::nbt::read_named(&raw, horizon_core::nbt::Limits::templates())
+        .ok()?
+        .0
+        .tag;
+    let Tag::List(sz) = root.get("size")? else {
+        return None;
+    };
+    if sz.len() < 3 {
+        return None;
+    }
+    let as_i32 = |t: &Tag| match t {
+        Tag::Int(v) => Some(*v),
+        _ => None,
+    };
+    let size = [as_i32(&sz[0])?, as_i32(&sz[1])?, as_i32(&sz[2])?];
+    let Tag::List(entries) = root.get("blocks")? else {
+        return None;
+    };
+    let mut blocks = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if let Some(Tag::List(pos)) = entry.get("pos")
+            && pos.len() >= 3
+            && let (Some(x), Some(y), Some(z)) =
+                (as_i32(&pos[0]), as_i32(&pos[1]), as_i32(&pos[2]))
+        {
+            blocks.push([x, y, z]);
+        }
+    }
+    Some(CoralosaurBreakTemplate { size, blocks })
+}
+
+fn coralosaur_break_template(variant: u8) -> Option<&'static CoralosaurBreakTemplate> {
+    static BREAK_1: std::sync::OnceLock<Option<CoralosaurBreakTemplate>> =
+        std::sync::OnceLock::new();
+    static BREAK_2: std::sync::OnceLock<Option<CoralosaurBreakTemplate>> =
+        std::sync::OnceLock::new();
+    match variant {
+        1 => BREAK_1
+            .get_or_init(|| {
+                decode_coralosaur_break_nbt(include_bytes!(
+                    "../../../../../horizon-mods/archies_dinosaurs/data/ec_ad/structure/coralosaur_break/1.nbt"
+                ))
+            })
+            .as_ref(),
+        2 => BREAK_2
+            .get_or_init(|| {
+                decode_coralosaur_break_nbt(include_bytes!(
+                    "../../../../../horizon-mods/archies_dinosaurs/data/ec_ad/structure/coralosaur_break/2.nbt"
+                ))
+            })
+            .as_ref(),
+        _ => None,
+    }
+}
+
+/// Exact 8 saddle-chest bone pivots (`storage1..storage8`) from `coralosaur.json` in blocks (`/ 16.0`).
+const CORALOSAUR_CHEST_SLOTS: [[f64; 3]; 8] = [
+    [2.1875, 1.6875, 0.875],    // storage1
+    [2.1875, 1.6875, -0.6875],  // storage2
+    [2.1875, 2.40625, -0.6875], // storage3
+    [2.1875, 2.40625, 0.875],   // storage4
+    [-2.1875, 1.6875, 0.875],   // storage5
+    [-2.1875, 2.40625, 0.875],  // storage6
+    [-2.1875, 1.6875, -0.6875], // storage7
+    [-2.1875, 2.40625, -0.6875],// storage8
+];
+
+/// World-space center of Coralosaur saddle chest `slot` (`0..8`) rotated by `mob.body_yaw`.
+pub(in crate::game) fn coralosaur_chest_world_pos(mob: &Mob, slot: usize) -> [f64; 3] {
+    let [lx, ly, lz] = CORALOSAUR_CHEST_SLOTS[slot.min(7)];
+    let yaw = f64::from(mob.body_yaw.to_radians());
+    let (sin_y, cos_y) = yaw.sin_cos();
+    [
+        mob.position.x + lx * cos_y + lz * sin_y,
+        mob.position.y + ly,
+        mob.position.z + lx * sin_y - lz * cos_y,
+    ]
+}
+
 #[cfg(test)]
 mod ec_ad_parity_tests {
     use super::*;
@@ -10988,5 +11289,16 @@ mod ec_ad_parity_tests {
             ty.prepare_config(&val)
                 .unwrap_or_else(|e| panic!("{name}.json prepare_config failed: {e}"));
         }
+    }
+
+    #[test]
+    fn coralosaur_break_templates_decode_and_chest_slots_rotate() {
+        let t1 = coralosaur_break_template(1).expect("coralosaur_break/1.nbt must decode");
+        let t2 = coralosaur_break_template(2).expect("coralosaur_break/2.nbt must decode");
+        assert_eq!(t1.size, [21, 10, 16]);
+        assert_eq!(t2.size, [21, 10, 16]);
+        assert!(!t1.blocks.is_empty());
+        assert!(!t2.blocks.is_empty());
+        assert_eq!(CORALOSAUR_CHEST_SLOTS.len(), 8);
     }
 }

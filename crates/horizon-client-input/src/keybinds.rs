@@ -80,6 +80,10 @@ pub const MAPPINGS: &[(&str, &str, &str)] = &[
 pub const HORIZON_MAPPINGS: &[(&str, &str, &str)] = &[
     // The emote wheel (docs/cosmetics.md), on a key vanilla leaves free.
     ("key.emote", "key.keyboard.b", "multiplayer"),
+    // Archie's Dinosaurs (`ADKeyMappings`): active armor ability & mounted dinosaur attacks.
+    ("ec_ad.armor", "key.keyboard.r", "gameplay"),
+    ("ec_ad.mount_primary_attack", "key.keyboard.g", "gameplay"),
+    ("ec_ad.mount_special_attack", "key.keyboard.v", "gameplay"),
 ];
 /// Every mapping the game binds: vanilla's in `Options.keyMappings` order, then Horizon's.
 pub fn all_mappings() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {

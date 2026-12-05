@@ -6187,6 +6187,17 @@ impl Game<'_> {
                         hit_t = Some(hit_t.map_or(pt, |cur| cur.min(pt)));
                     }
                 }
+            } else if m.kind.id == "ec_ad:coralosaur" && m.extra.saddled() && !m.is_baby() {
+                for slot in 0..8 {
+                    let spot = builtin_archies_dinosaurs::coralosaur_chest_world_pos(m, slot);
+                    let chest_box = horizon_core::geometry::Aabb::new(
+                        Vec3::new(spot[0] - 0.55, spot[1] - 0.35, spot[2] - 0.55),
+                        Vec3::new(spot[0] + 0.55, spot[1] + 0.35, spot[2] + 0.55),
+                    );
+                    if let Some(pt) = ray_box(eye, dir, reach, chest_box) {
+                        hit_t = Some(hit_t.map_or(pt, |cur| cur.min(pt)));
+                    }
+                }
             }
             if let Some(t) = hit_t
                 && best.is_none_or(|b| t < b.1)
@@ -6208,11 +6219,13 @@ impl Game<'_> {
             return false;
         };
         let sword = self.held().is_some_and(|s| {
-            self.res
-                .items()
-                .item_tags
-                .get("minecraft:swords")
-                .is_some_and(|tag| tag.contains(&*s.item))
+            &*s.item == "ec_ad:chorus_scythe"
+                || self
+                    .res
+                    .items()
+                    .item_tags
+                    .get("minecraft:swords")
+                    .is_some_and(|tag| tag.contains(&*s.item))
         });
         let vanilla = p.is_sweep_attack(scale, crit, sword);
         let (mut sweeping, mut canceled) = (vanilla, false);

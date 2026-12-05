@@ -1240,9 +1240,6 @@ fn format_bound_input(bound: &str, fallback: &str) -> String {
 
 fn resolve_keybind_label(id: &str, keys: &horizon_client::keybinds::KeyBinds) -> String {
     match id {
-        "ec_ad.armor" => "R".into(),
-        "ec_ad.mount_primary_attack" => "G".into(),
-        "ec_ad.mount_special_attack" => "V".into(),
         "key.keyboard.escape" => format_bound_input(id, "ESC"),
         other => {
             if other.starts_with("key.keyboard.") || other.starts_with("key.mouse.") {
@@ -1256,6 +1253,9 @@ fn resolve_keybind_label(id: &str, keys: &horizon_client::keybinds::KeyBinds) ->
                     "key.jump" => "Space",
                     "key.sneak" => "Shift",
                     "key.sprint" => "Ctrl",
+                    "ec_ad.armor" => "R",
+                    "ec_ad.mount_primary_attack" => "G",
+                    "ec_ad.mount_special_attack" => "V",
                     _ => bound,
                 };
                 return format_bound_input(bound, fallback);
@@ -2534,6 +2534,8 @@ mod tests {
         keys.set("key.jump", "key.keyboard.k");
         assert_eq!(resolve_keybind_label("key.jump", &keys), "K");
         assert_eq!(resolve_keybind_label("ec_ad.armor", &keys), "R");
+        keys.set("ec_ad.armor", "key.keyboard.i");
+        assert_eq!(resolve_keybind_label("ec_ad.armor", &keys), "I");
 
         let mut state = ArchiesGuidebookState::open(missing, "en_us", "root");
         assert!(state.curl.is_none());

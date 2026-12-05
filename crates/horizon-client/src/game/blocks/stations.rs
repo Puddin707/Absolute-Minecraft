@@ -1600,6 +1600,13 @@ impl Game<'_> {
         if let Some(text) = horizon_client::item_tooltip::disc_fragment_line(stack, &translate) {
             push(&mut lines, text, gray);
         }
+        // Archie's Dinosaurs `ItemStackMixin`: `#ec_ad:two_handed` weapons append gray "Two-Handed".
+        if Self::is_ec_ad_two_handed_item(&stack.item)
+            && let Some(text) = translate("item.ec_ad.desc.two_handed")
+            && !text.is_empty()
+        {
+            push(&mut lines, text, gray);
+        }
         // HangingEntityItem.appendHoverText: a painting's variant, its title,
         // author and size, or in a creative tab "Random variant".
         if &*stack.item == "minecraft:painting" && display.shows("minecraft:painting/variant") {

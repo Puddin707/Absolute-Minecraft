@@ -478,6 +478,16 @@ impl Settings {
         // Horizon's own key bindings live in horizon-extras.txt, not in options.txt.
         let emote = settings.extras.emote_key.clone();
         settings.keys.set("key.emote", &emote);
+        let ec_ad_armor = settings.extras.ec_ad_armor_key.clone();
+        settings.keys.set("ec_ad.armor", &ec_ad_armor);
+        let ec_ad_primary = settings.extras.ec_ad_mount_primary_key.clone();
+        settings
+            .keys
+            .set("ec_ad.mount_primary_attack", &ec_ad_primary);
+        let ec_ad_special = settings.extras.ec_ad_mount_special_key.clone();
+        settings
+            .keys
+            .set("ec_ad.mount_special_attack", &ec_ad_special);
         // The loaded set is the active one: `keybind` text components show its keys.
         settings.keys.sync_action_bindings();
         // `Options.load`: `sharePresence` decides what the friends service posts.
@@ -794,6 +804,15 @@ impl Settings {
         };
         // Horizon's own bindings aren't in options.txt.
         next.keys.set("key.emote", self.keys.get("key.emote"));
+        next.keys.set("ec_ad.armor", self.keys.get("ec_ad.armor"));
+        next.keys.set(
+            "ec_ad.mount_primary_attack",
+            self.keys.get("ec_ad.mount_primary_attack"),
+        );
+        next.keys.set(
+            "ec_ad.mount_special_attack",
+            self.keys.get("ec_ad.mount_special_attack"),
+        );
         Ok(next)
     }
     /// The `options.txt` text (Options.save).
@@ -811,6 +830,9 @@ impl Settings {
             crate::gamepad::store::keep(&self.controller);
             let mut extras = self.extras.clone();
             extras.emote_key = self.keys.get("key.emote").to_owned();
+            extras.ec_ad_armor_key = self.keys.get("ec_ad.armor").to_owned();
+            extras.ec_ad_mount_primary_key = self.keys.get("ec_ad.mount_primary_attack").to_owned();
+            extras.ec_ad_mount_special_key = self.keys.get("ec_ad.mount_special_attack").to_owned();
             extras.save(dir);
             horizon_hooks::settings::engine::save_own(dir, &[crate::extras::FILE]);
             self.mods.save(&crate::logging::shared_dir(dir));
