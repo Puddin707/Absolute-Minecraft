@@ -389,7 +389,20 @@ struct AstemirFile {
     #[serde(default)]
     bones: Vec<AstemirBone>,
     #[serde(default)]
+    locators: Vec<AstemirLocator>,
+    #[serde(default)]
     animations: AstemirAnims,
+}
+
+#[derive(Deserialize)]
+struct AstemirLocator {
+    name: String,
+    #[serde(default)]
+    parent: Option<String>,
+    #[serde(default)]
+    position: [f32; 3],
+    #[serde(default)]
+    rotation: [f32; 3],
 }
 
 #[derive(Deserialize)]
@@ -925,7 +938,20 @@ fn try_compile_astemir(json_src: &str) -> Result<CompiledAstemir, String> {
     Ok(compile_astemir_file(file))
 }
 
-fn compile_astemir_file(file: AstemirFile) -> CompiledAstemir {
+fn compile_astemir_file(mut file: AstemirFile) -> CompiledAstemir {
+    // Materialize model locators (e.g. `passenger`, `beak_attack`) as zero-cube child parts
+    // named `locator:<name>` so `render::part_transform` evaluates them with full parent
+    // bone animation inheritance without colliding with bone names.
+    for loc in std::mem::take(&mut file.locators) {
+        file.bones.push(AstemirBone {
+            name: format!("locator:{}", loc.name),
+            parent: loc.parent,
+            pivot: loc.position,
+            rotation: loc.rotation,
+            cubes: Vec::new(),
+            visible: true,
+        });
+    }
     let tex = [file.texture_width.max(1.0), file.texture_height.max(1.0)];
     let mut children_map: HashMap<String, Vec<usize>> = HashMap::new();
     let mut root_indices: Vec<usize> = Vec::new();
@@ -4724,5 +4750,27 @@ mod tests {
             "lushsaur roar must rotate jaw downward (+65 deg Rx in Mojang), got {} deg",
             jaw_rx.to_degrees()
         );
+    }
+
+    #[test]
+    fn astemir_locators_compile_as_zero_cube_child_parts() {
+        let json = r#"{
+            "texture_width": 64,
+            "texture_height": 64,
+            "bones": [
+                {"name": "root", "pivot": [0, 0, 0]},
+                {"name": "saddle_seat", "parent": "root", "pivot": [0, 48, -12]}
+            ],
+            "locators": [
+                {"name": "passenger", "parent": "saddle_seat", "position": [0, 54, -17]}
+            ]
+        }"#;
+        let compiled = try_compile_astemir(json).expect("compile model with locator");
+        let loc = find_part(&compiled.part, "locator:passenger").expect("locator:passenger part");
+        assert!(loc.polygons.is_empty());
+        // Relative to parent pivot [0, 48, -12]: -(0-0)=0, -(54-48)=-6, (-17 - -12)=-5.
+        assert!((loc.pose[0] - 0.0).abs() < 1e-4);
+        assert!((loc.pose[1] - (-6.0)).abs() < 1e-4);
+        assert!((loc.pose[2] - (-5.0)).abs() < 1e-4);
     }
 }

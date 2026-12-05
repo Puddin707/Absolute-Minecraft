@@ -62,6 +62,10 @@ impl Game<'_> {
                 self.swing_arm();
                 return Ok(true);
             }
+        } else if let Some(hit) = block_hit
+            && self.try_use_archies_dinosaurs_totem_without_item(hit)
+        {
+            return Ok(true);
         }
 
         if self.guest_use.is_none()

@@ -2,12 +2,12 @@
   "template": "minecraft:iron_boots",
   "components": {
     "minecraft:max_damage": 400,
-    "minecraft:enchantable": { "value": 9 },
+    "minecraft:enchantable": { "value": 15 },
     "minecraft:repairable": { "items": "ec_ad:sculk_toxin" },
     "minecraft:equippable": {
       "slot": "feet",
       "asset_id": "ec_ad:sculksaur",
-      "equip_sound": "minecraft:item.armor.equip_iron"
+      "equip_sound": "ec_ad:item.armor.equip_sculksaur"
     },
     "minecraft:attribute_modifiers": [
       { "id": "minecraft:armor.sculksaur_boots", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "feet" }

@@ -218,6 +218,7 @@ impl Game<'_> {
         self.head_item_geometry(mob, camera, alpha, light, true, out);
         self.golem_flower_geometry(mob, camera, alpha, light, out);
         self.antenna_block_geometry(mob, camera, alpha, light, out);
+        self.therimoss_held_boulder_geometry(mob, camera, alpha, light, out);
         if mob.species() == Species::Enderman
             && let Some(state) = mob.extra.carried
         {
@@ -315,6 +316,63 @@ impl Game<'_> {
             * Mat4::from_rotation_x((-90.0f32).to_radians())
             * Mat4::from_translation(Vec3::splat(-0.5));
         self.block_layer_vertices(state, 42, t, light, out);
+    }
+    /// Archie's Dinosaurs `TherimossClient` + `LevelRendererMixin`: draws the boulder
+    /// (`ec_ad:therimoss_projectile`) anchored to `Therimoss`'s `"rightItem"` bone with local
+    /// offset `(0.0, 0.0, -0.5)` during throw wind-up (`THERI_ATTACK3`, ticks `12..34`).
+    fn therimoss_held_boulder_geometry(
+        &self,
+        mob: &Mob,
+        camera: glam::DVec3,
+        alpha: f64,
+        light: u32,
+        out: &mut Vec<Vertex>,
+    ) {
+        use horizon_client::mobs::citadel::astemir::{self, ec_ad_anim};
+        if mob.kind.id != "ec_ad:therimoss" || mob.is_invisible() {
+            return;
+        }
+        let (action_id, tick, _, _) = ec_ad_anim::unpack_action(mob.extra.ints[3]);
+        if action_id != ec_ad_anim::THERI_ATTACK3 || !(12..34).contains(&tick) {
+            return;
+        }
+        let Some(r) = self
+            .gui
+            .atlas
+            .sprites
+            .get("ec_ad:entity/projectiles/therimoss_projectile")
+            .copied()
+        else {
+            return;
+        };
+        let Some(hand) =
+            render::part_transform(mob, alpha as f32, camera, self.res.mob_data(), "rightItem")
+        else {
+            return;
+        };
+        let part = astemir::model_by_key("ec_ad", "entity/therimoss_projectile")
+            .unwrap_or_else(astemir::therimoss_projectile_model);
+        let mut poses = horizon_client::mobs::anim::Poses::new(&part);
+        astemir::apply_default_visibility("ec_ad", "entity/therimoss_projectile", &mut poses);
+        let boulder_c = hand.transform_point3(glam::Vec3::new(0.0, 0.0, -0.5));
+        let yaw_diff = (mob.body_yaw - mob.previous_body_yaw + 180.0).rem_euclid(360.0) - 180.0;
+        let yaw = mob.previous_body_yaw + alpha as f32 * yaw_diff;
+        let base = glam::Mat4::from_translation(boulder_c)
+            * glam::Mat4::from_rotation_y((180.0 - yaw).to_radians())
+            * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
+            * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0));
+        let start = out.len();
+        render::draw(
+            &part,
+            base,
+            &poses,
+            [r.u0, r.v0, r.u1, r.v1],
+            0xFFFF_FFFF,
+            light,
+            0,
+            out,
+        );
+        self.lit_entity(start..out.len());
     }
     /// `SnowGolemHeadLayer` and `MushroomCowMushroomLayer`: the carved pumpkin
     /// on a snow golem's head, and the mushrooms on an adult mooshroom's back

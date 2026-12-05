@@ -136,6 +136,12 @@ pub(crate) struct EcAdCameraShake {
     pub(crate) seed: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EcAdSpinKind {
+    ChorusScythe,
+    LushMace,
+}
+
 #[derive(Default)]
 pub(crate) struct ArchiesDinosaursState {
     pub(crate) anim: HashMap<u32, AnimProgress>,
@@ -181,6 +187,13 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) pending_dim_removals: HashSet<(Dim, u32)>,
     /// `TherimossClawsItem` double-hit combo: `(target_mob_id, ticks_until_second_hit, damage)`.
     pub(crate) theri_claw_followup: Option<(u32, u8, f32)>,
+    /// Active delayed spin attack (`ChorusScytheItem` / `LushsaurMaceItem`): `(kind, elapsed_ticks)`.
+    pub(crate) active_weapon_spin: Option<(EcAdSpinKind, u8)>,
+    /// Deduplicates weapon swing sound/slash emitter within the same game tick.
+    pub(crate) last_weapon_swing_tick: i64,
+    /// Mounted `Therimoss` delayed boulder throws (`TherimossActions.handleAttackThrow`: dig at
+    /// tick 12, carry in `rightItem` ticks 12..34, launch at tick 34): `(mob_id, ticks_left, claw_tier)`.
+    pub(crate) pending_theri_mount_throws: Vec<(u32, u8, i32)>,
     /// Previous tick's player food exhaustion for exact `MobEffectHungerReduction` amplifier scaling.
     pub(crate) prev_food_exhaustion: f32,
     /// Tracks whether the local player was already `ec_ad:dazed` last tick (`MobEffectDazed.onEffectStarted`).
@@ -2279,46 +2292,62 @@ impl Game<'_> {
                     }
                 }
             }
-            // `TotemBlock.useItemOn`: permanently power an unpowered Totem with its species fuel tag.
+            // `TotemBlock.useItemOn` & `useWithoutItem`:
+            // - If unpowered and item matches `#ec_ad:<totem>_fuel` (fallback to `fuel_item`),
+            //   permanently power the Totem.
+            // - Otherwise (already powered or non-fuel item, when not secondary-using while sneaking),
+            //   fall through to `TotemBlock.useWithoutItem` (dino idle sound + `ec_ad:totem_shine`).
             if let Some((_species, _dino_id, fuel_item, effect_id, amplifier, sound_id, _lang)) =
                 totem_spec(&block_name)
-                && &*stack.item == fuel_item
-                && self.ec_ad_block_property(cur_state, "powered") != Some("true")
             {
-                if self.remote.is_some() {
-                    return Ok(true);
-                }
-                if let Some(powered_state) =
-                    self.ec_ad_block_with_property(cur_state, "powered", "true")
-                    && powered_state != cur_state
-                {
-                    if !self.creative {
-                        self.consume_held();
+                let fuel_tag = format!("{block_name}_fuel");
+                let is_fuel = self
+                    .res
+                    .items()
+                    .item_tags
+                    .get(&fuel_tag)
+                    .is_some_and(|set| set.contains(&*stack.item))
+                    || &*stack.item == fuel_item;
+                if is_fuel && self.ec_ad_block_property(cur_state, "powered") != Some("true") {
+                    if self.remote.is_some() {
+                        return Ok(true);
                     }
-                    self.with_level(|b, level, ticks| {
-                        b.set_block(
-                            level,
-                            ticks,
-                            BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]),
-                            powered_state,
-                            276,
-                        );
-                    });
-                    let at = [
-                        hit.pos[0] as f64 + 0.5,
-                        hit.pos[1] as f64 + 1.0,
-                        hit.pos[2] as f64 + 0.5,
-                    ];
-                    self.potions.effects.add(EffectInstance {
-                        ambient: true,
-                        ..EffectInstance::new(effect_id, 300, amplifier)
-                    });
-                    self.emit_sound(sound_id, at, 1.3, 1.0);
-                    self.emit_sound("minecraft:block.beacon.activate", at, 1.0, 1.15);
-                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.8, 12);
-                    self.spawn_mob_particles(ParticleType::Enchant, at, 1.0, 18);
-                    self.spawn_ec_ad_bedrock("ec_ad:totem_shine", at, 0.0, 1.0);
-                    self.swing_arm();
+                    if let Some(powered_state) =
+                        self.ec_ad_block_with_property(cur_state, "powered", "true")
+                        && powered_state != cur_state
+                    {
+                        if !self.creative {
+                            self.consume_held();
+                        }
+                        self.with_level(|b, level, ticks| {
+                            b.set_block(
+                                level,
+                                ticks,
+                                BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]),
+                                powered_state,
+                                276,
+                            );
+                        });
+                        let at = [
+                            hit.pos[0] as f64 + 0.5,
+                            hit.pos[1] as f64 + 1.0,
+                            hit.pos[2] as f64 + 0.5,
+                        ];
+                        self.potions.effects.add(EffectInstance {
+                            ambient: true,
+                            ..EffectInstance::new(effect_id, 300, amplifier)
+                        });
+                        self.emit_sound(sound_id, at, 1.3, 1.0);
+                        self.emit_sound("minecraft:block.beacon.activate", at, 1.0, 1.15);
+                        self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.8, 12);
+                        self.spawn_mob_particles(ParticleType::Enchant, at, 1.0, 18);
+                        self.spawn_ec_ad_bedrock("ec_ad:totem_shine", at, 0.0, 1.0);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                } else if !self.keys.held(Mapping::Sneak)
+                    && self.try_use_archies_dinosaurs_totem_without_item(hit)
+                {
                     return Ok(true);
                 }
             }
@@ -2465,66 +2494,20 @@ impl Game<'_> {
             {
                 return Ok(false);
             }
-            if self.cooldowns.is_on_cooldown("ec_ad:chorus_scythe") {
+            if self.cooldowns.is_on_cooldown("ec_ad:chorus_scythe")
+                || self.archies_dinosaurs.active_weapon_spin.is_some()
+            {
                 return Ok(true);
             }
-            let Some(p) = self.player.as_ref() else {
+            if self.player.is_none() {
                 return Ok(false);
-            };
-            let ppos = p.position;
-            let r = p.yaw.to_radians();
-            let look = (-f64::from(r.sin()), f64::from(r.cos()));
-            let pat = [ppos.x, ppos.y + 1.0, ppos.z];
-            self.add_cooldown("ec_ad:chorus_scythe".into(), 400);
-            self.start_ec_ad_attachable_action("ec_ad:chorus_scythe", 20);
-            self.emit_sound("ec_ad:item.chorus_scythe.spin", pat, 3.0, 1.0);
-            self.spawn_mob_particles(ParticleType::SweepAttack, pat, 2.5, 16);
-            self.spawn_mob_particles(ParticleType::Portal, pat, 2.8, 24);
-            self.spawn_mob_particles(ParticleType::Witch, pat, 2.4, 16);
+            }
+            // Exact `ChorusScytheItem.use`: starts 1.875s (38t) SPIN action; impact fires at
+            // tick 8 with 400t cooldown, sounds at ticks 8/15/25, ambient particles ticks > 5.
+            self.archies_dinosaurs.active_weapon_spin = Some((EcAdSpinKind::ChorusScythe, 0));
+            self.start_ec_ad_attachable_action("ec_ad:chorus_scythe", 38);
             self.swing_arm();
             self.award_stat("used", "ec_ad:chorus_scythe", 1);
-
-            if self.remote.is_none() {
-                let owner = self.ec_ad_acting_player_uuid();
-                let mut targets: Vec<(u32, f64, f64)> = Vec::new();
-                for m in &self.mobs {
-                    if !m.alive() || m.removed {
-                        continue;
-                    }
-                    if m.extra.tame && m.extra.owner.is_some() && m.extra.owner == owner {
-                        continue;
-                    }
-                    let dx = m.position.x - ppos.x;
-                    let dy = m.position.y - ppos.y;
-                    let dz = m.position.z - ppos.z;
-                    if dx * dx + dy * dy + dz * dz <= 36.0 {
-                        let horiz = (dx * dx + dz * dz).sqrt();
-                        let (nx, nz) = if horiz > 1e-4 {
-                            (dx / horiz, dz / horiz)
-                        } else {
-                            look
-                        };
-                        targets.push((m.id, nx, nz));
-                    }
-                }
-                for (tid, nx, nz) in targets {
-                    let hit = self.mob_hits_mob(
-                        tid,
-                        16.5,
-                        Damage {
-                            kind: DamageKind::MaceSmash,
-                            attacker: Some(Who::Player),
-                            from: Some([ppos.x, ppos.y, ppos.z]),
-                            attacker_species: None,
-                        },
-                    );
-                    if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
-                        t.velocity.x += nx * 3.2;
-                        t.velocity.y += 1.35;
-                        t.velocity.z += nz * 3.2;
-                    }
-                }
-            }
             return Ok(true);
         }
 
@@ -2538,64 +2521,23 @@ impl Game<'_> {
             {
                 return Ok(false);
             }
-            if self.cooldowns.is_on_cooldown("ec_ad:lush_mace") {
+            if self.cooldowns.is_on_cooldown("ec_ad:lush_mace")
+                || self.archies_dinosaurs.active_weapon_spin.is_some()
+            {
                 return Ok(true);
             }
             let Some(p) = self.player.as_ref() else {
                 return Ok(false);
             };
-            let ppos = p.position;
-            let r = p.yaw.to_radians();
-            let look = (-f64::from(r.sin()), f64::from(r.cos()));
-            let pat = [ppos.x, ppos.y + 1.0, ppos.z];
-            self.add_cooldown("ec_ad:lush_mace".into(), 600);
-            self.start_ec_ad_attachable_action("ec_ad:lush_mace", 24);
+            let pat = [p.position.x, p.position.y + 1.0, p.position.z];
+            // Exact `LushsaurMaceItem.use`: starts 2.2s (44t) ATTACK_SPIN action, plays spin
+            // sound immediately; `executeSpinAttack` fires at tick 12 with 600t cooldown & 2013
+            // SMASH_ATTACK particles.
+            self.archies_dinosaurs.active_weapon_spin = Some((EcAdSpinKind::LushMace, 0));
+            self.start_ec_ad_attachable_action("ec_ad:lush_mace", 44);
             self.emit_sound("ec_ad:item.lushsaur_mace.spin", pat, 3.0, 1.0);
-            self.spawn_mob_particles(ParticleType::SweepAttack, pat, 1.8, 12);
             self.swing_arm();
             self.award_stat("used", "ec_ad:lush_mace", 1);
-
-            if self.remote.is_none() {
-                let owner = self.ec_ad_acting_player_uuid();
-                let mut targets: Vec<(u32, f64, f64)> = Vec::new();
-                for m in &self.mobs {
-                    if !m.alive() || m.removed {
-                        continue;
-                    }
-                    if m.extra.tame && m.extra.owner.is_some() && m.extra.owner == owner {
-                        continue;
-                    }
-                    let dx = m.position.x - ppos.x;
-                    let dy = m.position.y - ppos.y;
-                    let dz = m.position.z - ppos.z;
-                    if dx * dx + dy * dy + dz * dz <= 9.0 {
-                        let horiz = (dx * dx + dz * dz).sqrt();
-                        let (nx, nz) = if horiz > 1e-4 {
-                            (dx / horiz, dz / horiz)
-                        } else {
-                            look
-                        };
-                        targets.push((m.id, nx, nz));
-                    }
-                }
-                for (tid, nx, nz) in targets {
-                    let hit = self.mob_hits_mob(
-                        tid,
-                        15.0,
-                        Damage {
-                            kind: DamageKind::MaceSmash,
-                            attacker: Some(Who::Player),
-                            from: Some([ppos.x, ppos.y, ppos.z]),
-                            attacker_species: None,
-                        },
-                    );
-                    if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
-                        t.velocity.x += nx * 1.6;
-                        t.velocity.y += 0.45;
-                        t.velocity.z += nz * 1.6;
-                    }
-                }
-            }
             return Ok(true);
         }
 
@@ -2632,6 +2574,27 @@ impl Game<'_> {
             self.swing_arm();
         }
         Ok(true)
+    }
+
+    /// `TotemBlock.useWithoutItem`: right-clicking any Totem (empty hand or non-fuel item)
+    /// plays its species idle sound (vol 1.0, pitch 1.0) and emits `ec_ad:totem_shine`.
+    pub(crate) fn try_use_archies_dinosaurs_totem_without_item(&mut self, hit: &Hit) -> bool {
+        let cur_state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let block_name = self.res.facts().get(cur_state).name.to_string();
+        let Some((_species, _dino_id, _fuel, _eff, _amp, sound_id, _lang)) =
+            totem_spec(&block_name)
+        else {
+            return false;
+        };
+        let at = [
+            hit.pos[0] as f64 + 0.5,
+            hit.pos[1] as f64 + 0.5,
+            hit.pos[2] as f64 + 0.5,
+        ];
+        self.emit_sound(sound_id, at, 1.0, 1.0);
+        self.spawn_ec_ad_bedrock("ec_ad:totem_shine", at, 0.0, 1.0);
+        self.swing_arm();
+        true
     }
 
     /// Right-click mob interaction for `ec_ad:lushsaur`, `ec_ad:therimoss`, and `ec_ad:obsidiceratops`.
@@ -3541,9 +3504,361 @@ impl Game<'_> {
         true
     }
 
+    /// Plays the weapon-specific attack sound (`ChorusScytheItem`, `LushsaurMaceItem`,
+    /// `TherimossClawsItem`) and spawns `ec_ad:therimoss_attack_1` on swing (deduplicated per tick).
+    pub(in crate::game) fn on_ec_ad_weapon_swing(&mut self) {
+        if self.archies_dinosaurs.last_weapon_swing_tick == self.world.game_time {
+            return;
+        }
+        let Some(item_id) = self.held().map(|s| s.item.to_string()) else {
+            return;
+        };
+        let Some((ppos, eye_h, yaw_deg, pitch_deg)) = self.player.as_ref().map(|p| {
+            (
+                p.position,
+                f64::from(p.dimensions.eye_height),
+                p.yaw,
+                p.pitch,
+            )
+        }) else {
+            return;
+        };
+        let at = [ppos.x, ppos.y, ppos.z];
+        if item_id == "ec_ad:chorus_scythe" {
+            self.archies_dinosaurs.last_weapon_swing_tick = self.world.game_time;
+            self.emit_sound("ec_ad:item.chorus_scythe.attack", at, 1.0, 1.0);
+        } else if item_id == "ec_ad:lush_mace" {
+            self.archies_dinosaurs.last_weapon_swing_tick = self.world.game_time;
+            self.emit_sound("ec_ad:item.lushsaur_mace.attack", at, 0.5, 1.0);
+        } else if is_theri_claws(&item_id) {
+            self.archies_dinosaurs.last_weapon_swing_tick = self.world.game_time;
+            self.emit_sound("ec_ad:item.theri_claws.attack", at, 1.0, 1.0);
+            let yr = yaw_deg.to_radians();
+            let pr = pitch_deg.to_radians();
+            let slash_at = [
+                ppos.x - f64::from(yr.sin() * pr.cos()) * 1.5,
+                ppos.y + eye_h - f64::from(pr.sin()) * 1.5,
+                ppos.z + f64::from(yr.cos() * pr.cos()) * 1.5,
+            ];
+            self.spawn_ec_ad_bedrock("ec_ad:therimoss_attack_1", slash_at, yaw_deg, 0.5);
+        }
+    }
+
+    /// Drives the timed spin choreography for `ChorusScytheItem` (`SPIN`: 38t, sounds at 8/15/25,
+    /// ambient particles at ticks > 5, impact + 400t cooldown at tick 8) and `LushsaurMaceItem`
+    /// (`ATTACK_SPIN`: 44t, impact + 600t cooldown + level event 2013 count 375 at tick 12).
+    fn tick_ec_ad_weapon_spin(&mut self) {
+        let Some((kind, tick)) = self.archies_dinosaurs.active_weapon_spin else {
+            return;
+        };
+        let (expected_item, max_ticks) = match kind {
+            EcAdSpinKind::ChorusScythe => ("ec_ad:chorus_scythe", 38u8),
+            EcAdSpinKind::LushMace => ("ec_ad:lush_mace", 44u8),
+        };
+        let still_holding = self.held().is_some_and(|s| &*s.item == expected_item);
+        let Some((ppos, pyaw, alive)) = self
+            .player
+            .as_ref()
+            .map(|p| (p.position, p.yaw, p.health.health() > 0.0))
+        else {
+            self.archies_dinosaurs.active_weapon_spin = None;
+            return;
+        };
+        if !still_holding || !alive {
+            self.archies_dinosaurs.active_weapon_spin = None;
+            return;
+        }
+        let next_tick = tick.saturating_add(1);
+        if next_tick >= max_ticks {
+            self.archies_dinosaurs.active_weapon_spin = None;
+        } else {
+            self.archies_dinosaurs.active_weapon_spin = Some((kind, next_tick));
+        }
+
+        let pat = [ppos.x, ppos.y, ppos.z];
+        let yaw_r = f64::from(pyaw.to_radians());
+        let look_xz = Vec3::new(-yaw_r.sin(), 0.0, yaw_r.cos()).normalize();
+
+        match kind {
+            EcAdSpinKind::ChorusScythe => {
+                if matches!(next_tick, 8 | 15 | 25) {
+                    self.emit_sound("ec_ad:item.chorus_scythe.spin", pat, 3.0, 1.0);
+                }
+                if next_tick > 5 {
+                    for _ in 0..8 {
+                        let angle =
+                            self.world.random.next_double() * 2.0 * std::f64::consts::PI;
+                        let x = ppos.x + angle.cos() * 2.5;
+                        let z = ppos.z + angle.sin() * 2.5;
+                        let y = ppos.y + 0.5 + (self.world.random.next_double() - 0.5);
+                        self.spawn_mob_particles(ParticleType::DragonBreath, [x, y, z], 0.05, 1);
+                        self.spawn_mob_particles(ParticleType::Portal, [x, y, z], 0.1, 1);
+                    }
+                }
+                if next_tick == 8 {
+                    self.add_cooldown("ec_ad:chorus_scythe".into(), 400);
+                    // Exact `spawnImpactRingParticles`: 36 steps (10 deg), radius 4.5, y + 0.2.
+                    for i in 0..36 {
+                        let rad = (f64::from(i) * 10.0).to_radians();
+                        let rx = ppos.x + rad.cos() * 4.5;
+                        let rz = ppos.z + rad.sin() * 4.5;
+                        self.spawn_mob_particles(
+                            ParticleType::DragonBreath,
+                            [rx, ppos.y + 0.2, rz],
+                            0.1,
+                            2,
+                        );
+                    }
+                    if self.remote.is_none() {
+                        let base_dmg = self
+                            .archies_dinosaurs
+                            .server_config
+                            .weapon_settings
+                            .chorus_scythe
+                            .damage as f32;
+                        let dmg = (base_dmg * 1.5).max(1.0);
+                        let acting_uuid = self.ec_ad_acting_player_uuid();
+                        let targets: Vec<usize> = self
+                            .mobs
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, m)| {
+                                m.alive()
+                                    && !m.removed
+                                    && Some(m.id) != self.riding
+                                    && !(m.extra.tame
+                                        && acting_uuid.is_some()
+                                        && m.extra.owner == acting_uuid)
+                                    && m.position.distance_squared(ppos) <= 36.0
+                            })
+                            .map(|(i, _)| i)
+                            .collect();
+                        let source = self.attack_source(pat);
+                        for idx in targets {
+                            if idx >= self.mobs.len() || !self.mobs[idx].alive() {
+                                continue;
+                            }
+                            let tpos = self.mobs[idx].position;
+                            let mut dir = Vec3::new(tpos.x - ppos.x, 0.0, tpos.z - ppos.z);
+                            let len2 = dir.x * dir.x + dir.z * dir.z;
+                            if len2 > 1e-12 {
+                                let inv = len2.sqrt().recip();
+                                dir = Vec3::new(dir.x * inv, 0.0, dir.z * inv);
+                            } else {
+                                dir = look_xz;
+                            }
+                            let kb_factor =
+                                (1.0 - self.mobs[idx].knockback_resistance()).max(0.25);
+                            let vel = Vec3::new(
+                                dir.x * 3.2 * kb_factor,
+                                1.35 * kb_factor,
+                                dir.z * 3.2 * kb_factor,
+                            );
+                            let _ = self.hurt_by_player(idx, dmg, source);
+                            if idx < self.mobs.len() {
+                                self.mobs[idx].velocity = vel;
+                                self.mobs[idx].on_ground = false;
+                            }
+                            self.spawn_ec_ad_scythe_hit_vfx(tpos, vel);
+                        }
+                        for stand in &mut self.armor_stands {
+                            if stand.marker || stand.position.distance_squared(ppos) > 36.0 {
+                                continue;
+                            }
+                            let tpos = stand.position;
+                            let mut dir = Vec3::new(tpos.x - ppos.x, 0.0, tpos.z - ppos.z);
+                            let len2 = dir.x * dir.x + dir.z * dir.z;
+                            if len2 > 1e-12 {
+                                let inv = len2.sqrt().recip();
+                                dir = Vec3::new(dir.x * inv, 0.0, dir.z * inv);
+                            } else {
+                                dir = look_xz;
+                            }
+                            stand.velocity = Vec3::new(dir.x * 3.2, 1.35, dir.z * 3.2);
+                        }
+                        self.ec_ad_spin_hit_other_players(
+                            ppos, look_xz, 36.0, dmg, 3.2, 1.35, 0.25, true,
+                        );
+                    }
+                }
+            }
+            EcAdSpinKind::LushMace => {
+                if next_tick == 12 {
+                    self.add_cooldown("ec_ad:lush_mace".into(), 600);
+                    let on_pos = [
+                        ppos.x.floor() as i32,
+                        (ppos.y - f64::from(1.0e-5f32)).floor() as i32,
+                        ppos.z.floor() as i32,
+                    ];
+                    // Exact `LushsaurMaceItem.executeSpinAttack`: levelEvent 2013 count 375.
+                    self.level_event_at(2013, on_pos, 375);
+                    if self.remote.is_none() {
+                        let base_dmg = self
+                            .archies_dinosaurs
+                            .server_config
+                            .weapon_settings
+                            .lushsaur_mace
+                            .damage as f32;
+                        let dmg = (base_dmg * 1.5).max(1.0);
+                        let acting_uuid = self.ec_ad_acting_player_uuid();
+                        let targets: Vec<usize> = self
+                            .mobs
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, m)| {
+                                m.alive()
+                                    && !m.removed
+                                    && Some(m.id) != self.riding
+                                    && !(m.extra.tame
+                                        && acting_uuid.is_some()
+                                        && m.extra.owner == acting_uuid)
+                                    && m.position.distance_squared(ppos) <= 9.0
+                            })
+                            .map(|(i, _)| i)
+                            .collect();
+                        let source = self.attack_source(pat);
+                        for idx in targets {
+                            if idx >= self.mobs.len() || !self.mobs[idx].alive() {
+                                continue;
+                            }
+                            let tpos = self.mobs[idx].position;
+                            let mut dir = Vec3::new(tpos.x - ppos.x, 0.0, tpos.z - ppos.z);
+                            let len2 = dir.x * dir.x + dir.z * dir.z;
+                            if len2 > 1e-12 {
+                                let inv = len2.sqrt().recip();
+                                dir = Vec3::new(dir.x * inv, 0.0, dir.z * inv);
+                            } else {
+                                dir = look_xz;
+                            }
+                            let kb_factor =
+                                (1.0 - self.mobs[idx].knockback_resistance()).max(0.2);
+                            let vel = Vec3::new(
+                                dir.x * 1.6 * kb_factor,
+                                0.45 * kb_factor,
+                                dir.z * 1.6 * kb_factor,
+                            );
+                            let _ = self.hurt_by_player(idx, dmg, source);
+                            if idx < self.mobs.len() {
+                                self.mobs[idx].velocity = vel;
+                                self.mobs[idx].on_ground = false;
+                            }
+                        }
+                        for stand in &mut self.armor_stands {
+                            if stand.marker || stand.position.distance_squared(ppos) > 9.0 {
+                                continue;
+                            }
+                            let tpos = stand.position;
+                            let mut dir = Vec3::new(tpos.x - ppos.x, 0.0, tpos.z - ppos.z);
+                            let len2 = dir.x * dir.x + dir.z * dir.z;
+                            if len2 > 1e-12 {
+                                let inv = len2.sqrt().recip();
+                                dir = Vec3::new(dir.x * inv, 0.0, dir.z * inv);
+                            } else {
+                                dir = look_xz;
+                            }
+                            stand.velocity = Vec3::new(dir.x * 1.6, 0.45, dir.z * 1.6);
+                        }
+                        self.ec_ad_spin_hit_other_players(
+                            ppos, look_xz, 9.0, dmg, 1.6, 0.45, 0.2, false,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Exact `ChorusScytheItem.spawnImpactParticles` + `spawnPurpleTrail`.
+    fn spawn_ec_ad_scythe_hit_vfx(&mut self, tpos: Vec3, vel: Vec3) {
+        let mid = [tpos.x, tpos.y + 0.5, tpos.z];
+        self.spawn_mob_particles(ParticleType::DragonBreath, mid, 0.3, 15);
+        self.spawn_mob_particles(ParticleType::Portal, mid, 0.4, 20);
+        for step in 0..=12 {
+            let f = f64::from(step) / 12.0;
+            let pt = [
+                tpos.x + vel.x * f * 0.6,
+                tpos.y + 0.5 + vel.y * f * 0.6,
+                tpos.z + vel.z * f * 0.6,
+            ];
+            self.spawn_mob_particles(ParticleType::DragonBreath, pt, 0.05, 1);
+        }
+    }
+
+    /// Applies Chorus Scythe / Lush Mace spin AoE damage and direct velocity knockback to
+    /// other LAN players (respecting `pvp` gamerule, spectators, and allied scoreboard teams).
+    #[allow(clippy::too_many_arguments)]
+    fn ec_ad_spin_hit_other_players(
+        &mut self,
+        center: Vec3,
+        look_xz: Vec3,
+        radius_sq: f64,
+        damage: f32,
+        h_vel: f64,
+        v_vel: f64,
+        min_kb: f64,
+        scythe_vfx: bool,
+    ) {
+        if self.lan.is_none()
+            || self.lan_acting.is_some()
+            || !self.ui.rules.bool_at(horizon_client::gamerules::vanilla::PVP)
+        {
+            return;
+        }
+        let attacker_team = self.player_team().cloned();
+        let creative = self.creative;
+        let from = [center.x, center.y, center.z];
+        let mut vfx_hits: Vec<(Vec3, Vec3)> = Vec::new();
+        self.each_guest_hit_except(None, |g| {
+            if g.spectator()
+                || horizon_client::scoreboard::teams_allied(
+                    attacker_team.as_ref(),
+                    g.player_team(),
+                )
+            {
+                return;
+            }
+            let Some((tpos, resistance)) = g.player.as_mut().map(|p| {
+                (
+                    p.position,
+                    p.attribute("minecraft:knockback_resistance").unwrap_or(0.0),
+                )
+            }) else {
+                return;
+            };
+            if tpos.distance_squared(center) > radius_sq {
+                return;
+            }
+            let mut dir = Vec3::new(tpos.x - center.x, 0.0, tpos.z - center.z);
+            let len2 = dir.x * dir.x + dir.z * dir.z;
+            if len2 > 1e-12 {
+                let inv = len2.sqrt().recip();
+                dir = Vec3::new(dir.x * inv, 0.0, dir.z * inv);
+            } else {
+                dir = look_xz;
+            }
+            let kb_factor = (1.0 - resistance).max(min_kb);
+            let vel = Vec3::new(
+                dir.x * h_vel * kb_factor,
+                v_vel * kb_factor,
+                dir.z * h_vel * kb_factor,
+            );
+            let _ = g.mob_hits_player_from(damage, from, "minecraft:player_attack", creative);
+            if let Some(p) = g.player.as_mut() {
+                p.velocity = vel;
+                p.ground.on_ground = false;
+            }
+            if scythe_vfx {
+                vfx_hits.push((tpos, vel));
+            }
+        });
+        for (tpos, vel) in vfx_hits {
+            self.spawn_ec_ad_scythe_hit_vfx(tpos, vel);
+        }
+    }
+
     /// `TherimossClawsItem` double-hit combo + `EnchantmentHelperMixin.onPostDamageEffects`
     /// (full Sculksaur Armor inflicts Poison I for 100 ticks on every melee hit).
     pub(in crate::game) fn on_ec_ad_melee_hit(&mut self, index: usize, amount: f32) {
+        self.on_ec_ad_weapon_swing();
         if self.remote.is_some() || index >= self.mobs.len() || !self.mobs[index].alive() {
             return;
         }
@@ -3706,6 +4021,44 @@ impl Game<'_> {
                 }
             }
             m.ai.target = Some(who);
+        }
+    }
+
+    /// `PusTippedArrowEntity.onHitBlock`: emits `PUS_ARROW_AGGRO` vibration at the struck block
+    /// so nearby Sculk listeners (`sculksaur`, `sculkraptor`, `warden`) investigate/approach it.
+    pub(in crate::game) fn ec_ad_pus_arrow_aggro_at(&mut self, pos: Vec3) {
+        let block_pos = [
+            pos.x.floor() as i32,
+            pos.y.floor() as i32,
+            pos.z.floor() as i32,
+        ];
+        let state = self.world.block(block_pos[0], block_pos[1], block_pos[2]);
+        let ctx = self.who_context(None, Some(state));
+        self.post_game_event("minecraft:projectile_land", [pos.x, pos.y, pos.z], ctx);
+
+        for m in &mut self.mobs {
+            if !m.alive() || m.removed || m.extra.sitting {
+                continue;
+            }
+            let is_sculk_listener = matches!(
+                m.kind.id.as_str(),
+                "ec_ad:sculksaur" | "ec_ad:sculkraptor" | "minecraft:warden"
+            );
+            if !is_sculk_listener || m.position.distance_squared(pos) > 1024.0 {
+                continue;
+            }
+            if m.extra.tame && m.kind.id != "ec_ad:sculkraptor" {
+                continue;
+            }
+            let dx = pos.x - m.position.x;
+            let dz = pos.z - m.position.z;
+            let d = (dx * dx + dz * dz).sqrt();
+            if d > 1.5 {
+                let speed = 0.24_f64;
+                m.velocity.x = (dx / d) * speed;
+                m.velocity.z = (dz / d) * speed;
+                m.yaw = (-dx).atan2(dz).to_degrees() as f32;
+            }
         }
     }
 
@@ -3975,37 +4328,16 @@ impl Game<'_> {
         let mut activated = false;
         match set {
             "therimoss" => {
-                if let Some(p) = self.player.as_mut() {
-                    let yaw = p.yaw.to_radians();
-                    let pitch = p.pitch.to_radians();
-                    let dx = -f64::from(yaw.sin() * pitch.cos());
-                    let dz = f64::from(yaw.cos() * pitch.cos());
-                    p.velocity.x += dx * 1.35;
-                    p.velocity.y = p.velocity.y.max(0.0) + 0.25;
-                    p.velocity.z += dz * 1.35;
-                    p.fall_distance = 0.0;
-                    let pat = [p.position.x, p.position.y + 1.0, p.position.z];
+                // Exact `TherimossArmorItem.activateServerSetAbility`: Speed I (amp 0, 300t,
+                // ambient + visible + show_icon), 200t cooldown.
+                if self.player.is_some() {
                     self.add_cooldown(cd_key.into(), 200);
                     self.potions.effects.add(EffectInstance {
                         ambient: true,
-                        ..EffectInstance::new("speed", 300, 1)
+                        visible: true,
+                        show_icon: true,
+                        ..EffectInstance::new("speed", 300, 0)
                     });
-                    self.potions.effects.add(EffectInstance {
-                        ambient: true,
-                        ..EffectInstance::new("ec_ad:fall_negation", 80, 0)
-                    });
-                    self.emit_sound("ec_ad:item.armor.equip_therimoss", pat, 1.2, 1.15);
-                    self.particles.spawn_astemir_particle(
-                        "ec_ad:emitter/leaves",
-                        pat,
-                        [dx * 0.15, 0.12, dz * 0.15],
-                        0.18,
-                        28,
-                        0.3,
-                        None,
-                        Some([0.0, 0.0, 0.25, 1.0]),
-                        [1.0; 4],
-                    );
                     activated = true;
                 }
             }
@@ -4137,42 +4469,115 @@ impl Game<'_> {
                 }
             }
             "chorusoatl" => {
-                if let Some(p) = self.player.as_mut() {
-                    let yaw = p.yaw.to_radians();
-                    let pitch = p.pitch.to_radians();
-                    let dir_x = -f64::from(yaw.sin() * pitch.cos());
-                    let dir_y = -f64::from(pitch.sin());
-                    let dir_z = f64::from(yaw.cos() * pitch.cos());
-                    let start = p.position;
-                    let mut best = start;
-                    let facts = self.res.facts();
-                    for step in 1..=45 {
-                        let d = step as f64;
-                        let nx = start.x + dir_x * d;
-                        let ny = start.y + dir_y * d;
-                        let nz = start.z + dir_z * d;
-                        let bx = nx.floor() as i32;
-                        let by = ny.floor() as i32;
-                        let bz = nz.floor() as i32;
-                        let feet = self.world.block(bx, by, bz);
-                        let head = self.world.block(bx, by + 1, bz);
-                        if !facts.is_air(feet) && facts.get(feet).fluid == Fluid::None {
-                            break;
-                        }
-                        if !facts.is_air(head) && facts.get(head).fluid == Fluid::None {
-                            break;
-                        }
-                        best = Vec3::new(nx, ny, nz);
+                // Exact `ChorusoatlArmorItem.activateServerSetAbility`:
+                // 1) 128 portal particles at origin, 2) 45m collider raycast from eye,
+                // 3) step back 0.5m along ray, 4) downward collider raycast by eyeHeight,
+                // 5) emit `minecraft:teleport` game event, teleport, play sound & 128 portal
+                //    particles at both origin and destination.
+                if let Some((origin, eye_height, height, yaw_deg, pitch_deg, descending)) =
+                    self.player.as_ref().map(|p| {
+                        (
+                            p.position,
+                            f64::from(p.dimensions.eye_height),
+                            f64::from(p.dimensions.height),
+                            p.yaw,
+                            p.pitch,
+                            p.shift_key_down,
+                        )
+                    })
+                {
+                    let yaw = yaw_deg.to_radians();
+                    let pitch = pitch_deg.to_radians();
+                    let dir = Vec3::new(
+                        -f64::from(yaw.sin() * pitch.cos()),
+                        -f64::from(pitch.sin()),
+                        f64::from(yaw.cos() * pitch.cos()),
+                    );
+                    let eye = Vec3::new(origin.x, origin.y + eye_height, origin.z);
+                    let origin_mid = [origin.x, origin.y + height * 0.5, origin.z];
+                    self.spawn_mob_particles(ParticleType::Portal, origin_mid, 0.75, 128);
+
+                    let end = Vec3::new(
+                        eye.x + dir.x * 45.0,
+                        eye.y + dir.y * 45.0,
+                        eye.z + dir.z * 45.0,
+                    );
+                    let clip_context = horizon_world::collision_context::CollisionContext::for_entity(
+                        horizon_world::collision_context::CollisionEntity {
+                            identity: horizon_world::entity_obstruction::EntityIdentity(0),
+                            kind: horizon_world::collision_context::EntityContextKind::Player,
+                            y: origin.y,
+                            descending,
+                            main_hand: Some(horizon_world::collision_context::CollisionItem::EMPTY),
+                        },
+                        false,
+                    );
+                    let mut rays = super::explosion::ColliderRays {
+                        scene: horizon_client::collisions::SceneCollisions {
+                            world: &self.world,
+                            binding: self.collision,
+                            subject: None,
+                        },
+                        context: clip_context,
+                        clip_data: None,
+                    };
+                    let hit_pos = horizon_world::world_ray::clip_world(
+                        &mut rays,
+                        eye,
+                        end,
+                        horizon_world::world_ray::RayBlockMode::Collider,
+                        horizon_world::world_ray::RayFluidMode::None,
+                        4096,
+                    )
+                    .ok()
+                    .map_or(end, |r| r.hit.location);
+                    let delta = Vec3::new(hit_pos.x - eye.x, hit_pos.y - eye.y, hit_pos.z - eye.z);
+                    let dlen = (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z).sqrt();
+                    let backed = if dlen > 1e-6 {
+                        Vec3::new(
+                            hit_pos.x - (delta.x / dlen) * 0.5,
+                            hit_pos.y - (delta.y / dlen) * 0.5,
+                            hit_pos.z - (delta.z / dlen) * 0.5,
+                        )
+                    } else {
+                        hit_pos
+                    };
+                    let down_end = Vec3::new(backed.x, backed.y - eye_height, backed.z);
+                    let dest = horizon_world::world_ray::clip_world(
+                        &mut rays,
+                        backed,
+                        down_end,
+                        horizon_world::world_ray::RayBlockMode::Collider,
+                        horizon_world::world_ray::RayFluidMode::None,
+                        4096,
+                    )
+                    .ok()
+                    .map_or(down_end, |r| r.hit.location);
+
+                    let ctx = self.who_context(Some(Who::Player), None);
+                    self.post_game_event("minecraft:teleport", [dest.x, dest.y, dest.z], ctx);
+                    if let Some(p) = self.player.as_mut() {
+                        p.position = dest;
+                        p.velocity = Vec3::ZERO;
+                        p.fall_distance = 0.0;
+                        p.teleported = true;
+                        p.teleported_delta = [false; 3];
                     }
-                    p.position = best;
-                    p.velocity = Vec3::ZERO;
-                    p.fall_distance = 0.0;
-                    p.teleported = true;
-                    p.teleported_delta = [false; 3];
-                    let pat = [best.x, best.y + 1.0, best.z];
                     self.add_cooldown(cd_key.into(), 300);
-                    self.emit_sound("ec_ad:item.armor.teleport", pat, 1.2, 1.0);
-                    self.spawn_mob_particles(ParticleType::Portal, pat, 1.0, 24);
+                    self.emit_sound(
+                        "ec_ad:item.armor.teleport",
+                        [origin.x, origin.y, origin.z],
+                        1.0,
+                        1.0,
+                    );
+                    let dest_mid = [dest.x, dest.y + height * 0.5, dest.z];
+                    self.emit_sound(
+                        "ec_ad:item.armor.teleport",
+                        [dest.x, dest.y, dest.z],
+                        1.0,
+                        1.0,
+                    );
+                    self.spawn_mob_particles(ParticleType::Portal, dest_mid, 0.75, 128);
                     activated = true;
                 }
             }
@@ -4533,7 +4938,7 @@ impl Game<'_> {
                     if self.cooldowns.is_on_cooldown("ec_ad:theri_mount_throw") {
                         return;
                     }
-                    self.add_cooldown("ec_ad:theri_mount_throw".into(), 50);
+                    self.add_cooldown("ec_ad:theri_mount_throw".into(), 55);
                     let claw_tier = self.mobs[midx].extra.ints[2];
                     self.mobs[midx].extra.ints[1] = 3;
                     ec_ad_anim::start_action(
@@ -4544,46 +4949,18 @@ impl Game<'_> {
                     let st = self.archies_dinosaurs.anim.entry(mount_id).or_default();
                     st.attack = 5.0;
                     citadel::set_anim_progress(mount_id, *st);
-                    let yaw_r = pyaw.to_radians();
-                    let pitch_r = ppitch.to_radians();
-                    let dir = [
-                        -f64::from(yaw_r.sin() * pitch_r.cos()),
-                        -f64::from(pitch_r.sin()) + 0.12,
-                        f64::from(yaw_r.cos() * pitch_r.cos()),
-                    ];
-                    let start = Vec3::new(mpos.x, mpos.y + 2.4, mpos.z);
-                    let mut proj = horizon_client::projectiles::Projectile::new(
-                        horizon_client::projectiles::ProjectileKind::Thrown(
-                            horizon_client::projectiles::therimoss_projectile(claw_tier),
-                        ),
-                        start,
-                        Some(Who::Mob(mount_id)),
-                    );
-                    proj.item = Some(ItemStack::new("ec_ad:mossy_claw", 1));
-                    let mut rng = horizon_core::random::EntityRandom::own(
-                        horizon_core::random::LegacyRandom::new(
-                            self.world.game_time ^ i64::from(mount_id),
-                        ),
-                    );
-                    proj.shoot(&mut rng, dir, 1.65, 0.5);
-                    self.add_projectile(proj);
-                    // Exact `TherimossActions.handleAttackThrow`: ground dig burst 2 blocks ahead.
-                    let dig_at = [
-                        mpos.x - f64::from(yaw_r.sin()) * 2.0,
-                        mpos.y + 0.4,
-                        mpos.z + f64::from(yaw_r.cos()) * 2.0,
-                    ];
-                    self.spawn_mob_particles(ParticleType::Cloud, dig_at, 0.45, 6);
+                    // Exact `TherimossActions.handleAttackThrow`: dig boulder at tick 12, hold in
+                    // `rightItem` for ticks 12..34, release at tick 34.
+                    self.archies_dinosaurs
+                        .pending_theri_mount_throws
+                        .retain(|(id, _, _)| *id != mount_id);
+                    self.archies_dinosaurs
+                        .pending_theri_mount_throws
+                        .push((mount_id, 34, claw_tier));
                     self.emit_sound(
                         "ec_ad:mob.therimoss.throw",
-                        [start.x, start.y, start.z],
+                        [mpos.x, mpos.y + 2.4, mpos.z],
                         1.2,
-                        1.0,
-                    );
-                    self.emit_sound(
-                        "ec_ad:mob.therimoss.block.throw",
-                        [start.x, start.y, start.z],
-                        1.0,
                         1.0,
                     );
                 } else {
@@ -5014,6 +5391,7 @@ impl Game<'_> {
                 let pitch = 0.75 + (self.world.random.next_int_bound(26).unwrap_or(0) as f32) * 0.01;
                 let at = [ppos.x, ppos.y + 1.0, ppos.z];
                 self.emit_sound("ec_ad:mob.sculkraptor.sculk_tracker", at, 3.0, pitch);
+                self.spawn_ec_ad_bedrock("ec_ad:sculkraptor_projectile_impact", at, 0.0, 1.0);
                 self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.5, 6);
             }
         }
@@ -5028,7 +5406,14 @@ impl Game<'_> {
                         .as_ref()
                         .is_some_and(|s| is_theri_claws(&s.item));
                 if still_holding
-                    && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+                    && let Some((ppos, eye_h, yaw_deg, pitch_deg)) = self.player.as_ref().map(|p| {
+                        (
+                            p.position,
+                            f64::from(p.dimensions.eye_height),
+                            p.yaw,
+                            p.pitch,
+                        )
+                    })
                     && let Some(idx) = self
                         .mobs
                         .iter()
@@ -5045,8 +5430,20 @@ impl Game<'_> {
                     let source = self.attack_source([ppos.x, ppos.y, ppos.z]);
                     let landed = self.hurt_by_player(idx, dmg, source);
                     if landed {
-                        self.emit_sound("minecraft:entity.player.attack.sweep", at, 0.85, 1.2);
-                        self.spawn_mob_particles(ParticleType::SweepAttack, at, 0.4, 2);
+                        let yr = yaw_deg.to_radians();
+                        let pr = pitch_deg.to_radians();
+                        let slash_at = [
+                            ppos.x - f64::from(yr.sin() * pr.cos()) * 1.5,
+                            ppos.y + eye_h - f64::from(pr.sin()) * 1.5,
+                            ppos.z + f64::from(yr.cos() * pr.cos()) * 1.5,
+                        ];
+                        self.emit_sound(
+                            "ec_ad:item.theri_claws.attack",
+                            [ppos.x, ppos.y, ppos.z],
+                            1.0,
+                            1.0,
+                        );
+                        self.spawn_ec_ad_bedrock("ec_ad:therimoss_attack_2", slash_at, yaw_deg, 0.5);
                         self.spawn_mob_particles(ParticleType::Crit, at, 0.4, 5);
                     }
                 }
@@ -5071,51 +5468,151 @@ impl Game<'_> {
             }
         }
 
-        // 1. Theri Claws wall-sliding when airborne against a solid block.
+        // 0d. Drive delayed `ChorusScytheItem` / `LushsaurMaceItem` spin choreography.
+        self.tick_ec_ad_weapon_spin();
+
+        // 0e. Drive mounted `Therimoss` boulder throw (`handleAttackThrow`: dig at tick 12,
+        //     release from `rightItem` at tick 34).
+        if self.remote.is_none() && !self.archies_dinosaurs.pending_theri_mount_throws.is_empty() {
+            let pending = std::mem::take(&mut self.archies_dinosaurs.pending_theri_mount_throws);
+            let mut keep = Vec::with_capacity(pending.len());
+            for (mount_id, ticks_left, claw_tier) in pending {
+                let Some((mpos, myaw)) = self
+                    .mobs
+                    .iter()
+                    .find(|m| m.id == mount_id && m.alive() && !m.removed)
+                    .map(|m| (m.position, m.body_yaw))
+                else {
+                    continue;
+                };
+                let next = ticks_left.saturating_sub(1);
+                if next == 22 {
+                    // Elapsed tick 12: dig boulder out of the ground 2 blocks ahead.
+                    let yr = myaw.to_radians();
+                    let dig_pos = [
+                        (mpos.x - f64::from(yr.sin()) * 2.0).floor() as i32,
+                        (mpos.y - 0.1).floor() as i32,
+                        (mpos.z + f64::from(yr.cos()) * 2.0).floor() as i32,
+                    ];
+                    let dig_at = [
+                        mpos.x - f64::from(yr.sin()) * 2.0,
+                        mpos.y + 0.4,
+                        mpos.z + f64::from(yr.cos()) * 2.0,
+                    ];
+                    let bstate = self.world.block(dig_pos[0], dig_pos[1], dig_pos[2]);
+                    if let Some((sprite, tint)) = self.particle_sprite(bstate, dig_pos) {
+                        for _ in 0..8 {
+                            self.particles.add(
+                                &horizon_client::particles::ParticleOptions::block(
+                                    ParticleType::Block,
+                                    sprite.clone(),
+                                    tint,
+                                ),
+                                dig_at,
+                                [0.0, 0.25, 0.0],
+                            );
+                        }
+                    } else {
+                        self.spawn_mob_particles(ParticleType::Cloud, dig_at, 0.45, 6);
+                    }
+                    keep.push((mount_id, next, claw_tier));
+                } else if next == 0 {
+                    // Elapsed tick 34: release held boulder along rider/mount aim.
+                    let (aim_yaw, aim_pitch) = if self.riding == Some(mount_id) {
+                        (self.yaw, self.pitch)
+                    } else {
+                        (myaw, 0.0)
+                    };
+                    let yaw_r = aim_yaw.to_radians();
+                    let pitch_r = aim_pitch.to_radians();
+                    let dir = [
+                        -f64::from(yaw_r.sin() * pitch_r.cos()),
+                        -f64::from(pitch_r.sin()) + 0.12,
+                        f64::from(yaw_r.cos() * pitch_r.cos()),
+                    ];
+                    let start = Vec3::new(mpos.x, mpos.y + 2.6, mpos.z);
+                    let mut proj = horizon_client::projectiles::Projectile::new(
+                        horizon_client::projectiles::ProjectileKind::Thrown(
+                            horizon_client::projectiles::therimoss_projectile(claw_tier),
+                        ),
+                        start,
+                        Some(Who::Mob(mount_id)),
+                    );
+                    proj.item = Some(ItemStack::new("ec_ad:mossy_claw", 1));
+                    let mut rng = horizon_core::random::EntityRandom::own(
+                        horizon_core::random::LegacyRandom::new(
+                            self.world.game_time ^ i64::from(mount_id),
+                        ),
+                    );
+                    proj.shoot(&mut rng, dir, 1.65, 0.5);
+                    self.add_projectile(proj);
+                    self.emit_sound(
+                        "ec_ad:mob.therimoss.block.throw",
+                        [start.x, start.y, start.z],
+                        1.0,
+                        1.0,
+                    );
+                } else {
+                    keep.push((mount_id, next, claw_tier));
+                }
+            }
+            self.archies_dinosaurs.pending_theri_mount_throws = keep;
+        }
+
+        // 1. Theri Claws wall-sliding & fall cancellation (`LivingEntityMixin.handleWallSliding` & `cancelFallDamage`).
         let holding_claws = self.held().is_some_and(|s| is_theri_claws(&s.item))
             || self
                 .offhand
                 .as_ref()
                 .is_some_and(|s| is_theri_claws(&s.item));
         let mut wall_sliding = false;
-        let mut slide_dust_pos: Option<[f64; 3]> = None;
-        if holding_claws
-            && let Some(p) = self.player.as_mut()
-            && !p.ground.on_ground
-            && p.velocity.y < -0.12
-        {
+        let mut slide_wall_block: Option<(BlockStateId, [i32; 3], [f64; 3])> = None;
+        if holding_claws && let Some(p) = self.player.as_mut() {
             let px = p.position.x;
             let py = (p.position.y + 0.9).floor() as i32;
             let pz = p.position.z;
-            let facts = self.res.facts();
-            let against_wall = [
-                ((px + 0.55).floor() as i32, pz.floor() as i32),
-                ((px - 0.55).floor() as i32, pz.floor() as i32),
-                (px.floor() as i32, (pz + 0.55).floor() as i32),
-                (px.floor() as i32, (pz - 0.55).floor() as i32),
-            ]
-            .into_iter()
-            .any(|(bx, bz)| {
-                let b = self.world.block(bx, py, bz);
-                !facts.is_air(b) && facts.get(b).fluid == Fluid::None
-            });
-            if against_wall {
-                wall_sliding = true;
-                p.velocity.y = -0.12;
-                p.fall_distance = 0.0;
-                slide_dust_pos = Some([px, p.position.y + 0.4, pz]);
-                self.potions.effects.add(EffectInstance {
-                    ambient: true,
-                    visible: false,
-                    ..EffectInstance::new("ec_ad:fall_negation", 30, 0)
+            let in_water = p.fluids.was_touching_water;
+            if !p.ground.on_ground && !in_water && p.velocity.y < -0.15 {
+                let facts = self.res.facts();
+                let wall_hit = [
+                    ((px + 0.55).floor() as i32, pz.floor() as i32),
+                    ((px - 0.55).floor() as i32, pz.floor() as i32),
+                    (px.floor() as i32, (pz + 0.55).floor() as i32),
+                    (px.floor() as i32, (pz - 0.55).floor() as i32),
+                ]
+                .into_iter()
+                .find_map(|(bx, bz)| {
+                    let b = self.world.block(bx, py, bz);
+                    (!facts.is_air(b) && facts.get(b).fluid == Fluid::None)
+                        .then_some((b, [bx, py, bz]))
                 });
+                if let Some((wall_state, wall_pos)) = wall_hit {
+                    wall_sliding = true;
+                    p.velocity.y = -0.15;
+                    slide_wall_block =
+                        Some((wall_state, wall_pos, [px, p.position.y + 0.5, pz]));
+                }
+            }
+            // Exact `LivingEntityMixin.cancelFallDamage`: negate fall damage while against a
+            // wall, sliding, or descending slower than -0.35 blocks/tick (no fake potion buff).
+            if p.collision.horizontal || wall_sliding || p.velocity.y > -0.35 {
+                p.fall_distance = 0.0;
             }
         }
         self.archies_dinosaurs.theri_claws_sliding = wall_sliding;
-        if let Some(spos) = slide_dust_pos
-            && self.world.game_time % 4 == 0
+        if let Some((wall_state, wall_pos, spos)) = slide_wall_block
+            && self.world.random.next_int_bound(2).unwrap_or(0) == 0
+            && let Some((sprite, tint)) = self.particle_sprite(wall_state, wall_pos)
         {
-            self.spawn_ec_ad_dust_pillar(spos, 0.08, 2, 0.35);
+            self.particles.add(
+                &horizon_client::particles::ParticleOptions::block(
+                    ParticleType::Block,
+                    sprite,
+                    tint,
+                ),
+                spos,
+                [0.0, 0.1, 0.0],
+            );
         }
 
         let armor_set = self.equipped_ec_ad_armor_set();
@@ -5166,7 +5663,13 @@ impl Game<'_> {
                 if let Some(p) = self.player.as_mut() {
                     p.fire_ticks = 0;
                 }
-                if !sneak_held && let Some(p) = self.player.as_mut() {
+                // `LivingEntityMixin.canStandOnFluid`: full Obsidiceratops Armor stands on lava
+                // only when NOT crouching AND `getFluidHeight(LAVA) < 0.4` (so diving deep under
+                // lava and releasing sneak stays submerged instead of snapping back up).
+                if !sneak_held
+                    && let Some(p) = self.player.as_mut()
+                    && p.fluid_height(horizon_client::motion::LAVA) < 0.4
+                {
                     let bx = p.position.x.floor() as i32;
                     let by = (p.position.y - 0.15).floor() as i32;
                     let bz = p.position.z.floor() as i32;
@@ -5202,17 +5705,18 @@ impl Game<'_> {
                 }
             }
             Some("coralosaur") => {
+                // Exact `CoralosaurArmorItem.tickWholeSet`: Water Breathing + Dolphin's Grace (20t).
                 self.potions.effects.add(EffectInstance {
                     ambient: true,
-                    ..EffectInstance::new("water_breathing", 25, 0)
+                    visible: false,
+                    show_icon: true,
+                    ..EffectInstance::new("water_breathing", 20, 0)
                 });
                 self.potions.effects.add(EffectInstance {
                     ambient: true,
-                    ..EffectInstance::new("conduit_power", 25, 0)
-                });
-                self.potions.effects.add(EffectInstance {
-                    ambient: true,
-                    ..EffectInstance::new("dolphins_grace", 25, 0)
+                    visible: false,
+                    show_icon: true,
+                    ..EffectInstance::new("dolphins_grace", 20, 0)
                 });
             }
             Some("chorusoatl") => {
@@ -6607,7 +7111,7 @@ impl Game<'_> {
                                 ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_ATTACK3, 55);
                                 sounds.push(("ec_ad:mob.therimoss.throw", [m.position.x, m.position.y + 1.5, m.position.z], 1.2, 1.0));
                                 particles.push((ParticleType::SweepAttack, [m.position.x, m.position.y + 1.8, m.position.z], 0.8, 2));
-                                ai.pending_hit = Some((18, target, 0.0, 0.0, 6));
+                                ai.pending_hit = Some((34, target, 0.0, 0.0, 6));
                             } else if m.on_ground && (16.0..=64.0).contains(&d2) && tpos.y > m.position.y + 1.2 && ai.ambient_cd == 0 {
                                 // Agile leap toward elevated target!
                                 ai.ambient_cd = 80;
@@ -9321,23 +9825,29 @@ impl Game<'_> {
             self.archies_dinosaurs.seen_dead_sculksaurs.clear();
         }
 
-        // 3. In-flight projectile Bedrock trails (`rib_bow_arrow_trail`, `chorusoatl_spit_projectile`,
-        //    `sculkraptor_projectile_1/2`).
-        if gt % 2 == 0 {
-            for proj in &self.creatures.projectiles {
-                let at = [proj.position.x, proj.position.y, proj.position.z];
-                match &proj.kind {
-                    horizon_client::projectiles::ProjectileKind::Arrow { .. } => {
-                        if let Some(a) = proj.arrow.as_ref()
-                            && !a.in_ground
-                            && a.fired_from_weapon
-                                .as_ref()
-                                .is_some_and(|w| &*w.item == "ec_ad:rib_bow")
-                        {
+        // 3. In-flight projectile trails (`rib_bow_arrow_trail` + Rib Bow coral launch blocks,
+        //    `chorusoatl_spit_projectile`, `sculkraptor_projectile_1/2`).
+        let mut rib_bow_coral_launches: Vec<[f64; 3]> = Vec::new();
+        for proj in &self.creatures.projectiles {
+            let at = [proj.position.x, proj.position.y, proj.position.z];
+            match &proj.kind {
+                horizon_client::projectiles::ProjectileKind::Arrow { .. } => {
+                    if let Some(a) = proj.arrow.as_ref()
+                        && !a.in_ground
+                        && a.fired_from_weapon
+                            .as_ref()
+                            .is_some_and(|w| &*w.item == "ec_ad:rib_bow")
+                    {
+                        if (1..=2).contains(&proj.age) {
+                            rib_bow_coral_launches.push(at);
+                        }
+                        if gt % 2 == 0 {
                             emitters.push(("ec_ad:rib_bow_arrow_trail", at, 0.0, 1.0));
                         }
                     }
-                    horizon_client::projectiles::ProjectileKind::Thrown(t) => match t.id {
+                }
+                horizon_client::projectiles::ProjectileKind::Thrown(t) if gt % 2 == 0 => {
+                    match t.id {
                         "ec_ad:chorusoatl_spit" => {
                             emitters.push(("ec_ad:chorusoatl_spit_projectile", at, 0.0, 1.0));
                         }
@@ -9346,9 +9856,51 @@ impl Game<'_> {
                             emitters.push(("ec_ad:sculkraptor_projectile_2", at, 0.0, 1.0));
                         }
                         _ => {}
-                    },
-                    _ => {}
+                    }
                 }
+                _ => {}
+            }
+        }
+        const RIB_BOW_CORALS: [&str; 5] = [
+            "minecraft:tube_coral_block",
+            "minecraft:brain_coral_block",
+            "minecraft:bubble_coral_block",
+            "minecraft:fire_coral_block",
+            "minecraft:horn_coral_block",
+        ];
+        for at in rib_bow_coral_launches {
+            let block_pos = [
+                at[0].floor() as i32,
+                at[1].floor() as i32,
+                at[2].floor() as i32,
+            ];
+            for _ in 0..5 {
+                let coral_idx = self.world.random.next_int_bound(5).unwrap_or(0) as usize;
+                let Some(state) = self
+                    .pack
+                    .assets
+                    .registry
+                    .default_state(RIB_BOW_CORALS[coral_idx])
+                else {
+                    continue;
+                };
+                let Some((sprite, tint)) = self.particle_sprite(state, block_pos) else {
+                    continue;
+                };
+                let vel = [
+                    (self.world.random.next_double() - 0.5) * 0.25,
+                    (self.world.random.next_double() - 0.5) * 0.25,
+                    (self.world.random.next_double() - 0.5) * 0.25,
+                ];
+                self.particles.add(
+                    &horizon_client::particles::ParticleOptions::block(
+                        ParticleType::Block,
+                        sprite,
+                        tint,
+                    ),
+                    at,
+                    vel,
+                );
             }
         }
 

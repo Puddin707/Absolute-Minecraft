@@ -1647,6 +1647,99 @@ impl Game<'_> {
             {
                 push(&mut lines, text, gray);
             }
+            // Archie's Dinosaurs `appendHoverText` (`ClientUtil.addMultilineTooltip`):
+            // 6 armor sets (gold "Set bonus:" + multiline keybind/cooldown details) + 6 weapons/horns.
+            let gold = rgba(255, 170, 0, 255);
+            let append_ec_ad_multiline =
+                |key: &str, arg: Option<&str>, lines: &mut Vec<(horizon_client::text::Text, u32)>| {
+                    let Some(mut text) = translate(key) else {
+                        return;
+                    };
+                    if text.is_empty() {
+                        return;
+                    }
+                    if let Some(val) = arg {
+                        text = text.replacen("%s", val, 1);
+                    }
+                    text = text.replace("%%", "%");
+                    while let Some(start) = text.find("{key:") {
+                        let rest = &text[start + 5..];
+                        let Some(end) = rest.find('}') else {
+                            break;
+                        };
+                        let key_id = rest[..end].to_owned();
+                        let bound = super::archies_guidebook::resolve_keybind_label(
+                            &key_id,
+                            &self.settings.keys,
+                        );
+                        text.replace_range(start..start + 5 + end + 1, &bound);
+                    }
+                    for line in text.split('\n') {
+                        push(lines, line.to_owned(), gray);
+                    }
+                };
+            let ec_ad_armor_tip: Option<(&str, Option<&str>)> = match &*stack.item {
+                "ec_ad:chorusoatl_helmet"
+                | "ec_ad:chorusoatl_chestplate"
+                | "ec_ad:chorusoatl_leggings"
+                | "ec_ad:chorusoatl_boots" => {
+                    Some(("item.ec_ad.armor.chorusoatl.desc.set_bonus", Some("15")))
+                }
+                "ec_ad:coralosaur_helmet"
+                | "ec_ad:coralosaur_chestplate"
+                | "ec_ad:coralosaur_leggings"
+                | "ec_ad:coralosaur_boots" => {
+                    Some(("item.ec_ad.armor.coralosaur.desc.set_bonus", Some("15")))
+                }
+                "ec_ad:lushsaur_helmet"
+                | "ec_ad:lushsaur_chestplate"
+                | "ec_ad:lushsaur_leggings"
+                | "ec_ad:lushsaur_boots" => {
+                    Some(("item.ec_ad.armor.lushsaur.desc.set_bonus", None))
+                }
+                "ec_ad:obsidiceratops_helmet"
+                | "ec_ad:obsidiceratops_chestplate"
+                | "ec_ad:obsidiceratops_leggings"
+                | "ec_ad:obsidiceratops_boots" => {
+                    Some(("item.ec_ad.armor.obsidiceratops.desc.set_bonus", None))
+                }
+                "ec_ad:sculksaur_helmet"
+                | "ec_ad:sculksaur_chestplate"
+                | "ec_ad:sculksaur_leggings"
+                | "ec_ad:sculksaur_boots" => {
+                    Some(("item.ec_ad.armor.sculksaur.desc.set_bonus", Some("30")))
+                }
+                "ec_ad:therimoss_helmet"
+                | "ec_ad:therimoss_chestplate"
+                | "ec_ad:therimoss_leggings"
+                | "ec_ad:therimoss_boots" => {
+                    Some(("item.ec_ad.armor.therimoss.desc.set_bonus", Some("10")))
+                }
+                _ => None,
+            };
+            if let Some((armor_key, cooldown_s)) = ec_ad_armor_tip {
+                if let Some(header) = translate("item.ec_ad.desc.set_bonus")
+                    && !header.is_empty()
+                {
+                    push(&mut lines, header, gold);
+                }
+                append_ec_ad_multiline(armor_key, cooldown_s, &mut lines);
+            } else {
+                let ec_ad_item_tip: Option<(&str, Option<&str>)> = match &*stack.item {
+                    "ec_ad:chorus_scythe" => Some(("item.ec_ad.desc.chorus_scythe", Some("20"))),
+                    "ec_ad:lush_mace" => Some(("item.ec_ad.desc.lush_mace", Some("30"))),
+                    "ec_ad:rib_bow" => Some(("item.ec_ad.desc.rib_bow", None)),
+                    "ec_ad:sculk_bow" => Some(("item.ec_ad.desc.sculk_bow", None)),
+                    "ec_ad:scorching_horn" => Some(("item.ec_ad.desc.scorching_horn", None)),
+                    s if s.starts_with("ec_ad:theri_claw_") => {
+                        Some(("item.ec_ad.desc.theri_claws", None))
+                    }
+                    _ => None,
+                };
+                if let Some((item_key, arg)) = ec_ad_item_tip {
+                    append_ec_ad_multiline(item_key, arg, &mut lines);
+                }
+            }
         }
         // The component details, marked for the placements of the registered appenders.
         let appenders = if mod_callbacks {

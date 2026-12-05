@@ -1238,7 +1238,10 @@ fn format_bound_input(bound: &str, fallback: &str) -> String {
     }
 }
 
-fn resolve_keybind_label(id: &str, keys: &horizon_client::keybinds::KeyBinds) -> String {
+pub(in crate::game) fn resolve_keybind_label(
+    id: &str,
+    keys: &horizon_client::keybinds::KeyBinds,
+) -> String {
     match id {
         "key.keyboard.escape" => format_bound_input(id, "ESC"),
         other => {
@@ -2468,7 +2471,7 @@ mod tests {
             );
         }
 
-        // 4. All 5 dinosaur eggs have 3 3D crack models and multipart blockstates.
+        // 4. All 5 dinosaur eggs have 3 3D crack models and particle-only BER variants for all hatch/waxed states.
         for egg in [
             "chorusoatl_egg",
             "lushsaur_egg",
@@ -2483,9 +2486,18 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-            assert!(
-                bs["multipart"].is_array(),
-                "{egg} blockstate must be multipart"
+            let variants = bs["variants"]
+                .as_object()
+                .unwrap_or_else(|| panic!("{egg} blockstate must define variants"));
+            assert_eq!(
+                variants.len(),
+                10,
+                "{egg} blockstate must cover hatch=0..4 x waxed=false/true"
+            );
+            assert_eq!(
+                variants["hatch=0,waxed=false"]["model"].as_str(),
+                Some(format!("ec_ad:block/{egg}_particle").as_str()),
+                "{egg} blockstate must use particle-only model for animated BER"
             );
             for suffix in ["", "_crack_1", "_crack_2"] {
                 let mp = mod_root.join(format!("assets/ec_ad/models/block/{egg}{suffix}.json"));

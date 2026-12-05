@@ -6,7 +6,7 @@
     "sounds": "minecraft:stone"
   },
   "shapes": {
-    "default": [[0.0625, 0.0, 0.0625, 0.9375, 1.0, 0.9375]]
+    "default": [[0.0625, 0.0, 0.0625, 0.9375, 1.0125, 0.9375]]
   },
   "state_properties": {
     "hatch": { "type": "enum", "values": ["0", "1", "2", "3", "4"] },

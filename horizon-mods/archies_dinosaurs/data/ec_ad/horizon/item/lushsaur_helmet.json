@@ -7,7 +7,7 @@
     "minecraft:equippable": {
       "slot": "head",
       "asset_id": "ec_ad:lushsaur",
-      "equip_sound": "minecraft:item.armor.equip_turtle"
+      "equip_sound": "ec_ad:item.armor.equip_lush"
     },
     "minecraft:attribute_modifiers": [
       { "id": "minecraft:armor.lushsaur_helmet", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "head" },

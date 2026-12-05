@@ -7,7 +7,7 @@
     "minecraft:equippable": {
       "slot": "head",
       "asset_id": "ec_ad:chorusoatl",
-      "equip_sound": "minecraft:item.armor.equip_gold"
+      "equip_sound": "ec_ad:item.armor.equip_chorusoatl"
     },
     "minecraft:attribute_modifiers": [
       { "id": "minecraft:armor.chorusoatl_helmet", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "head" }

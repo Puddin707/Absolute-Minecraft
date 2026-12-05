@@ -2,12 +2,12 @@
   "template": "minecraft:iron_chestplate",
   "components": {
     "minecraft:max_damage": 530,
-    "minecraft:enchantable": { "value": 9 },
+    "minecraft:enchantable": { "value": 15 },
     "minecraft:repairable": { "items": "ec_ad:coral_rib" },
     "minecraft:equippable": {
       "slot": "chest",
       "asset_id": "ec_ad:coralosaur",
-      "equip_sound": "minecraft:item.armor.equip_turtle"
+      "equip_sound": "ec_ad:item.armor.equip_coralosaur"
     },
     "minecraft:attribute_modifiers": [
       { "id": "minecraft:armor.coralosaur_chestplate", "type": "minecraft:armor", "amount": 5, "operation": "add_value", "slot": "chest" },

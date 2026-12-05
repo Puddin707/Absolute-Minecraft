@@ -7,7 +7,7 @@
     "minecraft:equippable": {
       "slot": "feet",
       "asset_id": "ec_ad:obsidiceratops",
-      "equip_sound": "minecraft:item.armor.equip_diamond"
+      "equip_sound": "ec_ad:item.armor.equip_obsidiceratops"
     },
     "minecraft:attribute_modifiers": [
       { "id": "minecraft:armor.obsidiceratops_boots", "type": "minecraft:armor", "amount": 2, "operation": "add_value", "slot": "feet" }

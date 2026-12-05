@@ -1,1 +1,10 @@
-{ "template": "minecraft:lantern" }
+{
+  "template": "minecraft:lantern",
+  "shapes": {
+    "property": "hanging",
+    "values": {
+      "false": [[0.25, 0.0, 0.25, 0.75, 0.625, 0.75]],
+      "true": [[0.25, 0.125, 0.25, 0.75, 0.75, 0.75]]
+    }
+  }
+}

@@ -254,6 +254,7 @@ impl Game<'_> {
         destroying.stop(&mut GameHands {
             game: self,
             error: None,
+            stopped_mining: false,
         });
         self.clicks.destroying = destroying;
         self.attack_clicks.clear();
@@ -434,6 +435,7 @@ impl Game<'_> {
             let mut world = GameHands {
                 game: self,
                 error: None,
+                stopped_mining: false,
             };
             clicks.tick(&mut world, attack_clicks, 0, down, false);
             let error = world.error.take();
@@ -1026,6 +1028,7 @@ impl Game<'_> {
 struct GameHands<'g, 'a> {
     game: &'g mut Game<'a>,
     error: Option<Box<dyn std::error::Error>>,
+    stopped_mining: bool,
 }
 impl GameHands<'_, '_> {
     /// The main-hand item's `kinetic_weapon` and `piercing_weapon`, a spear's.
@@ -1127,6 +1130,7 @@ impl HandWorld for GameHands<'_, '_> {
         self.game.hand_strength.reset_attack();
     }
     fn attack_entity(&mut self) -> bool {
+        self.game.on_ec_ad_weapon_swing();
         self.game.attack()
     }
     fn block_action_restricted(&mut self, pos: [i32; 3]) -> bool {
@@ -1170,11 +1174,19 @@ impl HandWorld for GameHands<'_, '_> {
     fn same_destroying_item(&mut self, began: &Option<ItemStack>) -> bool {
         self.game.same_destroying_item(began)
     }
-    fn destroy_stage(&mut self, _: [i32; 3], _: Option<i32>) {}
+    fn destroy_stage(&mut self, _: [i32; 3], stage: Option<i32>) {
+        if stage.is_none() {
+            self.stopped_mining = true;
+        }
+    }
     fn swing(&mut self, hand: Hand, animation: SwingAnimation) {
         self.game.swing_hand(hand, animation);
     }
     fn reset_attack_strength(&mut self) {
+        if !self.stopped_mining {
+            self.game.on_ec_ad_weapon_swing();
+        }
+        self.stopped_mining = false;
         self.game.reset_attack_strength();
     }
     fn entity_within_border(&mut self) -> bool {

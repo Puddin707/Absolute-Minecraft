@@ -330,7 +330,12 @@ impl Game<'_> {
             ),
             None => {
                 let mut entity = self.player_camera_entity()?;
-                if let Some(position) = self.remote_minecart_rider_position(partial) {
+                if let Some(position) = self.ec_ad_mount_camera_position(partial) {
+                    // Archie's Dinosaurs `CameraMixin` + `MountedListener`: bone/locator-tracked
+                    // mount camera already evaluated at `partial`.
+                    entity.position = position;
+                    entity.previous = position;
+                } else if let Some(position) = self.remote_minecart_rider_position(partial) {
                     // Already evaluated at partial: do not linearly interpolate
                     // between tick endpoints across a corner a second time.
                     entity.position = position;
@@ -411,6 +416,78 @@ impl Game<'_> {
             super::camera_rotation(CameraType::FirstPerson, yaw, pitch),
             self.posed_roll,
         )
+    }
+    /// Archie's Dinosaurs `CameraMixin` + `MountedListener` / `CoralosaurClient`: computes the
+    /// bone/locator-tracked camera anchor (feet position; `Camera.align_with_entity_distance` adds
+    /// `eye_height`) for all 5 rideable dinosaurs (`chorusoatl`, `coralosaur`, `lushsaur`,
+    /// `obsidiceratops`, `therimoss`).
+    fn ec_ad_mount_camera_position(&self, partial: f32) -> Option<[f64; 3]> {
+        let mount_id = self.riding?;
+        let m = self.mobs.iter().find(|m| m.id == mount_id)?;
+        let saddled = m.extra.saddled();
+        let (part, fallback, oy, oz) = match m.kind.id.as_str() {
+            "ec_ad:chorusoatl" => {
+                if saddled {
+                    ("locator:passenger", "belly", -0.8, 0.0)
+                } else {
+                    ("belly", "body", -0.75, -0.75)
+                }
+            }
+            "ec_ad:coralosaur" => {
+                if saddled {
+                    ("harness", "body", 0.5, -1.0)
+                } else {
+                    ("body", "body", 2.35, -1.0)
+                }
+            }
+            "ec_ad:lushsaur" => {
+                if saddled {
+                    ("locator:passenger", "body", -0.7, 0.0)
+                } else {
+                    ("body", "body", -0.7, -0.6)
+                }
+            }
+            "ec_ad:obsidiceratops" => {
+                if saddled {
+                    ("locator:passenger", "body", -0.6, 0.0)
+                } else {
+                    ("body", "body", 1.15, -0.6)
+                }
+            }
+            "ec_ad:therimoss" => {
+                if saddled {
+                    ("locator:passenger", "body", -0.6, 0.0)
+                } else {
+                    ("body", "body", 1.15, -0.6)
+                }
+            }
+            _ => return None,
+        };
+        horizon_client::mobs::citadel::astemir::sync_resource_source(&self.pack.source);
+        let a = f64::from(partial);
+        let mob_origin = glam::DVec3::new(
+            m.previous.x + a * (m.position.x - m.previous.x),
+            m.previous.y + a * (m.position.y - m.previous.y),
+            m.previous.z + a * (m.position.z - m.previous.z),
+        );
+        let data = self.res.mob_data();
+        let mat = horizon_client::mobs::render::part_transform(m, partial, mob_origin, data, part)
+            .or_else(|| {
+                horizon_client::mobs::render::part_transform(
+                    m, partial, mob_origin, data, fallback,
+                )
+            })?;
+        let local_bone = mat.w_axis.truncate();
+        let body_yaw = m.previous_body_yaw + partial * wrap(m.body_yaw - m.previous_body_yaw);
+        let yaw_rad = body_yaw.to_radians();
+        // Exact `MountedListener.onUpdate`: `offset.yRot(-((bodyYaw - 180) * PI/180))` for ox=0.
+        let rx = oz * f64::from(yaw_rad.sin());
+        let rz = -oz * f64::from(yaw_rad.cos());
+        Some([
+            mob_origin.x + f64::from(local_bone.x) + rx,
+            mob_origin.y + f64::from(local_bone.y) + oy,
+            mob_origin.z + f64::from(local_bone.z) + rz,
+        ])
     }
     /// The player as `Camera.alignWithEntity` sees it.
     fn player_camera_entity(&mut self) -> Option<CameraEntity> {
