@@ -50,6 +50,7 @@ pub fn register(m: &mut Mob) {
     let g = &mut m.ai.goals;
     g.add(4, GuardianAttack { attack_time: 0 });
     g.add(5, MoveTowardsRestriction::new(1.0).looking());
+    g.add(6, GuardianMinionFollowOwner { recalc: 0 });
     g.add(
         7,
         Stroll::new(1.0)
@@ -64,12 +65,14 @@ pub fn register(m: &mut Mob) {
         LookAtPlayer::species(GUARDIAN_CLASS, 12.0).probability(0.01),
     );
     g.add(9, RandomLookAround::default());
-    // GuardianAttackSelector: players, squid and axolotls beyond 3 blocks.
+    // GuardianAttackSelector: players, squid and axolotls beyond 3 blocks (disabled for tamed
+    // `ec_ad` Coralosaur `GuardianMinion` allies, which select hostile targets via `isValidTarget`).
     m.ai.targets.add(
         1,
         NearestTarget::player(true).when(|m, w| {
-            w.selected_player()
-                .is_some_and(|p| p.position.distance_squared(m.position) > 9.0)
+            !m.extra.tame
+                && w.selected_player()
+                    .is_some_and(|p| p.position.distance_squared(m.position) > 9.0)
         }),
     );
     m.ai.targets.add(
@@ -78,6 +81,7 @@ pub fn register(m: &mut Mob) {
             &[Species::Squid, Species::GlowSquid, Species::Axolotl],
             true,
         )
+        .when(|m, _| !m.extra.tame)
         .beyond(9.0),
     );
 }
@@ -168,6 +172,52 @@ impl Goal for GuardianAttack {
             }
             super::ai::do_hurt_target(m, who, cx);
             m.set_ai_target(cx.w, None);
+        }
+    }
+}
+/// `GuardianMinion$FollowOwnerGoal`: active only for tamed `ec_ad` Coralosaur Guardian minions
+/// (`m.extra.tame`), swimming toward the owner at speed `1.25` when `>= 8` blocks away until
+/// within `4` blocks.
+#[derive(Clone, Debug)]
+struct GuardianMinionFollowOwner {
+    recalc: i32,
+}
+impl Goal for GuardianMinionFollowOwner {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if !m.extra.tame {
+            return false;
+        }
+        cx.w.selected_player()
+            .filter(|p| p.alive && !p.spectator)
+            .is_some_and(|p| m.position.distance_squared(p.position) >= 64.0)
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if !m.extra.tame {
+            return false;
+        }
+        cx.w.selected_player()
+            .filter(|p| p.alive && !p.spectator)
+            .is_some_and(|p| m.position.distance_squared(p.position) > 16.0)
+    }
+    fn start(&mut self, _m: &mut Mob, _cx: &mut Cx) {
+        self.recalc = 0;
+    }
+    fn stop(&mut self, m: &mut Mob, _cx: &mut Cx) {
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let Some(p) = cx.w.selected_player().filter(|p| p.alive && !p.spectator) else {
+            return;
+        };
+        m.look_at_speed(p.eye, 10.0, 40.0);
+        self.recalc -= 1;
+        if self.recalc <= 0 {
+            self.recalc = 10;
+            m.nav_move_to(cx.w, [p.position.x, p.position.y + 0.5, p.position.z], 1.25);
         }
     }
 }
@@ -325,6 +375,7 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
 /// blow, a mob's melee, a bee's sting, a warden's boom).
 pub fn hurt_server(m: &mut Mob, d: &Damage) {
     if !m.extra.flag2
+        && !(m.extra.tame && matches!(d.attacker, Some(Who::Player)))
         && matches!(
             d.kind,
             DamageKind::PlayerAttack

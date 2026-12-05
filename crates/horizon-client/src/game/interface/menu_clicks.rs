@@ -115,7 +115,12 @@ impl Game<'_> {
             DisplayClick::Hotbar(i, stack) if i < self.inventory.len() => {
                 self.inventory[i] = Some(stack);
             }
-            DisplayClick::Offhand(stack) => self.offhand = Some(stack),
+            DisplayClick::Offhand(stack) => {
+                if !self.holding_ec_ad_two_handed() && !Game::is_ec_ad_two_handed_item(&stack.item)
+                {
+                    self.offhand = Some(stack);
+                }
+            }
             // handleCreativeModeItemDrop: on a server the stack goes to it (SetCreativeModeSlot
             // to slot -1), which drops it; a local drop here would never reach the server.
             DisplayClick::Drop(stack) if self.remote.is_some() => self.remote_creative_throw(stack),
@@ -162,6 +167,9 @@ impl Game<'_> {
         ops: &[(Option<usize>, i32, horizon_client::menu::Input)],
     ) -> bool {
         use horizon_client::menu::Input;
+        if self.block_ec_ad_two_handed_menu_ops(ops) {
+            return true;
+        }
         // BundleMouseActions.onSlotClicked: a Shift click or a swap clears the bundle's selection.
         for &(slot, _, input) in ops {
             if let (Some(slot), Input::QuickMove | Input::Swap) = (slot, input) {
@@ -203,6 +211,9 @@ impl Game<'_> {
             Some(true)
         });
         // CreativeModeInventoryScreen.slotClicked: the changed slots go out with the click.
+        if done {
+            self.enforce_ec_ad_two_handed_offhand();
+        }
         if done && self.remote.is_some() && self.screen == Screen::Creative {
             self.send_creative_slots();
         }

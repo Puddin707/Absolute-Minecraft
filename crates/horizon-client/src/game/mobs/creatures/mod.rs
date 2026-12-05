@@ -2200,6 +2200,47 @@ impl Game<'_> {
         mut source: Damage,
     ) -> bool {
         let (target, amount) = resolve_linked_part_damage(&self.mobs, target, amount);
+        // `GuardianMinion.hurt` / `isAlly`: summoned Coralosaur guardian minions ignore damage
+        // from their owner or fellow owned minions/pets, and never harm their own allies.
+        if !matches!(source.kind, DamageKind::GenericKill) {
+            let target_guardian_owner = self.mobs.iter().find_map(|m| {
+                (m.id == target && m.kind.id == "minecraft:guardian" && m.extra.tame)
+                    .then_some(m.extra.owner)
+                    .flatten()
+            });
+            if let Some(owner) = target_guardian_owner {
+                let attacker_is_ally = match source.attacker {
+                    Some(Who::Player) => self.ec_ad_acting_player_uuid() == Some(owner),
+                    Some(Who::Mob(aid)) => self
+                        .mobs
+                        .iter()
+                        .find(|m| m.id == aid)
+                        .is_some_and(|a| a.extra.tame && a.extra.owner == Some(owner)),
+                    None => false,
+                };
+                if attacker_is_ally {
+                    return false;
+                }
+            }
+            if let Some(Who::Mob(aid)) = source.attacker
+                && let Some(owner) = self.mobs.iter().find_map(|m| {
+                    (m.id == aid && m.kind.id == "minecraft:guardian" && m.extra.tame)
+                        .then_some(m.extra.owner)
+                        .flatten()
+                })
+                && self
+                    .mobs
+                    .iter()
+                    .find(|m| m.id == target)
+                    .is_some_and(|t| t.extra.tame && t.extra.owner == Some(owner))
+            {
+                return false;
+            }
+        }
+        let attacker_is_sculksaur = matches!(source.attacker, Some(Who::Mob(aid)) if self
+            .mobs
+            .iter()
+            .any(|m| m.id == aid && m.kind.id == "ec_ad:sculksaur"));
         if source.attacker_species.is_none()
             && let Some(Who::Mob(id)) = source.attacker
         {
@@ -2215,7 +2256,11 @@ impl Game<'_> {
         if let Some(t) = self.mobs.iter_mut().find(|m| m.id == target) {
             // `SculksaurEntity.hurt`: each intact wart group (0..6) reduces damage taken by 3/20
             // (all 6 intact = 2/20 = 10% damage; all 6 popped = 20/20 = 100% damage).
+            // `WardenMixin.archiesDino$onHurt`: any damage dealt by a Sculksaur kills a Warden immediately.
             let mut effective_amount = amount;
+            if t.kind.id == "minecraft:warden" && attacker_is_sculksaur {
+                effective_amount = t.health.max(effective_amount) + 100.0;
+            }
             if t.kind.id == "ec_ad:sculksaur" {
                 let intact = 6 - (t.extra.ints[2] & 0x3F).count_ones() as i32;
                 let mult = (20 - intact * 3).max(2) as f32 / 20.0;
@@ -2255,6 +2300,12 @@ impl Game<'_> {
             }
         }
         if hurt {
+            // `EnchantmentHelperMixin`: attacker wearing full Sculksaur Armor inflicts Poison I (100t).
+            if self.is_wearing_full_sculksaur_armor(source.attacker)
+                && let Some(t) = self.mobs.iter_mut().find(|m| m.id == target)
+            {
+                t.add_effect("poison", 100, 0);
+            }
             self.resolve_player_responsible(target, source);
         }
         for (at, velocities) in infested {

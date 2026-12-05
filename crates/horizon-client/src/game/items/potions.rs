@@ -1018,13 +1018,13 @@ impl Game<'_> {
                 vec![("glowing", ticks, 0)]
             }
             Some(s) if &*s.item == "ec_ad:ooze_tipped_arrow" => {
-                // PusTippedArrowEntity.doPostHurtEffects: Darkness, Poison, Nausea (200t) + tracked + aggro.
+                // `PusTippedArrowEntity.doPostHurtEffects`: Blindness, Nausea, Poison (200t, amp 0)
+                // + `ADGameEvents.PUS_ARROW_AGGRO`.
                 self.ec_ad_pus_arrow_aggro(who);
                 vec![
-                    ("darkness", 200, 0),
-                    ("poison", 200, 0),
+                    ("blindness", 200, 0),
                     ("nausea", 200, 0),
-                    ("ec_ad:tracked", 200, 0),
+                    ("poison", 200, 0),
                 ]
             }
             Some(s) => {

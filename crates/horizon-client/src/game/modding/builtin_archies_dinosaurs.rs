@@ -141,6 +141,12 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) prev_player_dazed: bool,
     /// Tracks mobs that already fired `MobEffectDazed.onEffectStarted` for their current dazed application.
     pub(crate) dazed_mobs: HashSet<u32>,
+    /// `SculksaurArmorItem` hold-to-charge state: `clientDuration` (`0.0..=60.0`), `warmup` (`0..=10`),
+    /// `attemptCooldown` (`0..=20`), and touch double-sneak latch.
+    pub(crate) sculksaur_charge: f32,
+    pub(crate) sculksaur_warmup: u8,
+    pub(crate) sculksaur_attempt_cd: u8,
+    pub(crate) sculksaur_touch_charging: bool,
 }
 
 fn ec_ad_dim_label(dim: Dim) -> &'static str {
@@ -520,6 +526,11 @@ fn is_theri_claws(item: &str) -> bool {
             | "ec_ad:theri_claw_diamond"
             | "ec_ad:theri_claw_netherite"
     )
+}
+
+/// Exact `#ec_ad:two_handed` item tag (`data/ec_ad/tags/item/two_handed.json`).
+fn is_ec_ad_two_handed(item: &str) -> bool {
+    matches!(item, "ec_ad:chorus_scythe" | "ec_ad:lush_mace") || is_theri_claws(item)
 }
 
 struct DinoEggBer {
@@ -1196,7 +1207,7 @@ impl Game<'_> {
             .map(String::as_str)
     }
 
-    fn ec_ad_acting_player_uuid(&self) -> Option<[i32; 4]> {
+    pub(in crate::game) fn ec_ad_acting_player_uuid(&self) -> Option<[i32; 4]> {
         if let Some(conn) = self.lan_acting
             && let Some(host) = self.lan.as_ref()
             && let Some(g) = host.hub.guest(conn)
@@ -2793,7 +2804,10 @@ impl Game<'_> {
         }
     }
 
-    /// `ADGameEvents.PUS_ARROW_AGGRO`: alerts nearby Sculk mobs to attack the creature hit by an Ooze-Tipped Arrow.
+    /// `ADGameEvents.PUS_ARROW_AGGRO`: emits a sculk vibration and alerts nearby Sculk mobs
+    /// (`sculksaur`, `sculkraptor`, `warden`) — including tamed `ec_ad:sculkraptor`s
+    /// (`#ec_ad:sculkraptor_tamed_can_listen` / `#ec_ad:sculkraptor_ignore_cooldwon`) — to attack
+    /// the creature hit by an Ooze-Tipped Arrow (never aggroing a tamed pet onto its owner/ally).
     pub(in crate::game) fn ec_ad_pus_arrow_aggro(&mut self, who: Who) {
         let target_pos = match who {
             Who::Player => self.player.as_ref().map(|p| p.position),
@@ -2806,20 +2820,44 @@ impl Game<'_> {
         let Some(pos) = target_pos else {
             return;
         };
+        // Emit a real vibration event (`#minecraft:vibrations` + `#minecraft:warden_can_listen`).
+        let ctx = self.who_context(Some(who), None);
+        self.post_game_event("minecraft:entity_damage", [pos.x, pos.y, pos.z], ctx);
+
+        let acting_uuid = self.ec_ad_acting_player_uuid();
+        let target_owner = match who {
+            Who::Player => acting_uuid,
+            Who::Mob(tid) => self
+                .mobs
+                .iter()
+                .find(|m| m.id == tid)
+                .filter(|m| m.extra.tame)
+                .and_then(|m| m.extra.owner),
+        };
         for m in &mut self.mobs {
-            if !m.alive() || m.removed || m.extra.tame {
+            if !m.alive() || m.removed {
                 continue;
             }
             if matches!(who, Who::Mob(tid) if tid == m.id) {
                 continue;
             }
-            if matches!(
+            let is_sculk_listener = matches!(
                 m.kind.id.as_str(),
                 "ec_ad:sculksaur" | "ec_ad:sculkraptor" | "minecraft:warden"
-            ) && m.position.distance_squared(pos) <= 1024.0
-            {
-                m.ai.target = Some(who);
+            );
+            if !is_sculk_listener || m.position.distance_squared(pos) > 1024.0 {
+                continue;
             }
+            if m.extra.tame {
+                // Only tamed Sculkraptors listen to `PUS_ARROW_AGGRO`, and never against owner/allies.
+                if m.kind.id != "ec_ad:sculkraptor" || m.extra.sitting {
+                    continue;
+                }
+                if m.extra.owner.is_some() && m.extra.owner == target_owner {
+                    continue;
+                }
+            }
+            m.ai.target = Some(who);
         }
     }
 
@@ -2872,6 +2910,95 @@ impl Game<'_> {
         }
     }
 
+    /// True if `item` belongs to `#ec_ad:two_handed` (Chorus Scythe, Lush Mace, or any Theri Claws).
+    pub(in crate::game) fn is_ec_ad_two_handed_item(item: &str) -> bool {
+        is_ec_ad_two_handed(item)
+    }
+
+    /// True if the acting player is currently holding a `#ec_ad:two_handed` weapon in main hand.
+    pub(in crate::game) fn holding_ec_ad_two_handed(&self) -> bool {
+        self.held().is_some_and(|s| is_ec_ad_two_handed(&s.item))
+    }
+
+    /// Exact `AbstractContainerMenuMixin.archiesDinoMod$blockAllOffhandClicks`: returns true when
+    /// a menu click sequence would violate the `#ec_ad:two_handed` offhand lock.
+    pub(in crate::game) fn block_ec_ad_two_handed_menu_ops(
+        &self,
+        ops: &[(Option<usize>, i32, horizon_client::menu::Input)],
+    ) -> bool {
+        use horizon_client::menu::Input;
+        let main_two_handed = self.holding_ec_ad_two_handed();
+        let carried_two_handed = self
+            .carried
+            .as_ref()
+            .is_some_and(|s| is_ec_ad_two_handed(&s.item));
+        for &(slot, button, input) in ops {
+            // `ClickType.SWAP` with button 40 (offhand swap key `F` over any slot).
+            if input == Input::Swap && button == 40 {
+                if main_two_handed {
+                    return true;
+                }
+                if let Some(g) = slot
+                    && self
+                        .stack_in(g)
+                        .is_some_and(|s| is_ec_ad_two_handed(&s.item))
+                {
+                    return true;
+                }
+            }
+            if let Some(g) = slot {
+                // Direct interaction with the offhand slot (game slot 504 / menu slot 45).
+                if g == shield::OFFHAND_SLOT {
+                    if main_two_handed || carried_two_handed {
+                        return true;
+                    }
+                    if input == Input::Swap
+                        && (0..9).contains(&button)
+                        && self.inventory[button as usize]
+                            .as_ref()
+                            .is_some_and(|s| is_ec_ad_two_handed(&s.item))
+                    {
+                        return true;
+                    }
+                }
+                // Placing a two-handed carried item into the currently selected mainhand slot while
+                // offhand is occupied.
+                if g == self.selected && carried_two_handed && self.offhand.is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Exact `AbstractContainerMenuMixin.archiesDinoMod$enforceNoTwoHandedOffhand` +
+    /// `PlayerMixin` two-handed offhand enforcement: ejects any offhand stack when holding a
+    /// `#ec_ad:two_handed` weapon, and drops any `#ec_ad:two_handed` item that reaches offhand.
+    pub(in crate::game) fn enforce_ec_ad_two_handed_offhand(&mut self) {
+        if self.remote.is_some() {
+            return;
+        }
+        let off_is_two_handed = self
+            .offhand
+            .as_ref()
+            .is_some_and(|s| is_ec_ad_two_handed(&s.item));
+        if off_is_two_handed && let Some(off) = self.offhand.take() {
+            self.hand_stack_replaced(shield::OFFHAND_SLOT);
+            self.player_on_equip("offhand", Some(&off), None);
+            if let Some(rest) = self.add_stack_to_inventory(off) {
+                self.player_drop(rest);
+            }
+            return;
+        }
+        if self.holding_ec_ad_two_handed() && let Some(off) = self.offhand.take() {
+            self.hand_stack_replaced(shield::OFFHAND_SLOT);
+            self.player_on_equip("offhand", Some(&off), None);
+            if let Some(rest) = self.add_stack_to_inventory(off) {
+                self.player_drop(rest);
+            }
+        }
+    }
+
     /// True if the acting player is currently riding any rideable Archie's Dinosaurs mount.
     pub(crate) fn is_riding_ec_ad_mount(&self) -> bool {
         let Some(mount_id) = self.riding else {
@@ -2881,6 +3008,71 @@ impl Game<'_> {
             .iter()
             .find(|m| m.id == mount_id && m.alive() && !m.removed)
             .is_some_and(|m| is_ec_ad_mount_species(&m.kind.id))
+    }
+
+    /// Exact `SculksaurArmorItem.send(player, progress)` / `build(progress, 25)` charge bar.
+    fn send_sculksaur_charge_bar(&mut self, progress: f32) {
+        let clamped = progress.clamp(0.0, 1.0);
+        let filled = (clamped * 25.0).round() as usize;
+        let empty = 25_usize.saturating_sub(filled);
+        let pct = (clamped * 100.0).round() as i32;
+        let bar = format!(
+            "§7[§b{}§8{}§7] §f{pct}%",
+            "|".repeat(filled),
+            "|".repeat(empty)
+        );
+        self.send_overlay_message(horizon_client::text::Text::literal(bar).resolve_legacy());
+    }
+
+    /// Exact `UseArmorAbilityMessage.lambda$execute$1`: hurts all 4 worn armor pieces by `amount`
+    /// durability in survival (respecting Unbreaking & breaking pieces at max damage).
+    fn damage_ec_ad_armor_set(&mut self, amount: i32) {
+        use horizon_core::equipment_slot::EquipmentSlot;
+        if self.creative || self.remote.is_some() || amount <= 0 {
+            return;
+        }
+        let slots = [
+            (0_usize, EquipmentSlot::Head),
+            (1_usize, EquipmentSlot::Chest),
+            (2_usize, EquipmentSlot::Legs),
+            (3_usize, EquipmentSlot::Feet),
+        ];
+        let mut broke_any = false;
+        for (idx, eq_slot) in slots {
+            let Some(before) = self.armor[idx].clone() else {
+                continue;
+            };
+            let (updated, broken) = self.damage_stack(&before, amount, true);
+            if updated.as_ref() != Some(&before) && self.armor[idx].as_ref() == Some(&before) {
+                self.armor[idx] = updated;
+                if let Some(stack) = broken {
+                    self.player_equipment_broke(eq_slot, &stack);
+                    broke_any = true;
+                }
+            }
+        }
+        if broke_any {
+            self.apply_equipment();
+        }
+    }
+
+    /// Key-down entry point for the armor set ability keybind (`R`): Sculksaur Armor uses a
+    /// 60-tick hold-to-charge (`SculksaurArmorItem.activateClientSetAbility`), while other active
+    /// armor sets trigger immediately on press.
+    pub(crate) fn on_ec_ad_armor_key_pressed(&mut self) {
+        if self.equipped_ec_ad_armor_set() == Some("sculksaur") {
+            if self.cooldowns.is_on_cooldown("ec_ad:sculksaur_armor") {
+                let pct = (self.cooldowns.percent("ec_ad:sculksaur_armor", 0.0) * 100.0)
+                    .round()
+                    .clamp(1.0, 100.0) as i32;
+                self.send_overlay_message(horizon_client::text::Text::tr(
+                    "message.ec_ad.armor.on_cooldown",
+                    &[&pct],
+                ));
+            }
+            return;
+        }
+        self.trigger_ec_ad_armor_ability();
     }
 
     /// Client/local entry point for `R` (or double-tap Sneak on touch) armor set abilities.
@@ -2932,6 +3124,7 @@ impl Game<'_> {
             ));
             return;
         }
+        let mut activated = false;
         match set {
             "therimoss" => {
                 if let Some(p) = self.player.as_mut() {
@@ -2965,51 +3158,76 @@ impl Game<'_> {
                         Some([0.0, 0.0, 0.25, 1.0]),
                         [1.0; 4],
                     );
+                    activated = true;
                 }
             }
             "sculksaur" => {
                 if let Some(p) = self.player.as_ref() {
                     let ppos = p.position;
+                    let peye = Vec3::new(ppos.x, ppos.y + 1.62, ppos.z);
                     let pat = [ppos.x, ppos.y + 1.0, ppos.z];
                     self.add_cooldown(cd_key.into(), 600);
                     self.emit_sound("ec_ad:item.armor.explosion", pat, 3.0, 1.0);
-                    self.spawn_mob_particles(ParticleType::SonicBoom, pat, 2.0, 6);
+                    self.spawn_mob_particles(ParticleType::SonicBoom, pat, 2.0, 8);
+                    self.spawn_mob_particles(ParticleType::SculkSoul, pat, 2.5, 24);
+                    // Exact `SculksaurArmorItem.activateServerSetAbility`: 32m AABB, hostile /
+                    // targeting-player / `#ec_ad:sculk` filter, 2.0 SonicBoom damage, knockback
+                    // `2.5 * (1 - kb_res)` horiz + `0.5 * (1 - kb_res)` vert, Blindness + Nausea
+                    // 60t, and Slowness 200 (60t stun) on `#ec_ad:sculk` mobs.
                     if self.remote.is_none() {
-                        let mut blasted: Vec<(u32, f64, f64)> = Vec::new();
+                        let mut blasted: Vec<(u32, f64, f64, f64, bool)> = Vec::new();
                         for m in &self.mobs {
                             if !m.alive() || m.removed || m.extra.tame {
                                 continue;
                             }
-                            let dx = m.position.x - ppos.x;
-                            let dy = m.position.y - ppos.y;
-                            let dz = m.position.z - ppos.z;
-                            let d2 = dx * dx + dy * dy + dz * dz;
-                            if d2 <= 1024.0 {
-                                let hd = (dx * dx + dz * dz).sqrt().max(1e-4);
-                                blasted.push((m.id, dx / hd, dz / hd));
+                            let is_sculk = matches!(
+                                m.kind.id.as_str(),
+                                "ec_ad:sculksaur" | "ec_ad:sculkraptor" | "minecraft:warden"
+                            );
+                            let is_enemy = m.kind.category == "monster"
+                                || m.ai.target == Some(Who::Player)
+                                || is_sculk;
+                            if !is_enemy {
+                                continue;
+                            }
+                            let dx = m.position.x - peye.x;
+                            let dy = m.eye_y() - peye.y;
+                            let dz = m.position.z - peye.z;
+                            if (m.position.x - ppos.x).abs() <= 32.0
+                                && (m.position.y - ppos.y).abs() <= 32.0
+                                && (m.position.z - ppos.z).abs() <= 32.0
+                            {
+                                let dist = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-4);
+                                blasted.push((m.id, dx / dist, dy / dist, dz / dist, is_sculk));
                             }
                         }
-                        for (tid, nx, nz) in blasted {
+                        for (tid, nx, ny, nz, is_sculk) in blasted {
                             let hit = self.mob_hits_mob(
                                 tid,
-                                10.0,
+                                2.0,
                                 Damage {
                                     kind: DamageKind::SonicBoom,
                                     attacker: Some(Who::Player),
-                                    from: Some(pat),
+                                    from: Some([peye.x, peye.y, peye.z]),
                                     attacker_species: None,
                                 },
                             );
                             if hit && let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
-                                t.velocity.x += nx * 1.4;
-                                t.velocity.y += 0.45;
-                                t.velocity.z += nz * 1.4;
-                                t.add_effect("ec_ad:dazed", 80, 0);
-                                t.add_effect("blindness", 100, 0);
-                                t.add_effect("nausea", 100, 0);
+                                let kb_scale = (1.0 - t.attrs.knockback_resistance).max(0.0);
+                                let h_push = 2.5 * kb_scale;
+                                let v_push = 0.5 * kb_scale;
+                                t.velocity.x += nx * h_push;
+                                t.velocity.y += ny * v_push;
+                                t.velocity.z += nz * h_push;
+                                t.add_effect("blindness", 60, 0);
+                                t.add_effect("nausea", 60, 0);
+                                if is_sculk {
+                                    t.add_effect("slowness", 60, 200);
+                                }
                             }
                         }
                     }
+                    activated = true;
                 }
             }
             "coralosaur" => {
@@ -3038,17 +3256,26 @@ impl Game<'_> {
                     self.add_cooldown(cd_key.into(), 300);
                     self.emit_sound("minecraft:entity.guardian.ambient", pat, 1.5, 1.1);
                     if self.remote.is_none() {
+                        // Exact `CoralosaurArmorItem.activateServerSetAbility`: spawns
+                        // `3 + random.nextInt(3)` (3–5) allied `GuardianMinion`s using
+                        // `CoralosaurEntity.findValidSpawnPosition(level, pos, 8)`.
                         let owner = self.ec_ad_acting_player_uuid();
-                        for ox in [-1.5, 1.5] {
-                            let gpos = Vec3::new(ppos.x + ox, ppos.y + 0.5, ppos.z + 1.5);
+                        let count = 3 + self.world.random.next_int_bound(3).unwrap_or(0) as usize;
+                        for _ in 0..count {
+                            let gpos = self
+                                .find_ec_ad_water_spawn_pos(ppos, 8)
+                                .unwrap_or_else(|| Vec3::new(ppos.x, ppos.y + 0.5, ppos.z));
                             if self.spawn_alexs_mob_at("minecraft:guardian", gpos, false)
                                 && let Some(g) = self.mobs.last_mut()
                             {
                                 g.extra.tame = true;
                                 g.extra.owner = owner;
+                                g.ai.target = None;
+                                g.extra.flag = false;
                             }
                         }
                     }
+                    activated = true;
                 }
             }
             "chorusoatl" => {
@@ -3088,9 +3315,13 @@ impl Game<'_> {
                     self.add_cooldown(cd_key.into(), 300);
                     self.emit_sound("ec_ad:item.armor.teleport", pat, 1.2, 1.0);
                     self.spawn_mob_particles(ParticleType::Portal, pat, 1.0, 24);
+                    activated = true;
                 }
             }
             _ => {}
+        }
+        if activated {
+            self.damage_ec_ad_armor_set(1);
         }
     }
 
@@ -3722,6 +3953,9 @@ impl Game<'_> {
     /// Applies Lushsaur, Therimoss, Obsidiceratops, Sculksaur, Coralosaur, and Chorusoatl armor set
     /// bonuses + Theri Claws wall sliding + double-tap Sneak active ability trigger.
     fn tick_archies_gear_effects(&mut self) {
+        // Two-handed offhand lock (`PlayerMixin`): eject offhand item into inventory or drop it.
+        self.enforce_ec_ad_two_handed_offhand();
+
         // 0. Custom ec_ad status effects on the player (exact Java MobEffect* parity):
         //    - ec_ad:fall_negation (`MobEffectFallNegation`): cancels accumulated fall distance.
         //    - ec_ad:hunger_reduction (`MobEffectHungerReduction`): scales exhaustion by 1 - (amp+1)^0.25 / 4.
@@ -3981,20 +4215,91 @@ impl Game<'_> {
             _ => {}
         }
 
-        // 3. Double-tap Sneak fallback for touch / Android players (routes through `horizon:mod_ability`
-        //    when on a remote/Integrated client; PC players can also press `R`).
-        if matches!(
-            armor_set,
-            Some("therimoss" | "sculksaur" | "coralosaur" | "chorusoatl")
-        ) && sneak_edge
-            && self.lan_acting.is_none()
-        {
-            let now = self.world.game_time;
-            if now - self.archies_dinosaurs.last_sneak_tap_tick <= 8 {
-                self.trigger_ec_ad_armor_ability();
-                self.archies_dinosaurs.last_sneak_tap_tick = 0;
+        // 3. Double-tap Sneak fallback for touch / Android players + Sculksaur Armor 60-tick
+        //    hold-to-charge (`SculksaurArmorItem.tickWholeSet` + `activateClientSetAbility`).
+        if self.lan_acting.is_none() {
+            if self.archies_dinosaurs.sculksaur_attempt_cd > 0 {
+                self.archies_dinosaurs.sculksaur_attempt_cd -= 1;
+            }
+            if self.archies_dinosaurs.sculksaur_warmup > 0 {
+                self.archies_dinosaurs.sculksaur_warmup -= 1;
+            }
+            if matches!(
+                armor_set,
+                Some("therimoss" | "sculksaur" | "coralosaur" | "chorusoatl")
+            ) && sneak_edge
+            {
+                let now = self.world.game_time;
+                if now - self.archies_dinosaurs.last_sneak_tap_tick <= 8 {
+                    self.archies_dinosaurs.last_sneak_tap_tick = 0;
+                    if armor_set == Some("sculksaur") {
+                        if self.cooldowns.is_on_cooldown("ec_ad:sculksaur_armor") {
+                            let pct = (self.cooldowns.percent("ec_ad:sculksaur_armor", 0.0)
+                                * 100.0)
+                                .round()
+                                .clamp(1.0, 100.0) as i32;
+                            self.send_overlay_message(horizon_client::text::Text::tr(
+                                "message.ec_ad.armor.on_cooldown",
+                                &[&pct],
+                            ));
+                        } else {
+                            self.archies_dinosaurs.sculksaur_touch_charging =
+                                !self.archies_dinosaurs.sculksaur_touch_charging;
+                        }
+                    } else {
+                        self.trigger_ec_ad_armor_ability();
+                    }
+                } else {
+                    self.archies_dinosaurs.last_sneak_tap_tick = now;
+                }
+            }
+
+            if armor_set == Some("sculksaur") && self.screen == Screen::Playing {
+                let r_held = self
+                    .physical_keys
+                    .contains(&winit::keyboard::KeyCode::KeyR);
+                let charging = r_held || self.archies_dinosaurs.sculksaur_touch_charging;
+                if charging && self.archies_dinosaurs.sculksaur_attempt_cd == 0 {
+                    if self.cooldowns.is_on_cooldown("ec_ad:sculksaur_armor") {
+                        self.archies_dinosaurs.sculksaur_charge = 0.0;
+                        self.archies_dinosaurs.sculksaur_warmup = 0;
+                        self.archies_dinosaurs.sculksaur_touch_charging = false;
+                    } else {
+                        self.archies_dinosaurs.sculksaur_charge += 1.0;
+                        let dur = self.archies_dinosaurs.sculksaur_charge;
+                        self.send_sculksaur_charge_bar(dur / 60.0);
+                        if (dur as u32).is_multiple_of(5)
+                            && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+                        {
+                            self.spawn_mob_particles(
+                                ParticleType::SculkSoul,
+                                [ppos.x, ppos.y + 1.0, ppos.z],
+                                0.8,
+                                3,
+                            );
+                        }
+                        if dur >= 60.0 {
+                            self.archies_dinosaurs.sculksaur_charge = 0.0;
+                            self.archies_dinosaurs.sculksaur_warmup = 0;
+                            self.archies_dinosaurs.sculksaur_attempt_cd = 20;
+                            self.archies_dinosaurs.sculksaur_touch_charging = false;
+                            self.trigger_ec_ad_armor_ability();
+                        } else {
+                            self.archies_dinosaurs.sculksaur_warmup = 10;
+                        }
+                    }
+                } else if self.archies_dinosaurs.sculksaur_warmup == 0
+                    && self.archies_dinosaurs.sculksaur_charge > 0.0
+                {
+                    self.archies_dinosaurs.sculksaur_charge =
+                        (self.archies_dinosaurs.sculksaur_charge - 1.5).max(0.0);
+                    let progress = self.archies_dinosaurs.sculksaur_charge / 60.0;
+                    self.send_sculksaur_charge_bar(progress);
+                }
             } else {
-                self.archies_dinosaurs.last_sneak_tap_tick = now;
+                self.archies_dinosaurs.sculksaur_charge = 0.0;
+                self.archies_dinosaurs.sculksaur_warmup = 0;
+                self.archies_dinosaurs.sculksaur_touch_charging = false;
             }
         }
     }
@@ -6782,9 +7087,144 @@ impl Game<'_> {
         for (sound, at, vol, pitch) in sounds {
             self.emit_sound(sound, at, vol, pitch);
         }
+        self.tick_ec_ad_guardian_minions();
         self.tick_sculksaur_arrow_wart_raytests();
         self.tick_ec_ad_camera_shakes();
         Ok(())
+    }
+
+    /// Exact `CoralosaurEntity.findValidSpawnPosition(level, origin, range)`: probes random blocks
+    /// within `±range` XZ and `±(range/2)` Y for a water cell suitable for spawning a Guardian.
+    fn find_ec_ad_water_spawn_pos(&mut self, origin: Vec3, range: i32) -> Option<Vec3> {
+        let bx0 = origin.x.floor() as i32;
+        let by0 = origin.y.floor() as i32;
+        let bz0 = origin.z.floor() as i32;
+        let span = (range * 2 + 1).max(1);
+        let y_range = (range / 2).max(2);
+        let y_span = (y_range * 2 + 1).max(1);
+        let facts = self.res.facts();
+        for _ in 0..24 {
+            let dx = self.world.random.next_int_bound(span).unwrap_or(0) - range;
+            let dy = self.world.random.next_int_bound(y_span).unwrap_or(0) - y_range;
+            let dz = self.world.random.next_int_bound(span).unwrap_or(0) - range;
+            let px = bx0 + dx;
+            let py = by0 + dy;
+            let pz = bz0 + dz;
+            let state = self.world.block(px, py, pz);
+            if facts.get(state).fluid == Fluid::Water {
+                return Some(Vec3::new(
+                    f64::from(px) + 0.5,
+                    f64::from(py),
+                    f64::from(pz) + 0.5,
+                ));
+            }
+        }
+        None
+    }
+
+    /// Exact `GuardianMinion` AI parity (`isAlly`, `isValidTarget`, `FollowOwnerGoal`):
+    /// keeps summoned Coralosaur Guardian minions loyal to their owner, clears any ally target,
+    /// acquires hostile / owner-threatening targets beyond 3 blocks (`d2 > 9.0`), and follows
+    /// the owner underwater (`d2 >= 64.0` start, `d2 > 16.0` continue).
+    fn tick_ec_ad_guardian_minions(&mut self) {
+        if self.remote.is_some() {
+            return;
+        }
+        let local_uuid = self.ec_ad_acting_player_uuid();
+        let local_pos = self.player.as_ref().map(|p| p.position);
+        let local_in_water = self
+            .player
+            .as_ref()
+            .is_some_and(|p| p.fluids.was_touching_water || p.fluids.was_eye_in_water);
+        let minion_indices: Vec<(usize, u32, [i32; 4], Vec3, Option<Who>, bool)> = self
+            .mobs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| {
+                (m.kind.id == "minecraft:guardian"
+                    && m.alive()
+                    && !m.removed
+                    && m.extra.tame)
+                    .then(|| m.extra.owner.map(|owner| (i, m.id, owner, m.position, m.ai.target, m.fluids.in_water)))
+                    .flatten()
+            })
+            .collect();
+        if minion_indices.is_empty() {
+            return;
+        }
+        let mut teleports: Vec<(usize, Vec3)> = Vec::new();
+        for (idx, mid, owner, mpos, cur_target, _in_water) in minion_indices {
+            let owner_is_local = local_uuid == Some(owner);
+            let owner_pos = if owner_is_local { local_pos } else { None };
+            // 1. Validate current target: never attack owner or any owned ally.
+            let target_invalid = match cur_target {
+                Some(Who::Player) => owner_is_local,
+                Some(Who::Mob(tid)) => self.mobs.iter().find(|o| o.id == tid).is_none_or(|o| {
+                    !o.alive()
+                        || o.removed
+                        || (o.extra.tame && o.extra.owner == Some(owner))
+                        || o.position.distance_squared(mpos) <= 9.0
+                }),
+                None => false,
+            };
+            if target_invalid {
+                self.mobs[idx].ai.target = None;
+                self.mobs[idx].extra.flag = false;
+            }
+            // 2. Acquire valid target (`GuardianMinion.isValidTarget`: `d2 > 9.0`, `<= 576.0`,
+            //    hostile monster OR targeting owner/ally).
+            if self.mobs[idx].ai.target.is_none() {
+                let best_target = self
+                    .mobs
+                    .iter()
+                    .filter(|o| {
+                        if o.id == mid || !o.alive() || o.removed {
+                            return false;
+                        }
+                        if o.extra.tame && o.extra.owner == Some(owner) {
+                            return false;
+                        }
+                        let d2 = o.position.distance_squared(mpos);
+                        if d2 <= 9.0 || d2 > 576.0 {
+                            return false;
+                        }
+                        let targeting_owner =
+                            owner_is_local && o.ai.target == Some(Who::Player);
+                        let targeting_ally = matches!(o.ai.target, Some(Who::Mob(tid)) if self
+                            .mobs
+                            .iter()
+                            .any(|a| a.id == tid && a.extra.tame && a.extra.owner == Some(owner)));
+                        o.kind.category == "monster" || targeting_owner || targeting_ally
+                    })
+                    .min_by(|a, b| {
+                        a.position
+                            .distance_squared(mpos)
+                            .total_cmp(&b.position.distance_squared(mpos))
+                    })
+                    .map(|o| o.id);
+                if let Some(tid) = best_target {
+                    self.mobs[idx].ai.target = Some(Who::Mob(tid));
+                }
+            }
+            // 3. Long-distance safety warp for `GuardianMinion`s if stranded >= 32m away while
+            //    the owner is in water (`GuardianMinionFollowOwner` in `guardian.rs` handles
+            //    normal swimming at `d2 >= 64.0` -> `d2 > 16.0`, speed `1.25`).
+            if self.mobs[idx].ai.target.is_none()
+                && let Some(op) = owner_pos
+                && mpos.distance_squared(op) >= 1024.0
+                && local_in_water
+            {
+                teleports.push((idx, op));
+            }
+        }
+        for (idx, op) in teleports {
+            if let Some(dest) = self.find_ec_ad_water_spawn_pos(op, 6)
+                && let Some(m) = self.mobs.get_mut(idx)
+            {
+                m.position = dest;
+                m.velocity = Vec3::ZERO;
+            }
+        }
     }
 
     /// Exact bone-raytest wart popping (`ClientUtil.handleArrowTick` + `PopZitMessage.execute`):

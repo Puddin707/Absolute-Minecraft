@@ -302,6 +302,16 @@ impl Game<'_> {
     /// `LivingEntity.hurtServer` of the mob at `index` by the player's hit:
     /// the weapon's `armor_effectiveness` enchantments (Breach) thin its armor.
     pub(super) fn hurt_by_player(&mut self, index: usize, amount: f32, source: Damage) -> bool {
+        // `GuardianMinion.hurt`: summoned Coralosaur guardian allies are immune to damage from their owner.
+        if self.mobs.get(index).is_some_and(|m| {
+            m.kind.id == "minecraft:guardian"
+                && m.extra.tame
+                && m.extra.owner.is_some()
+                && m.extra.owner == self.ec_ad_acting_player_uuid()
+        }) && !matches!(source.kind, horizon_client::mobs::DamageKind::GenericKill)
+        {
+            return false;
+        }
         let attack = self.attack_of_who(Some(horizon_client::mobs::Who::Player));
         let held = self.held().cloned();
         let aim = self.attacker_aim(source.attacker);
@@ -366,8 +376,14 @@ impl Game<'_> {
         if absorbed > 0 {
             self.award_custom_stat("damage_dealt_absorbed", absorbed);
         }
-        if hurt && self.mobs[index].health != old_health {
-            self.mob_damage_event(self.mobs[index].id);
+        if hurt {
+            // `EnchantmentHelperMixin`: full Sculksaur Armor inflicts Poison I for 100t on attack.
+            if self.is_wearing_full_sculksaur_armor(Some(horizon_client::mobs::Who::Player)) {
+                self.mobs[index].add_effect("poison", 100, 0);
+            }
+            if self.mobs[index].health != old_health {
+                self.mob_damage_event(self.mobs[index].id);
+            }
         }
         hurt
     }

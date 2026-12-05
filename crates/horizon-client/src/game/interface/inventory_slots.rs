@@ -404,9 +404,10 @@ impl Game<'_> {
     }
     pub(super) fn draw_inventory_slots(&mut self, batch: &mut HudBatch, ox: f32, oy: f32) {
         let drag = self.drag_view();
+        let offhand_locked = self.holding_ec_ad_two_handed();
         for i in self.slots() {
             let (sx, sy) = self.slot_position(i);
-            if i == 504 && self.offhand.is_none() {
+            if i == 504 && self.offhand.is_none() && !offhand_locked {
                 batch.sprite(
                     &self.gui.atlas,
                     "gui/sprites/container/slot/shield",
@@ -425,6 +426,24 @@ impl Game<'_> {
             }
             let stack = self.slot_view(i);
             self.draw_slot_item(batch, drag.as_ref(), i, &stack, ox + sx, oy + sy);
+            // `AbstractContainerScreenMixin.archiesDinoMod$drawLockedSlot`: translucent tint +
+            // `ec_ad:textures/gui/locked_slot.png` overlay when holding a `#ec_ad:two_handed` weapon.
+            if i == 504 && offhand_locked {
+                batch.fill(
+                    &self.gui.atlas,
+                    ox + sx,
+                    oy + sy,
+                    16.0,
+                    16.0,
+                    rgba(255, 255, 255, 16),
+                );
+                batch.sprite(
+                    &self.gui.atlas,
+                    "ec_ad:gui/locked_slot",
+                    ox + sx,
+                    oy + sy,
+                );
+            }
         }
     }
     pub(super) fn draw_inventory(&mut self, batch: &mut HudBatch) {

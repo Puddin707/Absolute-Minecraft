@@ -190,7 +190,7 @@ impl Game<'_> {
             }
             // Archie's Dinosaurs active armor set ability keybind (`R`).
             KeyCode::KeyR if self.screen == Screen::Playing => {
-                self.trigger_ec_ad_armor_ability();
+                self.on_ec_ad_armor_key_pressed();
             }
             // key.quickActions / Archie's Dinosaurs mounted primary attack (`G`).
             KeyCode::KeyG if self.screen == Screen::Playing => {
@@ -340,6 +340,15 @@ impl Game<'_> {
     /// copied only for a listener: `heard` holds the old main and off hands.
     fn own_swap_hands(&mut self) {
         if self.spectator() {
+            return;
+        }
+        // `ServerGamePacketListenerImplMixin`: block hand swap when holding a `#ec_ad:two_handed` weapon.
+        if self.holding_ec_ad_two_handed()
+            || self
+                .offhand
+                .as_ref()
+                .is_some_and(|s| Game::is_ec_ad_two_handed_item(&s.item))
+        {
             return;
         }
         let heard = mod_api::__private::listened(mod_api::HookId::PlayerSwapHands)

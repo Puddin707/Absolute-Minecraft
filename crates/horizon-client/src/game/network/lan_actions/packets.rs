@@ -347,15 +347,27 @@ impl Game<'_> {
                     // or change what each hand gets. The
                     // stacks are copied only for a listener: `heard` holds the
                     // vanilla (to main hand, to off hand), the old off and main.
-                    let (uuid, name, heard) = {
+                    let (uuid, name, heard, two_handed_blocked) = {
                         let Some(host) = self.lan.as_ref() else {
                             return;
                         };
                         let g = &host.hub.guests[gi];
+                        let two_handed_blocked = g.inventory[g.selected]
+                            .as_ref()
+                            .is_some_and(|s| Game::is_ec_ad_two_handed_item(&s.item))
+                            || g.offhand
+                                .as_ref()
+                                .is_some_and(|s| Game::is_ec_ad_two_handed_item(&s.item));
                         let heard = mod_api::__private::listened(mod_api::HookId::PlayerSwapHands)
                             .then(|| (g.offhand.clone(), g.inventory[g.selected].clone()));
-                        (g.uuid, g.name.clone(), heard)
+                        (g.uuid, g.name.clone(), heard, two_handed_blocked)
                     };
+                    if two_handed_blocked {
+                        if let Some(host) = self.lan.as_mut() {
+                            host.hub.send_inventory(gi);
+                        }
+                        return;
+                    }
                     // With the player's state swapped in, so that the helpers
                     // reach them.
                     let mut chosen = heard.clone();
