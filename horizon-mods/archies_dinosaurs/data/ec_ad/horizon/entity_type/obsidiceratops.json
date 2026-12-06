@@ -1,24 +1,22 @@
 {
-    "template":  "minecraft:wolf",
-    "passenger_attachments":  [
-                                  [
-                                      0.0,
-                                      2.05,
-                                      -0.2
-                                  ]
-                              ],
-    "attributes":  {
-                       "minecraft:max_health":  100,
-                       "minecraft:movement_speed":  0.22,
-                       "minecraft:attack_damage":  8,
-                       "minecraft:knockback_resistance":  0.85,
-                       "minecraft:follow_range":  24.0
-                   },
-    "sounds":  {
-                   "ambient":  "ec_ad:mob.obsidiceratops.idle",
-                   "step":  "ec_ad:mob.obsidiceratops.step",
-                   "hurt":  "ec_ad:mob.obsidiceratops.hurt",
-                   "death":  "ec_ad:mob.obsidiceratops.death"
-               },
-    "shadow_radius":  1.35
+  "template": "minecraft:wolf",
+  "passenger_attachments": [
+    [0.0, 2.05, -0.2]
+  ],
+  "attributes": {
+    "minecraft:max_health": 100.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:armor": 16.0,
+    "minecraft:knockback_resistance": 0.9,
+    "minecraft:follow_range": 48.0,
+    "minecraft:attack_damage": 8.0,
+    "minecraft:attack_knockback": 1.5
+  },
+  "sounds": {
+    "ambient": "ec_ad:mob.obsidiceratops.idle",
+    "step": "ec_ad:mob.obsidiceratops.step",
+    "hurt": "ec_ad:mob.obsidiceratops.hurt",
+    "death": "ec_ad:mob.obsidiceratops.death"
+  },
+  "shadow_radius": 1.35
 }

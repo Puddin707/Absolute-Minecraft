@@ -202,6 +202,18 @@ impl Game<'_> {
             }
             return;
         }
+        if &*stack.item == "ec_ad:obsidian_horn" {
+            // Exact `ObsidiceratopsHornItem.onUseTick`: while blowing the horn (up to 140t),
+            // continuously applies Slowness III + Weakness III (40t) to Obsidiceratops within 10 blocks.
+            let total = self.use_duration.max(1) as u32;
+            self.tick_ec_ad_obsidian_horn_use(ticks);
+            if ticks + 1 < total {
+                self.using = Some((slot, ticks + 1));
+            } else {
+                self.stop_using_item(&stack);
+            }
+            return;
+        }
         if let Some(duration) = self
             .res
             .items()

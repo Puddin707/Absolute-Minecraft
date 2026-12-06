@@ -687,6 +687,11 @@ impl EcAdServerConfig {
         let max_hp = ((stats.max_health as f32) * baby_mult * tamed_mult).max(1.0);
         mob.attrs.max_health = max_hp;
         mob.attrs.speed = stats.movement_speed.max(0.01);
+        horizon_client::mobs::finalize::set_base(
+            mob,
+            horizon_client::mobs::finalize::Attr::Armor,
+            stats.armor.max(0.0),
+        );
         mob.attrs.knockback_resistance = stats.knockback_resistance.clamp(0.0, 1.0);
         mob.attrs.follow_range = stats.follow_range.max(1.0);
         mob.attrs.attack_damage = (stats.attack_damage as f32).max(0.0);

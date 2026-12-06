@@ -1,6 +1,5 @@
 {
   "template": "minecraft:goat_horn",
-  "rarity": "rare",
   "components": {
     "minecraft:max_damage": 500
   }

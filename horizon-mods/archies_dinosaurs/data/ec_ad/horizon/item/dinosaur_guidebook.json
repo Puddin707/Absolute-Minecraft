@@ -1,4 +1,5 @@
 {
   "template": "minecraft:book",
+  "rarity": "rare",
   "max_stack_size": 1
 }

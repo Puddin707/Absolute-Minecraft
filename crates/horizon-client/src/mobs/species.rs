@@ -1882,6 +1882,7 @@ impl Def {
                         | S::Wither
                         | S::CrimsonMosquito
                         | S::Obsidiceratops
+                        | S::Sculksaur
                 ),
             // The `burn_in_daylight` entity type tag.
             burns_in_day: matches!(

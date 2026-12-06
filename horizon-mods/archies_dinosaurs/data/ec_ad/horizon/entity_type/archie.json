@@ -1,16 +1,18 @@
 {
-    "template":  "minecraft:wolf",
-    "attributes":  {
-                       "minecraft:max_health":  40,
-                       "minecraft:movement_speed":  0.35,
-                       "minecraft:follow_range":  32,
-                       "minecraft:attack_damage":  4
-                   },
-    "sounds":  {
-                   "ambient":  "none",
-                   "hurt":  "minecraft:entity.villager.hurt",
-                   "death":  "minecraft:entity.villager.death",
-                   "step":  "none"
-               },
-    "shadow_radius":  0.5
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:max_health": 30.0,
+    "minecraft:movement_speed": 0.2,
+    "minecraft:armor": 4.0,
+    "minecraft:follow_range": 48.0,
+    "minecraft:attack_damage": 6.0,
+    "minecraft:attack_knockback": 0.5
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "minecraft:entity.villager.hurt",
+    "death": "minecraft:entity.villager.death",
+    "step": "none"
+  },
+  "shadow_radius": 0.5
 }

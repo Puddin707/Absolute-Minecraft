@@ -3,6 +3,14 @@
 #[path = "../../packaging/windows/exe.rs"]
 mod windows_exe;
 
+fn write_if_changed(path: impl AsRef<std::path::Path>, content: &str) -> std::io::Result<()> {
+    let path = path.as_ref();
+    if std::fs::read_to_string(path).ok().as_deref() == Some(content) {
+        return Ok(());
+    }
+    std::fs::write(path, content)
+}
+
 fn main() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     let root = std::path::Path::new(&dir).join("../..");
@@ -11,9 +19,9 @@ fn main() {
         "cargo:rerun-if-changed={}",
         root.join("crates/horizon-client/src/game").display()
     );
-    std::fs::write(
+    write_if_changed(
         out_dir.join("game_modules.rs"),
-        horizon_game_discovery::declarations(
+        &horizon_game_discovery::declarations(
             &root.join("crates/horizon-client/src/game"),
             &["native_hooks", "host", "creatures"],
         )
@@ -23,9 +31,9 @@ fn main() {
     let tests =
         root.join("crates/horizon-client/src/crafting/ingredient/builtin_kinds_tests/families");
     println!("cargo:rerun-if-changed={}", tests.display());
-    std::fs::write(
+    write_if_changed(
         out_dir.join("builtin_ingredient_test_modules.rs"),
-        horizon_game_discovery::folder_modules(&tests).expect("discovering ingredient tests"),
+        &horizon_game_discovery::folder_modules(&tests).expect("discovering ingredient tests"),
     )
     .expect("writing ingredient test modules");
     horizon_mod_api_gen::generate(&root, &out_dir, horizon_mod_api_gen::Target::Client)

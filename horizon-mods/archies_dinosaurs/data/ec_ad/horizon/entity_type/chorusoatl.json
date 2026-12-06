@@ -1,23 +1,21 @@
 {
-    "template":  "minecraft:wolf",
-    "passenger_attachments":  [
-                                  [
-                                      0.0,
-                                      1.9,
-                                      0.0
-                                  ]
-                              ],
-    "attributes":  {
-                       "minecraft:max_health":  140,
-                       "minecraft:movement_speed":  0.3,
-                       "minecraft:attack_damage":  6,
-                       "minecraft:follow_range":  40.0
-                   },
-    "sounds":  {
-                   "ambient":  "ec_ad:mob.chorusoatl.idle",
-                   "step":  "ec_ad:mob.chorusoatl.step_heavy",
-                   "hurt":  "ec_ad:mob.chorusoatl.hurt",
-                   "death":  "ec_ad:mob.chorusoatl.death_ground"
-               },
-    "shadow_radius":  1.5
+  "template": "minecraft:wolf",
+  "passenger_attachments": [
+    [0.0, 1.9, 0.0]
+  ],
+  "attributes": {
+    "minecraft:max_health": 140.0,
+    "minecraft:movement_speed": 0.2,
+    "minecraft:flying_speed": 1.0,
+    "minecraft:knockback_resistance": 0.8,
+    "minecraft:follow_range": 96.0,
+    "minecraft:attack_damage": 6.0
+  },
+  "sounds": {
+    "ambient": "ec_ad:mob.chorusoatl.idle",
+    "step": "ec_ad:mob.chorusoatl.step_heavy",
+    "hurt": "ec_ad:mob.chorusoatl.hurt",
+    "death": "ec_ad:mob.chorusoatl.death_ground"
+  },
+  "shadow_radius": 1.5
 }

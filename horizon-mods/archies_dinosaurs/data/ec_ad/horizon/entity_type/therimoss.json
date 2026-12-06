@@ -1,24 +1,21 @@
 {
-    "template":  "minecraft:wolf",
-    "passenger_attachments":  [
-                                  [
-                                      0.0,
-                                      2.0,
-                                      -0.5
-                                  ]
-                              ],
-    "attributes":  {
-                       "minecraft:max_health":  98,
-                       "minecraft:movement_speed":  0.25,
-                       "minecraft:attack_damage":  10,
-                       "minecraft:knockback_resistance":  0.4,
-                       "minecraft:follow_range":  24.0
-                   },
-    "sounds":  {
-                   "ambient":  "ec_ad:mob.therimoss.idle",
-                   "step":  "ec_ad:mob.therimoss.step",
-                   "hurt":  "ec_ad:mob.therimoss.hurt",
-                   "death":  "ec_ad:mob.therimoss.death"
-               },
-    "shadow_radius":  1.25
+  "template": "minecraft:wolf",
+  "passenger_attachments": [
+    [0.0, 2.0, -0.5]
+  ],
+  "attributes": {
+    "minecraft:max_health": 98.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:knockback_resistance": 0.9,
+    "minecraft:follow_range": 48.0,
+    "minecraft:attack_damage": 10.0,
+    "minecraft:attack_knockback": 0.5
+  },
+  "sounds": {
+    "ambient": "ec_ad:mob.therimoss.idle",
+    "step": "ec_ad:mob.therimoss.step",
+    "hurt": "ec_ad:mob.therimoss.hurt",
+    "death": "ec_ad:mob.therimoss.death"
+  },
+  "shadow_radius": 1.25
 }

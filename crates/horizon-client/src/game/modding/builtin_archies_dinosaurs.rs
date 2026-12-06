@@ -2007,6 +2007,34 @@ impl Game<'_> {
         false
     }
 
+    /// `ObsidiceratopsHornItem.onUseTick`: slows and weakens nearby Obsidiceratops within 10 blocks
+    /// (Slowness III + Weakness III for 40 ticks) every tick while the horn is blown.
+    pub(in crate::game) fn tick_ec_ad_obsidian_horn_use(&mut self, use_ticks: u32) {
+        if self.remote.is_some() {
+            return;
+        }
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let mut affected: Vec<[f64; 3]> = Vec::new();
+        for m in &mut self.mobs {
+            if m.kind.id == "ec_ad:obsidiceratops"
+                && m.alive()
+                && !m.removed
+                && m.position.distance_squared(ppos) <= 100.0
+            {
+                m.add_effect("slowness", 40, 2);
+                m.add_effect("weakness", 40, 2);
+                if use_ticks.is_multiple_of(10) {
+                    affected.push([m.position.x, m.position.y + 1.5, m.position.z]);
+                }
+            }
+        }
+        for at in affected {
+            self.spawn_mob_particles(ParticleType::Smoke, at, 0.6, 4);
+        }
+    }
+
     /// Exact `ScorchingHornItem.onUseTick` at `remaining == 10`: sets 100-tick cooldown, collects
     /// ALL owned vanilla & `ec_ad` pets (`OwnableEntity`) across all dimensions (`ADPetData`),
     /// and opens `ScorchingHornScreen` (or sends `ec_ad:ui` to LAN guests).
@@ -2448,8 +2476,9 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        // ObsidiceratopsHornItem.releaseUsing: slows & weakens nearby Obsidiceratops within 10 blocks
-        // (Slowness III + Weakness III for 40 ticks, matching exact Java bytecode).
+        // ObsidiceratopsHornItem (`extends InstrumentItem`): starts blowing the horn (140t use
+        // duration & cooldown), playing the goat horn sound and ticking `onUseTick` to apply
+        // Slowness III + Weakness III (40t) to nearby Obsidiceratops within 10 blocks.
         if &*stack.item == "ec_ad:obsidian_horn" {
             if self.cooldowns.is_on_cooldown("ec_ad:obsidian_horn") {
                 return Ok(true);
@@ -2457,30 +2486,12 @@ impl Game<'_> {
             let Some(p) = self.player.as_ref() else {
                 return Ok(false);
             };
-            let ppos = p.position;
-            let pat = [ppos.x, ppos.y + 1.0, ppos.z];
+            let pat = [p.position.x, p.position.y + 1.0, p.position.z];
+            self.start_using_item();
             self.add_cooldown("ec_ad:obsidian_horn".into(), 140);
             self.emit_sound("minecraft:item.goat_horn.sound.0", pat, 3.0, 0.75);
-            self.swing_arm();
             self.award_stat("used", "ec_ad:obsidian_horn", 1);
-
-            if self.remote.is_none() {
-                let mut affected: Vec<[f64; 3]> = Vec::new();
-                for m in &mut self.mobs {
-                    if m.kind.id == "ec_ad:obsidiceratops"
-                        && m.alive()
-                        && !m.removed
-                        && m.position.distance_squared(ppos) <= 100.0
-                    {
-                        m.add_effect("slowness", 40, 2);
-                        m.add_effect("weakness", 40, 2);
-                        affected.push([m.position.x, m.position.y + 1.5, m.position.z]);
-                    }
-                }
-                for at in affected {
-                    self.spawn_mob_particles(ParticleType::Smoke, at, 0.6, 8);
-                }
-            }
+            self.tick_ec_ad_obsidian_horn_use(0);
             return Ok(true);
         }
 
@@ -3532,7 +3543,7 @@ impl Game<'_> {
             self.emit_sound("ec_ad:item.lushsaur_mace.attack", at, 0.5, 1.0);
         } else if is_theri_claws(&item_id) {
             self.archies_dinosaurs.last_weapon_swing_tick = self.world.game_time;
-            self.emit_sound("ec_ad:item.theri_claws.attack", at, 1.0, 1.0);
+            self.emit_sound("ec_ad:item.therimoss_claws.attack", at, 1.0, 1.0);
             let yr = yaw_deg.to_radians();
             let pr = pitch_deg.to_radians();
             let slash_at = [
@@ -5438,7 +5449,7 @@ impl Game<'_> {
                             ppos.z + f64::from(yr.cos() * pr.cos()) * 1.5,
                         ];
                         self.emit_sound(
-                            "ec_ad:item.theri_claws.attack",
+                            "ec_ad:item.therimoss_claws.attack",
                             [ppos.x, ppos.y, ppos.z],
                             1.0,
                             1.0,
@@ -5730,7 +5741,7 @@ impl Game<'_> {
 
         // 2b. `ObsidiceratopsEggItem.inventoryTick`: carrying Obsidiceratops Eggs in survival
         //     without fire immunity has a 1/80 chance per egg stack per tick to scorch the player
-        //     (1.0 `minecraft:in_fire` damage, 5s ignite, `ec_ad:block.obsidiceratops_egg.scorch`).
+        //     (1.0 `minecraft:in_fire` damage, 5s ignite, `ec_ad:mob.obsidiceratops.egg.scorch`).
         if self.remote.is_none()
             && !self.creative
             && !self.spectator()
@@ -5760,7 +5771,7 @@ impl Game<'_> {
                 if let Some(p) = self.player.as_mut() {
                     p.fire_ticks = p.fire_ticks.max(100);
                 }
-                self.emit_sound("ec_ad:block.obsidiceratops_egg.scorch", at, 0.5, 1.2);
+                self.emit_sound("ec_ad:mob.obsidiceratops.egg.scorch", at, 0.5, 1.2);
                 self.spawn_mob_particles(ParticleType::Flame, at, 0.35, 6);
             }
         }
@@ -9919,7 +9930,7 @@ impl Game<'_> {
                 let oy = (((h >> 4) & 7) as i32) - 3;
                 let oz = (((h >> 8) & 15) as i32) - 7;
                 let bname = &*facts.get(self.world.block(px + ox, py + oy, pz + oz)).name;
-                if matches!(bname, "ec_ad:amber_block" | "ec_ad:amber_ore") {
+                if bname == "ec_ad:amber_ore" {
                     emitters.push((
                         "ec_ad:amber",
                         [
@@ -10703,7 +10714,7 @@ impl Game<'_> {
                         ai.safe_ticks = 600;
                         self.broadcast_ec_ad_archie_speech(
                             "message.ec_ad.archie.low",
-                            Some(("ec_ad:mob.archie.hurt", [apos.x, apos.y + 1.4, apos.z])),
+                            Some(("minecraft:entity.villager.hurt", [apos.x, apos.y + 1.4, apos.z])),
                         );
                     }
                 }

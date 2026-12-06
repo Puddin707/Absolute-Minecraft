@@ -1,17 +1,19 @@
 {
-    "template":  "minecraft:zombie",
-    "attributes":  {
-                       "minecraft:max_health":  500,
-                       "minecraft:movement_speed":  0.28,
-                       "minecraft:attack_damage":  8,
-                       "minecraft:knockback_resistance":  0.85,
-                       "minecraft:follow_range":  48.0
-                   },
-    "sounds":  {
-                   "ambient":  "ec_ad:mob.sculksaur.idle",
-                   "step":  "ec_ad:mob.sculksaur.step",
-                   "hurt":  "ec_ad:mob.sculksaur.hurt",
-                   "death":  "ec_ad:mob.sculksaur.death"
-               },
-    "shadow_radius":  1.6
+  "template": "minecraft:zombie",
+  "attributes": {
+    "minecraft:max_health": 500.0,
+    "minecraft:movement_speed": 0.4,
+    "minecraft:armor": 8.0,
+    "minecraft:knockback_resistance": 1.0,
+    "minecraft:follow_range": 48.0,
+    "minecraft:attack_damage": 8.0,
+    "minecraft:attack_knockback": 1.5
+  },
+  "sounds": {
+    "ambient": "ec_ad:mob.sculksaur.idle",
+    "step": "ec_ad:mob.sculksaur.step",
+    "hurt": "ec_ad:mob.sculksaur.hurt",
+    "death": "ec_ad:mob.sculksaur.death"
+  },
+  "shadow_radius": 1.6
 }
