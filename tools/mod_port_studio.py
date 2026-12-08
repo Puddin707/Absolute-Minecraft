@@ -2555,11 +2555,24 @@ def scan_mod_paths(
             ))
 
     # ------------------------------------------------------------------
-    # 5g. Horizon Engine Load Blockers: plain asset/data paths & entity template attributes
+    # 5g. Horizon Engine Load Blockers: plain paths, content fence namespaces, & entity templates/attrs
     # ------------------------------------------------------------------
     if hmod_dir and hmod_dir.is_dir():
         plain_path_re = re.compile(r"^[a-z0-9_./-]+$")
         bad_plain: list[str] = []
+        bad_fence: list[str] = []
+        allowed_mod_ns: set[str] = set(namespaces)
+        toml_f = hmod_dir / "horizon-mod.toml"
+        if toml_f.is_file():
+            try:
+                import tomllib as _tomllib
+                tcfg = _tomllib.loads(toml_f.read_text("utf-8"))
+                if tcfg.get("id"):
+                    allowed_mod_ns.add(str(tcfg["id"]))
+                for n_it in (tcfg.get("namespaces") or []):
+                    allowed_mod_ns.add(str(n_it))
+            except Exception:
+                pass
         for sub_name in ("assets", "data"):
             sub_dir = hmod_dir / sub_name
             if not sub_dir.is_dir():
@@ -2569,6 +2582,27 @@ def scan_mod_paths(
                     rel_p = fp.relative_to(hmod_dir).as_posix()
                     if not plain_path_re.match(rel_p):
                         bad_plain.append(rel_p)
+                    # Mirror `crates/horizon-mod-package/src/content.rs:80-106` content fence!
+                    sub_rel = fp.relative_to(sub_dir).as_posix()
+                    if "/" in sub_rel and allowed_mod_ns:
+                        f_ns, f_rest = sub_rel.split("/", 1)
+                        fence_ok = (
+                            f_ns in allowed_mod_ns
+                            or (sub_name == "data" and f_ns in ("minecraft", "c") and f_rest.startswith("tags/"))
+                            or (sub_name == "assets" and f_ns == "minecraft" and f_rest.startswith("atlases/"))
+                            or (
+                                sub_name == "data"
+                                and f_ns == "horizon"
+                                and bool(re.fullmatch(r"tags/block/villager_secondary_poi/[a-z0-9_]+\.json", f_rest))
+                            )
+                            or (
+                                sub_name == "data"
+                                and f_ns in ("neoforge", "forge")
+                                and f_rest == "loot_modifiers/global_loot_modifiers.json"
+                            )
+                        )
+                        if not fence_ok:
+                            bad_fence.append(rel_p)
         if bad_plain:
             checks.append(CheckItem(
                 id="files:plain_paths",
@@ -2581,8 +2615,53 @@ def scan_mod_paths(
                 detail="Các file chứa ký tự đặc biệt (dấu nháy ', khoảng trắng, chữ HOA) làm Horizon bỏ qua toàn bộ gói mod.",
                 suggestion="Đổi tên file về chữ thường không dấu/không nháy đơn (vd: devil's_hole_pupfish.txt -> devils_hole_pupfish.txt).",
             ))
+        if bad_fence:
+            checks.append(CheckItem(
+                id="files:content_fence",
+                category="files",
+                status="fail",
+                title=f"Vi phạm Content Fence namespace (Horizon sẽ từ chối nạp toàn bộ mod!): {len(bad_fence)} file",
+                java_val=f"Chỉ cho phép namespace {sorted(allowed_mod_ns)}, tags vanilla/c, atlases, hoặc global_loot_modifiers.json",
+                rust_val=", ".join(bad_fence[:5]) + (" ..." if len(bad_fence) > 5 else ""),
+                location=bad_fence[0],
+                detail="`horizon-mod-package/src/content.rs` từ chối toàn bộ mod nếu có file nằm ngoài namespace khai báo trong `horizon-mod.toml` (vd: `data/neoforge/data_maps/...`).",
+                suggestion="Chuyển file vào namespace của mod trong `horizon-mod.toml` (vd: `data/<ns>/data_maps/...`) hoặc xóa file NeoForge không dùng.",
+            ))
 
-        # Validate every entity_type/*.json attribute against prepared 26.3 entity-types.json template
+        # Validate every horizon/item/*.json against Horizon's strict `#[serde(deny_unknown_fields)]` schema
+        ALLOWED_ITEM_FIELDS = {
+            "template", "max_stack_size", "rarity", "components",
+            "crafting_remainder", "block", "arm_pose",
+        }
+        bad_item_fields: list[str] = []
+        for iid, (idoc, ipath) in sorted(horizon_items.items()):
+            if isinstance(idoc, dict):
+                unk = [k for k in idoc if k not in ALLOWED_ITEM_FIELDS]
+                if unk:
+                    bad_item_fields.append(f"{_rel_loc(ipath, hmod_dir)} ({', '.join(unk)})")
+        if bad_item_fields:
+            checks.append(CheckItem(
+                id="items:unknown_fields",
+                category="items",
+                status="fail",
+                title=f"horizon/item/*.json chứa trường lạ (Horizon sẽ từ chối nạp toàn bộ mod!): {len(bad_item_fields)} file",
+                java_val=f"Chỉ cho phép: {', '.join(sorted(ALLOWED_ITEM_FIELDS))}",
+                rust_val=", ".join(bad_item_fields[:5]) + (" ..." if len(bad_item_fields) > 5 else ""),
+                location=bad_item_fields[0].split(" (", 1)[0],
+                detail="`horizon-mod-package` dùng `#[serde(deny_unknown_fields)]` nên trường thừa như `spawns` làm từ chối toàn bộ mod.",
+                suggestion="Xóa các trường ngoài schema khỏi `data/<ns>/horizon/item/*.json`.",
+            ))
+
+        # Validate every entity_type/*.json template against Horizon's exact 7 ENTITY_TEMPLATES + 26.3 attributes
+        HORIZON_ENTITY_TEMPLATES = {
+            "minecraft:snowball",
+            "minecraft:cat",
+            "minecraft:parrot",
+            "minecraft:villager",
+            "minecraft:wandering_trader",
+            "minecraft:wolf",
+            "minecraft:zombie",
+        }
         et_templates: dict[str, set[str]] = {}
         local_hc = REPO_ROOT / ".local" / "horizon-client"
         if local_hc.is_dir():
@@ -2598,11 +2677,24 @@ def scan_mod_paths(
                     except Exception:
                         pass
                     break
-        if et_templates and horizon_entities:
+        if horizon_entities:
             for eid, (edoc, epath) in sorted(horizon_entities.items()):
                 if not isinstance(edoc, dict):
                     continue
                 tmpl = edoc.get("template") or ""
+                if tmpl and tmpl not in HORIZON_ENTITY_TEMPLATES:
+                    checks.append(CheckItem(
+                        id=f"entity:template_invalid:{eid}",
+                        category="entities",
+                        status="fail",
+                        title=f"entity_type/{eid}.json dùng template `{tmpl}` không được Horizon hỗ trợ (sẽ bỏ qua toàn bộ mod!)",
+                        java_val=f"Chỉ 7 template hợp lệ: {', '.join(sorted(HORIZON_ENTITY_TEMPLATES))}",
+                        rust_val=tmpl,
+                        location=_rel_loc(epath, hmod_dir),
+                        detail="`crates/horizon-mod-package/src/content.rs` `ENTITY_TEMPLATES` chỉ chấp nhận đúng 7 template gốc.",
+                        suggestion="Đổi `template` về 1 trong 7 template hợp lệ (vd: `minecraft:wolf` cho mob có `attack_damage`, `minecraft:parrot` cho `flying_speed`).",
+                    ))
+                    continue
                 allowed = et_templates.get(tmpl)
                 if allowed is None:
                     continue
@@ -2617,7 +2709,7 @@ def scan_mod_paths(
                         rust_val=", ".join(bad_attrs),
                         location=_rel_loc(epath, hmod_dir),
                         detail="Horizon từ chối khởi động nếu entity_type JSON gán attribute không có trên class template gốc.",
-                        suggestion="Đổi `template` sang mob hỗ trợ đủ attribute (vd: `minecraft:parrot` cho `flying_speed`, `minecraft:fox`/`minecraft:wolf` cho `attack_damage`).",
+                        suggestion="Đổi `template` sang mob hợp lệ hỗ trợ đủ attribute (vd: `minecraft:parrot` cho `flying_speed`, `minecraft:wolf`/`minecraft:zombie` cho `attack_damage`).",
                     ))
 
     # ------------------------------------------------------------------

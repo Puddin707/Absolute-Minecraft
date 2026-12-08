@@ -685,7 +685,7 @@ def port_single_content(
         egg_id = f"spawn_egg_{target_id}" if f"spawn_egg_{target_id}" in j_items_bp else f"{target_id}_spawn_egg"
         egg_json = hdir / "data" / ns / "horizon" / "item" / f"{egg_id}.json"
         if not egg_json.is_file():
-            _write_json(egg_json, {"template": "minecraft:wolf_spawn_egg", "spawns": f"{ns}:{target_id}"}, dry_run)
+            _write_json(egg_json, {"template": "minecraft:wolf_spawn_egg"}, dry_run)
             changes.append({"file": egg_json.relative_to(repo_root).as_posix(), "change": "Tạo Spawn Egg item JSON"})
         egg_tex_dst = hdir / "assets" / ns / "textures" / "item" / f"{egg_id}.png"
         has_egg_png = egg_tex_dst.is_file() or _copy_if_exists(
