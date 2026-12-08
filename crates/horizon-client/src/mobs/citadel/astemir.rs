@@ -2528,6 +2528,53 @@ pub fn anim_player_theri_claws(m: &Mob, s: &State, p: &mut Poses) {
     }
 }
 
+fn apply_astemir_bone_modifier(
+    p: &mut Poses,
+    bone: &str,
+    rot_deg: [f32; 3],
+    trans_blocks: [f32; 3],
+) {
+    let pose = p.get(bone);
+    pose[0] -= trans_blocks[0] * 16.0;
+    pose[1] -= trans_blocks[1] * 16.0;
+    pose[2] += trans_blocks[2] * 16.0;
+    pose[3] -= rot_deg[0].to_radians();
+    pose[4] -= rot_deg[1].to_radians();
+    pose[5] += rot_deg[2].to_radians();
+}
+
+/// Exact procedural sit modifier from `ArchieClient.makeSitAnimation`.
+fn make_sit_animation_archie(p: &mut Poses) {
+    apply_astemir_bone_modifier(p, "root", [0.0, 0.0, 0.0], [0.0, -0.25, 0.0]);
+    apply_astemir_bone_modifier(p, "LeftLeg", [65.0, 15.0, 0.0], [0.0, 0.0, 0.0]);
+    apply_astemir_bone_modifier(p, "RightLeg", [65.0, -15.0, 0.0], [0.0, 0.0, 0.0]);
+}
+
+/// Exact procedural sit modifier from `ObsidiceratopsClient.makeSitAnimation`.
+fn make_sit_animation_obsidiceratops(p: &mut Poses) {
+    apply_astemir_bone_modifier(p, "body", [5.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
+    for bone in ["left_leg1", "left_leg2"] {
+        apply_astemir_bone_modifier(p, bone, [30.0, 0.0, -75.0], [0.0, -0.7, 0.0]);
+    }
+    for bone in ["right_leg1", "right_leg2"] {
+        apply_astemir_bone_modifier(p, bone, [30.0, 0.0, 75.0], [0.0, -0.7, 0.0]);
+    }
+}
+
+/// Exact procedural sit modifier from `ChorusoatlClient.makeSitAnimation`.
+fn make_sit_animation_chorusoatl(p: &mut Poses) {
+    apply_astemir_bone_modifier(p, "body", [-22.0, 0.0, 0.0], [0.0, -0.5, 0.0]);
+    apply_astemir_bone_modifier(p, "neck1", [22.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
+    for bone in ["leg1", "leg2"] {
+        apply_astemir_bone_modifier(p, bone, [42.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
+    }
+    for bone in ["kee1", "kee2"] {
+        apply_astemir_bone_modifier(p, bone, [-40.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
+    }
+    apply_astemir_bone_modifier(p, "wing1", [0.0, -30.0, 0.0], [0.0, 0.0, 0.0]);
+    apply_astemir_bone_modifier(p, "wing2", [0.0, 30.0, 0.0], [0.0, 0.0, 0.0]);
+}
+
 fn hide_state_bones(m: &Mob, compiled: &CompiledAstemir, p: &mut Poses) {
     for bone in &compiled.default_hidden_bones {
         p.visible(bone, false);
@@ -2541,6 +2588,9 @@ fn hide_state_bones(m: &Mob, compiled: &CompiledAstemir, p: &mut Poses) {
             "saddle_body",
             "saddle_neck1",
             "saddle_neck2",
+            "bandage",
+            "bandage_neck",
+            "snaffle",
             "bone3",
             "harness",
             "harness_top",
@@ -2562,6 +2612,8 @@ fn hide_state_bones(m: &Mob, compiled: &CompiledAstemir, p: &mut Poses) {
             }
         }
         "ec_ad:coralosaur" => {
+            // Exact `CoralosaurClient.setupAnimations`: eyebrow visible only when unsaddled.
+            p.visible("eyebrow", !m.extra.saddled());
             if m.extra.flag {
                 for bone in [
                     "head_red_coral",
@@ -3334,6 +3386,10 @@ pub fn anim_archie(m: &Mob, s: &State, p: &mut Poses) {
         apply_astemir_anim(anim, t, w, &ctx, p);
     }
 
+    if m.extra.sitting {
+        make_sit_animation_archie(p);
+    }
+
     if let Some(look) = compiled.anims.get("look_at_target") {
         apply_astemir_anim(look, 0.0, 1.0, &ctx, p);
     }
@@ -3415,13 +3471,20 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
     }
 
     let action = sample_ec_ad_action(m, s);
+    let baby = m.is_baby();
     let action_clip = action.and_then(|(id, t, w)| {
         let name = match id {
             ec_ad_anim::OBSIDI_EAT => "eat",
             ec_ad_anim::OBSIDI_AGRO => "agro",
             ec_ad_anim::OBSIDI_ATTACK1 => "attack1",
             ec_ad_anim::OBSIDI_ATTACK1_MOVE => "attack1_move",
-            ec_ad_anim::OBSIDI_ATTACK2 => "attack2",
+            ec_ad_anim::OBSIDI_ATTACK2 => {
+                if baby {
+                    "attack1"
+                } else {
+                    "attack2"
+                }
+            }
             ec_ad_anim::OBSIDI_DRINK1 => "drink1",
             ec_ad_anim::OBSIDI_DRINK2 => "drink2",
             _ => return None,
@@ -3432,13 +3495,14 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
     let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
     let base_w = (1.0 - action_w).clamp(0.0, 1.0);
     let state = m.extra.ints[0];
+    let sitting = m.extra.sitting || state == ec_ad_anim::OBSIDI_SITTING;
 
     if base_w > 0.01 {
         if state == ec_ad_anim::OBSIDI_CHARGING
             && let Some(anim) = compiled.anims.get("charge")
         {
             apply_astemir_anim(anim, s.pos * 0.14 + age_sec * 0.4, base_w, &ctx, p);
-        } else if m.extra.sitting || state == ec_ad_anim::OBSIDI_SITTING {
+        } else if sitting {
             if let Some(anim) = compiled.anims.get("idle") {
                 apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
             }
@@ -3474,10 +3538,7 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
     } else {
         let st = anim_progress(m);
         if st.attack > 0.0
-            && let Some(anim) = compiled
-                .anims
-                .get("attack1")
-                .or_else(|| compiled.anims.get("attack2"))
+            && let Some(anim) = compiled.anims.get("attack1")
         {
             apply_astemir_anim(
                 anim,
@@ -3487,6 +3548,10 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
                 p,
             );
         }
+    }
+
+    if sitting {
+        make_sit_animation_obsidiceratops(p);
     }
 
     if !suppress_look {
@@ -3950,8 +4015,8 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
     });
     let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
     let base_w = (1.0 - action_w).clamp(0.0, 1.0);
-    let flying =
-        !m.extra.sitting && (m.extra.flag || state == ec_ad_anim::CHORUS_FLYING || !m.on_ground);
+    // Exact `ChorusoatlClient`: follow synced flying state (`isFlying()`), never raw `!m.on_ground`.
+    let flying = !m.extra.sitting && (m.extra.flag || state == ec_ad_anim::CHORUS_FLYING);
 
     if base_w > 0.01 {
         if flying {
@@ -4013,6 +4078,10 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
                 );
             }
         }
+    }
+
+    if m.extra.sitting {
+        make_sit_animation_chorusoatl(p);
     }
 
     // Periodic ambient blink overlay.
@@ -4772,5 +4841,103 @@ mod tests {
         assert!((loc.pose[0] - 0.0).abs() < 1e-4);
         assert!((loc.pose[1] - (-6.0)).abs() < 1e-4);
         assert!((loc.pose[2] - (-5.0)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn chorusoatl_hides_saddle_and_snaffle_bones_when_unsaddled() {
+        // Matches `ChorusoatlClient.SADDLE_BONES = { "saddle", "bandage_neck", "bandage", "snaffle" }`.
+        let compiled = chorusoatl_compiled(false);
+        let mut kind = crate::mobs::sensor_scan_tests::kind();
+        Arc::make_mut(&mut kind).id = "ec_ad:chorusoatl".to_owned();
+        let state = State {
+            pos: 0.0,
+            speed: 0.0,
+            age: 20.0,
+            y_rot: 0.0,
+            x_rot: 0.0,
+            swing: 0.0,
+            baby: false,
+            partial: 0.0,
+        };
+
+        let wild = Mob::new(1, kind.clone(), horizon_core::geometry::Vec3::ZERO, 0.0);
+        let mut wild_poses = Poses::new(&compiled.part);
+        anim_chorusoatl(&wild, &state, &mut wild_poses);
+        for bone in ["saddle", "bandage", "bandage_neck", "snaffle"] {
+            assert!(
+                wild_poses.is_hidden_named(bone),
+                "unsaddled chorusoatl must hide {bone}"
+            );
+        }
+
+        let mut saddled = Mob::new(2, kind, horizon_core::geometry::Vec3::ZERO, 0.0);
+        saddled.extra.set_saddled(true);
+        let mut saddled_poses = Poses::new(&compiled.part);
+        anim_chorusoatl(&saddled, &state, &mut saddled_poses);
+        for bone in ["saddle", "bandage", "bandage_neck", "snaffle"] {
+            assert!(
+                !saddled_poses.is_hidden_named(bone),
+                "saddled chorusoatl must show {bone}"
+            );
+        }
+    }
+
+    #[test]
+    fn archies_procedural_sit_and_coralosaur_eyebrow_match_java() {
+        let state = State {
+            pos: 0.0,
+            speed: 0.0,
+            age: 20.0,
+            y_rot: 0.0,
+            x_rot: 0.0,
+            swing: 0.0,
+            baby: false,
+            partial: 0.0,
+        };
+
+        // 1. Coralosaur eyebrow visible when unsaddled, hidden when saddled (`!entity.isSaddled()`).
+        let coral_c = coralosaur_compiled(false);
+        let mut c_kind = crate::mobs::sensor_scan_tests::kind();
+        Arc::make_mut(&mut c_kind).id = "ec_ad:coralosaur".to_owned();
+        let wild_coral = Mob::new(10, c_kind.clone(), horizon_core::geometry::Vec3::ZERO, 0.0);
+        let mut p_wild = Poses::new(&coral_c.part);
+        anim_coralosaur(&wild_coral, &state, &mut p_wild);
+        assert!(!p_wild.is_hidden_named("eyebrow"));
+        let mut sad_coral = Mob::new(11, c_kind, horizon_core::geometry::Vec3::ZERO, 0.0);
+        sad_coral.extra.set_saddled(true);
+        let mut p_sad = Poses::new(&coral_c.part);
+        anim_coralosaur(&sad_coral, &state, &mut p_sad);
+        assert!(p_sad.is_hidden_named("eyebrow"));
+
+        // 2. Archie procedural sit lowers root by 0.25 blocks (+4px Y-down) and folds legs.
+        let archie_c = archie_compiled();
+        let mut a_kind = crate::mobs::sensor_scan_tests::kind();
+        Arc::make_mut(&mut a_kind).id = "ec_ad:archie".to_owned();
+        let mut archie = Mob::new(12, a_kind, horizon_core::geometry::Vec3::ZERO, 0.0);
+        let mut p_stand = Poses::new(&archie_c.part);
+        anim_archie(&archie, &state, &mut p_stand);
+        archie.extra.sitting = true;
+        let mut p_sit = Poses::new(&archie_c.part);
+        anim_archie(&archie, &state, &mut p_sit);
+        assert!((p_sit.get("root")[1] - p_stand.get("root")[1] - 4.0).abs() < 1e-3);
+        assert!((p_sit.get("LeftLeg")[3] - p_stand.get("LeftLeg")[3]).abs() > 1.0);
+
+        // 3. Chorusoatl does not flicker to flight clip purely from `!on_ground`, and lowers body when sitting.
+        let ch_c = chorusoatl_compiled(false);
+        let mut ch_kind = crate::mobs::sensor_scan_tests::kind();
+        Arc::make_mut(&mut ch_kind).id = "ec_ad:chorusoatl".to_owned();
+        let mut ch = Mob::new(13, ch_kind, horizon_core::geometry::Vec3::ZERO, 0.0);
+        ch.on_ground = true;
+        let mut p_ground = Poses::new(&ch_c.part);
+        anim_chorusoatl(&ch, &state, &mut p_ground);
+        ch.on_ground = false;
+        let mut p_hop = Poses::new(&ch_c.part);
+        anim_chorusoatl(&ch, &state, &mut p_hop);
+        assert!((p_hop.get("wing1")[5] - p_ground.get("wing1")[5]).abs() < 1e-4);
+        ch.on_ground = true;
+        ch.extra.sitting = true;
+        let mut p_ch_sit = Poses::new(&ch_c.part);
+        anim_chorusoatl(&ch, &state, &mut p_ch_sit);
+        assert!((p_ch_sit.get("body")[1] - p_ground.get("body")[1] - 8.0).abs() < 1e-3);
     }
 }

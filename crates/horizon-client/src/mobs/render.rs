@@ -2839,6 +2839,19 @@ pub fn held_item_transform(
     data: &MobData,
     left: bool,
 ) -> Option<glam::Mat4> {
+    // Archie's Dinosaurs `ArchieClient` `ItemLayer`: main/offhand held items on `RightArm` / `LeftArm`.
+    if m.kind.id == "ec_ad:archie" {
+        let base = base_transform(m, alpha, camera);
+        let (model, poses, _) = posed_body(m, alpha, data);
+        let arm_bone = if left { "LeftArm" } else { "RightArm" };
+        let arm = part_matrix(&model, base, &poses, arm_bone, 0.0)?;
+        let tx = if left { 0.0625 } else { -0.0625 };
+        return Some(
+            arm * glam::Mat4::from_rotation_x((-90.0_f32).to_radians())
+                * glam::Mat4::from_rotation_y(PI)
+                * glam::Mat4::from_translation(glam::Vec3::new(tx, 0.125, -0.625)),
+        );
+    }
     // Alex's Mobs `LayerCrowItem`: held item in the crow's beak (`root -> body -> head`).
     if m.kind.id == "alexsmobs:crow" {
         if left {

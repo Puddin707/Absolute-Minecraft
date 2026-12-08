@@ -5978,7 +5978,7 @@ impl Game<'_> {
                     );
                     amount *= if is_sculk { 4.0 } else { 2.0 };
                 }
-                // Archie's Dinosaurs multipart weak-spot hit detection (`AskShooterIfHitBone` / `PopZitMessage`):
+                // Archie's Dinosaurs multipart weak-spot hit detection (`AskShooterIfHitBoneMessage` / `PopZitMessage`):
                 // - Arrow bone-raytest against Sculksaur's 14 wart bones (6 groups) pops the struck wart group.
                 // - `#ec_ad:hurts_combat_sculksaur_extra` (`ec_ad:ooze_tipped_arrow`) deals 5× vs non-enraged combat Sculksaur.
                 // - Hitting large dinosaurs in the head zone deals +25% headshot bonus.
@@ -6063,7 +6063,9 @@ impl Game<'_> {
                                     &*a.pickup_item.item == "minecraft:spectral_arrow"
                                 });
                                 let direct = horizon_client::advancements::EntityView {
-                                    kind: if spectral {
+                                    kind: if is_ooze_arrow {
+                                        "ec_ad:pus_tipped_arrow"
+                                    } else if spectral {
                                         "minecraft:spectral_arrow"
                                     } else {
                                         "minecraft:arrow"

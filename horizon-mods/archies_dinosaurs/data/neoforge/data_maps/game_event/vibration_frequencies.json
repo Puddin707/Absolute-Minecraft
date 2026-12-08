@@ -1,0 +1,16 @@
+{
+  "values": {
+    "ec_ad:pus_arrow_aggro": {
+      "frequency": 8
+    },
+    "ec_ad:sculkraptor_nest_aggro": {
+      "frequency": 15
+    },
+    "ec_ad:sculksaur_armor_distraction": {
+      "frequency": 4
+    },
+    "ec_ad:tracker_aggro": {
+      "frequency": 8
+    }
+  }
+}

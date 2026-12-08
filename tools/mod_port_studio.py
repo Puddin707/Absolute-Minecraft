@@ -7,19 +7,22 @@ and AI agents (fast CLI / JSON mode):
   python tools/mod_port_studio.py serve [--port 8765] [--no-open]
   python tools/mod_port_studio.py scan <mod_id> [--java <jar_or_dir>] [--json [out.json]]
   python tools/mod_port_studio.py xray <jar_or_dir> [--out <report.json>]
-  python tools/mod_port_studio.py scaffold <jar_or_dir> --mod-id <id> --out <dir>
+  python tools/mod_port_studio.py scaffold <jar_or_dir> --mod-id <id> --out <dir> [--with-resources]
+  python tools/mod_port_studio.py selftest
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import http.server
 import json
 import os
 import re
 import shutil
 import socketserver
+import struct
 import subprocess
 import sys
 import tempfile
@@ -39,6 +42,18 @@ if os.name == "nt":
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from studio import live_game as studio_live  # noqa: E402
+from studio import pillars as studio_pillars  # noqa: E402
+from studio import visuals as studio_visuals  # noqa: E402
+from studio import workbench as studio_workbench  # noqa: E402
+from studio.ui_v5 import DASHBOARD_HTML_V5  # noqa: E402
+
+_BP_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+_SCAN_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 
 # Known mod configurations in this repo (new mods in horizon-mods/* are also auto-discovered).
 KNOWN_MODS: dict[str, dict[str, Any]] = {
@@ -60,6 +75,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/mobs/species.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
             "crates/horizon-client/src/mobs/citadel/astemir.rs",
+            "crates/horizon-client/src/mobs/render.rs",
             "crates/horizon-client/src/mobs/ai.rs",
             "crates/horizon-client/src/game.rs",
         ],
@@ -76,6 +92,8 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack1.rs",
             "crates/horizon-client/src/mobs/species.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
+            "crates/horizon-client/src/mobs/citadel/pack1_ai.rs",
+            "crates/horizon-client/src/mobs/citadel/pack1_models.rs",
         ],
     },
     "artifacts": {
@@ -120,9 +138,69 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "display_name": "Curios",
         "namespaces": ["curios"],
         "horizon_mod_dir": "horizon-mods/curios",
-        "java_path": None,
+        "java_path": ".local/curios-java",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_curios.rs",
+            "crates/horizon-client/src/game/network/curios_sync.rs",
+            "crates/horizon-protocol/src/curios_sync.rs",
+        ],
+    },
+    "carryon": {
+        "display_name": "Carry On",
+        "namespaces": ["carryon"],
+        "horizon_mod_dir": None,
+        "java_path": ".local/carryon-java",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_carry_on.rs",
+        ],
+    },
+    "jei": {
+        "display_name": "Just Enough Items (JEI)",
+        "namespaces": ["jei"],
+        "horizon_mod_dir": None,
+        "java_path": ".local/jei-java",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_jei.rs",
+            "crates/horizon-client/src/game/modding/native_panel.rs",
+            "crates/horizon-client/src/game/modding/native_panel_recipes.rs",
+            "crates/horizon-client-render/src/jei_sprites.rs",
+        ],
+    },
+    "jei_structures": {
+        "display_name": "JEI Structures",
+        "namespaces": ["jei_structures"],
+        "horizon_mod_dir": None,
+        "java_path": ".local/jei-structures-java",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_jei.rs",
+        ],
+    },
+    "jei_biome": {
+        "display_name": "JEI Biome",
+        "namespaces": ["jei_biome"],
+        "horizon_mod_dir": None,
+        "java_path": ".local/jei-biome-java",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_jei.rs",
+        ],
+    },
+    "jei_enchant": {
+        "display_name": "JEI Enchant (Universal Enchantment Info)",
+        "namespaces": ["uei"],
+        "horizon_mod_dir": None,
+        "java_path": ".local/jei-enchant-java",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_jei.rs",
+            "crates/horizon-client/src/game/modding/builtin_ench_desc.rs",
+        ],
+    },
+    "enchdesc": {
+        "display_name": "Enchantment Descriptions",
+        "namespaces": ["enchdesc"],
+        "horizon_mod_dir": None,
+        "java_path": ".local/enchantment-descriptions-java",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_ench_desc.rs",
         ],
     },
 }
@@ -190,11 +268,70 @@ INTERMEDIARY_EFFECT_CATEGORY = {
     "NEUTRAL": "neutral",
 }
 
+# Fabric Intermediary method names -> Mojmap behavioral hook names (for Behavior Ledger)
+INTERMEDIARY_METHODS: dict[str, str] = {
+    "method_6007": "aiStep",
+    "method_5773": "tick",
+    "method_5992": "mobInteract",
+    "method_6121": "doHurtTarget",
+    "method_5643": "hurt",
+    "method_5959": "registerGoals",
+    "method_6091": "travel",
+    "method_5943": "finalizeSpawn",
+    "method_5613": "getBreedOffspring",
+    "method_6481": "isFood",
+    "method_5957": "canAttack",
+    "method_6078": "die",
+    "method_6108": "tickDeath",
+    "method_5753": "fireImmune",
+    "method_7836": "use",
+    "method_7884": "useOn",
+    "method_7852": "onUseTick",
+    "method_7840": "releaseUsing",
+    "method_7873": "hurtEnemy",
+    "method_7888": "inventoryTick",
+    "method_7885": "canAttackBlock",
+    "method_55766": "useWithoutItem",
+    "method_55765": "useItemOn",
+    "method_9514": "randomTick",
+    "method_9591": "stepOn",
+    "method_9548": "entityInside",
+    "method_9612": "neighborChanged",
+    "method_9536": "onRemove",
+}
+
+BEHAVIOR_METHOD_NAMES: set[str] = set(INTERMEDIARY_METHODS.values()) | {
+    "tick", "aiStep", "customServerAiStep", "registerGoals", "mobInteract",
+    "doHurtTarget", "hurt", "hurtServer", "travel", "finalizeSpawn",
+    "getBreedOffspring", "isFood", "canAttack", "die", "tickDeath",
+    "createAttributes", "fireImmune", "canStart", "canUse", "start",
+    "use", "useOn", "onUseTick", "releaseUsing", "hurtEnemy", "inventoryTick",
+    "canAttackBlock", "finishUsingItem", "interactLivingEntity",
+    "useWithoutItem", "useItemOn", "randomTick", "stepOn", "entityInside",
+    "neighborChanged", "onRemove", "onPlace", "fallOn", "attack",
+}
+
+# Safe allowlisted Rust build/test presets callable from the Local Web Dashboard
+SAFE_RUST_PRESETS: dict[str, dict[str, Any]] = {
+    "check_client": {
+        "label": "cargo check -p horizon-client",
+        "cmd": ["cargo", "check", "-p", "horizon-client"],
+    },
+    "test_species": {
+        "label": "cargo test -p horizon-client-lib --lib mobs::species",
+        "cmd": ["cargo", "test", "-p", "horizon-client-lib", "--lib", "mobs::species"],
+    },
+    "test_armor": {
+        "label": "cargo test -p horizon-client-lib --lib mobs::armor",
+        "cmd": ["cargo", "test", "-p", "horizon-client-lib", "--lib", "mobs::armor"],
+    },
+}
+
 
 @dataclass
 class CheckItem:
     id: str
-    category: str  # sounds | particles | blocks | items | entities | effects | files | mixins | code
+    category: str  # sounds | particles | blocks | items | entities | effects | files | mixins | code | ...
     status: str    # pass | fail | warn | info
     title: str
     java_val: str = ""
@@ -202,6 +339,11 @@ class CheckItem:
     location: str = ""
     detail: str = ""
     suggestion: str = ""
+    icon: str = ""        # Optional URL to pixelated PNG / SVG icon (Rust/Horizon side)
+    icon_java: str = ""   # Optional URL to Java reference icon (side-by-side visual diff)
+    model3d: str = ""     # Optional entity/model stem for 1-click 3D Model + Animation Viewer
+    audio: str = ""       # Optional .ogg URL for inline audio preview
+    fix_action: str = ""  # Optional safe 1-click Auto-Fix action key
 
 
 def find_javap() -> str | None:
@@ -348,20 +490,41 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
     try:
         blueprint: dict[str, Any] = {
             "source_path": str(java_root),
+            "source_mode": "resources_only",
             "namespaces": list(namespaces),
             "data_files": {},
             "asset_files": {},
             "sounds_json": {},
             "particles": {},
+            "vanilla_particles": {},
+            "java_lang_en": {},
             "mixins": [],
             "class_count": 0,
             "class_groups": {},
             "mob_effects": {},
             "blocks": {},
             "items": {},
+            "food_items": {},
             "weapons": {},
             "armors": {},
             "entities": {},
+            "registered_entities": [],
+            "entity_hitboxes": {},
+            "spawn_eggs": {},
+            "entity_behaviors": {},
+            "behaviors": [],
+            "item_model_textures": {},
+            "png_hashes": {},
+            "astemir_models": {},
+            "geckolib_models": {},
+            "geckolib_animations": {},
+            "geckolib_used_clips": {},
+            "citadel_animations": {},
+            "citadel_timings": {},
+            "client_render_rules": {},
+            "action_states": {},
+            "climb_rules": [],
+            "anim_engines": [],
         }
 
         # 1. Find resource roots (works for both extracted jar and Gradle repo)
@@ -445,8 +608,114 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                                 )
                                 if ident:
                                     blueprint["particles"][ident] = pf.relative_to(ad).as_posix()
+                                elif isinstance(pdata, dict) and isinstance(pdata.get("textures"), list):
+                                    # Standard Minecraft vanilla particle definition (`{"textures": ["ns:frame_0", ...]}`)
+                                    blueprint["vanilla_particles"][f"{ns}:{pf.stem}"] = {
+                                        "textures": [str(t) for t in pdata["textures"]],
+                                        "file": pf.relative_to(ad).as_posix(),
+                                    }
                             except Exception:
                                 pass
+                    jlang = ad / "lang" / "en_us.json"
+                    if jlang.is_file():
+                        try:
+                            jld = json.loads(jlang.read_text("utf-8-sig"))
+                            if isinstance(jld, dict):
+                                for lk, lv in jld.items():
+                                    if isinstance(lv, str):
+                                        blueprint["java_lang_en"][lk] = lv
+                        except Exception:
+                            pass
+                    # v3: Hash all Java PNG textures + index models/item/*.json textures + parse .astemirmodel binaries
+                    tdir = ad / "textures"
+                    if tdir.is_dir():
+                        for tf in tdir.rglob("*.png"):
+                            try:
+                                raw = tf.read_bytes()
+                                rel_t = tf.relative_to(tdir).as_posix()
+                                blueprint["png_hashes"][f"{ns}/{rel_t}"] = [
+                                    hashlib.sha256(raw).hexdigest()[:16],
+                                    len(raw),
+                                ]
+                            except Exception:
+                                pass
+                    imdir = ad / "models" / "item"
+                    if imdir.is_dir():
+                        for imf in imdir.glob("*.json"):
+                            try:
+                                mdoc = json.loads(imf.read_text("utf-8-sig"))
+                                texs = mdoc.get("textures") if isinstance(mdoc, dict) else None
+                                layer0 = texs.get("layer0") if isinstance(texs, dict) else None
+                                has_layer1 = isinstance(texs.get("layer1"), str) if isinstance(texs, dict) else False
+                                alt_hashes: list[str] = []
+                                if isinstance(mdoc, dict) and isinstance(mdoc.get("overrides"), list):
+                                    for ov in mdoc["overrides"]:
+                                        ov_model = ov.get("model") if isinstance(ov, dict) else None
+                                        if not isinstance(ov_model, str):
+                                            continue
+                                        ov_ns, ov_path = ov_model.split(":", 1) if ":" in ov_model else (ns, ov_model)
+                                        ov_file = ad / "models" / f"{ov_path}.json" if ov_ns == ns else None
+                                        if ov_file and ov_file.is_file():
+                                            ov_doc, _ = _read_json_safe(ov_file)
+                                            ov_texs = ov_doc.get("textures") if isinstance(ov_doc, dict) and isinstance(ov_doc.get("textures"), dict) else {}
+                                            for ov_tex in ov_texs.values():
+                                                if isinstance(ov_tex, str) and ":" in ov_tex:
+                                                    ons, opath = ov_tex.split(":", 1)
+                                                    oclean = opath[:-4] if opath.endswith(".png") else opath
+                                                    oh = blueprint["png_hashes"].get(f"{ons}/{oclean}.png")
+                                                    if oh and oh[0] not in alt_hashes:
+                                                        alt_hashes.append(oh[0])
+                                if isinstance(layer0, str) and ":" in layer0:
+                                    lns, lpath = layer0.split(":", 1)
+                                    lclean = lpath[:-4] if lpath.endswith(".png") else lpath
+                                    hinfo = blueprint["png_hashes"].get(f"{lns}/{lclean}.png")
+                                    blueprint["item_model_textures"][f"{ns}:{imf.stem}"] = {
+                                        "texture_ref": layer0,
+                                        "sha256": hinfo[0] if hinfo else None,
+                                        "size": hinfo[1] if hinfo else None,
+                                        "has_layer1": has_layer1,
+                                        "alt_hashes": alt_hashes,
+                                    }
+                            except Exception:
+                                pass
+                    emdir = ad / "models" / "entity"
+                    if emdir.is_dir():
+                        for amf in emdir.glob("*.astemirmodel"):
+                            parsed_am = _parse_astemirmodel_bytes(amf.read_bytes())
+                            if parsed_am is not None:
+                                blueprint["astemir_models"][f"{ns}:{amf.stem}"] = parsed_am
+                    # v4: Parse GeckoLib / AzureLib `assets/<ns>/geo/**/*.geo.json` & `animations/**/*.animation.json`
+                    gdir = ad / "geo"
+                    if gdir.is_dir():
+                        for gf in gdir.rglob("*.json"):
+                            gdoc, _ = _read_json_safe(gf)
+                            if isinstance(gdoc, dict):
+                                bones: list[str] = []
+                                for geom in gdoc.get("minecraft:geometry", []) if isinstance(gdoc.get("minecraft:geometry"), list) else []:
+                                    if isinstance(geom, dict) and isinstance(geom.get("bones"), list):
+                                        bones.extend(b["name"] for b in geom["bones"] if isinstance(b, dict) and isinstance(b.get("name"), str))
+                                stem = gf.name.replace(".geo.json", "").replace(".json", "")
+                                blueprint["geckolib_models"][f"{ns}:{stem}"] = {
+                                    "file": gf.relative_to(ad).as_posix(),
+                                    "bones": sorted(set(bones)),
+                                }
+                    adir = ad / "animations"
+                    if adir.is_dir():
+                        for af in adir.rglob("*.animation.json"):
+                            adoc, _ = _read_json_safe(af)
+                            if isinstance(adoc, dict) and isinstance(adoc.get("animations"), dict):
+                                stem = af.name.replace(".animation.json", "")
+                                clips: dict[str, dict[str, Any]] = {}
+                                for aname, adef in adoc["animations"].items():
+                                    if isinstance(adef, dict):
+                                        clips[aname] = {
+                                            "length_ticks": round(float(adef.get("animation_length", 0.0)) * 20.0, 1),
+                                            "loop": str(adef.get("loop", "")),
+                                        }
+                                blueprint["geckolib_animations"][f"{ns}:{stem}"] = {
+                                    "file": af.relative_to(ad).as_posix(),
+                                    "animations": clips,
+                                }
             # Mixin configs
             for mf in rr.glob("*mixin*.json"):
                 try:
@@ -463,50 +732,122 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                 except Exception:
                     pass
 
-        # 3. Class / source census + targeted bytecode extraction
+        # 3. Class / source census + targeted bytecode OR .java source extraction
         class_files = sorted(work_root.rglob("*.class"))
-        # Filter out third-party shaded libs if mod's own package is detectable
         mod_classes = [c for c in class_files if "META-INF" not in c.parts]
-        blueprint["class_count"] = len(mod_classes)
-
         groups: dict[str, int] = {}
-        interesting: list[Path] = []
-        for cf in mod_classes:
-            name = cf.stem
-            parts_lower = [p.lower() for p in cf.parts]
-            if any("mixin" in p for p in parts_lower):
-                grp = "mixin"
-            elif any(p in ("entity", "mob", "projectile") for p in parts_lower):
-                grp = "entity"
-            elif any(p in ("block", "blocks") for p in parts_lower):
-                grp = "block"
-            elif any(p in ("item", "items", "weapon", "armor") for p in parts_lower):
-                grp = "item"
-            elif any(p in ("effect", "effects") for p in parts_lower):
-                grp = "effect"
-            elif any(p in ("network", "networking", "packet", "message") for p in parts_lower):
-                grp = "networking"
-            elif any(p in ("client", "render", "renderer", "model", "screen", "gui") for p in parts_lower):
-                grp = "client"
-            elif any(p in ("worldgen", "structure", "feature") for p in parts_lower):
-                grp = "worldgen"
-            else:
-                grp = "other"
-            groups[grp] = groups.get(grp, 0) + 1
 
-            # Pick key registry & stat classes for fast bytecode inspection (~30-50 classes -> <2s!)
-            if "$" not in name and (
-                re.search(r"(Blocks|Items|EntityTypes|MobEffects|SoundEvents|Particles|ArmorMaterials)$", name)
-                or re.search(r"(MobEffect|Effect)[A-Z]", name)
-                or name.endswith(("ArmorItem", "WeaponItem", "MaceItem", "ScytheItem", "ClawsItem", "BowItem", "HornItem", "BookItem", "EggItem", "Entity"))
-                or name in ("ADWeaponItem", "ADArmorItem", "AmberOre", "AmberLampBlock", "TotemBlock")
-            ):
-                interesting.append(cf)
-        blueprint["class_groups"] = groups
+        if mod_classes:
+            blueprint["source_mode"] = "bytecode"
+            blueprint["class_count"] = len(mod_classes)
+            interesting: list[Path] = []
+            extra_behaviors: dict[str, dict[str, Any]] = {}
+            for cf in mod_classes:
+                name = cf.stem
+                grp = _classify_java_path(cf)
+                groups[grp] = groups.get(grp, 0) + 1
+                if "$" not in name:
+                    if (
+                        re.search(r"(Blocks|Items|EntityTypes|MobEffects|SoundEvents|Particles|ArmorMaterials)$", name)
+                        or re.search(r"(MobEffect|Effect)[A-Z]", name)
+                        or name.endswith((
+                            "ArmorItem", "WeaponItem", "MaceItem", "ScytheItem", "ClawsItem",
+                            "BowItem", "HornItem", "BookItem", "EggItem", "Entity", "Block",
+                            "Client", "Actions", "ClimbController", "Model", "Renderer",
+                        ))
+                        or name.startswith(("Entity", "Model", "Render"))
+                        or name in ("ADWeaponItem", "ADArmorItem", "AmberOre", "AmberLampBlock", "TotemBlock")
+                    ):
+                        interesting.append(cf)
+                    # Track AI Goals & Network Packets in Behavior Ledger without heavy javap on every class
+                    if (name.endswith(("Goal", "Behavior")) or (grp == "entity" and "goal" in name.lower())) and not name.startswith(("Abstract", "Base")):
+                        extra_behaviors[name] = {
+                            "kind": "ai_goal",
+                            "class_name": name,
+                            "methods": [],
+                            "file": cf.relative_to(work_root).as_posix(),
+                        }
+                    elif grp == "networking" and name.endswith(("Packet", "Message", "Payload", "S2C", "C2S")) and not name.startswith(("Abstract", "Base")):
+                        extra_behaviors[name] = {
+                            "kind": "network",
+                            "class_name": name,
+                            "methods": [],
+                            "file": cf.relative_to(work_root).as_posix(),
+                        }
+            blueprint["class_groups"] = groups
 
-        if javap_bin and interesting:
-            dis = run_javap_batch(javap_bin, interesting)
-            _parse_java_bytecode_facts(dis, blueprint)
+            if javap_bin and interesting:
+                dis = run_javap_batch(javap_bin, interesting)
+                _parse_java_bytecode_facts(dis, blueprint, work_root)
+
+            seen_b = {b["class_name"] for b in blueprint["behaviors"]}
+            for bname, binfo in sorted(extra_behaviors.items()):
+                if bname not in seen_b:
+                    blueprint["behaviors"].append(binfo)
+        else:
+            java_files = sorted(
+                p for p in work_root.rglob("*.java")
+                if not any(part in ("build", "test", "generated", ".gradle", "out") for part in p.parts)
+            )
+            if java_files:
+                blueprint["source_mode"] = "source"
+                blueprint["class_count"] = len(java_files)
+                for jf in java_files:
+                    grp = _classify_java_path(jf)
+                    groups[grp] = groups.get(grp, 0) + 1
+                blueprint["class_groups"] = groups
+                _parse_java_source_facts(java_files, blueprint, work_root)
+
+        # Clean up non-ID keys (e.g. PascalCase class names from bytecode item helpers)
+        blueprint["items"] = {k: v for k, v in blueprint["items"].items() if re.match(r"^[a-z0-9_]+$", k)}
+        # Enrich dynamically loop-registered blocks (`blockstates/*.json`) & items (`models/item/*.json` backed by `item.<ns>.<id>` in en_us.json)
+        # e.g. Balm DiscriminatedBlocks/DiscriminatedItems in Waystones, end_pirate_* in Alex's Mobs, all 26 blocks in Archie's Dinosaurs!
+        lang_en = blueprint.get("lang_en") or {}
+        for af in blueprint.get("asset_files") or []:
+            if "/blockstates/" in af and af.endswith(".json"):
+                tail = af.split("/blockstates/", 1)[1]
+                if "/" not in tail:
+                    bid = tail[:-5]
+                    if re.match(r"^[a-z0-9_]+$", bid) and bid not in blueprint["blocks"]:
+                        blueprint["blocks"][bid] = {"class": "blockstates"}
+            elif "/items/" in af and af.endswith(".json"):
+                ns_part, tail = af.split("/items/", 1)
+                if "/" not in tail:
+                    iid = tail[:-5]
+                    if (
+                        re.match(r"^[a-z0-9_]+$", iid)
+                        and iid not in blueprint["items"]
+                        and iid not in blueprint["blocks"]
+                    ):
+                        blueprint["items"][iid] = {"class": "items_def"}
+            elif "/models/item/" in af and af.endswith(".json"):
+                ns_part, tail = af.split("/models/item/", 1)
+                if "/" not in tail:
+                    iid = tail[:-5]
+                    if (
+                        re.match(r"^[a-z0-9_]+$", iid)
+                        and iid not in blueprint["items"]
+                        and iid not in blueprint["blocks"]
+                        and f"item.{ns_part}.{iid}" in lang_en
+                    ):
+                        blueprint["items"][iid] = {"class": "models/item"}
+        if not blueprint["registered_entities"] and blueprint["entities"]:
+            blueprint["registered_entities"] = sorted(
+                k for k in blueprint["entities"] if re.match(r"^[a-z0-9_]+$", k) and not k.endswith("_part")
+            )
+        else:
+            blueprint["registered_entities"] = sorted(set(blueprint["registered_entities"]))
+
+        # Auto-detect animation engines used by this mod
+        engines: list[str] = []
+        if blueprint["astemir_models"] or blueprint["action_states"]:
+            engines.append("astemirlib")
+        if blueprint["citadel_animations"] or any(r.get("engine") == "citadel" for r in blueprint["client_render_rules"].values()):
+            engines.append("citadel")
+        if blueprint["geckolib_models"] or blueprint["geckolib_animations"] or blueprint["geckolib_used_clips"] or any(r.get("engine") == "geckolib" for r in blueprint["client_render_rules"].values()):
+            engines.append("geckolib")
+        blueprint["anim_engines"] = engines
+        blueprint["pillars"] = studio_pillars.extract_universal_pillars(work_root, blueprint["namespaces"], blueprint)
 
         return blueprint
     finally:
@@ -514,9 +855,408 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
             tmp_dir.cleanup()
 
 
-def _parse_java_bytecode_facts(dis: dict[Path, str], bp: dict[str, Any]) -> None:
+def _parse_astemirmodel_bytes(data: bytes) -> dict[str, Any] | None:
+    """Parse binary ASTEMIR-MODEL-1 file: embedded PNG hashes/sizes + animation clips & lengths."""
+    if not data.startswith(b"ASTEMIR-MODEL-1"):
+        return None
+    try:
+        off = 15
+        ntex = struct.unpack_from("<I", data, off)[0]
+        off += 4
+        emb_tex: dict[str, list[Any]] = {}
+        for _ in range(ntex):
+            nlen = struct.unpack_from("<I", data, off)[0]
+            off += 4
+            name = data[off:off + nlen].decode("utf-8", errors="replace")
+            off += nlen
+            dlen = struct.unpack_from("<I", data, off)[0]
+            off += 4
+            tbytes = data[off:off + dlen]
+            off += dlen
+            emb_tex[name] = [hashlib.sha256(tbytes).hexdigest()[:16], dlen]
+        jlen = struct.unpack_from("<I", data, off)[0]
+        off += 4
+        jdoc = json.loads(data[off:off + jlen].decode("utf-8"))
+        anims_raw = jdoc.get("animations", {})
+        anims_out: dict[str, dict[str, Any]] = {}
+        if isinstance(anims_raw, list):
+            for a in anims_raw:
+                if isinstance(a, dict) and isinstance(a.get("name"), str):
+                    anims_out[a["name"]] = {
+                        "length_ticks": round(float(a.get("length", 0.0)) * 20.0, 1),
+                        "loop": str(a.get("loop", "")),
+                    }
+        elif isinstance(anims_raw, dict):
+            for aname, ad in anims_raw.items():
+                if isinstance(ad, dict):
+                    anims_out[aname] = {
+                        "length_ticks": round(float(ad.get("length", 0.0)) * 20.0, 1),
+                        "loop": str(ad.get("loop", "")),
+                    }
+        bones = [b.get("name") for b in jdoc.get("bones", []) if isinstance(b, dict) and b.get("name")]
+        return {
+            "embedded_textures": emb_tex,
+            "animations": anims_out,
+            "bone_count": len(bones),
+            "json_sha256": hashlib.sha256(
+                json.dumps(jdoc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()[:16],
+        }
+    except Exception:
+        return None
+
+
+def _classify_java_path(path: Path) -> str:
+    parts_lower = [p.lower() for p in path.parts]
+    stem_lower = path.stem.lower()
+    if any("mixin" in p for p in parts_lower) or "mixin" in stem_lower:
+        return "mixin"
+    if any(p in ("ai", "goal", "goals", "brain") for p in parts_lower) or stem_lower.endswith(("goal", "behavior")):
+        return "ai_goal"
+    if any(p in ("entity", "entities", "mob", "mobs", "projectile") for p in parts_lower):
+        return "entity"
+    if any(p in ("block", "blocks") for p in parts_lower):
+        return "block"
+    if any(p in ("item", "items", "weapon", "armor", "relic") for p in parts_lower):
+        return "item"
+    if any(p in ("effect", "effects") for p in parts_lower):
+        return "effect"
+    if any(p in ("network", "networking", "packet", "packets", "message") for p in parts_lower):
+        return "networking"
+    if any(p in ("client", "render", "renderer", "model", "screen", "gui") for p in parts_lower):
+        return "client"
+    if any(p in ("worldgen", "structure", "feature") for p in parts_lower):
+        return "worldgen"
+    return "other"
+
+
+def _strip_java_comments(src: str) -> str:
+    """Strip /* ... */ and // ... comments while keeping string literals intact."""
+    pattern = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
+    return pattern.sub(lambda m: m.group(0) if m.group(0).startswith('"') else " ", src)
+
+
+def _camel_to_snake(name: str) -> str:
+    s = re.sub(r"^(?:Entity|Block|Item|MobEffect|Effect)", "", name)
+    s = re.sub(r"(?:Entity|Block|Item|MobEffect|Effect)$", "", s)
+    s = re.sub(r"(?<!^)(?=[A-Z])", "_", s).lower()
+    return s.strip("_")
+
+
+def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_root: Path) -> None:
+    """Fast static extractor for .java source trees (Forge / NeoForge / Fabric / Balm)."""
+    seen_behaviors: set[str] = set()
+    effect_class_to_id: dict[str, str] = {}
+    effect_class_props: dict[str, dict[str, Any]] = {}
+    for jf in java_files:
+        try:
+            raw = jf.read_text("utf-8", errors="replace")
+        except Exception:
+            continue
+        code = _strip_java_comments(raw)
+        cls = jf.stem
+        grp = _classify_java_path(jf)
+        rel = jf.relative_to(work_root).as_posix()
+
+        # 1. MobEffect subclasses: super(MobEffectCategory.X, color) — handle both 0x and 0X hex!
+        if re.search(r"\bextends\s+(?:Instantenous)?MobEffect\b", code):
+            m_sup = re.search(
+                r"super\s*\(\s*MobEffectCategory\.([A-Z]+)\s*,\s*(0[xX][0-9a-fA-F]+|\d+)\s*\)",
+                code,
+            )
+            if m_sup:
+                cat = m_sup.group(1).lower()
+                col = int(m_sup.group(2), 0) & 0xFFFFFF
+                effect_class_props[cls] = {"class": cls, "category": cat, "color": col}
+
+        # 2. Detect typed registry variables (Forge DeferredRegister, NeoForge, Architectury/Artifacts Register, Balm)
+        block_vars = set(re.findall(
+            r"(?:DeferredRegister\s*<\s*Block\s*>|Register\s*<\s*Block\s*>|DeferredRegister\.Blocks|BalmBlockRegistrar)\s+(\w+)",
+            code,
+        ))
+        item_vars = set(re.findall(
+            r"(?:DeferredRegister\s*<\s*Item\s*>|Register\s*<\s*Item\s*>|DeferredRegister\.Items|BalmItemRegistrar)\s+(\w+)",
+            code,
+        ))
+        entity_vars = set(re.findall(
+            r"(?:DeferredRegister|Register)\s*<\s*EntityType\s*(?:<[^>]*>)?\s*>\s+(\w+)",
+            code,
+        ))
+        effect_vars = set(re.findall(
+            r"(?:DeferredRegister\s*<\s*MobEffect\s*>|Register\s*<\s*MobEffect\s*>)\s+(\w+)",
+            code,
+        ))
+
+        # 2a. Block registrations (keep ALL registered block IDs, and extract inline properties if present)
+        block_reg_hits: list[tuple[str, str]] = []
+        for bv in block_vars:
+            for m in re.finditer(rf"\b{re.escape(bv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
+                block_reg_hits.append((m.group(1), m.group(2)))
+        if block_vars or "BlockBehaviour.Properties" in code or "BalmBlockRegistrar" in code or "ForgeRegistries.BLOCKS" in code or "Registries.BLOCK" in code:
+            for m in re.finditer(r'registerBlock(?:AndItem)?\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+                block_reg_hits.append((m.group(1), m.group(2)))
+            if block_vars and not item_vars and not entity_vars and not effect_vars:
+                for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+                    block_reg_hits.append((m.group(1), m.group(2)))
+        for bid, expr in block_reg_hits:
+            binfo = dict(bp["blocks"].get(bid) or {})
+            m_str2 = re.search(r"\.strength\(\s*(-?[0-9.]+)[fFdD]?\s*,\s*(-?[0-9.]+)[fFdD]?\s*\)", expr)
+            m_str1 = re.search(r"\.strength\(\s*(-?[0-9.]+)[fFdD]?\s*\)", expr)
+            if m_str2:
+                binfo["hardness"] = float(m_str2.group(1))
+                binfo["explosion_resistance"] = float(m_str2.group(2))
+            elif m_str1:
+                binfo["hardness"] = float(m_str1.group(1))
+                binfo["explosion_resistance"] = float(m_str1.group(1))
+            if ".requiresCorrectToolForDrops()" in expr:
+                binfo["requires_tool"] = True
+            m_lt = re.search(r"\.lightLevel\([^)]*->[^)]*?(\d+)\s*\)", expr)
+            if m_lt:
+                binfo["light"] = int(m_lt.group(1))
+            bp["blocks"][bid] = binfo
+
+        # 2b. Item registrations (keep ALL registered item IDs, plus inline rarity/durability/stacksTo)
+        item_reg_hits: list[tuple[str, str]] = []
+        for iv in item_vars:
+            for m in re.finditer(rf"\b{re.escape(iv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
+                item_reg_hits.append((m.group(1), m.group(2)))
+        if item_vars and not block_vars and not entity_vars and not effect_vars:
+            for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+                item_reg_hits.append((m.group(1), m.group(2)))
+        for iid, expr in item_reg_hits:
+            iinfo: dict[str, Any] = dict(bp["items"].get(iid) or {"class": cls})
+            m_rar = re.search(r"\.rarity\(\s*Rarity\.([A-Z]+)\s*\)", expr)
+            if m_rar:
+                iinfo["rarity"] = m_rar.group(1).lower()
+            m_dur = re.search(r"\.durability\(\s*(\d+)\s*\)", expr)
+            if m_dur:
+                iinfo["durability"] = int(m_dur.group(1))
+            m_stk = re.search(r"\.stacksTo\(\s*(\d+)\s*\)", expr)
+            if m_stk:
+                iinfo["max_stack_size"] = int(m_stk.group(1))
+            bp["items"][iid] = iinfo
+            # Spawn Egg colors (`SpawnEggItem` / `ForgeSpawnEggItem` / `DeferredSpawnEggItem` / `ItemModSpawnEgg`)
+            if "SpawnEgg" in expr or iid.endswith("_spawn_egg"):
+                cols = re.findall(r"(0[xX][0-9a-fA-F]{4,8})", expr)
+                if len(cols) >= 2:
+                    mob_key = iid.replace("spawn_egg_", "").replace("_spawn_egg", "")
+                    bp["spawn_eggs"][mob_key] = [
+                        f"#{int(cols[0], 16) & 0xFFFFFF:06x}",
+                        f"#{int(cols[1], 16) & 0xFFFFFF:06x}",
+                    ]
+            # Inline FoodProperties (`nutrition(N)` + `saturationMod(S)` / `saturationModifier(S)`)
+            m_nut = re.search(r"\.nutrition\(\s*(\d+)\s*\)", expr)
+            if m_nut:
+                m_sat = re.search(r"\.saturationMod(?:ifier)?\(\s*([0-9.]+)[fFdD]?\s*\)", expr)
+                bp["food_items"][iid] = {
+                    "nutrition": int(m_nut.group(1)),
+                    "saturation": float(m_sat.group(1)) if m_sat else 0.6,
+                }
+
+        # 2c. EntityType registrations + hitbox `.sized(w, h)`
+        ent_reg_hits: list[tuple[str, str]] = []
+        for ev in entity_vars:
+            for m in re.finditer(rf"\b{re.escape(ev)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
+                ent_reg_hits.append((m.group(1), m.group(2)))
+        if entity_vars and not block_vars and not item_vars and not effect_vars:
+            for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+                ent_reg_hits.append((m.group(1), m.group(2)))
+        for eid, expr in ent_reg_hits:
+            if eid not in bp["registered_entities"]:
+                bp["registered_entities"].append(eid)
+            bp["entities"].setdefault(eid, {"class": cls})
+            m_sz = re.search(r"\.sized\(\s*([0-9.]+)[fFdD]?\s*,\s*([0-9.]+)[fFdD]?\s*\)", expr)
+            if m_sz:
+                bp["entity_hitboxes"][eid] = [float(m_sz.group(1)), float(m_sz.group(2))]
+
+        # 2d. MobEffect registrations (link class -> exact registry ID to avoid duplicates like orca_might vs orcas_might)
+        eff_reg_hits: list[tuple[str, str]] = []
+        for fv in effect_vars:
+            for m in re.finditer(rf"\b{re.escape(fv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
+                eff_reg_hits.append((m.group(1), m.group(2)))
+        if effect_vars and not block_vars and not item_vars and not entity_vars:
+            for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+                eff_reg_hits.append((m.group(1), m.group(2)))
+        for eff_id, expr in eff_reg_hits:
+            bp["mob_effects"].setdefault(eff_id, {"class": cls, "category": "unknown", "color": None})
+            m_ec = re.search(r"(?:new\s+|::)([A-Z][A-Za-z0-9_]*)", expr) or re.search(r"\b([A-Z][A-Za-z0-9_]*Effect[A-Za-z0-9_]*)\b", expr)
+            if m_ec:
+                effect_class_to_id[m_ec.group(1)] = eff_id
+
+        # 4. Entity classes: Attributes + fireImmune + behavioral methods + AI goals (exclude Mixin / BlockEntity / TileEntity / Goal)
+        is_entity_cls = bool(
+            not cls.endswith(("Mixin", "BlockEntity", "TileEntity"))
+            and "@Mixin" not in code[:600]
+            and re.search(
+                r"\bclass\s+" + re.escape(cls) + r"\b[^{]*\bextends\s+[A-Za-z0-9_]*(?:Entity|Monster|Animal|Mob|PathfinderMob|TamableAnimal|AbstractGolem|WaterAnimal|FlyingMob|Projectile)\b",
+                code,
+            )
+            and not re.search(
+                r"\bclass\s+" + re.escape(cls) + r"\b[^{]*\bextends\s+[A-Za-z0-9_]*(?:BlockEntity|TileEntity|Goal|AI)\b",
+                code,
+            )
+        )
+        if is_entity_cls:
+            eid = _camel_to_snake(cls) or cls.lower()
+            ent_entry = bp["entities"].setdefault(eid, {"class": cls})
+            if re.search(r"boolean\s+fireImmune\s*\(\s*\)\s*\{\s*return\s+true\s*;", code):
+                ent_entry["fire_immune"] = True
+            bp["entity_behaviors"][eid] = {
+                "tameable": bool(re.search(r"TamableAnimal|setTame\(|isTame\(|setOrderedToSit", code)),
+                "breedable": bool(re.search(r"\bgetBreedOffspring\s*\(|\bisFood\s*\(", code)),
+                "rideable": bool(re.search(r"Saddleable|isSaddled\(|getControllingPassenger|startRiding", code)),
+                "boss": bool(re.search(r"ServerBossEvent|BossEvent", code)),
+                "projectile": bool(re.search(r"\bextends\s+[A-Za-z0-9_]*(?:Projectile|Arrow|Throwable)\b", code)),
+            }
+            stats: dict[str, float] = {}
+            attr_map = {
+                "MAX_HEALTH": "max_health",
+                "ATTACK_DAMAGE": "attack_damage",
+                "MOVEMENT_SPEED": "movement_speed",
+                "ARMOR": "armor",
+                "FOLLOW_RANGE": "follow_range",
+                "KNOCKBACK_RESISTANCE": "knockback_resistance",
+                "ATTACK_KNOCKBACK": "attack_knockback",
+            }
+            for java_attr, rust_key in attr_map.items():
+                m_a = re.search(
+                    r"\.add\(\s*Attributes\." + java_attr + r"\s*,\s*([0-9.]+)[dDfF]?\s*\)",
+                    code,
+                )
+                if m_a:
+                    stats[rust_key] = float(m_a.group(1))
+            if stats:
+                ent_entry["stats"] = stats
+
+        # 4b. Client renderer bone visibility / sit modifiers & ClimbController rules in .java source
+        if cls.endswith("Client") or "Modifier.visibility" in code:
+            mob_id = re.sub(r"Client$", "", cls).lower()
+            arrays: dict[str, list[str]] = {}
+            for am in re.finditer(r'String\[\]\s+([A-Z0-9_]+)\s*=\s*(?:new\s+String\[\]\s*)?\{([^}]+)\}', code):
+                arrays[am.group(1)] = re.findall(r'"([^"]+)"', am.group(2))
+            vis_bones: list[str] = []
+            for vm in re.finditer(r"Modifier\.visibility\([^;]+?\)\.add\([^,]+,\s*([^)]+)\)", code):
+                arg = vm.group(1)
+                vis_bones.extend(re.findall(r'"([^"]+)"', arg))
+                for aname, abones in arrays.items():
+                    if aname in arg:
+                        vis_bones.extend(abones)
+            for vm in re.finditer(r"add\(\s*Modifier\.visibility\([^;]+?\)\s*,\s*([^)]+)\)", code):
+                arg = vm.group(1)
+                vis_bones.extend(re.findall(r'"([^"]+)"', arg))
+                for aname, abones in arrays.items():
+                    if aname in arg:
+                        vis_bones.extend(abones)
+            has_sit = "makeSitAnimation" in code
+            if vis_bones or has_sit:
+                bp["client_render_rules"][mob_id] = {
+                    "class": cls,
+                    "engine": "astemirlib",
+                    "visibility_bones": sorted(set(vis_bones)),
+                    "has_sit_modifier": has_sit,
+                }
+        # 4c. Citadel animations (`Animation.create(N)`), fire ticks (`getAnimationTick`), & bone visibility (`.showModel =`)
+        if "Animation.create(" in code:
+            mob_id = _camel_to_snake(cls) or cls.lower()
+            canims = bp["citadel_animations"].setdefault(mob_id, {})
+            for m_ca in re.finditer(r"Animation\s+([A-Z0-9_]+)\s*=\s*Animation\.create\(\s*(\d+)\s*\)", code):
+                canims[m_ca.group(1)] = {"duration_ticks": int(m_ca.group(2)), "class": cls}
+        if "getAnimationTick()" in code:
+            mob_id = _camel_to_snake(cls) or cls.lower()
+            for m_ct in re.finditer(
+                r"getAnimation\(\)\s*==\s*(?:[A-Za-z0-9_]+\.)?(ANIMATION_[A-Z0-9_]+)[^;\n]{0,80}?getAnimationTick\(\)\s*(==|>=|<=|>|<)\s*(\d+)",
+                code,
+            ):
+                aname, op, tval = m_ct.group(1), m_ct.group(2), int(m_ct.group(3))
+                tmap = bp["citadel_timings"].setdefault(mob_id, {}).setdefault(aname, [])
+                if tval not in tmap:
+                    tmap.append(tval)
+        if ".showModel" in code and (cls.startswith("Model") or cls.endswith("Model")):
+            mob_id = re.sub(r"^Model|Model$", "", cls)
+            mob_id = re.sub(r"(?<!^)(?=[A-Z])", "_", mob_id).lower().strip("_")
+            if mob_id:
+                show_bones = sorted(set(re.findall(r"\b(?:this\.)?([a-zA-Z][a-zA-Z0-9_]*)\.showModel\s*=", code)))
+                if show_bones:
+                    prev = bp["client_render_rules"].setdefault(
+                        mob_id,
+                        {"class": cls, "engine": "citadel", "visibility_bones": [], "has_sit_modifier": False},
+                    )
+                    prev["visibility_bones"] = sorted(set(prev["visibility_bones"]) | set(show_bones))
+
+        # 4d. GeckoLib / AzureLib `RawAnimation.begin().then*(...)` clips & `GeoBone.setHidden(...)`
+        if "RawAnimation" in code or "GeoAnimatable" in code or "GeoEntity" in code or "GeoModel" in code or "setHidden(" in code:
+            mob_id = re.sub(r"(?:Entity|Model|Renderer|Item)$", "", cls)
+            mob_id = re.sub(r"^(?:Entity|Model|Render)", "", mob_id)
+            mob_id = re.sub(r"(?<!^)(?=[A-Z])", "_", mob_id).lower().strip("_") or cls.lower()
+            gclips = sorted(set(re.findall(
+                r'\.(?:thenPlay|thenLoop|thenPlayAndHold|thenPlayXTimes|then)\(\s*"([^"]+)"',
+                code,
+            )))
+            if gclips:
+                prev_c = bp["geckolib_used_clips"].setdefault(mob_id, [])
+                for c in gclips:
+                    if c not in prev_c:
+                        prev_c.append(c)
+            # GeoBone visibility: `getBone("name")` / `bone.setHidden(...)`
+            hidden_bones: list[str] = []
+            for m_gb in re.finditer(r'getBone\(\s*"([^"]+)"\s*\)[^\n;]{0,120}?setHidden\(', code):
+                hidden_bones.append(m_gb.group(1))
+            for m_gb2 in re.finditer(r'GeoBone\s+(\w+)\s*=[^;\n]*getBone\(\s*"([^"]+)"\s*\)', code):
+                if f"{m_gb2.group(1)}.setHidden(" in code:
+                    hidden_bones.append(m_gb2.group(2))
+            if hidden_bones:
+                prev = bp["client_render_rules"].setdefault(
+                    mob_id,
+                    {"class": cls, "engine": "geckolib", "visibility_bones": [], "has_sit_modifier": False},
+                )
+                prev["visibility_bones"] = sorted(set(prev["visibility_bones"]) | set(hidden_bones))
+
+        if "isClimbableWall" in code or "ClimbController" in cls:
+            bp["climb_rules"].append({
+                "class": cls,
+                "requires_blocks_motion": "blocksMotion" in code or "isSolid" in code,
+                "excludes_leaves": "LEAVES" in code,
+            })
+
+        # 5. Behavior Ledger (Entities, AI Goals, Custom Items, Custom Blocks, Network Packets)
+        methods_found = sorted({
+            m.group(1)
+            for m in re.finditer(r"(?:public|protected)\s+(?:[\w<>?\[\]., ]+?)\s+([a-z][A-Za-z0-9_]*)\s*\(", code)
+            if m.group(1) in BEHAVIOR_METHOD_NAMES
+        })
+        goals_used = sorted(set(re.findall(r"new\s+([A-Z][A-Za-z0-9_]*(?:Goal|AI|Behavior))\s*\(", code)))
+        bkind = None
+        if is_entity_cls:
+            bkind = "entity"
+        elif grp == "ai_goal" or re.search(r"\bextends\s+(?:Goal|[A-Za-z0-9_]*Goal)\b", code):
+            bkind = "ai_goal"
+        elif grp == "item" and methods_found:
+            bkind = "item"
+        elif grp == "block" and methods_found:
+            bkind = "block"
+        elif grp == "networking" and (cls.endswith(("Packet", "Message", "Payload")) or "CustomPacketPayload" in code):
+            bkind = "network"
+
+        if bkind and cls not in seen_behaviors:
+            seen_behaviors.add(cls)
+            bp["behaviors"].append({
+                "kind": bkind,
+                "class_name": cls,
+                "methods": methods_found,
+                "ai_goals": goals_used[:12],
+                "file": rel,
+            })
+
+    # Merge MobEffect subclass color/category into exact registry IDs (deduplicating e.g. EffectOrcaMight -> orcas_might)
+    for ecls, eprops in effect_class_props.items():
+        eid = effect_class_to_id.get(ecls) or _camel_to_snake(ecls) or ecls.lower()
+        prev_e = bp["mob_effects"].get(eid) or {}
+        bp["mob_effects"][eid] = {**prev_e, **eprops}
+
+
+def _parse_java_bytecode_facts(dis: dict[Path, str], bp: dict[str, Any], work_root: Path | None = None) -> None:
     """Parse exact constants (mob effect colors, entity fireImmune/sizes/DEFAULT_STATS,
-    weapon DEFAULT_STATS, item rarity, block strength/light) from javap output.
+    weapon DEFAULT_STATS, item rarity, block strength/light) and behavioral methods from javap output.
     Runs in two passes so individual subclasses are parsed before registry classes map their IDs."""
     items_list = list(dis.items())
     registry_suffixes = ("MobEffects", "Items", "EntityTypes", "Blocks")
@@ -782,6 +1522,224 @@ def _parse_java_bytecode_facts(dis: dict[Path, str], bp: dict[str, Any]) -> None
                     for bid, (_, binfo) in zip(amber_ids, block_lambdas):
                         bp["blocks"][bid] = binfo
 
+        # --- H. Behavior & Method Ledger from disassembled bytecode ---
+        # Skip Java interfaces, abstract base classes, and shared util base wrappers (`/util/`)
+        rel_cf_low = (cf.relative_to(work_root).as_posix() if (work_root and cf.is_relative_to(work_root)) else cf.name).lower()
+        is_abstract_or_iface = bool(re.search(r"\b(?:public\s+)?(?:abstract\s+class|interface)\s+", code[:360]))
+        if (
+            "$" not in cls
+            and not is_abstract_or_iface
+            and not cls.startswith(("Abstract", "Base"))
+            and "/util/" not in rel_cf_low
+            and not cls.endswith(("Blocks", "Items", "EntityTypes", "MobEffects", "SoundEvents", "Particles", "ArmorMaterials"))
+        ):
+            bkind = None
+            if cls.endswith("Entity"):
+                bkind = "entity"
+            elif cls.endswith(("Goal", "Behavior")):
+                bkind = "ai_goal"
+            elif cls.endswith("Item"):
+                bkind = "item"
+            elif cls.endswith(("Block", "AmberOre")):
+                bkind = "block"
+            if bkind:
+                methods_found: set[str] = set()
+                for m in re.finditer(r"(?:public|protected)\s+[^\n;]*?\b([a-zA-Z0-9_]+)\([^)]*\);", code):
+                    mname = m.group(1)
+                    mapped = INTERMEDIARY_METHODS.get(mname, mname)
+                    if mapped in BEHAVIOR_METHOD_NAMES:
+                        methods_found.add(mapped)
+                goals_used = sorted(set(re.findall(r"class\s+[A-Za-z0-9_/$]+/([A-Z][A-Za-z0-9_]*(?:Goal|Behavior))\b", code)))
+                rel_cf = cf.relative_to(work_root).as_posix() if (work_root and cf.is_relative_to(work_root)) else cf.name
+                bp["behaviors"].append({
+                    "kind": bkind,
+                    "class_name": cls,
+                    "methods": sorted(methods_found),
+                    "ai_goals": goals_used[:12],
+                    "file": rel_cf,
+                })
+
+        # --- I. *Client.class: Modifier.visibility bone arrays & procedural makeSitAnimation ---
+        if "$" not in cls and cls.endswith("Client"):
+            mob_id = re.sub(r"Client$", "", cls).lower()
+            static_arrays: dict[str, list[str]] = {}
+            m_st = re.search(r"static \{\};(.*?)(?=\n\})", code, re.S)
+            if m_st:
+                cur_strs: list[str] = []
+                for line in m_st.group(1).splitlines():
+                    sm = re.search(r"//\s*String\s+(\S+)", line)
+                    if sm:
+                        cur_strs.append(sm.group(1))
+                    pm = re.search(r"putstatic.*//\s*Field\s+([A-Z0-9_]+):\[Ljava/lang/String;", line)
+                    if pm:
+                        static_arrays[pm.group(1)] = list(cur_strs)
+                        cur_strs = []
+            vis_bones: list[str] = []
+            for vm in re.finditer(r"Modifier\.visibility[\s\S]{0,650}?ModifierNode\$Definition\.add", code):
+                vblock = vm.group(0)
+                vis_bones.extend(re.findall(r"//\s*String\s+([a-zA-Z0-9_]+)", vblock))
+                for fname in re.findall(r"getstatic.*//\s*Field\s+([A-Z0-9_]+):\[Ljava/lang/String;", vblock):
+                    vis_bones.extend(static_arrays.get(fname, []))
+            has_sit = "makeSitAnimation" in code
+            if vis_bones or has_sit:
+                bp["client_render_rules"][mob_id] = {
+                    "class": cls,
+                    "engine": "astemirlib",
+                    "visibility_bones": sorted(set(vis_bones)),
+                    "has_sit_modifier": has_sit,
+                }
+
+        # --- J. *Entity.class / *Actions.class: ActionState.of durations + onStart sounds + onTick fire ticks ---
+        if "$" not in cls and ("ActionState.of:" in code):
+            mob_id = re.sub(r"(?:Entity|Actions)$", "", cls).lower()
+            # Collect top-level lambdas in class: () -> Trigger.fire (onStart), (int) -> Ticker.tick (onTick)
+            start_lambdas: list[tuple[int, list[str]]] = []
+            tick_lambdas: list[tuple[int, list[int], list[str]]] = []
+            for lm in re.finditer(
+                r"  private[^\n]*lambda\$(?:createActionSet|new)\$(\d+)\(([^)]*)\);\n    Code:([\s\S]*?)(?=\n\n  |\n\})",
+                code,
+            ):
+                lid = int(lm.group(1))
+                params = lm.group(2).strip()
+                lbody = lm.group(3)
+                lsounds = sorted(set(re.findall(r"ADSoundEvents\.([A-Z0-9_]+):", lbody)))
+                if params == "" or params.endswith("Entity"):
+                    start_lambdas.append((lid, lsounds))
+                elif params == "int" or params.endswith(", int"):
+                    llines = lbody.splitlines()
+                    fticks: list[int] = []
+                    for i, line in enumerate(llines):
+                        if ("iload_1" in line or "iload_2" in line) and i + 2 < len(llines):
+                            m_num = re.search(r"(?:bipush|sipush)\s+(\d+)|iconst_(\d)", llines[i + 1])
+                            if m_num and "if_icmp" in llines[i + 2]:
+                                fticks.append(int(m_num.group(1) or m_num.group(2)))
+                    tick_lambdas.append((lid, sorted(set(fticks)), lsounds))
+            start_lambdas.sort(key=lambda x: x[0])
+            tick_lambdas.sort(key=lambda x: x[0])
+
+            m_setup = re.search(
+                r"  (?:protected|public)[^\n]*createActionSet\([^\n]*;\n    Code:([\s\S]*?)(?=\n\n  |\n\})",
+                code,
+            ) or re.search(
+                r"  (?:protected|public)[^\n]*" + re.escape(cls) + r"\([^\n]*;\n    Code:([\s\S]*?)(?=\n\n  |\n\})",
+                code,
+            )
+            if m_setup:
+                sbody = m_setup.group(1)
+                slines = sbody.splitlines()
+                s_idx = 0
+                t_idx = 0
+                ent_acts = bp["action_states"].setdefault(mob_id, {})
+                # Split by each ActionState.of occurrence
+                of_indices = [i for i, l in enumerate(slines) if "ActionState.of:" in l]
+                for idx_pos, line_i in enumerate(of_indices):
+                    pre = slines[max(0, line_i - 8):line_i]
+                    post_end = of_indices[idx_pos + 1] if idx_pos + 1 < len(of_indices) else len(slines)
+                    post = slines[line_i:post_end]
+                    at = next(
+                        (re.search(r"ADActionTypes\.([A-Z0-9_]+):", x).group(1) for x in pre if "ADActionTypes." in x),
+                        None,
+                    )
+                    if not at:
+                        continue
+                    dur_sec = None
+                    for x in pre:
+                        mf = re.search(r"//\s*float\s+([0-9.eE+-]+)f", x)
+                        if mf:
+                            dur_sec = float(mf.group(1))
+                            break
+                        if "fconst_1" in x:
+                            dur_sec = 1.0
+                            break
+                        if "fconst_2" in x:
+                            dur_sec = 2.0
+                            break
+                    has_on_start = any("ActionState.onStart:" in x for x in post)
+                    has_on_tick = any("ActionState.onTick:" in x for x in post)
+                    start_snds: list[str] = []
+                    fire_ticks: list[int] = []
+                    if has_on_start and s_idx < len(start_lambdas):
+                        start_snds = start_lambdas[s_idx][1]
+                        s_idx += 1
+                    if has_on_tick and t_idx < len(tick_lambdas):
+                        fire_ticks = tick_lambdas[t_idx][1]
+                        if not start_snds and tick_lambdas[t_idx][2]:
+                            start_snds = tick_lambdas[t_idx][2]
+                        t_idx += 1
+                    ent_acts[at] = {
+                        "class": cls,
+                        "duration_ticks": round(dur_sec * 20.0) if dur_sec is not None else None,
+                        "fire_ticks": fire_ticks,
+                        "start_sounds": start_snds,
+                    }
+
+        # --- K. ClimbController.class: block collision rules (`blocksMotion` / `BlockTags.LEAVES`) ---
+        if "$" not in cls and ("isClimbableWall" in code or cls == "ClimbController"):
+            m_cw = re.search(r"isClimbableWall\([^)]*\);\n    Code:([\s\S]*?)(?=\n\n  |\n\})", code)
+            cw_body = m_cw.group(1) if m_cw else code
+            bp["climb_rules"].append({
+                "class": cls,
+                "requires_blocks_motion": ("method_51366" in cw_body) or ("blocksMotion" in cw_body),
+                "excludes_leaves": ("field_15503" in cw_body) or ("LEAVES" in cw_body),
+            })
+
+        # --- L. Citadel bytecode (`Animation.create(N)` + `showModel`) & GeckoLib bytecode (`RawAnimation` + `setHidden`) ---
+        if "$" not in cls and "citadel/animation/Animation.create:(I)" in code:
+            mob_id = _camel_to_snake(cls) or cls.lower()
+            canims = bp["citadel_animations"].setdefault(mob_id, {})
+            lines = code.splitlines()
+            for idx, line in enumerate(lines):
+                if "Animation.create:(I)" in line:
+                    dur = parse_const_number(lines[idx - 1]) if idx > 0 else None
+                    if dur is not None and idx + 1 < len(lines):
+                        pm = re.search(r"putstatic.*//\s*Field\s+([A-Z0-9_]+):", lines[idx + 1])
+                        if pm:
+                            canims[pm.group(1)] = {"duration_ticks": int(dur), "class": cls}
+        if "$" not in cls and "showModel:Z" in code and (cls.startswith("Model") or cls.endswith("Model")):
+            mob_id = re.sub(r"^Model|Model$", "", cls)
+            mob_id = re.sub(r"(?<!^)(?=[A-Z])", "_", mob_id).lower().strip("_")
+            if mob_id:
+                lines = code.splitlines()
+                sbones: set[str] = set()
+                for idx, line in enumerate(lines):
+                    if "putfield" in line and "showModel:Z" in line and idx >= 2:
+                        for prev_l in lines[max(0, idx - 3):idx]:
+                            fm = re.search(r"getfield.*//\s*Field\s+([a-zA-Z][a-zA-Z0-9_]*):", prev_l)
+                            if fm:
+                                sbones.add(fm.group(1))
+                if sbones:
+                    prev = bp["client_render_rules"].setdefault(
+                        mob_id,
+                        {"class": cls, "engine": "citadel", "visibility_bones": [], "has_sit_modifier": False},
+                    )
+                    prev["visibility_bones"] = sorted(set(prev["visibility_bones"]) | sbones)
+        if "$" not in cls and ("RawAnimation.then" in code or "GeoBone.setHidden" in code):
+            mob_id = re.sub(r"(?:Entity|Model|Renderer|Item)$", "", cls)
+            mob_id = re.sub(r"^(?:Entity|Model|Render)", "", mob_id)
+            mob_id = re.sub(r"(?<!^)(?=[A-Z])", "_", mob_id).lower().strip("_") or cls.lower()
+            lines = code.splitlines()
+            gclips: list[str] = []
+            for idx, line in enumerate(lines):
+                if "RawAnimation.then" in line and idx > 0:
+                    sm = re.search(r"//\s*String\s+(\S+)", lines[idx - 1])
+                    if sm and sm.group(1) not in gclips:
+                        gclips.append(sm.group(1))
+            if gclips:
+                bp["geckolib_used_clips"][mob_id] = gclips
+            hbones: set[str] = set()
+            for idx, line in enumerate(lines):
+                if "GeoBone.setHidden" in line:
+                    for prev_l in lines[max(0, idx - 8):idx]:
+                        sm = re.search(r"//\s*String\s+([a-zA-Z0-9_]+)", prev_l)
+                        if sm:
+                            hbones.add(sm.group(1))
+            if hbones:
+                prev = bp["client_render_rules"].setdefault(
+                    mob_id,
+                    {"class": cls, "engine": "geckolib", "visibility_bones": [], "has_sit_modifier": False},
+                )
+                prev["visibility_bones"] = sorted(set(prev["visibility_bones"]) | hbones)
+
 
 def _read_json_safe(path: Path) -> tuple[Any | None, str | None]:
     try:
@@ -790,19 +1748,61 @@ def _read_json_safe(path: Path) -> tuple[Any | None, str | None]:
         return None, str(exc)
 
 
+def _rel_loc(path: Path, fallback_root: Path | None = None) -> str:
+    try:
+        return path.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        if fallback_root is not None:
+            try:
+                return path.relative_to(fallback_root).as_posix()
+            except ValueError:
+                pass
+        return path.as_posix()
+
+
+def _collect_json_strings_by_key(obj: Any, keys: set[str], out: list[str]) -> None:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in keys and isinstance(v, str):
+                out.append(v)
+            else:
+                _collect_json_strings_by_key(v, keys, out)
+    elif isinstance(obj, list):
+        for item in obj:
+            _collect_json_strings_by_key(item, keys, out)
+
+
 def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
-    t0 = time.perf_counter()
     mods_by_id = {m["id"]: m for m in discover_mods()}
     if mod_id not in mods_by_id:
         raise ValueError(f"Unknown mod '{mod_id}'. Available: {', '.join(sorted(mods_by_id))}")
 
     mod = mods_by_id[mod_id]
-    namespaces: list[str] = mod["namespaces"]
     hmod_dir = REPO_ROOT / mod["horizon_mod_dir"] if mod["horizon_mod_dir"] else None
     java_path_str = java_override if java_override else mod["java_path"]
     java_path = Path(java_path_str) if java_path_str else None
     if java_path and not java_path.is_absolute():
         java_path = REPO_ROOT / java_path
+
+    rust_paths: list[Path] = []
+    for rf in mod["rust_files"]:
+        p = REPO_ROOT / rf
+        if p.is_file():
+            rust_paths.append(p)
+    src_root = REPO_ROOT / "crates/horizon-client/src"
+    return scan_mod_paths(mod, hmod_dir, java_path, rust_paths, src_root if src_root.is_dir() else None)
+
+
+def scan_mod_paths(
+    mod: dict[str, Any],
+    hmod_dir: Path | None,
+    java_path: Path | None,
+    rust_paths: list[Path],
+    rust_scan_root: Path | None = None,
+) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    mod_id = mod["id"]
+    namespaces: list[str] = mod["namespaces"]
 
     javap_bin = find_javap()
     checks: list[CheckItem] = []
@@ -811,29 +1811,26 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
     if java_path and java_path.exists():
         blueprint = extract_java_blueprint(java_path, namespaces, javap_bin)
 
-    # Collect Rust files to scan for this mod
-    rust_paths: list[Path] = []
-    for rf in mod["rust_files"]:
-        p = REPO_ROOT / rf
-        if p.is_file():
-            rust_paths.append(p)
-    # Also scan crates/horizon-client/src for any string mentioning `<ns>:`
-    src_root = REPO_ROOT / "crates/horizon-client/src"
     ns_regex = re.compile(r'"((' + "|".join(re.escape(n) for n in namespaces) + r'):[a-z0-9_./-]+)"')
 
     rust_refs_all: list[tuple[str, str, int, str]] = []  # (full_id, rel_file, lineno, line_text)
-    if src_root.is_dir():
-        for rp in src_root.rglob("*.rs"):
-            try:
-                text = rp.read_text("utf-8", errors="replace")
-            except Exception:
-                continue
-            if not any(f"{n}:" in text for n in namespaces):
-                continue
-            rel = rp.relative_to(REPO_ROOT).as_posix()
-            for lineno, line in enumerate(text.splitlines(), 1):
-                for m in ns_regex.finditer(line):
-                    rust_refs_all.append((m.group(1), rel, lineno, line.strip()))
+    scan_rs_files: list[Path] = []
+    if rust_scan_root and rust_scan_root.is_dir():
+        scan_rs_files = list(rust_scan_root.rglob("*.rs"))
+    else:
+        scan_rs_files = list(rust_paths)
+
+    for rp in scan_rs_files:
+        try:
+            text = rp.read_text("utf-8", errors="replace")
+        except Exception:
+            continue
+        if not any(f"{n}:" in text for n in namespaces):
+            continue
+        rel = _rel_loc(rp, rust_scan_root)
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for m in ns_regex.finditer(line):
+                rust_refs_all.append((m.group(1), rel, lineno, line.strip()))
 
     # ------------------------------------------------------------------
     # 1. JSON validity & Horizon mod asset/data inventory
@@ -862,7 +1859,7 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                     status="fail",
                     title=f"JSON lỗi cú pháp: {jf.name}",
                     rust_val=err,
-                    location=jf.relative_to(REPO_ROOT).as_posix(),
+                    location=_rel_loc(jf, hmod_dir),
                 ))
         if json_bad == 0:
             checks.append(CheckItem(
@@ -897,7 +1894,7 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                                 .get("identifier")
                             )
                             if ident:
-                                valid_particles[ident] = pf.relative_to(REPO_ROOT).as_posix()
+                                valid_particles[ident] = _rel_loc(pf, hmod_dir)
                 lang_en = ad / "lang" / "en_us.json"
                 if lang_en.is_file():
                     ldata, _ = _read_json_safe(lang_en)
@@ -922,6 +1919,7 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                                 target[f.stem] = (j, f)
 
     # Compare Java asset/data files vs Horizon
+    coverage_pillars: list[dict[str, Any]] = []
     if blueprint:
         missing_assets = [f for f in sorted(blueprint["asset_files"]) if f not in horizon_asset_files]
         missing_data = []
@@ -941,13 +1939,36 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
             if alt not in horizon_data_files:
                 missing_data.append(f)
 
+        total_j_assets = len(blueprint["asset_files"])
+        matched_j_assets = max(0, total_j_assets - len(missing_assets))
+        if total_j_assets > 0:
+            coverage_pillars.append({
+                "key": "assets",
+                "label": "Assets",
+                "have": matched_j_assets,
+                "total": total_j_assets,
+                "pct": round(100.0 * matched_j_assets / total_j_assets, 1),
+                "weight": 2.0,
+            })
+        total_j_data = len(blueprint["data_files"])
+        matched_j_data = max(0, total_j_data - len(missing_data))
+        if total_j_data > 0:
+            coverage_pillars.append({
+                "key": "data",
+                "label": "Data",
+                "have": matched_j_data,
+                "total": total_j_data,
+                "pct": round(100.0 * matched_j_data / total_j_data, 1),
+                "weight": 1.5,
+            })
+
         checks.append(CheckItem(
             id="files:assets_coverage",
             category="files",
             status="pass" if not missing_assets else "fail",
             title="Độ phủ file assets/ (textures, models, sounds, particles)",
-            java_val=f"{len(blueprint['asset_files'])} files",
-            rust_val=f"{len(horizon_asset_files)} files (thiếu {len(missing_assets)})",
+            java_val=f"{total_j_assets} files",
+            rust_val=f"{matched_j_assets}/{total_j_assets} khớp ({round(100.0 * matched_j_assets / max(1, total_j_assets), 1)}%, thiếu {len(missing_assets)})",
             detail=", ".join(missing_assets[:15]) + (" ..." if len(missing_assets) > 15 else ""),
         ))
         checks.append(CheckItem(
@@ -955,8 +1976,8 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
             category="files",
             status="pass" if not missing_data else "fail",
             title="Độ phủ file data/ (recipes, loot, tags, structures, advancements)",
-            java_val=f"{len(blueprint['data_files'])} files",
-            rust_val=f"{len(horizon_data_files)} files (thiếu {len(missing_data)})",
+            java_val=f"{total_j_data} files",
+            rust_val=f"{matched_j_data}/{total_j_data} khớp ({round(100.0 * matched_j_data / max(1, total_j_data), 1)}%, thiếu {len(missing_data)})",
             detail=", ".join(missing_data[:15]) + (" ..." if len(missing_data) > 15 else ""),
         ))
 
@@ -995,15 +2016,18 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
             detail=", ".join(missing_oggs[:10]),
         ))
 
-    # Detect sound IDs in Rust code
+    # Detect sound IDs in Rust code (Minecraft sound IDs use category.subject.action or explicit sound call)
     sound_context_re = re.compile(r"emit_sound|play_sound|audio\.play|sound|Sound|archie_speech|broadcast_ec_ad_archie_speech|equip_sound", re.I)
-    sound_id_shape_re = re.compile(r":(?:mob|item|block|entity|ambient|music|ui|record|weather)\.")
+    sound_id_shape_re = re.compile(r":(?:mob|item|block|entity|ambient|music|ui|record|weather)\.[a-z0-9_]+\.")
+    non_sound_context_re = re.compile(r"\battributes?\b|AttributeId|mod_contracts", re.I)
 
     seen_sound_errors: set[tuple[str, str, int]] = set()
     for full_id, rel_file, lineno, line_text in rust_refs_all:
         # Ignore comments
         stripped_code = line_text.split("//", 1)[0]
         if f'"{full_id}"' not in stripped_code:
+            continue
+        if non_sound_context_re.search(stripped_code) and not sound_context_re.search(stripped_code):
             continue
         is_sound_like = bool(sound_id_shape_re.search(full_id)) or (
             "." in full_id.split(":", 1)[1] and bool(sound_context_re.search(line_text))
@@ -1052,7 +2076,7 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                         title=f"Entity `{ename}` sound `{sk}` không tồn tại: {sval}",
                         java_val=close[0] if close else "(không có trong sounds.json)",
                         rust_val=sval,
-                        location=epath.relative_to(REPO_ROOT).as_posix(),
+                        location=_rel_loc(epath, hmod_dir),
                     ))
 
     if invalid_sound_count == 0 and valid_sounds:
@@ -1132,20 +2156,43 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
     # 5. Deep Java Bytecode vs Rust/JSON Comparisons
     # ------------------------------------------------------------------
     if blueprint:
-        # 5a. Mob Effects (category + RGB color)
-        for eff_id, j_eff in sorted(blueprint["mob_effects"].items()):
-            if eff_id not in horizon_effects:
+        # 5a. Mob Effects (coverage + category + RGB color)
+        j_eff_keys = sorted(blueprint["mob_effects"].keys())
+        missing_effects = [eff_id for eff_id in j_eff_keys if eff_id not in horizon_effects]
+        if j_eff_keys:
+            have_eff = len(j_eff_keys) - len(missing_effects)
+            coverage_pillars.append({
+                "key": "effects",
+                "label": "Effects",
+                "have": have_eff,
+                "total": len(j_eff_keys),
+                "pct": round(100.0 * have_eff / len(j_eff_keys), 1),
+                "weight": 1.0,
+            })
+            if len(missing_effects) > 8:
                 checks.append(CheckItem(
-                    id=f"effect:missing:{eff_id}",
+                    id="effects:coverage",
                     category="effects",
                     status="fail",
-                    title=f"Thiếu mob_effect/{eff_id}.json",
-                    java_val=f"category={j_eff['category']}, color={j_eff['color']}",
-                    rust_val="(thiếu)",
+                    title=f"Độ phủ Mob Effects: {have_eff}/{len(j_eff_keys)} (thiếu {len(missing_effects)} effect!)",
+                    java_val=f"{len(j_eff_keys)} mob effects",
+                    rust_val=f"{have_eff}/{len(j_eff_keys)} ({round(100.0 * have_eff / len(j_eff_keys), 1)}%)",
+                    detail="Thiếu: " + ", ".join(missing_effects[:20]) + (" ..." if len(missing_effects) > 20 else ""),
                 ))
+        for eff_id, j_eff in sorted(blueprint["mob_effects"].items()):
+            if eff_id not in horizon_effects:
+                if len(missing_effects) <= 8:
+                    checks.append(CheckItem(
+                        id=f"effect:missing:{eff_id}",
+                        category="effects",
+                        status="fail",
+                        title=f"Thiếu mob_effect/{eff_id}.json",
+                        java_val=f"category={j_eff['category']}, color={j_eff['color']}",
+                        rust_val="(thiếu)",
+                    ))
                 continue
             r_eff, r_path = horizon_effects[eff_id]
-            rel_loc = r_path.relative_to(REPO_ROOT).as_posix()
+            rel_loc = _rel_loc(r_path, hmod_dir)
             j_cat = j_eff.get("category")
             r_cat = r_eff.get("category")
             j_col = j_eff.get("color")
@@ -1178,20 +2225,43 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                     suggestion=f"Đổi `color` trong {r_path.name} thành {expected_rgb}",
                 ))
 
-        # 5b. Blocks (hardness, explosion_resistance, light, requires_tool)
-        for bid, j_blk in sorted(blueprint["blocks"].items()):
-            if bid not in horizon_blocks:
+        # 5b. Blocks (coverage + hardness, explosion_resistance, light, requires_tool)
+        j_blk_keys = sorted(blueprint["blocks"].keys())
+        missing_blocks = [bid for bid in j_blk_keys if bid not in horizon_blocks]
+        if j_blk_keys:
+            have_blk = len(j_blk_keys) - len(missing_blocks)
+            coverage_pillars.append({
+                "key": "blocks",
+                "label": "Blocks",
+                "have": have_blk,
+                "total": len(j_blk_keys),
+                "pct": round(100.0 * have_blk / len(j_blk_keys), 1),
+                "weight": 1.5,
+            })
+            if len(missing_blocks) > 8:
                 checks.append(CheckItem(
-                    id=f"block:missing:{bid}",
+                    id="blocks:coverage",
                     category="blocks",
                     status="fail",
-                    title=f"Thiếu block/{bid}.json",
-                    java_val=str(j_blk),
-                    rust_val="(thiếu)",
+                    title=f"Độ phủ Blocks: {have_blk}/{len(j_blk_keys)} (thiếu {len(missing_blocks)} block!)",
+                    java_val=f"{len(j_blk_keys)} blocks trong Java",
+                    rust_val=f"{have_blk}/{len(j_blk_keys)} ({round(100.0 * have_blk / len(j_blk_keys), 1)}%)",
+                    detail="Thiếu: " + ", ".join(missing_blocks[:20]) + (" ..." if len(missing_blocks) > 20 else ""),
                 ))
+        for bid, j_blk in sorted(blueprint["blocks"].items()):
+            if bid not in horizon_blocks:
+                if len(missing_blocks) <= 8:
+                    checks.append(CheckItem(
+                        id=f"block:missing:{bid}",
+                        category="blocks",
+                        status="fail",
+                        title=f"Thiếu block/{bid}.json",
+                        java_val=str(j_blk) if j_blk else "(registered block)",
+                        rust_val="(thiếu)",
+                    ))
                 continue
             r_blk, r_path = horizon_blocks[bid]
-            rel_loc = r_path.relative_to(REPO_ROOT).as_posix()
+            rel_loc = _rel_loc(r_path, hmod_dir)
             tpl = r_blk.get("template", "")
             base = dict(VANILLA_BLOCK_DEFAULTS.get(tpl, {}))
             props = r_blk.get("properties") or {}
@@ -1215,7 +2285,7 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                     detail="; ".join(diffs),
                     suggestion=f"Thêm/sửa `properties` trong {r_path.name} theo giá trị Java",
                 ))
-            else:
+            elif j_blk:
                 checks.append(CheckItem(
                     id=f"block:props:{bid}",
                     category="blocks",
@@ -1226,14 +2296,39 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                     location=rel_loc,
                 ))
 
-        # 5c. Items: rarity & durability checks (with known item_id aliases like guidebook -> dinosaur_guidebook)
+        # 5c. Items: coverage + rarity & durability checks (with known item_id aliases like guidebook -> dinosaur_guidebook)
         item_aliases = {"guidebook": "dinosaur_guidebook"}
+        j_item_keys = sorted(k for k in blueprint["items"] if k != "tab_icon")
+        missing_items = [
+            iid for iid in j_item_keys
+            if iid not in horizon_items and iid not in horizon_blocks and item_aliases.get(iid) not in horizon_items
+        ]
+        if j_item_keys:
+            have_items = len(j_item_keys) - len(missing_items)
+            coverage_pillars.append({
+                "key": "items",
+                "label": "Items",
+                "have": have_items,
+                "total": len(j_item_keys),
+                "pct": round(100.0 * have_items / len(j_item_keys), 1),
+                "weight": 2.0,
+            })
+            if missing_items:
+                checks.append(CheckItem(
+                    id="items:coverage",
+                    category="items",
+                    status="fail",
+                    title=f"Độ phủ Items: {have_items}/{len(j_item_keys)} (thiếu {len(missing_items)} item!)",
+                    java_val=f"{len(j_item_keys)} items trong Java",
+                    rust_val=f"{have_items}/{len(j_item_keys)} ({round(100.0 * have_items / len(j_item_keys), 1)}%)",
+                    detail="Thiếu: " + ", ".join(missing_items[:20]) + (" ..." if len(missing_items) > 20 else ""),
+                ))
         for iid, j_item in sorted(blueprint["items"].items()):
             r_id = iid if iid in horizon_items else item_aliases.get(iid)
             if not r_id or r_id not in horizon_items:
                 continue
             r_item, r_path = horizon_items[r_id]
-            rel_loc = r_path.relative_to(REPO_ROOT).as_posix()
+            rel_loc = _rel_loc(r_path, hmod_dir)
             tpl = r_item.get("template", "")
             tpl_def = VANILLA_ITEM_DEFAULTS.get(tpl, {"rarity": "common", "max_stack_size": 64})
             r_rarity = r_item.get("rarity") or (r_item.get("components") or {}).get("minecraft:rarity") or tpl_def.get("rarity", "common")
@@ -1282,7 +2377,7 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
             if not iid or iid not in horizon_items:
                 continue
             r_item, r_path = horizon_items[iid]
-            rel_loc = r_path.relative_to(REPO_ROOT).as_posix()
+            rel_loc = _rel_loc(r_path, hmod_dir)
             mods_attr = (r_item.get("components") or {}).get("minecraft:attribute_modifiers") or []
             r_dmg = next((m.get("amount") for m in mods_attr if m.get("type") == "minecraft:attack_damage"), None)
             r_spd = next((m.get("amount") for m in mods_attr if m.get("type") == "minecraft:attack_speed"), None)
@@ -1355,8 +2450,8 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                 ))
 
         for eid, j_ent in sorted(blueprint["entities"].items()):
-            # Check fire_immune in species.rs
-            if j_ent.get("fire_immune"):
+            # Check fire_immune in species.rs (skip helper multipart sub-part classes)
+            if j_ent.get("fire_immune") and not eid.endswith("_part"):
                 pascal = "".join(w.capitalize() for w in eid.split("_"))
                 has_fi = f"S::{pascal}" in fire_immune_block
                 checks.append(CheckItem(
@@ -1374,7 +2469,7 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
             j_stats = j_ent.get("stats")
             if j_stats and eid in horizon_entities:
                 r_ent, r_path = horizon_entities[eid]
-                rel_loc = r_path.relative_to(REPO_ROOT).as_posix()
+                rel_loc = _rel_loc(r_path, hmod_dir)
                 rattr = r_ent.get("attributes") or {}
                 diffs = []
                 attr_pairs = [
@@ -1387,6 +2482,8 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                     ("minecraft:attack_knockback", "attack_knockback"),
                 ]
                 for mc_k, j_k in attr_pairs:
+                    if j_k not in j_stats:
+                        continue
                     jv = float(j_stats.get(j_k, 0.0))
                     rv = rattr.get(mc_k)
                     if rv is None:
@@ -1394,21 +2491,56 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
                             diffs.append(f"thiếu {mc_k}={jv:g}")
                     elif abs(float(rv) - jv) > 1e-4:
                         diffs.append(f"{mc_k}: Java={jv:g} vs Rust={rv}")
+                j_summary = ", ".join(f"{k}={float(v):g}" for k, v in j_stats.items())
                 checks.append(CheckItem(
                     id=f"entity:json_attrs:{eid}",
                     category="entities",
                     status="warn" if diffs else "pass",
-                    title=f"entity_type/{eid}.json attributes " + ("lệch với DEFAULT_STATS" if diffs else "khớp Java 100%"),
-                    java_val=f"HP={j_stats['max_health']:g}, spd={j_stats['movement_speed']:g}, armor={j_stats['armor']:g}, dmg={j_stats['attack_damage']:g}, kb_res={j_stats['knockback_resistance']:g}, follow={j_stats['follow_range']:g}",
+                    title=f"entity_type/{eid}.json attributes " + ("lệch với Java stats" if diffs else "khớp Java 100%"),
+                    java_val=j_summary,
                     rust_val=json.dumps(rattr, ensure_ascii=False),
                     location=rel_loc,
                     detail="; ".join(diffs),
                 ))
 
-        # 5f. Mixins census & Rust mention coverage
+        # 5f. Entities coverage + Mixins census & Rust mention coverage
         all_rust_text = ""
         for rp in rust_paths:
             all_rust_text += "\n" + rp.read_text("utf-8", errors="replace")
+        all_rust_lower_5 = all_rust_text.lower()
+
+        j_reg_ents = sorted(e for e in (blueprint.get("registered_entities") or []) if not e.endswith("_part"))
+        if j_reg_ents:
+            non_mob_suffixes = ("_projectile", "_spit", "_arrow", "_orb", "_star", "_spark", "_glaive", "_beam", "_shot", "_minion", "_bolt", "_egg", "_hook", "_web", "_lava", "_ball")
+            missing_ents: list[str] = []
+            for eid in j_reg_ents:
+                if eid in horizon_entities:
+                    continue
+                if any(f'"{ns}:{eid}"' in all_rust_text for ns in namespaces):
+                    continue
+                if eid.endswith(non_mob_suffixes) and eid in all_rust_lower_5:
+                    continue
+                missing_ents.append(eid)
+            have_ents = len(j_reg_ents) - len(missing_ents)
+            coverage_pillars.append({
+                "key": "entities",
+                "label": "Entities",
+                "have": have_ents,
+                "total": len(j_reg_ents),
+                "pct": round(100.0 * have_ents / len(j_reg_ents), 1),
+                "weight": 2.5,
+            })
+            if missing_ents:
+                checks.append(CheckItem(
+                    id="entities:coverage",
+                    category="entities",
+                    status="fail",
+                    title=f"Độ phủ Entities / Mobs: {have_ents}/{len(j_reg_ents)} (thiếu {len(missing_ents)} entity!)",
+                    java_val=f"{len(j_reg_ents)} entities đăng ký trong Java",
+                    rust_val=f"{have_ents}/{len(j_reg_ents)} ({round(100.0 * have_ents / len(j_reg_ents), 1)}%)",
+                    detail="Thiếu: " + ", ".join(missing_ents[:20]) + (" ..." if len(missing_ents) > 20 else ""),
+                ))
+
         for mx in blueprint["mixins"]:
             mname = mx["name"]
             short = mname.rsplit(".", 1)[-1]
@@ -1416,38 +2548,1657 @@ def scan_mod(mod_id: str, java_override: str | None = None) -> dict[str, Any]:
             checks.append(CheckItem(
                 id=f"mixin:{short}",
                 category="mixins",
-                status="pass" if mentioned else "info",
+                status="info",
                 title=f"Mixin `{short}` ({mx['side']})",
                 java_val=f"{mx['package']}.{mname}",
-                rust_val="Đã có chú thích/code trong Rust" if mentioned else "Chưa thấy tên Mixin trong comment Rust (cần đối chiếu thủ công nếu có logic riêng)",
+                rust_val="✅ Đã có chú thích/code trong Rust" if mentioned else "⬜ Chưa thấy tên Mixin trong comment Rust (cần đối chiếu thủ công nếu có logic riêng)",
             ))
 
     # ------------------------------------------------------------------
-    # Summary stats
+    # 5g. Horizon Engine Load Blockers: plain asset/data paths & entity template attributes
+    # ------------------------------------------------------------------
+    if hmod_dir and hmod_dir.is_dir():
+        plain_path_re = re.compile(r"^[a-z0-9_./-]+$")
+        bad_plain: list[str] = []
+        for sub_name in ("assets", "data"):
+            sub_dir = hmod_dir / sub_name
+            if not sub_dir.is_dir():
+                continue
+            for fp in sorted(sub_dir.rglob("*")):
+                if fp.is_file():
+                    rel_p = fp.relative_to(hmod_dir).as_posix()
+                    if not plain_path_re.match(rel_p):
+                        bad_plain.append(rel_p)
+        if bad_plain:
+            checks.append(CheckItem(
+                id="files:plain_paths",
+                category="files",
+                status="fail",
+                title=f"Tên file không hợp lệ (Horizon sẽ từ chối nạp toàn bộ mod!): {len(bad_plain)} file",
+                java_val="Chỉ cho phép ký tự [a-z0-9_./-]",
+                rust_val=", ".join(bad_plain[:5]) + (" ..." if len(bad_plain) > 5 else ""),
+                location=bad_plain[0],
+                detail="Các file chứa ký tự đặc biệt (dấu nháy ', khoảng trắng, chữ HOA) làm Horizon bỏ qua toàn bộ gói mod.",
+                suggestion="Đổi tên file về chữ thường không dấu/không nháy đơn (vd: devil's_hole_pupfish.txt -> devils_hole_pupfish.txt).",
+            ))
+
+        # Validate every entity_type/*.json attribute against prepared 26.3 entity-types.json template
+        et_templates: dict[str, set[str]] = {}
+        local_hc = REPO_ROOT / ".local" / "horizon-client"
+        if local_hc.is_dir():
+            for vd in sorted(local_hc.iterdir(), reverse=True):
+                et_f = vd / "entity-types.json"
+                if et_f.is_file():
+                    try:
+                        et_raw = json.loads(et_f.read_text("utf-8"))
+                        rows_et = et_raw.items() if isinstance(et_raw, dict) else ((r.get("id", ""), r) for r in et_raw if isinstance(r, dict))
+                        for k_et, v_et in rows_et:
+                            if isinstance(v_et, dict):
+                                et_templates[k_et] = set((v_et.get("attributes") or {}).keys())
+                    except Exception:
+                        pass
+                    break
+        if et_templates and horizon_entities:
+            for eid, (edoc, epath) in sorted(horizon_entities.items()):
+                if not isinstance(edoc, dict):
+                    continue
+                tmpl = edoc.get("template") or ""
+                allowed = et_templates.get(tmpl)
+                if allowed is None:
+                    continue
+                bad_attrs = [a for a in (edoc.get("attributes") or {}) if a not in allowed]
+                if bad_attrs:
+                    checks.append(CheckItem(
+                        id=f"entity:template_attrs:{eid}",
+                        category="entities",
+                        status="fail",
+                        title=f"entity_type/{eid}.json chứa attribute không thuộc template `{tmpl}` (sẽ crash khi vào game!)",
+                        java_val=f"Template `{tmpl}` chỉ cho phép các attribute hợp lệ",
+                        rust_val=", ".join(bad_attrs),
+                        location=_rel_loc(epath, hmod_dir),
+                        detail="Horizon từ chối khởi động nếu entity_type JSON gán attribute không có trên class template gốc.",
+                        suggestion="Đổi `template` sang mob hỗ trợ đủ attribute (vd: `minecraft:parrot` cho `flying_speed`, `minecraft:fox`/`minecraft:wolf` cho `attack_damage`).",
+                    ))
+
+    # ------------------------------------------------------------------
+    # 6. Textures & 26.3 Models Integrity (anti purple-black missing texture/model)
+    # ------------------------------------------------------------------
+    if hmod_dir and hmod_dir.is_dir():
+        missing_model_refs: list[str] = []
+        missing_tex_refs: list[str] = []
+        missing_item_defs: list[str] = []
+        checked_models = 0
+        checked_item_defs = 0
+
+        for ns in namespaces:
+            ad = hmod_dir / "assets" / ns
+            if not ad.is_dir():
+                continue
+
+            # 6a. 26.3 Item model definitions (`assets/<ns>/items/<id>.json`)
+            items_dir = ad / "items"
+            present_item_defs = {p.stem for p in items_dir.glob("*.json")} if items_dir.is_dir() else set()
+            for iid in sorted(horizon_items):
+                if iid not in present_item_defs:
+                    missing_item_defs.append(f"{ns}:{iid} -> assets/{ns}/items/{iid}.json")
+
+            if items_dir.is_dir():
+                for ip in sorted(items_dir.glob("*.json")):
+                    checked_item_defs += 1
+                    idata, _ = _read_json_safe(ip)
+                    if not isinstance(idata, dict):
+                        continue
+                    mrefs: list[str] = []
+                    _collect_json_strings_by_key(idata, {"model"}, mrefs)
+                    for ref in mrefs:
+                        if ":" in ref:
+                            rns, rpath = ref.split(":", 1)
+                        else:
+                            rns, rpath = ns, ref
+                        if rns in namespaces:
+                            mp = hmod_dir / "assets" / rns / "models" / f"{rpath}.json"
+                            if not mp.is_file():
+                                missing_model_refs.append(f"items/{ip.name} -> {ref}")
+
+            # 6b. Blockstates -> models
+            bs_dir = ad / "blockstates"
+            if bs_dir.is_dir():
+                for bsp in sorted(bs_dir.glob("*.json")):
+                    bsdata, _ = _read_json_safe(bsp)
+                    if not isinstance(bsdata, dict):
+                        continue
+                    mrefs = []
+                    _collect_json_strings_by_key(bsdata, {"model"}, mrefs)
+                    for ref in mrefs:
+                        if ":" in ref:
+                            rns, rpath = ref.split(":", 1)
+                        else:
+                            rns, rpath = ns, ref
+                        if rns in namespaces:
+                            mp = hmod_dir / "assets" / rns / "models" / f"{rpath}.json"
+                            if not mp.is_file():
+                                missing_model_refs.append(f"blockstates/{bsp.name} -> {ref}")
+
+            # 6c. Models -> parent models & textures/*.png
+            mod_dir = ad / "models"
+            if mod_dir.is_dir():
+                for mp in sorted(mod_dir.rglob("*.json")):
+                    checked_models += 1
+                    mdata, _ = _read_json_safe(mp)
+                    if not isinstance(mdata, dict):
+                        continue
+                    parent = mdata.get("parent")
+                    if isinstance(parent, str):
+                        pns, ppath = parent.split(":", 1) if ":" in parent else ("minecraft", parent)
+                        if pns in namespaces:
+                            pmp = hmod_dir / "assets" / pns / "models" / f"{ppath}.json"
+                            if not pmp.is_file():
+                                missing_model_refs.append(f"models/{mp.relative_to(mod_dir).as_posix()} parent -> {parent}")
+                    tex_map = mdata.get("textures")
+                    if isinstance(tex_map, dict):
+                        for tkey, tval in tex_map.items():
+                            if not isinstance(tval, str) or tval.startswith("#"):
+                                continue
+                            tns, tpath = tval.split(":", 1) if ":" in tval else ("minecraft", tval)
+                            if tns in namespaces:
+                                tpath_clean = tpath[:-4] if tpath.endswith(".png") else tpath
+                                tp = hmod_dir / "assets" / tns / "textures" / f"{tpath_clean}.png"
+                                if not tp.is_file():
+                                    missing_tex_refs.append(f"models/{mp.relative_to(mod_dir).as_posix()}[{tkey}] -> {tval}.png")
+
+            # 6d. Bedrock particle texture references
+            pdir = ad / "particles"
+            if pdir.is_dir():
+                for pf in sorted(pdir.rglob("*.json")):
+                    pdata, _ = _read_json_safe(pf)
+                    if not isinstance(pdata, dict):
+                        continue
+                    tex_ref = (
+                        pdata.get("particle_effect", {})
+                        .get("description", {})
+                        .get("basic_render_parameters", {})
+                        .get("texture")
+                    )
+                    if isinstance(tex_ref, str) and tex_ref:
+                        if ":" in tex_ref:
+                            tns, tpath = tex_ref.split(":", 1)
+                        else:
+                            tns, tpath = "minecraft", tex_ref
+                        if tns in namespaces:
+                            tpath_clean = re.sub(r"^textures/", "", tpath)
+                            tpath_clean = tpath_clean[:-4] if tpath_clean.endswith(".png") else tpath_clean
+                            tp = hmod_dir / "assets" / tns / "textures" / f"{tpath_clean}.png"
+                            if not tp.is_file():
+                                missing_tex_refs.append(f"particles/{pf.name} -> {tex_ref}")
+
+        if horizon_items:
+            checks.append(CheckItem(
+                id="textures:26_3_item_defs",
+                category="textures",
+                status="pass" if not missing_item_defs else "fail",
+                title="Định nghĩa model 26.3 `assets/<ns>/items/*.json` cho mọi Horizon item",
+                java_val=f"{len(horizon_items)} items đăng ký",
+                rust_val=f"{checked_item_defs} item defs (thiếu {len(missing_item_defs)})",
+                detail=", ".join(missing_item_defs[:12]) + (" ..." if len(missing_item_defs) > 12 else ""),
+                suggestion="Tạo file `assets/<ns>/items/<id>.json` trỏ tới model item 26.3" if missing_item_defs else "",
+            ))
+        checks.append(CheckItem(
+            id="textures:model_refs",
+            category="textures",
+            status="pass" if not missing_model_refs else "fail",
+            title="Kiểm tra liên kết model (items/blockstates/parent -> models/*.json)",
+            java_val=f"{checked_models} model JSON + {checked_item_defs} item defs",
+            rust_val=f"Đứt {len(missing_model_refs)} liên kết model" if missing_model_refs else "Tất cả model hợp lệ",
+            detail=", ".join(missing_model_refs[:12]) + (" ..." if len(missing_model_refs) > 12 else ""),
+        ))
+        checks.append(CheckItem(
+            id="textures:png_refs",
+            category="textures",
+            status="pass" if not missing_tex_refs else "fail",
+            title="Kiểm tra texture `.png` (chống lỗi ô vuông tím-đen trong game)",
+            java_val=f"{checked_models} model + {len(valid_particles)} particle",
+            rust_val=f"Thiếu {len(missing_tex_refs)} file .png" if missing_tex_refs else "0 texture bị thiếu",
+            detail=", ".join(missing_tex_refs[:12]) + (" ..." if len(missing_tex_refs) > 12 else ""),
+        ))
+
+    # ------------------------------------------------------------------
+    # 7. Language Keys & Translation Audit (en_us.json, Rust Text::tr, vi_vn.json)
+    # ------------------------------------------------------------------
+    if hmod_dir and hmod_dir.is_dir():
+        missing_rust_lang: list[str] = []
+        rust_lang_checked = 0
+        tr_re = re.compile(r'(?:Text::tr|lang::get)\s*\(\s*"([^"]+)"')
+        ns_key_tokens = tuple(f".{n}." for n in namespaces) + tuple(f"{n}." for n in namespaces)
+        for rp in rust_paths:
+            try:
+                rtext = rp.read_text("utf-8", errors="replace")
+            except Exception:
+                continue
+            rel = _rel_loc(rp, rust_scan_root)
+            for lineno, line in enumerate(rtext.splitlines(), 1):
+                code_part = line.split("//", 1)[0]
+                for m in tr_re.finditer(code_part):
+                    k = m.group(1)
+                    if not any(tok in k for tok in ns_key_tokens):
+                        continue
+                    if k.endswith(".") or "{" in k or "%" in k:
+                        continue
+                    rust_lang_checked += 1
+                    if valid_lang_keys and k not in valid_lang_keys:
+                        missing_rust_lang.append(f"{k} ({rel}:{lineno})")
+
+        if valid_lang_keys:
+            checks.append(CheckItem(
+                id="lang:rust_tr_keys",
+                category="lang",
+                status="pass" if not missing_rust_lang else "fail",
+                title="Kiểm tra key dịch `Text::tr` / `lang::get` trong Rust so với `en_us.json`",
+                java_val=f"{len(valid_lang_keys)} keys trong en_us.json",
+                rust_val=f"{rust_lang_checked} key gọi từ Rust (thiếu {len(missing_rust_lang)})",
+                detail=", ".join(missing_rust_lang[:12]) + (" ..." if len(missing_rust_lang) > 12 else ""),
+                suggestion="Thêm các key còn thiếu vào `assets/<ns>/lang/en_us.json` để tránh hiện chuỗi key thô trong game" if missing_rust_lang else "",
+            ))
+
+            # Check registered items/blocks/effects have translation names in en_us.json
+            missing_reg_lang: list[str] = []
+            for ns in namespaces:
+                for iid in sorted(horizon_items):
+                    if f"item.{ns}.{iid}" not in valid_lang_keys and f"block.{ns}.{iid}" not in valid_lang_keys:
+                        missing_reg_lang.append(f"item.{ns}.{iid}")
+                for bid in sorted(horizon_blocks):
+                    if f"block.{ns}.{bid}" not in valid_lang_keys and f"item.{ns}.{bid}" not in valid_lang_keys:
+                        missing_reg_lang.append(f"block.{ns}.{bid}")
+                for eid in sorted(horizon_effects):
+                    if f"effect.{ns}.{eid}" not in valid_lang_keys:
+                        missing_reg_lang.append(f"effect.{ns}.{eid}")
+            if horizon_items or horizon_blocks or horizon_effects:
+                checks.append(CheckItem(
+                    id="lang:registry_names",
+                    category="lang",
+                    status="pass" if not missing_reg_lang else "warn",
+                    title="Tên hiển thị trong `en_us.json` cho Item / Block / Effect đã đăng ký",
+                    java_val=f"{len(horizon_items)} items + {len(horizon_blocks)} blocks + {len(horizon_effects)} effects",
+                    rust_val=f"Thiếu {len(missing_reg_lang)} key tên hiển thị" if missing_reg_lang else "Đủ 100% tên hiển thị",
+                    detail=", ".join(missing_reg_lang[:12]) + (" ..." if len(missing_reg_lang) > 12 else ""),
+                ))
+
+            # Multi-language & vi_vn.json coverage info
+            lang_counts: list[str] = []
+            vi_pct: float | None = None
+            for ns in namespaces:
+                ldir = hmod_dir / "assets" / ns / "lang"
+                if ldir.is_dir():
+                    lfiles = sorted(ldir.glob("*.json"))
+                    lang_counts.append(f"{ns}: {len(lfiles)} ngôn ngữ")
+                    vi_file = ldir / "vi_vn.json"
+                    if vi_file.is_file():
+                        vdata, _ = _read_json_safe(vi_file)
+                        if isinstance(vdata, dict) and valid_lang_keys:
+                            covered = sum(1 for k in valid_lang_keys if k in vdata)
+                            vi_pct = round(100.0 * covered / len(valid_lang_keys), 1)
+            checks.append(CheckItem(
+                id="lang:localization_coverage",
+                category="lang",
+                status="pass" if (vi_pct is None or vi_pct >= 80.0) else "info",
+                title="Độ phủ đa ngôn ngữ & Tiếng Việt (`vi_vn.json`)",
+                java_val=", ".join(lang_counts) if lang_counts else "Chỉ có en_us.json",
+                rust_val=f"vi_vn.json phủ {vi_pct}% en_us.json" if vi_pct is not None else "Chưa có file vi_vn.json",
+            ))
+
+    # ------------------------------------------------------------------
+    # 8. Data References & 26.3 Singular Folder Audit (recipes, loot, tags, advancements)
+    # ------------------------------------------------------------------
+    if hmod_dir and hmod_dir.is_dir():
+        stale_plural_dirs: list[str] = []
+        broken_data_ids: list[str] = []
+        data_files_checked = 0
+
+        known_item_ids: set[str] = set()
+        known_block_ids: set[str] = set()
+        known_entity_ids: set[str] = set()
+        for ns in namespaces:
+            for k in horizon_items:
+                known_item_ids.add(f"{ns}:{k}")
+            for k in horizon_blocks:
+                known_block_ids.add(f"{ns}:{k}")
+                known_item_ids.add(f"{ns}:{k}")
+            for k in horizon_entities:
+                known_entity_ids.add(f"{ns}:{k}")
+            ad = hmod_dir / "assets" / ns
+            if (ad / "items").is_dir():
+                for p in (ad / "items").glob("*.json"):
+                    known_item_ids.add(f"{ns}:{p.stem}")
+            if (ad / "blockstates").is_dir():
+                for p in (ad / "blockstates").glob("*.json"):
+                    known_block_ids.add(f"{ns}:{p.stem}")
+                    known_item_ids.add(f"{ns}:{p.stem}")
+
+        all_known_content_ids = known_item_ids | known_block_ids | known_entity_ids
+        plural_bad_paths = (
+            "recipes", "loot_tables", "advancements", "structures",
+            "tags/items", "tags/blocks", "tags/entity_types",
+        )
+        for ns in namespaces:
+            dd = hmod_dir / "data" / ns
+            if not dd.is_dir():
+                continue
+            for rel_bad in plural_bad_paths:
+                cand = dd / rel_bad
+                if cand.is_dir() and any(cand.rglob("*.json")):
+                    stale_plural_dirs.append(f"data/{ns}/{rel_bad}/")
+
+            # Check recipes (item & result id refs)
+            rec_dir = dd / "recipe"
+            if rec_dir.is_dir() and all_known_content_ids:
+                for rf in sorted(rec_dir.rglob("*.json")):
+                    data_files_checked += 1
+                    rdata, _ = _read_json_safe(rf)
+                    if not isinstance(rdata, dict):
+                        continue
+                    refs: list[str] = []
+                    _collect_json_strings_by_key(rdata, {"item"}, refs)
+                    res_obj = rdata.get("result")
+                    if isinstance(res_obj, dict) and isinstance(res_obj.get("id"), str):
+                        refs.append(res_obj["id"])
+                    elif isinstance(res_obj, str):
+                        refs.append(res_obj)
+                    key_obj = rdata.get("key")
+                    if isinstance(key_obj, dict):
+                        for kv in key_obj.values():
+                            if isinstance(kv, str) and not kv.startswith("#"):
+                                refs.append(kv)
+                    ing_obj = rdata.get("ingredients")
+                    if isinstance(ing_obj, list):
+                        for iv in ing_obj:
+                            if isinstance(iv, str) and not iv.startswith("#"):
+                                refs.append(iv)
+                    for ref in refs:
+                        if ":" in ref and ref.split(":", 1)[0] in namespaces and ref not in known_item_ids:
+                            broken_data_ids.append(f"recipe/{rf.relative_to(rec_dir).as_posix()} -> {ref}")
+
+            # Check loot_table `minecraft:item` entries
+            lt_dir = dd / "loot_table"
+            if lt_dir.is_dir() and all_known_content_ids:
+                def _walk_loot(obj: Any, loc_name: str) -> None:
+                    if isinstance(obj, dict):
+                        etype = obj.get("type", "")
+                        if etype in ("minecraft:item", "item") and isinstance(obj.get("name"), str):
+                            ref = obj["name"]
+                            if ":" in ref and ref.split(":", 1)[0] in namespaces and ref not in known_item_ids:
+                                broken_data_ids.append(f"loot_table/{loc_name} -> {ref}")
+                        for v in obj.values():
+                            _walk_loot(v, loc_name)
+                    elif isinstance(obj, list):
+                        for it in obj:
+                            _walk_loot(it, loc_name)
+
+                for lf in sorted(lt_dir.rglob("*.json")):
+                    data_files_checked += 1
+                    ldata, _ = _read_json_safe(lf)
+                    if isinstance(ldata, dict):
+                        _walk_loot(ldata, lf.relative_to(lt_dir).as_posix())
+
+            # Check tags/item, tags/block, tags/entity_type required entries
+            for tkind, valid_set in (
+                ("item", known_item_ids),
+                ("block", known_block_ids),
+                ("entity_type", known_entity_ids),
+            ):
+                tdir = dd / "tags" / tkind
+                if not tdir.is_dir() or not valid_set:
+                    continue
+                for tf in sorted(tdir.rglob("*.json")):
+                    data_files_checked += 1
+                    tdata, _ = _read_json_safe(tf)
+                    if not isinstance(tdata, dict):
+                        continue
+                    for entry in tdata.get("values", []):
+                        if isinstance(entry, dict):
+                            if entry.get("required") is False:
+                                continue
+                            ref = entry.get("id", "")
+                        elif isinstance(entry, str):
+                            ref = entry
+                        else:
+                            continue
+                        if not ref or ref.startswith("#"):
+                            continue
+                        if ":" in ref and ref.split(":", 1)[0] in namespaces and ref not in valid_set:
+                            broken_data_ids.append(f"tags/{tkind}/{tf.relative_to(tdir).as_posix()} -> {ref}")
+
+        checks.append(CheckItem(
+            id="data_refs:26_3_singular_folders",
+            category="data_refs",
+            status="pass" if not stale_plural_dirs else "fail",
+            title="Chuẩn thư mục data số ít 26.3 (`recipe/`, `loot_table/`, `advancement/`, `tags/item/`)",
+            java_val="1.21+/26.3 singular data paths",
+            rust_val=f"Còn {len(stale_plural_dirs)} thư mục số nhiều cũ!" if stale_plural_dirs else "Đúng chuẩn 26.3",
+            detail=", ".join(stale_plural_dirs),
+            suggestion="Đổi tên `recipes->recipe`, `loot_tables->loot_table`, `advancements->advancement`, `structures->structure`, `tags/{items,blocks,entity_types}->singular`" if stale_plural_dirs else "",
+        ))
+        if data_files_checked > 0:
+            checks.append(CheckItem(
+                id="data_refs:id_integrity",
+                category="data_refs",
+                status="pass" if not broken_data_ids else "fail",
+                title="Kiểm tra ID trong Recipe / Loot Table / Tags có tồn tại thật không",
+                java_val=f"{data_files_checked} file data đã kiểm tra",
+                rust_val=f"{len(broken_data_ids)} ID không tồn tại!" if broken_data_ids else "Tất cả ID đều hợp lệ",
+                detail=", ".join(broken_data_ids[:12]) + (" ..." if len(broken_data_ids) > 12 else ""),
+            ))
+
+    # ------------------------------------------------------------------
+    # 9. Java Behavior & AI Goal Ledger (Entities, AI Goals, Items, Blocks, Network)
+    # ------------------------------------------------------------------
+    behavior_total = 0
+    behavior_matched = 0
+    if blueprint and blueprint.get("behaviors"):
+        all_rust_lower = ""
+        for rp in rust_paths:
+            try:
+                all_rust_lower += "\n" + rp.read_text("utf-8", errors="replace").lower()
+            except Exception:
+                continue
+        ledger_overrides: dict[str, dict[str, Any]] = {}
+        if hmod_dir and (hmod_dir / "port_ledger.json").is_file():
+            ldata, _ = _read_json_safe(hmod_dir / "port_ledger.json")
+            if isinstance(ldata, dict):
+                ledger_overrides = ldata.get("entries", ldata)
+
+        for b in blueprint["behaviors"]:
+            behavior_total += 1
+            cname = b["class_name"]
+            bkind = b["kind"]
+            snake = _camel_to_snake(cname)
+            ov = ledger_overrides.get(cname) if isinstance(ledger_overrides.get(cname), dict) else None
+            ov_status = ov.get("status") if ov else None
+            matched = bool(
+                ov_status in ("done", "skipped")
+                or cname.lower() in all_rust_lower
+                or (len(snake) >= 4 and snake in all_rust_lower)
+                or (snake in horizon_entities)
+                or (snake in horizon_items)
+                or (snake in horizon_blocks)
+            )
+            if matched:
+                behavior_matched += 1
+            methods_str = ", ".join(b.get("methods") or [])
+            goals_str = ", ".join(b.get("ai_goals") or [])
+            jval = f"[{bkind}] {b.get('file', '')}"
+            if methods_str:
+                jval += f" | hooks: {methods_str}"
+            if goals_str:
+                jval += f" | goals: {goals_str}"
+            if ov:
+                rval = f"✅ Ledger: {ov_status}" + (f" ({ov.get('rust', '')})" if ov.get("rust") else "")
+            else:
+                rval = "✅ Đã có dấu vết/cài đặt trong Rust hoặc JSON" if matched else "⬜ Chưa thấy trong Rust (cần đối chiếu thủ công hoặc ghi nhận vào port_ledger.json)"
+            checks.append(CheckItem(
+                id=f"behavior:{bkind}:{cname}",
+                category="behaviors",
+                status="info",
+                title=f"Behavior [{bkind}] `{cname}`",
+                java_val=jval,
+                rust_val=rval,
+            ))
+
+        if behavior_total > 0:
+            beh_pct = round(100.0 * behavior_matched / behavior_total, 1)
+            coverage_pillars.append({
+                "key": "behaviors",
+                "label": "Logic / AI",
+                "have": behavior_matched,
+                "total": behavior_total,
+                "pct": beh_pct,
+                "weight": 2.0,
+            })
+            beh_status = "pass" if beh_pct >= 90.0 else ("warn" if beh_pct >= 50.0 else "fail")
+            if beh_status != "pass":
+                checks.append(CheckItem(
+                    id="behaviors:coverage",
+                    category="behaviors",
+                    status=beh_status,
+                    title=f"Độ phủ Logic / AI Behaviors: {behavior_matched}/{behavior_total} ({beh_pct}%)",
+                    java_val=f"{behavior_total} class hành vi trong Java",
+                    rust_val=f"{behavior_matched}/{behavior_total} có dấu vết trong Rust/JSON (còn {behavior_total - behavior_matched} chưa đối chiếu)",
+                ))
+
+    # ------------------------------------------------------------------
+    # 10. v3 Item Model Texture Parity & Byte-for-Byte PNG Comparison vs Java
+    # ------------------------------------------------------------------
+    if blueprint and hmod_dir and hmod_dir.is_dir():
+        item_tex_aliases = {"dinosaur_guidebook": "guidebook"}
+        j_item_tex = blueprint.get("item_model_textures") or {}
+        j_png_hashes = blueprint.get("png_hashes") or {}
+
+        # 10a. Compare every Horizon models/item/*.json layer0 PNG against Java's models/item/*.json
+        item_tex_diffs: list[str] = []
+        item_tex_checked = 0
+        for ns in namespaces:
+            imdir = hmod_dir / "assets" / ns / "models" / "item"
+            if not imdir.is_dir():
+                continue
+            for imf in sorted(imdir.glob("*.json")):
+                hdoc, _ = _read_json_safe(imf)
+                if not isinstance(hdoc, dict):
+                    continue
+                htex = (hdoc.get("textures") or {}).get("layer0") if isinstance(hdoc.get("textures"), dict) else None
+                if not isinstance(htex, str) or ":" not in htex:
+                    continue
+                j_key = f"{ns}:{imf.stem}"
+                if j_key not in j_item_tex and imf.stem in item_tex_aliases:
+                    j_key = f"{ns}:{item_tex_aliases[imf.stem]}"
+                if j_key not in j_item_tex:
+                    continue
+                j_info = j_item_tex[j_key]
+                if not j_info.get("sha256"):
+                    continue
+                item_tex_checked += 1
+                hns, hpath = htex.split(":", 1)
+                hclean = hpath[:-4] if hpath.endswith(".png") else hpath
+                hpng = hmod_dir / "assets" / hns / "textures" / f"{hclean}.png"
+                if not hpng.is_file():
+                    continue  # Already caught by textures:png_refs
+                hraw = hpng.read_bytes()
+                hsha = hashlib.sha256(hraw).hexdigest()[:16]
+                alt_hashes = set(j_info.get("alt_hashes") or ())
+                # Accept exact match against Java layer0 OR any Java override state texture;
+                # also accept pre-composited single-layer PNGs when Java uses multi-layer (layer0 + layer1)
+                if hsha == j_info["sha256"] or hsha in alt_hashes:
+                    continue
+                if j_info.get("has_layer1") and len(hraw) >= int(j_info.get("size") or 0):
+                    continue
+                item_tex_diffs.append(
+                    f"{imf.stem}: Rust={htex} ({len(hraw)}B, {hsha}) != Java={j_info['texture_ref']} ({j_info['size']}B, {j_info['sha256']})"
+                )
+                checks.append(CheckItem(
+                    id=f"textures:item_mismatch:{imf.stem}",
+                    category="textures",
+                    status="fail",
+                    title=f"Item `{imf.stem}` dùng sai texture PNG so với bản Java!",
+                    java_val=f"{j_info['texture_ref']} ({j_info['size']}B)",
+                    rust_val=f"{htex} ({len(hraw)}B)",
+                    location=_rel_loc(imf, hmod_dir),
+                    suggestion=f'Đổi `layer0` trong `{imf.name}` thành `"{j_info["texture_ref"]}"` (hoặc copy đúng PNG chuẩn từ bản Java)',
+                ))
+        if item_tex_checked > 0 and not item_tex_diffs:
+            checks.append(CheckItem(
+                id="textures:item_model_parity",
+                category="textures",
+                status="pass",
+                title=f"So khớp nội dung PNG của {item_tex_checked} item model với bản Java",
+                java_val=f"{item_tex_checked} item textures",
+                rust_val="Khớp 100% từng byte",
+            ))
+
+        # 10b. Byte-for-byte comparison for all shared PNGs under assets/<ns>/textures/
+        png_byte_diffs: list[str] = []
+        png_checked = 0
+        for ns in namespaces:
+            tdir = hmod_dir / "assets" / ns / "textures"
+            if not tdir.is_dir():
+                continue
+            for tf in sorted(tdir.rglob("*.png")):
+                rel_t = f"{ns}/{tf.relative_to(tdir).as_posix()}"
+                if rel_t not in j_png_hashes:
+                    continue
+                png_checked += 1
+                hraw = tf.read_bytes()
+                hsha = hashlib.sha256(hraw).hexdigest()[:16]
+                jsha, jlen = j_png_hashes[rel_t]
+                if hsha != jsha:
+                    png_byte_diffs.append(f"{rel_t} (Rust={len(hraw)}B vs Java={jlen}B)")
+        if png_checked > 0:
+            checks.append(CheckItem(
+                id="textures:png_byte_parity",
+                category="textures",
+                status="pass" if not png_byte_diffs else "fail",
+                title="So khớp từng byte toàn bộ file `.png` trùng tên với bản Java",
+                java_val=f"{png_checked} PNG trùng tên",
+                rust_val=f"Lệch {len(png_byte_diffs)} file PNG!" if png_byte_diffs else f"{png_checked}/{png_checked} khớp byte-for-byte",
+                detail=", ".join(png_byte_diffs[:10]),
+            ))
+
+    # ------------------------------------------------------------------
+    # 11. v3 Entity Bone Visibility (`Modifier.visibility`) & Procedural Sit (`makeSitAnimation`)
+    # ------------------------------------------------------------------
+    rust_file_texts: dict[Path, str] = {}
+    for rp in rust_paths:
+        try:
+            rust_file_texts[rp] = rp.read_text("utf-8", errors="replace")
+        except Exception:
+            continue
+
+    if blueprint and blueprint.get("client_render_rules"):
+        anim_rust_file: Path | None = None
+        anim_rust_text = ""
+        all_vis_rust_texts: list[tuple[Path, str]] = []
+        for rp, txt in rust_file_texts.items():
+            if "fn hide_state_bones" in txt:
+                anim_rust_file = rp
+                anim_rust_text = txt
+            if "fn hide_state_bones" in txt or "p.visible(" in txt or "poses.visible(" in txt:
+                all_vis_rust_texts.append((rp, txt))
+        if not anim_rust_text and all_vis_rust_texts:
+            anim_rust_file, anim_rust_text = all_vis_rust_texts[0]
+        combined_vis_text = "\n".join(txt for _, txt in all_vis_rust_texts)
+        hide_fn_body = ""
+        if anim_rust_text:
+            m_hide = re.search(r"fn hide_state_bones\([\s\S]*?\n\}", anim_rust_text)
+            hide_fn_body = m_hide.group(0) if m_hide else ""
+
+        for mob_id, rule in sorted(blueprint["client_render_rules"].items()):
+            engine = rule.get("engine", "astemirlib")
+            vis_bones = rule.get("visibility_bones") or []
+            # For partial ports (e.g. Citadel/GeckoLib), only enforce bone visibility on mobs already ported in Horizon/Rust
+            mob_ported = (
+                engine == "astemirlib"
+                or mob_id in horizon_entities
+                or f"anim_{mob_id}" in combined_vis_text
+                or f"{mob_id}_model" in combined_vis_text
+                or f'"{mob_id}"' in combined_vis_text
+            )
+            if not mob_ported:
+                continue
+
+            # 11a. Check EVERY Java visibility bone (AstemirLib Modifier.visibility / Citadel showModel / GeckoLib setHidden)
+            if vis_bones and combined_vis_text:
+                m_anim_fn = re.search(
+                    rf"fn anim_{re.escape(mob_id)}[a-z0-9_]*\([\s\S]*?(?=\nfn |\npub fn |\n#\[cfg|\Z)",
+                    combined_vis_text,
+                )
+                anim_fn_txt = m_anim_fn.group(0) if m_anim_fn else ""
+                missing_bones = []
+                for b in vis_bones:
+                    b_snake = re.sub(r"(?<!^)(?=[A-Z])", "_", b).lower()
+                    b_names = {b, b_snake}
+                    if engine == "astemirlib":
+                        # AstemirLib: bone appears inside dedicated hide_state_bones() OR in a visible(...) call in anim_<mob>()
+                        found_vis = any(f'"{bn}"' in hide_fn_body for bn in b_names) or any(
+                            re.search(rf"(?:visible|set_visible|set_hidden)\s*\(\s*\"{re.escape(bn)}\"", anim_fn_txt)
+                            for bn in b_names
+                        )
+                    else:
+                        # Citadel / GeckoLib: require an actual visibility call (not just a bone rotation or geometry definition!)
+                        search_area = anim_fn_txt if anim_fn_txt else combined_vis_text
+                        found_vis = any(
+                            re.search(rf"(?:visible|set_visible|set_hidden)\s*\(\s*\"{re.escape(bn)}\"", search_area)
+                            for bn in b_names
+                        ) or (bool(hide_fn_body) and any(f'"{bn}"' in hide_fn_body for bn in b_names))
+                    if not found_vis:
+                        missing_bones.append(b)
+                hook_label = {"astemirlib": "Modifier.visibility", "citadel": "showModel", "geckolib": "GeoBone.setHidden"}.get(engine, engine)
+                checks.append(CheckItem(
+                    id=f"render_bones:visibility:{mob_id}",
+                    category="render_bones",
+                    status="pass" if not missing_bones else "fail",
+                    title=f"[{engine}] Ẩn/hiện bone theo trạng thái của `{mob_id}` ({rule['class']} {hook_label})",
+                    java_val=", ".join(vis_bones),
+                    rust_val=f"Thiếu bone ẩn/hiện: {', '.join(missing_bones)}" if missing_bones else f"Đủ {len(vis_bones)}/{len(vis_bones)} bone",
+                    location=_rel_loc(anim_rust_file, rust_scan_root) if anim_rust_file else "",
+                    detail=(
+                        f"Các bone `{', '.join(missing_bones)}` không thấy bật/tắt `visible(...)` trong Rust — có thể luôn hiện sai trạng thái!"
+                        if missing_bones else ""
+                    ),
+                    suggestion=f"Thêm ẩn/hiện {', '.join(repr(b) for b in missing_bones)} vào `hide_state_bones()` / `anim_{mob_id}()`" if missing_bones else "",
+                ))
+
+            # 11b. Check procedural `makeSitAnimation` (Java applies Rotate/Translate modifier on sitting)
+            if rule.get("has_sit_modifier") and anim_rust_text:
+                m_anim_fn = re.search(rf"pub fn anim_{re.escape(mob_id)}\([\s\S]*?(?=\nfn |\npub fn |\n#\[cfg|\Z)", anim_rust_text)
+                if m_anim_fn:
+                    abody = m_anim_fn.group(0)
+                    has_sit_pose = bool(
+                        re.search(r"sit_anim|make_sit|pose_of|add_rot|add_pos|sitting.*?(?:rest|sit)", abody, re.S)
+                        and ("sit" in abody.lower())
+                        and not re.search(r"if\s+m\.extra\.sitting[^{]*\{\s*if\s+let\s+Some\(anim\)\s*=\s*compiled\.anims\.get\(\"idle\"\)", abody, re.S)
+                    )
+                    # Stricter check: if Rust doesn't even handle sitting OR only plays "idle" with no bone offset
+                    only_idle_or_missing = (
+                        ("sitting" not in abody)
+                        or bool(re.search(r"m\.extra\.sitting[^{]*\{\s*if\s+let\s+Some\(anim\)\s*=\s*compiled\.anims\.get\(\"idle\"\)", abody, re.S))
+                    )
+                    sit_ok = has_sit_pose and not only_idle_or_missing
+                    checks.append(CheckItem(
+                        id=f"render_bones:sit_pose:{mob_id}",
+                        category="render_bones",
+                        status="pass" if sit_ok else "fail",
+                        title=f"Tư thế ngồi thủ tục (procedural `makeSitAnimation`) cho `{mob_id}`",
+                        java_val=f"{rule['class']}.makeSitAnimation() gập chân / hạ thân khi ngồi",
+                        rust_val="Đã áp dụng pose ngồi" if sit_ok else f"anim_{mob_id}() chưa có tư thế ngồi (chỉ đứng `idle`!)",
+                        location=_rel_loc(anim_rust_file, rust_scan_root) if anim_rust_file else "",
+                        suggestion=f"Port biến đổi xương từ `{rule['class']}.makeSitAnimation()` vào `anim_{mob_id}()` khi `m.extra.sitting`",
+                    ))
+
+    # ------------------------------------------------------------------
+    # 12. v3 Animation Clips, Model JSON Parity, State Transitions & Action Durations
+    # ------------------------------------------------------------------
+    astemir_models = blueprint.get("astemir_models") if blueprint else {}
+    action_states = blueprint.get("action_states") if blueprint else {}
+    anim_rust_file_12: Path | None = None
+    anim_rust_text_12 = ""
+    gameplay_rust_file: Path | None = None
+    gameplay_rust_text = ""
+    for rp, txt in rust_file_texts.items():
+        if "pub mod ec_ad_anim" in txt or "apply_astemir_anim" in txt:
+            anim_rust_file_12 = rp
+            anim_rust_text_12 = txt
+            break
+    # Collect all gameplay Rust files that invoke `start_action(` (excluding the definition itself in astemir.rs)
+    gameplay_files: list[tuple[Path, str]] = [
+        (rp, txt) for rp, txt in rust_file_texts.items()
+        if "start_action(" in txt and "pub fn start_action(" not in txt
+    ]
+
+    if astemir_models and hmod_dir and hmod_dir.is_dir():
+        # 12a. Check entity model JSONs match Java .astemirmodel JSON + adult/baby clip refs in Rust
+        model_json_diffs: list[str] = []
+        clip_len_map: dict[tuple[str, str], float] = {}
+        model_anims_map: dict[str, dict[str, dict[str, Any]]] = {}
+        for full_m, minfo in sorted(astemir_models.items()):
+            mns, mstem = full_m.split(":", 1)
+            model_anims_map[mstem] = minfo.get("animations") or {}
+            for aname, ad in model_anims_map[mstem].items():
+                clip_len_map[(mstem, aname)] = float(ad.get("length_ticks", 0.0))
+            hj = hmod_dir / "assets" / mns / "models" / "entity" / f"{mstem}.json"
+            if not hj.is_file():
+                model_json_diffs.append(f"thiếu {mstem}.json")
+            else:
+                hdoc, _ = _read_json_safe(hj)
+                if isinstance(hdoc, dict):
+                    hsha = hashlib.sha256(
+                        json.dumps(hdoc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                    ).hexdigest()[:16]
+                    if hsha != minfo.get("json_sha256"):
+                        model_json_diffs.append(f"{mstem}.json khác Java .astemirmodel")
+        checks.append(CheckItem(
+            id="animations:astemir_model_json_parity",
+            category="animations",
+            status="pass" if not model_json_diffs else "fail",
+            title="So khớp JSON mô hình & keyframe animation với `.astemirmodel` gốc của Java",
+            java_val=f"{len(astemir_models)} file .astemirmodel",
+            rust_val=f"Lệch {len(model_json_diffs)} file" if model_json_diffs else f"Khớp 100% cả {len(astemir_models)} model",
+            detail=", ".join(model_json_diffs[:10]),
+        ))
+
+        # 12b. Parse `ec_ad_anim::<CONST> => "<clip>"` in anim_<dino>() and check clips + state flicker
+        const_to_clip: dict[str, tuple[str, str]] = {}
+        if anim_rust_text_12:
+            for mstem, anims in sorted(model_anims_map.items()):
+                if mstem.endswith("_baby") or mstem.endswith("_projectile") or mstem.endswith("_nest"):
+                    continue
+                m_fn = re.search(rf"pub fn anim_{re.escape(mstem)}\([\s\S]*?(?=\nfn |\npub fn |\n#\[cfg|\Z)", anim_rust_text_12)
+                if not m_fn:
+                    continue
+                fbody = m_fn.group(0)
+                for cm in re.finditer(r'ec_ad_anim::([A-Z0-9_]+)\s*=>\s*"([^"]+)"', fbody):
+                    const_to_clip[cm.group(1)] = (mstem, cm.group(2))
+                used_clips = set(re.findall(r'(?:get|contains_key)\(\s*"([^"]+)"\s*\)', fbody))
+                used_clips |= set(re.findall(r'=>\s*"([^"]+)"', fbody))
+                for lm in re.finditer(r"apply_locomotion_weighted\(([\s\S]*?)\);", fbody):
+                    used_clips |= set(re.findall(r'"([^"]+)"', lm.group(1)))
+                bad_refs = sorted(c for c in used_clips if c not in anims)
+                if bad_refs:
+                    checks.append(CheckItem(
+                        id=f"animations:bad_clip_ref:{mstem}",
+                        category="animations",
+                        status="fail",
+                        title=f"anim_{mstem}() gọi tên clip không tồn tại trong `{mstem}.astemirmodel`",
+                        java_val=f"{len(anims)} clips hợp lệ",
+                        rust_val=", ".join(bad_refs),
+                        location=_rel_loc(anim_rust_file_12, rust_scan_root) if anim_rust_file_12 else "",
+                    ))
+                # Check baby model clip compatibility
+                baby_anims = model_anims_map.get(f"{mstem}_baby")
+                if baby_anims is not None:
+                    baby_missing = sorted(c for c in used_clips if c in anims and c not in baby_anims)
+                    if baby_missing:
+                        checks.append(CheckItem(
+                            id=f"animations:baby_missing_clip:{mstem}",
+                            category="animations",
+                            status="warn",
+                            title=f"Model `{mstem}_baby` thiếu clip mà `anim_{mstem}()` đang gọi",
+                            java_val=f"Model baby không có: {', '.join(baby_missing)}",
+                            rust_val=f"anim_{mstem}() dùng chung nhánh cho baby",
+                            location=_rel_loc(anim_rust_file_12, rust_scan_root) if anim_rust_file_12 else "",
+                        ))
+                # Check raw `!m.on_ground` causing flying/jump animation flicker on tiny 1-block steps
+                if re.search(r"let\s+flying\s*=[^;]*!\s*m\.on_ground", fbody):
+                    checks.append(CheckItem(
+                        id=f"animations:state_flicker:{mstem}",
+                        category="animations",
+                        status="fail",
+                        title=f"Lỗi giật state bay trên `anim_{mstem}()` do dùng `!m.on_ground` trực tiếp",
+                        java_val="Java dùng state `isFlying()` đồng bộ từ AI/mount, không dùng `!onGround()` thô",
+                        rust_val="let flying = ... || !m.on_ground (bước xuống 1 block/nhảy nhẹ là giật sang clip bay!)",
+                        location=_rel_loc(anim_rust_file_12, rust_scan_root) if anim_rust_file_12 else "",
+                        suggestion=f"Bỏ `|| !m.on_ground` khỏi `let flying = ...` trong `anim_{mstem}()`, chỉ dựa vào cờ bay `m.extra.flag || state == CHORUS_FLYING`",
+                    ))
+
+        # 12c. Compare `start_action(..., ACT_CONST, dur_ticks)` duration vs .astemirmodel clip length AND Java ActionState.of
+        rust_const_to_java_act: dict[str, tuple[str, str]] = {
+            "LUSH_DOWN": ("lushsaur", "DOWN"),
+            "LUSH_UP": ("lushsaur", "UP"),
+            "LUSH_BURY": ("lushsaur", "BURY"),
+            "LUSH_EMERGE": ("lushsaur", "EMERGE"),
+            "LUSH_EAT": ("lushsaur", "EAT"),
+            "LUSH_ROAR": ("lushsaur", "ROAR"),
+            "LUSH_RUN_ATTACK": ("lushsaur", "ATTACK_HEADBUTT"),
+            "LUSH_ATTACK1": ("lushsaur", "ATTACK_BITE"),
+            "LUSH_ATTACK3": ("lushsaur", "ATTACK_TAIL"),
+            "LUSH_ATTACK4": ("lushsaur", "ATTACK_TAIL_STOMP"),
+            "THERI_DOWN": ("therimoss", "DOWN"),
+            "THERI_UP": ("therimoss", "UP"),
+            "THERI_CLIMB_START": ("therimoss", "CLIMB_START"),
+            "THERI_CLIMB_STOP": ("therimoss", "CLIMB_STOP"),
+            "THERI_CLIMB_FINISH": ("therimoss", "CLIMB_FINISH"),
+            "THERI_EAT": ("therimoss", "EAT"),
+            "THERI_JUMP": ("therimoss", "JUMP"),
+            "THERI_LAND": ("therimoss", "LAND"),
+            "THERI_ATTACK1": ("therimoss", "ATTACK_HIT"),
+            "THERI_ATTACK2": ("therimoss", "ATTACK_BITE"),
+            "THERI_ATTACK3": ("therimoss", "ATTACK_SHOOT"),
+            "OBSIDI_EAT": ("obsidiceratops", "EAT"),
+            "OBSIDI_AGRO": ("obsidiceratops", "WARN"),
+            "OBSIDI_ATTACK1": ("obsidiceratops", "ATTACK_HIT"),
+            "OBSIDI_ATTACK2": ("obsidiceratops", "ATTACK_TAIL"),
+            "OBSIDI_DRINK1": ("obsidiceratops", "DRINK1"),
+            "OBSIDI_DRINK2": ("obsidiceratops", "DRINK2"),
+            "CORAL_WAKE": ("coralosaur", "UP"),
+            "CORAL_BURY": ("coralosaur", "DOWN"),
+            "CORAL_BITE": ("coralosaur", "ATTACK_BITE"),
+            "CORAL_SPECIAL": ("coralosaur", "ROAR"),
+            "CHORUS_SHAKE": ("chorusoatl", "SHAKE"),
+            "CHORUS_SCREAM": ("chorusoatl", "SCREAM"),
+            "CHORUS_ATTACK1": ("chorusoatl", "ATTACK_BITE"),
+            "CHORUS_ATTACK2": ("chorusoatl", "ATTACK_HIT"),
+            "CHORUS_ATTACK3": ("chorusoatl", "ATTACK_SHOOT"),
+            "CHORUS_UP": ("chorusoatl", "UP"),
+            "CHORUS_LAND": ("chorusoatl", "DOWN"),
+            "CHORUS_FLY_ATTACK": ("chorusoatl", "ATTACK_FLY"),
+            "RAPTOR_SNIFF": ("sculkraptor", "SNIFF"),
+            "RAPTOR_BITE": ("sculkraptor", "ATTACK_BITE"),
+            "RAPTOR_RANGED": ("sculkraptor", "ATTACK_SHOOT"),
+            "RAPTOR_SCREAM": ("sculkraptor", "ATTACK_SONIC_BOOM"),
+            "SCULK_LISTEN": ("sculksaur", "LISTEN"),
+            "SCULK_ROAR": ("sculksaur", "ROAR"),
+            "SCULK_ATTACK": ("sculksaur", "ATTACK_BITE"),
+            "SCULK_TAIL_ATTACK": ("sculksaur", "ATTACK_TAIL"),
+            "SCULK_SPAWN": ("sculksaur", "SPAWN"),
+            "SCULK_EXPLOSION": ("sculksaur", "ATTACK_SONIC_BOOM"),
+            "ARCHIE_ATTACK": ("archie", "ATTACK_HIT"),
+            "ARCHIE_HURT": ("archie", "HURT"),
+        }
+
+        if gameplay_files:
+            seen_dur_checks: set[tuple[str, int]] = set()
+            dur_mismatches = 0
+            dur_checked = 0
+            for gameplay_rust_file, gameplay_rust_text in gameplay_files:
+                g_lines = gameplay_rust_text.splitlines()
+                for m in re.finditer(
+                    r"start_action\([^,]+,\s*(?:[a-zA-Z0-9_:]+::)?ec_ad_anim::([A-Z0-9_]+),\s*(\d+)\)",
+                    gameplay_rust_text,
+                ):
+                    act, r_dur = m.group(1), int(m.group(2))
+                    lineno = gameplay_rust_text[:m.start()].count("\n") + 1
+                    if (act, r_dur) in seen_dur_checks:
+                        continue
+                    seen_dur_checks.add((act, r_dur))
+
+                    # Compare against Java ActionState.of length first, then .astemirmodel clip length
+                    j_act_info = None
+                    if act in rust_const_to_java_act:
+                        jmob, jtype = rust_const_to_java_act[act]
+                        j_act_info = (action_states or {}).get(jmob, {}).get(jtype)
+                    clip_len = None
+                    clip_label = ""
+                    if act in const_to_clip:
+                        dmob, cname = const_to_clip[act]
+                        clip_len = clip_len_map.get((dmob, cname))
+                        clip_label = f"{dmob}:{cname}"
+
+                    expected_ticks = None
+                    expected_src = ""
+                    if j_act_info and j_act_info.get("duration_ticks"):
+                        expected_ticks = float(j_act_info["duration_ticks"])
+                        expected_src = f"Java ActionState ({j_act_info['class']})"
+                    elif clip_len and clip_len > 0:
+                        expected_ticks = clip_len
+                        expected_src = f".astemirmodel `{clip_label}`"
+
+                    if expected_ticks is not None and expected_ticks > 0:
+                        dur_checked += 1
+                        if abs(r_dur - expected_ticks) >= 6:
+                            dur_mismatches += 1
+                            checks.append(CheckItem(
+                                id=f"animations:dur:{act}:L{lineno}",
+                                category="animations",
+                                status="fail",
+                                title=f"Thời lượng action `{act}` lệch mạnh so với Java/clip (gây cắt cụt hoặc khựng animation)",
+                                java_val=f"{expected_ticks:g} ticks ({expected_src})",
+                                rust_val=f"{r_dur} ticks (lệch {r_dur - expected_ticks:+g}t)",
+                                location=f"{_rel_loc(gameplay_rust_file, rust_scan_root)}:{lineno}",
+                                suggestion=f"Đổi thời lượng `start_action(..., ec_ad_anim::{act}, {round(expected_ticks)})` cho khớp Java",
+                            ))
+
+                    # --------------------------------------------------------------
+                    # 13. v3 Action Fire-Tick Timing & Start Sound Parity (`timings`)
+                    # --------------------------------------------------------------
+                    if j_act_info:
+                        win_text = "\n".join(g_lines[max(0, lineno - 3):min(len(g_lines), lineno + 6)])
+                        j_fticks = j_act_info.get("fire_ticks") or []
+                        m_ph = re.search(r"pending_hit\s*=\s*Some\(\(\s*(\d+)\s*,", win_text)
+                        if m_ph and j_fticks:
+                            r_tick = int(m_ph.group(1))
+                            primary_j = j_fticks[0]
+                            if all(abs(r_tick - jt) > 2 for jt in j_fticks):
+                                checks.append(CheckItem(
+                                    id=f"timings:fire_tick:{act}:L{lineno}",
+                                    category="timings",
+                                    status="fail",
+                                    title=f"Lệch thời điểm bắn/ra đòn (fire tick) của `{act}` so với animation Java!",
+                                    java_val=f"Java onTick bắn tại tick {j_fticks} / {j_act_info.get('duration_ticks')}t ({j_act_info['class']})",
+                                    rust_val=f"Rust pending_hit bắn tại tick {r_tick} (lệch {r_tick - primary_j:+d}t = {(r_tick - primary_j)/20.0:+.2f}s!)",
+                                    location=f"{_rel_loc(gameplay_rust_file, rust_scan_root)}:{lineno}",
+                                    suggestion=f"Đổi `pending_hit` của `{act}` sang tick `{primary_j}` để khớp đúng frame animation Java",
+                                ))
+                            else:
+                                checks.append(CheckItem(
+                                    id=f"timings:fire_tick:{act}:L{lineno}",
+                                    category="timings",
+                                    status="pass",
+                                    title=f"Thời điểm ra đòn (fire tick) của `{act}` khớp Java",
+                                    java_val=f"tick {j_fticks}",
+                                    rust_val=f"tick {r_tick}",
+                                    location=f"{_rel_loc(gameplay_rust_file, rust_scan_root)}:{lineno}",
+                                ))
+                        j_snds = j_act_info.get("start_sounds") or []
+                        m_rsnd = re.search(r'sounds\.push\(\(\s*"([^"]+)"', win_text)
+                        if j_snds and m_rsnd:
+                            rsnd = m_rsnd.group(1)
+                            rsnd_tail = rsnd.rsplit(".", 1)[-1].lower()
+                            rsnd_words = set(rsnd_tail.split("_"))
+                            j_tails = [s.split("_", 1)[-1].lower() for s in j_snds]
+                            if not any(
+                                jt in rsnd.lower()
+                                or rsnd_tail in jt
+                                or rsnd_words == set(jt.split("_"))
+                                for jt in j_tails
+                            ):
+                                checks.append(CheckItem(
+                                    id=f"timings:start_sound:{act}:L{lineno}",
+                                    category="timings",
+                                    status="fail",
+                                    title=f"Âm thanh mở đầu của `{act}` sai sự kiện so với Java `onStart`!",
+                                    java_val=", ".join(j_snds),
+                                    rust_val=rsnd,
+                                    location=f"{_rel_loc(gameplay_rust_file, rust_scan_root)}:{lineno}",
+                                    suggestion=f"Đổi âm thanh `{rsnd}` sang đúng event Java (`{j_snds[0]}`)",
+                                ))
+
+            if dur_checked > 0 and dur_mismatches == 0:
+                checks.append(CheckItem(
+                    id="animations:durations_ok",
+                    category="animations",
+                    status="pass",
+                    title=f"Tất cả {dur_checked} lệnh `start_action()` khớp thời lượng Java/clip",
+                    java_val=f"{dur_checked} actions",
+                    rust_val="Khớp chuẩn",
+                ))
+
+    # 12d. v4 Citadel Animation & Fire-Tick Parity (Alex's Mobs, Ice & Fire, Alex's Caves...)
+    citadel_anims = blueprint.get("citadel_animations") if blueprint else {}
+    citadel_timings = blueprint.get("citadel_timings") if blueprint else {}
+    if citadel_anims:
+        all_mod_rust = "\n".join(rust_file_texts.values())
+        all_mod_rust_lower = all_mod_rust.lower()
+        for mob_id, anim_map in sorted(citadel_anims.items()):
+            # Audit mobs that exist in Horizon `entity_type/*.json` OR have dedicated Rust animation code
+            m_mob_fn = re.search(
+                rf"fn anim_{re.escape(mob_id)}[a-z0-9_]*\([\s\S]*?(?=\nfn |\npub fn |\n#\[cfg|\Z)",
+                all_mod_rust,
+            )
+            if mob_id not in horizon_entities and not m_mob_fn:
+                continue
+            mob_fn_txt = m_mob_fn.group(0) if m_mob_fn else ""
+            mob_fn_lower = mob_fn_txt.lower()
+            has_single_animator = len(anim_map) == 1 and "ModelAnimator::new" in mob_fn_txt
+            missing_canims: list[str] = []
+            present_canims: list[str] = []
+            for aname, ainfo in sorted(anim_map.items()):
+                short = re.sub(r"^ANIMATION_", "", aname).lower()
+                short_no_us = short.replace("_", "")
+                if mob_fn_txt:
+                    found_in_rs = (
+                        aname in mob_fn_txt
+                        or short in mob_fn_lower
+                        or short_no_us in mob_fn_lower
+                        or has_single_animator
+                    )
+                else:
+                    # Without a dedicated anim_<mob> function, require exact constant or mob-prefixed symbol
+                    found_in_rs = (
+                        aname in all_mod_rust
+                        or f"{mob_id}_{short}" in all_mod_rust_lower
+                    )
+                if found_in_rs:
+                    present_canims.append(f"{aname}({ainfo['duration_ticks']}t)")
+                else:
+                    missing_canims.append(f"{aname}({ainfo['duration_ticks']}t)")
+            checks.append(CheckItem(
+                id=f"animations:citadel:{mob_id}",
+                category="animations",
+                status="pass" if not missing_canims else "fail",
+                title=f"[citadel] Animation của `{mob_id}` ({len(anim_map)} `Animation.create` trong Java)",
+                java_val=", ".join(f"{k}={v['duration_ticks']}t" for k, v in sorted(anim_map.items())),
+                rust_val=(
+                    f"Chưa thấy trong Rust: {', '.join(missing_canims)}"
+                    if missing_canims else f"Đủ {len(present_canims)}/{len(anim_map)} animations"
+                ),
+                detail=(
+                    f"Java `getAnimationTick()` triggers: {citadel_timings[mob_id]}"
+                    if mob_id in citadel_timings else ""
+                ),
+            ))
+
+    # 12e. v4 GeckoLib / AzureLib Geo Models, Animations & RawAnimation Clips Parity
+    gecko_models = blueprint.get("geckolib_models") if blueprint else {}
+    gecko_anims = blueprint.get("geckolib_animations") if blueprint else {}
+    gecko_used = blueprint.get("geckolib_used_clips") if blueprint else {}
+    if (gecko_models or gecko_anims or gecko_used) and hmod_dir and hmod_dir.is_dir():
+        # Collect Horizon GeckoLib animations (`assets/<ns>/animations/**/*.animation.json`)
+        h_gecko_clips: dict[str, dict[str, Any]] = {}
+        missing_gecko_files: list[str] = []
+        for ns in namespaces:
+            hadir = hmod_dir / "assets" / ns / "animations"
+            if hadir.is_dir():
+                for af in hadir.rglob("*.animation.json"):
+                    adoc, _ = _read_json_safe(af)
+                    if isinstance(adoc, dict) and isinstance(adoc.get("animations"), dict):
+                        for cname, cdef in adoc["animations"].items():
+                            if isinstance(cdef, dict):
+                                h_gecko_clips[cname] = {
+                                    "length_ticks": round(float(cdef.get("animation_length", 0.0)) * 20.0, 1),
+                                    "file": af.name,
+                                }
+        for full_k, ginfo in sorted(gecko_models.items()):
+            gns, _ = full_k.split(":", 1)
+            if not (hmod_dir / "assets" / gns / ginfo["file"]).is_file():
+                missing_gecko_files.append(f"{gns}/{ginfo['file']}")
+        for full_k, ainfo in sorted(gecko_anims.items()):
+            ans, _ = full_k.split(":", 1)
+            if not (hmod_dir / "assets" / ans / ainfo["file"]).is_file():
+                missing_gecko_files.append(f"{ans}/{ainfo['file']}")
+        if gecko_models or gecko_anims:
+            checks.append(CheckItem(
+                id="animations:geckolib_files",
+                category="animations",
+                status="pass" if not missing_gecko_files else "fail",
+                title="[geckolib] Độ phủ file `.geo.json` & `.animation.json` so với Java",
+                java_val=f"{len(gecko_models)} geo + {len(gecko_anims)} animation.json",
+                rust_val=f"Thiếu {len(missing_gecko_files)} file" if missing_gecko_files else "Đủ 100%",
+                detail=", ".join(missing_gecko_files[:12]),
+            ))
+        # Verify every RawAnimation clip referenced by Java exists in Horizon `.animation.json`
+        missing_gecko_clips: list[str] = []
+        total_gecko_clips = 0
+        for mob_id, clist in sorted(gecko_used.items()):
+            for clip in clist:
+                total_gecko_clips += 1
+                if clip not in h_gecko_clips:
+                    missing_gecko_clips.append(f"{mob_id}:{clip}")
+        if total_gecko_clips > 0:
+            checks.append(CheckItem(
+                id="animations:geckolib_raw_clips",
+                category="animations",
+                status="pass" if not missing_gecko_clips else "fail",
+                title="[geckolib] Kiểm tra clip `RawAnimation.then*` của Java có đủ trong `.animation.json` Horizon",
+                java_val=f"{total_gecko_clips} clip gọi từ Java RawAnimation",
+                rust_val=f"Thiếu {len(missing_gecko_clips)} clip!" if missing_gecko_clips else f"Đủ {total_gecko_clips}/{total_gecko_clips} clip",
+                detail=", ".join(missing_gecko_clips[:12]),
+            ))
+
+    # 12f. v4 Universal Flying/Gliding State Flicker Check across ALL Rust animation files
+    seen_flickers = {c.id for c in checks}
+    for rp, rtxt in rust_file_texts.items():
+        if "fn anim_" not in rtxt:
+            continue
+        code_no_tests = rtxt.split("#[cfg(test)]", 1)[0]
+        for m_fn in re.finditer(r"fn\s+(anim_[a-z0-9_]+)\([\s\S]*?(?=\nfn |\npub fn |\Z)", code_no_tests):
+            fn_name = m_fn.group(1)
+            mob_short = fn_name[5:]
+            cid = f"animations:state_flicker:{mob_short}"
+            if cid in seen_flickers:
+                continue
+            fbody = m_fn.group(0)
+            if re.search(r"let\s+(?:flying|gliding|airborne)\s*=[^;]*!\s*m\.on_ground", fbody):
+                seen_flickers.add(cid)
+                checks.append(CheckItem(
+                    id=cid,
+                    category="animations",
+                    status="fail",
+                    title=f"Lỗi giật state bay/lượn trên `{fn_name}()` do dùng `!m.on_ground` trực tiếp",
+                    java_val="Dùng cờ trạng thái bay đồng bộ từ AI/mount, không dùng `!onGround()` thô",
+                    rust_val="let flying/gliding = ... || !m.on_ground (đi qua 1 bậc hay nhảy nhẹ là giật sang clip bay!)",
+                    location=_rel_loc(rp, rust_scan_root),
+                ))
+
+    # ------------------------------------------------------------------
+    # 14. v4 Generalized Physics & Non-Solid `!is_air` Pitfall Scanner (`physics`)
+    # ------------------------------------------------------------------
+    climb_rules = blueprint.get("climb_rules") if blueprint else []
+    need_no_leaves = any(r.get("excludes_leaves") for r in climb_rules)
+    solid_tokens_re = re.compile(
+        r"blocks_motion|is_solid|has_collision|collision|full_block|solid_render|occludes|is_climbable|sturd|is_face_sturdy|solid_top",
+        re.I,
+    )
+    wall_ctx_re = re.compile(r"wall|climb|ledge|slide|mantle|grab_block|against_wall", re.I)
+    floor_ctx_re = re.compile(r"floor|ground|near_bed|sea_floor|stand|landing|surface|burrow|spawn", re.I)
+
+    wall_pitfalls: list[tuple[str, int, str]] = []
+    floor_pitfalls: list[tuple[str, int, str]] = []
+    physics_files_scanned = 0
+
+    for rp, rtxt in rust_file_texts.items():
+        # Skip unit test blocks & pure rendering files without world block checks
+        code_prod = rtxt.split("#[cfg(test)]", 1)[0]
+        if "!facts.is_air(" not in code_prod and "!self.res.facts().is_air(" not in code_prod:
+            continue
+        physics_files_scanned += 1
+        rel_rp = _rel_loc(rp, rust_scan_root)
+        plines = code_prod.splitlines()
+
+        # Pass A: Check explicit `fn is_mob_against_wall` for missing solid or missing leaves exclusion
+        covered_lines: set[int] = set()
+        m_wall = re.search(r"fn\s+is_mob_against_wall\([\s\S]*?\n    \}", code_prod)
+        if m_wall:
+            wbody = m_wall.group(0)
+            wstart = code_prod[:m_wall.start()].count("\n") + 1
+            wend = wstart + wbody.count("\n")
+            covered_lines.update(range(wstart, wend + 1))
+            has_solid = bool(solid_tokens_re.search(wbody))
+            has_leaves = "leaves" in wbody.lower()
+            if "!facts.is_air(" in wbody and not has_solid:
+                wall_pitfalls.append((
+                    rel_rp,
+                    wstart,
+                    "`is_mob_against_wall` chỉ kiểm tra `!facts.is_air(b)` mà KHÔNG lọc va chạm (`blocks_motion`/`solid`) → cỏ, tuyết, hoa, đuốc, lá cây bị nhận nhầm là tường leo!",
+                ))
+            elif need_no_leaves and not has_leaves:
+                wall_pitfalls.append((
+                    rel_rp,
+                    wstart,
+                    "`is_mob_against_wall` chưa loại trừ lá cây (`BlockTags.LEAVES`) như Java `ClimbController.isClimbableWall`!",
+                ))
+
+        # Pass B: Universal scan of EVERY `!facts.is_air(...)` / `!self.res.facts().is_air(...)` across ALL mod Rust files
+        for idx_l, raw_line in enumerate(plines, 1):
+            if idx_l in covered_lines:
+                continue
+            code_line = raw_line.split("//", 1)[0]
+            if "!facts.is_air(" not in code_line and "!self.res.facts().is_air(" not in code_line:
+                continue
+            # Inspect surrounding 12-line window for solid/collision check & gameplay context
+            win_lines = plines[max(0, idx_l - 8):min(len(plines), idx_l + 5)]
+            win_txt = "\n".join(l.split("//", 1)[0] for l in win_lines)
+            if solid_tokens_re.search(win_txt):
+                continue
+            # Ignore pure block-ID whitelist checks (`bname == "..."`, `matches!(...)`)
+            if re.search(r"name\(|bname|block_name|matches!\(", win_txt):
+                continue
+            # Classify context: wall/climb/slide vs floor/ground/spawn
+            if wall_ctx_re.search(win_txt):
+                wall_pitfalls.append((
+                    rel_rp,
+                    idx_l,
+                    f"Kiểm tra tường/leo/trượt chỉ dùng `!is_air` (`{code_line.strip()[:90]}`) → cỏ, tuyết, hoa, đuốc bị coi là tường cứng!",
+                ))
+            elif floor_ctx_re.search(win_txt):
+                floor_pitfalls.append((
+                    rel_rp,
+                    idx_l,
+                    f"Kiểm tra mặt đất/đáy biển/spawn chỉ dùng `!is_air` (`{code_line.strip()[:90]}`) → cỏ, tảo biển (seagrass/kelp), tuyết mỏng có thể bị coi là nền cứng!",
+                ))
+
+    if wall_pitfalls:
+        for idx_p, (ploc, pline, pmsg) in enumerate(wall_pitfalls):
+            checks.append(CheckItem(
+                id=f"physics:non_solid_wall:{idx_p}",
+                category="physics",
+                status="fail",
+                title="Lỗi vật lý tường/leo/trượt: coi block không va chạm (cỏ, tuyết, hoa, lá) là tường!",
+                java_val="Vanilla/Java dùng `blocksMotion()` / `isSolid()` (và `!LEAVES` khi leo)",
+                rust_val=pmsg,
+                location=f"{ploc}:{pline}",
+                suggestion="Thay `!facts.is_air(b)` bằng kiểm tra block có va chạm thực (`blocks_motion` / `collision` / `solid`, loại trừ lá cây khi leo)",
+            ))
+    elif climb_rules or physics_files_scanned > 0:
+        checks.append(CheckItem(
+            id="physics:wall_check_ok",
+            category="physics",
+            status="pass",
+            title="Kiểm tra vật lý tường/leo/trượt (không dính bẫy `!is_air` trên cỏ/tuyết)",
+            java_val="blocksMotion() / collision check",
+            rust_val="0 lỗi tường/leo",
+        ))
+
+    if floor_pitfalls:
+        checks.append(CheckItem(
+            id="physics:non_solid_floor",
+            category="physics",
+            status="warn",
+            title=f"Cảnh báo vật lý nền/mặt đất/đáy biển ({len(floor_pitfalls)} chỗ dùng `!is_air` chưa kiểm solid)",
+            java_val="Nên kiểm tra `blocksMotion()` / `isSolid()` để tránh cỏ, tuyết mỏng, cỏ biển bị tính là nền cứng",
+            rust_val=f"{len(floor_pitfalls)} vị trí cần rà lại",
+            location=f"{floor_pitfalls[0][0]}:{floor_pitfalls[0][1]}",
+            detail=" | ".join(f"{loc}:{ln}" for loc, ln, _ in floor_pitfalls[:10]),
+        ))
+
+    # ------------------------------------------------------------------
+    # 15. v5 Vanilla Particle Parity (`assets/<ns>/particles/*.json` + frame PNGs)
+    # ------------------------------------------------------------------
+    if blueprint and blueprint.get("vanilla_particles") and hmod_dir and hmod_dir.is_dir():
+        j_vparts = blueprint["vanilla_particles"]
+        missing_vp: list[str] = []
+        broken_vp_tex: list[str] = []
+        for full_vp, vpinfo in sorted(j_vparts.items()):
+            vp_ns, vp_stem = full_vp.split(":", 1)
+            h_vp_file = hmod_dir / "assets" / vp_ns / "particles" / f"{vp_stem}.json"
+            if not h_vp_file.is_file():
+                missing_vp.append(full_vp)
+                continue
+            vp_doc, _ = _read_json_safe(h_vp_file)
+            if isinstance(vp_doc, dict) and isinstance(vp_doc.get("textures"), list):
+                for tref in vp_doc["textures"]:
+                    if not isinstance(tref, str):
+                        continue
+                    tns, tpath = tref.split(":", 1) if ":" in tref else (vp_ns, tref)
+                    if tns in namespaces:
+                        tpng = hmod_dir / "assets" / tns / "textures" / "particle" / f"{tpath}.png"
+                        if not tpng.is_file():
+                            broken_vp_tex.append(f"{full_vp} -> particle/{tpath}.png")
+        have_vp = len(j_vparts) - len(missing_vp)
+        checks.append(CheckItem(
+            id="particles:vanilla_coverage",
+            category="particles",
+            status="pass" if not missing_vp else "fail",
+            title=f"Độ phủ Vanilla Particles: {have_vp}/{len(j_vparts)}" + (f" (thiếu {len(missing_vp)}!)" if missing_vp else ""),
+            java_val=f"{len(j_vparts)} particle JSON trong Java",
+            rust_val=f"{have_vp}/{len(j_vparts)} ({round(100.0 * have_vp / max(1, len(j_vparts)), 1)}%)",
+            detail=("Thiếu: " + ", ".join(missing_vp[:15])) if missing_vp else "Đủ 100%",
+            fix_action="sync_missing_assets" if missing_vp else "",
+        ))
+        if broken_vp_tex:
+            checks.append(CheckItem(
+                id="particles:vanilla_tex_missing",
+                category="particles",
+                status="fail",
+                title=f"Particle JSON trỏ tới texture `.png` không tồn tại ({len(broken_vp_tex)} frame)",
+                java_val="Mọi texture frame particle phải có .png",
+                rust_val=f"Thiếu {len(broken_vp_tex)} PNG",
+                detail=", ".join(broken_vp_tex[:12]),
+                fix_action="sync_missing_assets",
+            ))
+
+    # ------------------------------------------------------------------
+    # 16. v5 Java `sounds.json` Event Coverage vs Horizon `sounds.json`
+    # ------------------------------------------------------------------
+    if blueprint and blueprint.get("sounds_json"):
+        j_snd_keys = sorted(blueprint["sounds_json"].keys())
+        missing_snds = [sk for sk in j_snd_keys if sk not in valid_sounds]
+        have_snds = len(j_snd_keys) - len(missing_snds)
+        if missing_snds:
+            checks.append(CheckItem(
+                id="sounds:java_events_coverage",
+                category="sounds",
+                status="fail" if len(missing_snds) > 3 else "warn",
+                title=f"Độ phủ Sound Events so với Java `sounds.json`: {have_snds}/{len(j_snd_keys)} (thiếu {len(missing_snds)}!)",
+                java_val=f"{len(j_snd_keys)} sound events trong Java",
+                rust_val=f"{have_snds}/{len(j_snd_keys)} ({round(100.0 * have_snds / max(1, len(j_snd_keys)), 1)}%)",
+                detail="Thiếu: " + ", ".join(missing_snds[:15]) + (" ..." if len(missing_snds) > 15 else ""),
+                fix_action="sync_missing_assets",
+            ))
+
+    # ------------------------------------------------------------------
+    # 17. v5 Spawn Eggs & Entity Texture Variants Parity (cho các mob đã port)
+    # ------------------------------------------------------------------
+    if blueprint and hmod_dir and hmod_dir.is_dir() and horizon_entities:
+        j_items_set = set(blueprint.get("items") or ())
+        missing_eggs: list[str] = []
+        for eid in sorted(horizon_entities):
+            egg_a, egg_b = f"{eid}_spawn_egg", f"spawn_egg_{eid}"
+            j_has_egg = (egg_a in j_items_set) or (egg_b in j_items_set) or (eid in (blueprint.get("spawn_eggs") or {}))
+            if j_has_egg and egg_a not in horizon_items and egg_b not in horizon_items:
+                missing_eggs.append(eid)
+        if missing_eggs:
+            checks.append(CheckItem(
+                id="entities:missing_spawn_eggs",
+                category="entities",
+                status="warn",
+                title=f"Mob đã port nhưng thiếu item Spawn Egg ({len(missing_eggs)} mob)",
+                java_val="Java có đăng ký SpawnEggItem",
+                rust_val=", ".join(missing_eggs[:12]),
+            ))
+        # Check entity variant textures for already-ported mobs
+        missing_ent_tex: list[str] = []
+        for rel_t in sorted(blueprint.get("png_hashes") or {}):
+            if "/entity/" not in rel_t:
+                continue
+            tns, tsub = rel_t.split("/", 1)
+            # Match if texture belongs to an already-ported mob (word-bounded so `fly` doesn't match `flying_fish`)
+            if any(re.search(rf"(?:^|[/._]){re.escape(eid)}(?:$|[/._0-9])", tsub) for eid in horizon_entities):
+                htex_f = hmod_dir / "assets" / tns / "textures" / tsub
+                if not htex_f.is_file():
+                    missing_ent_tex.append(rel_t)
+        if missing_ent_tex:
+            checks.append(CheckItem(
+                id="textures:entity_variants_missing",
+                category="textures",
+                status="warn",
+                title=f"Thiếu texture biến thể của mob đã port ({len(missing_ent_tex)} file PNG)",
+                java_val=f"{len(missing_ent_tex)} texture entity trong Java (baby/sleepy/saddled/variant...)",
+                rust_val="Chưa copy sang Horizon",
+                detail=", ".join(missing_ent_tex[:12]) + (" ..." if len(missing_ent_tex) > 12 else ""),
+                fix_action="sync_missing_assets",
+            ))
+
+    # ------------------------------------------------------------------
+    # 18. v5 Recipes, Ported Entity/Block Loot Tables & Biome Spawn Parity
+    # ------------------------------------------------------------------
+    if blueprint and hmod_dir and hmod_dir.is_dir():
+        j_data_files = set(blueprint.get("data_files") or ())
+        j_recipes = sorted(f for f in j_data_files if ("/recipes/" in f or "/recipe/" in f) and f.endswith(".json"))
+        if j_recipes:
+            missing_rec = [
+                f for f in j_recipes
+                if f not in horizon_data_files and f.replace("/recipes/", "/recipe/") not in horizon_data_files
+            ]
+            have_rec = len(j_recipes) - len(missing_rec)
+            checks.append(CheckItem(
+                id="data_refs:recipes_coverage",
+                category="data_refs",
+                status="pass" if not missing_rec else "fail",
+                title=f"Độ phủ Công thức chế tạo (Recipes): {have_rec}/{len(j_recipes)}" + (f" (thiếu {len(missing_rec)}!)" if missing_rec else ""),
+                java_val=f"{len(j_recipes)} recipes trong Java",
+                rust_val=f"{have_rec}/{len(j_recipes)} ({round(100.0 * have_rec / max(1, len(j_recipes)), 1)}%)",
+                detail=("Thiếu: " + ", ".join(missing_rec[:12])) if missing_rec else "Đủ 100%",
+                fix_action="sync_missing_assets" if missing_rec else "",
+            ))
+        # Loot tables specifically for already-ported entities & blocks (so killing/mining drops real loot!)
+        missing_ported_loot: list[str] = []
+        for f in sorted(j_data_files):
+            if not f.endswith(".json") or ("/loot_tables/" not in f and "/loot_table/" not in f):
+                continue
+            norm_f = f.replace("/loot_tables/", "/loot_table/")
+            if norm_f in horizon_data_files or f in horizon_data_files:
+                continue
+            stem = Path(f).stem
+            if ("/entities/" in f and stem in horizon_entities) or ("/blocks/" in f and stem in horizon_blocks):
+                missing_ported_loot.append(norm_f)
+        if missing_ported_loot:
+            checks.append(CheckItem(
+                id="data_refs:ported_loot_missing",
+                category="data_refs",
+                status="fail",
+                title=f"Mob/Block đã port nhưng thiếu Loot Table ({len(missing_ported_loot)} file — giết/đào sẽ không rơi đồ!)",
+                java_val="Java có loot_table tương ứng",
+                rust_val=f"Thiếu {len(missing_ported_loot)} file",
+                detail=", ".join(missing_ported_loot[:12]),
+                fix_action="sync_missing_assets",
+            ))
+
+    # ------------------------------------------------------------------
+    # 19. v5 Food Nutrition & Saturation Parity (`FoodProperties`)
+    # ------------------------------------------------------------------
+    if blueprint and blueprint.get("food_items") and horizon_items:
+        food_diffs: list[str] = []
+        food_checked = 0
+        for fid, jf in sorted(blueprint["food_items"].items()):
+            if fid not in horizon_items:
+                continue
+            food_checked += 1
+            r_item, _ = horizon_items[fid]
+            r_food = (r_item.get("components") or {}).get("minecraft:food")
+            if not isinstance(r_food, dict):
+                food_diffs.append(f"{fid}: thiếu component minecraft:food (Java nutrition={jf['nutrition']})")
+            elif r_food.get("nutrition") != jf["nutrition"]:
+                food_diffs.append(f"{fid}: nutrition Java={jf['nutrition']} vs Rust={r_food.get('nutrition')}")
+        if food_checked > 0:
+            checks.append(CheckItem(
+                id="items:food_parity",
+                category="items",
+                status="pass" if not food_diffs else "warn",
+                title=f"Kiểm tra chỉ số đồ ăn (`FoodProperties`) cho {food_checked} item đã port",
+                java_val=f"{food_checked} food items",
+                rust_val=f"Lệch {len(food_diffs)} item" if food_diffs else "Khớp chuẩn",
+                detail="; ".join(food_diffs[:10]),
+            ))
+
+    # ------------------------------------------------------------------
+    # 20. v5 Mob Core Capabilities Matrix (Tame / Ride / Boss hooks in Rust)
+    # ------------------------------------------------------------------
+    if blueprint and blueprint.get("entity_behaviors") and horizon_entities:
+        all_rust_cap_lower = "\n".join(rust_file_texts.values()).lower()
+        cap_gaps: list[str] = []
+        for eid in sorted(horizon_entities):
+            eb = blueprint["entity_behaviors"].get(eid)
+            if not eb:
+                continue
+            if eb.get("boss") and "bossbar" not in all_rust_cap_lower and "boss_bar" not in all_rust_cap_lower:
+                cap_gaps.append(f"{eid}: thiếu BossBar")
+            if eb.get("tameable") and "tame" not in all_rust_cap_lower and "owner" not in all_rust_cap_lower:
+                cap_gaps.append(f"{eid}: mob tameable nhưng chưa thấy logic tame/owner")
+            if eb.get("rideable") and "riding" not in all_rust_cap_lower and "saddle" not in all_rust_cap_lower and "mount" not in all_rust_cap_lower:
+                cap_gaps.append(f"{eid}: mob rideable nhưng chưa thấy logic cưỡi/saddle")
+        if cap_gaps:
+            checks.append(CheckItem(
+                id="behaviors:mob_capabilities",
+                category="behaviors",
+                status="warn",
+                title=f"Kiểm tra năng lực cốt lõi mob (Tame / Ride / Boss): thiếu {len(cap_gaps)} mục",
+                java_val="Java entity khai báo TamableAnimal / Saddleable / BossEvent",
+                rust_val="; ".join(cap_gaps[:8]),
+            ))
+
+    # ------------------------------------------------------------------
+    # 21. v7.0 Universal 9-Pillar Systems Audit (Gear/Layers, Worldgen/Spawns, Loot/Trades,
+    #     Enchant/Potion/Advancements, BlockEntities/Shaders, Abilities/Slots, Net/Keys/Cmds, Books, Mob Profiles)
+    # ------------------------------------------------------------------
+    pillar_rows: list[dict[str, Any]] = []
+    if blueprint and blueprint.get("pillars"):
+        all_rust_p = "\n".join(rust_file_texts.values())
+        mod_for_p = {**mod, "horizon_mod_dir": str(hmod_dir) if hmod_dir else ""}
+        pillar_rows, p_chks = studio_pillars.audit_universal_pillars(mod_for_p, REPO_ROOT, blueprint["pillars"], all_rust_p)
+        for pc in p_chks:
+            checks.append(CheckItem(
+                id=pc["id"],
+                category=pc["category"],
+                status=pc["status"],
+                title=pc["title"],
+                java_val=pc.get("java_val", ""),
+                rust_val=pc.get("rust_val", ""),
+                detail=pc.get("detail", ""),
+                suggestion=pc.get("suggestion", ""),
+            ))
+
+    # ------------------------------------------------------------------
+    # v5 Visual & 1-Click Auto-Fix Enricher Pass (attaches icons, 3D model refs, fix buttons)
+    # ------------------------------------------------------------------
+    mod_id_enc = urllib.parse.quote(mod_id, safe="")
+    primary_ns = namespaces[0] if namespaces else ""
+    j_item_tex_map = (blueprint.get("item_model_textures") or {}) if blueprint else {}
+    j_spawn_eggs = (blueprint.get("spawn_eggs") or {}) if blueprint else {}
+
+    def _asset_url(src: str, rel_asset: str) -> str:
+        return f"/api/asset?mod={mod_id_enc}&src={src}&path={urllib.parse.quote(rel_asset, safe='/')}"
+
+    def _egg_url(eid: str) -> str:
+        cols = j_spawn_eggs.get(eid)
+        if cols and len(cols) >= 2:
+            return f"/api/egg_svg?c1={urllib.parse.quote(cols[0])}&c2={urllib.parse.quote(cols[1])}"
+        # Deterministic pleasant egg colors from entity name hash
+        h_hex = hashlib.md5(eid.encode("utf-8")).hexdigest()
+        return f"/api/egg_svg?c1=%23{h_hex[:6]}&c2=%23{h_hex[6:12]}"
+
+    for c in checks:
+        cid = c.id
+        if cid.startswith("textures:item_mismatch:"):
+            stem = cid.split(":")[-1]
+            c.fix_action = "fix_item_textures"
+            j_key = f"{primary_ns}:{stem}"
+            if j_key not in j_item_tex_map and stem == "dinosaur_guidebook":
+                j_key = f"{primary_ns}:guidebook"
+            ji = j_item_tex_map.get(j_key)
+            if ji and isinstance(ji.get("texture_ref"), str) and ":" in ji["texture_ref"]:
+                jns, jtp = ji["texture_ref"].split(":", 1)
+                c.icon_java = _asset_url("java", f"{jns}/textures/{jtp}.png")
+            if hmod_dir:
+                imf = hmod_dir / "assets" / primary_ns / "models" / "item" / f"{stem}.json"
+                idoc, _ = _read_json_safe(imf) if imf.is_file() else (None, None)
+                l0 = (idoc.get("textures") or {}).get("layer0") if isinstance(idoc, dict) and isinstance(idoc.get("textures"), dict) else None
+                if isinstance(l0, str) and ":" in l0:
+                    hns, htp = l0.split(":", 1)
+                    c.icon = _asset_url("horizon", f"{hns}/textures/{htp}.png")
+        elif cid.startswith("effect:missing:") or cid == "effects:coverage":
+            c.fix_action = "fix_missing_effects"
+            if cid.startswith("effect:missing:"):
+                ef = cid.split(":")[-1]
+                if blueprint and f"{primary_ns}/mob_effect/{ef}.png" in (blueprint.get("png_hashes") or {}):
+                    c.icon_java = _asset_url("java", f"{primary_ns}/textures/mob_effect/{ef}.png")
+        elif cid.startswith("effect:"):
+            ef = cid.split(":")[-1]
+            if c.status == "fail":
+                c.fix_action = "fix_effect_colors"
+            if hmod_dir and (hmod_dir / "assets" / primary_ns / "textures" / "mob_effect" / f"{ef}.png").is_file():
+                c.icon = _asset_url("horizon", f"{primary_ns}/textures/mob_effect/{ef}.png")
+        elif cid.startswith("entity:json_attrs:") or cid.startswith("entity:fire_immune:"):
+            eid = cid.split(":")[-1]
+            c.model3d = eid
+            c.icon = _egg_url(eid)
+            if cid.startswith("entity:json_attrs:") and c.status in ("warn", "fail"):
+                c.fix_action = "fix_entity_stats"
+        elif cid.startswith(("render_bones:visibility:", "render_bones:sit_pose:", "animations:state_flicker:", "animations:citadel:", "animations:baby_missing_clip:", "animations:bad_clip_ref:")):
+            eid = cid.split(":")[-1]
+            c.model3d = eid
+            c.icon = _egg_url(eid)
+        elif cid.startswith(("item:rarity:", "item:durability:", "weapon:")):
+            iid = cid.split(":")[-1]
+            if hmod_dir and (hmod_dir / "assets" / primary_ns / "textures" / "item" / f"{iid}.png").is_file():
+                c.icon = _asset_url("horizon", f"{primary_ns}/textures/item/{iid}.png")
+        elif cid.startswith(("block:props:", "block:missing:")):
+            bid = cid.split(":")[-1]
+            c.model3d = f"block:{bid}"
+            if hmod_dir and (hmod_dir / "assets" / primary_ns / "textures" / "block" / f"{bid}.png").is_file():
+                c.icon = _asset_url("horizon", f"{primary_ns}/textures/block/{bid}.png")
+            elif blueprint and f"{primary_ns}/block/{bid}.png" in (blueprint.get("png_hashes") or {}):
+                c.icon_java = _asset_url("java", f"{primary_ns}/textures/block/{bid}.png")
+        elif cid == "lang:missing_display_names" and c.status in ("warn", "fail"):
+            c.fix_action = "fix_missing_lang"
+        elif cid in ("textures:26_3_item_defs", "data_refs:26_3_singular_folders") and c.status == "fail":
+            c.fix_action = "fix_26_3_structure"
+        elif cid in ("files:assets_coverage", "files:data_coverage") and c.status == "fail":
+            c.fix_action = "sync_missing_assets"
+
+    # ------------------------------------------------------------------
+    # Summary stats: honest Dual-Metric (Coverage % × Quality %)
     # ------------------------------------------------------------------
     elapsed = round(time.perf_counter() - t0, 2)
     counts = {"pass": 0, "fail": 0, "warn": 0, "info": 0}
     for c in checks:
         counts[c.status] = counts.get(c.status, 0) + 1
-    scored = counts["pass"] + counts["fail"]
-    score_pct = round(100.0 * counts["pass"] / scored, 1) if scored else 100.0
+
+    # 1. Content Coverage % across all Java pillars (assets, data, entities, blocks, items, effects, behaviors)
+    if coverage_pillars:
+        total_w = sum(float(p["weight"]) for p in coverage_pillars)
+        coverage_pct = round(
+            sum(float(p["pct"]) * float(p["weight"]) for p in coverage_pillars) / max(1e-6, total_w),
+            1,
+        )
+    else:
+        coverage_pct = 100.0
+
+    # 2. Quality % of already-ported parts (excludes aggregate *_coverage rows so missing volume isn't double-counted)
+    quality_checks = [
+        c for c in checks
+        if c.status in ("pass", "fail")
+        and not c.id.endswith("_coverage")
+        and not c.id.endswith(":coverage")
+        and not c.id.startswith("pillar:")
+    ]
+    q_pass = sum(1 for c in quality_checks if c.status == "pass")
+    q_fail = sum(1 for c in quality_checks if c.status == "fail")
+    if q_pass + q_fail > 0:
+        quality_pct = round(100.0 * q_pass / (q_pass + q_fail), 1)
+    else:
+        quality_pct = 100.0 if coverage_pct > 0.0 else 0.0
+
+    # 3. Overall Completion % = Coverage % × Quality % (prevents 10%-ported mods from showing 94%!)
+    score_pct = round((coverage_pct * quality_pct) / 100.0, 1) if coverage_pillars else quality_pct
+
+    # Vietnamese localization coverage (informational)
+    vi_have, vi_total = 0, 0
+    if hmod_dir and hmod_dir.is_dir():
+        for ns in namespaces:
+            en_f = hmod_dir / "assets" / ns / "lang" / "en_us.json"
+            vi_f = hmod_dir / "assets" / ns / "lang" / "vi_vn.json"
+            en_d, _ = _read_json_safe(en_f) if en_f.is_file() else (None, None)
+            vi_d, _ = _read_json_safe(vi_f) if vi_f.is_file() else (None, None)
+            if isinstance(en_d, dict):
+                vi_total += len(en_d)
+                if isinstance(vi_d, dict):
+                    vi_have += sum(1 for k in en_d if k in vi_d)
+    bp_pil = (blueprint.get("pillars") or {}) if blueprint else {}
 
     return {
         "mod": mod,
         "elapsed_sec": elapsed,
         "javap_found": bool(javap_bin),
         "java_found": blueprint is not None,
+        "source_mode": blueprint["source_mode"] if blueprint else "none",
+        "anim_engines": blueprint["anim_engines"] if blueprint else [],
         "counts": counts,
         "score_pct": score_pct,
+        "coverage_pct": coverage_pct,
+        "quality_pct": quality_pct,
+        "coverage_breakdown": coverage_pillars,
+        "pillars": pillar_rows,
+        "mob_profiles": bp_pil.get("mob_profiles") or {},
+        "mixin_map": bp_pil.get("mixin_map") or [],
+        "event_handlers": (bp_pil.get("event_handlers") or [])[:120],
+        "vanilla_hooks": bp_pil.get("vanilla_hooks") or [],
+        "jei_categories": bp_pil.get("jei_categories") or [],
+        "config_entries": bp_pil.get("config_entries") or [],
+        "vi_vn": {"have": vi_have, "total": vi_total, "pct": round(100.0 * vi_have / vi_total, 1) if vi_total else 0.0},
         "class_count": blueprint["class_count"] if blueprint else 0,
         "class_groups": blueprint["class_groups"] if blueprint else {},
         "mixin_count": len(blueprint["mixins"]) if blueprint else 0,
+        "behavior_total": behavior_total,
+        "behavior_matched": behavior_matched,
         "checks": [asdict(c) for c in checks],
     }
 
 
-def scaffold_mod(java_source: Path, mod_id: str, out_dir: Path) -> dict[str, Any]:
-    """Generate starter 26.3 Horizon content-mod JSON files from any Java mod .jar or extracted dir."""
+def _migrate_26_3_data_rel(rel: str) -> str:
+    """Convert pre-1.21 plural data directory names to 1.21+/26.3 singular names."""
+    renames = (
+        ("recipes/", "recipe/"),
+        ("loot_tables/", "loot_table/"),
+        ("advancements/", "advancement/"),
+        ("structures/", "structure/"),
+        ("tags/items/", "tags/item/"),
+        ("tags/blocks/", "tags/block/"),
+        ("tags/entity_types/", "tags/entity_type/"),
+    )
+    for old, new in renames:
+        if rel.startswith(old):
+            return new + rel[len(old):]
+    return rel
+
+
+def scaffold_mod(java_source: Path, mod_id: str, out_dir: Path, copy_resources: bool = False) -> dict[str, Any]:
+    """Generate starter 26.3 Horizon content-mod JSONs, optional migrated assets/data,
+    26.3 assets/<ns>/items/*.json definitions, port_ledger.json, and Rust skeleton."""
     javap_bin = find_javap()
     bp = extract_java_blueprint(java_source, [], javap_bin)
     ns = bp["namespaces"][0] if bp["namespaces"] else mod_id
@@ -1463,7 +4214,68 @@ def scaffold_mod(java_source: Path, mod_id: str, out_dir: Path) -> dict[str, Any
         )
         created.append(manifest.relative_to(out_dir).as_posix())
 
-    # 2. Mob effects
+    # 2. Optional resource copy + 26.3 plural->singular migration + auto assets/<ns>/items/*.json
+    if copy_resources:
+        tmp_dir: tempfile.TemporaryDirectory[str] | None = None
+        work_root = java_source
+        if java_source.is_file() and java_source.suffix.lower() in (".jar", ".zip"):
+            tmp_dir = tempfile.TemporaryDirectory(prefix="horizon_scaffold_copy_")
+            work_root = Path(tmp_dir.name)
+            with zipfile.ZipFile(java_source, "r") as zf:
+                zf.extractall(work_root)
+        try:
+            res_roots: list[Path] = []
+            if (work_root / "assets").is_dir() or (work_root / "data").is_dir():
+                res_roots.append(work_root)
+            for sub in (
+                "src/main/resources",
+                "common/src/main/resources",
+                "common/src/generated/resources",
+                "Common/src/main/resources",
+                "fabric/src/main/resources",
+                "neoforge/src/main/resources",
+            ):
+                cand = work_root / sub
+                if cand.is_dir():
+                    res_roots.append(cand)
+            for rr in res_roots:
+                src_assets = rr / "assets" / ns
+                if src_assets.is_dir():
+                    for p in sorted(src_assets.rglob("*")):
+                        if not p.is_file():
+                            continue
+                        rel = p.relative_to(src_assets).as_posix()
+                        dst = out_dir / "assets" / ns / rel
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(p, dst)
+                        created.append(dst.relative_to(out_dir).as_posix())
+                src_data = rr / "data" / ns
+                if src_data.is_dir():
+                    for p in sorted(src_data.rglob("*")):
+                        if not p.is_file():
+                            continue
+                        rel = _migrate_26_3_data_rel(p.relative_to(src_data).as_posix())
+                        dst = out_dir / "data" / ns / rel
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(p, dst)
+                        created.append(dst.relative_to(out_dir).as_posix())
+            # Auto-generate 26.3 `assets/<ns>/items/<id>.json` for every `models/item/<id>.json`
+            item_models_dir = out_dir / "assets" / ns / "models" / "item"
+            if item_models_dir.is_dir():
+                for mf in sorted(item_models_dir.glob("*.json")):
+                    idef = out_dir / "assets" / ns / "items" / f"{mf.stem}.json"
+                    if not idef.exists():
+                        idef.parent.mkdir(parents=True, exist_ok=True)
+                        idef.write_text(
+                            json.dumps({"model": {"type": "minecraft:model", "model": f"{ns}:item/{mf.stem}"}}, indent=2) + "\n",
+                            encoding="utf-8",
+                        )
+                        created.append(idef.relative_to(out_dir).as_posix())
+        finally:
+            if tmp_dir is not None:
+                tmp_dir.cleanup()
+
+    # 3. Mob effects
     for eid, info in bp["mob_effects"].items():
         p = out_dir / "data" / ns / "horizon" / "mob_effect" / f"{eid}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -1473,7 +4285,7 @@ def scaffold_mod(java_source: Path, mod_id: str, out_dir: Path) -> dict[str, Any
         p.write_text(json.dumps({"category": info["category"], "color": col or 0}, indent=2) + "\n", encoding="utf-8")
         created.append(p.relative_to(out_dir).as_posix())
 
-    # 3. Blocks
+    # 4. Blocks
     for bid, info in bp["blocks"].items():
         p = out_dir / "data" / ns / "horizon" / "block" / f"{bid}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -1484,7 +4296,37 @@ def scaffold_mod(java_source: Path, mod_id: str, out_dir: Path) -> dict[str, Any
         p.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         created.append(p.relative_to(out_dir).as_posix())
 
-    # 4. Entities
+    # 5. Items (extracted from Java bytecode or source)
+    for iid, info in bp["items"].items():
+        if not re.match(r"^[a-z0-9_]+$", iid):
+            continue
+        p = out_dir / "data" / ns / "horizon" / "item" / f"{iid}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tpl = "minecraft:stick"
+        if iid.endswith("_spawn_egg"):
+            tpl = "minecraft:wolf_spawn_egg"
+        elif iid.endswith("_sword") or iid.endswith("_scythe"):
+            tpl = "minecraft:diamond_sword"
+        elif iid.endswith("_mace"):
+            tpl = "minecraft:mace"
+        elif iid.endswith("_horn"):
+            tpl = "minecraft:goat_horn"
+        elif iid.endswith("_book") or "guidebook" in iid:
+            tpl = "minecraft:book"
+        doc: dict[str, Any] = {"template": tpl}
+        if info.get("rarity") and info["rarity"] != "common":
+            doc["rarity"] = info["rarity"]
+        comps: dict[str, Any] = {}
+        if info.get("durability"):
+            comps["minecraft:max_damage"] = info["durability"]
+        if info.get("max_stack_size"):
+            comps["minecraft:max_stack_size"] = info["max_stack_size"]
+        if comps:
+            doc["components"] = comps
+        p.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        created.append(p.relative_to(out_dir).as_posix())
+
+    # 6. Entities
     for eid, info in bp["entities"].items():
         p = out_dir / "data" / ns / "horizon" / "entity_type" / f"{eid}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -1506,12 +4348,1331 @@ def scaffold_mod(java_source: Path, mod_id: str, out_dir: Path) -> dict[str, Any
         p.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         created.append(p.relative_to(out_dir).as_posix())
 
-    # 5. Blueprint JSON for reference
+    # 7. Behavior & Mixin Port Ledger (`port_ledger.json`)
+    ledger_entries: dict[str, Any] = {}
+    for b in bp.get("behaviors", []):
+        ledger_entries[b["class_name"]] = {
+            "kind": b["kind"],
+            "status": "todo",
+            "methods": b.get("methods", []),
+            "ai_goals": b.get("ai_goals", []),
+            "java_file": b.get("file", ""),
+            "rust": "",
+        }
+    for mx in bp.get("mixins", []):
+        short = mx["name"].rsplit(".", 1)[-1]
+        ledger_entries[short] = {
+            "kind": "mixin",
+            "status": "todo",
+            "side": mx["side"],
+            "java_file": f"{mx['package']}.{mx['name']}",
+            "rust": "",
+        }
+    ledger_path = out_dir / "port_ledger.json"
+    if not ledger_path.exists():
+        ledger_path.write_text(
+            json.dumps({"mod_id": mod_id, "namespace": ns, "entries": ledger_entries}, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        created.append(ledger_path.name)
+
+    # 8. Starter Rust behavior checklist skeleton
+    skel_lines = [
+        f"//! Starter Horizon port skeleton for `{mod_id}` (namespace `{ns}`).",
+        f"//! Generated by `tools/mod_port_studio.py scaffold` ({bp['class_count']} Java classes, {len(bp['mixins'])} mixins).",
+        "",
+        "// TODO: Entities & AI Goals to port:",
+    ]
+    for b in bp.get("behaviors", []):
+        if b["kind"] in ("entity", "ai_goal"):
+            mstr = ", ".join(b.get("methods") or [])
+            skel_lines.append(f"//   - [{b['kind']}] {b['class_name']}" + (f" (hooks: {mstr})" if mstr else ""))
+    skel_lines.append("")
+    skel_lines.append("// TODO: Custom Items, Blocks & Network Packets:")
+    for b in bp.get("behaviors", []):
+        if b["kind"] in ("item", "block", "network"):
+            mstr = ", ".join(b.get("methods") or [])
+            skel_lines.append(f"//   - [{b['kind']}] {b['class_name']}" + (f" (hooks: {mstr})" if mstr else ""))
+    skel_lines.append("")
+    skel_lines.append("// TODO: Mixins to mirror cleanly in Horizon:")
+    for mx in bp.get("mixins", []):
+        skel_lines.append(f"//   - [{mx['side']}] {mx['name']}")
+    skel_path = out_dir / f"builtin_{mod_id}_skeleton.rs"
+    skel_path.write_text("\n".join(skel_lines) + "\n", encoding="utf-8")
+    created.append(skel_path.name)
+
+    # 9. Blueprint JSON for reference
     bp_path = out_dir / "port_blueprint.json"
     bp_path.write_text(json.dumps(bp, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     created.append(bp_path.name)
 
-    return {"namespace": ns, "created_count": len(created), "created": created[:50]}
+    return {
+        "namespace": ns,
+        "source_mode": bp["source_mode"],
+        "created_count": len(created),
+        "created": created[:60],
+    }
+
+
+def run_selftest() -> dict[str, Any]:
+    """Mutation self-test: verifies 0 false positives on a clean synthetic mod, then
+    injects 15 real bugs one-by-one (covering static + v3 render/bone/anim/timing/physics)
+    and proves the scanner catches 15/15."""
+    t0 = time.perf_counter()
+    cases: list[dict[str, Any]] = []
+
+    def _make_astemir_binary(jdoc: dict[str, Any]) -> bytes:
+        raw_j = json.dumps(jdoc).encode("utf-8")
+        return b"ASTEMIR-MODEL-1" + struct.pack("<I", 0) + struct.pack("<I", len(raw_j)) + raw_j
+
+    def _build_clean_fixture(root: Path) -> tuple[dict[str, Any], Path, Path, Path]:
+        ns = "demo"
+        hmod = root / "horizon_mod"
+        jdir = root / "java_src"
+        rdir = root / "rust_src"
+        png_bytes = b"\x89PNG\r\n\x1a\nREAL_JAVA_GEM_TEXTURE"
+        ogg_bytes = b"OggS"
+
+        # Java source files
+        (jdir / "src/main/java/demo/DemoMod.java").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/java/demo/TestBuffMobEffect.java").write_text(
+            "package demo;\npublic class TestBuffMobEffect extends MobEffect {\n"
+            "  public TestBuffMobEffect() { super(MobEffectCategory.BENEFICIAL, 0x123456); }\n}\n",
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/DemoBlocks.java").write_text(
+            'package demo;\npublic class DemoBlocks {\n'
+            '  // BlockBehaviour.Properties\n'
+            '  public static final Object ORE = BLOCKS.register("demo_ore", () -> new Block(BlockBehaviour.Properties.of().strength(3.0F, 6.0F).requiresCorrectToolForDrops()));\n}\n',
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/DemoDinoEntity.java").write_text(
+            "package demo;\npublic class DemoDinoEntity extends Monster {\n"
+            "  public static void createAttributes() { builder.add(Attributes.MAX_HEALTH, 80.0D).add(Attributes.ARMOR, 6.0D); }\n"
+            "  public void aiStep() {}\n}\n",
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/DemoDinoClient.java").write_text(
+            'package demo;\npublic class DemoDinoClient {\n'
+            '  private static final String[] SADDLE_BONES = {"saddle", "bandage", "snaffle"};\n'
+            '  void setup() { root.add(Modifier.visibility(e -> e.isSaddled()), SADDLE_BONES); }\n}\n',
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/ClimbController.java").write_text(
+            "package demo;\npublic class ClimbController {\n"
+            "  private boolean isClimbableWall(BlockState s) { return !s.isAir() && s.blocksMotion() && !s.is(BlockTags.LEAVES); }\n}\n",
+            encoding="utf-8",
+        )
+        # Java resources matching Horizon mod
+        (jdir / "assets" / ns / "sounds.json").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "sounds.json").write_text(
+            json.dumps({"mob.demo.roar": {"sounds": ["demo:mob/roar"]}}),
+            encoding="utf-8",
+        )
+        (jdir / "assets" / ns / "sounds/mob/roar.ogg").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "sounds/mob/roar.ogg").write_bytes(ogg_bytes)
+        (jdir / "assets" / ns / "textures/item/demo_gem.png").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "textures/item/demo_gem.png").write_bytes(png_bytes)
+        (jdir / "assets" / ns / "models/item/demo_gem.json").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "models/item/demo_gem.json").write_text(
+            json.dumps({"parent": "minecraft:item/generated", "textures": {"layer0": "demo:item/demo_gem"}}),
+            encoding="utf-8",
+        )
+        (jdir / "assets" / ns / "items/demo_gem.json").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "items/demo_gem.json").write_text(
+            json.dumps({"model": {"type": "minecraft:model", "model": "demo:item/demo_gem"}}),
+            encoding="utf-8",
+        )
+        dino_model_doc = {
+            "texture_width": 64,
+            "texture_height": 64,
+            "bones": [{"name": "root", "pivot": [0, 0, 0]}],
+            "animations": {
+                "idle": {"length": 1.0, "loop": "loop", "bones": {}},
+                "roar": {"length": 5.0, "loop": "once", "bones": {}},
+            },
+        }
+        (jdir / "assets" / ns / "models/entity/demo_dino.astemirmodel").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "models/entity/demo_dino.astemirmodel").write_bytes(_make_astemir_binary(dino_model_doc))
+        (jdir / "assets" / ns / "particles/spark.json").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "particles/spark.json").write_text(
+            json.dumps({"particle_effect": {"description": {"identifier": "demo:spark", "basic_render_parameters": {"texture": "demo:item/demo_gem"}}}}),
+            encoding="utf-8",
+        )
+        (jdir / "assets" / ns / "lang/en_us.json").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "lang/en_us.json").write_text(
+            json.dumps({
+                "item.demo.demo_gem": "Demo Gem",
+                "block.demo.demo_ore": "Demo Ore",
+                "effect.demo.test_buff": "Test Buff",
+                "message.demo.hello": "Hello!",
+            }),
+            encoding="utf-8",
+        )
+        (jdir / "data" / ns / "recipe/demo_gem.json").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "data" / ns / "recipe/demo_gem.json").write_text(
+            json.dumps({"type": "minecraft:crafting_shapeless", "ingredients": [{"item": "demo:demo_gem"}], "result": {"id": "demo:demo_gem"}}),
+            encoding="utf-8",
+        )
+
+        # Copy assets & data to horizon_mod + add horizon registry JSONs
+        shutil.copytree(jdir / "assets", hmod / "assets")
+        shutil.copytree(jdir / "data", hmod / "data")
+        (hmod / "assets" / ns / "models/entity/demo_dino.json").write_text(
+            json.dumps(dino_model_doc),
+            encoding="utf-8",
+        )
+        (hmod / "data" / ns / "horizon/item/demo_gem.json").parent.mkdir(parents=True, exist_ok=True)
+        (hmod / "data" / ns / "horizon/item/demo_gem.json").write_text(
+            json.dumps({"template": "minecraft:emerald"}),
+            encoding="utf-8",
+        )
+        (hmod / "data" / ns / "horizon/block/demo_ore.json").parent.mkdir(parents=True, exist_ok=True)
+        (hmod / "data" / ns / "horizon/block/demo_ore.json").write_text(
+            json.dumps({"template": "minecraft:stone", "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "requires_tool": True}}),
+            encoding="utf-8",
+        )
+        (hmod / "data" / ns / "horizon/mob_effect/test_buff.json").parent.mkdir(parents=True, exist_ok=True)
+        (hmod / "data" / ns / "horizon/mob_effect/test_buff.json").write_text(
+            json.dumps({"category": "beneficial", "color": 0x123456}),
+            encoding="utf-8",
+        )
+        (hmod / "data" / ns / "horizon/entity_type/demo_dino.json").parent.mkdir(parents=True, exist_ok=True)
+        (hmod / "data" / ns / "horizon/entity_type/demo_dino.json").write_text(
+            json.dumps({"template": "minecraft:wolf", "attributes": {"minecraft:max_health": 80.0, "minecraft:armor": 6.0}}),
+            encoding="utf-8",
+        )
+
+        # Clean Rust files: gameplay + astemir animation
+        rdir.mkdir(parents=True, exist_ok=True)
+        rs_file = rdir / "builtin_demo.rs"
+        rs_file.write_text(
+            '// DemoDinoEntity\n'
+            'impl Game {\n'
+            '    fn is_mob_against_wall(&self, b: u32) -> bool {\n'
+            '        let solid = facts.blocks_motion(b) && !is_leaves(b);\n'
+            '        solid\n'
+            '    }\n'
+            '    fn demo(&mut self) {\n'
+            '        emit_sound("demo:mob.demo.roar");\n'
+            '        spawn_bedrock_particle("demo:spark");\n'
+            '        let _ = Text::tr("message.demo.hello", &[]);\n'
+            '        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::DEMO_ROAR, 100);\n'
+            '    }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        anim_file = rdir / "astemir_demo.rs"
+        anim_file.write_text(
+            'pub mod ec_ad_anim { pub const DEMO_ROAR: u8 = 1; }\n'
+            'fn hide_state_bones(p: &mut Poses) {\n'
+            '    for b in ["saddle", "bandage", "snaffle"] { p.visible(b, false); }\n'
+            '}\n'
+            'pub fn anim_demo_dino(m: &Mob, compiled: &Compiled) {\n'
+            '    let flying = !m.extra.sitting && m.extra.flag;\n'
+            '    let clip = match id { ec_ad_anim::DEMO_ROAR => "roar", _ => "idle" };\n'
+            '    let _ = compiled.anims.get("idle");\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        mod_meta = {
+            "id": "selftest_demo",
+            "display_name": "SelfTest Demo",
+            "namespaces": [ns],
+            "horizon_mod_dir": str(hmod),
+            "java_path": str(jdir),
+            "rust_files": [str(rs_file), str(anim_file)],
+            "config_file": "",
+        }
+        return mod_meta, hmod, jdir, rdir
+
+    def _run_case(name: str, expected_fail_prefix: str | None, mutate_fn: Any) -> None:
+        with tempfile.TemporaryDirectory(prefix="horizon_mps_selftest_") as td:
+            root = Path(td)
+            mod_meta, hmod, jdir, rdir = _build_clean_fixture(root)
+            if mutate_fn is not None:
+                mutate_fn(hmod, jdir, rdir)
+            rs_files = [rdir / "builtin_demo.rs", rdir / "astemir_demo.rs"]
+            rep = scan_mod_paths(mod_meta, hmod, jdir, rs_files, rdir)
+            fails = [c["id"] for c in rep["checks"] if c["status"] == "fail"]
+            if expected_fail_prefix is None:
+                ok = (len(fails) == 0 and rep["counts"]["warn"] == 0)
+                detail = f"PASS={rep['counts']['pass']}, FAIL={len(fails)}, WARN={rep['counts']['warn']}"
+            else:
+                matched = [fid for fid in fails if fid.startswith(expected_fail_prefix)]
+                ok = len(matched) > 0
+                detail = f"Bắt được: {matched[0]}" if matched else f"KHÔNG bắt được '{expected_fail_prefix}' (fails={fails})"
+            cases.append({"name": name, "ok": ok, "expected": expected_fail_prefix or "0 FAIL", "detail": detail})
+
+    # Baseline clean check
+    _run_case("0. Baseline sạch (0 báo nhầm / 0 false positive)", None, None)
+
+    # 10 real mutation tests
+    _run_case(
+        "1. Bắt lỗi cú pháp JSON bị hỏng",
+        "json:",
+        lambda h, j, r: (h / "data/demo/horizon/item/demo_gem.json").write_text("{broken json", encoding="utf-8"),
+    )
+    _run_case(
+        "2. Bắt lỗi Sound ID gõ sai trong Rust",
+        "sound:invalid:",
+        lambda h, j, r: (r / "builtin_demo.rs").write_text('fn d(){ emit_sound("demo:mob.demo.typo_roar"); }\n', encoding="utf-8"),
+    )
+    _run_case(
+        "3. Bắt lỗi thiếu file .ogg được trỏ từ sounds.json",
+        "sounds:ogg_files",
+        lambda h, j, r: (h / "assets/demo/sounds/mob/roar.ogg").unlink(),
+    )
+    _run_case(
+        "4. Bắt lỗi Bedrock Particle ID sai trong Rust",
+        "particle:invalid:",
+        lambda h, j, r: (r / "builtin_demo.rs").write_text('fn d(){ spawn_bedrock_particle("demo:nonexistent_fx"); }\n', encoding="utf-8"),
+    )
+    _run_case(
+        "5. Bắt lỗi thiếu texture .png (chống ô vuông tím-đen)",
+        "textures:png_refs",
+        lambda h, j, r: (h / "assets/demo/textures/item/demo_gem.png").unlink(),
+    )
+    _run_case(
+        "6. Bắt lỗi thiếu file định nghĩa model 26.3 assets/<ns>/items/*.json",
+        "textures:26_3_item_defs",
+        lambda h, j, r: (h / "assets/demo/items/demo_gem.json").unlink(),
+    )
+    _run_case(
+        "7. Bắt lỗi gọi Text::tr(...) thiếu key trong en_us.json",
+        "lang:rust_tr_keys",
+        lambda h, j, r: (r / "builtin_demo.rs").write_text('fn d(){ let _ = Text::tr("message.demo.missing_key", &[]); }\n', encoding="utf-8"),
+    )
+    _run_case(
+        "8. Bắt lỗi Recipe trỏ tới Item ID không tồn tại",
+        "data_refs:id_integrity",
+        lambda h, j, r: (h / "data/demo/recipe/demo_gem.json").write_text(
+            json.dumps({"type": "minecraft:crafting_shapeless", "ingredients": [{"item": "demo:ghost_item"}], "result": {"id": "demo:demo_gem"}}),
+            encoding="utf-8",
+        ),
+    )
+    _run_case(
+        "9. Bắt lỗi thư mục data số nhiều cũ (`recipes/` thay vì `recipe/`)",
+        "data_refs:26_3_singular_folders",
+        lambda h, j, r: (
+            (h / "data/demo/recipes").mkdir(parents=True, exist_ok=True),
+            (h / "data/demo/recipes/old.json").write_text("{}", encoding="utf-8"),
+        ),
+    )
+    _run_case(
+        "10. Bắt lỗi sai mã màu MobEffect so với source Java",
+        "effect:test_buff",
+        lambda h, j, r: (h / "data/demo/horizon/mob_effect/test_buff.json").write_text(
+            json.dumps({"category": "beneficial", "color": 0x999999}),
+            encoding="utf-8",
+        ),
+    )
+    _run_case(
+        "11. [v3] Bắt lỗi Item dùng sai texture PNG / placeholder so với bản Java",
+        "textures:item_mismatch:",
+        lambda h, j, r: (h / "assets/demo/textures/item/demo_gem.png").write_bytes(b"\x89PNG\r\n\x1a\nFAKE_PLACEHOLDER"),
+    )
+    _run_case(
+        "12. [v3] Bắt lỗi quên ẩn bone saddle/dây cương (Modifier.visibility) trong hide_state_bones",
+        "render_bones:visibility:",
+        lambda h, j, r: (r / "astemir_demo.rs").write_text(
+            'pub mod ec_ad_anim { pub const DEMO_ROAR: u8 = 1; }\n'
+            'fn hide_state_bones(p: &mut Poses) { for b in ["saddle"] { p.visible(b, false); } }\n'
+            'pub fn anim_demo_dino(m: &Mob, compiled: &Compiled) { let _ = compiled.anims.get("idle"); }\n',
+            encoding="utf-8",
+        ),
+    )
+    _run_case(
+        "13. [v3] Bắt lỗi giật animation bay do dùng `!m.on_ground` thô",
+        "animations:state_flicker:",
+        lambda h, j, r: (r / "astemir_demo.rs").write_text(
+            'pub mod ec_ad_anim { pub const DEMO_ROAR: u8 = 1; }\n'
+            'fn hide_state_bones(p: &mut Poses) { for b in ["saddle", "bandage", "snaffle"] { p.visible(b, false); } }\n'
+            'pub fn anim_demo_dino(m: &Mob, compiled: &Compiled) { let flying = m.extra.flag || !m.on_ground; let _ = compiled.anims.get("idle"); }\n',
+            encoding="utf-8",
+        ),
+    )
+    _run_case(
+        "14. [v3] Bắt lỗi thời lượng `start_action` lệch mạnh so với clip `.astemirmodel`",
+        "animations:dur:",
+        lambda h, j, r: (r / "builtin_demo.rs").write_text(
+            'fn demo() { ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::DEMO_ROAR, 30); }\n',
+            encoding="utf-8",
+        ),
+    )
+    _run_case(
+        "15. [v3] Bắt lỗi vật lý leo tường dùng `!facts.is_air` (cỏ/tuyết bị coi là tường)",
+        "physics:non_solid_wall:",
+        lambda h, j, r: (r / "builtin_demo.rs").write_text(
+            'impl Game {\n    fn is_mob_against_wall(&self, b: u32) -> bool {\n        !facts.is_air(b) && facts.get(b).fluid == Fluid::None\n    }\n}\n',
+            encoding="utf-8",
+        ),
+    )
+    _run_case(
+        "16. [v4 Citadel] Bắt lỗi quên ẩn bone `showModel` của Model Citadel trong Rust",
+        "render_bones:visibility:demo_dino",
+        lambda h, j, r: (
+            (j / "src/main/java/demo/ModelDemoDino.java").write_text(
+                "package demo;\npublic class ModelDemoDino {\n  void setup() { this.horn.showModel = false; }\n}\n",
+                encoding="utf-8",
+            ),
+        ),
+    )
+    _run_case(
+        "17. [v4 Citadel] Bắt lỗi thiếu animation `Animation.create(N)` của Citadel trong Rust",
+        "animations:citadel:demo_dino",
+        lambda h, j, r: (
+            (j / "src/main/java/demo/DemoDinoEntity.java").write_text(
+                "package demo;\npublic class DemoDinoEntity extends Monster {\n"
+                "  public static final Animation ANIMATION_MEGA_STOMP = Animation.create(32);\n"
+                "  public static void createAttributes() { builder.add(Attributes.MAX_HEALTH, 80.0D).add(Attributes.ARMOR, 6.0D); }\n}\n",
+                encoding="utf-8",
+            ),
+        ),
+    )
+    _run_case(
+        "18. [v4 GeckoLib] Bắt lỗi thiếu clip `RawAnimation.thenPlay` trong `.animation.json` Horizon",
+        "animations:geckolib_raw_clips",
+        lambda h, j, r: (
+            (j / "src/main/java/demo/GeoBossEntity.java").write_text(
+                'package demo;\npublic class GeoBossEntity implements GeoEntity {\n'
+                '  Object r = RawAnimation.begin().thenPlay("animation.boss.beam");\n}\n',
+                encoding="utf-8",
+            ),
+        ),
+    )
+    _run_case(
+        "19. [v4 Physics tổng quát] Bắt lỗi trượt tường (`wall_hit`) dùng `!facts.is_air` (cỏ/tuyết/hoa)",
+        "physics:non_solid_wall:",
+        lambda h, j, r: (r / "builtin_demo.rs").write_text(
+            'impl Game {\n    fn tick_claws(&self, b: u32) {\n        let wall_hit = !facts.is_air(b) && facts.get(b).fluid == Fluid::None;\n        if wall_hit { wall_sliding = true; }\n    }\n}\n',
+            encoding="utf-8",
+        ),
+    )
+    _run_case(
+        "20. [v5 Vanilla Particles] Bắt lỗi thiếu Vanilla Particle JSON (`assets/<ns>/particles/*.json`)",
+        "particles:vanilla_coverage",
+        lambda h, j, r: (
+            (j / "assets/demo/particles").mkdir(parents=True, exist_ok=True),
+            (j / "assets/demo/particles/dust_puff.json").write_text(json.dumps({"textures": ["demo:dust_0"]}), encoding="utf-8"),
+        ),
+    )
+    _run_case(
+        "21. [v5 Sound Events] Bắt lỗi thiếu Sound Event trong Horizon `sounds.json` so với Java",
+        "sounds:java_events_coverage",
+        lambda h, j, r: (j / "assets/demo/sounds.json").write_text(
+            json.dumps({
+                "mob.demo.roar": {"sounds": ["demo:mob/roar"]},
+                "mob.demo.hurt1": {"sounds": ["demo:mob/roar"]},
+                "mob.demo.hurt2": {"sounds": ["demo:mob/roar"]},
+                "mob.demo.hurt3": {"sounds": ["demo:mob/roar"]},
+                "mob.demo.death": {"sounds": ["demo:mob/roar"]},
+            }),
+            encoding="utf-8",
+        ),
+    )
+    _run_case(
+        "22. [v5 Ported Loot] Bắt lỗi Mob đã port nhưng thiếu Loot Table (`loot_table/entities/*.json`)",
+        "data_refs:ported_loot_missing",
+        lambda h, j, r: (
+            (j / "data/demo/loot_tables/entities").mkdir(parents=True, exist_ok=True),
+            (j / "data/demo/loot_tables/entities/demo_dino.json").write_text(json.dumps({"pools": []}), encoding="utf-8"),
+        ),
+    )
+
+    # Case 23: End-to-end Auto-Fix verification (inject broken effect color -> autofix -> rescan = 0 FAIL!)
+    with tempfile.TemporaryDirectory(prefix="horizon_mps_autofix_") as td:
+        root = Path(td)
+        mod_meta, hmod, jdir, rdir = _build_clean_fixture(root)
+        (hmod / "data/demo/horizon/mob_effect/test_buff.json").write_text(
+            json.dumps({"category": "beneficial", "color": 0x999999}), encoding="utf-8"
+        )
+        bp_af = extract_java_blueprint(jdir, ["demo"], None)
+        af_cfg = {**mod_meta, "horizon_mod_dir": str(hmod.relative_to(root)), "java_path": str(jdir)}
+        af_res = studio_workbench.run_autofix(af_cfg, root, bp_af, "fix_effect_colors", dry_run=False)
+        rep_after = scan_mod_paths(mod_meta, hmod, jdir, [rdir / "builtin_demo.rs", rdir / "astemir_demo.rs"], rdir)
+        ok_af = bool(af_res.get("ok") and af_res.get("count") == 1 and rep_after["counts"]["fail"] == 0)
+        cases.append({
+            "name": "23. [v5 Auto-Fix] Sửa tự động màu MobEffect lệch rồi quét lại đạt 0 FAIL",
+            "ok": ok_af,
+            "expected": "autofix count=1, rescan FAIL=0",
+            "detail": f"Auto-Fix sửa {af_res.get('count')} file -> sau quét lại FAIL={rep_after['counts']['fail']}",
+        })
+
+    # Case 24: Citadel 3D Model Parser + Automatic Rust `build_*_model()` Codegen
+    sample_citadel_java = (
+        "public class ModelDemoDino {\n"
+        "  texWidth = 128; texHeight = 64;\n"
+        '  root = new AdvancedModelBox(this, "root");\n'
+        "  root.setRotationPoint(0.0F, 24.0F, 0.0F);\n"
+        '  head = new AdvancedModelBox(this, "head");\n'
+        "  head.setRotationPoint(0.0F, -10.0F, -6.0F);\n"
+        "  root.addChild(head);\n"
+        "  head.setTextureOffset(0, 0).addBox(-4.0F, -4.0F, -6.0F, 8.0F, 8.0F, 8.0F, 0.0F, false);\n"
+        "  head.showModel = true;\n}\n"
+    )
+    parsed_3d = studio_visuals.parse_citadel_java_model(sample_citadel_java)
+    rust_gen = studio_visuals.generate_rust_citadel_model_code(parsed_3d, "demo_dino") if parsed_3d else ""
+    ok_3d = bool(
+        parsed_3d
+        and len(parsed_3d.get("bones") or []) == 2
+        and "head" in (parsed_3d.get("visibility_bones") or [])
+        and "fn build_demo_dino_model() -> Part" in rust_gen
+        and "add_box(&mut head, tw, th, (0, 0)" in rust_gen
+    )
+    cases.append({
+        "name": "24. [v5 3D & Rust Codegen] Parse Model*.java Citadel thành 3D + tự dịch code Rust `build_*_model`",
+        "ok": ok_3d,
+        "expected": "2 bones + valid Rust Part tree",
+        "detail": f"Parsed {len((parsed_3d or {}).get('bones') or [])} bones, sinh {len(rust_gen.splitlines())} dòng Rust",
+    })
+
+    # Case 25: 3D Block Model Loader (multi-texture elements + blockstate variants)
+    with tempfile.TemporaryDirectory(prefix="horizon_mps_3dblock_") as td:
+        root = Path(td)
+        mod_meta, hmod, jdir, rdir = _build_clean_fixture(root)
+        (hmod / "assets/demo/blockstates").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/models/block").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/textures/block").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/textures/block/demo_ore.png").write_bytes(b"\x89PNG\r\n\x1a\nORE_TEX")
+        (hmod / "assets/demo/blockstates/demo_ore.json").write_text(
+            json.dumps({"variants": {"lit=false": {"model": "demo:block/demo_ore"}, "lit=true": {"model": "demo:block/demo_ore", "y": 90}}}),
+            encoding="utf-8",
+        )
+        (hmod / "assets/demo/models/block/demo_ore.json").write_text(
+            json.dumps({"parent": "minecraft:block/cube_all", "textures": {"all": "demo:block/demo_ore"}}),
+            encoding="utf-8",
+        )
+        cfg_b = {**mod_meta, "horizon_mod_dir": str(hmod.relative_to(root)), "java_path": str(jdir)}
+        bmdl = studio_visuals.load_block_or_item_model3d(cfg_b, root, "block", "demo_ore")
+        ok_b3d = bool(bmdl and len(bmdl.get("bones") or []) >= 1 and len(bmdl.get("variants") or []) == 2 and len(bmdl.get("texture_candidates") or []) == 1)
+        cases.append({
+            "name": "25. [v5.5 3D Block] Dựng model 3D Block từ blockstate + `cube_all`/elements đa texture",
+            "ok": ok_b3d,
+            "expected": "bones>=1, variants=2, textures=1",
+            "detail": f"format={(bmdl or {}).get('format')}, variants={len((bmdl or {}).get('variants') or [])}",
+        })
+
+    # Case 26: Batch Port Workbench (port multiple missing blocks/items cleanly in 1 call)
+    with tempfile.TemporaryDirectory(prefix="horizon_mps_batch_") as td:
+        root = Path(td)
+        mod_meta, hmod, jdir, rdir = _build_clean_fixture(root)
+        bp_bt = extract_java_blueprint(jdir, ["demo"], None)
+        bp_bt["blocks"]["extra_pillar"] = {"hardness": 2.0, "explosion_resistance": 4.0}
+        bp_bt["items"]["extra_crystal"] = {"rarity": "rare"}
+        cfg_bt = {**mod_meta, "horizon_mod_dir": str(hmod.relative_to(root)), "java_path": str(jdir)}
+        bt_res = studio_workbench.port_batch_content(
+            cfg_bt, root, bp_bt,
+            [{"kind": "block", "id": "extra_pillar"}, {"kind": "item", "id": "extra_crystal"}],
+            dry_run=False,
+        )
+        ok_bt = bool(
+            bt_res.get("ok")
+            and bt_res.get("items_processed") == 2
+            and (hmod / "data/demo/horizon/block/extra_pillar.json").is_file()
+            and (hmod / "data/demo/horizon/item/extra_crystal.json").is_file()
+            and (hmod / "assets/demo/items/extra_crystal.json").is_file()
+        )
+        cases.append({
+            "name": "26. [v5.5 Batch Port] Port hàng loạt Block + Item 1-click (tạo JSON + 26.3 items + lang)",
+            "ok": ok_bt,
+            "expected": "2 items processed + JSONs written",
+            "detail": f"Đã xử lý {bt_res.get('items_processed')} mục -> {bt_res.get('count')} file",
+        })
+
+    # Case 27: Inline Rust & Java Code Inspector
+    with tempfile.TemporaryDirectory(prefix="horizon_mps_code_") as td:
+        root = Path(td)
+        mod_meta, hmod, jdir, rdir = _build_clean_fixture(root)
+        cfg_c = {**mod_meta, "horizon_mod_dir": str(hmod.relative_to(root)), "java_path": str(jdir)}
+        c_rs = studio_workbench.inspect_source_code(cfg_c, root, "rust", "rust_src/builtin_demo.rs:2")
+        c_jv = studio_workbench.inspect_source_code(cfg_c, root, "java", "entity:demo_dino")
+        ok_ci = bool(c_rs.get("ok") and c_rs.get("highlight_line") == 2 and c_jv.get("ok") and "DemoDinoEntity" in c_jv.get("title", ""))
+        cases.append({
+            "name": "27. [v5.5 Code Inspector] Soi trực tiếp dòng code Rust (`file:line`) và source class Java",
+            "ok": ok_ci,
+            "expected": "Rust line=2 highlighted + Java DemoDinoEntity found",
+            "detail": f"Rust={c_rs.get('title')} | Java={c_jv.get('title')}",
+        })
+
+    # Case 28: Citadel setPos + variable inflate + AstemirLib Molang/stepped keyframe sanitizer
+    sample_adv = (
+        "public class ModelGiantWorm {\n  texWidth = 128; texHeight = 128;\n"
+        '  root = new AdvancedModelBox(this, "root"); root.setPos(0.0F, 24.0F, 0.0F);\n'
+        '  neck = new AdvancedModelBox(this, "neck"); neck.setPos(0.0F, -10.0F, 0.0F); root.addChild(neck);\n'
+        "  neck.setTextureOffset(0, 0).addBox(-6.0F, -6.0F, -6.0F, 12.0F, 12.0F, 12.0F, f, false);\n}\n"
+    )
+    p_adv = studio_visuals.parse_citadel_java_model(sample_adv)
+    adv_cubes = sum(len(b["cubes"]) for b in (p_adv or {}).get("bones", []))
+    ast_uni = studio_visuals._astemir_json_to_unified({
+        "texture_width": 64, "texture_height": 64, "bones": [],
+        "animations": [{"name": "idle", "length": 1.0, "bones": {"body": {"rotation_global": True, "position": [{"time": 0, "post": [0, "math.sin(query.anim_time*360)", 0]}]}}}],
+    })
+    ok_28 = bool(adv_cubes == 1 and "rotation_global" not in ast_uni["animations"]["idle"]["bones"]["body"] and len(ast_uni["animations"]["idle"]["bones"]["body"]["position"]) == 1)
+    cases.append({
+        "name": "28. [v5.6 3D Fix] Hỗ trợ Citadel `setPos` + `inflate` dạng biến `f` và chuẩn hóa Molang/stepped keyframes",
+        "ok": ok_28,
+        "expected": "cubes=1 + clean Molang keyframe",
+        "detail": f"Citadel cubes={adv_cubes}, Astemir cleaned keys={list(ast_uni['animations']['idle']['bones']['body'].keys())}",
+    })
+
+    # Case 29: UI & Screens Catalog (Screen class + Menu addSlot + PNG IHDR dimensions)
+    with tempfile.TemporaryDirectory(prefix="horizon_mps_ui_") as td:
+        root = Path(td)
+        mod_meta, hmod, jdir, rdir = _build_clean_fixture(root)
+        (jdir / "src/main/java/demo/DemoContainerScreen.java").write_text(
+            'package demo;\npublic class DemoContainerScreen { int imageWidth = 176; int imageHeight = 166; String t = "textures/gui/demo_container.png"; }\n',
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/DemoContainerMenu.java").write_text(
+            "package demo;\npublic class DemoContainerMenu { void init() { this.addSlot(new Slot(inv, 0, 8, 84)); } }\n",
+            encoding="utf-8",
+        )
+        # Valid minimal PNG IHDR with 176x166 dimensions
+        fake_png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 176, 166) + b"\x08\x06\x00\x00\x00"
+        (hmod / "assets/demo/textures/gui").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/textures/gui/demo_container.png").write_bytes(fake_png)
+        cfg_u = {**mod_meta, "horizon_mod_dir": str(hmod.relative_to(root)), "java_path": str(jdir)}
+        ucat = studio_visuals.build_ui_screens_catalog(cfg_u, root)
+        scr0 = ucat["screens"][0] if ucat["screens"] else {}
+        ok_29 = bool(scr0.get("id") == "DemoContainerScreen" and scr0.get("primary_w") == 176 and scr0.get("primary_h") == 166 and len(scr0.get("slots") or []) == 1)
+        cases.append({
+            "name": "29. [v5.6 UI & Screens] Bóc Screen, tọa độ Slot 18×18 và kích thước PNG GUI IHDR",
+            "ok": ok_29,
+            "expected": "DemoContainerScreen 176x166, 1 slot",
+            "detail": f"screen={scr0.get('id')}, tex={scr0.get('primary_w')}x{scr0.get('primary_h')}, slots={scr0.get('slots')}",
+        })
+
+        # Case 30: v5.7 Entity 3D texture selection skips `equipment/humanoid/` & matches model dimensions + default-hides equipment bones
+        (hmod / "assets/demo/models/entity").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/models/entity/trex.json").write_text(
+            json.dumps({
+                "texture_width": 512,
+                "texture_height": 512,
+                "bones": [
+                    {"name": "body", "pivot": [0, 16, 0], "cubes": [{"origin": [-8, 8, -8], "size": [16, 16, 16], "faces": {"north": {"uv": [0, 0, 16, 16]}}}]},
+                    {"name": "saddle_body", "parent": "body", "pivot": [0, 24, 0], "cubes": []},
+                    {"name": "gold_spear1", "parent": "body", "pivot": [0, 24, 0], "cubes": []},
+                ],
+                "animations": [],
+            }),
+            encoding="utf-8",
+        )
+        png_armor_128 = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 128, 128) + b"\x08\x06\x00\x00\x00"
+        png_entity_512 = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 512, 512) + b"\x08\x06\x00\x00\x00"
+        (hmod / "assets/demo/textures/entity/equipment/humanoid").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/textures/entity/equipment/humanoid/trex.png").write_bytes(png_armor_128)
+        (hmod / "assets/demo/textures/entity/trex.png").write_bytes(png_entity_512)
+        m30 = studio_visuals.load_unified_model3d(cfg_u, root, "trex", None)
+        tc30 = (m30 or {}).get("texture_candidates") or []
+        turl30 = (m30 or {}).get("texture_url") or ""
+        def_hid30 = set((m30 or {}).get("default_hidden_bones") or [])
+        ok_30 = bool(
+            m30
+            and tc30
+            and tc30[0].get("w") == 512
+            and "/equipment/" not in turl30
+            and "demo/textures/entity/trex.png" in urllib.parse.unquote(turl30)
+            and {"saddle_body", "gold_spear1"}.issubset(def_hid30)
+        )
+        cases.append({
+            "name": "30. [v5.7 3D Parity] Bỏ qua armor `equipment/humanoid/`, chọn đúng PNG 512×512 & tự ẩn xương trang bị",
+            "ok": ok_30,
+            "expected": "entity/trex.png (512×512), default_hidden={saddle_body, gold_spear1}",
+            "detail": f"tex={tc30[0].get('label') if tc30 else 'none'}, def_hidden={sorted(def_hid30)}",
+        })
+
+        # Case 31: v5.7 Citadel parser disambiguates duplicate bone names, parses negative UV & setScale, ignores setupAnim overrides
+        cit_edge = """
+public class ModelEdgeEagle {
+    public ModelEdgeEagle() {
+        texWidth = 64; texHeight = 64;
+        body = new AdvancedModelBox(this, "body");
+        body.setRotationPoint(0.0F, 12.0F, 0.0F);
+        wingA = new AdvancedModelBox(this, "wing");
+        wingB = new AdvancedModelBox(this, "wing");
+        hood = new AdvancedModelBox(this, "hood");
+        body.addChild(wingA); body.addChild(wingB); body.addChild(hood);
+        hood.setScale(1.1F, 1.1F, 1.1F);
+        hood.setTextureOffset(40, -4).addBox(0.0F, -4.0F, -2.0F, 0.0F, 5.0F, 4.0F, 0.0F, false);
+        wingA.setTextureOffset(0, 0).addBox(-1.0F, 0.0F, 0.0F, 2.0F, 4.0F, 2.0F, 0.0F, true);
+        wingB.setTextureOffset(0, 0).addBox(-1.0F, 0.0F, 0.0F, 2.0F, 4.0F, 2.0F, 0.0F, false);
+    }
+    public void setupAnim(Object e, float a, float b, float c, float d, float f) {
+        body.setPos(0.0F, 99.0F, 0.0F);
+        hood.showModel = false;
+    }
+}
+"""
+        c31 = studio_visuals.parse_citadel_java_model(cit_edge)
+        b31 = (c31 or {}).get("bones") or []
+        bnames31 = [b["name"] for b in b31]
+        body31 = next((b for b in b31 if b["name"] == "body"), {})
+        hood31 = next((b for b in b31 if b["name"] == "hood"), {})
+        ok_31 = bool(
+            c31
+            and len(bnames31) == len(set(bnames31)) == 4
+            and abs(body31.get("pivot", [0, 0, 0])[1] - 12.0) < 0.01  # NOT clobbered to 24-99=-75 by setupAnim!
+            and len(hood31.get("cubes") or []) == 1
+            and hood31["cubes"][0]["uv"] == [40, -4]
+            and hood31.get("scale") == [1.1, 1.1, 1.1]
+        )
+        cases.append({
+            "name": "31. [v5.7 Citadel Parity] Tách trùng tên xương, nhận UV âm (-4), đọc setScale & giữ nguyên rest pose",
+            "ok": ok_31,
+            "expected": "4 unique bones, body.pivY=12.0, hood uv=[40,-4], scale=1.1",
+            "detail": f"bones={bnames31}, bodyPiv={body31.get('pivot')}, hoodCubes={len(hood31.get('cubes') or [])}, hoodScale={hood31.get('scale')}",
+        })
+
+        # Case 32: v6.0 Adult vs Baby 3D Model Forms & Strict Texture Isolation (no baby texture scrambling adult!)
+        (hmod / "assets/demo/models/entity/trex_baby.json").write_text(
+            json.dumps({
+                "texture_width": 128,
+                "texture_height": 128,
+                "bones": [{"name": "body", "pivot": [0, 8, 0], "cubes": [{"origin": [-4, 4, -4], "size": [8, 8, 8], "faces": {"north": {"uv": [0, 0, 8, 8]}}}]}],
+                "animations": [],
+            }),
+            encoding="utf-8",
+        )
+        png_baby_128 = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 128, 128) + b"\x08\x06\x00\x00\x00"
+        (hmod / "assets/demo/textures/entity/trex_baby.png").write_bytes(png_baby_128)
+        m32_adult = studio_visuals.load_unified_model3d(cfg_u, root, "trex", None, form="adult")
+        m32_baby = studio_visuals.load_unified_model3d(cfg_u, root, "trex", None, form="baby")
+        adult_tex_labels = [t["label"] for t in (m32_adult or {}).get("texture_candidates") or []]
+        baby_tex_url = urllib.parse.unquote((m32_baby or {}).get("texture_url") or "")
+        vkeys32 = [v["key"] for v in (m32_adult or {}).get("variants") or []]
+        ok_32 = bool(
+            m32_adult
+            and m32_baby
+            and vkeys32 == ["adult", "baby"]
+            and all("baby" not in lbl for lbl in adult_tex_labels)
+            and m32_baby.get("tex_w") == 128
+            and "trex_baby.png" in baby_tex_url
+        )
+        cases.append({
+            "name": "32. [v6.0 Adult/Baby 3D] Tách riêng dạng Con lớn / Con non & cấm trộn texture baby vào model lớn",
+            "ok": ok_32,
+            "expected": "variants=[adult,baby], adult has no baby PNG, baby loads trex_baby.png (128×128)",
+            "detail": f"variants={vkeys32}, adult_tex={adult_tex_labels}, baby_tex={baby_tex_url.split('path=')[-1]}",
+        })
+
+        # Case 33: v6.0 Slab/Stairs Block Icon Resolution from Model JSON + Ignore *Mixin.java in Entity Discovery
+        (hmod / "assets/demo/textures/block").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/textures/block/amber_bricks.png").write_bytes(png_baby_128)
+        (hmod / "assets/demo/models/block").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/models/block/amber_brick_slab.json").write_text(
+            json.dumps({"parent": "minecraft:block/slab", "textures": {"side": "demo:block/amber_bricks", "top": "demo:block/amber_bricks", "bottom": "demo:block/amber_bricks"}}),
+            encoding="utf-8",
+        )
+        (hmod / "data/demo/horizon/block").mkdir(parents=True, exist_ok=True)
+        (hmod / "data/demo/horizon/block/amber_brick_slab.json").write_text("{}", encoding="utf-8")
+        (jdir / "src/main/java/demo/PlayerMixin.java").write_text(
+            "package demo;\n@Mixin(Player.class)\npublic abstract class PlayerMixin extends LivingEntity {}\n",
+            encoding="utf-8",
+        )
+        bp33 = extract_java_blueprint(jdir, ["demo"], None)
+        cat33 = studio_visuals.build_visual_catalog(cfg_u, root, bp33)
+        slab_entry = next((b for b in cat33.get("blocks", []) if b["id"] == "amber_brick_slab"), {})
+        ok_33 = bool(
+            "player_mixin" not in (bp33.get("registered_entities") or [])
+            and "amber_bricks.png" in urllib.parse.unquote(slab_entry.get("icon") or "")
+        )
+        cases.append({
+            "name": "33. [v6.0 Icons & Mixin] Giải icon Slab/Stairs từ model JSON & không nhận nhầm *Mixin thành Entity",
+            "ok": ok_33,
+            "expected": "no player_mixin entity, slab icon -> amber_bricks.png",
+            "detail": f"reg_ents={bp33.get('registered_entities')}, slab_icon={urllib.parse.unquote(slab_entry.get('icon') or '').split('path=')[-1]}",
+        })
+
+        # Case 34: v7.0 Mojang LayerDefinition 3D Armor Model Parser + Item 3D delegation
+        (jdir / "src/main/java/demo/ModelFrontierCap.java").write_text(
+            """package demo;
+public class ModelFrontierCap {
+    public static LayerDefinition createArmorLayer() {
+        MeshDefinition meshdefinition = new MeshDefinition();
+        PartDefinition partdefinition = meshdefinition.getRoot();
+        PartDefinition head = partdefinition.addOrReplaceChild("head", CubeListBuilder.create(), PartPose.offset(0.0F, 0.0F, 0.0F));
+        head.addOrReplaceChild("hat", CubeListBuilder.create().texOffs(0, 32).addBox(-4.0F, -8.0F, -4.0F, 8.0F, 4.0F, 8.0F, new CubeDeformation(0.5F)), PartPose.offset(0.0F, -2.0F, 0.0F));
+        head.addOrReplaceChild("tail", CubeListBuilder.create().texOffs(32, 32).mirror().addBox(-1.5F, 0.0F, 0.0F, 3.0F, 8.0F, 3.0F), PartPose.offsetAndRotation(0.0F, -4.0F, 4.0F, 0.25F, 0.0F, 0.0F));
+        return LayerDefinition.create(meshdefinition, 64, 64);
+    }
+}
+""",
+            encoding="utf-8",
+        )
+        png_64 = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 64, 64) + b"\x08\x06\x00\x00\x00"
+        (hmod / "assets/demo/textures/armor").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/textures/armor/frontier_cap.png").write_bytes(png_64)
+        m34 = studio_visuals.load_block_or_item_model3d(cfg_u, root, "item", "frontier_cap")
+        cubes34 = sum(len(b.get("cubes") or []) for b in (m34 or {}).get("bones", []))
+        ok_34 = bool(
+            m34
+            and m34.get("tex_w") == 64
+            and cubes34 == 2
+            and "textures/armor/frontier_cap.png" in urllib.parse.unquote(m34.get("texture_url") or "")
+        )
+        cases.append({
+            "name": "34. [v7.0 3D Armor] Parse Mojang `LayerDefinition` / `CubeListBuilder` thành 3D & gắn đúng PNG `textures/armor/`",
+            "ok": ok_34,
+            "expected": "2 cubes, 64×64, textures/armor/frontier_cap.png",
+            "detail": f"format={(m34 or {}).get('format')}, cubes={cubes34}, tex={urllib.parse.unquote((m34 or {}).get('texture_url') or '').split('path=')[-1]}",
+        })
+
+        # Case 35: v7.0 AstemirLib Attachable 3D Weapon Loading via kind="item"
+        (hmod / "assets/demo/models/attachable").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/models/attachable/demo_claws.json").write_text(
+            json.dumps({
+                "texture_width": 64,
+                "texture_height": 64,
+                "bones": [{"name": "claw", "pivot": [0, 8, 0], "cubes": [{"origin": [-2, 0, -2], "size": [4, 12, 4], "faces": {"north": {"uv": [0, 0, 4, 12]}}}]}],
+                "animations": [],
+            }),
+            encoding="utf-8",
+        )
+        (hmod / "assets/demo/textures/attachable").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/textures/attachable/demo_claws.png").write_bytes(png_64)
+        m35 = studio_visuals.load_block_or_item_model3d(cfg_u, root, "item", "demo_claws")
+        ok_35 = bool(
+            m35
+            and len(m35.get("bones") or []) == 1
+            and "attachable/demo_claws.png" in urllib.parse.unquote(m35.get("texture_url") or "")
+        )
+        cases.append({
+            "name": "35. [v7.0 3D Attachable] Nạp vũ khí 3D từ `models/attachable/*.json` & `textures/attachable/*.png`",
+            "ok": ok_35,
+            "expected": "1 bone, attachable/demo_claws.png",
+            "detail": f"format={(m35 or {}).get('format')}, tex={urllib.parse.unquote((m35 or {}).get('texture_url') or '').split('path=')[-1]}",
+        })
+
+        # Case 36: v7.0 Universal 9-Pillar Systems Extraction & Audit
+        (jdir / "src/main/java/demo/DemoSystemsRegistry.java").write_text(
+            """package demo;
+public class DemoSystemsRegistry {
+    public static final DeferredRegister<Enchantment> ENCHANTS = DeferredRegister.create(Registries.ENCHANTMENT, "demo");
+    public static final DeferredRegister<Potion> POTIONS = DeferredRegister.create(Registries.POTION, "demo");
+    public static final DeferredRegister<BlockEntityType<?>> BES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, "demo");
+    public static final DeferredRegister<DataComponentType<?>> COMPS = DeferredRegister.create(Registries.DATA_COMPONENT_TYPE, "demo");
+    public static final RegistryObject<Enchantment> STRADDLE_JUMP = ENCHANTS.register("straddle_jump", () -> null);
+    public static final RegistryObject<Potion> KNOCKBACK_POTION = POTIONS.register("knockback_potion", () -> null);
+    public static final RegistryObject<BlockEntityType<?>> ALTAR_BE = BES.register("altar_tile", () -> null);
+    public static final RegistryObject<DataComponentType<?>> CHARGE = COMPS.register("charge_level", () -> null);
+    public static final KeyMapping OPEN_KEY = new KeyMapping("key.demo.open_menu", 71, "key.categories.demo");
+    void regCmd(CommandDispatcher<CommandSourceStack> d) { d.register(Commands.literal("democmd")); }
+}
+""",
+            encoding="utf-8",
+        )
+        (jdir / "src/main/resources/data/demo/neoforge/biome_modifier").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/data/demo/neoforge/biome_modifier/spawn_dino.json").write_text(
+            json.dumps({"type": "neoforge:add_spawns", "spawners": {"type": "demo:demo_dino", "weight": 10}}),
+            encoding="utf-8",
+        )
+        (jdir / "src/main/resources/data/curios/curios/slots").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/data/curios/curios/slots/charm.json").write_text(
+            json.dumps({"size": 2, "add_cosmetic": True}), encoding="utf-8",
+        )
+        (jdir / "src/main/resources/data/demo/loot_modifiers").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/data/demo/loot_modifiers/chest_bonus.json").write_text("{}", encoding="utf-8")
+        bp36 = extract_java_blueprint(jdir, ["demo"], None)
+        p36 = bp36.get("pillars") or {}
+        p36_rows, _ = studio_pillars.audit_universal_pillars(cfg_u, root, p36, "")
+        ok_36 = bool(
+            "straddle_jump" in (p36.get("enchantments") or [])
+            and "knockback_potion" in (p36.get("potions") or [])
+            and "altar_tile" in (p36.get("block_entities") or [])
+            and "charge_level" in (p36.get("data_components") or [])
+            and "key.demo.open_menu" in (p36.get("keybinds") or [])
+            and "democmd" in (p36.get("commands") or [])
+            and "charm" in (p36.get("curios_slots") or {})
+            and len(p36.get("biome_modifiers") or []) >= 1
+            and len(p36.get("loot_modifiers") or []) >= 1
+            and len(p36_rows) >= 6
+        )
+        cases.append({
+            "name": "36. [v7.0 9-Pillar Matrix] Bóc đủ 9 trụ cột (Enchant/Potion/BE/Component/Keybind/Cmd/Spawn/Loot/Slot)",
+            "ok": ok_36,
+            "expected": ">=6 active pillars extracted cleanly without cross-leak",
+            "detail": f"pillars={[r['id'] for r in p36_rows]}, ench={p36.get('enchantments')}, slots={list((p36.get('curios_slots') or {}).keys())}",
+        })
+
+        # Case 37: v7.0 Deep Per-Mob Entity Profile + Catalog attachment
+        (jdir / "src/main/java/demo/LayerDemoDinoSaddle.java").write_text(
+            "package demo;\npublic class LayerDemoDinoSaddle extends RenderLayer {}\n", encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/EntitySuperRex.java").write_text(
+            """package demo;
+public class EntitySuperRex extends TamableAnimal implements Saddleable {
+    protected void registerGoals() {
+        this.goalSelector.addGoal(0, new FloatGoal(this));
+        this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.2D, true));
+    }
+    public boolean isFood(ItemStack s) { return s.is(Items.COOKED_BEEF); }
+    protected SoundEvent getAmbientSound() { return DemoSounds.REX_IDLE.get(); }
+    public boolean isMultipartEntity() { return true; }
+    public int getVariant() { return 0; }
+}
+""",
+            encoding="utf-8",
+        )
+        bp37 = extract_java_blueprint(jdir, ["demo"], None)
+        prof37 = (bp37.get("pillars") or {}).get("mob_profiles", {}).get("super_rex") or {}
+        ok_37 = bool(
+            prof37
+            and prof37.get("tameable")
+            and prof37.get("rideable")
+            and prof37.get("multipart")
+            and prof37.get("has_variants")
+            and "MeleeAttackGoal" in (prof37.get("ai_goals") or [])
+            and "cooked_beef" in (prof37.get("food_items") or [])
+            and (prof37.get("sounds") or {}).get("ambient") == "rex_idle"
+        )
+        cases.append({
+            "name": "37. [v7.0 Mob Profile] Trích hồ sơ sâu từng Mob (AI Goals, isFood, Ambient Sound, Tame/Ride/Multipart)",
+            "ok": ok_37,
+            "expected": "super_rex tame/ride/multipart/variants + MeleeAttackGoal + cooked_beef + rex_idle",
+            "detail": f"goals={prof37.get('ai_goals')}, food={prof37.get('food_items')}, sounds={prof37.get('sounds')}",
+        })
+
+        # Case 38: v7.0 Cross-Namespace GUI textures + JSON+TXT Guidebook reader (Animal Dictionary)
+        (jdir / "src/main/resources/assets/relics/textures/gui").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/assets/relics/textures/gui/compat_panel.png").write_bytes(png_64)
+        (jdir / "src/main/resources/assets/demo/book/animal_dictionary/en_us").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/assets/demo/book/animal_dictionary/demo_dino.json").write_text(
+            json.dumps({
+                "title": "entity.demo.demo_dino",
+                "text": "demo_dino.txt",
+                "entity_renders": [{"entity": "demo:demo_dino"}],
+                "recipes": [{"recipe": "demo:demo_saddle"}],
+            }),
+            encoding="utf-8",
+        )
+        (jdir / "src/main/resources/assets/demo/book/animal_dictionary/en_us/demo_dino.txt").write_text(
+            "The Demo Dino lives in lush jungles and loves cooked beef.", encoding="utf-8",
+        )
+        bp38 = extract_java_blueprint(jdir, ["demo"], None)
+        ui38 = studio_visuals.build_ui_screens_catalog(cfg_u, root, bp38)
+        cross_gui_found = any(t.get("ns") == "relics" and "compat_panel.png" in t.get("id", "") for t in ui38.get("textures") or [])
+        tb38 = ui38.get("text_books") or []
+        ok_38 = bool(
+            cross_gui_found
+            and len(tb38) == 1
+            and tb38[0].get("entity") == "demo_dino"
+            and "lush jungles" in tb38[0].get("text", "")
+            and "demo:demo_saddle" in (tb38[0].get("recipes") or [])
+        )
+        cases.append({
+            "name": "38. [v7.0 UI Cross-NS & Sách chữ] Quét GUI khác namespace (`assets/relics/`) & đọc sách JSON+TXT",
+            "ok": ok_38,
+            "expected": "relics:compat_panel.png + 1 text_book linked to demo_dino",
+            "detail": f"cross_gui={cross_gui_found}, text_books={[(b['id'], b['entity']) for b in tb38]}",
+        })
+
+        # Case 39: v7.0 Minecraft 26.x dynamic `assets/<ns>/items/*.json` discovery (Waystones DiscriminatedItems)
+        (jdir / "src/main/resources/assets/demo/items").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/assets/demo/items/warp_scroll.json").write_text(
+            json.dumps({"model": {"type": "minecraft:model", "model": "demo:item/warp_scroll"}}),
+            encoding="utf-8",
+        )
+        bp39 = extract_java_blueprint(jdir, ["demo"], None)
+        ok_39 = "warp_scroll" in (bp39.get("items") or {})
+        cases.append({
+            "name": "39. [v7.0 26.x Items] Tự phát hiện Item động qua `assets/<ns>/items/*.json` (chuẩn 26.x / Waystones)",
+            "ok": ok_39,
+            "expected": "warp_scroll discovered in blueprint.items",
+            "detail": f"items={sorted((bp39.get('items') or {}).keys())}",
+        })
+
+        # Case 40: v7.0 Modded Omelet `.local/*omelet*.zip` Spawn Egg Auto-Icon + Batch Port + Auto-Fix
+        (root / ".local").mkdir(parents=True, exist_ok=True)
+        om_zip = root / ".local" / "modded-omelet.zip"
+        omelet_png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 16, 16) + b"\x08\x06\x00\x00\x00OMELET_DATA"
+        with zipfile.ZipFile(om_zip, "w") as zf:
+            zf.writestr("Modded-Omelet-v2/assets/demo/textures/item/new_raptor_spawn_egg.png", omelet_png)
+            zf.writestr("assets/demo/textures/item/spawn_egg_demo_dino.png", omelet_png)
+        bp40 = extract_java_blueprint(jdir, ["demo"], None)
+        bp40["registered_entities"] = sorted(set(bp40.get("registered_entities") or []) | {"new_raptor"})
+        cat40 = studio_visuals.build_visual_catalog(cfg_u, root, bp40)
+        raptor_card = next((e for e in cat40.get("entities", []) if e["id"] == "new_raptor"), {})
+        raptor_ico = raptor_card.get("icon") or ""
+        om_key = urllib.parse.unquote(raptor_ico.split("path=")[-1]) if "path=" in raptor_ico else ""
+        om_read = studio_visuals.read_mod_asset(cfg_u, root, "omelet", om_key) if om_key else None
+        # Batch Port `new_raptor` -> must auto-copy Omelet PNG + model + 26.3 items JSON!
+        bt40 = studio_workbench.port_batch_content(cfg_u, root, bp40, [{"kind": "entity", "id": "new_raptor"}], dry_run=False)
+        raptor_png_dst = hmod / "assets/demo/textures/item/new_raptor_spawn_egg.png"
+        raptor_mdl_dst = hmod / "assets/demo/models/item/new_raptor_spawn_egg.json"
+        raptor_idef_dst = hmod / "assets/demo/items/new_raptor_spawn_egg.json"
+        # Auto-Fix `fill_omelet_spawn_eggs` -> fills already-ported `demo_dino` egg PNG!
+        af40 = studio_workbench.run_autofix(cfg_u, root, bp40, "fill_omelet_spawn_eggs", dry_run=False)
+        dino_png_dst = hmod / "assets/demo/textures/item/demo_dino_spawn_egg.png"
+        ok_40 = bool(
+            (cat40.get("omelet_pack") or {}).get("found")
+            and "src=omelet" in raptor_ico
+            and om_read is not None and om_read[0] == omelet_png
+            and bt40.get("ok")
+            and raptor_png_dst.is_file() and raptor_png_dst.read_bytes() == omelet_png
+            and raptor_mdl_dst.is_file() and "demo:item/new_raptor_spawn_egg" in raptor_mdl_dst.read_text("utf-8")
+            and raptor_idef_dst.is_file()
+            and af40.get("ok") and dino_png_dst.is_file() and dino_png_dst.read_bytes() == omelet_png
+        )
+        cases.append({
+            "name": "40. [v7.0 Modded Omelet] Tự nhận icon trứng từ `.local/*omelet*.zip` khi xem Catalog, Port hàng loạt & Auto-Fix",
+            "ok": ok_40,
+            "expected": "Catalog src=omelet + Batch Port copies PNG/model/26.3 + Auto-Fix fills ported mobs",
+            "detail": f"omelet={cat40.get('omelet_pack')}, raptor_png={raptor_png_dst.is_file()}, dino_af={dino_png_dst.is_file()}",
+        })
+
+        # Case 41: v8.0 Pillar 10 — Mixin Injection Map + @SubscribeEvent + Vanilla Hooks
+        (jdir / "src/main/java/demo/PlayerTravelMixin.java").write_text(
+            """package demo;
+@Mixin(Player.class)
+public abstract class PlayerTravelMixin {
+    @Inject(method = "travel(Lnet/minecraft/world/phys/Vec3;)V", at = @At("HEAD"))
+    private void onTravel(CallbackInfo ci) {}
+}
+""",
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/DemoEvents.java").write_text(
+            """package demo;
+public class DemoEvents {
+    @SubscribeEvent
+    public static void onHit(LivingDamageEvent event) {}
+    void reg() { DispenserBlock.registerBehavior(Items.STICK, null); }
+}
+""",
+            encoding="utf-8",
+        )
+        bp41 = extract_java_blueprint(jdir, ["demo"], None)
+        p41 = bp41.get("pillars") or {}
+        mx41 = next((m for m in (p41.get("mixin_map") or []) if m.get("mixin") == "PlayerTravelMixin"), {})
+        ev41 = next((e for e in (p41.get("event_handlers") or []) if e.get("event") == "LivingDamageEvent"), {})
+        ok_41 = bool(
+            "Player" in (mx41.get("targets") or [])
+            and "travel" in (mx41.get("hooks") or [])
+            and ev41.get("method") == "onHit"
+            and any(v.startswith("Dispenser:") for v in (p41.get("vanilla_hooks") or []))
+        )
+        cases.append({
+            "name": "41. [v8.0 Mixin & Event Map] Bóc chính xác target class + method @Inject, @SubscribeEvent & Dispenser hook",
+            "ok": ok_41,
+            "expected": "PlayerTravelMixin->Player#travel + LivingDamageEvent#onHit + Dispenser:DemoEvents",
+            "detail": f"mixin={mx41}, event={ev41}, vanilla={p41.get('vanilla_hooks')}",
+        })
+
+        # Case 42: v8.0 Pillars 11 & 12 — JEI RecipeCategory/Plugin/Tooltip + DataMaps/Curios Entities
+        (jdir / "src/main/java/demo/DemoRecipeCategory.java").write_text(
+            "package demo;\npublic class DemoRecipeCategory implements IRecipeCategory<Object> {}\n",
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/DemoJeiPlugin.java").write_text(
+            "package demo;\npublic class DemoJeiPlugin implements IModPlugin { void appendHoverText() {} }\n",
+            encoding="utf-8",
+        )
+        (jdir / "src/main/resources/data/neoforge/data_maps/item").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/data/neoforge/data_maps/item/compostables.json").write_text("{}", encoding="utf-8")
+        (jdir / "src/main/resources/data/demo/curios/entities").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/data/demo/curios/entities/player_slots.json").write_text("{}", encoding="utf-8")
+        bp42 = extract_java_blueprint(jdir, ["demo"], None)
+        p42 = bp42.get("pillars") or {}
+        p42_rows, _ = studio_pillars.audit_universal_pillars(cfg_u, root, p42, "")
+        p42_ids = {r["id"] for r in p42_rows}
+        ok_42 = bool(
+            "DemoRecipeCategory" in (p42.get("jei_categories") or [])
+            and "DemoJeiPlugin" in (p42.get("mod_plugins") or [])
+            and "DemoJeiPlugin" in (p42.get("tooltip_hooks") or [])
+            and len(p42.get("data_maps") or []) >= 1
+            and "player_slots" in (p42.get("curios_entities") or [])
+            and {"hooks_mixins", "plugins_tooltips", "tags_datamaps"}.issubset(p42_ids)
+        )
+        cases.append({
+            "name": "42. [v8.0 JEI Plugins & DataMaps] Bóc đủ Pillar 10-12 (IRecipeCategory, IModPlugin, Tooltip, DataMaps, Curios Entities)",
+            "ok": ok_42,
+            "expected": "hooks_mixins + plugins_tooltips + tags_datamaps all active",
+            "detail": f"pillars={sorted(p42_ids)}, jei_cats={p42.get('jei_categories')}, data_maps={p42.get('data_maps')}",
+        })
+
+        # Case 43: v8.0 Artifacts-style Static `*MeshDefinitions.java` Wearable 3D Model Parser
+        (jdir / "src/main/java/demo/DemoLayers.java").write_text(
+            "package demo;\npublic class DemoLayers { void r() { reg.register(GOGGLES, layer(HeadMeshDefinitions::createDemoGoggles, 32, 32)); } }\n",
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/HeadMeshDefinitions.java").write_text(
+            """package demo;
+public final class HeadMeshDefinitions {
+    public static MeshDefinition createDemoGoggles() {
+        CubeListBuilder head = CubeListBuilder.create();
+        head.texOffs(0, 16);
+        head.addBox(-4, -6, -5 + 0.05F, 8, 4, 1);
+        head.texOffs(10, 16);
+        head.addBox(-3.5F, -5, -8 + 0.05F, 2, 2, 3);
+        return createHat(head);
+    }
+}
+""",
+            encoding="utf-8",
+        )
+        png_32 = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 32, 32) + b"\x08\x06\x00\x00\x00"
+        (hmod / "assets/demo/textures/entity/wearable").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/textures/entity/wearable/demo_goggles.png").write_bytes(png_32)
+        m43 = studio_visuals.load_block_or_item_model3d(cfg_u, root, "item", "demo_goggles")
+        cubes43 = sum(len(b.get("cubes") or []) for b in (m43 or {}).get("bones", []))
+        ok_43 = bool(
+            m43
+            and m43.get("tex_w") == 32 and m43.get("tex_h") == 32
+            and cubes43 == 3
+            and "wearable/demo_goggles.png" in urllib.parse.unquote(m43.get("texture_url") or "")
+        )
+        cases.append({
+            "name": "43. [v8.0 Wearable 3D] Parse `*MeshDefinitions.java` (kiểu Artifacts) & gắn đúng PNG `entity/wearable/`",
+            "ok": ok_43,
+            "expected": "32×32, 3 cubes (hat+2 goggle boxes), wearable/demo_goggles.png",
+            "detail": f"fmt={(m43 or {}).get('format')}, cubes={cubes43}, tex={urllib.parse.unquote((m43 or {}).get('texture_url') or '').split('path=')[-1]}",
+        })
+
+        # Case 44: v8.0 Supercharged AI Briefs (Pillar Mixin/Event Brief + Deep Entity Profile Brief)
+        brief_p = studio_workbench.build_smart_ai_brief(cfg_u, root, bp42, {"pillars": p42_rows}, "pillar", "hooks_mixins")
+        brief_e = studio_workbench.build_smart_ai_brief(cfg_u, root, bp42, None, "entity", "super_rex")
+        ok_44 = bool(
+            "PlayerTravelMixin" in brief_p and "LivingDamageEvent" in brief_p and "Dispenser:DemoEvents" in brief_p
+            and "MeleeAttackGoal" in brief_e and "cooked_beef" in brief_e and "rex_idle" in brief_e
+        )
+        cases.append({
+            "name": "44. [v8.0 Deep AI Brief] Brief trụ cột kèm bản đồ Mixin/Event & Brief Mob kèm AI Goals/Food/Sounds",
+            "ok": ok_44,
+            "expected": "pillar brief has Mixin+Event+Dispenser; entity brief has AI Goals+Food+Sounds",
+            "detail": f"pillar_len={len(brief_p)}B, entity_len={len(brief_e)}B",
+        })
+
+        # Case 45: v8.5 Per-Mob, Per-Goal Java <-> Rust AI Parity + Generic Layer Non-Mob Filter
+        (jdir / "src/main/java/demo/FakeBackLayer.java").write_text(
+            "package demo;\npublic class FakeBackLayer<T extends LivingEntity> extends RenderLayer<T> {}\n",
+            encoding="utf-8",
+        )
+        (jdir / "src/main/java/demo/EntitySuperRex.java").write_text(
+            """package demo;
+public class EntitySuperRex extends TamableAnimal implements Saddleable {
+    protected void registerGoals() {
+        this.goalSelector.addGoal(0, new FloatGoal(this));
+        this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.2D, true));
+        this.goalSelector.addGoal(2, new AIDrinkLavaGoal(this));
+    }
+    public boolean isFood(ItemStack s) { return s.is(Items.COOKED_BEEF); }
+    protected SoundEvent getAmbientSound() { return DemoSounds.REX_IDLE.get(); }
+    public boolean isMultipartEntity() { return true; }
+    public int getVariant() { return 0; }
+}
+""",
+            encoding="utf-8",
+        )
+        bp45 = extract_java_blueprint(jdir, ["demo"], None)
+        rust_ai_sample = """
+        match species {
+            Species::SuperRex => {
+                g.add(0, Float);
+                g.add(1, MeleeAttack::new(1.2, true));
+            }
+        }
+        """
+        p45_rows, _ = studio_pillars.audit_universal_pillars(cfg_u, root, bp45["pillars"], rust_ai_sample)
+        mprofs45 = bp45["pillars"]["mob_profiles"]
+        srex = mprofs45.get("super_rex") or {}
+        srex_miss = [x["goal"] for x in (srex.get("ai_parity") or []) if not x["ported"]]
+        ok_45 = bool(
+            "fake_back" not in mprofs45
+            and srex.get("ai_ported_count") == 2
+            and srex.get("ai_total_count") == 3
+            and srex_miss == ["AIDrinkLavaGoal"]
+            and any(r["id"] == "mob_ai_parity" for r in p45_rows)
+        )
+        cases.append({
+            "name": "45. [v8.5 Deep AI Parity] Đối chiếu từng AI Goal Java ↔ Rust (khớp Float/Melee, bắt thiếu DrinkLava & lọc Layer)",
+            "ok": ok_45,
+            "expected": "super_rex 2/3 AI Goals, miss=[AIDrinkLavaGoal], no fake_back mob",
+            "detail": f"ported={srex.get('ai_ported_count')}/{srex.get('ai_total_count')}, miss={srex_miss}, rust_goals={srex.get('rust_ai_goals')}",
+        })
+
+        # Case 46: v8.5 Focused Mob AI Parity Brief (`type=mob_ai`)
+        brief_ai = studio_workbench.build_smart_ai_brief(cfg_u, root, bp45, {"pillars": p45_rows}, "mob_ai", "super_rex")
+        ok_46 = bool(
+            "2/3" in brief_ai
+            and "AIDrinkLavaGoal" in brief_ai
+            and "registerGoals()" in brief_ai
+            and "Float" in brief_ai
+        )
+        cases.append({
+            "name": "46. [v8.5 AI Parity Brief] Sinh Brief port riêng các AI Goal còn thiếu kèm trích đoạn Java `registerGoals()`",
+            "ok": ok_46,
+            "expected": "Brief contains 2/3, AIDrinkLavaGoal, Float, registerGoals()",
+            "detail": f"brief_len={len(brief_ai)}B",
+        })
+
+        # Case 47: v9.0 Rust Pack Blueprint Generator + Unified Batch AI Brief
+        batch47 = studio_workbench.port_batch_content(
+            cfg_u, root, bp45,
+            [{"kind": "entity", "id": "super_rex"}, {"kind": "block", "id": "demo_stone"}],
+            dry_run=True,
+        )
+        rpack = batch47.get("rust_snippet") or ""
+        bbrief = studio_workbench.build_batch_ai_brief(
+            cfg_u, root, bp45,
+            [{"kind": "entity", "id": "super_rex"}, {"kind": "block", "id": "demo_stone"}],
+        )
+        ok_47 = bool(
+            batch47.get("ok")
+            and "Species::SuperRex" in rpack
+            and "register_goals_demo_pack" in rpack
+            and "g.add(0, Float);" in rpack
+            and "MeleeAttack::new(1.2, true)" in rpack
+            and "TODO(custom Java goal): AIDrinkLavaGoal" in rpack
+            and "fn anim_super_rex" in rpack
+            and "super_rex" in bbrief and "AIDrinkLavaGoal" in bbrief and "demo_stone" in bbrief
+        )
+        cases.append({
+            "name": "47. [v9.0 Rust Pack Gen + Batch Brief] Sinh gói Rust Pack (species + map AI Goals 1:1 + anim) & Batch AI Brief",
+            "ok": ok_47,
+            "expected": "Species::SuperRex + Float/MeleeAttack + TODO custom goal + unified batch brief",
+            "detail": f"pack_len={len(rpack)}B, brief_len={len(bbrief)}B",
+        })
+
+        # Case 48: v9.0 1-Click vi_vn.json Localization Workbench + sync_java_vi_vn Auto-Fix
+        (hmod / "assets/demo/lang").mkdir(parents=True, exist_ok=True)
+        (hmod / "assets/demo/lang/en_us.json").write_text(
+            json.dumps({
+                "entity.demo.super_rex": "Super Rex",
+                "item.demo.demo_sword": "Demo Sword",
+                "block.demo.demo_stone": "Demo Stone",
+            }),
+            encoding="utf-8",
+        )
+        (hmod / "assets/demo/lang/vi_vn.json").write_text(
+            json.dumps({"entity.demo.super_rex": "Khủng Long Siêu Cấp"}),
+            encoding="utf-8",
+        )
+        (jdir / "src/main/resources/assets/demo/lang").mkdir(parents=True, exist_ok=True)
+        (jdir / "src/main/resources/assets/demo/lang/vi_vn.json").write_text(
+            json.dumps({
+                "entity.demo.super_rex": "Bản Java cũ (không được ghi đè)",
+                "item.demo.demo_sword": "Kiếm Thử Nghiệm",
+            }),
+            encoding="utf-8",
+        )
+        vi_before = studio_workbench.inspect_vi_vn_gaps(cfg_u, root, bp45)
+        af_vi = studio_workbench.run_autofix(cfg_u, root, bp45, "sync_java_vi_vn", dry_run=False)
+        vi_after = studio_workbench.inspect_vi_vn_gaps(cfg_u, root, bp45)
+        vi_brief = studio_workbench.build_vi_vn_brief(cfg_u, root, bp45)
+        vi_saved = json.loads((hmod / "assets/demo/lang/vi_vn.json").read_text("utf-8"))
+        ok_48 = bool(
+            vi_before["en_count"] == 3 and vi_before["vi_count"] == 1 and vi_before["java_vi_available"] == 1
+            and af_vi.get("ok") and af_vi.get("count") == 1
+            and vi_after["vi_count"] == 2 and vi_after["missing_count"] == 1
+            and vi_saved.get("entity.demo.super_rex") == "Khủng Long Siêu Cấp"
+            and vi_saved.get("item.demo.demo_sword") == "Kiếm Thử Nghiệm"
+            and "block.demo.demo_stone" in vi_brief and "item.demo.demo_sword" not in vi_brief
+        )
+        cases.append({
+            "name": "48. [v9.0 Trạm Việt hóa] Quét key thiếu, sync `vi_vn.json` từ Java không ghi đè key cũ & sinh Brief chỉ gồm key thiếu",
+            "ok": ok_48,
+            "expected": "1/3 -> sync +1 Java key -> 2/3, brief only has block.demo.demo_stone",
+            "detail": f"before={vi_before['vi_count']}/{vi_before['en_count']}, after={vi_after['vi_count']}/{vi_after['en_count']}, brief_len={len(vi_brief)}B",
+        })
+
+        # Case 49: v9.0 Progress Snapshot Save & Before/After Diff Tracker
+        rep_before = {
+            "score_pct": 70.0, "coverage_pct": 75.0, "quality_pct": 93.3,
+            "counts": {"pass": 40, "fail": 5, "warn": 3, "info": 1},
+            "behavior_matched": 10, "behavior_total": 20,
+            "vi_vn": {"have": 10, "total": 50, "pct": 20.0},
+            "coverage_breakdown": [{"label": "Entities", "have": 4, "total": 10, "pct": 40.0}],
+            "pillars": [{"id": "mob_ai_parity", "title": "AI Mob", "have": 4, "total": 10, "pct": 40.0}],
+        }
+        rep_after = {
+            "score_pct": 85.5, "coverage_pct": 90.0, "quality_pct": 95.0,
+            "counts": {"pass": 52, "fail": 2, "warn": 1, "info": 1},
+            "behavior_matched": 16, "behavior_total": 20,
+            "vi_vn": {"have": 35, "total": 50, "pct": 70.0},
+            "coverage_breakdown": [{"label": "Entities", "have": 8, "total": 10, "pct": 80.0}],
+            "pillars": [{"id": "mob_ai_parity", "title": "AI Mob", "have": 9, "total": 10, "pct": 90.0}],
+        }
+        snap_save = studio_live.save_snapshot(root, "demo", rep_before, note="Trước khi port Pack 1")
+        snap_diff = studio_live.compute_snapshot_diff(studio_live.load_snapshots(root, "demo"), rep_after)
+        ok_49 = bool(
+            snap_save.get("ok") and snap_diff.get("has_snapshot")
+            and snap_diff["delta_score"] == 15.5
+            and snap_diff["delta_fail"] == -3
+            and snap_diff["delta_warn"] == -2
+            and snap_diff["delta_vi_have"] == 25
+            and snap_diff["pillar_diffs"] and snap_diff["pillar_diffs"][0]["delta_have"] == 5
+        )
+        cases.append({
+            "name": "49. [v9.0 Snapshot Diff] Lưu mốc tiến độ vào `.local/studio-snapshots/` & tính chuẩn Delta Trước ↔ Sau",
+            "ok": ok_49,
+            "expected": "score +15.5%, fail -3, warn -2, vi +25, pillar +5",
+            "detail": f"score={snap_diff.get('delta_score')}, fail={snap_diff.get('delta_fail')}, vi={snap_diff.get('delta_vi_have')}",
+        })
+
+        # Case 50: v9.0 Live Game Bridge (`horizon-ctl`) Isolated Launch Spec & Capture Path Safety
+        scratch_live = root / "scratch_live_check"
+        spec50 = studio_live.build_isolated_launch_spec(
+            root, cfg_u, scratch_live,
+            root / "horizon-ctl.exe", root / "absolute-minecraft.exe", root / ".local/horizon-client/26.3",
+        )
+        cap_dir = root / ".local/studio-captures/demo"
+        cap_dir.mkdir(parents=True, exist_ok=True)
+        (cap_dir / "entity_super_rex.png").write_bytes(png_32)
+        env50 = spec50["env"]
+        cmd50 = spec50["cmd"]
+        ok_50 = bool(
+            str(scratch_live.resolve()) in env50["HORIZON_HOME"]
+            and str(scratch_live.resolve()) in env50["XDG_DATA_HOME"]
+            and env50["HORIZON_NO_AUDIO"] == "1"
+            and env50["HORIZON_LAUNCHER_NO_SELF_UPDATE"] == "1"
+            and "--offscreen" in cmd50 and "--test-terrain" in cmd50 and "--dev-mod" in cmd50
+            and str(scratch_live.resolve()) in str(spec50["game_dir"])
+            and studio_live.read_capture_png(root, "demo", "entity_super_rex.png") == png_32
+            and studio_live.read_capture_png(root, "demo", "../secret.png") is None
+        )
+        cases.append({
+            "name": "50. [v9.0 Live Game Bridge] Cấu hình chạy Horizon offscreen cách ly hoàn toàn khỏi saves/ thật & chống path traversal PNG",
+            "ok": ok_50,
+            "expected": "Isolated HORIZON_HOME/--game-dir + NO_AUDIO + --offscreen + --dev-mod + safe PNG read",
+            "detail": f"dev_mods={len(spec50['dev_mods'])}, socket={spec50['socket_path'].name}",
+        })
+
+    passed = sum(1 for c in cases if c["ok"])
+    return {
+        "ok": passed == len(cases),
+        "passed": passed,
+        "total": len(cases),
+        "elapsed_sec": round(time.perf_counter() - t0, 2),
+        "cases": cases,
+    }
+
+
+def run_rust_preset(preset_id: str) -> dict[str, Any]:
+    if preset_id not in SAFE_RUST_PRESETS:
+        raise ValueError(f"Unknown preset '{preset_id}'. Allowed: {', '.join(SAFE_RUST_PRESETS)}")
+    info = SAFE_RUST_PRESETS[preset_id]
+    t0 = time.perf_counter()
+    proc = subprocess.run(
+        info["cmd"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+    )
+    combined = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
+    lines = combined.strip().splitlines()
+    if len(lines) > 160:
+        combined = "... (đã rút gọn phần đầu) ...\n" + "\n".join(lines[-160:])
+    return {
+        "preset": preset_id,
+        "label": info["label"],
+        "exit_code": proc.returncode,
+        "elapsed_sec": round(time.perf_counter() - t0, 2),
+        "output": combined.strip(),
+    }
 
 
 def build_ai_prompt(report: dict[str, Any]) -> str:
@@ -1588,6 +5749,12 @@ DASHBOARD_HTML = r"""<!doctype html>
   .bar-pass { background: var(--pass); height: 100%; transition: width .3s; }
   .bar-fail { background: var(--fail); height: 100%; transition: width .3s; }
   .bar-warn { background: var(--warn); height: 100%; transition: width .3s; }
+  .cov-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .cov-chip { font-size: 12px; padding: 4px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 6px; }
+  .cov-chip b { font-weight: 800; }
+  .cov-low { border-color: rgba(239,68,68,.55); color: #fca5a5; }
+  .cov-mid { border-color: rgba(245,158,11,.55); color: #fcd34d; }
+  .cov-hi  { border-color: rgba(34,197,94,.55); color: #86efac; }
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
   .tab { padding: 7px 13px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); font-size: 13px; cursor: pointer; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .tab.active { background: var(--panel2); border-color: var(--accent); color: var(--text); font-weight: 700; }
@@ -1597,7 +5764,7 @@ DASHBOARD_HTML = r"""<!doctype html>
   .b-pass { background: var(--pass-bg); color: var(--pass); }
   .b-info { background: var(--info-bg); color: var(--muted); }
   .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-  .toolbar input { min-width: 260px; flex: 1; max-width: 420px; }
+  .toolbar input[type=text] { min-width: 260px; flex: 1; max-width: 420px; }
   .table-wrap { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th { text-align: left; padding: 11px 14px; background: var(--panel2); color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
@@ -1627,24 +5794,27 @@ DASHBOARD_HTML = r"""<!doctype html>
 <header>
   <div class="brand">
     <span>🦖 Horizon Mod Port Studio</span>
-    <span class="tag">LOCAL PARITY RADAR</span>
+    <span class="tag">V4 MULTI-ENGINE RADAR</span>
   </div>
   <div class="controls">
     <select id="modSelect"></select>
-    <input id="javaOverride" type="text" placeholder="Đường dẫn .jar / folder Java (để trống = mặc định)" style="width:270px">
-    <button id="btnScan" class="primary" onclick="runScan()">🔄 Quét lại (Re-scan)</button>
+    <input id="javaOverride" type="text" placeholder="Đường dẫn .jar / folder Java (để trống = mặc định)" style="width:240px">
+    <button id="btnScan" class="primary" onclick="runScan()">🔄 Quét lại</button>
     <button id="btnCopy" onclick="copyPrompt()">📋 Copy lỗi gửi AI</button>
-    <button onclick="document.getElementById('scaffoldDlg').showModal()">⚡ Tạo khung Mod mới</button>
+    <button id="btnSelfTest" onclick="runSelfTest()">🧪 Self-Test (19 lỗi giả)</button>
+    <button onclick="document.getElementById('rustDlg').showModal()">⚙ Cargo Check/Test</button>
+    <button onclick="document.getElementById('scaffoldDlg').showModal()">⚡ Tạo khung Mod v2</button>
   </div>
 </header>
 
 <main>
   <div class="kpis">
-    <div class="kpi"><div class="label">Độ khớp tổng (Pass / Scored)</div><div class="val" id="kpiScore" style="color:var(--pass)">—</div><div class="sub" id="kpiTime">Chưa quét</div></div>
-    <div class="kpi"><div class="label">Lỗi Đỏ (Cần sửa)</div><div class="val" id="kpiFail" style="color:var(--fail)">—</div><div class="sub">Sai ID / sai số / thiếu cơ chế</div></div>
-    <div class="kpi"><div class="label">Cảnh báo Vàng</div><div class="val" id="kpiWarn" style="color:var(--warn)">—</div><div class="sub">Đồng bộ phụ / dead ref</div></div>
-    <div class="kpi"><div class="label">Đạt Xanh</div><div class="val" id="kpiPass" style="color:var(--pass)">—</div><div class="sub">Đã xác minh khớp Java</div></div>
-    <div class="kpi"><div class="label">Quy mô Java (.class / Mixin)</div><div class="val" id="kpiJava">—</div><div class="sub" id="kpiGroups"></div></div>
+    <div class="kpi"><div class="label">Hoàn thiện tổng (Phủ × Chuẩn)</div><div class="val" id="kpiScore" style="color:var(--pass)">—</div><div class="sub" id="kpiTime">Chưa quét</div></div>
+    <div class="kpi"><div class="label">Lỗi Đỏ (Cần sửa)</div><div class="val" id="kpiFail" style="color:var(--fail)">—</div><div class="sub">Thiếu nội dung / sai ID / texture / timing</div></div>
+    <div class="kpi"><div class="label">Cảnh báo Vàng</div><div class="val" id="kpiWarn" style="color:var(--warn)">—</div><div class="sub">Đồng bộ phụ / physics nền / dead ref</div></div>
+    <div class="kpi"><div class="label">Đạt Xanh</div><div class="val" id="kpiPass" style="color:var(--pass)">—</div><div class="sub">Mục kiểm chứng thực tế đã khớp chuẩn</div></div>
+    <div class="kpi"><div class="label">Behavior Ledger (AI / Logic)</div><div class="val" id="kpiBehavior" style="color:var(--accent)">—</div><div class="sub" id="kpiBehaviorSub">Class hành vi đã đối chiếu</div></div>
+    <div class="kpi"><div class="label">Quy mô Java (Class / Mixin)</div><div class="val" id="kpiJava">—</div><div class="sub" id="kpiGroups"></div></div>
   </div>
 
   <div class="bar-wrap">
@@ -1657,6 +5827,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       <div class="bar-warn" id="barWarn" style="width:0%"></div>
       <div class="bar-fail" id="barFail" style="width:0%"></div>
     </div>
+    <div class="cov-strip" id="covStrip"></div>
   </div>
 
   <div class="tabs" id="tabs"></div>
@@ -1687,15 +5858,45 @@ DASHBOARD_HTML = r"""<!doctype html>
 </main>
 
 <dialog id="scaffoldDlg">
-  <h3 style="margin-top:0">⚡ Tạo khung Mod 26.3 từ file .jar Java</h3>
-  <p style="font-size:13px;color:var(--muted)">Quét bytecode `.jar` và tự tạo `horizon-mod.toml`, `block/*.json`, `entity_type/*.json`, `mob_effect/*.json` cùng `port_blueprint.json`.</p>
-  <div class="form-row"><label>Đường dẫn file .jar hoặc thư mục giải nén Java:</label><input id="scJava" type="text" placeholder="C:\path\to\mod.jar"></div>
+  <h3 style="margin-top:0">⚡ Tạo khung Mod 26.3 v2 (từ .jar hoặc source .java)</h3>
+  <p style="font-size:13px;color:var(--muted)">Quét bytecode `.jar` hoặc source `.java` và tạo sẵn `horizon-mod.toml`, `horizon/{block,item,entity_type,mob_effect}/*.json`, `port_ledger.json`, khung Rust `builtin_&lt;id&gt;_skeleton.rs` và tùy chọn copy + chuyển đổi assets/data sang chuẩn 26.3.</p>
+  <div class="form-row"><label>Đường dẫn file .jar hoặc thư mục source Java:</label><input id="scJava" type="text" placeholder="C:\path\to\mod.jar"></div>
   <div class="form-row"><label>Mod ID (vd: ice_and_fire):</label><input id="scId" type="text" placeholder="my_new_mod"></div>
   <div class="form-row"><label>Thư mục xuất (mặc định: horizon-mods/&lt;mod_id&gt;):</label><input id="scOut" type="text" placeholder="horizon-mods/my_new_mod"></div>
+  <div class="form-row">
+    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text)">
+      <input id="scCopyRes" type="checkbox" style="width:auto"> Copy &amp; chuyển đổi sẵn `assets/` + `data/` (đổi thư mục số ít 26.3 + tạo `assets/&lt;ns&gt;/items/*.json`)
+    </label>
+  </div>
   <div id="scResult" style="font-size:12px;color:#86efac;margin-bottom:12px;white-space:pre-wrap"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end">
     <button onclick="document.getElementById('scaffoldDlg').close()">Đóng</button>
     <button class="good" onclick="runScaffold()">Tạo khung ngay</button>
+  </div>
+</dialog>
+
+<dialog id="selfTestDlg" style="max-width:680px">
+  <h3 style="margin-top:0">🧪 Kết quả Self-Test v4 (Kiểm chứng tool bằng 19 lỗi giả)</h3>
+  <p style="font-size:13px;color:var(--muted)">Tool tự dựng 1 mod mẫu sạch (0 báo nhầm), sau đó lần lượt cố tình phá 19 lỗi thật trên cả 3 hệ AstemirLib + Citadel + GeckoLib + Physics tổng quát để chứng minh bộ quét không bị "mù".</p>
+  <div id="stSummary" style="font-weight:700;margin-bottom:10px">Đang chạy...</div>
+  <div id="stList" style="max-height:360px;overflow:auto;font-size:12px;line-height:1.55"></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:14px">
+    <button onclick="document.getElementById('selfTestDlg').close()">Đóng</button>
+  </div>
+</dialog>
+
+<dialog id="rustDlg" style="max-width:740px">
+  <h3 style="margin-top:0">⚙ Chạy nhanh Rust Check / Unit Tests</h3>
+  <p style="font-size:13px;color:var(--muted)">Chạy trực tiếp các lệnh an toàn đã cấu hình với `rust-lld` + `-Zthreads=10` ngay tại đây.</p>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+    <button class="primary" onclick="runRust('check_client')">▶ cargo check -p horizon-client</button>
+    <button onclick="runRust('test_species')">▶ test mobs::species</button>
+    <button onclick="runRust('test_armor')">▶ test mobs::armor</button>
+  </div>
+  <div id="rustStatus" style="font-size:12px;color:var(--muted);margin-bottom:6px">Chọn lệnh để chạy.</div>
+  <pre id="rustOut" style="background:#070b16;border:1px solid var(--border);border-radius:8px;padding:10px;max-height:340px;overflow:auto;font-size:11px;color:#cbd5e1;white-space:pre-wrap;margin:0"></pre>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px">
+    <button onclick="document.getElementById('rustDlg').close()">Đóng</button>
   </div>
 </dialog>
 
@@ -1708,12 +5909,20 @@ let ACTIVE_TAB = 'issues';
 const TAB_DEFS = [
   ['issues', '🚨 Lỗi cần sửa'],
   ['all', '📋 Tất cả'],
+  ['render_bones', '🦴 Bones & Render'],
+  ['animations', '🎬 Animations & States'],
+  ['timings', '⏱ Action Timings'],
+  ['physics', '🧱 Physics & Climb'],
+  ['textures', '🎨 Textures & Models'],
+  ['lang', '🌐 Lang & Dịch'],
+  ['data_refs', '📦 Recipe/Loot/Tags'],
   ['sounds', '🔊 Sounds'],
   ['particles', '✨ Particles'],
   ['blocks', '🧱 Blocks'],
   ['items', '⚔️ Items & Weapons'],
   ['entities', '🦕 Entities'],
   ['effects', '🧪 Mob Effects'],
+  ['behaviors', '🧠 AI / Behavior Ledger'],
   ['files', '📁 Files & JSON'],
   ['code', '🦀 Rust Code'],
   ['mixins', '🧩 Mixins'],
@@ -1768,22 +5977,38 @@ async function runScan() {
 function renderSummary() {
   const r = REPORT;
   const c = r.counts;
+  const covPct = (r.coverage_pct ?? 100);
+  const qualPct = (r.quality_pct ?? r.score_pct);
   document.getElementById('kpiScore').textContent = r.score_pct + '%';
-  document.getElementById('kpiScore').style.color = c.fail === 0 ? 'var(--pass)' : (r.score_pct >= 80 ? 'var(--warn)' : 'var(--fail)');
-  document.getElementById('kpiTime').textContent = `Quét xong trong ${r.elapsed_sec}s • javap ${r.javap_found ? 'OK' : 'N/A'}`;
+  document.getElementById('kpiScore').style.color = (c.fail === 0 && r.score_pct >= 90) ? 'var(--pass)' : (r.score_pct >= 50 ? 'var(--warn)' : 'var(--fail)');
+  const engStr = (r.anim_engines && r.anim_engines.length) ? r.anim_engines.join('+') : 'standard';
+  document.getElementById('kpiTime').textContent = `Phủ ${covPct}% × Chuẩn ${qualPct}% • ${r.elapsed_sec}s • ${r.source_mode || 'none'} • ${engStr}`;
   document.getElementById('kpiFail').textContent = c.fail;
   document.getElementById('kpiWarn').textContent = c.warn;
   document.getElementById('kpiPass').textContent = c.pass;
+  const bt = r.behavior_total || 0;
+  const bm = r.behavior_matched || 0;
+  document.getElementById('kpiBehavior').textContent = bt ? `${bm}/${bt}` : '—';
+  document.getElementById('kpiBehaviorSub').textContent = bt ? `${Math.round(100 * bm / bt)}% class hành vi có dấu vết trong Rust/JSON` : 'Chưa bóc được class hành vi';
   document.getElementById('kpiJava').textContent = r.java_found ? `${r.class_count} / ${r.mixin_count}` : 'No Java ref';
   const grpText = Object.entries(r.class_groups || {}).slice(0, 5).map(([k,v]) => `${k}:${v}`).join(' · ');
   document.getElementById('kpiGroups').textContent = grpText || 'Chỉ kiểm tra nội bộ Rust/JSON';
 
-  const total = Math.max(1, c.pass + c.warn + c.fail);
-  document.getElementById('barTitle').textContent = `${r.mod.display_name} (${r.mod.namespaces.join(', ')}) — ${c.fail === 0 ? '✅ SẠCH LỖI ĐỎ!' : '⚠️ Còn ' + c.fail + ' lỗi Đỏ cần sửa'}`;
-  document.getElementById('barPct').textContent = `${c.pass} Pass · ${c.warn} Warn · ${c.fail} Fail · ${c.info} Info`;
-  document.getElementById('barPass').style.width = (100 * c.pass / total) + '%';
-  document.getElementById('barWarn').style.width = (100 * c.warn / total) + '%';
-  document.getElementById('barFail').style.width = (100 * c.fail / total) + '%';
+  document.getElementById('barTitle').textContent = `${r.mod.display_name} (${r.mod.namespaces.join(', ')}) — ${c.fail === 0 ? '✅ SẠCH LỖI ĐỎ!' : '⚠️ Hoàn thiện ' + r.score_pct + '% · Còn ' + c.fail + ' lỗi Đỏ'}`;
+  document.getElementById('barPct').textContent = `Phủ ${covPct}% · Chuẩn ${qualPct}% · ${c.pass} Pass · ${c.warn} Warn · ${c.fail} Fail`;
+  const fillColor = (c.fail === 0 && r.score_pct >= 90) ? 'var(--pass)' : (r.score_pct >= 50 ? 'var(--warn)' : 'var(--fail)');
+  const barPassEl = document.getElementById('barPass');
+  barPassEl.style.background = fillColor;
+  barPassEl.style.width = Math.max(0, Math.min(100, r.score_pct)) + '%';
+  document.getElementById('barWarn').style.width = '0%';
+  document.getElementById('barFail').style.width = '0%';
+
+  const strip = document.getElementById('covStrip');
+  const pillars = r.coverage_breakdown || [];
+  strip.innerHTML = pillars.map(p => {
+    const cls = p.pct >= 90 ? 'cov-hi' : (p.pct >= 50 ? 'cov-mid' : 'cov-low');
+    return `<span class="cov-chip ${cls}">${esc(p.label)}: <b>${p.have}/${p.total}</b> (${p.pct}%)</span>`;
+  }).join('');
 }
 
 function renderTabs() {
@@ -1865,17 +6090,56 @@ async function runScaffold() {
   const javaPath = document.getElementById('scJava').value.trim();
   const modId = document.getElementById('scId').value.trim();
   const outDir = document.getElementById('scOut').value.trim() || ('horizon-mods/' + modId);
-  if (!javaPath || !modId) { toast('Hãy nhập đường dẫn .jar và Mod ID!'); return; }
+  const copyRes = document.getElementById('scCopyRes').checked;
+  if (!javaPath || !modId) { toast('Hãy nhập đường dẫn .jar/source và Mod ID!'); return; }
+  document.getElementById('scResult').textContent = '⏳ Đang tạo khung 26.3...';
   const res = await fetch('/api/scaffold', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ java_path: javaPath, mod_id: modId, out_dir: outDir }),
+    body: JSON.stringify({ java_path: javaPath, mod_id: modId, out_dir: outDir, copy_resources: copyRes }),
   });
   const data = await res.json();
   if (data.error) {
     document.getElementById('scResult').textContent = 'Lỗi: ' + data.error;
   } else {
-    document.getElementById('scResult').textContent = `✅ Đã tạo ${data.created_count} file cho namespace "${data.namespace}" tại ${outDir}!`;
+    document.getElementById('scResult').textContent = `✅ Đã tạo ${data.created_count} file (${data.source_mode}) cho namespace "${data.namespace}" tại ${outDir} (gồm port_ledger.json & skeleton Rust)!`;
+  }
+}
+
+async function runSelfTest() {
+  const dlg = document.getElementById('selfTestDlg');
+  document.getElementById('stSummary').textContent = '⏳ Đang chạy 20 bài kiểm thử (1 sạch + 19 lỗi giả)...';
+  document.getElementById('stList').innerHTML = '';
+  dlg.showModal();
+  const res = await fetch('/api/selftest');
+  const data = await res.json();
+  document.getElementById('stSummary').innerHTML = data.ok
+    ? `<span style="color:var(--pass)">✅ ĐẠT ${data.passed}/${data.total} trong ${data.elapsed_sec}s — Bộ quét hoạt động chuẩn xác, không bị mù!</span>`
+    : `<span style="color:var(--fail)">❌ ĐẠT ${data.passed}/${data.total} trong ${data.elapsed_sec}s</span>`;
+  document.getElementById('stList').innerHTML = (data.cases || []).map(c =>
+    `<div style="padding:6px 8px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:10px">
+      <div><strong>${c.ok ? '✅' : '❌'} ${esc(c.name)}</strong><div style="color:var(--muted)">${esc(c.detail)}</div></div>
+      <code>${esc(c.expected)}</code>
+    </div>`
+  ).join('');
+}
+
+async function runRust(preset) {
+  document.getElementById('rustStatus').textContent = '⏳ Đang chạy ' + preset + '... (có thể mất vài chục giây)';
+  document.getElementById('rustOut').textContent = '';
+  const res = await fetch('/api/rust_run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preset }),
+  });
+  const data = await res.json();
+  if (data.error) {
+    document.getElementById('rustStatus').textContent = '❌ Lỗi: ' + data.error;
+  } else {
+    document.getElementById('rustStatus').innerHTML = data.exit_code === 0
+      ? `<span style="color:var(--pass)">✅ ${esc(data.label)} — Exit 0 (${data.elapsed_sec}s)</span>`
+      : `<span style="color:var(--fail)">❌ ${esc(data.label)} — Exit ${data.exit_code} (${data.elapsed_sec}s)</span>`;
+    document.getElementById('rustOut').textContent = data.output || '(không có output)';
   }
 }
 
@@ -1886,15 +6150,36 @@ init();
 """
 
 
+def _get_mod_and_blueprint(mod_id: str, java_ov: str | None = None, refresh: bool = False) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    mods_by_id = {m["id"]: m for m in discover_mods()}
+    if mod_id not in mods_by_id:
+        raise ValueError(f"Unknown mod '{mod_id}'")
+    mod = dict(mods_by_id[mod_id])
+    if java_ov:
+        mod["java_path"] = java_ov
+    jpath_s = mod.get("java_path") or ""
+    ck = (mod_id, jpath_s)
+    if not refresh and ck in _BP_CACHE:
+        return mod, _BP_CACHE[ck]
+    bp = None
+    if jpath_s:
+        jp = Path(jpath_s) if Path(jpath_s).is_absolute() else (REPO_ROOT / jpath_s)
+        if jp.exists():
+            bp = extract_java_blueprint(jp, mod.get("namespaces") or [], find_javap())
+    if bp is not None:
+        _BP_CACHE[ck] = bp
+    return mod, bp
+
+
 class StudioHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass  # Keep console clean
 
-    def _send(self, code: int, content_type: str, body: bytes) -> None:
+    def _send(self, code: int, content_type: str, body: bytes, cache_ctrl: str = "no-store") -> None:
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_ctrl)
         self.end_headers()
         self.wfile.write(body)
 
@@ -1902,14 +6187,175 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query)
         if parsed.path in ("/", "/index.html"):
-            self._send(200, "text/html; charset=utf-8", DASHBOARD_HTML.encode("utf-8"))
+            self._send(200, "text/html; charset=utf-8", DASHBOARD_HTML_V5.encode("utf-8"))
         elif parsed.path == "/api/mods":
             self._send(200, "application/json; charset=utf-8", json.dumps(discover_mods(), ensure_ascii=False).encode("utf-8"))
+        elif parsed.path == "/api/egg_svg":
+            c1 = (qs.get("c1") or ["#64748b"])[0]
+            c2 = (qs.get("c2") or ["#cbd5e1"])[0]
+            self._send(200, "image/svg+xml", studio_visuals.render_spawn_egg_svg(c1, c2), cache_ctrl="public, max-age=3600")
+        elif parsed.path == "/api/asset":
+            mod_id = (qs.get("mod") or [""])[0]
+            src = (qs.get("src") or ["horizon"])[0]
+            rel_p = (qs.get("path") or [""])[0]
+            mods_by_id = {m["id"]: m for m in discover_mods()}
+            mod = mods_by_id.get(mod_id)
+            res_a = studio_visuals.read_mod_asset(mod, REPO_ROOT, src, rel_p) if mod else None
+            if res_a:
+                self._send(200, res_a[1], res_a[0], cache_ctrl="public, max-age=300")
+            else:
+                self._send(404, "text/plain; charset=utf-8", b"Asset not found")
+        elif parsed.path == "/api/catalog":
+            mod_id = (qs.get("mod") or ["archies_dinosaurs"])[0]
+            java_ov = (qs.get("java") or [None])[0]
+            try:
+                mod, bp = _get_mod_and_blueprint(mod_id, java_ov, refresh=False)
+                if bp and bp.get("pillars"):
+                    rust_buf = "\n".join(
+                        (REPO_ROOT / rf).read_text("utf-8", errors="replace")
+                        for rf in (mod.get("rust_files") or [])
+                        if (REPO_ROOT / rf).is_file()
+                    )
+                    studio_pillars.enrich_mob_profiles_with_rust_ai(bp["pillars"], rust_buf)
+                cat = studio_visuals.build_visual_catalog(mod, REPO_ROOT, bp, pillars=(bp.get("pillars") if bp else None))
+                self._send(200, "application/json; charset=utf-8", json.dumps(cat, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/ui_screens":
+            mod_id = (qs.get("mod") or ["archies_dinosaurs"])[0]
+            java_ov = (qs.get("java") or [None])[0]
+            try:
+                mod, bp = _get_mod_and_blueprint(mod_id, java_ov, refresh=False)
+                ucat = studio_visuals.build_ui_screens_catalog(mod, REPO_ROOT, bp)
+                self._send(200, "application/json; charset=utf-8", json.dumps(ucat, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/model3d":
+            mod_id = (qs.get("mod") or ["archies_dinosaurs"])[0]
+            entity_id = (qs.get("entity") or [""])[0]
+            kind = (qs.get("kind") or ["entity"])[0]
+            variant = (qs.get("variant") or [None])[0]
+            java_ov = (qs.get("java") or [None])[0]
+            try:
+                mod, bp = _get_mod_and_blueprint(mod_id, java_ov, refresh=False)
+                if kind in ("block", "item"):
+                    mdl = studio_visuals.load_block_or_item_model3d(mod, REPO_ROOT, kind, entity_id, variant)
+                else:
+                    mdl = studio_visuals.load_unified_model3d(mod, REPO_ROOT, entity_id, bp, form=variant)
+                if mdl:
+                    self._send(200, "application/json; charset=utf-8", json.dumps({"ok": True, "model": mdl}, ensure_ascii=False).encode("utf-8"))
+                else:
+                    self._send(200, "application/json; charset=utf-8", json.dumps({"ok": False, "error": f"Chưa có model 3D cho {kind}:{entity_id}"}).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/code":
+            mod_id = (qs.get("mod") or ["archies_dinosaurs"])[0]
+            mode = (qs.get("mode") or ["rust"])[0]
+            target = (qs.get("target") or [""])[0]
+            try:
+                mods_by_id = {m["id"]: m for m in discover_mods()}
+                mod = mods_by_id.get(mod_id) or {"id": mod_id}
+                res_c = studio_workbench.inspect_source_code(mod, REPO_ROOT, mode, target)
+                self._send(200, "application/json; charset=utf-8", json.dumps(res_c, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/overview":
+            t_ov = time.perf_counter()
+            rows: list[dict[str, Any]] = []
+            for m in discover_mods():
+                mid = m["id"]
+                ck = (mid, m.get("java_path") or "")
+                try:
+                    rep = _SCAN_CACHE.get(ck)
+                    if rep is None:
+                        rep = scan_mod(mid)
+                        _SCAN_CACHE[ck] = rep
+                    rows.append({
+                        "id": mid,
+                        "display_name": m["display_name"],
+                        "score_pct": rep["score_pct"],
+                        "coverage_pct": rep.get("coverage_pct", 100.0),
+                        "quality_pct": rep.get("quality_pct", rep["score_pct"]),
+                        "fail": rep["counts"]["fail"],
+                        "warn": rep["counts"]["warn"],
+                        "engines": "+".join(rep.get("anim_engines") or []) or "standard",
+                    })
+                except Exception:
+                    continue
+            rows.sort(key=lambda r: (-r["score_pct"], r["id"]))
+            self._send(200, "application/json; charset=utf-8", json.dumps({
+                "elapsed_sec": round(time.perf_counter() - t_ov, 2),
+                "mods": rows,
+            }, ensure_ascii=False).encode("utf-8"))
+        elif parsed.path == "/api/ai_brief":
+            mod_id = (qs.get("mod") or ["archies_dinosaurs"])[0]
+            t_type = (qs.get("type") or ["category"])[0]
+            t_id = (qs.get("id") or ["all"])[0]
+            java_ov = (qs.get("java") or [None])[0]
+            try:
+                mod, bp = _get_mod_and_blueprint(mod_id, java_ov, refresh=False)
+                ck = (mod_id, mod.get("java_path") or "")
+                rep = _SCAN_CACHE.get(ck)
+                if rep is None and t_type in ("check", "category", "pillar", "mob_ai"):
+                    rep = scan_mod(mod_id, java_ov)
+                    _SCAN_CACHE[ck] = rep
+                brief = studio_workbench.build_smart_ai_brief(mod, REPO_ROOT, bp, rep, t_type, t_id)
+                self._send(200, "text/plain; charset=utf-8", brief.encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "text/plain; charset=utf-8", str(exc).encode("utf-8"))
+        elif parsed.path == "/api/selftest":
+            try:
+                res = run_selftest()
+                self._send(200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(500, "application/json; charset=utf-8", json.dumps({"error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/capture":
+            mod_id = (qs.get("mod") or [""])[0]
+            fname = (qs.get("file") or [""])[0]
+            raw_png = studio_live.read_capture_png(REPO_ROOT, mod_id, fname)
+            if raw_png:
+                self._send(200, "image/png", raw_png, cache_ctrl="no-store")
+            else:
+                self._send(404, "text/plain; charset=utf-8", b"Capture not found")
+        elif parsed.path == "/api/capture_info":
+            mod_id = (qs.get("mod") or [""])[0]
+            kind = (qs.get("kind") or ["entity"])[0]
+            tid = (qs.get("id") or [""])[0]
+            baby = (qs.get("baby") or ["0"])[0] in ("1", "true", "yes")
+            info = studio_live.get_cached_capture_info(REPO_ROOT, mod_id, kind, tid, baby=baby)
+            info["binaries"] = studio_live.find_game_binaries(REPO_ROOT)
+            self._send(200, "application/json; charset=utf-8", json.dumps(info, ensure_ascii=False).encode("utf-8"))
+        elif parsed.path == "/api/vi_vn":
+            mod_id = (qs.get("mod") or ["archies_dinosaurs"])[0]
+            java_ov = (qs.get("java") or [None])[0]
+            try:
+                mod, bp = _get_mod_and_blueprint(mod_id, java_ov, refresh=False)
+                info = studio_workbench.inspect_vi_vn_gaps(mod, REPO_ROOT, bp)
+                info["brief"] = studio_workbench.build_vi_vn_brief(mod, REPO_ROOT, bp, limit=120)
+                self._send(200, "application/json; charset=utf-8", json.dumps(info, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/snapshot":
+            mod_id = (qs.get("mod") or ["archies_dinosaurs"])[0]
+            java_ov = (qs.get("java") or [None])[0]
+            try:
+                mod, _ = _get_mod_and_blueprint(mod_id, java_ov, refresh=False)
+                ck = (mod_id, mod.get("java_path") or "")
+                rep = _SCAN_CACHE.get(ck) or scan_mod(mod_id, java_ov)
+                _SCAN_CACHE[ck] = rep
+                snaps = studio_live.load_snapshots(REPO_ROOT, mod_id)
+                diff = studio_live.compute_snapshot_diff(snaps, rep)
+                self._send(200, "application/json; charset=utf-8", json.dumps(diff, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
         elif parsed.path == "/api/scan":
             mod_id = (qs.get("mod") or ["archies_dinosaurs"])[0]
             java_ov = (qs.get("java") or [None])[0]
             try:
                 rep = scan_mod(mod_id, java_ov)
+                _SCAN_CACHE[(mod_id, rep["mod"].get("java_path") or "")] = rep
+                rep["snapshot_diff"] = studio_live.compute_snapshot_diff(studio_live.load_snapshots(REPO_ROOT, mod_id), rep)
+                rep["live_game"] = studio_live.find_game_binaries(REPO_ROOT)
                 self._send(200, "application/json; charset=utf-8", json.dumps(rep, ensure_ascii=False).encode("utf-8"))
             except Exception as exc:
                 self._send(400, "application/json; charset=utf-8", json.dumps({"error": str(exc)}).encode("utf-8"))
@@ -1926,9 +6372,86 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/api/scaffold":
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length)
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length)
+        if parsed.path == "/api/autofix":
+            try:
+                req = json.loads(raw.decode("utf-8"))
+                mod_id = str(req.get("mod_id", ""))
+                action = str(req.get("action", ""))
+                dry_run = bool(req.get("dry_run", True))
+                mod, bp = _get_mod_and_blueprint(mod_id, refresh=False)
+                res = studio_workbench.run_autofix(mod, REPO_ROOT, bp, action, dry_run=dry_run)
+                if not dry_run:
+                    _SCAN_CACHE.pop((mod_id, mod.get("java_path") or ""), None)
+                self._send(200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/port_item":
+            try:
+                req = json.loads(raw.decode("utf-8"))
+                mod_id = str(req.get("mod_id", ""))
+                kind = str(req.get("kind", ""))
+                target_id = str(req.get("target_id", ""))
+                dry_run = bool(req.get("dry_run", True))
+                mod, bp = _get_mod_and_blueprint(mod_id, refresh=False)
+                res = studio_workbench.port_single_content(mod, REPO_ROOT, bp, kind, target_id, dry_run=dry_run)
+                if not dry_run:
+                    _SCAN_CACHE.pop((mod_id, mod.get("java_path") or ""), None)
+                self._send(200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/port_batch":
+            try:
+                req = json.loads(raw.decode("utf-8"))
+                mod_id = str(req.get("mod_id", ""))
+                items = req.get("items") if isinstance(req.get("items"), list) else []
+                dry_run = bool(req.get("dry_run", True))
+                mod, bp = _get_mod_and_blueprint(mod_id, refresh=False)
+                res = studio_workbench.port_batch_content(mod, REPO_ROOT, bp, items, dry_run=dry_run)
+                if not dry_run:
+                    _SCAN_CACHE.pop((mod_id, mod.get("java_path") or ""), None)
+                self._send(200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/batch_brief":
+            try:
+                req = json.loads(raw.decode("utf-8"))
+                mod_id = str(req.get("mod_id", ""))
+                items = req.get("items") if isinstance(req.get("items"), list) else []
+                mod, bp = _get_mod_and_blueprint(mod_id, refresh=False)
+                brief = studio_workbench.build_batch_ai_brief(mod, REPO_ROOT, bp, items)
+                self._send(200, "text/plain; charset=utf-8", brief.encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "text/plain; charset=utf-8", str(exc).encode("utf-8"))
+        elif parsed.path == "/api/live_capture":
+            try:
+                req = json.loads(raw.decode("utf-8"))
+                mod_id = str(req.get("mod_id", ""))
+                kind = str(req.get("kind", "entity"))
+                target_id = str(req.get("target_id", ""))
+                baby = bool(req.get("baby", False))
+                mod, _ = _get_mod_and_blueprint(mod_id, refresh=False)
+                res = studio_live.capture_live_preview(mod, REPO_ROOT, kind, target_id, baby=baby)
+                self._send(200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/snapshot":
+            try:
+                req = json.loads(raw.decode("utf-8"))
+                mod_id = str(req.get("mod_id", ""))
+                note = str(req.get("note", ""))
+                mod, _ = _get_mod_and_blueprint(mod_id, refresh=False)
+                ck = (mod_id, mod.get("java_path") or "")
+                rep = _SCAN_CACHE.get(ck) or scan_mod(mod_id)
+                _SCAN_CACHE[ck] = rep
+                saved = studio_live.save_snapshot(REPO_ROOT, mod_id, rep, note=note)
+                snaps = studio_live.load_snapshots(REPO_ROOT, mod_id)
+                saved["diff"] = studio_live.compute_snapshot_diff(snaps, rep)
+                self._send(200, "application/json; charset=utf-8", json.dumps(saved, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/scaffold":
             try:
                 req = json.loads(raw.decode("utf-8"))
                 jpath = Path(req["java_path"])
@@ -1937,7 +6460,14 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                 out_dir = Path(req["out_dir"])
                 if not out_dir.is_absolute():
                     out_dir = REPO_ROOT / out_dir
-                res = scaffold_mod(jpath, req["mod_id"], out_dir)
+                res = scaffold_mod(jpath, req["mod_id"], out_dir, copy_resources=bool(req.get("copy_resources", False)))
+                self._send(200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"error": str(exc)}).encode("utf-8"))
+        elif parsed.path == "/api/rust_run":
+            try:
+                req = json.loads(raw.decode("utf-8"))
+                res = run_rust_preset(str(req.get("preset", "")))
                 self._send(200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False).encode("utf-8"))
             except Exception as exc:
                 self._send(400, "application/json; charset=utf-8", json.dumps({"error": str(exc)}).encode("utf-8"))
@@ -1951,7 +6481,7 @@ class ReusableTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Horizon Mod Port Studio (CLI + Local Web Dashboard)")
+    parser = argparse.ArgumentParser(description="Horizon Mod Port Studio v9.0 (Live Game Capture + Pack Generator + vi_vn + Snapshot Diff)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_serve = sub.add_parser("serve", help="Start local web dashboard")
@@ -1968,17 +6498,20 @@ def main() -> int:
     p_xray.add_argument("java_path")
     p_xray.add_argument("--out", default=None)
 
-    p_scaf = sub.add_parser("scaffold", help="Generate starter 26.3 Horizon mod JSONs from a Java .jar")
+    p_scaf = sub.add_parser("scaffold", help="Generate starter 26.3 Horizon mod JSONs from a Java .jar or source")
     p_scaf.add_argument("java_path")
     p_scaf.add_argument("--mod-id", required=True)
     p_scaf.add_argument("--out", required=True)
+    p_scaf.add_argument("--with-resources", action="store_true", help="Copy & migrate assets/data to 26.3 singular folders + items/*.json")
+
+    sub.add_parser("selftest", help="Run 51-case Live Game + Pack Generator + vi_vn + Snapshot Diff + AI Parity self-test")
 
     args = parser.parse_args()
 
     if args.cmd == "serve":
         url = f"http://127.0.0.1:{args.port}"
         with ReusableTCPServer(("127.0.0.1", args.port), StudioHandler) as httpd:
-            print(f"Horizon Mod Port Studio running at {url}  (Ctrl+C to stop)", flush=True)
+            print(f"Horizon Mod Port Studio v9.0 running at {url}  (Ctrl+C to stop)", flush=True)
             if not args.no_open:
                 threading.Timer(0.4, lambda: webbrowser.open(url)).start()
             try:
@@ -1986,6 +6519,14 @@ def main() -> int:
             except KeyboardInterrupt:
                 print("\nStopped.")
         return 0
+
+    if args.cmd == "selftest":
+        res = run_selftest()
+        print(f"=== Mod Port Studio Self-Test: {res['passed']}/{res['total']} passed in {res['elapsed_sec']}s ===")
+        for c in res["cases"]:
+            mark = "PASS" if c["ok"] else "FAIL"
+            print(f"  [{mark}] {c['name']} — {c['detail']}")
+        return 0 if res["ok"] else 1
 
     if args.cmd == "scan":
         rep = scan_mod(args.mod_id, args.java)
@@ -2000,8 +6541,14 @@ def main() -> int:
                 print(f"Wrote {args.json}")
         else:
             c = rep["counts"]
-            print(f"=== {rep['mod']['display_name']} ({rep['mod']['id']}) — {rep['score_pct']}% pass in {rep['elapsed_sec']}s ===")
-            print(f"PASS: {c['pass']} | FAIL: {c['fail']} | WARN: {c['warn']} | INFO: {c['info']} | Classes: {rep['class_count']} | Mixins: {rep['mixin_count']}")
+            engs = "+".join(rep.get("anim_engines") or []) or "standard"
+            cov_p = rep.get("coverage_pct", 100.0)
+            qual_p = rep.get("quality_pct", rep["score_pct"])
+            print(f"=== {rep['mod']['display_name']} ({rep['mod']['id']}) — Hoàn thiện {rep['score_pct']}% (Phủ {cov_p}% × Chuẩn {qual_p}%) in {rep['elapsed_sec']}s [{rep.get('source_mode', 'none')} | {engs}] ===")
+            bd = " | ".join(f"{p['label']}:{p['have']}/{p['total']}({p['pct']}%)" for p in (rep.get("coverage_breakdown") or []))
+            if bd:
+                print(f"Coverage: {bd}")
+            print(f"PASS: {c['pass']} | FAIL: {c['fail']} | WARN: {c['warn']} | INFO: {c['info']} | Classes: {rep['class_count']} | Mixins: {rep['mixin_count']} | Behaviors: {rep.get('behavior_matched', 0)}/{rep.get('behavior_total', 0)}")
             for item in rep["checks"]:
                 if item["status"] in ("fail", "warn"):
                     tag = "FAIL" if item["status"] == "fail" else "WARN"
@@ -2033,7 +6580,7 @@ def main() -> int:
         od = Path(args.out)
         if not od.is_absolute():
             od = REPO_ROOT / od
-        res = scaffold_mod(jp, args.mod_id, od)
+        res = scaffold_mod(jp, args.mod_id, od, copy_resources=args.with_resources)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
 

@@ -1,4 +1,4 @@
-//! Official PC `GuidebookScreen` port for Archie's Dinosaurs (`ec_ad:dinosaur_guidebook`).
+//! Official PC `GuidebookScreen` (`GuideBookItem`) port for Archie's Dinosaurs (`ec_ad:dinosaur_guidebook`).
 //!
 //! Renders the mod's native 576×320 illustrated book directly from
 //! `assets/ec_ad/guidebook/<lang>.xml` and `assets/ec_ad/textures/gui/guidebook/**`:

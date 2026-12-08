@@ -1,10 +1,11 @@
 {
-  "template": "minecraft:wandering_trader",
+  "template": "minecraft:fox",
   "shadow_radius": 0.4,
   "attributes": {
     "minecraft:max_health": 8.0,
     "minecraft:movement_speed": 0.45,
-    "minecraft:follow_range": 10.0
+    "minecraft:follow_range": 10.0,
+    "minecraft:attack_damage": 1.0
   },
   "sounds": {
     "ambient": "alexsmobs:roadrunner_idle",

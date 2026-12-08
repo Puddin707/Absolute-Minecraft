@@ -20,6 +20,22 @@ pub(crate) struct ArchieDialogState {
     pub(crate) following: bool,
 }
 
+/// Vanilla `BlockState.blocksMotion()` / solid support check (excludes air, fluids, tall grass,
+/// flowers, snow layers, torches, seagrass, kelp, and other non-solid replaceable blocks).
+fn is_solid_support_block(facts: &BlockFacts, b: BlockStateId) -> bool {
+    let f = facts.get(b);
+    !facts.is_air(b)
+        && f.fluid == Fluid::None
+        && (f.full_collision || f.legacy_solid)
+        && !f.replaceable
+}
+
+/// Vanilla climbable/slideable wall check (`blocksMotion()` and `!state.is(BlockTags.LEAVES)`).
+fn is_climbable_wall_block(facts: &BlockFacts, b: BlockStateId) -> bool {
+    is_solid_support_block(facts, b)
+        && !facts.get(b).classes.iter().any(|c| &**c == "LeavesBlock")
+}
+
 /// Exact `ADPetData` record (`uuid`/id, display name, block pos, dimension id) + HP info.
 #[derive(Clone, Debug)]
 pub(crate) struct ScorchingHornPet {
@@ -279,6 +295,8 @@ pub(in crate::game) fn handle_ec_ad_ability_packet(
     game: &mut Game<'_>,
     ctx: &crate::game::mod_contracts::AbilityDispatchContext<'_>,
 ) {
+    // Ability/network dispatch mirrors Java `ADKeyMappings`, `MountControlMessage`,
+    // `CoralosaurChestMessage`, `TalkToArchieMessage`, and `TeleportPetMessage`.
     match ctx.ability_id {
         "ec_ad:armor_ability" => game.execute_ec_ad_armor_ability(),
         "ec_ad:mount_attack" => game.execute_ec_ad_mount_attack(false),
@@ -1802,6 +1820,7 @@ impl Game<'_> {
         }
     }
 
+    /// Mirrors Java `ScorchingHornScreenMessage` (sends owned pet list to LAN guest or opens UI locally).
     fn send_or_open_scorching_horn(&mut self, state: ScorchingHornState) {
         if self.lan_acting.is_some() {
             let mut w = horizon_protocol::buf::Writer::new();
@@ -5594,8 +5613,7 @@ impl Game<'_> {
                 .into_iter()
                 .find_map(|(bx, bz)| {
                     let b = self.world.block(bx, py, bz);
-                    (!facts.is_air(b) && facts.get(b).fluid == Fluid::None)
-                        .then_some((b, [bx, py, bz]))
+                    is_climbable_wall_block(facts, b).then_some((b, [bx, py, bz]))
                 });
                 if let Some((wall_state, wall_pos)) = wall_hit {
                     wall_sliding = true;
@@ -5876,7 +5894,8 @@ impl Game<'_> {
             .into_iter()
             .any(|(dx, dz)| {
                 let b = self.world.block(bx + dx, by, bz + dz);
-                !facts.is_air(b) && facts.get(b).fluid == Fluid::None
+                let is_leaves = facts.get(b).classes.iter().any(|c| &**c == "LeavesBlock");
+                is_solid_support_block(facts, b) && !is_leaves
             })
     }
 
@@ -5913,7 +5932,7 @@ impl Game<'_> {
                     let facts = self.res.facts();
                     let ledge_solid = {
                         let b = self.world.block(ahead_x, base_y + 1, ahead_z);
-                        !facts.is_air(b) && facts.get(b).fluid == Fluid::None
+                        is_climbable_wall_block(facts, b)
                     };
                     let above_clear = facts.is_air(self.world.block(ahead_x, base_y + 2, ahead_z))
                         && facts.is_air(self.world.block(ahead_x, base_y + 3, ahead_z));
@@ -6652,8 +6671,7 @@ impl Game<'_> {
                         let mut gy = f64::from(by - 20);
                         for dy in 0..=24 {
                             let s = self.world.block(bx, by - dy, bz);
-                            let f = facts.get(s);
-                            if !facts.is_air(s) && f.fluid == Fluid::None {
+                            if is_solid_support_block(facts, s) {
                                 gy = f64::from(by - dy + 1);
                                 break;
                             }
@@ -6663,7 +6681,7 @@ impl Game<'_> {
                     "ec_ad:coralosaur" if m.fluids.in_water => {
                         let near_bed = (1..=3).any(|dy| {
                             let s = self.world.block(bx, by - dy, bz);
-                            !facts.is_air(s) && facts.get(s).fluid == Fluid::None
+                            is_solid_support_block(facts, s)
                         });
                         coral_near_floor.insert(m.id, near_bed);
                     }
@@ -7038,7 +7056,7 @@ impl Game<'_> {
                     ai.prev_sitting = m.extra.sitting;
                     if m.extra.sitting {
                         m.extra.ints[0] = ec_ad_anim::THERI_SITTING;
-                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_DOWN, 50);
+                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_DOWN, 60);
                     } else {
                         m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_UP, 70);
@@ -7111,7 +7129,7 @@ impl Game<'_> {
                                     ai.pending_hit = Some((18, target, 10.0 + claw_bonus, 0.8, 0));
                                 } else {
                                     ai.melee_cd = 34;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_ATTACK1, 40);
+                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_ATTACK1, 22);
                                     sounds.push(("ec_ad:mob.therimoss.melee", [m.position.x, m.position.y + 1.5, m.position.z], 1.1, 1.0));
                                     ai.pending_hit = Some((12, target, 8.5 + claw_bonus, 0.65, 0));
                                 }
@@ -7207,14 +7225,48 @@ impl Game<'_> {
                 }
 
                 if self.remote.is_none() && m.rider.is_none() && !m.extra.sitting {
-                    // Wild territorial aggro: thirsty or intruded upon closely!
-                    if !m.extra.tame && !m.is_baby() && m.ai.target.is_none() && gt % 20 == 0 {
-                        let range2 = if m.extra.ints[2] >= 1 { 121.0 } else { 30.25 };
-                        if let Some((_, crouching, _)) = nearest_survival(m.position, range2)
-                            && !crouching
-                        {
-                            m.ai.target = Some(Who::Player);
+                    // Exact `ObsidiceratopsTargetGoal`:
+                    // - `LavaState.NORMAL` (ints[2] == 0): passive, reset lingerTimer.
+                    // - `LavaState.LOW` (ints[2] == 1): 10.0m linger for 200t -> target + `actionWarn` (`OBSIDI_AGRO`).
+                    // - `LavaState.EMPTY` (ints[2] >= 2): immediate 16.0m target + `actionWarn`.
+                    if !m.extra.tame && !m.is_baby() && m.ai.target.is_none() {
+                        match m.extra.ints[2] {
+                            0 => {
+                                ai.safe_ticks = 0;
+                            }
+                            1 => {
+                                if let Some((_, crouching, _)) = nearest_survival(m.position, 100.0)
+                                    && !crouching
+                                {
+                                    ai.safe_ticks = ai.safe_ticks.saturating_add(1);
+                                    if ai.safe_ticks >= 200 {
+                                        ai.safe_ticks = 0;
+                                        m.ai.target = Some(Who::Player);
+                                        if active_act == 0 {
+                                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_AGRO, 80);
+                                            sounds.push(("ec_ad:mob.obsidiceratops.charge_agro", [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 1.0));
+                                        }
+                                    }
+                                } else {
+                                    ai.safe_ticks = 0;
+                                }
+                            }
+                            _ => {
+                                if gt % 10 == 0
+                                    && let Some((_, crouching, _)) = nearest_survival(m.position, 256.0)
+                                    && !crouching
+                                {
+                                    ai.safe_ticks = 0;
+                                    m.ai.target = Some(Who::Player);
+                                    if active_act == 0 {
+                                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_AGRO, 80);
+                                        sounds.push(("ec_ad:mob.obsidiceratops.charge_agro", [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 1.0));
+                                    }
+                                }
+                            }
                         }
+                    } else if m.extra.tame || m.ai.target.is_some() {
+                        ai.safe_ticks = 0;
                     }
 
                     if let Some((target, tpos)) = target_info {
@@ -7248,10 +7300,10 @@ impl Game<'_> {
                             }
                         } else if active_act == 0 {
                             if (25.0..=225.0).contains(&d2) && ai.special_cd == 0 {
-                                // Stage 1 of Charge: 3.5s pawing-ground Agro windup!
+                                // Stage 1 of Charge: 4.0s pawing-ground Agro windup (`obsidiceratops:agro` = 80t)!
                                 face_pos(m, tpos);
                                 ai.special_cd = 180;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_AGRO, 65);
+                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_AGRO, 80);
                                 sounds.push(("ec_ad:mob.obsidiceratops.charge_agro", [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 1.0));
                                 particles.push((ParticleType::Smoke, [m.position.x, m.position.y + 0.5, m.position.z], 0.7, 10));
                             } else if d2 <= 18.0 && ai.melee_cd == 0 {
@@ -7356,7 +7408,7 @@ impl Game<'_> {
                             || nearest_survival(m.position, 25.0).is_some();
                         if disturbed {
                             m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_WAKE, 294);
+                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_WAKE, 300);
                             sounds.push(("ec_ad:mob.coralosaur.wake", [m.position.x, m.position.y + 1.2, m.position.z], 1.3, 1.0));
                             particles.push((ParticleType::Bubble, [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 18));
                         }
@@ -7758,26 +7810,26 @@ impl Game<'_> {
                         let d2 = m.position.distance_squared(tpos);
                         if active_act == 0 {
                             if (36.0..=576.0).contains(&d2) && ai.special_cd == 0 {
-                                // Devastating Sonic Boom Explosion beam!
+                                // Devastating Sonic Boom Explosion beam (Java `SculksaurEntity`: sound `sculksaur.explosion`, fire tick 100/155)!
                                 face_pos(m, tpos);
                                 ai.special_cd = 175;
                                 ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_EXPLOSION, 155);
-                                sounds.push(("ec_ad:mob.sculksaur.roar", [m.position.x, m.position.y + 2.0, m.position.z], 2.0, 0.9));
-                                ai.pending_hit = Some((48, target, 14.0, 1.5, 2));
+                                sounds.push(("ec_ad:mob.sculksaur.explosion", [m.position.x, m.position.y + 2.0, m.position.z], 2.0, 0.9));
+                                ai.pending_hit = Some((100, target, 14.0, 1.5, 2));
                             } else if d2 <= 30.25 && ai.melee_cd == 0 {
                                 face_pos(m, tpos);
                                 let tail = ai.attack_seq % 3 == 2;
                                 ai.attack_seq = ai.attack_seq.wrapping_add(1);
                                 if tail {
                                     ai.melee_cd = 58;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_TAIL_ATTACK, 46);
+                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_TAIL_ATTACK, 40);
                                     sounds.push(("ec_ad:mob.sculksaur.tail_attack", [m.position.x, m.position.y + 1.5, m.position.z], 1.8, 1.0));
                                     ai.pending_hit = Some((18, target, 10.5, 1.4, 3));
                                 } else {
                                     ai.melee_cd = 36;
                                     ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_ATTACK, 28);
                                     sounds.push(("ec_ad:mob.sculksaur.attack", [m.position.x, m.position.y + 1.8, m.position.z], 1.6, 1.0));
-                                    ai.pending_hit = Some((11, target, 12.0 + f32::from(warts as u8), 0.9, 0));
+                                    ai.pending_hit = Some((8, target, 12.0 + f32::from(warts as u8), 0.9, 0));
                                 }
                             }
                         }
@@ -7847,6 +7899,7 @@ impl Game<'_> {
                     } else if let Some((target, tpos)) = target_info {
                         m.extra.crouching = false;
                         m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
+                        // Mirrors `GoalAvoidEntity` when Archie's health drops below threshold.
                         let run_away_low_hp = self
                             .archies_dinosaurs
                             .server_config
@@ -8348,7 +8401,7 @@ impl Game<'_> {
                     ai.grabbed_victim = None;
                 }
                 if let Some(cm) = self.mobs.iter_mut().find(|m| m.id == coral_id) {
-                    ec_ad_anim::start_action(&mut cm.extra.ints[3], ec_ad_anim::CORAL_BURY, 45);
+                    ec_ad_anim::start_action(&mut cm.extra.ints[3], ec_ad_anim::CORAL_BURY, 96);
                 }
                 let jaw_arr = [jaw.x, jaw.y + 0.5, jaw.z];
                 sounds.push(("ec_ad:mob.coralosaur.bury", jaw_arr, 1.25, 1.0));
@@ -8542,9 +8595,7 @@ impl Game<'_> {
                     let below = self.world.block(tx, ty - 1, tz);
                     let here = self.world.block(tx, ty, tz);
                     let above = self.world.block(tx, ty + 1, tz);
-                    let floor_solid = !facts.is_air(below)
-                        && facts.get(below).fluid == Fluid::None
-                        && !facts.get(below).replaceable;
+                    let floor_solid = is_solid_support_block(facts, below);
                     if floor_solid && facts.is_air(here) && facts.is_air(above) {
                         chosen = Some([tx, ty, tz]);
                         break;
@@ -10552,10 +10603,9 @@ impl Game<'_> {
                             for pz in -2..=2 {
                                 let floor_s = self.world.block(cx + px, cy - 1, cz + pz);
                                 let above_s = self.world.block(cx + px, cy, cz + pz);
-                                let floor_ok = !facts.is_air(floor_s)
-                                    && facts.get(floor_s).fluid == Fluid::None
-                                    && !facts.get(floor_s).replaceable;
-                                if !floor_ok || !facts.is_air(above_s) {
+                                let floor_ok = is_solid_support_block(facts, floor_s);
+                                let above_clear = facts.is_air(above_s);
+                                if !floor_ok || !above_clear {
                                     ok = false;
                                     break 'plat;
                                 }
@@ -10670,9 +10720,8 @@ impl Game<'_> {
                                 let floor_b = self.world.block(sx, y - 1, sz);
                                 let feet_b = self.world.block(sx, y, sz);
                                 let head_b = self.world.block(sx, y + 1, sz);
-                                let floor_ok = !facts.is_air(floor_b)
-                                    && (facts.get(floor_b).fluid == Fluid::None
-                                        || facts.get(floor_b).fluid == Fluid::Water);
+                                let floor_ok = is_solid_support_block(facts, floor_b)
+                                    || facts.get(floor_b).fluid == Fluid::Water;
                                 if floor_ok && facts.is_air(feet_b) && facts.is_air(head_b) {
                                     chosen = Some(Vec3::new(
                                         f64::from(sx) + 0.5,

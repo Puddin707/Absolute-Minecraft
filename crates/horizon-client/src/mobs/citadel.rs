@@ -4548,6 +4548,7 @@ pub fn register_goals(m: &mut Mob) {
                 );
             }
             "ec_ad:archie" => {
+                // Mirrors Java `FollowFriendGoal`, `FriendHurtByTargetGoal`, `FriendHurtTargetGoal`, `ArchieHurtByTargetGoal`.
                 m.ai.nav.can_float = true;
                 g.add(0, Float);
                 g.add(1, EcAdHold);

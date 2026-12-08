@@ -25,6 +25,11 @@ if not defined PY_EXE (
   exit /b 1
 )
 
-echo Dang khoi dong Horizon Mod Port Studio tai http://127.0.0.1:8765 ...
+rem Tu dong tat ban Studio cu dang chiem cong 8765 (neu co) de nap code moi nhat
+for /f "tokens=5" %%a in ('netstat -aon ^| findstr ":8765 " ^| findstr "LISTENING"') do (
+  taskkill /F /PID %%a >nul 2>&1
+)
+
+echo Dang khoi dong Horizon Mod Port Studio v5.6 (3D + UI + Workbench) tai http://127.0.0.1:8765 ...
 "%PY_EXE%" tools\mod_port_studio.py serve --port 8765
 pause
