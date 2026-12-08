@@ -633,6 +633,7 @@ impl Game<'_> {
                     if let Some(emissive) = spec.emissive_sprite
                         && let Some(er) = self.gui.atlas.sprites.get(emissive).copied()
                     {
+                        let bloom_start = out.len();
                         horizon_client::mobs::render::draw(
                             &model,
                             m_hand,
@@ -643,6 +644,17 @@ impl Game<'_> {
                             0,
                             &mut out,
                         );
+                        // ScorchingHornAttachable: PostRenderType.MODEL_UNLIT + BloomPass.
+                        let bloom_layer = (u32::from(horizon_client::mesher::BRIGHT) << 16)
+                            | if spec.bloom_pass {
+                                horizon_client::gfx::BLOOM_ENTITY
+                            } else {
+                                0
+                            };
+                        for v in &mut out[bloom_start..] {
+                            v.normal = [0; 4];
+                            v.layer |= bloom_layer;
+                        }
                     }
                     continue;
                 }

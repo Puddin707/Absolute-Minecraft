@@ -489,6 +489,7 @@ fn fixture_frame(hud: &HudBatch) -> Frame<'_> {
         menu_blur_cache: false,
         chunk_fade: 0.0,
         post_effects: crate::post_chain::Request::none(),
+        shockwaves: &[],
     }
 }
 

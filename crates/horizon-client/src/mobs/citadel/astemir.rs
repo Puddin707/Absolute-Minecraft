@@ -1766,6 +1766,8 @@ pub struct AttachableSpec {
     pub id: &'static str,
     pub items: Vec<(&'static str, &'static str)>,
     pub emissive_sprite: Option<&'static str>,
+    /// AstemirLib `PostRenderType.MODEL_UNLIT` + `BloomPass` on `emissive_sprite` (e.g. `ScorchingHornAttachable`).
+    pub bloom_pass: bool,
     pub model_asset: &'static str,
     pub mode: AttachableMode,
     pub anims: AttachableAnims,
@@ -1841,6 +1843,7 @@ pub fn ensure_default_attachables() {
             ),
         ],
         emissive_sprite: None,
+        bloom_pass: false,
         model_asset: "ec_ad:models/attachable/therimoss_claws",
         mode: AttachableMode::DualHand {
             main_bone: "main_hand_theri_claws",
@@ -1879,6 +1882,7 @@ pub fn ensure_default_attachables() {
             id: "ec_ad:chorus_scythe",
             items: vec![("ec_ad:chorus_scythe", "ec_ad:attachable/chorus_scythe")],
             emissive_sprite: None,
+            bloom_pass: false,
             model_asset: "ec_ad:models/attachable/chorus_scythe",
             mode: AttachableMode::SingleHand { mirror_left: true },
             anims: AttachableAnims {
@@ -1909,6 +1913,7 @@ pub fn ensure_default_attachables() {
             id: "ec_ad:lush_mace",
             items: vec![("ec_ad:lush_mace", "ec_ad:attachable/lushsaur_mace")],
             emissive_sprite: None,
+            bloom_pass: false,
             model_asset: "ec_ad:models/attachable/lushsaur_mace",
             mode: AttachableMode::SingleHand { mirror_left: true },
             anims: AttachableAnims {
@@ -1939,6 +1944,7 @@ pub fn ensure_default_attachables() {
             id: "ec_ad:rib_bow",
             items: vec![("ec_ad:rib_bow", "ec_ad:attachable/rib_bow")],
             emissive_sprite: None,
+            bloom_pass: false,
             model_asset: "ec_ad:models/attachable/rib_bow",
             mode: AttachableMode::SingleHand { mirror_left: true },
             anims: AttachableAnims {
@@ -1969,6 +1975,7 @@ pub fn ensure_default_attachables() {
             id: "ec_ad:scorching_horn",
             items: vec![("ec_ad:scorching_horn", "ec_ad:attachable/scorching_horn")],
             emissive_sprite: Some("ec_ad:attachable/glow"),
+            bloom_pass: true,
             model_asset: "ec_ad:models/attachable/scorching_horn",
             mode: AttachableMode::SingleHand { mirror_left: true },
             anims: AttachableAnims {
@@ -1999,6 +2006,7 @@ pub fn ensure_default_attachables() {
             id: "ec_ad:sculk_bow",
             items: vec![("ec_ad:sculk_bow", "ec_ad:attachable/sculk_bow")],
             emissive_sprite: None,
+            bloom_pass: false,
             model_asset: "ec_ad:models/attachable/sculk_bow",
             mode: AttachableMode::SingleHand { mirror_left: true },
             anims: AttachableAnims {
@@ -4420,6 +4428,7 @@ mod tests {
             id: "testatt:bow",
             items: vec![("testatt:bow", "testatt:attachable/bow")],
             emissive_sprite: None,
+            bloom_pass: false,
             model_asset: "testatt:models/attachable/bow",
             mode: AttachableMode::SingleHand { mirror_left: true },
             anims: AttachableAnims {

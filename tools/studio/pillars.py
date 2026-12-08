@@ -17,7 +17,9 @@ Fabric, Balm, Architectury, Citadel, AstemirLib, GeckoLib, and compiled bytecode
 from __future__ import annotations
 
 import json
+import math
 import re
+import struct
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -117,6 +119,542 @@ def _read_json_safe(root: Path, zip_prefix: str, rel: str, fpath: Path | None) -
     return None
 
 
+# ---------------------------------------------------------------------------
+# Pillar 14: Universal Shader, Post-Process, Dynamic Light & Client VFX Engine
+# ---------------------------------------------------------------------------
+
+_VFX_KIND_META: dict[str, tuple[str, str, str, str]] = {
+    # kind -> (icon, Vietnamese label, horizon_ready, default Horizon engineering hint)
+    "colored_light": (
+        "💡",
+        "Ánh sáng màu động (ColoredLight)",
+        "pipeline_ready",
+        "Horizon ĐÃ CÓ SẴN GPU pipeline `colored_lights` (`crates/horizon-client-render/src/dynamic_light.rs` & `crates/horizon-client/src/game/modding/native_visuals.rs`) — chỉ cần push `ColoredLight::new(at, rgb, radius, intensity)`!",
+    ),
+    "shockwave": (
+        "🌊",
+        "Sóng xung kích (Shockwave / Distortion)",
+        "wgsl_needed",
+        "Hiệu ứng bóp méo không gian 3D cần 1 post-process pass WGSL (tham khảo `crates/horizon-client-render/src/post_chain.rs` & `docs/hdr-passes.md`).",
+    ),
+    "bloom_pass": (
+        "✨",
+        "Hào quang phát sáng (BloomPass)",
+        "wgsl_needed",
+        "Mới dùng `full_bright: true` chỉ giữ sáng trong tối, chưa toả quầng mềm. Để giống Java cần HDR emissive bloom pass (`docs/hdr-passes.md`).",
+    ),
+    "dynamic_glow": (
+        "🌟",
+        "Phát sáng nhấp nháy động (Dynamic Glow Alpha)",
+        "rust_api_ready",
+        "Có thể làm ngay trong `crates/horizon-client/src/mobs/citadel.rs` bằng cách tính alpha động `((alpha * 255.0) as u32) << 24 | 0x00FF_FFFF` thay vì hằng `0xFFFF_FFFF`.",
+    ),
+    "post_process": (
+        "🎞️",
+        "Post-Process Shader (PostChain / Screen Effect)",
+        "wgsl_needed",
+        "Horizon đã hỗ trợ Vanilla `post_effect/*.json` + GLSL→WGSL ở `crates/horizon-client-render/src/post_chain.rs`; có thể port shader thành `post_effect/*.json` hoặc WGSL pass.",
+    ),
+    "custom_shader": (
+        "🎨",
+        "Custom Shader / RenderType",
+        "wgsl_needed",
+        "Kiểm tra shader/RenderType tùy biến (`ShaderInstance` / custom `RenderType`) để ánh xạ sang blend mode, `full_bright`, `particles_add` hoặc WGSL pass trong Horizon.",
+    ),
+    "fog_sky": (
+        "🌫️",
+        "Tùy biến Sương mù / Bầu trời (Fog / Sky)",
+        "rust_api_ready",
+        "Ánh xạ sang `crates/horizon-client-render/src/fog.rs` / sky renderer hoặc environment modifier khi trạng thái/mob/item kích hoạt.",
+    ),
+    "camera_shake": (
+        "📳",
+        "Rung màn hình (CameraShake)",
+        "rust_api_ready",
+        "Gắn camera shake theo khoảng cách & biên độ vào tick/render camera của mod trong Horizon.",
+    ),
+}
+
+_VFX_SKIP_CLASSES = {
+    "PostEffect", "AbstractPostEffect", "PostProcessEngine", "BloomPass", "Shockwave",
+    "ColoredLight", "ShakeUtil", "PostRenderType", "ShaderInstance", "PostChain",
+}
+
+
+def _parse_class_const_pool(raw: bytes) -> tuple[list[str], list[float], list[int]]:
+    """Fast pure-Python JVM `.class` constant pool parser (UTF-8 strings, floats, ints)."""
+    if len(raw) < 12 or raw[:4] != b"\xca\xfe\xba\xbe":
+        return [], [], []
+    utf8s: list[str] = []
+    floats: list[float] = []
+    ints: list[int] = []
+    try:
+        cp_count = struct.unpack(">H", raw[8:10])[0]
+        pos = 10
+        i = 1
+        n = len(raw)
+        while i < cp_count and pos < n:
+            tag = raw[pos]
+            pos += 1
+            if tag == 1:
+                if pos + 2 > n:
+                    break
+                ln = struct.unpack(">H", raw[pos:pos + 2])[0]
+                pos += 2
+                if pos + ln > n:
+                    break
+                utf8s.append(raw[pos:pos + ln].decode("utf-8", errors="replace"))
+                pos += ln
+            elif tag == 3:
+                if pos + 4 > n:
+                    break
+                ints.append(struct.unpack(">i", raw[pos:pos + 4])[0])
+                pos += 4
+            elif tag == 4:
+                if pos + 4 > n:
+                    break
+                fv = struct.unpack(">f", raw[pos:pos + 4])[0]
+                if math.isfinite(fv):
+                    floats.append(round(fv, 3))
+                pos += 4
+            elif tag in (5, 6):
+                pos += 8
+                i += 1
+            elif tag in (7, 8, 16, 19, 20):
+                pos += 2
+            elif tag in (9, 10, 11, 12, 17, 18):
+                pos += 4
+            elif tag == 15:
+                pos += 3
+            else:
+                break
+            i += 1
+    except Exception:
+        pass
+    return utf8s, floats, ints
+
+
+def _infer_vfx_target(cls: str) -> str:
+    s = re.sub(r"^(?:Render|Layer|Model|Entity|Client)", "", cls)
+    s = re.sub(
+        r"(?:Client|Effects|Effect|Attachable|Renderer|Layer|Model|BlockEntity|TileEntity|Entity|PostEffect|SkyRenderer|Events|Handler|Item)$",
+        "",
+        s,
+    )
+    if not s:
+        s = cls
+    snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", s).lower().strip("_")
+    return re.sub(r"_+", "_", snake) or cls.lower()
+
+
+def _make_vfx_entry(
+    kind: str,
+    cls: str,
+    rel_file: str,
+    api: str,
+    params: str = "",
+    target: str | None = None,
+    screen_space: bool = True,
+) -> dict[str, Any]:
+    icon, kind_label, ready, hint = _VFX_KIND_META[kind]
+    tgt = target or _infer_vfx_target(cls)
+    return {
+        "id": f"{kind}:{cls}",
+        "kind": kind,
+        "icon": icon,
+        "kind_label": kind_label,
+        "class": cls,
+        "target": tgt,
+        "file": rel_file,
+        "api": api,
+        "params": params,
+        "screen_space": screen_space,
+        "horizon_ready": ready,
+        "horizon_hint": hint,
+        "rust_status": "missing",
+        "rust_note": "",
+    }
+
+
+def _extract_shader_vfx_from_java(cls: str, rel_j: str, code: str) -> list[dict[str, Any]]:
+    """Extract shader, post-process, dynamic/colored light, bloom, shockwave, fog & shake VFX from `.java` source."""
+    if (
+        cls in _VFX_SKIP_CLASSES
+        or cls.startswith(("Abstract", "Base"))
+        or cls.endswith(("Mixin", "Test", "Tests", "Registry", "Config"))
+        or "@Mixin" in code[:600]
+    ):
+        return []
+    found: list[dict[str, Any]] = []
+
+    # 1. Dynamic / Colored Point Lights
+    if re.search(r"\b(?:ColoredLight\.of|new\s+ColoredLight|DynamicLightManager|LambDynamicLights|PointLight\.of|addColoredLight)\b", code):
+        bits: list[str] = []
+        mc = re.search(r"\.color\s*\(([^)]{1,60})\)", code)
+        if mc:
+            bits.append(f"color({mc.group(1).strip()})")
+        mr = re.search(r"\.radius\s*\(([^)]{1,30})\)", code)
+        if mr:
+            bits.append(f"radius={mr.group(1).strip()}")
+        mi = re.search(r"\.intensity\s*\(([^)]{1,30})\)", code)
+        if mi:
+            bits.append(f"intensity={mi.group(1).strip()}")
+        ml = re.search(r"\.lifetime\s*\(([^)]{1,30})\)", code)
+        if ml:
+            bits.append(f"lifetime={ml.group(1).strip()}t")
+        if ".fadeOut(" in code:
+            bits.append("fadeOut")
+        found.append(_make_vfx_entry("colored_light", cls, rel_j, "ColoredLight / DynamicLight", ", ".join(bits)))
+
+    # 2. Shockwave (screen-space distortion shader OR world/block shockwave renderer)
+    if re.search(r"\b(?:Shockwave\.of|ShockwavePass|DistortionPass|ScreenDistortion)\b", code):
+        ms = re.search(r"Shockwave\.of\s*\(([^)]{1,140})\)", code)
+        found.append(_make_vfx_entry("shockwave", cls, rel_j, "Post-Process Shockwave Distortion", ms.group(1).strip()[:80] if ms else "", screen_space=True))
+    elif "Shockwave" in cls and any(k in cls for k in ("Renderer", "BlockEntity", "Entity")):
+        found.append(_make_vfx_entry("shockwave", cls, rel_j, f"World Shockwave ({cls})", "", screen_space=False))
+
+    # 3. BloomPass / Additive Emissive Bloom
+    if re.search(r"\b(?:BloomPass|PostRenderType\.MODEL_UNLIT|ADDITIVE_BLOOM|BloomEffect)\b", code):
+        found.append(_make_vfx_entry("bloom_pass", cls, rel_j, "BloomPass / PostRenderType.MODEL_UNLIT"))
+
+    # 4. Dynamic pulsing glow alpha (`ColorComponent.of().alpha(...)` or pulsing emissive layer)
+    if (
+        ("ColorComponent" in code and ".alpha(" in code)
+        or (
+            any(k in cls for k in ("Client", "Layer", "Renderer"))
+            and re.search(r"RenderType\.eyes|emissive|_glow", code, re.I)
+            and re.search(r"\b(?:Mth|AMath|Math)\.(?:sin|cos)\b", code)
+            and re.search(r"\b(?:alpha|glowAlpha|brightness)\b", code, re.I)
+        )
+    ):
+        found.append(_make_vfx_entry("dynamic_glow", cls, rel_j, "Dynamic Glow Alpha Curve"))
+
+    # 5. Post-Process Chain / Screen Shaders (ONLY actual post-effect definitions/registrations, not packet/item callers!)
+    is_post_cls = (
+        cls.endswith("PostEffect")
+        or bool(re.search(r"\b(?:PostChain|PostEffectRegistry|loadEffect)\b", code))
+        or bool(re.search(r'(?:shaders/post/|post_effect/)[a-z0-9_/.-]+\.json', code))
+    ) and not cls.endswith(("Packet", "Message", "Manager", "Item", "Handler"))
+    if is_post_cls and not re.search(r"\b(?:ColoredLight\.of|Shockwave\.of)\b", code):
+        api_name = "PostChain / PostEffect"
+        if "PostEffectRegistry" in code:
+            api_name = "Citadel PostEffectRegistry"
+        elif cls.endswith("PostEffect"):
+            api_name = f"PostChain ({cls})"
+        m_sh = re.search(r'(?:shaders/post/|post_effect/)([a-z0-9_/.-]+)', code)
+        found.append(_make_vfx_entry("post_process", cls, rel_j, api_name, m_sh.group(1) if m_sh else ""))
+
+    # 6. Custom Core Shaders / RenderTypes
+    if (
+        re.search(r"\b(?:RegisterShadersEvent|CoreShaderRegistrationCallback)\b", code)
+        or ("ShaderInstance" in code and any(k in cls for k in ("Shader", "Render", "Client")))
+        or (cls.endswith("RenderTypes") and ("extends RenderType" in code or "RenderType.create" in code or "TexturingStateShard" in code))
+        or ("RenderType.energySwirl" in code and any(k in cls for k in ("Render", "Layer")))
+    ):
+        names = re.findall(r'(?:RenderType\.)?create\s*\(\s*"([a-z0-9_:/-]+)"', code)[:5]
+        if not names:
+            names = [m.lower() for m in re.findall(r"TexturingStateShard\s+([A-Z0-9_]{4,36})", code)[:5]]
+        sh_names = re.findall(r'new\s+ShaderInstance\s*\([^,]+,\s*[^,]+?"([a-z0-9_:/-]+)"', code)[:4]
+        api_lbl = "Custom ShaderInstance" if ("ShaderInstance" in code or "RegisterShaders" in code) else "Custom RenderType"
+        found.append(_make_vfx_entry("custom_shader", cls, rel_j, api_lbl, ", ".join(names or sh_names)))
+
+    # 7. Fog / Custom Sky Renderer overrides
+    if re.search(r"\b(?:ComputeFogColor|ViewportEvent\.RenderFog|DimensionSpecialEffects)\b", code) or (
+        cls.endswith("SkyRenderer") and "RenderLevelStageEvent" in code
+    ):
+        bits = [k for k in ("ComputeFogColor", "RenderFog", "SkyRenderer", "DimensionSpecialEffects") if k in code or k in cls]
+        found.append(_make_vfx_entry("fog_sky", cls, rel_j, " / ".join(bits) or "Fog/Sky Override"))
+
+    # 8. Camera / Screen Shake callers
+    if re.search(r"\b(?:ShakeUtil\.shake\w*|CameraShake|ScreenShake|addCameraShake)\b", code):
+        m_calls = sorted(set(re.findall(r"ShakeUtil\.(shake[A-Za-z0-9_]+)", code)))[:5]
+        found.append(_make_vfx_entry("camera_shake", cls, rel_j, "CameraShake / ShakeUtil", ", ".join(m_calls)))
+
+    return found
+
+
+def _extract_shader_vfx_from_bytecode(cls: str, rel_c: str, raw: bytes) -> list[dict[str, Any]]:
+    """Extract shader, post-process, ColoredLight, Shockwave, BloomPass, dynamic glow & shake VFX from `.class` bytecode."""
+    if (
+        cls in _VFX_SKIP_CLASSES
+        or cls.startswith(("Abstract", "Base"))
+        or cls.endswith(("Mixin", "Test", "Tests", "Registry", "Config"))
+        or "$" in cls
+    ):
+        return []
+    utf8s, floats, ints = _parse_class_const_pool(raw)
+    if not utf8s:
+        return []
+    joined = "\n".join(utf8s)
+    found: list[dict[str, Any]] = []
+
+    # 1. ColoredLight (e.g. AstemirLib ColoredLight$Properties / PointLight)
+    if "ColoredLight" in joined or "DynamicLightManager" in joined or "LambDynamicLights" in joined:
+        bits: list[str] = []
+        if "POINT" in utf8s:
+            bits.append("POINT")
+        elif "SPOT" in utf8s:
+            bits.append("SPOT")
+        if "fadeOut" in utf8s:
+            bits.append("fadeOut")
+        sig_f = sorted({f for f in floats if 0.5 <= f <= 100.0}, reverse=True)[:5]
+        if sig_f:
+            bits.append(f"floats={sig_f}")
+        found.append(_make_vfx_entry("colored_light", cls, rel_c, "AstemirLib / Mod ColoredLight", ", ".join(bits)))
+
+    # 2. Shockwave (Post-process distortion shader vs gameplay Shockwave entity)
+    if "effect/shockwave/Shockwave" in joined or "ShockwavePass" in joined or "DistortionPass" in joined:
+        sig_f = sorted({f for f in floats if 0.5 <= f <= 100.0}, reverse=True)[:5]
+        found.append(_make_vfx_entry(
+            "shockwave",
+            cls,
+            rel_c,
+            "AstemirLib Post-Process Shockwave",
+            f"floats={sig_f}" if sig_f else "",
+            screen_space=True,
+        ))
+    elif "Shockwave" in cls and any(k in cls for k in ("Renderer", "BlockEntity", "Entity")):
+        found.append(_make_vfx_entry("shockwave", cls, rel_c, f"World Shockwave ({cls})", "", screen_space=False))
+
+    # 3. BloomPass / PostRenderType
+    if "pass/BloomPass" in joined or "BloomPass" in utf8s or "PostRenderType" in joined:
+        layers = [s for s in ("glow", "emissive", "bloom", "overlay") if s in utf8s]
+        api_lbl = "AstemirLib BloomPass + PostRenderType.MODEL_UNLIT" if "MODEL_UNLIT" in utf8s else "BloomPass"
+        found.append(_make_vfx_entry("bloom_pass", cls, rel_c, api_lbl, f"layer={','.join(layers)}" if layers else ""))
+
+    # 4. Dynamic pulsing glow alpha (`ColorComponent$Dynamic` + `alpha`)
+    if "ColorComponent$Dynamic" in joined and "alpha" in utf8s:
+        triggers = [s for s in utf8s if s.startswith("action") and len(s) <= 28][:4]
+        p_txt = f"triggers={','.join(triggers)}" if triggers else "dynamic alpha curve"
+        found.append(_make_vfx_entry("dynamic_glow", cls, rel_c, "ColorComponent$Dynamic.alpha", p_txt))
+
+    # 5. Post-Process Chains (when not already pure ColoredLight/Shockwave)
+    if (
+        cls.endswith("PostEffect")
+        or "PostEffectRegistry" in joined
+        or ("PostChain" in joined and not any(x["kind"] in ("colored_light", "shockwave") for x in found))
+    ):
+        found.append(_make_vfx_entry("post_process", cls, rel_c, "PostChain / PostEffect"))
+
+    # 6. Custom RenderTypes / Core Shaders (exclude UI/book utility shader refs)
+    if (cls.endswith("RenderTypes") or ("ShaderInstance" in joined and any(k in cls for k in ("Shader", "Render", "Client")))) and "guidebook" not in rel_c.lower():
+        rt_names = [s for s in utf8s if re.match(r"^[a-z][a-z0-9_]{4,36}$", s) and any(k in s for k in ("eye", "glow", "alpha", "trans", "beam", "static", "shader", "emiss", "swirl"))][:4]
+        found.append(_make_vfx_entry("custom_shader", cls, rel_c, f"Custom RenderType / Shader ({cls})", ", ".join(rt_names)))
+
+    # 7. Fog / Sky overrides
+    if any(k in joined for k in ("ComputeFogColor", "ViewportEvent$RenderFog", "DimensionSpecialEffects")) or cls.endswith("SkyRenderer"):
+        found.append(_make_vfx_entry("fog_sky", cls, rel_c, "Fog / Custom Sky Renderer"))
+
+    # 8. Camera Shake callers (`ShakeUtil`)
+    if ("ShakeUtil" in joined or "CameraShake" in joined or "ScreenShake" in joined) and cls != "ShakeUtil":
+        m_calls = sorted({s for s in utf8s if s.startswith("shake") and len(s) <= 28})[:5]
+        if m_calls or "CameraShake" in joined or "ScreenShake" in joined:
+            found.append(_make_vfx_entry("camera_shake", cls, rel_c, "ShakeUtil / CameraShake", ", ".join(m_calls)))
+
+    return found
+
+
+def _verify_shader_vfx_in_rust(
+    vfx_items: list[dict[str, Any]],
+    rust_text: str,
+    h_assets_set: set[str],
+) -> tuple[int, list[str], list[dict[str, Any]]]:
+    """Strictly verify each Java Shader/Post-Process/Light/VFX item against real Rust rendering code.
+
+    Never fooled by mere mob/item name presence: checks real GPU/shader/light/alpha/shake wiring!
+    """
+    rust_low = (rust_text or "").lower()
+
+    # Pre-extract camera-shake function bodies from Rust so `camera_shake` checks real shake wiring!
+    shake_scope = ""
+    for sm in re.finditer(r"fn\s+[a-z0-9_]*shake[a-z0-9_]*\s*\([^{]*\{", rust_low):
+        shake_scope += "\n" + _extract_brace_block(rust_low, sm.end() - 1, max_chars=5000)
+
+    _vfx_stop = {
+        "render", "types", "client", "events", "handler", "effect", "effects",
+        "shader", "shaders", "block", "entity", "model", "layer", "item", "post",
+        "core", "custom", "vanilla",
+    }
+
+    def _target_tokens(tgt: str) -> list[str]:
+        t = tgt.lower().strip("_")
+        toks = [t, t.replace("_", "")]
+        parts = [p for p in t.split("_") if len(p) >= 4 and p not in _vfx_stop]
+        if parts:
+            toks.append(parts[0])
+        return [x for x in dict.fromkeys(toks) if len(x) >= 4 and x not in _vfx_stop]
+
+    def _has_api_near_target(api_pat: str, toks: list[str], radius: int = 800) -> bool:
+        if not toks:
+            return False
+        for am in re.finditer(api_pat, rust_low):
+            win = rust_low[max(0, am.start() - radius):min(len(rust_low), am.end() + radius)]
+            if any(t in win for t in toks):
+                return True
+        return False
+
+    def _find_glow_layer_block(tgt: str) -> str:
+        for tok in _target_tokens(tgt):
+            m = re.search(rf'texture:\s*"[^"]*{re.escape(tok)}[^"]*(?:glow|emissive|lava)[^"]*"', rust_low)
+            if m:
+                start = max(0, m.start() - 180)
+                end = min(len(rust_low), m.end() + 260)
+                return rust_low[start:end]
+        return ""
+
+    have = 0
+    missing_labels: list[str] = []
+    extra_checks: list[dict[str, Any]] = []
+
+    for item in vfx_items:
+        kind = item["kind"]
+        tgt = item["target"]
+        cls = item["class"]
+        toks = _target_tokens(tgt)
+        status = "missing"
+        note = ""
+
+        if kind == "colored_light":
+            if _has_api_near_target(
+                r"\b(?:coloredlight::new|colored_lights\.push|item_lights\.push|mod_lights\.push|add_colored_light|push_colored_light)\b",
+                toks,
+                radius=950,
+            ):
+                status = "pass"
+                note = "Đã nối nguồn sáng màu động vào GPU pipeline `colored_lights`."
+            else:
+                status = "missing"
+                note = "Chưa nối vào `colored_lights` (`dynamic_light.rs` / `native_visuals.rs` đã có sẵn trong Horizon!)."
+        elif kind == "bloom_pass":
+            glow_blk = _find_glow_layer_block(tgt)
+            if _has_api_near_target(r"\b(?:bloom_pass|bloompass|emissive_bloom|post_bloom|bloom:\s*true)\b", toks, radius=650):
+                status = "pass"
+                note = "Đã nối BloomPass / emissive bloom."
+            elif glow_blk and "full_bright: true" in glow_blk:
+                status = "partial"
+                note = "Hiện mới vẽ `full_bright: true` (sáng trong tối), chưa có `BloomPass` toả hào quang mềm."
+            else:
+                status = "missing"
+                note = "Chưa có lớp phát sáng / `BloomPass` trong Rust."
+        elif kind == "dynamic_glow":
+            glow_blk = _find_glow_layer_block(tgt)
+            if glow_blk:
+                m_col = re.search(r"color:\s*([^,\n}]+)", glow_blk)
+                col_expr = (m_col.group(1).strip() if m_col else "")
+                if col_expr and not re.match(r"^0x[f_]+(?:u32)?$", col_expr):
+                    status = "pass"
+                    note = f"Đã có màu/alpha động (`{col_expr[:40]}`)."
+                else:
+                    status = "partial"
+                    note = "Lớp glow đang dùng màu tĩnh `0xFFFF_FFFF`, chưa nhấp nháy alpha động theo trạng thái như Java."
+            else:
+                status = "missing"
+                note = "Chưa tìm thấy lớp `*_glow` trong Rust để áp alpha động."
+        elif kind == "shockwave":
+            if item.get("screen_space", True):
+                if _has_api_near_target(r"\b(?:shockwave_pass|screen_shockwave|distortion_pass|shockwave_uniform|shockwavepass)\b", toks, radius=750):
+                    status = "pass"
+                    note = "Đã nối screen-space Shockwave distortion pass."
+                else:
+                    status = "missing"
+                    note = "Chưa có post-process `Shockwave` bóp méo không gian (mới chỉ có particle phẳng nếu có)."
+            else:
+                if _has_api_near_target(r"\bshockwave\b", toks, radius=800) or (tgt == "shockwave" and "shockwave" in rust_low):
+                    status = "pass"
+                    note = "Đã có logic Shockwave trong Rust."
+                else:
+                    status = "missing"
+                    note = "Chưa có xử lý Shockwave trong Rust."
+        elif kind == "camera_shake":
+            if shake_scope and any(t in shake_scope for t in toks):
+                status = "pass"
+                note = "Đã nối trigger rung camera trong hàm `*shake*` của Rust."
+            elif _has_api_near_target(r"\b(?:camera_shake|screen_shake)\b", toks, radius=700):
+                status = "pass"
+                note = "Đã có camera shake trong Rust."
+            else:
+                status = "missing"
+                note = "Chưa thấy trigger rung camera cho đối tượng này trong Rust."
+        elif kind == "post_process":
+            stem = Path(item.get("params") or tgt).stem.lower()
+            has_asset = any(("post_effect/" in a or "shaders/post/" in a or "shaders/program/" in a) and (stem in a or tgt in a) for a in h_assets_set)
+            has_rust = _has_api_near_target(r"\b(?:post_chain|post_effect|polytone_post|pack_post)\b", toks, radius=750)
+            if has_asset or has_rust:
+                status = "pass"
+                note = "Đã có post-effect / shader chain tương ứng."
+            else:
+                status = "missing"
+                note = "Chưa port Post-Process shader (`post_effect/*.json` hoặc WGSL pass)."
+        elif kind == "fog_sky":
+            if _has_api_near_target(r"\b(?:fog_color|fog_density|fog_start|fog_end|sky_color|custom_sky|render_sky)\b", toks, radius=800):
+                status = "pass"
+                note = "Đã có tùy biến fog/sky trong Rust."
+            else:
+                status = "missing"
+                note = "Chưa port tùy biến sương mù / bầu trời (`ComputeFogColor` / `SkyRenderer`)."
+        elif kind == "custom_shader":
+            p_low = (item.get("params") or "").lower()
+            p_toks = [x.strip() for x in p_low.split(",") if len(x.strip()) >= 5 and x.strip() not in _vfx_stop]
+            has_asset = any("shaders/" in a and (tgt in a or any(Path(pt).stem in a for pt in p_toks)) for a in h_assets_set)
+            has_rust = bool(p_toks and any(pt in rust_low for pt in p_toks)) or _has_api_near_target(
+                r"\b(?:wgsl|energy_swirl|shader_pipeline|custom_shader)\b",
+                toks,
+                radius=650,
+            )
+            if has_asset or has_rust:
+                status = "pass"
+                note = "Đã có shader / RenderType tương ứng trong Horizon."
+            else:
+                status = "missing"
+                note = "Chưa đối chiếu custom ShaderInstance / RenderType trong Horizon."
+
+        item["rust_status"] = status
+        item["rust_note"] = note
+        if status == "pass":
+            have += 1
+        else:
+            tag = "một phần" if status == "partial" else "thiếu"
+            missing_labels.append(f"{item['icon']}{kind}:{cls} ({tag})")
+
+    # Group missing/partial VFX into high-signal, non-spammy checks for the Overview tab & AI Fix Brief!
+    by_kind: dict[str, list[dict[str, Any]]] = {}
+    for it in vfx_items:
+        if it["rust_status"] != "pass":
+            by_kind.setdefault(it["kind"], []).append(it)
+
+    for kind in ("colored_light", "shockwave", "bloom_pass", "dynamic_glow", "post_process", "fog_sky", "custom_shader", "camera_shake"):
+        grp = by_kind.get(kind)
+        if not grp:
+            continue
+        icon, klabel, ready, default_hint = _VFX_KIND_META[kind]
+        sev = "warn"
+        if kind in ("colored_light", "shockwave", "bloom_pass", "dynamic_glow") and ready in ("pipeline_ready", "rust_api_ready", "wgsl_needed"):
+            sev = "warn"
+        names = [f"{g['class']} ({g['target']})" for g in grp]
+        params_bits = [f"{g['class']}: {g['params']}" for g in grp if g.get("params")]
+        partial_cnt = sum(1 for g in grp if g["rust_status"] == "partial")
+        ready_tag = {
+            "pipeline_ready": "🟢 Horizon ĐÃ CÓ SẴN GPU pipeline!",
+            "rust_api_ready": "🟢 Làm thẳng trong Rust (không cần WGSL mới)",
+            "wgsl_needed": "🟣 Cần post-process / WGSL pass",
+        }.get(ready, "")
+        extra_checks.append({
+            "id": f"vfx:{kind}",
+            "category": "shaders",
+            "status": sev,
+            "title": f"[Shader & VFX] {icon} {klabel}: thiếu/chưa đủ {len(grp)} mục",
+            "java_val": f"{', '.join(names[:5])}" + (f" (+{len(names) - 5})" if len(names) > 5 else ""),
+            "rust_val": (
+                f"{partial_cnt} mới có một phần (full_bright/tĩnh), {len(grp) - partial_cnt} chưa có"
+                if partial_cnt else f"Chưa nối {len(grp)} mục trong Horizon"
+            ),
+            "detail": f"{ready_tag} · " + ("; ".join(params_bits[:4]) if params_bits else grp[0]["rust_note"]),
+            "suggestion": default_hint,
+        })
+
+    return have, missing_labels, extra_checks
+
+
 def extract_universal_pillars(
     java_root: Path | None,
     namespaces: list[str],
@@ -197,6 +735,8 @@ def extract_universal_pillars(
         "curios_entities": [],
         "special_data": [],
         "config_entries": [],
+        # Pillar 14: Shaders, Post-Process Passes, Dynamic/Colored Lights, Bloom, Shockwaves & Client VFX
+        "shader_vfx": [],
     }
     if not java_root or not java_root.exists():
         return out
@@ -223,7 +763,22 @@ def extract_universal_pillars(
         elif "/animations/player/" in low and low.endswith((".json", ".astemiranim")):
             out["player_anims"].append(rel.split("/animations/player/", 1)[1])
         elif "/shaders/" in low:
-            out["shaders"].append(rel.split("/shaders/", 1)[1])
+            sh_rel = rel.split("/shaders/", 1)[1]
+            out["shaders"].append(sh_rel)
+            if sh_rel.endswith(".json") and (sh_rel.startswith(("post/", "program/")) or "/post/" in sh_rel):
+                out["shader_vfx"].append(_make_vfx_entry(
+                    "post_process", Path(sh_rel).stem, f"assets/{rel}", "Asset Post-Shader JSON", sh_rel, target=Path(sh_rel).stem,
+                ))
+            elif sh_rel.endswith(".json") and sh_rel.startswith("core/"):
+                out["shader_vfx"].append(_make_vfx_entry(
+                    "custom_shader", Path(sh_rel).stem, f"assets/{rel}", "Asset Core Shader JSON", sh_rel, target=Path(sh_rel).stem,
+                ))
+        elif "/post_effect/" in low and low.endswith(".json"):
+            pe_rel = rel.split("/post_effect/", 1)[1]
+            out["shaders"].append("post_effect/" + pe_rel)
+            out["shader_vfx"].append(_make_vfx_entry(
+                "post_process", Path(pe_rel).stem, f"assets/{rel}", "Vanilla 1.21+ post_effect JSON", pe_rel, target=Path(pe_rel).stem,
+            ))
         elif "/textures/hud/" in low and low.endswith(".png"):
             out["hud_textures"].append(rel.split("/textures/hud/", 1)[1])
         elif "/textures/abilities/" in low and low.endswith(".png"):
@@ -529,6 +1084,9 @@ def extract_universal_pillars(
         if any(k in code for k in ("appendHoverText(", "ItemTooltipEvent", "addToTooltip(")) and not cls.endswith("Tests"):
             out["tooltip_hooks"].append(cls)
 
+        # 14. Shaders, Post-Process Passes, Dynamic/Colored Lights, Bloom, Shockwaves & Client VFX
+        out["shader_vfx"].extend(_extract_shader_vfx_from_java(cls, rel_j, code))
+
         # 9. Deep Per-Mob Entity Profile (`Entity*.java` or `*Entity.java`)
         # Strip generic `<...>` parameters from class header so `BackLayer<T extends LivingEntity>` is NEVER misclassified as a mob!
         m_cls_hdr = re.search(r"\bclass\s+" + re.escape(cls) + r"\b[^{]{0,300}\{", code)
@@ -603,7 +1161,12 @@ def extract_universal_pillars(
     if class_files:
         for cf in class_files:
             cls = cf.stem
-            rel_low = cf.relative_to(java_root).as_posix().lower()
+            rel_c = cf.relative_to(java_root).as_posix()
+            rel_low = rel_c.lower()
+            try:
+                out["shader_vfx"].extend(_extract_shader_vfx_from_bytecode(cls, rel_c, cf.read_bytes()))
+            except Exception:
+                pass
             if "/model/armor/" in rel_low and not cls.startswith(("Abstract", "Base")):
                 out["armor_models"].append(cls)
             elif "/items/armor/" in rel_low or "armor" in cls.lower() and "item" in cls.lower():
@@ -679,6 +1242,15 @@ def extract_universal_pillars(
         for prof in out["mob_profiles"].values():
             prof["ai_goals"] = sorted(set(prof["ai_goals"]))[:24]
             prof["ai_goal_count"] = len(prof["ai_goals"])
+    elif not java_files and java_root.is_file() and java_root.suffix.lower() in (".jar", ".zip"):
+        try:
+            with zipfile.ZipFile(java_root, "r") as zf:
+                for zn in zf.namelist():
+                    if zn.endswith(".class") and "$" not in zn:
+                        cls = Path(zn).stem
+                        out["shader_vfx"].extend(_extract_shader_vfx_from_bytecode(cls, zn, zf.read(zn)))
+        except Exception:
+            pass
 
     # Drop generic shared base armor-model wrappers (e.g. `ADArmorModel`, `ModArmorModel`) when concrete armor models exist
     if len(out["armor_models"]) > 1:
@@ -708,6 +1280,24 @@ def extract_universal_pillars(
             out[k] = sorted(set(v))
     out["mixin_map"].sort(key=lambda x: x.get("mixin", ""))
     out["event_handlers"].sort(key=lambda x: (x.get("event", ""), x.get("class", ""), x.get("method", "")))
+    # Deduplicate shader_vfx by (kind, class) preserving richest entry, and drop asset JSON dupes covered by *PostEffect class
+    seen_vfx: dict[tuple[str, str], dict[str, Any]] = {}
+    for vx in out.get("shader_vfx") or []:
+        vk = (vx["kind"], vx["class"])
+        if vk not in seen_vfx or len(vx.get("params") or "") > len(seen_vfx[vk].get("params") or ""):
+            seen_vfx[vk] = vx
+    post_cls_stems = {
+        Path(v.get("params") or v["target"]).stem.lower()
+        for v in seen_vfx.values()
+        if v["kind"] == "post_process" and not v.get("file", "").startswith("assets/")
+    }
+    out["shader_vfx"] = sorted(
+        [
+            v for v in seen_vfx.values()
+            if not (v["kind"] == "post_process" and v.get("file", "").startswith("assets/") and v["target"].lower() in post_cls_stems)
+        ],
+        key=lambda x: (x["kind"], x["class"]),
+    )
     out["spawn_entities"] = sorted(spawn_ents_set)
     out["config_keys_count"] = config_keys
     return out
@@ -1231,5 +1821,26 @@ def audit_universal_pillars(
             f"{tot_r_goals}/{tot_j_goals} AI Goals khớp",
         ]
         _add_pillar("mob_ai_parity", "🤖", "Đối chiếu AI Goals chi tiết (Java ↔ Rust)", tot_r_goals, tot_j_goals, miss_ai_labels, bits, "behaviors", "warn")
+
+    # Pillar 14: Shaders, Post-Process Passes, Dynamic/Colored Lights, Bloom, Shockwaves & Client VFX
+    vfx_list = pillars.get("shader_vfx") or []
+    if vfx_list:
+        h_vfx, m_vfx, vfx_extra_chks = _verify_shader_vfx_in_rust(vfx_list, rust_text, h_assets_set)
+        kind_counts: dict[str, int] = {}
+        for vx in vfx_list:
+            kind_counts[vx["kind"]] = kind_counts.get(vx["kind"], 0) + 1
+        kind_short = {
+            "colored_light": "ColoredLight",
+            "shockwave": "Shockwave",
+            "bloom_pass": "BloomPass",
+            "dynamic_glow": "DynamicGlow",
+            "post_process": "PostChain",
+            "custom_shader": "Shader/RenderType",
+            "fog_sky": "Fog/Sky",
+            "camera_shake": "CameraShake",
+        }
+        v_bits = [f"{cnt} {kind_short.get(k, k)}" for k, cnt in sorted(kind_counts.items())]
+        _add_pillar("shader_vfx", "✨", "Shader, Post-Process, Ánh sáng động & VFX", h_vfx, len(vfx_list), m_vfx, v_bits, "shaders", "warn")
+        checks.extend(vfx_extra_chks)
 
     return summary_rows, checks

@@ -8759,6 +8759,11 @@ impl Game<'_> {
         } else {
             Vec::new()
         };
+        let shockwaves = if self.title.is_none() {
+            self.collect_ec_ad_shockwaves(alpha)
+        } else {
+            Vec::new()
+        };
         // Map textures and font glyphs changed while building this frame's
         // geometry (game/blocks/maps/mod.rs, world text) upload with this batch; draining
         // map_patches any earlier leaves them a frame behind.
@@ -8919,6 +8924,7 @@ impl Game<'_> {
                     ..Default::default()
                 },
             },
+            shockwaves: &shockwaves,
             chunk_fade: self.settings.chunk_fade,
         };
         pr.lap("pr_frame");

@@ -4010,6 +4010,16 @@ def scan_mod_paths(
         all_rust_p = "\n".join(rust_file_texts.values())
         mod_for_p = {**mod, "horizon_mod_dir": str(hmod_dir) if hmod_dir else ""}
         pillar_rows, p_chks = studio_pillars.audit_universal_pillars(mod_for_p, REPO_ROOT, blueprint["pillars"], all_rust_p)
+        vfx_p_row = next((r for r in pillar_rows if r.get("id") == "shader_vfx"), None)
+        if vfx_p_row and vfx_p_row.get("total", 0) > 0:
+            coverage_pillars.append({
+                "key": "shader_vfx",
+                "label": "Shader & VFX",
+                "have": vfx_p_row["have"],
+                "total": vfx_p_row["total"],
+                "pct": vfx_p_row["pct"],
+                "weight": 1.0,
+            })
         for pc in p_chks:
             checks.append(CheckItem(
                 id=pc["id"],
@@ -4169,6 +4179,7 @@ def scan_mod_paths(
         "vanilla_hooks": bp_pil.get("vanilla_hooks") or [],
         "jei_categories": bp_pil.get("jei_categories") or [],
         "config_entries": bp_pil.get("config_entries") or [],
+        "shader_vfx": bp_pil.get("shader_vfx") or [],
         "vi_vn": {"have": vi_have, "total": vi_total, "pct": round(100.0 * vi_have / vi_total, 1) if vi_total else 0.0},
         "class_count": blueprint["class_count"] if blueprint else 0,
         "class_groups": blueprint["class_groups"] if blueprint else {},
@@ -5638,6 +5649,78 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"dev_mods={len(spec50['dev_mods'])}, socket={spec50['socket_path'].name}",
         })
 
+        # Case 51: v9.5 Pillar 14 — Universal Shader, Post-Process, ColoredLight, Shockwave, BloomPass & Dynamic Glow Audit
+        def _fake_class_bytes(utf8s: list[str], floats: list[float]) -> bytes:
+            import struct as _st
+            entries: list[bytes] = []
+            for s in utf8s:
+                sb = s.encode("utf-8")
+                entries.append(b"\x01" + _st.pack(">H", len(sb)) + sb)
+            for fv in floats:
+                entries.append(b"\x04" + _st.pack(">f", fv))
+            return b"\xca\xfe\xba\xbe\x00\x00\x00\x41" + _st.pack(">H", len(entries) + 1) + b"".join(entries)
+
+        bc51 = root / "bc51_mod"
+        (bc51 / "com/demo/client").mkdir(parents=True, exist_ok=True)
+        (bc51 / "com/demo/client/VoidRexClient.class").write_bytes(_fake_class_bytes(
+            ["com/astemir/astemirlib/re/client/shader/post/pass/BloomPass", "PostRenderType", "MODEL_UNLIT", "ColorComponent$Dynamic", "alpha", "glow", "actionRoar"],
+            [0.7, 4.7],
+        ))
+        (bc51 / "com/demo/client/VoidRexEffects.class").write_bytes(_fake_class_bytes(
+            ["com/astemir/astemirlib/re/client/shader/post/pass/effect/light/ColoredLight$Properties", "POINT", "fadeOut", "com/astemir/astemirlib/re/client/shader/post/pass/effect/shockwave/Shockwave", "ShakeUtil", "shakeExplosion"],
+            [0.5, 20.0, 3.5, 0.8],
+        ))
+        p51 = studio_pillars.extract_universal_pillars(bc51, ["demo"])
+        vfx51 = p51.get("shader_vfx") or []
+        kinds51 = {v["kind"] for v in vfx51}
+        # Naive Rust: ONLY full_bright + static 0xFFFF_FFFF + camera shake + unrelated engine colored_lights far away (must NOT fool!)
+        rust_naive = (
+            'fn engine_render() { let colored_lights = dynamic_light::select_colored(x); }\n'
+            + ('// filler line\n' * 120)
+            + '''
+        if m.kind.id == "demo:void_rex" {
+            out.push(Layer { texture: "demo:entity/void_rex_glow".into(), color: 0xFFFF_FFFF, full_bright: true });
+        }
+        fn tick_demo_camera_shakes() { match id { "demo:void_rex" => triggers.push(1), _ => {} } }
+        '''
+        )
+        rows_naive, chks_naive = studio_pillars.audit_universal_pillars(cfg_u, root, p51, rust_naive)
+        st_naive = {v["kind"]: v["rust_status"] for v in vfx51}
+        brief_vfx = studio_workbench.build_smart_ai_brief(cfg_u, root, {"pillars": p51}, {"pillars": rows_naive}, "pillar", "shader_vfx")
+        # Full Rust: adds ColoredLight::new + bloom_pass + shockwave_pass + dynamic alpha!
+        rust_full = '''
+        if m.kind.id == "demo:void_rex" {
+            let glow_col = (((alpha * 255.0) as u32) << 24) | 0x00FF_FFFF;
+            out.push(Layer { texture: "demo:entity/void_rex_glow".into(), color: glow_col, full_bright: true, bloom_pass: true });
+            lights.push(ColoredLight::new(at, 0x008080, 20.0, 20.0));
+            shockwaves.push(shockwave_pass(at, 20.0, 3.5, 0.8));
+        }
+        fn tick_demo_camera_shakes() { match id { "demo:void_rex" => triggers.push(1), _ => {} } }
+        '''
+        rows_full, _ = studio_pillars.audit_universal_pillars(cfg_u, root, p51, rust_full)
+        st_full = {v["kind"]: v["rust_status"] for v in vfx51}
+        p51_row_naive = next((r for r in rows_naive if r["id"] == "shader_vfx"), {})
+        p51_row_full = next((r for r in rows_full if r["id"] == "shader_vfx"), {})
+        ok_51 = bool(
+            kinds51 == {"bloom_pass", "dynamic_glow", "colored_light", "shockwave", "camera_shake"}
+            and st_naive.get("camera_shake") == "pass"
+            and st_naive.get("bloom_pass") == "partial"
+            and st_naive.get("dynamic_glow") == "partial"
+            and st_naive.get("colored_light") == "missing"
+            and st_naive.get("shockwave") == "missing"
+            and p51_row_naive.get("have") == 1 and p51_row_naive.get("total") == 5
+            and any(c["id"] == "vfx:colored_light" for c in chks_naive)
+            and "dynamic_light.rs" in brief_vfx and "VoidRexEffects" in brief_vfx
+            and all(s == "pass" for s in st_full.values())
+            and p51_row_full.get("have") == 5 and p51_row_full.get("pct") == 100.0
+        )
+        cases.append({
+            "name": "51. [v9.5 Pillar 14 Shader & VFX] Bắt chuẩn BloomPass/ColoredLight/Shockwave/DynamicGlow từ bytecode & không bị lừa bởi full_bright tĩnh",
+            "ok": ok_51,
+            "expected": "naive: 1/5 (shake=pass, bloom/glow=partial, light/shockwave=missing); full: 5/5 (100%)",
+            "detail": f"naive={st_naive} ({p51_row_naive.get('have')}/{p51_row_naive.get('total')}), full={p51_row_full.get('have')}/{p51_row_full.get('total')}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),
@@ -6296,7 +6379,7 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                 mod, bp = _get_mod_and_blueprint(mod_id, java_ov, refresh=False)
                 ck = (mod_id, mod.get("java_path") or "")
                 rep = _SCAN_CACHE.get(ck)
-                if rep is None and t_type in ("check", "category", "pillar", "mob_ai"):
+                if rep is None and t_type in ("check", "category", "pillar", "mob_ai", "vfx"):
                     rep = scan_mod(mod_id, java_ov)
                     _SCAN_CACHE[ck] = rep
                 brief = studio_workbench.build_smart_ai_brief(mod, REPO_ROOT, bp, rep, t_type, t_id)

@@ -370,6 +370,17 @@ fn shadow_color(in: Out) -> vec4<f32> {
     return vec4(in.color.rgb, 1.0);
 }
 
+// Emissive radiance into the Rgba16Float BloomPass buffer (PostRenderType.MODEL_UNLIT).
+@fragment fn fs_bloom_emit(in: Out) -> @location(0) vec4<f32> {
+    let texel = textureSample(atlas, atlas_sampler, in.uv);
+    let alpha = texel.a * in.color.a;
+    if alpha < 0.01 { discard; }
+    let fogged = max(linear_fog(in.fog_distance.x, globals.fog.x, globals.fog.y),
+        linear_fog(in.fog_distance.y, globals.fog.z, globals.fog.w)) * globals.fog_color.a;
+    let radiance = max(texel.rgb * in.color.rgb, vec3(0.0)) * alpha * (1.0 - fogged);
+    return vec4(radiance, alpha);
+}
+
 // HDR's mark (hdr_look.wgsl `hdr_mark`) of a light-giving particle's or entity's pixel, the
 // way terrain.wgsl works out a light source's.
 fn hdr_entity_mark(in: Out) -> f32 {

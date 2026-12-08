@@ -551,6 +551,18 @@ pub fn draw_part(
     paint: Paint,
     out: &mut Vec<Vertex>,
 ) {
+    draw_part_with_glow_layer(part, name, parent, adjust, paint, 0, out);
+}
+
+fn draw_part_with_glow_layer(
+    part: &ModelPart,
+    name: &str,
+    parent: Mat4,
+    adjust: &dyn Fn(&str, &mut [f32; 9]),
+    paint: Paint,
+    glow_layer: u32,
+    out: &mut Vec<Vertex>,
+) {
     let mut p = part.pose;
     adjust(name, &mut p);
     let m = parent
@@ -586,14 +598,24 @@ pub fn draw_part(
         let baked = !(lights == diffuse_lights(false) || lights == diffuse_lights(true));
         let brightness = if baked { diffuse(normal, lights) } else { 1.0 };
         let color = pack_color(tint, 255, brightness);
-        let normal = if baked { [0; 4] } else { pack_normal(normal) };
-        for (r, light) in std::iter::once((r, light)).chain(glow.map(|g| (g, FULL_BRIGHT))) {
+        let base_normal = if baked { [0; 4] } else { pack_normal(normal) };
+        for (pass_idx, (r, light)) in std::iter::once((r, light))
+            .chain(glow.map(|g| (g, FULL_BRIGHT)))
+            .enumerate()
+        {
+            let is_glow = pass_idx > 0;
+            let v_normal = if is_glow && glow_layer != 0 {
+                [0; 4]
+            } else {
+                base_normal
+            };
+            let v_layer = if is_glow { glow_layer } else { 0 };
             for (v, position) in poly.iter().zip(pos) {
                 out.push(Vertex {
-                    normal,
+                    normal: v_normal,
                     pos: position.to_array(),
                     uv: [r.u0 + (r.u1 - r.u0) * v[3], r.v0 + (r.v1 - r.v0) * v[4]],
-                    layer: 0,
+                    layer: v_layer,
                     color,
                     light,
 
@@ -603,7 +625,7 @@ pub fn draw_part(
         }
     }
     for (child_name, child) in &part.children {
-        draw_part(child, child_name, m, adjust, paint, out);
+        draw_part_with_glow_layer(child, child_name, m, adjust, paint, glow_layer, out);
     }
 }
 
@@ -2060,6 +2082,52 @@ impl<'s, 'a, 'b> ModBerContext<'s, 'a, 'b> {
             full_bright,
             glow_sprite,
         )
+    }
+
+    /// Draws an [`AstemirBlockModel`] whose emissive glow pass is routed through `BloomPass`
+    /// (`PostRenderType.MODEL_UNLIT` + `BloomPass`, e.g. `DinoEggClient.setupObsidiceratops`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn emit_astemir_model_bloom(
+        &mut self,
+        model: &AstemirBlockModel,
+        sprite: &str,
+        adjust: &dyn Fn(&str, &mut [f32; 9]),
+        tint: u32,
+        full_bright: bool,
+        glow_sprite: Option<&str>,
+    ) -> bool {
+        let Some(r) = self.sprite_or_crumbling(sprite) else {
+            return false;
+        };
+        let glow = (!self.crumbling)
+            .then(|| {
+                glow_sprite
+                    .and_then(|g| self.scene.sprites.get(g).copied())
+                    .or_else(|| {
+                        self.scene
+                            .emissive
+                            .overlay(sprite)
+                            .and_then(|g| self.scene.sprites.get(g).copied())
+                    })
+            })
+            .flatten();
+        let bloom_layer = crate::gfx::BLOOM_ENTITY | (u32::from(crate::mesher::BRIGHT) << 16);
+        draw_part_with_glow_layer(
+            &model.root,
+            &model.root_name,
+            self.base,
+            adjust,
+            Paint {
+                sprite: r,
+                tint,
+                light: if full_bright { FULL_BRIGHT } else { self.light },
+                lights: self.lights,
+                glow,
+            },
+            bloom_layer,
+            self.out,
+        );
+        true
     }
 
     /// Draws a `ModelPart` tree using `root_name` as the root part name passed to `adjust`.

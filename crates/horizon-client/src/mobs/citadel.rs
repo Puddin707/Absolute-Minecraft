@@ -2811,7 +2811,55 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Citadel/Alex's Mobs overlay render layers (`LayerGrizzlyHoney`, `RenderGrizzlyBear.LayerSnow`).
+/// Exact 1:1 port of `SculksaurClient.lambda$setupModel$2` (`ColorComponent$Dynamic.alpha`):
+/// gentle idle breathing (`cos(age * 0.06) * 0.35 + 0.45`), roaring surge (`0.7s..=4.7s` with
+/// cubic-out ramp, sine-in fade, and `0.85 + 0.15 * sin(age * 1.2)` vibration), and intense
+/// glow pulse during `SCULK_EXPLOSION`.
+pub fn sculksaur_glow_alpha(m: &Mob) -> f32 {
+    let age = m.age as f32;
+    let (act_id, act_tick, _, _) = astemir::ec_ad_anim::unpack_action(m.extra.ints[3]);
+    if act_id == astemir::ec_ad_anim::SCULK_ROAR {
+        let t_sec = act_tick as f32 / 20.0;
+        if (0.7..=4.7).contains(&t_sec) {
+            let u = (t_sec - 0.7) / 4.0;
+            let env = if u < 0.15 {
+                let x = (u / 0.15).clamp(0.0, 1.0);
+                1.0 - (1.0 - x).powi(3)
+            } else if u > 0.8 {
+                let x = ((1.0 - u) / 0.2).clamp(0.0, 1.0);
+                1.0 - (x * std::f32::consts::FRAC_PI_2).cos()
+            } else {
+                1.0
+            };
+            let pulse = 0.85 + 0.15 * (age * 1.2).sin();
+            return (env * pulse).clamp(0.0, 1.0);
+        }
+    } else if act_id == astemir::ec_ad_anim::SCULK_EXPLOSION {
+        return (0.88 + 0.12 * (age * 1.6).sin()).clamp(0.0, 1.0);
+    }
+    ((age * 0.06).cos() * 0.35 + 0.45).clamp(0.0, 1.0)
+}
+
+/// Exact 1:1 port of `ObsidiceratopsClient` dynamic lava/ember glow alpha (`ColorComponent$Dynamic.alpha`).
+pub fn obsidiceratops_glow_alpha(m: &Mob) -> f32 {
+    let age = m.age as f32;
+    if m.is_baby() {
+        return (0.84 + 0.16 * (age * 0.08).sin()).clamp(0.0, 1.0);
+    }
+    match m.extra.ints[2] {
+        1 => (0.55 + 0.25 * (age * 0.11).cos()).clamp(0.0, 1.0),
+        2 => 0.0,
+        _ => (0.86 + 0.14 * (age * 0.07).sin()).clamp(0.0, 1.0),
+    }
+}
+
+#[inline]
+fn alpha_white_abgr(alpha: f32) -> u32 {
+    (((alpha.clamp(0.0, 1.0) * 255.0).round() as u32).clamp(1, 255) << 24) | 0x00FF_FFFF
+}
+
+/// Citadel/Alex's Mobs & AstemirLib overlay render layers (`LayerGrizzlyHoney`, `RenderGrizzlyBear.LayerSnow`,
+/// `ADRenderTypes` `translucent_eyes` / `eyes_no_cull` / `eyes_alpha_transparency`, and `BloomPass` glow layers).
 pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
     if let Some(f) = read_registry(|reg| reg.entities.get(&m.kind.id).and_then(|e| e.layers)) {
         return f(m);
@@ -2833,27 +2881,34 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                 color: 0xFFFF_FFFF,
                 full_bright: false,
                 scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: false,
             });
         }
         return out;
     }
     if m.kind.id == "ec_ad:obsidiceratops" {
+        let glow_alpha = obsidiceratops_glow_alpha(m);
         if m.is_baby() {
             out.push(super::render::Layer {
                 model: "ec_ad:obsidiceratops_baby#main".into(),
                 texture: "ec_ad:entity/obsidiceratops_baby_glow".into(),
-                color: 0xFFFF_FFFF,
+                color: alpha_white_abgr(glow_alpha),
                 full_bright: true,
                 scroll: 0.0,
+                bloom_pass: true,
+                translucent_eyes: true,
             });
         } else {
             match m.extra.ints[2] {
                 1 => out.push(super::render::Layer {
                     model: "ec_ad:obsidiceratops#main".into(),
                     texture: "ec_ad:entity/lava_low".into(),
-                    color: 0xFFFF_FFFF,
+                    color: alpha_white_abgr(glow_alpha),
                     full_bright: true,
                     scroll: 0.0,
+                    bloom_pass: true,
+                    translucent_eyes: true,
                 }),
                 2 => out.push(super::render::Layer {
                     model: "ec_ad:obsidiceratops#main".into(),
@@ -2861,25 +2916,32 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                     color: 0xFFFF_FFFF,
                     full_bright: false,
                     scroll: 0.0,
+                    bloom_pass: false,
+                    translucent_eyes: false,
                 }),
                 _ => out.push(super::render::Layer {
                     model: "ec_ad:obsidiceratops#main".into(),
                     texture: "ec_ad:entity/obsidiceratops_glow".into(),
-                    color: 0xFFFF_FFFF,
+                    color: alpha_white_abgr(glow_alpha),
                     full_bright: true,
                     scroll: 0.0,
+                    bloom_pass: true,
+                    translucent_eyes: true,
                 }),
             }
         }
         return out;
     }
     if m.kind.id == "ec_ad:sculksaur" {
+        let glow_alpha = sculksaur_glow_alpha(m);
         out.push(super::render::Layer {
             model: "ec_ad:sculksaur#main".into(),
             texture: "ec_ad:entity/sculksaur_glow".into(),
-            color: 0xFFFF_FFFF,
+            color: alpha_white_abgr(glow_alpha),
             full_bright: true,
             scroll: 0.0,
+            bloom_pass: true,
+            translucent_eyes: true,
         });
         return out;
     }
@@ -2890,6 +2952,8 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
             color: 0xFFFF_FFFF,
             full_bright: false,
             scroll: 0.0,
+            bloom_pass: false,
+            translucent_eyes: false,
         });
         return out;
     }
@@ -2902,6 +2966,8 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                 color: 0xFFFF_FFFF,
                 full_bright: false,
                 scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: false,
             });
         }
         if st.snowy {
@@ -2911,6 +2977,8 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                 color: 0xFFFF_FFFF,
                 full_bright: false,
                 scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: false,
             });
         }
         if m.extra.variant == 4 && m.age % 6 <= 2 {
@@ -2920,6 +2988,8 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                 color: 0x1AFF_FFFF,
                 full_bright: true,
                 scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: false,
             });
         }
         return out;
@@ -5203,5 +5273,30 @@ mod tests {
         let eagle_layers = layers(&eagle);
         assert_eq!(eagle_layers.len(), 1);
         assert_eq!(eagle_layers[0].texture, "alexsmobs:entity/bald_eagle_hood");
+    }
+
+    #[test]
+    fn archies_dynamic_glow_and_bloom_layers_match_java() {
+        let mut sculk = test_mob("ec_ad:sculksaur", Species::Warden, [0.0, 64.0, 0.0], 0.0);
+        sculk.age = 52; // cos(52 * 0.06) ~= -1.0 -> dim idle breathing (~0.10)
+        let idle_alpha = sculksaur_glow_alpha(&sculk);
+        assert!(idle_alpha < 0.25, "idle breath trough: {idle_alpha}");
+        // During SCULK_ROAR at 2.5s (tick 50 inside 0.7s..=4.7s), glow surges bright!
+        sculk.extra.ints[3] = astemir::ec_ad_anim::pack_action(astemir::ec_ad_anim::SCULK_ROAR, 50, 100, 1);
+        let roar_alpha = sculksaur_glow_alpha(&sculk);
+        assert!(roar_alpha >= 0.70, "roar glow surge: {roar_alpha}");
+        let sculk_layers = layers(&sculk);
+        assert_eq!(sculk_layers.len(), 1);
+        assert!(sculk_layers[0].bloom_pass);
+        assert!(sculk_layers[0].translucent_eyes);
+
+        let mut obsidi = test_mob("ec_ad:obsidiceratops", Species::Ravager, [0.0, 64.0, 0.0], 0.0);
+        obsidi.age = 10;
+        obsidi.extra.ints[2] = 0; // NORMAL lava
+        let normal_layers = layers(&obsidi);
+        assert!(normal_layers[0].bloom_pass && normal_layers[0].translucent_eyes);
+        obsidi.extra.ints[2] = 2; // EMPTY lava -> no bloom, non-emissive
+        let empty_layers = layers(&obsidi);
+        assert!(!empty_layers[0].bloom_pass && !empty_layers[0].full_bright);
     }
 }

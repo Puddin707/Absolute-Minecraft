@@ -473,6 +473,7 @@ pub(super) fn loading_frame(hud: &HudBatch) -> Frame<'_> {
         boss_darken: 0.0,
         chunk_fade: 0.0,
         post_effects: horizon_client::post_chain::Request::none(),
+        shockwaves: &[],
         menu_blur: None,
         menu_blur_cache: false,
     }

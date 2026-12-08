@@ -172,6 +172,8 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                     color: crate::mobs::render::abgr(rgb),
                     full_bright: false,
                     scroll: 0.0,
+                    bloom_pass: false,
+                    translucent_eyes: false,
                 });
             }
             if st.dark_eyes && !st.is_rigby {
@@ -181,6 +183,8 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                     color: 0xFFFF_FFFF,
                     full_bright: true,
                     scroll: 0.0,
+                    bloom_pass: false,
+                    translucent_eyes: false,
                 });
             }
         }
@@ -192,6 +196,8 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                     color: 0xFFFF_FFFF,
                     full_bright: false,
                     scroll: 0.0,
+                    bloom_pass: false,
+                    translucent_eyes: false,
                 });
             }
         }
@@ -207,6 +213,8 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 color: 0xFFFF_FFFF,
                 full_bright: true,
                 scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: false,
             });
         }
         _ => {}

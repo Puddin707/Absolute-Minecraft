@@ -975,6 +975,7 @@ fn fixture_frame(hud: &HudBatch) -> Frame<'_> {
         boss_darken: 0.0,
         chunk_fade: 0.0,
         post_effects: client::post_chain::Request::none(),
+        shockwaves: &[],
         menu_blur: None,
     }
 }

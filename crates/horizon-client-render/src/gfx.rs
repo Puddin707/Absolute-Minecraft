@@ -234,6 +234,8 @@ fn static_entity_shader() -> String {
 mod crumbling_tests;
 mod entity_batch;
 mod entity_outline;
+mod vfx_post;
+pub use vfx_post::Shockwave;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod entity_pixel_test;
@@ -267,12 +269,12 @@ mod world_text;
 use cull::occlusion_culling_requested;
 use entity_batch::EntityBatch;
 pub use entity_batch::{
-    ADDITIVE_PARTICLE_OVERLAY, DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY, ENERGY_SWIRL_OVERLAY,
-    FLUID_OVERLAY, OIT_ENTITY, SHADOW_OVERLAY, TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY,
-    TERRAIN_MODEL_CUTOUT_OVERLAY, TERRAIN_MODEL_SOLID_OVERLAY, TEXT_POLYGON_OFFSET_OVERLAY,
-    TRANSLUCENT_GLINT_ITEM_OVERLAY, TRANSLUCENT_ITEM_OVERLAY, TRANSLUCENT_PARTICLE_OVERLAY,
-    WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY, WORLD_TEXT_POLYGON_OFFSET_OVERLAY, is_native_terrain,
-    mark_oit,
+    ADDITIVE_PARTICLE_OVERLAY, BLOOM_ENTITY, DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY,
+    ENERGY_SWIRL_OVERLAY, FLUID_OVERLAY, OIT_ENTITY, SHADOW_OVERLAY,
+    TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY, TERRAIN_MODEL_CUTOUT_OVERLAY, TERRAIN_MODEL_SOLID_OVERLAY,
+    TEXT_POLYGON_OFFSET_OVERLAY, TRANSLUCENT_GLINT_ITEM_OVERLAY, TRANSLUCENT_ITEM_OVERLAY,
+    TRANSLUCENT_PARTICLE_OVERLAY, WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY,
+    WORLD_TEXT_POLYGON_OFFSET_OVERLAY, is_native_terrain, mark_oit,
 };
 use external::{shadow_box, shadow_runs};
 pub use frustum::{Cull, Frusta, JoinedFrusta, ShadowCull};
@@ -1338,6 +1340,8 @@ pub struct Frame<'a> {
     pub chunk_fade: f32,
     /// `GameRenderer.requestedPostEffects`: the chains that run over the world.
     pub post_effects: crate::post_chain::Request<'a>,
+    /// Active 3D world-space shockwave distortions (`gfx/vfx_post.rs`).
+    pub shockwaves: &'a [Shockwave],
 }
 /// One frame of the world border wall (`WorldBorderRenderer.render`).
 #[derive(Clone, Debug)]
@@ -1713,6 +1717,8 @@ pub struct Renderer {
     custom_sky_draws: Vec<crate::custom_sky::Draw>,
     /// The glowing entities' outline (`LevelRenderer.entityOutlineTarget`).
     entity_outline: entity_outline::EntityOutline,
+    /// Modded emissive `BloomPass` and 3D world-space `Shockwave` post-pass (`gfx/vfx_post.rs`).
+    vfx_post: vfx_post::VfxPost,
     panorama: panorama::Panorama,
     /// `RenderPipelines.WORLD_BORDER` and its buffers.
     border_pipeline: wgpu::RenderPipeline,
@@ -4631,6 +4637,11 @@ impl Renderer {
             (&entity_shader, &entity_layout, &entity_vertex),
             overlay_format,
         );
+        let vfx_post = vfx_post::VfxPost::new(
+            &device,
+            (&entity_shader, &entity_layout, &entity_vertex),
+            overlay_format,
+        );
         let panorama = panorama::Panorama::new(&device, frame_format, panorama_faces);
         drop(pipelines_step);
         reuse.finish(generation);
@@ -4777,6 +4788,7 @@ impl Renderer {
             custom_sky,
             custom_sky_draws: Vec::new(),
             entity_outline,
+            vfx_post,
             panorama,
             border_pipeline,
             border_group,
@@ -9949,6 +9961,17 @@ impl Renderer {
             (outline_base, outlined / 4),
             [self.config.width, self.config.height],
         );
+        self.vfx_post.prepare(
+            &self.device,
+            &mut self.uploads,
+            &mut encoder,
+            frame.entities,
+            frame.additive,
+            frame.hand,
+            if frame.title { &[] } else { frame.shockwaves },
+            [self.config.width, self.config.height],
+            self.output.frame.overlay_format,
+        );
         if let Some((rotation, brightness)) = frame.stars {
             self.stars.prepare(
                 &mut self.uploads,
@@ -12100,6 +12123,7 @@ impl Renderer {
                 real: false,
                 hand_drawn: !pack_draws_hand,
                 hand_view_proj,
+                world_view_proj: view_proj,
             };
             let onto = (&view_target, &target_texture, generated);
             fg_made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto);
@@ -12182,6 +12206,7 @@ impl Renderer {
             real: true,
             hand_drawn: !pack_draws_hand,
             hand_view_proj,
+            world_view_proj: view_proj,
         };
         let readback =
             self.draw_overlay(&mut encoder, frame, &view_target, &target_texture, &overlay);
@@ -12600,6 +12625,30 @@ impl Renderer {
         if let Some(hdr) = &self.hdr {
             hdr.begin_staged(&mut self.uploads, encoder, !frame.title);
         }
+        // World-space emissive BloomPass and 3D Shockwave distortion run before the hand pass
+        // clears world depth and before `Hdr::tonemap` (`docs/hdr-passes.md` Step 3).
+        if !frame.title {
+            let window = [self.config.width, self.config.height];
+            let world_depth = if overlay.world_depth {
+                Some(self.depth.as_ref().expect(WINDOW_DEPTH))
+            } else {
+                self.world_post.depth_at(window).filter(|_| overlay.msaa_depth)
+            };
+            self.vfx_post.draw_world(
+                &self.device,
+                &mut self.uploads,
+                encoder,
+                target_texture,
+                view_target,
+                world_depth,
+                &self.entity_group,
+                &self.indices,
+                frame.camera,
+                overlay.world_view_proj,
+                frame.shockwaves,
+                window,
+            );
+        }
         if overlay.hand_quads > 0 {
             let attachments = [Some(wgpu::RenderPassColorAttachment {
                 view: view_target,
@@ -12629,6 +12678,15 @@ impl Renderer {
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
             pass.draw_indexed(0..overlay.hand_quads * 6, overlay.first_hand_vertex, 0..1);
+            drop(pass);
+            if !frame.title {
+                self.vfx_post.draw_hand_bloom(
+                    encoder,
+                    view_target,
+                    &self.hand_group,
+                    &self.indices,
+                );
+            }
         }
         // A native mod's turn after the hand, on the real frame only.
         if overlay.real && !frame.title && native_render::hand_drawn_hooked() {
@@ -13075,6 +13133,8 @@ struct Overlay {
     hand_drawn: bool,
     /// Camera-relative world to clip space for the hand: its own field of view and the bob.
     hand_view_proj: Mat4,
+    /// Unjittered camera-relative world to clip space for 3D post-process effects (Shockwave).
+    world_view_proj: Mat4,
 }
 
 pub(crate) fn world_projection(fov_degrees: f32, aspect: f32, far: f32) -> Mat4 {

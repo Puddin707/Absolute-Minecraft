@@ -152,6 +152,34 @@ pub(crate) struct EcAdCameraShake {
     pub(crate) seed: f32,
 }
 
+/// Active dynamic colored point light (`SculksaurEffects.explosionFinalEvent`:
+/// `ColoredLight.Properties(POINT, entity).color(0.0, 0.5, 0.5).lifetime(40).intensity(20.0).radius(20.0).fadeOut()`).
+#[derive(Clone, Debug)]
+pub(crate) struct EcAdColoredLight {
+    pub(crate) entity_id: Option<u32>,
+    pub(crate) pos: [f64; 3],
+    pub(crate) rgb: u32,
+    pub(crate) radius: f32,
+    pub(crate) intensity: f32,
+    pub(crate) age: f32,
+    pub(crate) lifetime: f32,
+    pub(crate) fade_out: bool,
+}
+
+/// Active 3D world-space shockwave distortion (`SculksaurEffects.explosionFinalEvent`:
+/// `Shockwave.of(entity, 20.0, 3.5, 0.8, 40)`).
+#[derive(Clone, Debug)]
+pub(crate) struct EcAdShockwave {
+    pub(crate) entity_id: Option<u32>,
+    pub(crate) origin: [f64; 3],
+    pub(crate) max_radius: f32,
+    pub(crate) thickness: f32,
+    pub(crate) peak_strength: f32,
+    pub(crate) color: [f32; 3],
+    pub(crate) age: f32,
+    pub(crate) lifetime: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EcAdSpinKind {
     ChorusScythe,
@@ -163,8 +191,14 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) anim: HashMap<u32, AnimProgress>,
     pub(crate) mob_ai: HashMap<u32, EcAdMobAi>,
     pub(crate) shakes: Vec<EcAdCameraShake>,
+    /// Active colored dynamic lights (fed into Horizon's GPU `colored_lights` pipeline).
+    pub(crate) colored_lights: Vec<EcAdColoredLight>,
+    /// Active 3D shockwave post-process waves (fed into `gfx/vfx_post.rs` `shockwave_pass`).
+    pub(crate) shockwaves: Vec<EcAdShockwave>,
     /// Tracks each mob's last seen `ec_ad_anim` action id so client-side `ShakeUtil` triggers once on edge.
     pub(crate) seen_shake_actions: HashMap<u32, u8>,
+    /// Tracks each Sculksaur's last `SCULK_EXPLOSION` action sequence that triggered `explosionFinalEvent` (`4.68s`).
+    pub(crate) seen_explosion_burst: HashMap<u32, u8>,
     /// Tracks each mob's last seen `ec_ad_anim` action id so Bedrock particle emitters trigger once on edge.
     pub(crate) seen_particle_actions: HashMap<u32, u8>,
     /// Tracks dead Sculksaurs that have already emitted their death Bedrock particle burst.
@@ -717,16 +751,30 @@ impl horizon_client_render::block_entity_render::ModBlockEntityRenderer for Dino
         } else {
             0.0
         };
-        let _ = ctx.emit_astemir_model(
-            &self.model,
-            sprite,
-            &|_name, pose| {
-                pose[5] += wobble;
-            },
-            0xFFFF_FFFF,
-            false,
-            self.glow,
-        );
+        // `DinoEggClient.setupObsidiceratops`: emissive layer uses `PostRenderType.MODEL_UNLIT` + `BloomPass`.
+        let _ = if self.glow.is_some() {
+            ctx.emit_astemir_model_bloom(
+                &self.model,
+                sprite,
+                &|_name, pose| {
+                    pose[5] += wobble;
+                },
+                0xFFFF_FFFF,
+                false,
+                self.glow,
+            )
+        } else {
+            ctx.emit_astemir_model(
+                &self.model,
+                sprite,
+                &|_name, pose| {
+                    pose[5] += wobble;
+                },
+                0xFFFF_FFFF,
+                false,
+                None,
+            )
+        };
     }
 }
 
@@ -9441,9 +9489,6 @@ impl Game<'_> {
                     ("ec_ad:sculksaur", ec_ad_anim::SCULK_ROAR) => {
                         triggers.push((2, at, 32.0, 1.25, 30.0));
                     }
-                    ("ec_ad:sculksaur", ec_ad_anim::SCULK_EXPLOSION) => {
-                        triggers.push((3, at, 30.0, 1.2, 18.0));
-                    }
                     (
                         "ec_ad:sculksaur",
                         ec_ad_anim::SCULK_ATTACK
@@ -9453,6 +9498,50 @@ impl Game<'_> {
                         triggers.push((1, at, 22.0, 1.05, 14.0));
                     }
                     _ => {}
+                }
+            }
+            // `SculksaurEffects.explosionFinalEvent` at `4.68s` (tick 93-94) of `SCULK_EXPLOSION`:
+            // spawns `ColoredLight` (POINT, cyan-teal, radius 20, lifetime 40t, fadeOut),
+            // 3D `Shockwave` (`radius=20, thickness=3.5, strength=0.8, lifetime=40t`), and `shakeExplosion`.
+            if m.kind.id == "ec_ad:sculksaur" {
+                let (exp_id, exp_tick, _, exp_seq) = ec_ad_anim::unpack_action(m.extra.ints[3]);
+                if exp_id == ec_ad_anim::SCULK_EXPLOSION && exp_tick >= 93 {
+                    let already = self
+                        .archies_dinosaurs
+                        .seen_explosion_burst
+                        .get(&m.id)
+                        .copied()
+                        == Some(exp_seq);
+                    if !already {
+                        self.archies_dinosaurs
+                            .seen_explosion_burst
+                            .insert(m.id, exp_seq);
+                        let burst_at = [m.position.x, m.position.y + 1.5, m.position.z];
+                        triggers.push((3, burst_at, 20.0, 1.2, 18.0));
+                        self.archies_dinosaurs
+                            .colored_lights
+                            .push(EcAdColoredLight {
+                                entity_id: Some(m.id),
+                                pos: burst_at,
+                                // Java `color(0.0, 0.5, 0.5)` boosted by `intensity(20.0)` -> vivid Sculk cyan-teal.
+                                rgb: 0x00D8D8,
+                                radius: 20.0,
+                                intensity: 1.85,
+                                age: 0.0,
+                                lifetime: 40.0,
+                                fade_out: true,
+                            });
+                        self.archies_dinosaurs.shockwaves.push(EcAdShockwave {
+                            entity_id: Some(m.id),
+                            origin: burst_at,
+                            max_radius: 20.0,
+                            thickness: 3.5,
+                            peak_strength: 0.8,
+                            color: [0.0, 0.78, 0.85],
+                            age: 0.0,
+                            lifetime: 40.0,
+                        });
+                    }
                 }
             }
             // Rhythmic `ShakeUtil.shakeStep` footsteps when giant dinosaurs stride on solid ground.
@@ -9475,6 +9564,9 @@ impl Game<'_> {
         self.archies_dinosaurs
             .seen_shake_actions
             .retain(|id, _| live_ids.contains(id));
+        self.archies_dinosaurs
+            .seen_explosion_burst
+            .retain(|id, _| live_ids.contains(id));
         for (kind, at, radius, val, dur) in triggers {
             match kind {
                 0 => self.shake_ec_ad_step(at, val),
@@ -9483,7 +9575,68 @@ impl Game<'_> {
                 _ => self.shake_ec_ad_explosion(at, radius, val),
             }
         }
+        // Advance active `ColoredLight` & 3D `Shockwave` timers, tracking live entity positions.
+        for light in &mut self.archies_dinosaurs.colored_lights {
+            light.age += 1.0;
+            if let Some(eid) = light.entity_id
+                && let Some(mob) = self.mobs.iter().find(|m| m.id == eid)
+            {
+                light.pos = [mob.position.x, mob.position.y + 1.5, mob.position.z];
+            }
+        }
+        self.archies_dinosaurs
+            .colored_lights
+            .retain(|l| l.age < l.lifetime);
+        for wave in &mut self.archies_dinosaurs.shockwaves {
+            wave.age += 1.0;
+            if let Some(eid) = wave.entity_id
+                && let Some(mob) = self.mobs.iter().find(|m| m.id == eid)
+            {
+                wave.origin = [mob.position.x, mob.position.y + 1.5, mob.position.z];
+            }
+        }
+        self.archies_dinosaurs
+            .shockwaves
+            .retain(|w| w.age < w.lifetime);
         self.tick_ec_ad_bedrock_particles();
+    }
+
+    /// Feeds active `SculksaurEffects` dynamic `ColoredLight`s into Horizon's GPU `colored_lights` pipeline.
+    pub(in crate::game) fn collect_ec_ad_colored_lights(
+        &self,
+        alpha: f64,
+        out: &mut Vec<mod_api::ColoredLight>,
+    ) {
+        for l in &self.archies_dinosaurs.colored_lights {
+            let t = ((l.age + alpha as f32) / l.lifetime.max(1.0)).clamp(0.0, 1.0);
+            let fade = if l.fade_out { 1.0 - t } else { 1.0 };
+            let intensity = l.intensity * fade;
+            if intensity > 0.01 {
+                out.push(mod_api::ColoredLight::new(l.pos, l.rgb, l.radius, intensity));
+            }
+        }
+    }
+
+    /// Collects active 3D world-space `Shockwave` passes (`SculksaurEffects.explosionFinalEvent` -> `shockwave_pass`).
+    pub(in crate::game) fn collect_ec_ad_shockwaves(
+        &self,
+        alpha: f64,
+    ) -> Vec<horizon_client::gfx::Shockwave> {
+        self.archies_dinosaurs
+            .shockwaves
+            .iter()
+            .filter_map(|w| {
+                let t = ((w.age + alpha as f32) / w.lifetime.max(1.0)).clamp(0.0, 1.0);
+                let strength = w.peak_strength * (1.0 - t).powf(0.7);
+                (strength > 0.01).then_some(horizon_client::gfx::Shockwave {
+                    origin: w.origin,
+                    radius: 0.5 + t * (w.max_radius - 0.5),
+                    thickness: w.thickness,
+                    strength,
+                    color: w.color,
+                })
+            })
+            .collect()
     }
 
     /// Starts a timed 3D attachable animation clip (e.g., Lush Mace / Chorus Scythe spin or Bow release).

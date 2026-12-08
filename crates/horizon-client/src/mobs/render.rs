@@ -119,6 +119,10 @@ pub struct Layer {
     pub full_bright: bool,
     /// `RenderTypes.breezeWind`: the texture scrolls with the entity's age.
     pub scroll: f32,
+    /// AstemirLib `PostRenderType.MODEL_UNLIT` + `BloomPass`: routes quads through `gfx/vfx_post.rs`.
+    pub bloom_pass: bool,
+    /// `ADRenderTypes`: `translucent_eyes` / `eyes_no_cull` / `eyes_alpha_transparency`.
+    pub translucent_eyes: bool,
 }
 /// DyeColor.getTextureDiffuseColor (RGB).
 pub const DYE: [u32; 16] = [
@@ -606,6 +610,8 @@ pub fn layers(m: &Mob, age: f32, worn: &WornArmor) -> Vec<Layer> {
             color,
             full_bright,
             scroll: 0.0,
+            bloom_pass: false,
+            translucent_eyes: false,
         })
     }
     match m.species() {
@@ -692,6 +698,8 @@ pub fn layers(m: &Mob, age: f32, worn: &WornArmor) -> Vec<Layer> {
                 color: white,
                 full_bright: false,
                 scroll: scroll_offset(age, BREEZE_WIND_SCROLL),
+                bloom_pass: false,
+                translucent_eyes: false,
             });
             push(
                 &mut v,
@@ -1012,6 +1020,8 @@ fn humanoid_armor(m: &Mob, worn: &WornArmor, v: &mut Vec<Layer>) {
                 color: armor_tint(*undyed, stack),
                 full_bright: false,
                 scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: false,
             });
         }
     }
@@ -1971,6 +1981,8 @@ pub fn drawn_textures(m: &Mob, data: &MobData, worn: &WornArmor) -> Vec<String> 
                 color: 0,
                 full_bright: true,
                 scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: false,
             });
         }
     }
@@ -2217,6 +2229,8 @@ fn render_visible(
                     color: ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | 0x00FF_FFFF,
                     full_bright: true,
                     scroll: 0.0,
+                    bloom_pass: false,
+                    translucent_eyes: false,
                 });
             }
         }
@@ -2242,8 +2256,10 @@ fn render_visible(
                 && all_layers.iter().all(|layer| {
                     // With improved transparency off, a translucent layer's tag
                     // is the only difference from a plain draw.
-                    (skin.models.tagged && (eyes_layer(m, layer) || !layer.full_bright)
-                        || !layer.full_bright && !translucent_layer(m, layer))
+                    !layer.bloom_pass
+                        && !layer.translucent_eyes
+                        && (skin.models.tagged && (eyes_layer(m, layer) || !layer.full_bright)
+                            || !layer.full_bright && !translucent_layer(m, layer))
                         && cem.layer(&layer.model).is_none()
                         && m.kind
                             .layer(&layer.model)
@@ -2499,6 +2515,21 @@ fn render_visible(
             for vertex in &mut out[start..] {
                 vertex.normal = [0; 4];
                 vertex.layer |= u32::from(EYES_TIER) << 16;
+            }
+        }
+        // `ADRenderTypes` (`translucent_eyes`, `eyes_no_cull`, `eyes_alpha_transparency`):
+        // unculled full-bright emissive translucent layer.
+        if layer.translucent_eyes {
+            for vertex in &mut out[start..] {
+                vertex.normal = [0; 4];
+                vertex.layer |= crate::gfx::OIT_ENTITY | (u32::from(EYES_TIER) << 16);
+            }
+        }
+        // AstemirLib `PostRenderType.MODEL_UNLIT` + `BloomPass`: route quads through `gfx/vfx_post.rs`.
+        if layer.bloom_pass {
+            for vertex in &mut out[start..] {
+                vertex.normal = [0; 4];
+                vertex.layer |= crate::gfx::BLOOM_ENTITY | (u32::from(EYES_TIER) << 16);
             }
         }
         // The warden's heart and spots shine too, by how far their layers have faded in.

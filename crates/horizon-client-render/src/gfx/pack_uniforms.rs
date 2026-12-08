@@ -2796,6 +2796,7 @@ pub(super) mod initial_history_tests {
             menu_blur_cache: false,
             chunk_fade: 0.0,
             post_effects: crate::post_chain::Request::none(),
+        shockwaves: &[],
         }
     }
 }

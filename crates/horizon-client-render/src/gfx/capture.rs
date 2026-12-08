@@ -587,6 +587,7 @@ impl Scene {
             boss_darken: f.boss_darken,
             chunk_fade: 0.0,
             post_effects: crate::post_chain::Request::none(),
+        shockwaves: &[],
             menu_blur: None,
             menu_blur_cache: false,
         }

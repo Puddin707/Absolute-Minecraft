@@ -929,7 +929,40 @@ def build_smart_ai_brief(
                 if mp.get("has_rust_ai") and mp.get("ai_total_count", 0) > mp.get("ai_ported_count", 0):
                     miss_g = [x["goal"] for x in (mp.get("ai_parity") or []) if not x["ported"]]
                     out.append(f"- `{meid}` ({mp['ai_ported_count']}/{mp['ai_total_count']}): thiếu `{', '.join(miss_g)}`")
+        elif target_id == "shader_vfx":
+            vfx_list = bp_pil.get("shader_vfx") or []
+            out.append("## Danh sách Shader, Post-Process, Ánh sáng động & VFX (Java ↔ Horizon)")
+            for vx in vfx_list:
+                st = vx.get("rust_status") or "missing"
+                badge = {"pass": "✅ ĐÃ CÓ", "partial": "🟡 MỚI MỘT PHẦN", "missing": "❌ CHƯA CÓ"}.get(st, st)
+                out.append(f"- [{badge}] {vx.get('icon', '✨')} **{vx.get('kind_label')}** — `{vx.get('class')}` (target: `{vx.get('target')}`)")
+                out.append(f"  - Java API: `{vx.get('api')}`" + (f" · params: `{vx.get('params')}`" if vx.get("params") else ""))
+                if vx.get("rust_note"):
+                    out.append(f"  - Hiện trạng Horizon: {vx['rust_note']}")
+                if st != "pass" and vx.get("horizon_hint"):
+                    out.append(f"  - Gợi ý kỹ thuật Horizon: {vx['horizon_hint']}")
+            out.append("")
+            out.append("### Tài liệu & Đường ống sẵn có trong Horizon")
+            out.append("- Dynamic Colored Lights (GPU ready): `crates/horizon-client-render/src/dynamic_light.rs`, `crates/horizon-client/src/game/modding/native_visuals.rs`")
+            out.append("- Post-Process Chains & HDR rules: `crates/horizon-client-render/src/post_chain.rs`, `docs/hdr-passes.md`")
+            out.append("- Model Emissive / Dynamic Glow Alpha: `crates/horizon-client/src/mobs/citadel.rs`")
         out.append("\nHãy đối chiếu mã nguồn Java tương ứng trong `.local/` và port chuẩn 1:1 sang Horizon Rust / JSON 26.3.")
+        return "\n".join(out)
+
+    # Focused Single Shader/VFX Item Brief (`type=vfx`)
+    if target_type == "vfx":
+        vfx_list = bp_pil.get("shader_vfx") or []
+        vx = next((x for x in vfx_list if x.get("id") == target_id or x.get("class") == target_id), None)
+        out.append(f"# AI Shader & VFX Port Brief — `{target_id}` ({mod_name})")
+        out.append(f"- **Target Rust files**: `{', '.join(mod_cfg.get('rust_files') or [])}`")
+        if vx:
+            out.append(f"- **Loại hiệu ứng**: {vx.get('icon', '✨')} {vx.get('kind_label')}")
+            out.append(f"- **Java Class / File**: `{vx.get('class')}` (`{vx.get('file')}`)")
+            out.append(f"- **Target**: `{vx.get('target')}`")
+            out.append(f"- **Java API**: `{vx.get('api')}`" + (f" · params: `{vx.get('params')}`" if vx.get("params") else ""))
+            out.append(f"- **Hiện trạng Horizon**: `{vx.get('rust_status')}` — {vx.get('rust_note')}")
+            out.append(f"- **Gợi ý kỹ thuật Horizon**: {vx.get('horizon_hint')}")
+        out.append("\nHãy bung đúng mã Java/bytecode của class trên trong `.local/` và port chuẩn 1:1 sang Horizon Rust / WGSL (tuân thủ `docs/hdr-passes.md` nếu là pass hậu kỳ).")
         return "\n".join(out)
 
     # Focused Missing-AI-Goals Brief for a single Mob (`type=mob_ai`)

@@ -397,15 +397,16 @@ DASHBOARD_HTML_V5 = r"""<!DOCTYPE html>
   <div id="mpBody"></div>
 </dialog>
 
-<!-- V8.0 Mixin Injection Map, Event Hooks & Config Keys Inspector Modal -->
-<dialog id="hooksDlg" style="max-width:860px">
+<!-- V8.0/V9.5 Mixin Injection Map, Event Hooks, Config Keys & Shader/VFX Inspector Modal -->
+<dialog id="hooksDlg" style="max-width:900px">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
-    <strong id="hkTitle" style="font-size:15px">⚡ Bản đồ Mixin, Event Hooks &amp; Config Java</strong>
+    <strong id="hkTitle" style="font-size:15px">⚡ Bản đồ Mixin, Event Hooks, Config &amp; Shader/VFX Java</strong>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <button id="hkTabVfx" class="mini" onclick="renderHooksModal('vfx')">✨ Shader &amp; VFX</button>
       <button id="hkTabMix" class="mini primary" onclick="renderHooksModal('mixins')">🧩 Mixins</button>
       <button id="hkTabEv" class="mini" onclick="renderHooksModal('events')">⚡ Event Hooks</button>
       <button id="hkTabCfg" class="mini" onclick="renderHooksModal('config')">⚙️ Config Keys</button>
-      <input id="hkSearch" type="text" placeholder="Lọc class, target, method..." oninput="renderHooksModal(HOOKS_TAB)" style="width:180px">
+      <input id="hkSearch" type="text" placeholder="Lọc class, shader, target..." oninput="renderHooksModal(HOOKS_TAB)" style="width:180px">
       <button class="mini" onclick="document.getElementById('hooksDlg').close()">✕ Đóng</button>
     </div>
   </div>
@@ -636,6 +637,7 @@ const CAT_VI = {
   timings: '⏱ Thời gian đòn',
   physics: '🧱 Vật lý',
   textures: '🖼️ Ảnh & Model',
+  shaders: '✨ Shader & VFX',
   particles: '✨ Hạt (Particle)',
   sounds: '🔊 Âm thanh',
   entities: '🦕 Quái / Mob',
@@ -933,7 +935,8 @@ function renderPillarsPanel() {
   const mxCnt = (REPORT && REPORT.mixin_map || []).length;
   const evCnt = (REPORT && REPORT.event_handlers || []).length;
   const cfgCnt = (REPORT && REPORT.config_entries || []).length;
-  if (ACTIVE_TAB !== 'logic' || (!rows.length && !mxCnt && !evCnt && !cfgCnt)) {
+  const vfxCnt = (REPORT && REPORT.shader_vfx || []).length;
+  if (ACTIVE_TAB !== 'logic' || (!rows.length && !mxCnt && !evCnt && !cfgCnt && !vfxCnt)) {
     el.style.display = 'none';
     return;
   }
@@ -944,6 +947,9 @@ function renderPillarsPanel() {
     const missHtml = (p.missing && p.missing.length)
       ? `<div class="pillar-miss">Thiếu: ${esc(p.missing.slice(0, 5).join(', '))}${p.missing.length > 5 ? ` (+${p.missing.length - 5})` : ''}</div>`
       : `<div style="font-size:11px;color:#86efac">✅ Đã đối chiếu đầy đủ trong Horizon!</div>`;
+    const extraBtn = p.id === 'shader_vfx'
+      ? `<button class="mini" onclick="openHooksModal('vfx')">🔎 Soi chi tiết VFX</button>`
+      : '';
     return `
       <div class="pillar-card ${cls}">
         <div class="pillar-top">
@@ -953,17 +959,19 @@ function renderPillarsPanel() {
         <div class="bar" style="height:6px"><div class="bar-pass" style="width:${Math.max(0, Math.min(100, p.pct))}%;background:${col}"></div></div>
         <div class="pillar-det">${esc(p.detail || '')}</div>
         ${missHtml}
-        <div style="display:flex;justify-content:flex-end;margin-top:auto">
+        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:auto">
+          ${extraBtn}
           <button class="mini" onclick="copyPillarBrief(${idx})">🤖 Copy Brief trụ cột này</button>
         </div>
       </div>`;
   }).join('');
   const quickBtns = [];
-  if (mxCnt || evCnt) quickBtns.push(`<button class="mini primary" onclick="openHooksModal('${mxCnt ? 'mixins' : 'events'}')">⚡ Bản đồ Mixin (${mxCnt}) &amp; Event (${evCnt})</button>`);
+  if (vfxCnt) quickBtns.push(`<button class="mini primary" onclick="openHooksModal('vfx')">✨ Bản đồ Shader &amp; VFX (${vfxCnt})</button>`);
+  if (mxCnt || evCnt) quickBtns.push(`<button class="mini ${vfxCnt ? '' : 'primary'}" onclick="openHooksModal('${mxCnt ? 'mixins' : 'events'}')">⚡ Bản đồ Mixin (${mxCnt}) &amp; Event (${evCnt})</button>`);
   if (cfgCnt) quickBtns.push(`<button class="mini" onclick="openHooksModal('config')">⚙️ Xem Config Keys (${cfgCnt})</button>`);
   el.innerHTML = `
     <div class="pillars-head">
-      <strong style="font-size:13.5px">🏛️ Ma trận 13 Trụ cột Hệ thống (gồm Đối chiếu AI Goals Java ↔ Rust — ${rows.length} nhóm có trong mod này)</strong>
+      <strong style="font-size:13.5px">🏛️ Ma trận 14 Trụ cột Hệ thống (gồm AI Goals + Shader/Post-Process/VFX — ${rows.length} nhóm có trong mod này)</strong>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${quickBtns.join('')}</div>
     </div>
     <div class="pillars-grid">${cards}</div>`;
@@ -988,18 +996,55 @@ function renderHooksModal(tab) {
   HOOKS_TAB = tab || 'mixins';
   if (!REPORT) return;
   const q = (document.getElementById('hkSearch').value || '').trim().toLowerCase();
+  const vfx = REPORT.shader_vfx || [];
   const mix = REPORT.mixin_map || [];
   const evs = REPORT.event_handlers || [];
   const cfgs = REPORT.config_entries || [];
+  document.getElementById('hkTabVfx').className = 'mini ' + (HOOKS_TAB === 'vfx' ? 'primary' : '');
   document.getElementById('hkTabMix').className = 'mini ' + (HOOKS_TAB === 'mixins' ? 'primary' : '');
   document.getElementById('hkTabEv').className = 'mini ' + (HOOKS_TAB === 'events' ? 'primary' : '');
   document.getElementById('hkTabCfg').className = 'mini ' + (HOOKS_TAB === 'config' ? 'primary' : '');
+  document.getElementById('hkTabVfx').textContent = `✨ Shader & VFX (${vfx.length})`;
   document.getElementById('hkTabMix').textContent = `🧩 Mixins (${mix.length})`;
   document.getElementById('hkTabEv').textContent = `⚡ Event Hooks (${evs.length})`;
   document.getElementById('hkTabCfg').textContent = `⚙️ Config Keys (${cfgs.length})`;
 
   const body = document.getElementById('hkBody');
-  if (HOOKS_TAB === 'mixins') {
+  if (HOOKS_TAB === 'vfx') {
+    const arr = vfx.filter(v => !q || JSON.stringify(v).toLowerCase().includes(q));
+    const passCnt = vfx.filter(v => v.rust_status === 'pass').length;
+    const partCnt = vfx.filter(v => v.rust_status === 'partial').length;
+    const missCnt = vfx.length - passCnt - partCnt;
+    document.getElementById('hkSummary').textContent = `Hiển thị ${arr.length}/${vfx.length} hiệu ứng Shader/Post-Process/Ánh sáng động/VFX trong Java — ✅ Đã nối: ${passCnt} · 🟡 Một phần: ${partCnt} · ❌ Chưa có: ${missCnt}.`;
+    body.innerHTML = arr.length ? arr.map(v => {
+      const stCls = v.rust_status === 'pass' ? 'b-pass' : (v.rust_status === 'partial' ? 'b-warn' : 'b-fail');
+      const stTxt = v.rust_status === 'pass' ? '✅ Đã nối' : (v.rust_status === 'partial' ? '🟡 Một phần' : '❌ Chưa có');
+      const rdyTxt = v.horizon_ready === 'pipeline_ready'
+        ? '<span class="prof-tag" style="color:#86efac">🟢 GPU Pipeline sẵn sàng</span>'
+        : (v.horizon_ready === 'rust_api_ready'
+            ? '<span class="prof-tag" style="color:#93c5fd">🟢 Làm thẳng Rust</span>'
+            : '<span class="prof-tag" style="color:#d8b4fe">🟣 Cần WGSL pass</span>');
+      return `
+        <div class="prof-sec" style="margin-bottom:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px">
+            <span>
+              <span class="badge ${stCls}" style="margin-right:6px">${stTxt}</span>
+              <strong>${esc(v.icon || '✨')} ${esc(v.kind_label || v.kind)}</strong>
+              <span style="color:var(--accent);margin-left:6px"><code>${esc(v.class)}</code></span>
+              <span style="color:var(--muted);font-size:11px;margin-left:4px">(${esc(v.target)})</span>
+            </span>
+            <div style="display:flex;gap:5px;align-items:center">
+              ${rdyTxt}
+              <button class="mini" onclick="document.getElementById('hooksDlg').close();openCodeInspector('java','class:${esc(v.class)}')">📄 Java</button>
+              <button class="mini good" onclick="copyContentBrief('vfx','${esc(v.id)}')">🤖 VFX Brief</button>
+            </div>
+          </div>
+          <div style="font-size:11.5px;color:#cbd5e1"><b>Java API:</b> <code>${esc(v.api || '')}</code>${v.params ? ` · <b>Params:</b> <code>${esc(v.params)}</code>` : ''}</div>
+          <div style="font-size:11.5px;color:${v.rust_status === 'pass' ? '#86efac' : '#fde68a'};margin-top:3px"><b>Horizon:</b> ${esc(v.rust_note || '')}</div>
+          ${v.rust_status !== 'pass' && v.horizon_hint ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">💡 ${esc(v.horizon_hint)}</div>` : ''}
+        </div>`;
+    }).join('') : '<div class="empty">Không có hiệu ứng Shader / VFX nào khớp bộ lọc.</div>';
+  } else if (HOOKS_TAB === 'mixins') {
     const arr = mix.filter(m => !q || JSON.stringify(m).toLowerCase().includes(q));
     document.getElementById('hkSummary').textContent = `Hiển thị ${arr.length}/${mix.length} Mixin — mỗi mục cho thấy chính xác class Vanilla & hàm nào bị mod móc vào.`;
     body.innerHTML = arr.length ? arr.map(m => {
@@ -1889,7 +1934,7 @@ async function runScaffold() {
 }
 async function runSelfTest() {
   const dlg = document.getElementById('selfTestDlg');
-  document.getElementById('stSummary').textContent = '⏳ Đang chạy 51 bài kiểm thử (1 sạch + 50 kiểm chứng Live Game/Pack Gen/vi_vn/Snapshot/AI Parity/13-Pillar/3D)...';
+  document.getElementById('stSummary').textContent = '⏳ Đang chạy 52 bài kiểm thử (1 sạch + 51 kiểm chứng Shader/VFX/Live Game/Pack Gen/vi_vn/Snapshot/AI Parity/14-Pillar/3D)...';
   document.getElementById('stList').innerHTML = '';
   dlg.showModal();
   const res = await fetch('/api/selftest');
