@@ -3248,10 +3248,14 @@ def build_visual_catalog(
                 if cand in j_pngs:
                     s_ico = _aurl("java", f"{cand.split('/', 1)[0]}/textures/{cand.split('/', 1)[1]}")
                     break
+            slot_json_ported = bool(
+                hdir
+                and any((hdir / "data" / ns / "curios" / "slots" / f"{sid}.json").is_file() for ns in namespaces)
+            )
             extras_out.append({
                 "id": f"slot:{sid}",
                 "name": f"Curio Slot: {sid.title()}",
-                "ported": (sid.lower() in rust_low_cat),
+                "ported": (sid.lower() in rust_low_cat) or slot_json_ported,
                 "icon": s_ico,
                 "meta": f"size={sinfo.get('size', 1)} · cosmetic={'yes' if sinfo.get('add_cosmetic') else 'no'}",
                 "kind": "extra",
@@ -3262,10 +3266,11 @@ def build_visual_catalog(
                 ab_ico = _aurl("horizon", f"{primary_ns}/textures/abilities/{ab}.png")
             elif f"{primary_ns}/abilities/{ab}.png" in j_pngs:
                 ab_ico = _aurl("java", f"{primary_ns}/textures/abilities/{ab}.png")
+            ab_low = ab.lower()
             extras_out.append({
                 "id": f"ability:{ab}",
                 "name": ab.replace("_", " ").title(),
-                "ported": (ab.lower() in rust_low_cat),
+                "ported": (ab_low in rust_low_cat) or (ab_low.replace("_", "") in rust_low_cat),
                 "icon": ab_ico,
                 "meta": "Kỹ năng / Ability",
                 "kind": "extra",
