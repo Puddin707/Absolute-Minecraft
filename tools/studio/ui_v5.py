@@ -2491,9 +2491,15 @@ function _renderFrame(ts) {
   let gearRootXform = null;
   if (showPlayer) {
     const fmtLow = (M3D.model.format || '').toLowerCase();
-    if (fmtLow.startsWith('attachable') && rightArmMat) {
-      if (pAnim || (M3D.animName && M3D.animName.startsWith('[Player] '))) {
-        gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(0, -10, -2));
+    const isDualAttach = !!(M3D.boneMap['root_main_hand'] || M3D.boneMap['off_hand_theri_claws']);
+    if (fmtLow.startsWith('attachable') && rightArmMat && !isDualAttach) {
+      let anchorBone = M3D.model.bones.find(b => b._batches && b._batches.length && !M3D.hiddenBones.has(b.name));
+      if (anchorBone) {
+        const ast = getBoneState(anchorBone.name);
+        const ax = ast.mat[12] || 0, ay = ast.mat[13] || 0, az = ast.mat[14] || 0;
+        gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(-1 - ax, -9 - ay, -az));
+      } else {
+        gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(-1, -9, 0));
       }
     }
   }
