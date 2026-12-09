@@ -1817,8 +1817,8 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         _add_box("leftLeg", 0, 16, -2.0, 0.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
         _add_box("rightLeg", 0, 0, -2.0, 0.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
     if "createArms(" in body or "createSleevedArms(" in body:
-        _add_box("leftArm", 0, 16, -1.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
-        _add_box("rightArm", 0, 0, -3.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
+        _add_box("base_leftArm", 0, 16, -1.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
+        _add_box("base_rightArm", 0, 0, -3.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
 
     # 1. Scan `addOrReplaceChild("bone", builderExpr, PartPose...)` for inline CubeListBuilders + PartPoses
     bone_parent_hint: dict[str, str] = {}
@@ -1913,9 +1913,17 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         return None
 
     # Anchor each bone to its exact Mojang HumanoidModel pivot in Blockbench Y-up space (feet=0, waist=12, top=32).
-    uses_empty_arms = "createEmptyArms(" in body or mname in ("createBracelet", "createPocketPiston", "createClaws")
+    uses_empty_arms = (
+        "createEmptyArms(" in body
+        or "createSleevedArms(" in body
+        or mname in ("createBracelet", "createPocketPiston", "createClaws", "createGoldenHook", "createPickaxeHeater")
+    )
 
     def _humanoid_anchor(bn: str) -> tuple[float, float, float]:
+        if bn == "base_leftArm":
+            return (5.0, 22.0, 0.0)
+        if bn == "base_rightArm":
+            return (-5.0, 22.0, 0.0)
         ph = (bone_parent_hint.get(bn) or "").lower()
         low = ph if any(k in ph for k in ("leg", "arm")) else bn.lower()
         if "rightleg" in low or "right_leg" in low:
