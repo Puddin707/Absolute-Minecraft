@@ -445,6 +445,10 @@ DASHBOARD_HTML_V5 = r"""<!DOCTYPE html>
       <div class="m3d-box" id="m3dAnimBox">
         <h4>🎬 Animation &amp; Hiển thị</h4>
         <select id="m3dAnimSel" style="width:100%;margin-bottom:6px" onchange="m3dSelectAnim(this.value)"></select>
+        <div id="m3dPlayerAnimRow" style="display:none;margin-bottom:6px">
+          <div style="font-size:11px;color:#93c5fd;margin-bottom:3px">🏃 Animation Player đi kèm (kết hợp)</div>
+          <select id="m3dPlayerAnimSel" style="width:100%" onchange="m3dSelectPlayerAnim(this.value)"></select>
+        </div>
         <div style="display:flex;gap:6px;align-items:center;margin-bottom:5px">
           <button class="mini primary" id="m3dPlayBtn" onclick="m3dTogglePlay()">⏸ Dừng</button>
           <span id="m3dTimeLbl" style="font-family:monospace;font-size:11px;color:var(--muted)">0.00s</span>
@@ -2344,11 +2348,17 @@ function _renderFrame(ts) {
   const dt = M3D.lastTs ? Math.min(0.1, (ts - M3D.lastTs) / 1000) : 0;
   M3D.lastTs = ts;
 
-  const anim = M3D.animName ? (M3D.model.animations || {})[M3D.animName] : null;
-  if (anim && anim.length > 0 && M3D.playing) {
-    M3D.animTime = (M3D.animTime + dt) % anim.length;
-    document.getElementById('m3dScrub').value = Math.round(100 * M3D.animTime / anim.length);
-    document.getElementById('m3dTimeLbl').textContent = `${M3D.animTime.toFixed(2)}s (${Math.round(M3D.animTime*20)}t/${Math.round(anim.length*20)}t)`;
+  const anims = (M3D.model && M3D.model.animations) || {};
+  const anim = M3D.animName ? anims[M3D.animName] : null;
+  const pAnim = M3D.playerAnimName ? anims[M3D.playerAnimName] : null;
+  const aLen = Math.max(
+    anim ? (Number(anim.length) || 0) : 0,
+    pAnim ? (Number(pAnim.length) || 0) : 0
+  );
+  if (aLen > 0 && M3D.playing) {
+    M3D.animTime = (M3D.animTime + dt) % aLen;
+    document.getElementById('m3dScrub').value = Math.round(100 * M3D.animTime / aLen);
+    document.getElementById('m3dTimeLbl').textContent = `${M3D.animTime.toFixed(2)}s (${Math.round(M3D.animTime*20)}t/${Math.round(aLen*20)}t)`;
   }
   if (document.getElementById('m3dAutoRot').checked && !M3D.dragging) M3D.yaw += dt * 0.48;
 
@@ -2452,10 +2462,12 @@ function _renderFrame(ts) {
     gl.uniform1f(uUseTex, 0.0);
     for (const pp of M3D._playerParts) {
       let pm = _mat4Trans(pp.piv[0], pp.piv[1], pp.piv[2]);
-      const tr = anim && anim.bones ? anim.bones[pp.animKey] : null;
+      const pSrc = pAnim || anim;
+      const pT = pSrc && pSrc.length ? (M3D.animTime % (Number(pSrc.length) || 1.0)) : M3D.animTime;
+      const tr = pSrc && pSrc.bones ? pSrc.bones[pp.animKey] : null;
       if (tr) {
-        const ap = _sampleTrack(tr.position, M3D.animTime, 0);
-        const ar = _sampleTrack(tr.rotation, M3D.animTime, 0);
+        const ap = _sampleTrack(tr.position, pT, 0);
+        const ar = _sampleTrack(tr.rotation, pT, 0);
         if (ap) pm = _mat4Mul(pm, _mat4Trans(ap[0], ap[1], ap[2]));
         if (ar) {
           if (ar[2]) pm = _mat4Mul(pm, _mat4RotZ(ar[2] * deg2rad));
@@ -2488,8 +2500,10 @@ function _renderFrame(ts) {
       } else {
         gearRootXform = _mat4Trans(0, 10, 0);
       }
-    } else if (fmtLow.startsWith('attachable') && M3D.animName && M3D.animName.startsWith('[Player] ') && rightArmMat) {
-      gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(0, -10, -2));
+    } else if (fmtLow.startsWith('attachable') && rightArmMat) {
+      if (pAnim || (M3D.animName && M3D.animName.startsWith('[Player] '))) {
+        gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(0, -10, -2));
+      }
     }
   }
 
@@ -2636,17 +2650,39 @@ async function openModel3d(targetId, kind = 'entity', variant = '') {
     if (mdl.texture_url) m3dLoadPrimaryTexture(mdl.texture_url);
   }
 
-  // Animations dropdown
-  const animKeys = Object.keys(mdl.animations || {});
+  // Animations dropdown (split weapon/model clips and [Player] clips for simultaneous combo!)
+  const allAnimKeys = Object.keys(mdl.animations || {});
+  const playerAnimKeys = allAnimKeys.filter(k => k.startsWith('[Player] '));
+  const modelAnimKeys = allAnimKeys.filter(k => !k.startsWith('[Player] '));
   const aSel = document.getElementById('m3dAnimSel');
-  if (animKeys.length > 0) {
-    aSel.innerHTML = `<option value="">(Tư thế tĩnh / Rest Pose)</option>` + animKeys.map(k => {
+  const pRow = document.getElementById('m3dPlayerAnimRow');
+  const pSel = document.getElementById('m3dPlayerAnimSel');
+  M3D.playerAnimName = '';
+  if (playerAnimKeys.length > 0 && document.getElementById('m3dShowPlayer').checked) {
+    pRow.style.display = 'block';
+    pSel.innerHTML = `<option value="">(Player đứng yên)</option>` + playerAnimKeys.map(k => {
+      const a = mdl.animations[k];
+      return `<option value="${esc(k)}">${esc(k.replace('[Player] ', ''))} (${a.length.toFixed(2)}s / ${Math.round(a.length*20)}t)</option>`;
+    }).join('');
+    pSel.value = playerAnimKeys[0];
+    M3D.playerAnimName = playerAnimKeys[0];
+  } else {
+    pRow.style.display = 'none';
+    pSel.innerHTML = '';
+  }
+  const listKeys = modelAnimKeys.length > 0 ? modelAnimKeys : allAnimKeys;
+  if (listKeys.length > 0) {
+    aSel.innerHTML = `<option value="">(Tư thế tĩnh / Rest Pose)</option>` + listKeys.map(k => {
       const a = mdl.animations[k];
       return `<option value="${esc(k)}">${esc(k)} (${a.length.toFixed(2)}s / ${Math.round(a.length*20)}t)</option>`;
     }).join('');
-    const defA = animKeys.includes('idle')
-      ? 'idle'
-      : (animKeys.find(k => k.endsWith('.idle') || k.endsWith('_idle')) || animKeys.find(k => !k.includes('look_at')) || animKeys[0]);
+    const defA = listKeys.includes('hold_third_person')
+      ? 'hold_third_person'
+      : (listKeys.includes('third_person_hold')
+        ? 'third_person_hold'
+        : (listKeys.includes('idle')
+          ? 'idle'
+          : (listKeys.find(k => k.endsWith('.idle') || k.endsWith('_idle')) || listKeys.find(k => !k.includes('look_at')) || listKeys[0])));
     aSel.value = defA;
     m3dSelectAnim(defA);
   } else {
@@ -2749,13 +2785,55 @@ function m3dToggleDefaultEquip(show) {
 }
 
 function m3dSwitchVariant(vkey) { openModel3d(M3D.curId, M3D.curKind, vkey); }
-function m3dSelectAnim(name) { M3D.animName = name; M3D.animTime = 0; M3D.playing = true; document.getElementById('m3dPlayBtn').textContent = '⏸ Dừng'; }
+function m3dSelectAnim(name) {
+  M3D.animName = name; M3D.animTime = 0; M3D.playing = true;
+  document.getElementById('m3dPlayBtn').textContent = '⏸ Dừng';
+  const pSel = document.getElementById('m3dPlayerAnimSel');
+  if (pSel && pSel.options.length > 1 && name) {
+    const nLow = name.toLowerCase();
+    const pKeys = Array.from(pSel.options).map(o => o.value).filter(Boolean);
+    const match = ['spin', 'charge', 'release', 'blow', 'use', 'attack_1', 'attack_2', 'attack', 'slide']
+      .find(tag => nLow.includes(tag) && pKeys.some(pk => pk.toLowerCase().includes(tag)));
+    if (match) {
+      const pk = pKeys.find(k => k.toLowerCase().includes(match));
+      pSel.value = pk;
+      M3D.playerAnimName = pk;
+    }
+  }
+}
+function m3dSelectPlayerAnim(name) {
+  M3D.playerAnimName = name; M3D.animTime = 0; M3D.playing = true;
+  document.getElementById('m3dPlayBtn').textContent = '⏸ Dừng';
+  const aSel = document.getElementById('m3dAnimSel');
+  if (aSel && name) {
+    const nLow = name.toLowerCase();
+    const mKeys = Array.from(aSel.options).map(o => o.value).filter(Boolean);
+    const pairMap = [
+      ['spin', ['spin_first_person', 'spin']],
+      ['charge', ['third_person_charge', 'charge_third_person', 'charge']],
+      ['release', ['third_person_release', 'release_first_person', 'release']],
+      ['blow', ['use_third_person', 'use_first_person']],
+      ['attack', ['hold_third_person', 'third_person_hold']],
+      ['slide', ['hold_third_person', 'third_person_hold']],
+    ];
+    for (const [tag, cands] of pairMap) {
+      if (nLow.includes(tag)) {
+        const mk = cands.find(c => mKeys.includes(c));
+        if (mk) { aSel.value = mk; M3D.animName = mk; }
+        break;
+      }
+    }
+  }
+}
 function m3dTogglePlay() { M3D.playing = !M3D.playing; document.getElementById('m3dPlayBtn').textContent = M3D.playing ? '⏸ Dừng' : '▶ Phát'; }
 function m3dScrubTo(v) {
-  const anim = M3D.animName ? (M3D.model.animations || {})[M3D.animName] : null;
-  if (!anim || !anim.length) return;
+  const anims = (M3D.model && M3D.model.animations) || {};
+  const anim = M3D.animName ? anims[M3D.animName] : null;
+  const pAnim = M3D.playerAnimName ? anims[M3D.playerAnimName] : null;
+  const aLen = Math.max(anim ? (Number(anim.length) || 0) : 0, pAnim ? (Number(pAnim.length) || 0) : 0);
+  if (!aLen) return;
   M3D.playing = false; document.getElementById('m3dPlayBtn').textContent = '▶ Phát';
-  M3D.animTime = (Number(v) / 100) * anim.length;
+  M3D.animTime = (Number(v) / 100) * aLen;
   document.getElementById('m3dTimeLbl').textContent = `${M3D.animTime.toFixed(2)}s (${Math.round(M3D.animTime*20)}t)`;
 }
 function m3dToggleBone(name, vis) { if (vis) M3D.hiddenBones.delete(name); else M3D.hiddenBones.add(name); }
