@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.49,
+  "attributes": {
+    "minecraft:max_health": 70.0,
+    "minecraft:movement_speed": 0.35,
+    "minecraft:attack_damage": 4.5,
+    "minecraft:armor": 6.0
+  },
+  "sounds": {
+    "hurt": "alexsmobs:farseer_hurt",
+    "ambient": "alexsmobs:farseer_idle"
+  }
+}

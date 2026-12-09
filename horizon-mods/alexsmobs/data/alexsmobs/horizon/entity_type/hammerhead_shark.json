@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 1.2,
+  "attributes": {
+    "minecraft:max_health": 30.0,
+    "minecraft:movement_speed": 0.5,
+    "minecraft:attack_damage": 5.0,
+    "minecraft:armor": 0.0
+  }
+}

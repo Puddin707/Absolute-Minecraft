@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 1.7,
+  "attributes": {
+    "minecraft:max_health": 20.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:attack_damage": 5.0,
+    "minecraft:follow_range": 256.0,
+    "minecraft:armor": 4.0
+  },
+  "sounds": {
+    "hurt": "alexsmobs:void_worm_hurt",
+    "ambient": "alexsmobs:void_worm_idle"
+  }
+}

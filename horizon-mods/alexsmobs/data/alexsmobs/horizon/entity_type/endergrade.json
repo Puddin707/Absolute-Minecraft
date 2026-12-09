@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.47,
+  "attributes": {
+    "minecraft:max_health": 20.0,
+    "minecraft:movement_speed": 0.15,
+    "minecraft:attack_damage": 2.0,
+    "minecraft:armor": 0.0
+  },
+  "sounds": {
+    "hurt": "alexsmobs:endergrade_hurt",
+    "ambient": "alexsmobs:endergrade_idle"
+  }
+}

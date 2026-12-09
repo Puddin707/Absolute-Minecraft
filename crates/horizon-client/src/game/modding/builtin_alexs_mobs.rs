@@ -1619,7 +1619,7 @@ impl Game<'_> {
                             if self.world.shape.contains_y(gy) && self.world.shape.contains_y(gy + 1) {
                                 let b = self.world.block(gx, gy, gz);
                                 let above = self.world.block(gx, gy + 1, gz);
-                                if !facts.is_air(b) && facts.get(b).fluid == Fluid::None && facts.is_air(above) {
+                                if !facts.is_air(b) && facts.get(b).full_collision && facts.get(b).fluid == Fluid::None && facts.is_air(above) {
                                     m.ai.mov.set_wanted(tx, f64::from(gy) + 1.0, tz, 1.0);
                                     break;
                                 }
@@ -2154,7 +2154,7 @@ impl Game<'_> {
                                         if self.world.shape.contains_y(gy) && self.world.shape.contains_y(gy + 1) {
                                             let b = self.world.block(gx, gy, gz);
                                             let above = self.world.block(gx, gy + 1, gz);
-                                            if !facts.is_air(b) && facts.get(b).fluid == Fluid::None && facts.is_air(above) {
+                                            if !facts.is_air(b) && facts.get(b).full_collision && facts.get(b).fluid == Fluid::None && facts.is_air(above) {
                                                 ground_y = Some(f64::from(gy) + 1.02);
                                                 break;
                                             }
@@ -2176,7 +2176,7 @@ impl Game<'_> {
                                         if self.world.shape.contains_y(gy) && self.world.shape.contains_y(gy + 1) {
                                             let b = self.world.block(gx, gy, gz);
                                             let above = self.world.block(gx, gy + 1, gz);
-                                            if !facts.is_air(b) && facts.get(b).fluid == Fluid::None && facts.is_air(above) {
+                                            if !facts.is_air(b) && facts.get(b).full_collision && facts.get(b).fluid == Fluid::None && facts.is_air(above) {
                                                 let (tx, ty, tz) = (f64::from(gx) + 0.5, f64::from(gy) + 1.0, f64::from(gz) + 0.5);
                                                 m.ai.mov.set_wanted(tx, ty, tz, 1.0);
                                                 self.alexs_mobs.crow_walk_idle.insert(m.id, (false, [tx, ty, tz], 60));

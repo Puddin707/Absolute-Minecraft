@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:stick",
+  "rarity": "epic",
+  "components": {
+    "minecraft:max_damage": 20
+  }
+}

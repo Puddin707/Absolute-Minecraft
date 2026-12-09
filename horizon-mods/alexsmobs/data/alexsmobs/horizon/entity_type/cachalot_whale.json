@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 4.5,
+  "attributes": {
+    "minecraft:max_health": 160.0,
+    "minecraft:movement_speed": 1.2,
+    "minecraft:attack_damage": 30.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:knockback_resistance": 1.0
+  },
+  "sounds": {
+    "hurt": "alexsmobs:cachalot_whale_hurt",
+    "ambient": "alexsmobs:cachalot_whale_idle"
+  }
+}

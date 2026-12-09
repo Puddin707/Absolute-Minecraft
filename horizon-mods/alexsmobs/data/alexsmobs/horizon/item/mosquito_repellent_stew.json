@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:stick",
+  "components": {
+    "minecraft:max_stack_size": 1,
+    "minecraft:food": {
+      "nutrition": 4,
+      "saturation": 0.3
+    }
+  }
+}

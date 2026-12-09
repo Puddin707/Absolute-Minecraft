@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.45,
+  "attributes": {
+    "minecraft:max_health": 30.0,
+    "minecraft:movement_speed": 0.2,
+    "minecraft:attack_damage": 2.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:knockback_resistance": 0.25
+  },
+  "sounds": {
+    "hurt": "alexsmobs:warped_toad_hurt",
+    "ambient": "alexsmobs:warped_toad_idle"
+  }
+}

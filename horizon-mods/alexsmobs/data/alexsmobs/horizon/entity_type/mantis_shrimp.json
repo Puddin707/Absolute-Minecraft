@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.62,
+  "attributes": {
+    "minecraft:max_health": 20.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:attack_damage": 3.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:knockback_resistance": 0.1,
+    "minecraft:armor": 8.0
+  },
+  "sounds": {
+    "hurt": "alexsmobs:mantis_shrimp_hurt"
+  }
+}

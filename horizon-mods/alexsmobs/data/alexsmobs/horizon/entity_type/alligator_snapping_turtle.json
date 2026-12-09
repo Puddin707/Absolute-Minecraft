@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.62,
+  "attributes": {
+    "minecraft:max_health": 18.0,
+    "minecraft:movement_speed": 0.2,
+    "minecraft:attack_damage": 4.0,
+    "minecraft:follow_range": 16.0,
+    "minecraft:knockback_resistance": 0.7,
+    "minecraft:armor": 8.0
+  },
+  "sounds": {
+    "hurt": "alexsmobs:alligator_snapping_turtle_hurt",
+    "ambient": "alexsmobs:alligator_snapping_turtle_idle"
+  }
+}

@@ -17,6 +17,8 @@ pub mod astemir;
 pub mod pack1_ai;
 #[path = "citadel/pack1_models.rs"]
 pub mod pack1_models;
+#[path = "citadel/pack2_models.rs"]
+pub mod pack2_models;
 pub use pack1_models::{build_frontier_cap, pose_extra_armor_parts, setup_hand_bald_eagle};
 
 /// Keyframe animation active on a Grizzly Bear (`EntityGrizzlyBear.ANIMATION_*`).
@@ -3330,7 +3332,9 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             p.get("bottom")[3] = 30.0_f32.to_radians() * open;
         }
         _ => {
-            pack1_models::setup_anim(m, s, p);
+            if !pack1_models::setup_anim(m, s, p) {
+                pack2_models::setup_anim(m, s, p);
+            }
         }
     }
 }

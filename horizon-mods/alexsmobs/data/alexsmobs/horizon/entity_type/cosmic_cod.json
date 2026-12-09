@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.42,
+  "attributes": {
+    "minecraft:max_health": 4.0,
+    "minecraft:movement_speed": 0.35
+  },
+  "sounds": {
+    "hurt": "alexsmobs:cosmic_cod_hurt"
+  }
+}

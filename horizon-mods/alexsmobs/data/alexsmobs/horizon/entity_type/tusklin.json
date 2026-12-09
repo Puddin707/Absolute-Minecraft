@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 1.1,
+  "attributes": {
+    "minecraft:max_health": 40.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:attack_damage": 9.0,
+    "minecraft:knockback_resistance": 0.9
+  },
+  "sounds": {
+    "hurt": "alexsmobs:tusklin_hurt",
+    "ambient": "alexsmobs:tusklin_idle"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.47,
+  "attributes": {
+    "minecraft:max_health": 24.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:attack_damage": 4.5,
+    "minecraft:armor": 2.0
+  },
+  "sounds": {
+    "hurt": "alexsmobs:froststalker_hurt",
+    "ambient": "alexsmobs:froststalker_idle"
+  }
+}

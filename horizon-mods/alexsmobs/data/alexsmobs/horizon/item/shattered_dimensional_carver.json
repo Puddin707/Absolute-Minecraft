@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:stick",
+  "rarity": "rare",
+  "components": {
+    "minecraft:max_damage": 4
+  }
+}
