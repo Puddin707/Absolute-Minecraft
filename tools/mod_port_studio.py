@@ -5937,6 +5937,45 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"vh={vh53}, att_warn={has_att_warn}",
         })
 
+        (j52 / "src/main/java/demo/ModComponents.java").write_text(
+            "package demo;\n"
+            "public class ModComponents {\n"
+            "  public static void init(BalmDataComponentTypeRegistrar c) { c.register(\"scroll_data\", null); }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/BalmConfig.java").write_text(
+            "package demo;\n"
+            "@Config(\"demo\") public class BalmConfig {\n"
+            "  @Comment(\"x\") public boolean allowWarp = true;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/PropConfig.java").write_text(
+            "package demo;\n"
+            "@Config(\"demo\") public class PropConfig {\n"
+            "  @Property(type=PropertyType.BOOLEAN) public boolean enableCarry = true;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/WorldStore.java").write_text(
+            "package demo;\n"
+            "public class WorldStore extends SavedData {}\n",
+            encoding="utf-8",
+        )
+        bp54 = studio_pillars.extract_universal_pillars(j52, ["demo"])
+        ok_54 = (
+            "scroll_data" in bp54["data_components"]
+            and bp54["config_keys_count"] >= 3
+            and "SavedData:WorldStore" in bp54["vanilla_hooks"]
+        )
+        cases.append({
+            "name": "54. [v10.2] Bắt BalmDataComponentTypeRegistrar, @Config/@Comment/@Property & SavedData",
+            "ok": ok_54,
+            "expected": "dc=scroll_data, cfg>=3, SavedData:WorldStore",
+            "detail": f"dc={bp54['data_components']}, cfg={bp54['config_keys_count']}, vh={bp54['vanilla_hooks']}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),

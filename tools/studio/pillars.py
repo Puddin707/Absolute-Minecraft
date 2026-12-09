@@ -1000,7 +1000,7 @@ def extract_universal_pillars(
             for m in re.finditer(r'AbilityData\.builder\s*\(\s*"([a-z0-9_]+)"', code):
                 out["abilities"].append(m.group(1))
         dc_vars = re.findall(r"(?:DeferredRegister\.DataComponents|(?:DeferredRegister|Register)<\s*DataComponentType(?:\s*<[^>]*>)?\s*>)\s+(\w+)", code)
-        dc_vars += re.findall(r"BalmDataComponentRegistrar\s+(\w+)", code)
+        dc_vars += re.findall(r"BalmDataComponent(?:Type)?Registrar\s+(\w+)", code)
         for rv in dc_vars:
             for m in re.finditer(rf"\b{re.escape(rv)}\.register(?:Component|ComponentType)?\s*\(\s*\"([a-z0-9_]+)\"", code):
                 out["data_components"].append(m.group(1))
@@ -1042,7 +1042,7 @@ def extract_universal_pillars(
                 if m.group(1) not in ("add", "remove", "set", "get", "list", "clear", "reset", "reload", "help"):
                     out["commands"].append(m.group(1))
         if ("Config" in cls or "/config/" in rel_low) and any(
-            k in code for k in ("ModConfigSpec", "ForgeConfigSpec", "define(", "defineInRange(", "ConfigValue", "BalmConfig", "AutoConfig", "public static boolean", "public static int", "public static double")
+            k in code for k in ("ModConfigSpec", "ForgeConfigSpec", "define(", "defineInRange(", "ConfigValue", "BalmConfig", "AutoConfig", "@Config(", "@Property(", "public static boolean", "public static int", "public static double")
         ):
             out["config_classes"].append(cls)
             for mc in re.finditer(r'\bdefine(?:InRange|List|Enum)?\s*\(\s*"([^"]+)"\s*,\s*(?:ValueTypes\.[A-Z0-9_]+\s*,\s*)?([^,)\n]{1,36})', code):
@@ -1053,6 +1053,18 @@ def extract_universal_pillars(
                 config_keys += 1
                 if len(out["config_entries"]) < 80:
                     out["config_entries"].append({"class": cls, "key": ms.group(1), "default": ms.group(2).strip()})
+            if "@Property(" in code:
+                for mp in re.finditer(r"@Property\s*\(([^)]*)\)\s*public\s+(?:boolean|int|double|float|String|String\[\]|List<[^>]+>)\s+([a-zA-Z0-9_]+)\s*=\s*([^;\n]{1,36});", code, re.S):
+                    if "PropertyType.CATEGORY" in mp.group(1):
+                        continue
+                    config_keys += 1
+                    if len(out["config_entries"]) < 80:
+                        out["config_entries"].append({"class": cls, "key": mp.group(2), "default": mp.group(3).strip()})
+            elif "@Config(" in code or "@Comment(" in code:
+                for mb in re.finditer(r"@Comment\s*\([^)]*\)\s*(?:@[A-Za-z]+\s*(?:\([^)]*\))?\s*)*public\s+(?:boolean|int|double|float|String|List<[^>]+>|Set<[^>]+>|[A-Z][A-Za-z0-9_]*)\s+([a-zA-Z0-9_]+)\s*=\s*([^;\n]{1,36});", code, re.S):
+                    config_keys += 1
+                    if len(out["config_entries"]) < 80:
+                        out["config_entries"].append({"class": cls, "key": mb.group(1), "default": mb.group(2).strip()})
 
         # 10. Mixin Injection Map, Event Hooks & Vanilla Hooks (Brewing/Dispenser/Trades/CreativeTabs)
         if "@Mixin" in code[:1200]:
@@ -1131,6 +1143,8 @@ def extract_universal_pillars(
             out["vanilla_hooks"].append(f"ItemProperty:{cls}")
         if any(k in code for k in ("BANNER_PATTERN", "PAINTING_VARIANT")) and ("register(" in code or "DeferredRegister" in code):
             out["vanilla_hooks"].append(f"BannerOrPainting:{cls}")
+        if re.search(r"\bextends\s+SavedData\b", code) and not cls.endswith("Mixin"):
+            out["vanilla_hooks"].append(f"SavedData:{cls}")
 
         # 11. JEI / REI / EMI Recipe Categories, Mod Plugins & Tooltip Extensions
         if not any(t in cls for t in ("Test", "Tests", "Mock", "Helper", "Manager", "Lookup", "Builder", "Codec")):
