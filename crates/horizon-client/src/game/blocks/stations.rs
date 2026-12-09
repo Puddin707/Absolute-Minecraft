@@ -1647,6 +1647,8 @@ impl Game<'_> {
             {
                 push(&mut lines, text, gray);
             }
+            // Artifacts `TooltipHelper` / `ItemStackMixin#addDetailsToTooltip`
+            self.append_artifacts_tooltip_lines(stack, &mut lines);
             // Archie's Dinosaurs `appendHoverText` (`ClientUtil.addMultilineTooltip`):
             // 6 armor sets (gold "Set bonus:" + multiline keybind/cooldown details) + 6 weapons/horns.
             let gold = rgba(255, 170, 0, 255);

@@ -164,7 +164,7 @@ impl Game<'_> {
             }
         };
         self.native_use_duration(stack, &mut duration);
-        duration
+        self.artifacts_consumable_duration(stack, duration)
     }
     /// Whether `stack` is a mod's item that only a mod uses over time: no
     /// `consumable`, `blocks_attacks` or kinetic weapon of vanilla's own, and

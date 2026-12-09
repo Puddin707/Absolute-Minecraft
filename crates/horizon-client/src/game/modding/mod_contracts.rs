@@ -647,7 +647,11 @@ fn default_builtin_ability_keys() -> Vec<BuiltinAbilityKey> {
 
 fn artifacts_mining_speed_hook(game: &Game<'_>) -> f32 {
     if game.has_curio("artifacts:digging_claws") {
-        1.30
+        1.0 + game
+            .artifacts
+            .config
+            .items
+            .digging_claws_block_break_speed_bonus as f32
     } else {
         1.0
     }
@@ -655,7 +659,10 @@ fn artifacts_mining_speed_hook(game: &Game<'_>) -> f32 {
 
 fn artifacts_knockback_hook(game: &Game<'_>) -> f32 {
     if game.has_curio("artifacts:pocket_piston") {
-        0.75
+        game.artifacts
+            .config
+            .items
+            .pocket_piston_attack_knockback_bonus as f32
     } else {
         0.0
     }

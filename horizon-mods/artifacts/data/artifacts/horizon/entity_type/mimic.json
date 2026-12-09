@@ -3,9 +3,9 @@
   "shadow_radius": 0.65,
   "attributes": {
     "minecraft:max_health": 60.0,
-    "minecraft:movement_speed": 0.28,
-    "minecraft:attack_damage": 7.0,
-    "minecraft:knockback_resistance": 0.6,
-    "minecraft:follow_range": 24.0
+    "minecraft:movement_speed": 0.8,
+    "minecraft:attack_damage": 5.0,
+    "minecraft:knockback_resistance": 0.8,
+    "minecraft:follow_range": 16.0
   }
 }

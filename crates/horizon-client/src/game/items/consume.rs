@@ -85,6 +85,7 @@ impl Game<'_> {
             let pitch = self.world.random.next_float() * (1.0f32 - 0.9f32) + 0.9;
             self.audio
                 .play("minecraft:entity.player.burp", self.feet(), 0.5, pitch);
+            self.on_artifacts_food_consumed(nutrition as i32, &stack.item);
         }
         // SuspiciousStewEffects.onConsume, a ConsumableListener: each entry is
         // added as a `MobEffectInstance(effect, duration)` (amplifier 0).
@@ -113,7 +114,9 @@ impl Game<'_> {
         // ItemStack.consume, then UseRemainder.convertIntoRemainder: nothing
         // with infinite materials, the hand when emptied, else the inventory
         // (ServerPlayer.handleExtraItemsCreatedOnUse) or a drop.
-        self.consume_held();
+        if !self.is_artifacts_infinite_consumable(&stack.item) {
+            self.consume_held();
+        }
         let remainder = horizon_client::item_sync::use_remainder(stack, info.use_remainder.clone());
         self.apply_use_remainder(remainder.as_deref(), stack.count);
     }

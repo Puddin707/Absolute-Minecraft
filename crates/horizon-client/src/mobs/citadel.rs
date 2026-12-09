@@ -2945,6 +2945,7 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
         });
         return out;
     }
+    // Artifacts `MimicChestLayer`: renders the outer chest shell over the Mimic jaw model.
     if m.kind.id == "artifacts:mimic" {
         out.push(super::render::Layer {
             model: "artifacts:mimic_chest#main".into(),
@@ -4386,16 +4387,19 @@ pub fn register_goals(m: &mut Mob) {
         NearestTarget, Panic, RandomLookAround, Stroll, Tempt, TryFindWater,
     };
     if m.kind.id == "artifacts:mimic" {
+        // Faithful Java `MimicEntity.registerGoals()`:
+        // 1: FloatGoal, 2: AttackGoal, 3: PanicGoal, 4: FaceRandomGoal, 5: HopGoal,
+        // target 1: NearestPlayerTargetGoal (+ HurtByTarget on provocation).
         let g = &mut m.ai.goals;
         let t = &mut m.ai.targets;
         m.ai.nav.can_float = true;
-        g.add(0, Float);
+        g.add(1, Float);
         g.add(2, MeleeAttack::new(1.3, true));
+        g.add(3, Panic::new(1.25));
+        g.add(4, RandomLookAround::default());
         g.add(5, Stroll::avoiding_water(1.0));
-        g.add(6, LookAtPlayer::new(8.0));
-        g.add(7, RandomLookAround::default());
         t.add(1, HurtByTarget::new().alert());
-        t.add(2, NearestTarget::player(true).interval(10));
+        t.add(2, NearestTarget::player(true).interval(1));
         return;
     }
     if m.kind.id.starts_with("ec_ad:") {
@@ -4763,15 +4767,19 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
         return;
     }
     if m.kind.id == "artifacts:mimic" {
+        // Faithful Java `MimicEntity.tick()` + `MimicMovementController` +
+        // `FloatGoal` / `AttackGoal` / `PanicGoal` / `FaceRandomGoal` / `HopGoal` / `NearestPlayerTargetGoal`.
         let pos = [m.position.x, m.position.y, m.position.z];
         if m.extra.flag {
+            // Dormant Mimic (`NearestPlayerTargetGoal`: FOLLOW_RANGE / 2.5 = 6.4 blocks => 40.96 sq)
             let near_player = w.nearest_player.is_some_and(|p| m.distance_sqr(p) <= 40.96);
             let provoked = m.ai.last_hurt_by_player > 0 || m.invulnerable > 0;
             if near_player || provoked {
                 m.extra.flag = false;
                 m.ai.jump = true;
+                m.extra.ints[1] = 10;
                 events.push(super::MobEvent::Sound(
-                    "minecraft:block.chest.open",
+                    "artifacts:entity.mimic.open",
                     pos,
                     0.9,
                     0.9,
@@ -4786,30 +4794,59 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                 return;
             }
         }
-        if !m.on_ground && m.extra.ints[0] == 0 {
-            m.extra.ints[0] = 1;
-            events.push(super::MobEvent::Sound(
-                "minecraft:block.chest.open",
-                pos,
-                0.8,
-                1.0,
-            ));
-        } else if m.on_ground && m.extra.ints[0] != 0 {
+        // `FloatGoal`: float in water/lava
+        if (m.fluids.in_water || m.fluids.in_lava) && (m.age % 5 != 0) {
+            m.ai.jump = true;
+        }
+        // `MimicEntity.tick()`: track `ticksInAir` (ints[0]) & play open/close chest sounds
+        if m.fluids.in_water {
+            m.extra.ints[0] = 0;
+        } else if !m.on_ground {
+            if m.extra.ints[0] == 0 {
+                events.push(super::MobEvent::Sound(
+                    "artifacts:entity.mimic.open",
+                    pos,
+                    0.8,
+                    1.0,
+                ));
+            }
+            m.extra.ints[0] = m.extra.ints[0].saturating_add(1);
+        } else if m.extra.ints[0] > 0 {
             m.extra.ints[0] = 0;
             events.push(super::MobEvent::Sound(
-                "minecraft:block.chest.close",
+                "artifacts:entity.mimic.close",
                 pos,
                 0.8,
                 1.0,
             ));
         }
-        if m.on_ground && (m.ai.target.is_some() || m.ai.nav.path.is_some()) {
+        // `FaceRandomGoal`: idle cardinal 90° turns every 480..800 ticks
+        if m.ai.target.is_none() && m.on_ground {
+            if m.extra.ints[2] <= 0 {
+                m.extra.ints[2] = 480 + ((m.age as i32).wrapping_mul(31) & 0x13F);
+                let cardinal = (((m.age as u32).wrapping_mul(17) % 4) as f32) * 90.0;
+                m.yaw = cardinal;
+                m.body_yaw = cardinal;
+                m.head_yaw = cardinal;
+            } else {
+                m.extra.ints[2] -= 1;
+            }
+        }
+        // `HopGoal` + `AttackGoal` + `PanicGoal` (`MimicMovementController` jumpDelay)
+        if m.on_ground && (m.ai.target.is_some() || m.ai.nav.path.is_some() || m.extra.ints[1] <= 0)
+        {
             if m.extra.ints[1] <= 0 {
                 m.ai.jump = true;
-                m.extra.ints[1] = 14;
+                m.extra.ints[1] = if m.ai.target.is_some() {
+                    10
+                } else {
+                    640 + ((m.age as i32).wrapping_mul(29) & 0x13F)
+                };
             } else {
                 m.extra.ints[1] -= 1;
             }
+        } else if m.ai.target.is_some() && m.extra.ints[1] > 10 {
+            m.extra.ints[1] = 10;
         }
         return;
     }

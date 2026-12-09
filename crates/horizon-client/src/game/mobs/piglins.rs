@@ -125,6 +125,9 @@ impl Game<'_> {
     /// (`ItemPart::makes_piglins_neutral`). An item with no part for it costs one
     /// table lookup.
     pub(super) fn wearing_gold(&self) -> bool {
+        if self.artifacts_piglin_loved() {
+            return true;
+        }
         let tag = self
             .res
             .items()

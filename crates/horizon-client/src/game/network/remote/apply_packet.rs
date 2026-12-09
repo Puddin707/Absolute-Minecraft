@@ -61,6 +61,9 @@ impl Game<'_> {
             C::CustomPayload(p) if p.channel == crate::game::archies_config::EC_AD_SYNC_SETTINGS_CHANNEL => {
                 self.remote_ec_ad_sync_settings(&p.data);
             }
+            C::CustomPayload(p) if p.channel.starts_with("artifacts:") => {
+                self.handle_artifacts_custom_payload(&p.channel, &p.data);
+            }
             // PingDebugMonitor.onPongReceived.
             C::PongResponse(p) => {
                 let delay = self.debug_millis() - p.time;

@@ -1,4 +1,10 @@
 {
-    "template":  "minecraft:emerald",
-    "max_stack_size":  1
+  "template": "minecraft:apple",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:food": {
+      "nutrition": 2,
+      "saturation": 0.0
+    }
+  }
 }

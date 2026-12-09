@@ -513,8 +513,10 @@ impl Game<'_> {
                 pitch,
             );
             // FishingHook(player, level, luck, lureSpeed)
-            let lure = stack.enchantment_level("minecraft:lure") as i32 * 5 * 20;
-            let luck = stack.enchantment_level("minecraft:luck_of_the_sea") as i32;
+            let lure = stack.enchantment_level("minecraft:lure") as i32 * 5 * 20
+                + self.artifacts_fishing_lure_bonus_ticks();
+            let luck = stack.enchantment_level("minecraft:luck_of_the_sea") as i32
+                + self.artifacts_fishing_luck_bonus();
             let (yaw, pitch) = (self.yaw, self.pitch);
             let (y_sin, y_cos, dir_y) = cast_direction(yaw, pitch);
             let eye_y = p.position.y + f64::from(p.dimensions.eye_height);

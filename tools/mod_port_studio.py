@@ -103,7 +103,25 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "java_path": ".local/artifacts-java",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_artifacts.rs",
+            "crates/horizon-client/src/game/modding/artifacts_config.rs",
+            "crates/horizon-client/src/game/modding/artifacts_abilities.rs",
+            "crates/horizon-client/src/game/modding/builtin_curios.rs",
+            "crates/horizon-client/src/game/modding/mod_contracts.rs",
+            "crates/horizon-client/src/game/blocks/brush.rs",
+            "crates/horizon-client/src/game/blocks/spill.rs",
+            "crates/horizon-client/src/game/blocks/stations.rs",
+            "crates/horizon-client/src/game/entities/melee.rs",
+            "crates/horizon-client/src/game/items/consume.rs",
+            "crates/horizon-client/src/game/items/fishing.rs",
+            "crates/horizon-client/src/game/items/hand.rs",
+            "crates/horizon-client/src/game/items/item_use.rs",
+            "crates/horizon-client/src/game/mobs/creatures/death_weapon.rs",
+            "crates/horizon-client/src/game/mobs/creatures/mod.rs",
+            "crates/horizon-client/src/game/mobs/piglins.rs",
+            "crates/horizon-client/src/game/network/remote/apply_packet.rs",
+            "crates/horizon-client/src/mobs/citadel.rs",
         ],
+        "config_file": "crates/horizon-client/src/game/modding/artifacts_config.rs",
     },
     "relics": {
         "display_name": "Relics",
@@ -2001,7 +2019,8 @@ def scan_mod_paths(
                 if ":" in sname:
                     ens, epath = sname.split(":", 1)
                 else:
-                    ens, epath = ns_s, sname
+                    # Minecraft & Horizon sounds.json: unprefixed sound paths default to `minecraft:` (e.g. `random/pop`)
+                    ens, epath = "minecraft", sname
                 if ens in namespaces:
                     ogg = hmod_dir / "assets" / ens / "sounds" / f"{epath}.ogg"
                     if not ogg.is_file():

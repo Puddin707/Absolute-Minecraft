@@ -208,10 +208,11 @@ impl Game<'_> {
             &mut self.rand_sequences,
             self.level.seed,
         );
+        let artifacts_override = self.maybe_artifacts_archaeology_drop(&table);
         if let Some(BlockEntity::Brushable(b)) = self.world.block_entities.get_mut(&key) {
             b.loot_table = tag.get("LootTable").cloned();
             b.table_seed_tag = tag.get("LootTableSeed").cloned();
-            b.item = tag.get("item").and_then(save::item_from_nbt);
+            b.item = artifacts_override.or_else(|| tag.get("item").and_then(save::item_from_nbt));
         }
         self.world.modified.insert((pos[0] >> 4, pos[2] >> 4));
     }

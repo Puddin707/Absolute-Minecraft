@@ -50,11 +50,13 @@ impl Game<'_> {
             .get(self.world.block(pos[0], pos[1], pos[2]))
             .name
             .to_string();
+        let prev_dropped_len = self.dropped.len();
         let outer = self.lan_break_pos.replace(pos);
         let broken = self.with_player_actor(|game| game.break_block_as_player(pos));
         self.lan_break_pos = outer;
         if matches!(broken, Ok(true)) {
             self.on_ec_ad_player_broke_block(pos, &broken_name);
+            self.on_artifacts_player_broke_block(prev_dropped_len, &broken_name);
             if let Some(conn) = self.lan_acting
                 && let Some(host) = self.lan.as_mut()
             {

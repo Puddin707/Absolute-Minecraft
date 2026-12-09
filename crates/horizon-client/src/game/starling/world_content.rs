@@ -240,13 +240,22 @@ pub(super) fn entry(folder: &str) -> Entry {
     let set = kept
         .clone()
         .unwrap_or_else(|| world_default(enabled(), &loaded(), &running));
-    let code = mod_api::__private::installed_code_ids()
+    let mut always_loaded: BTreeSet<String> = mod_api::__private::installed_code_ids()
         .map(str::to_owned)
         .collect();
-    let now = for_world(running, &set, &code);
-    // A mod with code that loaded is there, though not in the mods folder's content (`start_set`
-    // reads no native package): a world made with a native mod's blocks counted it missing.
-    let installed = installed().map(|installed| &installed | &code);
+    // Built-in content mods (`private_home/builtin-mods/*`, `horizon-mods/*`) load on every start
+    // via `mods::select`, just like code mods: an older world whose `horizon-content.json` didn't
+    // name a newly-updated built-in mod should still open without falsely reporting it missing.
+    let loaded_mods = loaded();
+    for id in crate::game::mods::ModsState::BUILTIN_CONTENT_MODS {
+        if loaded_mods.contains(id) {
+            always_loaded.insert(id.to_owned());
+        }
+    }
+    let now = for_world(running, &set, &always_loaded);
+    // A mod with code or built-in content that loaded is there, though not in `game_dir/mods`
+    // (`start_set` only scans `mods/` and `--dev-mod`): a world made with it must not count it missing.
+    let installed = installed().map(|installed| &installed | &always_loaded);
     decide(folder, set, &now, installed.as_ref(), next_start(), || {
         if kept.is_none() {
             record(folder, &now);
@@ -345,7 +354,7 @@ pub(super) fn start_set(
         // (YUNG's structures on the POCO, 2026-11-19).
         if package.is_native()
             || !m.capabilities.contains(&Capability::Registries)
-            || !adds_blocks_or_items(path, &m.id)
+            || !adds_blocks_or_items_in(path, &m.id, &m.namespaces)
         {
             continue;
         }
@@ -373,12 +382,23 @@ pub(super) fn start_set(
 }
 
 /// Whether the package at `path` (a folder or a `.hmod`) declares blocks or items: anything under
-/// `data/<id>/horizon/block/` or `item/`, where content mods declare them.
+/// `data/<ns>/horizon/block/` or `item/`, where content mods declare them.
+#[cfg(test)]
 fn adds_blocks_or_items(path: &Path, id: &str) -> bool {
-    let prefixes = [
+    adds_blocks_or_items_in(path, id, &[])
+}
+
+fn adds_blocks_or_items_in(path: &Path, id: &str, namespaces: &[String]) -> bool {
+    let mut prefixes = vec![
         format!("data/{id}/horizon/block/"),
         format!("data/{id}/horizon/item/"),
     ];
+    for ns in namespaces {
+        if ns != id {
+            prefixes.push(format!("data/{ns}/horizon/block/"));
+            prefixes.push(format!("data/{ns}/horizon/item/"));
+        }
+    }
     if path.is_dir() {
         return prefixes.iter().any(|prefix| path.join(prefix).is_dir());
     }
@@ -640,6 +660,26 @@ mod tests {
         // Options > Mods changed since: its mods, for the worlds made next.
         assert_eq!(last_from(&kept, &create), None);
         assert_eq!(last_from("not json", &none), None);
+    }
+
+    #[test]
+    fn builtin_content_mods_open_older_worlds_without_false_missing() {
+        let old_world = set(&["artifacts", "relics", "reliquified_artifacts", "waystones"]);
+        let running = set(&[
+            "alexsmobs",
+            "archies_dinosaurs",
+            "artifacts",
+            "relics",
+            "reliquified_artifacts",
+            "waystones",
+        ]);
+        let always_loaded = running.clone();
+        let now = for_world(running, &old_world, &always_loaded);
+        assert_eq!(now, old_world);
+        assert_eq!(
+            decide("w", old_world, &now, Some(&always_loaded), None, || {}),
+            Entry::Open
+        );
     }
 
     #[test]

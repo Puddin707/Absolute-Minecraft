@@ -415,6 +415,9 @@ impl Game<'_> {
                     .map(|stack| (stack, feet, 0)),
             );
         }
+        if player_killed {
+            self.apply_artifacts_mob_death_hooks(m, &mut stacks, &mut experience);
+        }
         // Every death drop is its own ItemEntity, and the drop entity's own
         // random (not the level's) gives it the constructor's horizontal push
         // (its motion otherwise stays [0, 0.2, 0] and the drops land stacked
