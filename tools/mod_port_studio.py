@@ -5832,6 +5832,73 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"naive={st_naive} ({p51_row_naive.get('have')}/{p51_row_naive.get('total')}), full={p51_row_full.get('have')}/{p51_row_full.get('total')}",
         })
 
+    # 52. [v10.0] Helper Register<DataComponentType/Attribute>, 3-arg Config, KeyMapping & addListener
+    with tempfile.TemporaryDirectory(prefix="horizon_mps_v10_selftest_") as td52:
+        r52 = Path(td52)
+        j52 = r52 / "java"
+        (j52 / "src/main/java/demo/registry").mkdir(parents=True, exist_ok=True)
+        (j52 / "src/main/java/demo/registry/ModDataComponents.java").write_text(
+            "package demo.registry;\n"
+            "public class ModDataComponents {\n"
+            "  public static final Register<DataComponentType<?>> TYPES = Register.create(Registries.DATA_COMPONENT_TYPE);\n"
+            "  public static final Object TOGGLE = registerSynced(\"toggle_key\");\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/registry/ModAttributes.java").write_text(
+            "package demo.registry;\n"
+            "public class ModAttributes {\n"
+            "  public static final Register<Attribute> ATTRS = Register.create(Registries.ATTRIBUTE);\n"
+            "  public static final Object SPEED = createAttribute(\"swim_speed\", 1, 0, 10);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/registry/ModKeyMappings.java").write_text(
+            "package demo.registry;\n"
+            "public class ModKeyMappings {\n"
+            "  public static final KeyMapping TOGGLE_DEMO = make();\n"
+            "  static KeyMapping make() { return new KeyMapping(\"demo.key.\" + \"a\", 0, null); }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/ConfigItems.java").write_text(
+            "package demo;\n"
+            "public class ConfigItems {\n"
+            "  public final ConfigValue<Integer> cd = define(\"cooldown\", ValueTypes.DURATION, 15);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/Hooks.java").write_text(
+            "package demo;\n"
+            "public class Hooks {\n"
+            "  public static void register() { NeoForge.EVENT_BUS.addListener(Hooks::onTick); }\n"
+            "  private static void onTick(PlayerTickEvent e) {}\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/DemoOverlayRenderer.java").write_text(
+            "package demo;\n"
+            "public class DemoOverlayRenderer {\n"
+            "  public void render(GuiGraphics g) {}\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        bp52 = studio_pillars.extract_universal_pillars(j52, ["demo"])
+        ok_52 = bool(
+            "toggle_key" in bp52["data_components"]
+            and "swim_speed" in bp52["attributes"]
+            and "toggle_demo" in bp52["keybinds"]
+            and bp52["config_keys_count"] == 1
+            and any(e["event"] == "PlayerTickEvent" for e in bp52["event_handlers"])
+            and "DemoOverlayRenderer" in bp52["hud_textures"]
+        )
+        cases.append({
+            "name": "52. [v10.0] Bắt chuẩn helper Register<DataComponent/Attribute>, Config 3 tham số, KeyMapping & addListener",
+            "ok": ok_52,
+            "expected": "dc=toggle_key, attr=swim_speed, kb=toggle_demo, cfg=1, ev=PlayerTickEvent, hud=DemoOverlayRenderer",
+            "detail": f"dc={bp52['data_components']}, attr={bp52['attributes']}, kb={bp52['keybinds']}, cfg={bp52['config_keys_count']}, ev={bp52['event_handlers']}, hud={bp52['hud_textures']}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),

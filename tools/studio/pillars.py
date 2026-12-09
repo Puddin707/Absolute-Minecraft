@@ -946,7 +946,8 @@ def extract_universal_pillars(
                 out["loot_modifiers"].append(cls)
 
         # 4. Enchantments, Potions, Paintings, Banner Patterns, Criterion Triggers
-        # Restrict `.register(...)` to the specific DeferredRegister/Register variable declared for that registry!
+        # Restrict `.register(...)` to the specific DeferredRegister/Register variable declared for that registry,
+        # plus local helper methods (`createAttribute`, `registerSynced`, etc.) in files that own that registry!
         for reg_type, dst_key in (
             ("Enchantment", "enchantments"),
             ("Potion", "potions"),
@@ -958,6 +959,9 @@ def extract_universal_pillars(
             r_vars = re.findall(rf"(?:DeferredRegister|Register)<\s*{reg_type}(?:\s*<[^>]*>)?\s*>\s+(\w+)", code)
             for rv in r_vars:
                 for m in re.finditer(rf"\b{re.escape(rv)}\.register\s*\(\s*\"([a-z0-9_]+)\"", code):
+                    out[dst_key].append(m.group(1))
+            if r_vars and dst_key == "attributes":
+                for m in re.finditer(r'\b(?:createPlayerAttribute|createAttribute|register)\s*\(\s*"([a-z0-9_]+)"', code):
                     out[dst_key].append(m.group(1))
         if "SimpleCriterionTrigger" in code or "implements CriterionTrigger" in code:
             out["criterion_triggers"].append(cls)
@@ -989,9 +993,20 @@ def extract_universal_pillars(
         for rv in dc_vars:
             for m in re.finditer(rf"\b{re.escape(rv)}\.register(?:Component|ComponentType)?\s*\(\s*\"([a-z0-9_]+)\"", code):
                 out["data_components"].append(m.group(1))
+        if dc_vars:
+            for m in re.finditer(r'\b(?:registerSynced|registerCached|registerComponent|registerComponentType|register)\s*\(\s*"([a-z0-9_]+)"', code):
+                out["data_components"].append(m.group(1))
         if "DataComponent" in cls and not dc_vars:
             for m in re.finditer(r'register(?:Component|ComponentType)?\s*\(\s*"([a-z0-9_]+)"', code):
                 out["data_components"].append(m.group(1))
+        # Programmatic HUD Overlays (code-drawn via GuiGraphics / RenderGuiLayer without dedicated HUD PNGs)
+        if (
+            (cls.endswith(("Overlay", "OverlayRenderer")) or "RenderGuiLayer" in code)
+            and "GuiGraphics" in code
+            and "@Mixin" not in code[:600]
+            and not cls.endswith(("Screen", "Mixin"))
+        ):
+            out["hud_textures"].append(cls)
 
         # 7. Network Packets, Keybinds, Commands, Configs
         if (
@@ -1004,9 +1019,13 @@ def extract_universal_pillars(
             or "/network/server/" in rel_low
         ) and not cls.endswith(("Handler", "Registry", "Helper", "Events")):
             out["network_packets"].append(cls)
-        if "new KeyMapping" in code:
-            for m in re.finditer(r'new\s+KeyMapping\s*\(\s*"([^"]+)"', code):
+        if "new KeyMapping" in code or "KeyMapping" in cls:
+            kb_before = len(out["keybinds"])
+            for m in re.finditer(r'new\s+KeyMapping\s*\(\s*"([^"]+)"\s*,', code):
                 out["keybinds"].append(m.group(1))
+            if len(out["keybinds"]) == kb_before and "new KeyMapping" in code:
+                for m in re.finditer(r"\b(?:KeyMapping|Lazy<KeyMapping>)\s+([A-Z][A-Z0-9_]{2,})\s*=", code):
+                    out["keybinds"].append(m.group(1).lower())
         if "Commands.literal(" in code:
             for m in re.finditer(r'Commands\.literal\s*\(\s*"([a-z0-9_-]+)"', code):
                 if m.group(1) not in ("add", "remove", "set", "get", "list", "clear", "reset", "reload", "help"):
@@ -1015,7 +1034,7 @@ def extract_universal_pillars(
             k in code for k in ("ModConfigSpec", "ForgeConfigSpec", "define(", "defineInRange(", "ConfigValue", "BalmConfig", "AutoConfig", "public static boolean", "public static int", "public static double")
         ):
             out["config_classes"].append(cls)
-            for mc in re.finditer(r'\.define(?:InRange|List|Enum)?\s*\(\s*"([^"]+)"\s*,\s*([^,)\n]{1,36})', code):
+            for mc in re.finditer(r'\bdefine(?:InRange|List|Enum)?\s*\(\s*"([^"]+)"\s*,\s*(?:ValueTypes\.[A-Z0-9_]+\s*,\s*)?([^,)\n]{1,36})', code):
                 config_keys += 1
                 if len(out["config_entries"]) < 80:
                     out["config_entries"].append({"class": cls, "key": mc.group(1), "default": mc.group(2).strip()})
@@ -1056,11 +1075,33 @@ def extract_universal_pillars(
                     "event": me.group(2).split(".")[-1],
                     "file": rel_j,
                 })
-        elif ".onEvent(" in code or ".register(" in code and "Callback" in code:
+        if ".addListener(" in code:
+            # NeoForge `EVENT_BUS.addListener(Class::method)` / `addListener(EventPriority, Class::method)`
+            meth_events: dict[str, str] = {}
+            for msig in re.finditer(r"\bvoid\s+(\w+)\s*\(\s*(?:final\s+)?([A-Z][A-Za-z0-9_.$]*)\s+\w+", code):
+                meth_events[msig.group(1)] = msig.group(2).split(".")[-1]
+            for ml in re.finditer(r"\.addListener\s*\((?:[^,)]+,\s*)?(?:[A-Za-z0-9_]+::)(\w+)\s*\)", code):
+                mname = ml.group(1)
+                ev_name = meth_events.get(mname, mname)
+                out["event_handlers"].append({
+                    "class": cls,
+                    "method": mname,
+                    "event": ev_name,
+                    "file": rel_j,
+                })
+        if ".onEvent(" in code:
             for me in re.finditer(r"onEvent\s*\(\s*([A-Z][A-Za-z0-9_]*)\.class", code):
                 out["event_handlers"].append({
                     "class": cls,
                     "method": "onEvent",
+                    "event": me.group(1),
+                    "file": rel_j,
+                })
+        if ".EVENT.register(" in code:
+            for me in re.finditer(r"([A-Z][A-Za-z0-9_]*(?:Callback|Events?))\.EVENT\.register\s*\(", code):
+                out["event_handlers"].append({
+                    "class": cls,
+                    "method": "register",
                     "event": me.group(1),
                     "file": rel_j,
                 })

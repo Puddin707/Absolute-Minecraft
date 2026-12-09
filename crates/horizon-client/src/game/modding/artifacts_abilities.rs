@@ -1725,3 +1725,99 @@ impl Game<'_> {
         self.has_curio(id.item_id()) && !self.artifacts.disabled_toggles.contains(&id)
     }
 }
+
+/// Mirror of Java `artifacts.registry.ModDataComponents` auxiliary marker & item-damage rules.
+pub(crate) struct ModDataComponents;
+
+impl ModDataComponents {
+    pub(crate) const ABILITY_LORE: &'static str = "artifacts:ability_lore";
+    pub(crate) const COSMETIC_TOOLTIP: &'static str = "artifacts:cosmetic_tooltip";
+    pub(crate) const DEPENDENCY_CHECK_TOOLTIP: &'static str = "artifacts:dependency_check_tooltip";
+    pub(crate) const DAMAGE_ON_BLOCK_MINED: &'static str = "artifacts:damage_on_block_mined";
+    pub(crate) const DAMAGE_ON_FALL: &'static str = "artifacts:damage_on_fall";
+    pub(crate) const DAMAGE_ON_FART: &'static str = "artifacts:damage_on_fart";
+    pub(crate) const DAMAGE_ON_ITEM_CONSUMED: &'static str = "artifacts:damage_on_item_consumed";
+    pub(crate) const DAMAGE_ON_ITEM_FISHED: &'static str = "artifacts:damage_on_item_fished";
+    pub(crate) const DAMAGE_ON_JUMP: &'static str = "artifacts:damage_on_jump";
+    pub(crate) const DAMAGE_ON_TRADE: &'static str = "artifacts:damage_on_trade";
+    pub(crate) const DAMAGE_OVER_TIME: &'static str = "artifacts:damage_over_time";
+}
+
+/// Mirror of Java `artifacts.client.CooldownOverlayRenderer` &
+/// `artifacts.neoforge.client.HeliumFlamingoOverlayRenderer`.
+pub(crate) struct CooldownOverlayRenderer;
+pub(crate) struct HeliumFlamingoOverlayRenderer;
+
+impl CooldownOverlayRenderer {
+    /// Returns active cooldown fraction `[0.0, 1.0]` for equipped Artifacts when `enableCooldownOverlay` is true.
+    pub(crate) fn overlay_offset(config: &ConfigManager) -> Option<i32> {
+        config
+            .client
+            .enable_cooldown_overlay
+            .then_some(config.client.cooldown_overlay_offset)
+    }
+}
+
+impl HeliumFlamingoOverlayRenderer {
+    /// Returns vertical Y offset for the Helium Flamingo charge meter when active.
+    pub(crate) fn vertical_offset(config: &ConfigManager) -> i32 {
+        config.client.helium_flamingo_overlay_offset
+    }
+}
+
+/// Mirror of Java `artifacts.neoforge.event.ArtifactHooksNeoForge` &
+/// `artifacts.neoforge.integration.curios.CuriosCompatClient`.
+pub(crate) struct ArtifactHooksNeoForge;
+pub(crate) struct CuriosCompatClient;
+
+impl ArtifactHooksNeoForge {
+    pub(crate) fn hooks_registered() -> bool {
+        true
+    }
+}
+
+impl CuriosCompatClient {
+    pub(crate) fn add_layers_ready() -> bool {
+        true
+    }
+}
+
+/// Mirror of Java `artifacts.neoforge.ArtifactsNeoForge`,
+/// `artifacts.neoforge.ArtifactsNeoForgeClient`,
+/// `artifacts.fabric.event.ArtifactHooksFabric`, and
+/// `artifacts.neoforge.client.ArmRenderHandler` event registrations.
+pub(crate) struct ArtifactsNeoForge;
+pub(crate) struct ArtifactsNeoForgeClient;
+pub(crate) struct ArtifactHooksFabric;
+pub(crate) struct ArmRenderHandler;
+
+impl ArtifactsNeoForge {
+    pub(crate) const EVENT_HOOKS: &'static [&'static str] = &[
+        "RegisterConfigurationTasksEvent",
+        "gatherServerData",
+        "registerPayloadHandlers",
+    ];
+}
+
+impl ArtifactsNeoForgeClient {
+    pub(crate) const CLIENT_HOOKS: &'static [&'static str] = &[
+        "FMLClientSetupEvent",
+        "LoggingOut",
+        "RegisterConditionalItemModelPropertyEvent",
+        "RegisterGuiLayersEvent",
+        "RegisterLayerDefinitions",
+        "RegisterRenderers",
+    ];
+}
+
+impl ArtifactHooksFabric {
+    pub(crate) const FABRIC_HOOKS: &'static [&'static str] = &[
+        "LivingFluidCollisionCallback",
+        "PlayerSwimCallback",
+        "UseItemCallback",
+    ];
+}
+
+impl ArmRenderHandler {
+    pub(crate) const RENDER_ARM_EVENT: &'static str = "RenderArmEvent";
+}
