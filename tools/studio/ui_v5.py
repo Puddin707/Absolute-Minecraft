@@ -2409,6 +2409,9 @@ function _renderFrame(ts) {
       if (ar) { rx += ar[0]; ry += ar[1]; rz += ar[2]; }
       if (ap) { dx += ap[0]; dy += ap[1]; dz += ap[2]; }
       if (as) {
+        if (Math.abs(as[0]) < 0.001 && Math.abs(as[1]) < 0.001 && Math.abs(as[2]) < 0.001) {
+          hid = true;
+        }
         sx *= Math.max(0.001, Math.abs(as[0]));
         sy *= Math.max(0.001, Math.abs(as[1]));
         sz *= Math.max(0.001, Math.abs(as[2]));
@@ -2494,12 +2497,24 @@ function _renderFrame(ts) {
     const isDualAttach = !!(M3D.boneMap['root_main_hand'] || M3D.boneMap['off_hand_theri_claws']);
     if (fmtLow.startsWith('attachable') && rightArmMat && !isDualAttach) {
       let anchorBone = M3D.model.bones.find(b => b._batches && b._batches.length && !M3D.hiddenBones.has(b.name));
+      // Hold clips with -90° / 270° X on root (bows/scythe/mace) expect a +90° upright arm-item frame.
+      let needsUpright = false;
+      if (!pAnim && anim && anim.bones) {
+        for (const bv of Object.values(anim.bones)) {
+          const r0 = bv && bv.rotation && bv.rotation[0] && bv.rotation[0].value;
+          if (Array.isArray(r0) && (Math.abs(Math.abs(Number(r0[0])) - 90) < 15 || Math.abs(Number(r0[0]) - 270) < 15)) {
+            needsUpright = true;
+            break;
+          }
+        }
+      }
+      const handRot = needsUpright ? _mat4RotX(90 * deg2rad) : _mat4Ident();
       if (anchorBone) {
         const ast = getBoneState(anchorBone.name);
         const ax = ast.mat[12] || 0, ay = ast.mat[13] || 0, az = ast.mat[14] || 0;
-        gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(-1 - ax, -9 - ay, -az));
+        gearRootXform = _mat4Mul(rightArmMat, _mat4Mul(_mat4Trans(-1, -9, 0), _mat4Mul(handRot, _mat4Trans(-ax, -ay, -az))));
       } else {
-        gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(-1, -9, 0));
+        gearRootXform = _mat4Mul(rightArmMat, _mat4Mul(_mat4Trans(-1, -9, 0), handRot));
       }
     }
   }

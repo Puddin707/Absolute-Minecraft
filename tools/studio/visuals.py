@@ -2148,6 +2148,277 @@ def _default_face_uv(face_name: str, fr: list[float], to: list[float]) -> list[f
     return [x0, z0, x1, z1]
 
 
+def _decode_armor_class_layer(class_path: Path, method_target: str = "setupOuter") -> tuple[list[dict[str, Any]], int, int] | None:
+    """Decode compiled *ArmorModel.class (`setupOuter` / `setupInner`) bytecode into Blockbench Y-up bones."""
+    try:
+        data = class_path.read_bytes()
+    except Exception:
+        return None
+    if len(data) < 12 or data[:4] != b"\xCA\xFE\xBA\xBE":
+        return None
+    pos = 8
+    cp_count = struct.unpack_from(">H", data, pos)[0]
+    pos += 2
+    cp: list[Any] = [None] * cp_count
+    i = 1
+    while i < cp_count:
+        tag = data[pos]
+        pos += 1
+        if tag == 1:
+            ln = struct.unpack_from(">H", data, pos)[0]
+            pos += 2
+            cp[i] = ("Utf8", data[pos:pos + ln].decode("utf-8", "replace"))
+            pos += ln
+        elif tag in (3, 4):
+            val = struct.unpack_from(">i" if tag == 3 else ">f", data, pos)[0]
+            pos += 4
+            cp[i] = ("Int" if tag == 3 else "Float", val)
+        elif tag in (5, 6):
+            val = struct.unpack_from(">q" if tag == 5 else ">d", data, pos)[0]
+            pos += 8
+            cp[i] = ("Long" if tag == 5 else "Double", val)
+            i += 1
+        elif tag in (7, 8, 16, 19, 20):
+            idx = struct.unpack_from(">H", data, pos)[0]
+            pos += 2
+            cp[i] = (tag, idx)
+        elif tag in (9, 10, 11, 12, 18):
+            a, b = struct.unpack_from(">HH", data, pos)
+            pos += 4
+            cp[i] = (tag, a, b)
+        elif tag == 15:
+            pos += 3
+        i += 1
+
+    def cp_str(idx: int) -> Any:
+        v = cp[idx] if 0 < idx < len(cp) else None
+        if not v:
+            return ""
+        if v[0] == "Utf8":
+            return v[1]
+        if v[0] in ("Int", "Float", "Long", "Double"):
+            return v[1]
+        if v[0] in (7, 8):
+            return cp_str(v[1])
+        return ""
+
+    def cp_ref(idx: int) -> tuple[str, str, str]:
+        _, cls_i, nt_i = cp[idx]
+        _, name_i, desc_i = cp[nt_i]
+        return str(cp_str(cls_i)), str(cp_str(name_i)), str(cp_str(desc_i))
+
+    pos += 6
+    if_cnt = struct.unpack_from(">H", data, pos)[0]
+    pos += 2 + 2 * if_cnt
+    f_cnt = struct.unpack_from(">H", data, pos)[0]
+    pos += 2
+    for _ in range(f_cnt):
+        pos += 6
+        ac = struct.unpack_from(">H", data, pos)[0]
+        pos += 2
+        for _ in range(ac):
+            aln = struct.unpack_from(">HI", data, pos)[1]
+            pos += 6 + aln
+    m_cnt = struct.unpack_from(">H", data, pos)[0]
+    pos += 2
+    code: bytes | None = None
+    for _ in range(m_cnt):
+        _, name_i, _, ac = struct.unpack_from(">HHHH", data, pos)
+        pos += 8
+        for _ in range(ac):
+            aname_i, aln = struct.unpack_from(">HI", data, pos)
+            pos += 6
+            if cp_str(aname_i) == "Code" and cp_str(name_i) == method_target:
+                clen = struct.unpack_from(">I", data, pos + 4)[0]
+                code = data[pos + 8:pos + 8 + clen]
+            pos += aln
+    if not code:
+        return None
+
+    stack: list[Any] = []
+    locs: dict[int, Any] = {}
+    parts: dict[str, dict[str, Any]] = {}
+    part_seq = 0
+    tex_w, tex_h = 128, 128
+    pc = 0
+    while pc < len(code):
+        op = code[pc]
+        pc += 1
+        if op == 0x01:
+            stack.append(None)
+        elif 0x02 <= op <= 0x08:
+            stack.append(op - 0x03)
+        elif op in (0x0B, 0x0C, 0x0D):
+            stack.append(float(op - 0x0B))
+        elif op == 0x10:
+            stack.append(struct.unpack_from(">b", code, pc)[0])
+            pc += 1
+        elif op == 0x11:
+            stack.append(struct.unpack_from(">h", code, pc)[0])
+            pc += 2
+        elif op == 0x12:
+            stack.append(cp_str(code[pc]))
+            pc += 1
+        elif op in (0x13, 0x14):
+            stack.append(cp_str(struct.unpack_from(">H", code, pc)[0]))
+            pc += 2
+        elif 0x1A <= op <= 0x1D:
+            stack.append(locs.get(op - 0x1A))
+        elif 0x2A <= op <= 0x2D:
+            stack.append(locs.get(op - 0x2A))
+        elif op in (0x15, 0x17, 0x19):
+            stack.append(locs.get(code[pc]))
+            pc += 1
+        elif 0x3B <= op <= 0x3E:
+            locs[op - 0x3B] = stack.pop()
+        elif 0x4B <= op <= 0x4E:
+            locs[op - 0x4B] = stack.pop()
+        elif op in (0x36, 0x38, 0x3A):
+            locs[code[pc]] = stack.pop()
+            pc += 1
+        elif op == 0x57:
+            stack.pop()
+        elif op == 0x59:
+            stack.append(stack[-1])
+        elif op == 0xBB:
+            cname = str(cp_str(struct.unpack_from(">H", code, pc)[0]))
+            pc += 2
+            if "5603" in cname or "CubeDeformation" in cname:
+                stack.append(("deform", 0.0))
+            else:
+                stack.append(("obj", cname))
+        elif op in (0xB6, 0xB7, 0xB8, 0xB9):
+            idx = struct.unpack_from(">H", code, pc)[0]
+            pc += 2 + (2 if op == 0xB9 else 0)
+            cls_n, m_n, desc = cp_ref(idx)
+            arg_str = desc[1:desc.index(")")]
+            nargs, ai = 0, 0
+            while ai < len(arg_str):
+                if arg_str[ai] == "L":
+                    ai = arg_str.index(";", ai) + 1
+                elif arg_str[ai] == "[":
+                    ai += 1
+                    continue
+                else:
+                    ai += 1
+                nargs += 1
+            args = [stack.pop() for _ in range(nargs)][::-1]
+            obj = None if op == 0xB8 else stack.pop()
+            if ("5603" in cls_n or "CubeDeformation" in cls_n) and m_n == "<init>" and args:
+                for si in range(len(stack) - 1, -1, -1):
+                    if isinstance(stack[si], tuple) and stack[si][0] == "deform":
+                        stack[si] = ("deform", float(args[0]))
+                        break
+            elif ("5606" in cls_n or "CubeListBuilder" in cls_n) and desc.startswith("()") and op == 0xB8:
+                stack.append({"u": 0, "v": 0, "mir": False, "boxes": []})
+            elif ("5606" in cls_n or "CubeListBuilder" in cls_n) and desc.startswith("(II)"):
+                obj["u"], obj["v"] = int(args[0]), int(args[1])
+                stack.append(obj)
+            elif ("5606" in cls_n or "CubeListBuilder" in cls_n) and (desc.startswith("(Z)") or (desc.startswith("()") and op == 0xB6)):
+                obj["mir"] = bool(args[0]) if args else True
+                stack.append(obj)
+            elif ("5606" in cls_n or "CubeListBuilder" in cls_n) and "FFFFFF" in desc:
+                nums = [float(a) for a in args if isinstance(a, (int, float))]
+                inf = 0.0
+                for a in args:
+                    if isinstance(a, tuple) and a[0] == "deform":
+                        inf = float(a[1])
+                if len(nums) >= 6:
+                    x, y, z, w, h, d = nums[:6]
+                    if len(nums) >= 7:
+                        inf = nums[6]
+                    obj["boxes"].append({"u": obj["u"], "v": obj["v"], "mir": obj["mir"], "x": x, "y": y, "z": z, "w": w, "h": h, "d": d, "inflate": inf})
+                stack.append(obj)
+            elif ("5605" in cls_n or "PartPose" in cls_n) and op == 0xB8 and ("FFF)" in desc or "FFFFFF)" in desc):
+                nums = [float(a) for a in args]
+                stack.append(("pose", nums[:3], nums[3:6] if len(nums) >= 6 else [0.0, 0.0, 0.0]))
+            elif ("5610" in cls_n or "PartDefinition" in cls_n) and desc.startswith("()"):
+                parts["__root__"] = {"name": "root", "parent": None, "pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0], "boxes": []}
+                stack.append(("part", "__root__"))
+            elif ("5610" in cls_n or "PartDefinition" in cls_n) and "String" in desc and len(args) >= 3:
+                bname, bld, pose = str(args[0]), args[1], args[2]
+                pid = f"{part_seq}:{bname}"
+                part_seq += 1
+                parent_id = obj[1] if isinstance(obj, tuple) and obj[0] == "part" else None
+                parts[pid] = {
+                    "name": bname,
+                    "parent": parent_id,
+                    "pos": pose[1] if (isinstance(pose, tuple) and pose[0] == "pose") else [0.0, 0.0, 0.0],
+                    "rot": pose[2] if (isinstance(pose, tuple) and pose[0] == "pose") else [0.0, 0.0, 0.0],
+                    "boxes": bld["boxes"] if isinstance(bld, dict) else [],
+                }
+                stack.append(("part", pid))
+            elif ("5609" in cls_n or "LayerDefinition" in cls_n) and "II)" in desc and len(args) >= 3:
+                tex_w, tex_h = int(args[1]), int(args[2])
+                stack.append(("layer",))
+            elif not desc.endswith(")V"):
+                stack.append(("ret", m_n))
+        elif op == 0xB2:
+            cls_n, f_n, _ = cp_ref(struct.unpack_from(">H", code, pc)[0])
+            pc += 2
+            if f_n in ("field_32559", "NONE") and ("5605" in cls_n or "PartPose" in cls_n):
+                stack.append(("pose", [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]))
+            elif f_n in ("field_27715", "NONE"):
+                stack.append(("deform", 0.0))
+            else:
+                stack.append(("static", f_n))
+        elif op == 0xB1:
+            break
+        else:
+            break
+    if len(parts) <= 1:
+        return None
+
+    abs_pos: dict[str, list[float]] = {}
+
+    def _get_abs(pid: str) -> list[float]:
+        if pid in abs_pos:
+            return abs_pos[pid]
+        p = parts[pid]
+        px, py, pz = p["pos"]
+        if p["parent"] and p["parent"] in parts:
+            pp = _get_abs(p["parent"])
+            res = [pp[0] + px, pp[1] + py, pp[2] + pz]
+        else:
+            res = [px, py, pz]
+        abs_pos[pid] = res
+        return res
+
+    rad2deg = 180.0 / 3.141592653589793
+    bones_out: list[dict[str, Any]] = []
+    for pid, p in parts.items():
+        if pid == "__root__":
+            continue
+        ap = _get_abs(pid)
+        piv_up = [-ap[0], 24.0 - ap[1], ap[2]]
+        rx, ry, rz = p["rot"]
+        rot_deg = [round(-rx * rad2deg, 3), round(-ry * rad2deg, 3), round(rz * rad2deg, 3)]
+        parent_name = parts[p["parent"]]["name"] if (p["parent"] and p["parent"] in parts and p["parent"] != "__root__") else None
+        cubes_out = [
+            {
+                "origin": [round(-(ap[0] + bx["x"] + bx["w"]), 4), round(24.0 - (ap[1] + bx["y"] + bx["h"]), 4), round(ap[2] + bx["z"], 4)],
+                "size": [bx["w"], bx["h"], bx["d"]],
+                "uv": [bx["u"], bx["v"]],
+                "inflate": bx["inflate"],
+                "mirror": bx["mir"],
+                "rotation": [0.0, 0.0, 0.0],
+                "pivot": [round(v, 4) for v in piv_up],
+                "visible": True,
+            }
+            for bx in p["boxes"]
+        ]
+        bones_out.append({
+            "name": p["name"],
+            "parent": parent_name,
+            "pivot": [round(v, 4) for v in piv_up],
+            "rotation": rot_deg,
+            "scale": [1.0, 1.0, 1.0],
+            "visible": True,
+            "cubes": cubes_out,
+        })
+    return bones_out, tex_w, tex_h
+
+
 def _load_humanoid_armor_model3d(
     mod_cfg: dict[str, Any],
     repo_root: Path,
@@ -2195,20 +2466,68 @@ def _load_humanoid_armor_model3d(
     )
     tex_url = ""
     tex_cands: list[dict[str, Any]] = []
+    first_dims: tuple[int, int] | None = None
     for src in ("horizon", "java"):
         for rel in cands:
             res = read_mod_asset(mod_cfg, repo_root, src, rel)
             if res:
                 dims = _read_png_dims_bytes(res[0])
-                # Vanilla HumanoidArmorLayer boxes strictly use 2:1 sheets (64x32, 128x64, ...).
-                # 1:1 sheets (e.g. 128x128 custom ADArmorModel) have custom geometry, not vanilla UVs.
-                if dims and dims[0] != dims[1] * 2:
-                    continue
                 u = f"/api/asset?mod={mod_id_enc}&src={src}&path={urllib.parse.quote(rel, safe='/')}"
                 if not tex_url:
                     tex_url = u
+                    first_dims = dims
                 tex_cands.append({"label": f"[{src}] {rel.split('/')[-1]}", "url": u, "w": dims[0] if dims else 64, "h": dims[1] if dims else 32})
     if not tex_url:
+        return None
+
+    # If the armor uses a 1:1 custom sheet (e.g. 128x128 Archie's ADArmorModel), decode its compiled *ArmorModel.class!
+    if first_dims and first_dims[0] != first_dims[1] * 2:
+        jpath_s = mod_cfg.get("java_path")
+        jpath = (repo_root / jpath_s) if jpath_s else None
+        if jpath and jpath.is_dir():
+            compact = asset_stem.replace("_", "").lower()
+            c_match = next(
+                (cf for cf in sorted(jpath.rglob("*ArmorModel.class")) if compact in cf.stem.lower() and "$" not in cf.stem),
+                None,
+            )
+            if c_match:
+                decoded = _decode_armor_class_layer(c_match, "setupInner" if slot == "legs" else "setupOuter")
+                if decoded:
+                    all_bones, tw, th = decoded
+                    by_name = {b["name"]: b for b in all_bones}
+                    slot_roots = {
+                        "head": ("head", "hat"),
+                        "chest": ("body", "left_arm", "right_arm"),
+                        "legs": ("body", "left_leg", "right_leg"),
+                        "feet": ("left_leg", "right_leg", "left_boot", "right_boot"),
+                    }[slot]
+                    keep: set[str] = set()
+                    for b in all_bones:
+                        cur: str | None = b["name"]
+                        seen_c: set[str] = set()
+                        while cur and cur not in seen_c:
+                            seen_c.add(cur)
+                            if cur in slot_roots:
+                                keep.add(b["name"])
+                                break
+                            cur = by_name.get(cur, {}).get("parent")
+                    slot_bones = [b for b in all_bones if b["name"] in keep]
+                    if slot_bones:
+                        return {
+                            "entity": target_id,
+                            "format": f"armor ({slot} · {c_match.stem})",
+                            "coord_mode": "blockbench",
+                            "tex_w": tw,
+                            "tex_h": th,
+                            "texture_url": tex_url,
+                            "texture_candidates": tex_cands,
+                            "bones": slot_bones,
+                            "animations": {},
+                            "visibility_bones": [],
+                            "default_hidden_bones": [],
+                            "variants": [],
+                            "active_variant": "",
+                        }
         return None
 
     def _mk_bone(name: str, piv: list[float], orig: list[float], size: list[float], uv: list[int], inf: float, mir: bool = False) -> dict[str, Any]:
@@ -2756,7 +3075,7 @@ def build_visual_catalog(
             icon_url = _resolve_model_icon("item", iid)
         icomp = iid.replace("_", "")
         in_mesh_defs = (iid in mesh_def_items) or (_MESH_ITEM_ALIASES.get(iid, "") in mesh_def_items)
-        is_std_armor = iid.endswith(("_helmet", "_chestplate", "_leggings", "_boots")) and primary_ns != "ec_ad"
+        is_std_armor = iid.endswith(("_helmet", "_chestplate", "_leggings", "_boots"))
         item_has_3d = (
             iid in attach_all
             or (iid == "lush_mace" and "lushsaur_mace" in attach_all)
