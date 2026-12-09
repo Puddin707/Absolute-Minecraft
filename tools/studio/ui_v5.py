@@ -2491,16 +2491,7 @@ function _renderFrame(ts) {
   let gearRootXform = null;
   if (showPlayer) {
     const fmtLow = (M3D.model.format || '').toLowerCase();
-    const idLow = (M3D.curId || '').toLowerCase();
-    if (fmtLow.startsWith('wearable-mesh')) {
-      if (/(boot|shoe|hopper|flipper|skate|anklet|snowshoe)/.test(idLow)) {
-        gearRootXform = _mat4Trans(0, -2, 0);
-      } else if (/(claw|glove|bracelet|gauntlet|hook|mitt)/.test(idLow)) {
-        gearRootXform = _mat4Trans(-5, 8, 0);
-      } else {
-        gearRootXform = _mat4Trans(0, 10, 0);
-      }
-    } else if (fmtLow.startsWith('attachable') && rightArmMat) {
+    if (fmtLow.startsWith('attachable') && rightArmMat) {
       if (pAnim || (M3D.animName && M3D.animName.startsWith('[Player] '))) {
         gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(0, -10, -2));
       }

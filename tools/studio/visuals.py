@@ -1463,6 +1463,8 @@ def _find_citadel_model_files(jpath: Path, entity_id: str) -> list[dict[str, Any
         "underminer": ["underminerdwarf"],
     }
     prefixes = [e_compact] + special_aliases.get(entity_id.lower(), [])
+    if e_compact.endswith("s") and len(e_compact) > 3:
+        prefixes.append(e_compact[:-1])
     found: list[tuple[int, str, str, Path]] = []
     seen_paths: set[Path] = set()
 
@@ -1513,7 +1515,10 @@ _MESH_ITEM_ALIASES: dict[str, str] = {
 
 
 def _eval_simple_float(expr: str) -> float | None:
-    s = re.sub(r"[fFdD]\b", "", expr.strip())
+    s = expr.strip()
+    if "?" in s and ":" in s:
+        s = s.split(":", 1)[1].strip()
+    s = re.sub(r"[fFdD]\b", "", s)
     if not s or not re.match(r"^[0-9eE.+\-*/() \t]+$", s):
         return None
     try:
@@ -1595,6 +1600,12 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         _add_box("base_body", 0, 0, -4.0, 0.0, -2.0, 8.0, 12.0, 4.0, 0.5, False)
     if "createNecklace(" in body or "createCenteredNecklace(" in body:
         _add_box("base_body", 0, 0, -4.0, 0.0, -2.0, 8.0, 12.0, 4.0, 0.5, False)
+    if "createBoots(" in body or "createSlippers(" in body or "createSleevedLegs(" in body:
+        _add_box("leftLeg", 0, 16, -2.0, 0.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
+        _add_box("rightLeg", 0, 0, -2.0, 0.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
+    if "createArms(" in body or "createSleevedArms(" in body:
+        _add_box("leftArm", 0, 16, -2.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
+        _add_box("rightArm", 0, 0, -2.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
 
     # Scan sequential texOffs / mirror / addBox calls on variables or chained CubeListBuilder.create()
     tok_re = re.compile(
@@ -1648,9 +1659,22 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
     if not builders:
         return None
 
-    # Place wearable comfortably above the ground grid (Y=12 center in Blockbench Y-up space)
+    # Anchor each bone to its exact Mojang HumanoidModel pivot in Blockbench Y-up space (feet=0, waist=12, top=32).
+    def _humanoid_anchor(bn: str) -> tuple[float, float, float]:
+        low = bn.lower()
+        if "rightleg" in low or "right_leg" in low:
+            return (-2.0, 12.0, 0.0)
+        if "leftleg" in low or "left_leg" in low:
+            return (2.0, 12.0, 0.0)
+        if "rightarm" in low or "right_arm" in low:
+            return (-6.0, 22.0, 0.0)
+        if "leftarm" in low or "left_arm" in low:
+            return (6.0, 22.0, 0.0)
+        return (0.0, 24.0, 0.0)
+
     bones_out: list[dict[str, Any]] = []
     for bname, blist in builders.items():
+        ax, ay, az = _humanoid_anchor(bname)
         cubes_out: list[dict[str, Any]] = []
         rot = [0.0, 0.0, 0.0]
         if "createDiagonalHat(" in body and bname not in ("head", "base_head"):
@@ -1658,19 +1682,19 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         for bx in blist:
             x, y, z, w, h, d = bx["x"], bx["y"], bx["z"], bx["w"], bx["h"], bx["d"]
             cubes_out.append({
-                "origin": [-(x + w), 14.0 - (y + h), z],
+                "origin": [ax - (x + w), ay - (y + h), az + z],
                 "size": [w, h, d],
                 "uv": [bx["u"], bx["v"]],
                 "inflate": bx["inflate"],
                 "mirror": bx["mirror"],
                 "rotation": [0.0, 0.0, 0.0],
-                "pivot": [0.0, 14.0, 0.0],
+                "pivot": [ax, ay, az],
                 "visible": True,
             })
         bones_out.append({
             "name": bname,
             "parent": None,
-            "pivot": [0.0, 14.0, 0.0],
+            "pivot": [ax, ay, az],
             "rotation": rot,
             "scale": [1.0, 1.0, 1.0],
             "visible": True,
