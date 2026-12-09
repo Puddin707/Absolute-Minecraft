@@ -506,7 +506,11 @@ impl Game<'_> {
             || self
                 .mobs
                 .iter()
-                .any(|m| !m.removed && m.alive() && m.species() == Species::Wither)
+                .any(|m| {
+                    !m.removed
+                        && m.alive()
+                        && (m.species() == Species::Wither || m.kind.id == "alexsmobs:void_worm")
+                })
     }
 
     /// Tell every viewer the boss events they should be seeing. The window
@@ -656,13 +660,18 @@ impl Game<'_> {
             for m in self
                 .mobs
                 .iter()
-                .filter(|m| m.species() == Species::Wither && m.alive() && !m.removed)
+                .filter(|m| {
+                    m.alive()
+                        && !m.removed
+                        && (m.species() == Species::Wither || m.kind.id == "alexsmobs:void_worm")
+                })
             {
                 let (dx, dz) = (m.position.x - viewer.at[0], m.position.z - viewer.at[2]);
                 if dx * dx + dz * dz > range * range {
                     continue;
                 }
-                let progress = if m.extra.counter > 0 {
+                let is_void_worm = m.kind.id == "alexsmobs:void_worm";
+                let progress = if !is_void_worm && m.extra.counter > 0 {
                     1.0 - m.extra.counter as f32 / horizon_client::mobs::wither::INVULNERABLE as f32
                 } else {
                     (m.health / m.attrs.max_health).clamp(0.0, 1.0)
@@ -671,6 +680,8 @@ impl Game<'_> {
                     json_to_tag(&text.component())
                 } else if let Some(name) = &m.custom_name {
                     Tag::String(name.as_str().into())
+                } else if is_void_worm {
+                    translate_tag("entity.alexsmobs.void_worm")
                 } else {
                     translate_tag("entity.minecraft.wither")
                 };
@@ -678,9 +689,9 @@ impl Game<'_> {
                     id: super::lan::entity_uuid(m.id),
                     name,
                     progress,
-                    color: 5,
+                    color: if is_void_worm { 3 } else { 5 },
                     overlay: 0,
-                    darken: true,
+                    darken: !is_void_worm,
                     music: false,
                     fog: false,
                     scope: Scope::Level(self.dim),

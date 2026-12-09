@@ -2096,7 +2096,7 @@ impl Game<'_> {
                             let mut found_water = false;
                             for dy in 1..=8 {
                                 let b = self.world.block(cx, cy - dy, cz);
-                                if !facts.is_air(b) {
+                                if facts.get(b).fluid == Fluid::Water || facts.get(b).full_collision {
                                     found_water = facts.get(b).fluid == Fluid::Water;
                                     break;
                                 }

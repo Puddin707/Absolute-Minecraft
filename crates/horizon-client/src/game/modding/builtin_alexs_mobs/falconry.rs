@@ -902,7 +902,7 @@ impl Game<'_> {
                         if self.world.shape.contains_y(gy) && self.world.shape.contains_y(gy + 1) {
                             let b = self.world.block(gx, gy, gz);
                             let above = self.world.block(gx, gy + 1, gz);
-                            if !facts.is_air(b) && facts.is_air(above) {
+                            if !facts.is_air(b) && facts.get(b).full_collision && facts.is_air(above) {
                                 gy_found = f64::from(gy) + 1.05;
                                 break;
                             }

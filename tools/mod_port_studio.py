@@ -95,6 +95,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/mobs/citadel/pack1_ai.rs",
             "crates/horizon-client/src/mobs/citadel/pack1_models.rs",
             "crates/horizon-client/src/mobs/citadel/pack2_models.rs",
+            "crates/horizon-client/src/game/interface/bossbars.rs",
         ],
     },
     "artifacts": {
