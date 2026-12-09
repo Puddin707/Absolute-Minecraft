@@ -2614,7 +2614,7 @@ async function openModel3d(targetId, kind = 'entity', variant = '') {
     M3D.targetY = (minY < maxY) ? (minY + maxY) * 0.5 : 8;
     M3D.dist = Math.max(24, Math.min(180, Math.max(maxY - minY, maxR * 2) * 1.75));
   }
-  if (!variant) { M3D.yaw = 0.65; M3D.pitch = 0.3; }
+  if (!variant) { M3D.yaw = Math.PI + 0.45; M3D.pitch = 0.28; }
 
   document.getElementById('m3dTitle').textContent = `🎲 3D (${kind}): ${targetId}`;
   document.getElementById('m3dBadge').textContent = `${mdl.format} · ${mdl.tex_w||64}×${mdl.tex_h||64} · ${mdl.bones.length} parts` + (mdl.hitbox ? ` · Hitbox ${mdl.hitbox[0]}×${mdl.hitbox[1]}` : '');
@@ -2834,7 +2834,7 @@ function m3dScrubTo(v) {
   document.getElementById('m3dTimeLbl').textContent = `${M3D.animTime.toFixed(2)}s (${Math.round(M3D.animTime*20)}t)`;
 }
 function m3dToggleBone(name, vis) { if (vis) M3D.hiddenBones.delete(name); else M3D.hiddenBones.add(name); }
-function m3dResetCam() { M3D.yaw = 0.65; M3D.pitch = 0.3; }
+function m3dResetCam() { M3D.yaw = Math.PI + 0.45; M3D.pitch = 0.28; }
 function closeModel3d() {
   document.getElementById('model3dDlg').close();
   if (M3D.rafId) { cancelAnimationFrame(M3D.rafId); M3D.rafId = 0; }

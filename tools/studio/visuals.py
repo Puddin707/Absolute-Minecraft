@@ -2148,6 +2148,101 @@ def _default_face_uv(face_name: str, fr: list[float], to: list[float]) -> list[f
     return [x0, z0, x1, z1]
 
 
+def _load_humanoid_armor_model3d(
+    mod_cfg: dict[str, Any],
+    repo_root: Path,
+    ns: str,
+    target_id: str,
+) -> dict[str, Any] | None:
+    """Synthesize Mojang HumanoidArmorLayer 3D boxes for standard armor items (26.3 equipment or legacy layer_1/2)."""
+    slot = ""
+    asset_stem = ""
+    hdir_s = mod_cfg.get("horizon_mod_dir")
+    if hdir_s:
+        ij = repo_root / hdir_s / "data" / ns / "horizon" / "item" / f"{target_id}.json"
+        if ij.is_file():
+            try:
+                idoc = json.loads(ij.read_text("utf-8-sig"))
+                eq = (idoc.get("components") or {}).get("minecraft:equippable")
+                if isinstance(eq, dict):
+                    slot = str(eq.get("slot") or "").lower()
+                    aid = str(eq.get("asset_id") or "")
+                    asset_stem = aid.split(":", 1)[-1] if aid else ""
+            except Exception:
+                pass
+    if not slot:
+        for suf, sl in (("_helmet", "head"), ("_chestplate", "chest"), ("_leggings", "legs"), ("_boots", "feet")):
+            if target_id.endswith(suf):
+                slot = sl
+                asset_stem = target_id[:-len(suf)]
+                break
+    if slot not in ("head", "chest", "legs", "feet") or not asset_stem:
+        return None
+
+    mod_id_enc = urllib.parse.quote(mod_cfg["id"], safe="")
+    cands = (
+        [
+            f"{ns}/textures/entity/equipment/humanoid_leggings/{asset_stem}.png",
+            f"{ns}/textures/models/armor/{asset_stem}_armor_layer_2.png",
+            f"{ns}/textures/models/armor/{asset_stem}_layer_2.png",
+        ]
+        if slot == "legs"
+        else [
+            f"{ns}/textures/entity/equipment/humanoid/{asset_stem}.png",
+            f"{ns}/textures/models/armor/{asset_stem}_armor_layer_1.png",
+            f"{ns}/textures/models/armor/{asset_stem}_layer_1.png",
+        ]
+    )
+    tex_url = ""
+    tex_cands: list[dict[str, Any]] = []
+    for src in ("horizon", "java"):
+        for rel in cands:
+            if read_mod_asset(mod_cfg, repo_root, src, rel):
+                u = f"/api/asset?mod={mod_id_enc}&src={src}&path={urllib.parse.quote(rel, safe='/')}"
+                if not tex_url:
+                    tex_url = u
+                tex_cands.append({"label": f"[{src}] {rel.split('/')[-1]}", "url": u, "w": 64, "h": 32})
+    if not tex_url:
+        return None
+
+    def _mk_bone(name: str, piv: list[float], orig: list[float], size: list[float], uv: list[int], inf: float, mir: bool = False) -> dict[str, Any]:
+        return {
+            "name": name, "parent": None, "pivot": piv, "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0], "visible": True,
+            "cubes": [{"origin": orig, "size": size, "uv": uv, "inflate": inf, "mirror": mir, "rotation": [0.0, 0.0, 0.0], "pivot": piv, "visible": True}],
+        }
+
+    bones: list[dict[str, Any]] = []
+    if slot == "head":
+        bones.append(_mk_bone("head", [0.0, 24.0, 0.0], [-4.0, 24.0, -4.0], [8.0, 8.0, 8.0], [0, 0], 1.0))
+    elif slot == "chest":
+        bones.append(_mk_bone("body", [0.0, 24.0, 0.0], [-4.0, 12.0, -2.0], [8.0, 12.0, 4.0], [16, 16], 1.01))
+        bones.append(_mk_bone("right_arm", [-5.0, 22.0, 0.0], [-8.0, 12.0, -2.0], [4.0, 12.0, 4.0], [40, 16], 1.0))
+        bones.append(_mk_bone("left_arm", [5.0, 22.0, 0.0], [4.0, 12.0, -2.0], [4.0, 12.0, 4.0], [40, 16], 1.0, True))
+    elif slot == "legs":
+        bones.append(_mk_bone("body", [0.0, 24.0, 0.0], [-4.0, 12.0, -2.0], [8.0, 12.0, 4.0], [16, 16], 0.5))
+        bones.append(_mk_bone("right_leg", [-2.0, 12.0, 0.0], [-4.0, 0.0, -2.0], [4.0, 12.0, 4.0], [0, 16], 0.5))
+        bones.append(_mk_bone("left_leg", [2.0, 12.0, 0.0], [0.0, 0.0, -2.0], [4.0, 12.0, 4.0], [0, 16], 0.5, True))
+    elif slot == "feet":
+        bones.append(_mk_bone("right_leg", [-2.0, 12.0, 0.0], [-4.0, 0.0, -2.0], [4.0, 12.0, 4.0], [0, 16], 1.0))
+        bones.append(_mk_bone("left_leg", [2.0, 12.0, 0.0], [0.0, 0.0, -2.0], [4.0, 12.0, 4.0], [0, 16], 1.0, True))
+
+    return {
+        "entity": target_id,
+        "format": f"armor ({slot} · {asset_stem})",
+        "coord_mode": "blockbench",
+        "tex_w": 64,
+        "tex_h": 32,
+        "texture_url": tex_url,
+        "texture_candidates": tex_cands,
+        "bones": bones,
+        "animations": {},
+        "visibility_bones": [],
+        "default_hidden_bones": [],
+        "variants": [],
+        "active_variant": "",
+    }
+
+
 def load_block_or_item_model3d(
     mod_cfg: dict[str, Any],
     repo_root: Path,
@@ -2211,6 +2306,12 @@ def load_block_or_item_model3d(
         else:
             chosen_model_ref = f"{ns}:block/{target_id}"
     else:
+        u_gear = load_unified_model3d(mod_cfg, repo_root, target_id, None, form=variant_key)
+        if u_gear:
+            return u_gear
+        armor_mdl = _load_humanoid_armor_model3d(mod_cfg, repo_root, ns, target_id)
+        if armor_mdl:
+            return armor_mdl
         chosen_model_ref = f"{ns}:item/{target_id}"
 
     # 2. Walk parent chain to collect textures & elements
@@ -2649,12 +2750,14 @@ def build_visual_catalog(
             icon_url = _resolve_model_icon("item", iid)
         icomp = iid.replace("_", "")
         in_mesh_defs = (iid in mesh_def_items) or (_MESH_ITEM_ALIASES.get(iid, "") in mesh_def_items)
+        is_std_armor = iid.endswith(("_helmet", "_chestplate", "_leggings", "_boots"))
         item_has_3d = (
             iid in attach_all
             or (iid == "lush_mace" and "lushsaur_mace" in attach_all)
             or (iid == "tarantula_hawk_elytra" and "amelytra" in armor_stems)
             or icomp in armor_stems
             or in_mesh_defs
+            or is_std_armor
         )
         items_out.append({
             "id": iid,
@@ -2662,7 +2765,7 @@ def build_visual_catalog(
             "ported": (iid in h_items) or (iid in h_blocks) or (iid == "guidebook" and "dinosaur_guidebook" in h_items),
             "icon": icon_url,
             "has_3d": item_has_3d,
-            "meta": ("Phụ kiện 3D" if in_mesh_defs else ("Giáp / 3D" if item_has_3d else "")),
+            "meta": ("Phụ kiện 3D" if in_mesh_defs else ("Giáp 3D" if is_std_armor else ("Giáp / 3D" if item_has_3d else ""))),
             "kind": "item",
         })
 
