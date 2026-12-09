@@ -166,7 +166,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
     "carryon": {
         "display_name": "Carry On",
         "namespaces": ["carryon"],
-        "horizon_mod_dir": None,
+        "horizon_mod_dir": "horizon-mods/carryon",
         "java_path": ".local/carryon-java",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_carry_on.rs",
@@ -2749,7 +2749,10 @@ def scan_mod_paths(
             # 6a. 26.3 Item model definitions (`assets/<ns>/items/<id>.json`)
             items_dir = ad / "items"
             present_item_defs = {p.stem for p in items_dir.glob("*.json")} if items_dir.is_dir() else set()
-            for iid in sorted(horizon_items):
+            for iid, (_idoc, ipath) in sorted(horizon_items.items()):
+                item_ns = ipath.parent.parent.parent.name
+                if item_ns in namespaces and item_ns != ns:
+                    continue
                 if iid not in present_item_defs:
                     missing_item_defs.append(f"{ns}:{iid} -> assets/{ns}/items/{iid}.json")
 
@@ -2913,13 +2916,22 @@ def scan_mod_paths(
             # Check registered items/blocks/effects have translation names in en_us.json
             missing_reg_lang: list[str] = []
             for ns in namespaces:
-                for iid in sorted(horizon_items):
+                for iid, (_idoc, ipath) in sorted(horizon_items.items()):
+                    item_ns = ipath.parent.parent.parent.name
+                    if item_ns in namespaces and item_ns != ns:
+                        continue
                     if f"item.{ns}.{iid}" not in valid_lang_keys and f"block.{ns}.{iid}" not in valid_lang_keys:
                         missing_reg_lang.append(f"item.{ns}.{iid}")
-                for bid in sorted(horizon_blocks):
+                for bid, (_bdoc, bpath) in sorted(horizon_blocks.items()):
+                    block_ns = bpath.parent.parent.parent.name
+                    if block_ns in namespaces and block_ns != ns:
+                        continue
                     if f"block.{ns}.{bid}" not in valid_lang_keys and f"item.{ns}.{bid}" not in valid_lang_keys:
                         missing_reg_lang.append(f"block.{ns}.{bid}")
-                for eid in sorted(horizon_effects):
+                for eid, (_edoc, epath) in sorted(horizon_effects.items()):
+                    eff_ns = epath.parent.parent.parent.name
+                    if eff_ns in namespaces and eff_ns != ns:
+                        continue
                     if f"effect.{ns}.{eid}" not in valid_lang_keys:
                         missing_reg_lang.append(f"effect.{ns}.{eid}")
             if horizon_items or horizon_blocks or horizon_effects:

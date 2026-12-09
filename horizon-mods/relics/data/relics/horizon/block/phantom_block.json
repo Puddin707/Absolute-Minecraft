@@ -1,0 +1,5 @@
+{
+  "template": "minecraft:glass",
+  "destroy_time": -1.0,
+  "explosion_resistance": 3600000.0
+}

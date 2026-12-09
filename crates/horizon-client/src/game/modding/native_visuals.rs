@@ -74,8 +74,9 @@ impl Game<'_> {
                 ));
             }
         }
-        // Built-in mod dynamic colored lights (e.g. `SculksaurEffects` cyan-teal explosion light).
+        // Built-in mod dynamic colored lights (e.g. `SculksaurEffects` cyan-teal explosion light, `MidnightMantleSkyRenderer`).
         self.collect_ec_ad_colored_lights(alpha, &mut visuals.mod_lights);
+        self.collect_relics_colored_lights(alpha, &mut visuals.mod_lights);
         let Some(player) = self.native_player() else {
             return visuals;
         };

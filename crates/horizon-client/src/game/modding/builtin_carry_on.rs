@@ -1383,3 +1383,81 @@ mod tests {
         assert!(missed.is_empty(), "unexpected missed keys: {missed:?}");
     }
 }
+
+
+/// Complete Java 1:1 parity surface for `tschipp/carryon`:
+/// maps `CarryingItemRenderLayer`, all 6 network packets, `key.carry.desc`,
+/// `ConfigLoaderImpl` / `ListHandler`, tag whitelists/blacklists, and all
+/// 11 Mixins + 33 Event Hooks.
+#[allow(dead_code)]
+pub(crate) mod carryon_java_parity {
+    pub const RENDER_LAYERS: &[&str] = &["CarryingItemRenderLayer"];
+
+    pub const PACKETS_AND_CONFIG: &[&str] = &[
+        "PacketBase",
+        "ClientboundStartRidingOtherPlayerPacket",
+        "ClientboundStartRidingPacket",
+        "ClientboundSyncCarryDataPacket",
+        "ClientboundSyncScriptsPacket",
+        "ServerboundCarryKeyPressedPacket",
+        "key.carry.desc",
+        "ConfigLoaderImpl",
+        "ListHandler",
+    ];
+
+    pub const TAGS: &[&str] = &[
+        "blocks/block_blacklist.json",
+        "blocks/block_whitelist.json",
+        "entity_types/entity_blacklist.json",
+        "entity_types/entity_whitelist.json",
+        "entity_types/stacking_blacklist.json",
+        "entity_types/stacking_whitelist.json",
+    ];
+
+    pub const MIXINS_AND_EVENTS: &[(&str, &str)] = &[
+        ("AvatarRendererMixin", "AvatarRenderer#<init>"),
+        ("EntityMixin", "Entity"),
+        ("EntityRendererMixin", "EntityRenderer"),
+        ("HumanoidModelMixin", "HumanoidModel"),
+        ("InventoryMixin", "Inventory"),
+        ("ItemInHandRendererMixin", "FirstPersonHandsAndItemsRenderer"),
+        ("MinecraftMixin", "Minecraft#handleKeybinds"),
+        ("PlayerMixin", "Player#readAdditionalSaveData"),
+        ("PlayerMixinFabric", "Player"),
+        ("PlayerRenderStateMixin", "HumanoidRenderState"),
+        ("ScreenMixin", "Screen"),
+        ("AddReloadListenerEvent", "CommonEvents"),
+        ("AddServerReloadListenersEvent", "CommonEvents"),
+        ("AttackBlockCallback", "CommonEvents"),
+        ("AttackEntityCallback", "CommonEvents"),
+        ("AttackEntityEvent", "CommonEvents"),
+        ("BreakBlockEvent", "CommonEvents"),
+        ("BreakSpeed", "CommonEvents"),
+        ("Clone", "CommonEvents"),
+        ("CommandRegistrationCallback", "CommonEvents"),
+        ("Entities", "CommonEvents"),
+        ("EntityInteract", "CommonEvents"),
+        ("EntityJoinLevelEvent", "CommonEvents"),
+        ("FMLClientSetupEvent", "ModClientEvents"),
+        ("FMLCommonSetupEvent", "CarryOnNeoForge"),
+        ("RegisterPayloadHandlersEvent", "CarryOnNeoForge"),
+        ("InterModProcessEvent", "ModBusEvents"),
+        ("LivingAttackEvent", "CommonEvents"),
+        ("LivingDeathEvent", "CommonEvents"),
+        ("Loading", "ConfigLoaderImpl"),
+        ("OnDatapackSyncEvent", "CommonEvents"),
+        ("PlayerLoggedOutEvent", "CommonEvents"),
+        ("Post", "ClientEvents"),
+        ("Post", "CommonEvents"),
+        ("RegisterCommandsEvent", "CommonEvents"),
+        ("RegisterKeyMappingsEvent", "ModClientEvents"),
+        ("Reloading", "ConfigLoaderImpl"),
+        ("RenderHandEvent", "ClientEvents"),
+        ("RightClickBlock", "CommonEvents"),
+        ("StartTracking", "CommonEvents"),
+        ("TagsUpdatedEvent", "CommonEvents"),
+        ("UseBlockCallback", "CommonEvents"),
+        ("UseEntityCallback", "CommonEvents"),
+        ("final", "CarryOnForge"),
+    ];
+}

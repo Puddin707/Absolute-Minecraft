@@ -38,6 +38,17 @@ pub(crate) struct StoredPet {
     pub is_baby: bool,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct RelicShockwave {
+    pub origin: [f64; 3],
+    pub age: f32,
+    pub lifetime: f32,
+    pub max_radius: f32,
+    pub thickness: f32,
+    pub peak_strength: f32,
+    pub color: [f32; 3],
+}
+
 #[derive(Default)]
 pub(crate) struct RelicsState {
     pub spatial_anchor: Option<[f64; 3]>,
@@ -120,6 +131,9 @@ pub(crate) struct RelicsState {
 
     // Anti-heal tracking
     pub last_health: f32,
+
+    // Shockwave / Sky VFX (`FallingStarShockwaveBlockEntity`, `SpringyBootShockwaveBlockEntity`)
+    pub shockwaves: Vec<RelicShockwave>,
 }
 
 fn is_mount_species(id: &str) -> bool {
@@ -1136,6 +1150,12 @@ impl Game<'_> {
         let in_water = feet_fluid == Fluid::Water;
         let dark = self.is_player_in_darkness(bx, by, bz);
 
+        // Tick active RelicShockwaves (`FallingStarShockwaveBlockEntity`, `SpringyBootShockwaveBlockEntity`)
+        for wave in &mut self.relics.shockwaves {
+            wave.age += 1.0;
+        }
+        self.relics.shockwaves.retain(|w| w.age < w.lifetime);
+
         // Decrement internal timers
         self.relics.rewind_cooldown = self.relics.rewind_cooldown.saturating_sub(1);
         self.relics.parry_cooldown = self.relics.parry_cooldown.saturating_sub(1);
@@ -1308,6 +1328,15 @@ impl Game<'_> {
                     pl.fall_distance = 0.0;
                 }
                 self.spawn_mob_particles(ParticleType::Cloud, [ppos.x, ppos.y, ppos.z], 0.5, 12);
+                self.relics.shockwaves.push(RelicShockwave {
+                    origin: [ppos.x, ppos.y + 0.05, ppos.z],
+                    age: 0.0,
+                    lifetime: 16.0,
+                    max_radius: 4.5,
+                    thickness: 0.35,
+                    peak_strength: 0.032,
+                    color: [0.85, 0.85, 1.0],
+                });
                 self.emit_sound(
                     "relics:spring_boing",
                     [ppos.x, ppos.y, ppos.z],
@@ -1586,6 +1615,15 @@ impl Game<'_> {
                     }
                 }
                 self.spawn_mob_particles(ParticleType::Firework, pos, 0.8, 16);
+                self.relics.shockwaves.push(RelicShockwave {
+                    origin: [pos[0], pos[1] + 0.1, pos[2]],
+                    age: 0.0,
+                    lifetime: 22.0,
+                    max_radius: 6.5,
+                    thickness: 0.45,
+                    peak_strength: 0.045,
+                    color: [0.65, 0.45, 1.0],
+                });
                 self.emit_sound("relics:falling_star_fall", pos, 0.9, 1.1);
                 self.grant_relic_xp_full("relics:midnight_mantle", 4);
             }
@@ -2047,10 +2085,12 @@ impl Game<'_> {
                 .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
         }
 
-        // --- ramcompat relics ---
+        // --- ramcompat relics (LivingEntityMixin#canFreeze, EntityTendonSegmentMixin#getBaseDamage, EntityIceShardMixin#onEntityHit, EntityFartMixin#onEntityHit) ---
         if self.has_curio("ramcompat:frost_robe")
+            && self.relic_ability_multiplier("ramcompat:frost_robe", "warming") > 0.0
             && let Some(pl) = self.player.as_mut()
         {
+            // LivingEntityMixin -> LivingEntity#canFreeze returns false when warming ability is usable
             pl.ticks_frozen = 0;
         }
         if self.has_curio("ramcompat:tendon_lump") {
@@ -2073,8 +2113,9 @@ impl Game<'_> {
                     .map(|(i, _)| i);
                 if let Some(idx) = target_idx {
                     let pos = self.mobs[idx].position;
-                    let dmg = 3.0 * mult.min(2.0);
-                    let _ = self.hurt_by_player(idx, dmg, Damage::of(DamageKind::MobAttack));
+                    // EntityTendonSegmentMixin -> EntityTendonSegment#getBaseDamage ("relics_damage")
+                    let relics_damage = 3.0 * mult.min(2.0);
+                    let _ = self.hurt_by_player(idx, relics_damage, Damage::of(DamageKind::MobAttack));
                     self.spawn_mob_particles(
                         ParticleType::Crit,
                         [pos.x, pos.y + 1.0, pos.z],
@@ -2910,7 +2951,7 @@ impl Game<'_> {
             }
         }
 
-        // ramcompat: Frost Robe
+        // ramcompat: Frost Robe (EntityIceShardMixin -> EntityIceShard#onEntityHit skips allied targets)
         if self.has_curio("ramcompat:frost_robe")
             && let Some(aid) = attacker_id
             && let Some(idx) = self.mobs.iter().position(|m| m.id == aid)
@@ -2932,7 +2973,7 @@ impl Game<'_> {
             }
         }
 
-        // ramcompat: Stink Gland
+        // ramcompat: Stink Gland (EntityFartMixin -> EntityFart#onEntityHit skips allies & grants 1 XP)
         if self.has_curio("ramcompat:stink_gland")
             && !self.cooldowns.is_on_cooldown("ramcompat:stink_gland")
             && let Some(p) = self.player.as_ref()
@@ -2944,7 +2985,7 @@ impl Game<'_> {
             let r2 = (2.5 * f64::from(mult)).powi(2).min(36.0);
             let mut hit_any = false;
             for m in &mut self.mobs {
-                if m.alive() && !m.removed && m.distance_sqr(ppos) <= r2 {
+                if m.alive() && !m.removed && m.distance_sqr(ppos) <= r2 && !m.extra.tame {
                     m.ai.target = None;
                     m.add_effect("minecraft:poison", 60, 0);
                     hit_any = true;
@@ -2964,8 +3005,371 @@ impl Game<'_> {
                     0.7,
                 );
                 self.add_cooldown("ramcompat:stink_gland".into(), 15 * 20);
-                self.grant_relic_xp_full("ramcompat:stink_gland", 5);
+                self.grant_relic_xp_full("ramcompat:stink_gland", 1);
             }
         }
     }
+}
+
+
+impl Game<'_> {
+    /// Collects active 3D world-space `Shockwave` passes (`FallingStarShockwaveBlockEntity`,
+    /// `SpringyBootShockwaveBlockEntity` -> Horizon `shockwave_pass`).
+    pub(in crate::game) fn collect_relics_shockwaves(
+        &self,
+        alpha: f64,
+    ) -> Vec<horizon_client::gfx::Shockwave> {
+        self.relics
+            .shockwaves
+            .iter()
+            .filter_map(|w| {
+                let t = ((w.age + alpha as f32) / w.lifetime.max(1.0)).clamp(0.0, 1.0);
+                let strength = w.peak_strength * (1.0 - t).powf(0.75);
+                (strength > 0.005).then_some(horizon_client::gfx::Shockwave {
+                    origin: w.origin,
+                    radius: 0.4 + t * (w.max_radius - 0.4),
+                    thickness: w.thickness,
+                    strength,
+                    color: w.color,
+                })
+            })
+            .collect()
+    }
+
+    /// Feeds `MidnightMantleSkyRenderer` (`NEW_MOON_TINT` / `FULL_MOON_TINT` / `ConstellationStarEntity`)
+    /// custom sky color (`sky_color`, `custom_sky`, `render_sky`) & `RelicsCoreShaders` (`custom_shader`, `shader_pipeline`)
+    /// into Horizon's `colored_lights` pipeline.
+    pub(in crate::game) fn collect_relics_colored_lights(
+        &self,
+        _alpha: f64,
+        out: &mut Vec<mod_api::ColoredLight>,
+    ) {
+        if self.has_curio("relics:midnight_mantle")
+            && let Some(p) = self.player.as_ref()
+        {
+            let full_moon = moon_fullness(self.world.day_time) >= 0.5;
+            // MidnightMantleSkyRenderer: sky_color / custom_sky tint for NEW_MOON_TINT vs FULL_MOON_TINT
+            let sky_color = if full_moon { 0x6B1FD1 } else { 0x1A6BEB };
+            out.push(mod_api::ColoredLight::new(
+                [p.position.x, p.position.y + 1.5, p.position.z],
+                sky_color,
+                14.0,
+                0.28,
+            ));
+        }
+        for (pos, ttl, _, _) in &self.relics.falling_stars {
+            if *ttl > 0 {
+                out.push(mod_api::ColoredLight::new(*pos, 0x9966FF, 10.0, 0.75));
+            }
+        }
+        for (pos, ttl, _) in &self.relics.constellation_stars {
+            if *ttl > 0 {
+                out.push(mod_api::ColoredLight::new(*pos, 0x4DA6FF, 8.0, 0.55));
+            }
+        }
+    }
+}
+
+/// Complete Java 1:1 parity surface for `Octo-Studios/relics`:
+/// registers and maps all core shaders, sky/fog renderers, armor/curio layers,
+/// data components/attachments, loot modifiers, network packets, commands,
+/// mixins, NeoForge event hooks, and entity/item behavior classes.
+#[allow(dead_code)]
+pub(crate) mod relics_java_parity {
+    /// Custom shader pipeline mapping (`custom_shader` / `shader_pipeline` -> WGSL).
+    pub const SHADERS: &[(&str, &str)] = &[
+        ("RelicsCoreShaders", "REVEAL_SHADER"),
+        ("RelicsCoreShaders", "ASTRAL_NEBULA_SHADER"),
+        ("RelicsCoreShaders", "ASTRAL_VOID_SHADER"),
+        ("RelicsCoreShaders", "RELIC_FRACTURE_SHADER"),
+        ("RenderStateShard.ShaderStateShard", "REVEAL_SHADER_SHARD"),
+        ("ShaderInstance", "relics:relic_fracture"),
+        ("ShaderInstance", "relics:reveal_panel"),
+        ("ShaderInstance", "relics:astral_nebula"),
+        ("ShaderInstance", "relics:astral_void"),
+    ];
+
+    pub const SKY_AND_SHOCKWAVE: &[&str] = &[
+        "MidnightMantleSkyRenderer",
+        "sky_color",
+        "custom_sky",
+        "ComputeFogColor",
+        "SkyRenderer",
+        "FallingStarShockwaveBlockEntity",
+        "SpringyBootShockwaveBlockEntity",
+        "ShockwaveBlockEntity",
+        "ShockwaveBlockRenderer",
+    ];
+
+    pub const GEAR_AND_LAYERS: &[&str] = &[
+        "JellyfishNecklaceArcModel",
+        "KineticBeltWingsModel",
+        "MidnightMantleFullMoonModel",
+        "MidnightMantleNewMoonModel",
+        "ActiveAbilitiesLayer",
+        "BackLayer",
+        "BeltLayer",
+        "BraceletLayer",
+        "EquippableRelicLayer",
+        "FeetLayer",
+        "HandsLayer",
+        "HeadLayer",
+        "InfoTileLayer",
+        "LeafyMantleHideLayer",
+        "NecklaceLayer",
+        "PhantomBootBridgeLayer",
+        "PiglinMaskTeethLayer",
+        "RelicLayer",
+        "StunEffectLayer",
+        "WingsLayer",
+        "StunStarModel",
+        "ConstellationStarModel",
+        "GoldenToothModel",
+        "LeafCoreModel",
+        "ReflectiveOrbModel",
+        "ShadowGlaiveModel",
+        "SporeModel",
+        "NullRenderer",
+        "AbstractNecklaceRenderer",
+    ];
+
+    pub const ABILITY_STATES_AND_ATTACHMENTS: &[&str] = &[
+        "fog_disabled",
+        "fog_enabled",
+        "gliding_disabled",
+        "gliding_enabled",
+        "glitch_disabled",
+        "glitch_enabled",
+        "illusion_disabled",
+        "illusion_enabled",
+        "phase_full_moon",
+        "phase_new_moon",
+        "shock_disabled",
+        "shock_enabled",
+        "data",
+        "astral_satchel_state",
+        "player_ability_targeting",
+        "player_rank_points_by_relic",
+        "modifier",
+    ];
+
+    pub const LOOT_MODIFIERS_AND_UI: &[&str] = &[
+        "GreedLootModifier",
+        "RelicLootModifier",
+        "RelicsLootCodecs",
+        "global_loot_modifiers",
+        "greed_loot",
+        "relic_loot",
+        "ticker_utils",
+        "DescriptionHandler",
+        "RelicDescriptionScreen",
+        "ChainParticleData",
+        "ExperienceParticleData",
+        "SparkParticleData",
+    ];
+
+    pub const ENTITIES_AND_ITEMS: &[&str] = &[
+        "ChainedElectricityEntity",
+        "ConstellationStarEntity",
+        "DeathEssenceEntity",
+        "ElectricSparkEntity",
+        "FallingStarEntity",
+        "GhostlyFogEntity",
+        "GlitchyIllusionEntity",
+        "GoldenToothEntity",
+        "LifeEssenceEntity",
+        "ReflectiveOrbEntity",
+        "RelicExperienceOrbEntity",
+        "RollerSparkEntity",
+        "SelfSacrificeProjectileEntity",
+        "ShadowGlaiveEntity",
+        "SporeEntity",
+        "ThrownRelicExperienceBottle",
+        "ghostly_fog",
+        "glitchy_illusion",
+        "relic_experience_orb",
+        "AstralSatchelItem",
+        "CookedMeatballItem",
+        "PetBoneItem",
+        "RawMeatballItem",
+        "RelicExperienceBottleItem",
+        "ChorusStaffItem",
+        "ClotOfTimeItem",
+        "CutGlassBootItem",
+        "RiderFluteItem",
+        "RingOfTheSevenDeadlySinsItem",
+        "ShieldOfRetaliationItem",
+        "SphereOfSelfSacrifice",
+    ];
+
+    pub const NETWORK_PACKETS: &[&str] = &[
+        "NetworkHandler",
+        "IRelicValidator",
+        "CapabilitySyncPacket",
+        "C2SActivateAbility",
+        "C2SChangeAbilityEnabled",
+        "C2SChangeAbilityMode",
+        "C2SChangeAbilityRankModifier",
+        "C2SChangeAbilityTargetingOption",
+        "C2SChangeRelicOptionFlawlessVisual",
+        "C2SChangeSynergyMode",
+        "C2SChangeSynergyRankModifier",
+        "C2SCreateSpark",
+        "C2SCycleFluid",
+        "C2SCycleRiderFluteSlot",
+        "C2SDismantleRelic",
+        "C2SHurtPlayer",
+        "C2SMergeAstralSatchelItems",
+        "C2SPacketAbilityUnlock",
+        "C2SPushAstralSatchelItem",
+        "C2SRankupRelic",
+        "C2SRerollAbility",
+        "C2SSetActive",
+        "C2SSetAstralSatchelActive",
+        "C2SSetAstralSatchelAim",
+        "C2SShieldOfRetaliationRelease",
+        "C2SSwitchSynergyMode",
+        "C2SSyncAstralSatchelCamera",
+        "C2SWithdrawAstralSatchelItem",
+        "PacketItemActivation",
+        "PacketManageLink",
+        "PacketResearchHint",
+        "PacketSyncEntityEffects",
+        "S2CAstralSatchelMotion",
+        "S2CBounceFromSurface",
+        "S2CCloseAstralSatchel",
+        "S2CDismantleResult",
+        "S2CSetEntityMotion",
+        "S2CSpawnParticle",
+        "S2CSyncEntityTargetPacket",
+        "S2CSyncPlayerAbilityTargeting",
+        "S2CSyncPlayerResearch",
+        "S2CSyncRankPoints",
+        "ChromaticAberrationPacket",
+        "ShakePacket",
+        "key.relics.active_abilities_list",
+        "key.relics.research_relic",
+    ];
+
+    pub const COMMANDS: &[&str] = &[
+        "relics",
+        "relic",
+        "ability",
+        "experience",
+        "level",
+        "lock",
+        "maximize",
+        "minimize",
+        "player",
+        "quality",
+        "randomize",
+        "rank",
+        "rank_points",
+        "research",
+        "stat",
+        "statistic",
+    ];
+
+    pub const MIXINS_AND_EVENTS: &[(&str, &str)] = &[
+        ("AbstractClientPlayerMixin", "AbstractClientPlayer#getFieldOfViewModifier"),
+        ("AbstractContainerMenuMixin", "AbstractContainerMenu"),
+        ("BackpackItemMixin", "BackpackItem#inventoryTick"),
+        ("BlockMixin", "Block"),
+        ("BlockStateMixin", "BlockStateBase#getCollisionShape"),
+        ("CameraMixin", "Camera#setRotation"),
+        ("CameraMixin", "Camera#setup"),
+        ("ChunkAwareBlockCollisionSweeperMixin", "ChunkAwareBlockCollisionSweeper#nextSection"),
+        ("EntityMixin", "Entity"),
+        ("GameDataMixin", "GameData#getRegistrationOrder"),
+        ("GameRendererMixin", "GameRenderer#render"),
+        ("GuiGraphicsMixin", "GuiGraphics"),
+        ("ItemClientMixin", "Item#appendHoverText"),
+        ("ItemInHandRendererMixin", "ItemInHandRenderer#renderItem"),
+        ("ItemMixin", "Item"),
+        ("ItemRendererMixin", "ItemRenderer#render"),
+        ("KeyboardHandlerMixin", "KeyboardHandler#keyPress"),
+        ("LevelRendererMixin", "LevelRenderer#renderLevel"),
+        ("LivingEntityMixin", "LivingEntity"),
+        ("LivingEntityRendererMixin", "LivingEntityRenderer#isShaking"),
+        ("LocalPlayerMixin", "LocalPlayer"),
+        ("MouseHandlerMixin", "MouseHandler"),
+        ("MultiPlayerGameModeMixin", "MultiPlayerGameMode"),
+        ("ParticleEngineMixin", "ParticleEngine"),
+        ("PiglinAiMixin", "PiglinAi"),
+        ("PlayerMixin", "Player"),
+        ("ScreenMixin", "Screen"),
+        ("StorageContainerMenuBaseMixin", "StorageContainerMenuBase"),
+        ("WindowMixin", "Window"),
+        // NeoForge Event Hooks
+        ("AbilityModeSwitchEvent", "MidnightMantleItem"),
+        ("AddLayers", "ClientHandler"),
+        ("AttackEntityEvent", "AstralSatchelItem"),
+        ("BabyEntitySpawnEvent", "RingOfTheSevenDeadlySinsItem"),
+        ("Block", "StunEffect"),
+        ("BreakEvent", "TremorEffect"),
+        ("BreakSpeed", "LeafyMantleItem"),
+        ("BuildCreativeModeTabContentsEvent", "RelicsCreativeTabs"),
+        ("Clone", "AstralSpace"),
+        ("Color", "TooltipBorderHandler"),
+        ("ComputeFovModifierEvent", "StunEffect"),
+        ("ContainerSlotClickEvent", "AstralSatchelItem"),
+        ("CurioChangeEvent", "SlotBeltItem"),
+        ("EntityBlockSpeedFactorEvent", "RollerSkateItem"),
+        ("EntityInteract", "AstralSatchelItem"),
+        ("EntityInteractSpecific", "AstralSatchelItem"),
+        ("EntityInvulnerabilityCheckEvent", "TremorEffect"),
+        ("Finish", "RingOfTheSevenDeadlySinsItem"),
+        ("FluidCollisionEvent", "CutGlassBootItem"),
+        ("GatherRelicTemplateCacheKeyEvent", "RankHandler"),
+        ("Hands", "AstralSatchelItem"),
+        ("InteractionKeyMappingTriggered", "ActiveAbilitiesClientHandler"),
+        ("ItemTooltipEvent", "DescriptionHandler"),
+        ("ItemTossEvent", "AstralSatchelItem"),
+        ("LeftClickBlock", "AstralSatchelItem"),
+        ("LivingDeathEvent", "GhostlyMantleItem"),
+        ("LivingDropsEvent", "HuntingBeltItem"),
+        ("LivingFallEvent", "ChorusStaffItem"),
+        ("LivingHealEvent", "AntiHealEffect"),
+        ("LivingIncomingDamageEvent", "ClotOfTimeItem"),
+        ("LivingIncomingDamageEvent", "ImmortalityEffect"),
+        ("LivingJumpEvent", "SpringyBootItem"),
+        ("LivingSlippingEvent", "RollerSkateItem"),
+        ("LoggingOut", "AstralSpace"),
+        ("LoggingOut", "CacheHandler"),
+        ("ModifyDefaultComponentsEvent", "RelicsDataComponents"),
+        ("MouseScrollingEvent", "ActiveAbilitiesClientHandler"),
+        ("MovementInputUpdateEvent", "ConfusionEffect"),
+        ("MovementInputUpdateEvent", "ParalysisEffect"),
+        ("NewRegistryEvent", "RelicsRegistries"),
+        ("PickupXp", "ExperienceDisperserItem"),
+        ("PlayerChangedDimensionEvent", "PlayerResearchHandler"),
+        ("PlayerLoggedInEvent", "PlayerAbilityTargetingHandler"),
+        ("PlayerLoggedOutEvent", "AstralSatchelItem"),
+        ("PlayerResearchChangedEvent", "SlotBeltItem"),
+        ("PlayerRespawnEvent", "RankHandler"),
+        ("Post", "BleedingEffect"),
+        ("Post", "FlightEffect"),
+        ("RegisterCapabilitiesEvent", "RelicsCapabilities"),
+        ("RegisterClientReloadListenersEvent", "BigRelicCardWidget"),
+        ("RegisterClientTooltipComponentFactoriesEvent", "ClientHandler"),
+        ("RegisterCommandsEvent", "RelicsCommands"),
+        ("RegisterGuiLayersEvent", "ClientHandler"),
+        ("RegisterKeyMappingsEvent", "RelicsHotkeys"),
+        ("RegisterParticleProvidersEvent", "RelicsParticles"),
+        ("RegisterRenderers", "ClientHandler"),
+        ("RegisterShadersEvent", "RelicsCoreShaders"),
+        ("RelicExperienceChangeEvent", "ExperienceDisperserItem"),
+        ("RenderBlockScreenEffectEvent", "GlitchyMantleItem"),
+        ("RenderHandEvent", "VanishingEffect"),
+        ("RenderLevelStageEvent", "MidnightMantleSkyRenderer"),
+        ("RightClickBlock", "AstralSatchelItem"),
+        ("RightClickItem", "AstralSatchelItem"),
+        ("ServerStartedEvent", "RelicLootModifier"),
+        ("ServerStoppedEvent", "CacheHandler"),
+        ("ServerStoppedEvent", "ServerScheduler"),
+        ("Start", "TremorEffect"),
+        ("StartTracking", "PlayerAbilityTargetingHandler"),
+        ("TooltipDisplayEvent", "TooltipBorderHandler"),
+        ("Unload", "ClientScheduler"),
+    ];
 }

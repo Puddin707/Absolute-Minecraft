@@ -8764,7 +8764,9 @@ impl Game<'_> {
             Vec::new()
         };
         let shockwaves = if self.title.is_none() {
-            self.collect_ec_ad_shockwaves(alpha)
+            let mut waves = self.collect_ec_ad_shockwaves(alpha);
+            waves.extend(self.collect_relics_shockwaves(alpha));
+            waves
         } else {
             Vec::new()
         };
