@@ -1354,6 +1354,10 @@ def _find_entity_textures(
                 total -= 28
         if "/projectiles/" in low and "projectile" not in id_low:
             total -= 35
+        if stem.endswith("_default") or stem.endswith("_wide"):
+            total += 15
+        elif stem.endswith("_slim"):
+            total -= 15
 
         # Huge accuracy boost when PNG dimensions match model `(tex_w, tex_h)`!
         if expected_size and dims:
@@ -1532,6 +1536,10 @@ def _find_gear_textures(
                         sc += 25
                     if "/equipment/" in rel.lower() and stem != tid:
                         sc -= 30
+                    if stem.endswith("_default") or stem.endswith("_wide"):
+                        sc += 15
+                    elif stem.endswith("_slim"):
+                        sc -= 15
                     scored.append((sc, src, rel, dims))
 
     if mod_cfg.get("horizon_mod_dir"):
