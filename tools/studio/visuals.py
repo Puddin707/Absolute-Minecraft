@@ -2815,15 +2815,36 @@ def _load_humanoid_armor_model3d(
                                 break
                             cur = by_name.get(cur, {}).get("parent")
                     slot_bones = [b for b in all_bones if b["name"] in keep]
-                    if slot == "legs":
-                        leg_ys = [b["pivot"][1] for b in slot_bones if "leg" in b["name"].lower()]
-                        if leg_ys and min(leg_ys) > 20.0:
-                            shift_y = min(leg_ys) - 12.0
-                            for b in slot_bones:
-                                b["pivot"][1] = round(b["pivot"][1] - shift_y, 4)
+                    # ADArmorModel.class exports `body` at y=36 (should be 24) and `left_leg`/`right_leg` at y=36 (should be 12).
+                    # Shift each root subtree independently so chest, leggings, and boots all align to Steve (feet=0, waist=12, shoulders=24).
+                    def _root_of(bname: str) -> str:
+                        cur_n = bname
+                        seen_r: set[str] = set()
+                        while cur_n not in seen_r:
+                            seen_r.add(cur_n)
+                            par = by_name.get(cur_n, {}).get("parent")
+                            if not par or par not in by_name:
+                                return cur_n
+                            cur_n = par
+                        return bname
+
+                    subtree_shifts: dict[str, float] = {}
+                    for b in slot_bones:
+                        if b.get("parent") not in by_name:
+                            bn_l = b["name"].lower()
+                            py = b["pivot"][1]
+                            if ("leg" in bn_l or "boot" in bn_l) and py > 20.0:
+                                subtree_shifts[b["name"]] = py - 12.0
+                            elif bn_l == "body" and py > 28.0:
+                                subtree_shifts[b["name"]] = py - 24.0
+                    if subtree_shifts:
+                        for b in slot_bones:
+                            sy = subtree_shifts.get(_root_of(b["name"]), 0.0)
+                            if sy:
+                                b["pivot"][1] = round(b["pivot"][1] - sy, 4)
                                 for c in b.get("cubes") or []:
-                                    c["origin"][1] = round(c["origin"][1] - shift_y, 4)
-                                    c["pivot"][1] = round(c["pivot"][1] - shift_y, 4)
+                                    c["origin"][1] = round(c["origin"][1] - sy, 4)
+                                    c["pivot"][1] = round(c["pivot"][1] - sy, 4)
                     if slot_bones:
                         return {
                             "entity": target_id,

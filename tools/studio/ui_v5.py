@@ -2526,15 +2526,22 @@ function _renderFrame(ts) {
 
   const fmtLowAll = (M3D.model.format || '').toLowerCase();
   const isBodyWearable = showPlayer && !gearRootXform && /^(mojang-layer|wearable-mesh|armor)/i.test(fmtLowAll);
-  const _matchPlayerSlot = (bn) => {
+  const _matchPlayerSlot = (bObj) => {
+    const bn = typeof bObj === 'string' ? bObj : (bObj && bObj.name);
+    const px = (bObj && Array.isArray(bObj.pivot)) ? Number(bObj.pivot[0] || 0) : 0;
     const low = String(bn || '').toLowerCase();
-    if (low.includes('right') && (low.includes('leg') || low.includes('foot') || low.includes('feet') || low.includes('boot'))) return 'right_leg';
-    if (low.includes('left') && (low.includes('leg') || low.includes('foot') || low.includes('feet') || low.includes('boot'))) return 'left_leg';
-    if (low.includes('feet') || low.includes('foot') || low.includes('boot')) return 'left_leg';
-    if (low.includes('right') && (low.includes('arm') || low.includes('artifact') || low.includes('hand'))) return 'right_arm';
-    if (low.includes('left') && (low.includes('arm') || low.includes('artifact') || low.includes('hand') || low.includes('piston'))) return 'left_arm';
+    if (low.includes('leg') || low.includes('foot') || low.includes('feet') || low.includes('boot')) {
+      if (px <= -0.5) return 'right_leg';
+      if (px >= 0.5) return 'left_leg';
+      return low.includes('right') ? 'right_leg' : 'left_leg';
+    }
+    if (low.includes('arm') || low.includes('artifact') || low.includes('hand') || low.includes('piston')) {
+      if (px <= -1.0) return 'right_arm';
+      if (px >= 1.0) return 'left_arm';
+      return low.includes('right') ? 'right_arm' : 'left_arm';
+    }
     if (low.includes('head') || low.includes('hat') || low.includes('mask') || low.includes('glass') || low.includes('snorkel')) return 'head';
-    if (low.includes('body') || low.includes('cloak') || low.includes('belt') || low.includes('wing') || low.includes('mantle')) return 'body';
+    if (low.includes('body') || low.includes('cloak') || low.includes('belt') || low.includes('wing') || low.includes('mantle') || low.includes('shell') || low.includes('tail') || low.includes('lower_back')) return 'body';
     return null;
   };
   for (const b of M3D.model.bones) {
@@ -2543,7 +2550,7 @@ function _renderFrame(ts) {
     if (st.hidden) continue;
     let finalMat = gearRootXform ? _mat4Mul(gearRootXform, st.mat) : st.mat;
     if (isBodyWearable) {
-      const slot = _matchPlayerSlot(b.name);
+      const slot = _matchPlayerSlot(b);
       if (slot && playerBoneDelta[slot]) finalMat = _mat4Mul(playerBoneDelta[slot], finalMat);
     }
     gl.uniformMatrix4fv(uModel, false, finalMat);
