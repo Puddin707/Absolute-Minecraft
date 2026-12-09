@@ -1815,7 +1815,30 @@ def load_unified_model3d(
                     try:
                         jdoc = json.loads(aj.read_text("utf-8-sig"))
                         if isinstance(jdoc, dict) and "bones" in jdoc:
-                            return _finalize(_astemir_json_to_unified(jdoc), f"attachable ({stem})", tex_lookup_id=stem)
+                            uni = _astemir_json_to_unified(jdoc)
+                            for p_ext in (".astemiranim", ".json"):
+                                pa = hdir / "assets" / ns / "animations" / "player" / "attachable" / f"{stem}{p_ext}"
+                                if not pa.is_file() and jpath and jpath.is_dir():
+                                    for c_pa in jpath.rglob(f"{stem}{p_ext}"):
+                                        if "player" in c_pa.as_posix().lower():
+                                            pa = c_pa
+                                            break
+                                if pa.is_file():
+                                    try:
+                                        pdoc = json.loads(pa.read_text("utf-8-sig"))
+                                        plist = pdoc if isinstance(pdoc, list) else (
+                                            [{"name": k, **v} for k, v in pdoc.get("animations", {}).items()]
+                                            if isinstance(pdoc, dict) and isinstance(pdoc.get("animations"), dict)
+                                            else []
+                                        )
+                                        if plist:
+                                            p_uni = _astemir_json_to_unified({"bones": [], "animations": plist})
+                                            for pk, pv in (p_uni.get("animations") or {}).items():
+                                                uni.setdefault("animations", {})[f"[Player] {pk}"] = pv
+                                    except Exception:
+                                        pass
+                                    break
+                            return _finalize(uni, f"attachable ({stem})", tex_lookup_id=stem)
                     except Exception:
                         pass
 

@@ -455,6 +455,7 @@ DASHBOARD_HTML_V5 = r"""<!DOCTYPE html>
           <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="m3dShowGrid" checked> Lưới 1 block</label>
           <label style="display:flex;align-items:center;gap:4px;cursor:pointer" id="m3dHitboxWrap"><input type="checkbox" id="m3dShowHitbox"> Hitbox Java</label>
           <label style="display:none;align-items:center;gap:4px;cursor:pointer;color:#fcd34d" id="m3dEquipWrap"><input type="checkbox" id="m3dShowEquip" onchange="m3dToggleDefaultEquip(this.checked)"> Trang bị / yên (★)</label>
+          <label style="display:none;align-items:center;gap:4px;cursor:pointer;color:#93c5fd" id="m3dPlayerWrap"><input type="checkbox" id="m3dShowPlayer"> 🧍 Xem trên Player 3D</label>
         </div>
       </div>
       <div class="m3d-box">
@@ -2429,12 +2430,76 @@ function _renderFrame(ts) {
   gl.enableVertexAttribArray(locNorm);
   gl.enableVertexAttribArray(locUv);
 
+  const showPlayer = document.getElementById('m3dShowPlayer') && document.getElementById('m3dShowPlayer').checked;
+  let rightArmMat = null;
+  if (showPlayer) {
+    if (!M3D._playerParts) {
+      const specs = [
+        { name: 'head', animKey: 'head', orig: [-4, 24, -4], size: [8, 8, 8], piv: [0, 24, 0], tint: [0.84, 0.64, 0.50] },
+        { name: 'body', animKey: 'waist', orig: [-4, 12, -2], size: [8, 12, 4], piv: [0, 24, 0], tint: [0.16, 0.56, 0.64] },
+        { name: 'right_arm', animKey: 'rightArm', orig: [-8, 12, -2], size: [4, 12, 4], piv: [-5, 22, 0], tint: [0.78, 0.58, 0.45] },
+        { name: 'left_arm', animKey: 'leftArm', orig: [4, 12, -2], size: [4, 12, 4], piv: [5, 22, 0], tint: [0.78, 0.58, 0.45] },
+        { name: 'right_leg', animKey: 'rightLeg', orig: [-4, 0, -2], size: [4, 12, 4], piv: [-2, 12, 0], tint: [0.24, 0.28, 0.56] },
+        { name: 'left_leg', animKey: 'leftLeg', orig: [0, 0, -2], size: [4, 12, 4], piv: [2, 12, 0], tint: [0.24, 0.28, 0.56] },
+      ];
+      M3D._playerParts = specs.map(sp => {
+        const bm = {};
+        _buildCubeBatches({ origin: sp.orig, size: sp.size, uv: [0, 0], inflate: 0, mirror: false, rotation: [0, 0, 0] }, sp.piv, 64, 64, bm, 'blockbench');
+        const arr = Object.values(bm)[0] || [];
+        return { ...sp, verts: new Float32Array(arr) };
+      });
+    }
+    gl.uniform1f(uUseTex, 0.0);
+    for (const pp of M3D._playerParts) {
+      let pm = _mat4Trans(pp.piv[0], pp.piv[1], pp.piv[2]);
+      const tr = anim && anim.bones ? anim.bones[pp.animKey] : null;
+      if (tr) {
+        const ap = _sampleTrack(tr.position, M3D.animTime, 0);
+        const ar = _sampleTrack(tr.rotation, M3D.animTime, 0);
+        if (ap) pm = _mat4Mul(pm, _mat4Trans(ap[0], ap[1], ap[2]));
+        if (ar) {
+          if (ar[2]) pm = _mat4Mul(pm, _mat4RotZ(ar[2] * deg2rad));
+          if (ar[1]) pm = _mat4Mul(pm, _mat4RotY(ar[1] * deg2rad));
+          if (ar[0]) pm = _mat4Mul(pm, _mat4RotX(ar[0] * deg2rad));
+        }
+      }
+      if (pp.name === 'right_arm') rightArmMat = pm;
+      gl.uniform3f(uTint, pp.tint[0], pp.tint[1], pp.tint[2]);
+      gl.uniformMatrix4fv(uModel, false, pm);
+      gl.uniformMatrix4fv(uMVP, false, _mat4Mul(vp, pm));
+      gl.bufferData(gl.ARRAY_BUFFER, pp.verts, gl.STREAM_DRAW);
+      gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribPointer(locNorm, 3, gl.FLOAT, false, 32, 12);
+      gl.vertexAttribPointer(locUv, 2, gl.FLOAT, false, 32, 24);
+      gl.drawArrays(gl.TRIANGLES, 0, pp.verts.length / 8);
+    }
+    gl.uniform3f(uTint, 0.52, 0.72, 0.88);
+  }
+
+  let gearRootXform = null;
+  if (showPlayer) {
+    const fmtLow = (M3D.model.format || '').toLowerCase();
+    const idLow = (M3D.curId || '').toLowerCase();
+    if (fmtLow.startsWith('wearable-mesh')) {
+      if (/(boot|shoe|hopper|flipper|skate|anklet|snowshoe)/.test(idLow)) {
+        gearRootXform = _mat4Trans(0, -2, 0);
+      } else if (/(claw|glove|bracelet|gauntlet|hook|mitt)/.test(idLow)) {
+        gearRootXform = _mat4Trans(-5, 8, 0);
+      } else {
+        gearRootXform = _mat4Trans(0, 10, 0);
+      }
+    } else if (fmtLow.startsWith('attachable') && M3D.animName && M3D.animName.startsWith('[Player] ') && rightArmMat) {
+      gearRootXform = _mat4Mul(rightArmMat, _mat4Trans(0, -10, -2));
+    }
+  }
+
   for (const b of M3D.model.bones) {
     if (!b._batches || !b._batches.length) continue;
     const st = getBoneState(b.name);
     if (st.hidden) continue;
-    gl.uniformMatrix4fv(uModel, false, st.mat);
-    gl.uniformMatrix4fv(uMVP, false, _mat4Mul(vp, st.mat));
+    const finalMat = gearRootXform ? _mat4Mul(gearRootXform, st.mat) : st.mat;
+    gl.uniformMatrix4fv(uModel, false, finalMat);
+    gl.uniformMatrix4fv(uMVP, false, _mat4Mul(vp, finalMat));
     for (const bat of b._batches) {
       const actualUrl = bat.texUrl === '__PRIMARY__' ? M3D.primaryTexUrl : bat.texUrl;
       const tEnt = actualUrl ? _getOrLoadTex(actualUrl) : null;
@@ -2497,6 +2562,16 @@ async function openModel3d(targetId, kind = 'entity', variant = '') {
   } else {
     equipWrap.style.display = 'none';
   }
+  const pWrap = document.getElementById('m3dPlayerWrap');
+  const pChk = document.getElementById('m3dShowPlayer');
+  const isGear = /^(attachable|mojang-layer|wearable-mesh|armor)/i.test(mdl.format || '');
+  if (mdl.coord_mode !== 'block') {
+    pWrap.style.display = 'flex';
+    pChk.checked = isGear;
+  } else {
+    pWrap.style.display = 'none';
+    pChk.checked = false;
+  }
 
   let minY = 999, maxY = -999, maxR = 10;
   let allMinY = 999, allMaxY = -999, allMaxR = 10;
@@ -2521,8 +2596,13 @@ async function openModel3d(targetId, kind = 'entity', variant = '') {
     });
   }
   if (minY >= maxY) { minY = allMinY; maxY = allMaxY; maxR = allMaxR; }
-  M3D.targetY = (minY < maxY) ? (minY + maxY) * 0.5 : 8;
-  M3D.dist = Math.max(24, Math.min(180, Math.max(maxY - minY, maxR * 2) * 1.75));
+  if (isGear) {
+    M3D.targetY = 16;
+    M3D.dist = 46;
+  } else {
+    M3D.targetY = (minY < maxY) ? (minY + maxY) * 0.5 : 8;
+    M3D.dist = Math.max(24, Math.min(180, Math.max(maxY - minY, maxR * 2) * 1.75));
+  }
   if (!variant) { M3D.yaw = 0.65; M3D.pitch = 0.3; }
 
   document.getElementById('m3dTitle').textContent = `🎲 3D (${kind}): ${targetId}`;
