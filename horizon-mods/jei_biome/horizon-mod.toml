@@ -1,0 +1,7 @@
+id = "jei_biome"
+name = "JEI Biome"
+version = "1.0.0"
+api = "0.2"
+side = "client"
+namespaces = ["jei_biome"]
+capabilities = ["registries"]

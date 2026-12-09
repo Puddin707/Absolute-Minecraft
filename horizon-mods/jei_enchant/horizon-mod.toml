@@ -1,0 +1,7 @@
+id = "jei_enchant"
+name = "Universal Enchantment Info"
+version = "1.0.0"
+api = "0.2"
+side = "client"
+namespaces = ["uei"]
+capabilities = ["registries"]

@@ -187,7 +187,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
     "jei_structures": {
         "display_name": "JEI Structures",
         "namespaces": ["jei_structures"],
-        "horizon_mod_dir": None,
+        "horizon_mod_dir": "horizon-mods/jei_structures",
         "java_path": ".local/jei-structures-java",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_jei.rs",
@@ -196,7 +196,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
     "jei_biome": {
         "display_name": "JEI Biome",
         "namespaces": ["jei_biome"],
-        "horizon_mod_dir": None,
+        "horizon_mod_dir": "horizon-mods/jei_biome",
         "java_path": ".local/jei-biome-java",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_jei.rs",
@@ -205,7 +205,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
     "jei_enchant": {
         "display_name": "JEI Enchant (Universal Enchantment Info)",
         "namespaces": ["uei"],
-        "horizon_mod_dir": None,
+        "horizon_mod_dir": "horizon-mods/jei_enchant",
         "java_path": ".local/jei-enchant-java",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_jei.rs",

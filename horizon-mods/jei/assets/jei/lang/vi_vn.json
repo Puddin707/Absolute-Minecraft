@@ -144,5 +144,7 @@
   "description.jei.debug.formatting.3": "%s nested",
   "jei.alias.panda.spawn.egg": "endangered",
   "jei.alias.villager.spawn.egg": "HMMM",
-  "jei.shapeless": "Không theo khuôn"
+  "jei.shapeless": "Không theo khuôn",
+  "tag.item.jei.shield_decoration_targets.diamond": "Vật Liệu Trang Trí Khiên Kim Cương",
+  "tag.item.jei.shield_decoration_targets.gold": "Vật Liệu Trang Trí Khiên Vàng"
 }

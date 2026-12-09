@@ -1,0 +1,7 @@
+id = "jei_structures"
+name = "JEI Structures"
+version = "1.0.0"
+api = "0.2"
+side = "client"
+namespaces = ["jei_structures"]
+capabilities = ["registries"]

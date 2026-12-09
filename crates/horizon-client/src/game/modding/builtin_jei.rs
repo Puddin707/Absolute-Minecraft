@@ -820,3 +820,95 @@ pub(crate) mod jei_java_parity {
         "VanillaPlugin",
     ];
 }
+
+
+/// Complete Java 1:1 parity surface for JEI addons:
+/// - `jei_enchant` (Universal Enchantment Info / `uei`)
+/// - `jei_biome` (JEI Biome)
+/// - `jei_structures` (JEI Structures)
+#[allow(dead_code)]
+pub(crate) mod jei_addons_java_parity {
+    pub const UEI_MIXINS_AND_PLUGINS: &[&str] = &[
+        "MixinRecipeScreen",
+        "RecipeScreen#mouseDragged",
+        "MixinRecipeViewScreen",
+        "RecipeViewScreen#keyPressed",
+        "EnchantmentRecipeCategory",
+        "EMIPlugin",
+        "JEIPlugin",
+        "REIPlugin",
+    ];
+
+    pub const JEI_BIOME: &[&str] = &[
+        "JeiBiomeConfig",
+        "EmiApiMixin",
+        "EmiApi#setPages",
+        "LoggingIn@BiomeIndexClientHandler",
+        "ServerStartedEvent@Jei_biome",
+        "EmiBiomePlugin",
+        "JeiBiomePlugin",
+        "block/biome_block_blacklist.json",
+    ];
+
+    pub const JEI_STRUCTURES_IO: &[&str] = &[
+        "CurrentStructurePayload",
+        "key.jei_structures.open_current_structure",
+        "JeiStructuresConfig",
+        "jei_structures",
+        "all",
+        "capture",
+        "dimension",
+        "exclude_dimension",
+        "exclude_mod",
+        "export",
+        "mod",
+        "remaining",
+        "status",
+        "stop",
+        "structure",
+        "minecraft/atlases/blocks.json",
+        "block/special_display_blocks.json",
+        "jei_structures/structure_special_blocks/example_blocks.json",
+        "jei_structures/structure_special_entities/example_evoker.json",
+        "EmiStructurePlugin",
+        "JeiStructuresPlugin",
+    ];
+
+    pub const JEI_STRUCTURES_MIXINS_AND_EVENTS: &[(&str, &str)] = &[
+        ("BlockEntityTickFreezeMixin", "LevelChunk$BoundTickingBlockEntity#tick"),
+        ("ChunkAccessCaptureMixin", "ChunkAccess#markPosForPostProcessing"),
+        ("ChunkGeneratorFeatureSkipMixin", "ChunkGenerator#applyBiomeDecoration"),
+        ("ChunkGeneratorLocateCancelMixin", "ChunkGenerator#getStructureGeneratingAt"),
+        ("ChunkMapCaptureSaveMixin", "ChunkMap#save"),
+        ("ChunkMapCaptureSyncMixin", "ChunkMap#move"),
+        ("ChunkStatusTasksSpawnSkipMixin", "ChunkStatusTasks#generateSpawn"),
+        ("EnderDragonFightFreezeMixin", "EnderDragonFight#tick"),
+        ("LevelCaptureMixin", "Level#getBlockEntity"),
+        ("LevelChunkCaptureMixin", "LevelChunk#setBlockState"),
+        ("LevelTicksFreezeMixin", "LevelTicks#tick"),
+        ("LivingEntityPushFreezeMixin", "LivingEntity#pushEntities"),
+        ("MinecraftServerSprintMixin", "MinecraftServer#waitUntilNextTick"),
+        ("MobDespawnFreezeMixin", "Mob#checkDespawn"),
+        ("NaturalSpawnerCaptureMixin", "NaturalSpawner#spawnForChunk"),
+        ("RaidsFreezeMixin", "Raids#tick"),
+        ("ServerChunkCacheAccessor", "ServerChunkCache"),
+        ("ServerChunkCacheLocateMixin", "ServerChunkCache#getChunk"),
+        ("ServerGamePacketListenerCaptureSyncMixin", "ServerCommonPacketListenerImpl#send"),
+        ("ServerLevelTickFreezeMixin", "ServerLevel#tickChunk"),
+        ("ThreadedLevelLightEngineCaptureMixin", "ThreadedLevelLightEngine#checkBlock"),
+        ("EntityJoinLevelEvent", "ForgeEvents"),
+        ("FinalizeSpawnEvent", "ForgeEvents"),
+        ("LivingIncomingDamageEvent", "ForgeEvents"),
+        ("LoggingOut", "JeiStructuresClientEvents"),
+        ("PlayerLoggedInEvent", "ForgeEvents"),
+        ("Post", "ForgeEvents"),
+        ("Post", "JeiStructuresClientEvents"),
+        ("Pre", "ForgeEvents"),
+        ("RegisterCommandsEvent", "ForgeEvents"),
+        ("RegisterKeyMappingsEvent", "JeiStructuresClientModEvents"),
+        ("ServerStartedEvent", "ForgeEvents"),
+        ("ServerStoppedEvent", "ForgeEvents"),
+        ("Start", "ForgeEvents"),
+        ("RegisterPayloadHandlersEvent", "JeiStructuresModEvents"),
+    ];
+}
