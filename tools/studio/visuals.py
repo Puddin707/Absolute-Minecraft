@@ -1140,6 +1140,126 @@ def _read_png_dims_file(p: Path) -> tuple[int, int] | None:
         return None
 
 
+def _decode_png_rgba(data: bytes) -> tuple[int, int, list[bytearray]] | None:
+    """Decode an 8-bit PNG (RGBA/RGB/Gray/Indexed) into RGBA scanlines."""
+    import zlib
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    pos = 8
+    w = h = bit_depth = color_type = 0
+    plte = b""
+    trns = b""
+    idat = bytearray()
+    while pos + 8 <= len(data):
+        clen, ctype = struct.unpack(">I4s", data[pos:pos + 8])
+        chunk = data[pos + 8:pos + 8 + clen]
+        pos += 12 + clen
+        if ctype == b"IHDR":
+            w, h, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
+            if bit_depth != 8 or interlace != 0:
+                return None
+        elif ctype == b"PLTE":
+            plte = chunk
+        elif ctype == b"tRNS":
+            trns = chunk
+        elif ctype == b"IDAT":
+            idat.extend(chunk)
+        elif ctype == b"IEND":
+            break
+    if not w or not h or not idat:
+        return None
+    bpp_map = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+    bpp = bpp_map.get(color_type)
+    if not bpp:
+        return None
+    raw = zlib.decompress(bytes(idat))
+    stride = w * bpp
+    prev = bytearray(stride)
+    rows: list[bytearray] = []
+    idx = 0
+    for _ in range(h):
+        ftype = raw[idx]
+        idx += 1
+        cur = bytearray(raw[idx:idx + stride])
+        idx += stride
+        if ftype == 1:
+            for i in range(bpp, stride):
+                cur[i] = (cur[i] + cur[i - bpp]) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                cur[i] = (cur[i] + prev[i]) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                a = cur[i - bpp] if i >= bpp else 0
+                cur[i] = (cur[i] + ((a + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                a = cur[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                cur[i] = (cur[i] + pr) & 0xFF
+        prev = cur
+        rgba = bytearray(w * 4)
+        if color_type == 6:
+            rgba[:] = cur
+        elif color_type == 2:
+            for x in range(w):
+                rgba[x * 4:x * 4 + 3] = cur[x * 3:x * 3 + 3]
+                rgba[x * 4 + 3] = 255
+        elif color_type == 4:
+            for x in range(w):
+                g, a = cur[x * 2], cur[x * 2 + 1]
+                rgba[x * 4:x * 4 + 4] = bytes((g, g, g, a))
+        elif color_type == 0:
+            for x in range(w):
+                g = cur[x]
+                rgba[x * 4:x * 4 + 4] = bytes((g, g, g, 255))
+        elif color_type == 3:
+            for x in range(w):
+                ci = cur[x]
+                r, g, b = plte[ci * 3:ci * 3 + 3] if ci * 3 + 3 <= len(plte) else (0, 0, 0)
+                a = trns[ci] if ci < len(trns) else 255
+                rgba[x * 4:x * 4 + 4] = bytes((r, g, b, a))
+        rows.append(rgba)
+    return w, h, rows
+
+
+def _stack_rgba_pngs_vertical(top_png: bytes, bottom_png: bytes) -> tuple[bytes, int, int] | None:
+    """Stack two RGBA PNGs vertically (same width or padded to max width)."""
+    import zlib
+    t_dec = _decode_png_rgba(top_png)
+    b_dec = _decode_png_rgba(bottom_png)
+    if not t_dec or not b_dec:
+        return None
+    tw, th, t_rows = t_dec
+    bw, bh, b_rows = b_dec
+    w = max(tw, bw)
+    h = th + bh
+    scan = bytearray()
+    for row in t_rows:
+        scan.append(0)
+        scan.extend(row)
+        if tw < w:
+            scan.extend(b"\x00" * ((w - tw) * 4))
+    for row in b_rows:
+        scan.append(0)
+        scan.extend(row)
+        if bw < w:
+            scan.extend(b"\x00" * ((w - bw) * 4))
+
+    def _chunk(ctype: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(ctype + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(scan), 6)
+    out = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+    return out, w, h
+
+
 def _find_entity_textures(
     mod_cfg: dict[str, Any],
     repo_root: Path,
@@ -1514,11 +1634,15 @@ _MESH_ITEM_ALIASES: dict[str, str] = {
 }
 
 
-def _eval_simple_float(expr: str) -> float | None:
+def _eval_simple_float(expr: str, env: dict[str, float] | None = None) -> float | None:
     s = expr.strip()
     if "?" in s and ":" in s:
         s = s.split(":", 1)[1].strip()
-    s = re.sub(r"[fFdD]\b", "", s)
+    s = re.sub(r"\((?:float|double|int)\)", "", s)
+    s = re.sub(r"(?<=\d)[fFdD]\b", "", s)
+    if env:
+        for k in sorted(env.keys(), key=len, reverse=True):
+            s = re.sub(rf"\b{re.escape(k)}\b", str(env[k]), s)
     if not s or not re.match(r"^[0-9eE.+\-*/() \t]+$", s):
         return None
     try:
@@ -1581,14 +1705,100 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         pos += 1
     body = code[start:pos - 1]
 
-    # Track per-CubeListBuilder-variable boxes and current (u, v, mirror)
+    # Build simple scalar environment for parameterized helpers (e.g. createBracelet, createPocketPiston)
+    env: dict[str, float] = {
+        "hasSlimArms": 0.0,
+        "armWidth": 4.0,
+        "armDepth": 4.0,
+        "d": 0.135,
+        "size": 4.0,
+        "h": -3.0,
+    }
+    for vm in re.finditer(r"\b(?:int|float|double)\s+(\w+)\s*=\s*([^;]+);", body):
+        vval = _eval_simple_float(vm.group(2), env)
+        if vval is not None:
+            env[vm.group(1)] = vval
+
+    # Track per-bone boxes, UV state, and PartPose overrides
     builders: dict[str, list[dict[str, Any]]] = {}
     uv_state: dict[str, tuple[int, int, bool]] = {}
+    bone_pose: dict[str, tuple[float, float, float, float]] = {}
 
     def _add_box(bvar: str, u: int, v: int, x: float, y: float, z: float, w: float, h: float, d: float, inf: float = 0.0, mir: bool = False) -> None:
         builders.setdefault(bvar, []).append({
             "u": u, "v": v, "x": x, "y": y, "z": z, "w": w, "h": h, "d": d, "inflate": inf, "mirror": mir,
         })
+
+    def _extract_parens(text: str, open_idx: int) -> tuple[str, int]:
+        d = 1
+        i = open_idx + 1
+        while i < len(text) and d > 0:
+            if text[i] == "(":
+                d += 1
+            elif text[i] == ")":
+                d -= 1
+            i += 1
+        return text[open_idx + 1:i - 1], i
+
+    def _split_top_args(arg_str: str) -> list[str]:
+        out: list[str] = []
+        cur: list[str] = []
+        dep = 0
+        in_str = False
+        for ch in arg_str:
+            if ch == '"':
+                in_str = not in_str
+            elif not in_str:
+                if ch == "(":
+                    dep += 1
+                elif ch == ")":
+                    dep = max(0, dep - 1)
+                elif ch == "," and dep == 0:
+                    out.append("".join(cur).strip())
+                    cur = []
+                    continue
+            cur.append(ch)
+        if cur:
+            out.append("".join(cur).strip())
+        return out
+
+    def _parse_chain_into(bname: str, expr: str) -> None:
+        i = 0
+        while i < len(expr):
+            m_call = re.search(r"\.(texOffs|mirror|addBox)\s*\(", expr[i:])
+            if not m_call:
+                break
+            op = m_call.group(1)
+            open_pos = i + m_call.end() - 1
+            inner, next_i = _extract_parens(expr, open_pos)
+            i = next_i
+            if op == "texOffs":
+                parts_uv = _split_top_args(inner)
+                if len(parts_uv) >= 2:
+                    u0 = _eval_simple_float(parts_uv[0], env)
+                    v0 = _eval_simple_float(parts_uv[1], env)
+                    if u0 is not None and v0 is not None:
+                        cur = uv_state.get(bname, (0, 0, False))
+                        uv_state[bname] = (int(u0), int(v0), cur[2])
+            elif op == "mirror":
+                cur = uv_state.get(bname, (0, 0, False))
+                uv_state[bname] = (cur[0], cur[1], inner.strip() != "false")
+            elif op == "addBox":
+                parts_a = _split_top_args(inner)
+                if parts_a and parts_a[0].startswith('"'):
+                    parts_a = parts_a[1:]
+                if len(parts_a) >= 6:
+                    nums = [_eval_simple_float(a, env) for a in parts_a[:6]]
+                    if all(n is not None for n in nums):
+                        u, v, mir = uv_state.get(bname, (0, 0, False))
+                        inf = 0.0
+                        if len(parts_a) >= 7:
+                            m_i = re.search(r"CubeDeformation\(\s*([^)]+)\)", parts_a[6])
+                            if m_i:
+                                iv = _eval_simple_float(m_i.group(1), env)
+                                if iv is not None:
+                                    inf = iv
+                        _add_box(bname, u, v, nums[0], nums[1], nums[2], nums[3], nums[4], nums[5], inf, mir)
 
     # Seed standard base shell if method delegates to createHat / createBelt / createNecklace / createBoots / createArms
     if "createHat(" in body or "createDiagonalHat(" in body:
@@ -1600,61 +1810,57 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         _add_box("base_body", 0, 0, -4.0, 0.0, -2.0, 8.0, 12.0, 4.0, 0.5, False)
     if "createNecklace(" in body or "createCenteredNecklace(" in body:
         _add_box("base_body", 0, 0, -4.0, 0.0, -2.0, 8.0, 12.0, 4.0, 0.5, False)
+        bone_pose["base_body"] = (0.0, 0.0, 0.0, 0.51)
     if "createBoots(" in body or "createSlippers(" in body or "createSleevedLegs(" in body:
         _add_box("leftLeg", 0, 16, -2.0, 0.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
         _add_box("rightLeg", 0, 0, -2.0, 0.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
     if "createArms(" in body or "createSleevedArms(" in body:
-        _add_box("leftArm", 0, 16, -2.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
-        _add_box("rightArm", 0, 0, -2.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
+        _add_box("leftArm", 0, 16, -1.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
+        _add_box("rightArm", 0, 0, -3.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
 
-    # Scan sequential texOffs / mirror / addBox calls on variables or chained CubeListBuilder.create()
-    tok_re = re.compile(
-        r"(?:(\w+)\s*\.\s*(texOffs)\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\))"
-        r"|(?:(\w+)\s*\.\s*(mirror)\s*\(\s*(true|false)?\s*\))"
-        r"|(?:(\w+)\s*\.\s*(addBox)\s*\(([^;]{4,140})\))"
-        r"|(?:\.(texOffs)\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\))"
-        r"|(?:\.(addBox)\s*\(([^;]{4,140})\))",
-        re.S,
-    )
-    last_var = "part"
-    for tm in tok_re.finditer(body):
-        if tm.group(2) == "texOffs":
-            last_var = tm.group(1)
-            cur = uv_state.get(last_var, (0, 0, False))
-            uv_state[last_var] = (int(tm.group(3)), int(tm.group(4)), cur[2])
-        elif tm.group(6) == "mirror":
-            last_var = tm.group(5)
-            cur = uv_state.get(last_var, (0, 0, False))
-            uv_state[last_var] = (cur[0], cur[1], tm.group(7) != "false")
-        elif tm.group(9) == "addBox":
-            last_var = tm.group(8)
-            args_s = tm.group(10)
-            parts_a = [a.strip() for a in args_s.split(",")]
-            if parts_a and parts_a[0].startswith('"'):
-                parts_a = parts_a[1:]
-            if len(parts_a) >= 6:
-                nums = [_eval_simple_float(a) for a in parts_a[:6]]
-                if all(n is not None for n in nums):
-                    u, v, mir = uv_state.get(last_var, (0, 0, False))
-                    inf = 0.0
-                    if len(parts_a) >= 7:
-                        m_i = re.search(r"(-?\d*\.?\d+)[fF]?", parts_a[6])
-                        if m_i:
-                            inf = float(m_i.group(1))
-                    _add_box(last_var, u, v, nums[0], nums[1], nums[2], nums[3], nums[4], nums[5], inf, mir)
-        elif tm.group(11) == "texOffs":
-            cur = uv_state.get(last_var, (0, 0, False))
-            uv_state[last_var] = (int(tm.group(12)), int(tm.group(13)), cur[2])
-        elif tm.group(14) == "addBox":
-            args_s = tm.group(15)
-            parts_a = [a.strip() for a in args_s.split(",")]
-            if parts_a and parts_a[0].startswith('"'):
-                parts_a = parts_a[1:]
-            if len(parts_a) >= 6:
-                nums = [_eval_simple_float(a) for a in parts_a[:6]]
-                if all(n is not None for n in nums):
-                    u, v, mir = uv_state.get(last_var, (0, 0, False))
-                    _add_box(last_var, u, v, nums[0], nums[1], nums[2], nums[3], nums[4], nums[5], 0.0, mir)
+    # 1. Scan `addOrReplaceChild("bone", builderExpr, PartPose...)` for inline CubeListBuilders + PartPoses
+    for cm in re.finditer(r"addOrReplaceChild\s*\(", body):
+        inner, _ = _extract_parens(body, cm.end() - 1)
+        cargs = _split_top_args(inner)
+        if len(cargs) >= 2 and cargs[0].startswith('"'):
+            bname = cargs[0].strip('"')
+            if "CubeListBuilder.create()" in cargs[1]:
+                _parse_chain_into(bname, cargs[1])
+            if len(cargs) >= 3:
+                pose_s = cargs[2]
+                ox = oy = oz = 0.0
+                sc = 1.0
+                m_off = re.search(r"PartPose\.offset(?:AndRotation)?\s*\(([^)]+)\)", pose_s)
+                if m_off:
+                    oargs = _split_top_args(m_off.group(1))
+                    if len(oargs) >= 3:
+                        ox = _eval_simple_float(oargs[0], env) or 0.0
+                        oy = _eval_simple_float(oargs[1], env) or 0.0
+                        oz = _eval_simple_float(oargs[2], env) or 0.0
+                m_sc = re.search(r"\.withScale\(\s*([^)]+)\)", pose_s)
+                if m_sc:
+                    sv = _eval_simple_float(m_sc.group(1), env)
+                    if sv is not None:
+                        sc = sv
+                if ox or oy or oz or sc != 1.0:
+                    bone_pose[bname] = (ox, oy, oz, sc)
+
+    # 2. Scan variable-based CubeListBuilder calls (`head.texOffs(...).addBox(...)` or `leftArtifact.addBox(...)`)
+    pos_v = 0
+    while pos_v < len(body):
+        m_var = re.search(r"\b(\w+)\s*\.\s*(texOffs|mirror|addBox)\s*\(", body[pos_v:])
+        if not m_var:
+            break
+        vname = m_var.group(1)
+        if vname in ("CubeListBuilder", "create"):
+            pos_v += m_var.end()
+            continue
+        # Scan the statement from this variable call up to `;`
+        stmt_end = body.find(";", pos_v + m_var.start())
+        if stmt_end < 0:
+            stmt_end = len(body)
+        _parse_chain_into(vname, body[pos_v + m_var.start():stmt_end])
+        pos_v = stmt_end + 1
 
     if not builders:
         return None
@@ -1666,15 +1872,21 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
             return (-2.0, 12.0, 0.0)
         if "leftleg" in low or "left_leg" in low:
             return (2.0, 12.0, 0.0)
+        if "rightartifact" in low or "right_artifact" in low:
+            return (-6.0, 12.0, 0.0)
+        if "leftartifact" in low or "left_artifact" in low or "piston_head" in low:
+            return (6.0, 12.0, 0.0)
         if "rightarm" in low or "right_arm" in low:
-            return (-6.0, 22.0, 0.0)
+            return (-5.0, 22.0, 0.0)
         if "leftarm" in low or "left_arm" in low:
-            return (6.0, 22.0, 0.0)
+            return (5.0, 22.0, 0.0)
         return (0.0, 24.0, 0.0)
 
     bones_out: list[dict[str, Any]] = []
     for bname, blist in builders.items():
         ax, ay, az = _humanoid_anchor(bname)
+        ox, oy, oz, sc = bone_pose.get(bname, (0.0, 0.0, 0.0, 1.0))
+        ax, ay, az = ax + ox, ay - oy, az + oz
         cubes_out: list[dict[str, Any]] = []
         rot = [0.0, 0.0, 0.0]
         if "createDiagonalHat(" in body and bname not in ("head", "base_head"):
@@ -1682,7 +1894,7 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         for bx in blist:
             x, y, z, w, h, d = bx["x"], bx["y"], bx["z"], bx["w"], bx["h"], bx["d"]
             cubes_out.append({
-                "origin": [ax - (x + w), ay - (y + h), az + z],
+                "origin": [ax + x, ay - (y + h), az + z],
                 "size": [w, h, d],
                 "uv": [bx["u"], bx["v"]],
                 "inflate": bx["inflate"],
@@ -1696,7 +1908,7 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
             "parent": None,
             "pivot": [ax, ay, az],
             "rotation": rot,
-            "scale": [1.0, 1.0, 1.0],
+            "scale": [sc, sc, sc],
             "visible": True,
             "cubes": cubes_out,
         })
@@ -1953,12 +2165,96 @@ def load_unified_model3d(
             model_file = sel["path"]
             fkey = sel["key"]
             src_text = model_file.read_text("utf-8", errors="replace")
+            is_mimic = (entity_id == "mimic" and model_file.name == "MimicModel.java")
+            if is_mimic and "createChestLayer" in src_text:
+                src_text = src_text.split("createChestLayer", 1)[0]
             parsed = parse_citadel_java_model(src_text)
             engine_lbl = "citadel"
             if not parsed:
                 parsed = parse_mojang_layer_java_model(src_text)
                 engine_lbl = "mojang-layer"
             if parsed:
+                mimic_comp: tuple[bytes, int, int] | None = None
+                if is_mimic:
+                    # Combine Mimic teeth/tongue (top 64x32) + Vanilla Chest (bottom 64x64)
+                    mimic_png = None
+                    for cand_m in (
+                        (hdir / "assets" / "artifacts" / "textures" / "entity" / "mimic.png") if hdir else None,
+                        *(
+                            [rr / "assets" / "artifacts" / "textures" / "entity" / "mimic.png" for rr in find_java_resource_roots(jpath)]
+                            if jpath and jpath.is_dir() else []
+                        ),
+                    ):
+                        if cand_m and cand_m.is_file():
+                            mimic_png = cand_m.read_bytes()
+                            break
+                    chest_png_p = repo_root / ".local" / "horizon-client" / "26.3" / "assets" / "minecraft" / "textures" / "entity" / "chest" / "normal.png"
+                    if mimic_png and chest_png_p.is_file():
+                        mimic_comp = _stack_rgba_pngs_vertical(mimic_png, chest_png_p.read_bytes())
+                    if mimic_comp:
+                        _, cw, ch = mimic_comp
+                        parsed["tex_w"] = cw
+                        parsed["tex_h"] = ch
+                        parsed["bones"].extend([
+                            {
+                                "name": "chest_bottom",
+                                "parent": "root",
+                                "pivot": [0.0, 9.0, 7.0],
+                                "rotation": [0.0, 0.0, 0.0],
+                                "scale": [1.0, 1.0, 1.0],
+                                "visible": True,
+                                "cubes": [{"origin": [-7.0, 0.0, -7.0], "size": [14.0, 10.0, 14.0], "inflate": 0.0, "mirror": False, "rotation": None, "pivot": None, "faces": None, "uv": [0, 51], "visible": True}],
+                            },
+                            {
+                                "name": "chest_lid",
+                                "parent": "root",
+                                "pivot": [0.0, 9.0, 7.0],
+                                "rotation": [0.0, 0.0, 0.0],
+                                "scale": [1.0, 1.0, 1.0],
+                                "visible": True,
+                                "cubes": [
+                                    {"origin": [-7.0, 9.0, -7.0], "size": [14.0, 5.0, 14.0], "inflate": 0.0, "mirror": False, "rotation": None, "pivot": None, "faces": None, "uv": [0, 32], "visible": True},
+                                    {"origin": [-1.0, 7.0, -8.0], "size": [2.0, 4.0, 1.0], "inflate": 0.0, "mirror": False, "rotation": None, "pivot": None, "faces": None, "uv": [0, 32], "visible": True},
+                                ],
+                            },
+                        ])
+                # Relics FeetLayer single-foot models (springy_boot, roller_skate, ice_skates...) render on both feet in Java
+                if (
+                    engine_lbl == "mojang-layer"
+                    and any(w in entity_id.lower() for w in ("boot", "skate", "walker", "breaker", "shoe", "slipper", "hopper", "flipper"))
+                    and not any("right" in b["name"].lower() for b in parsed["bones"])
+                ):
+                    extra_feet: list[dict[str, Any]] = []
+                    for fb in parsed["bones"]:
+                        if "feet" in fb["name"].lower() or "foot" in fb["name"].lower() or "boot" in fb["name"].lower():
+                            piv = fb.get("pivot") or [0.0, 12.0, 0.0]
+                            if piv[0] >= 1.0 and fb.get("cubes"):
+                                m_cubes = []
+                                for cb in fb["cubes"]:
+                                    nc = dict(cb)
+                                    ox, oy, oz = cb["origin"]
+                                    sw, sh, sd = cb["size"]
+                                    nc["origin"] = [-(ox + sw), oy, oz]
+                                    if cb.get("pivot"):
+                                        cp = cb["pivot"]
+                                        nc["pivot"] = [-cp[0], cp[1], cp[2]]
+                                    if cb.get("rotation"):
+                                        cr = cb["rotation"]
+                                        nc["rotation"] = [cr[0], -cr[1], -cr[2]]
+                                    nc["mirror"] = not bool(cb.get("mirror"))
+                                    m_cubes.append(nc)
+                                extra_feet.append({
+                                    "name": f"{fb['name']}_right",
+                                    "parent": fb.get("parent"),
+                                    "pivot": [-piv[0], piv[1], piv[2]],
+                                    "rotation": [fb["rotation"][0], -fb["rotation"][1], -fb["rotation"][2]] if fb.get("rotation") else [0.0, 0.0, 0.0],
+                                    "scale": list(fb.get("scale") or [1.0, 1.0, 1.0]),
+                                    "visible": fb.get("visible", True),
+                                    "cubes": m_cubes,
+                                })
+                    if extra_feet:
+                        parsed["bones"].extend(extra_feet)
+
                 rust_code = generate_rust_citadel_model_code(parsed, entity_id)
                 for b in parsed["bones"]:
                     b.pop("_mojang_pos", None)
@@ -1966,7 +2262,7 @@ def load_unified_model3d(
                     b.pop("_mojang_boxes", None)
                 vlist = [{"key": f["key"], "label": f["label"]} for f in c_forms]
                 tex_id = f"{entity_id}_baby" if fkey == "baby" else entity_id
-                return _finalize(
+                res = _finalize(
                     parsed,
                     f"{engine_lbl} ({model_file.name})",
                     tex_lookup_id=tex_id,
@@ -1977,6 +2273,13 @@ def load_unified_model3d(
                     extra_vis=parsed.get("visibility_bones"),
                     rust_code=rust_code,
                 )
+                if mimic_comp:
+                    comp_bytes, cw, ch = mimic_comp
+                    comp_url = f"data:image/png;base64,{base64.b64encode(comp_bytes).decode('ascii')}"
+                    comp_entry = {"label": f"[composite] mimic + chest ({cw}×{ch})", "url": comp_url, "w": cw, "h": ch}
+                    res["texture_candidates"] = [comp_entry] + (res.get("texture_candidates") or [])
+                    res["texture_url"] = comp_url
+                return res
 
         # 5. Try static `*MeshDefinitions.java` wearable methods (e.g. Artifacts 30+ 3D Curio wearables!)
         mdef = parse_mesh_definitions_item(jpath, entity_id)
@@ -2905,16 +3208,16 @@ def build_visual_catalog(
         return h_lang.get(key) or j_lang.get(key) or fallback.replace("_", " ").title()
 
     def _egg_icon(eid: str) -> str:
-        # 1. Prefer real mod spawn egg texture PNG if it exists (Horizon or Java)
+        # 1. Prefer Modded Omelet spawn egg resource pack when available (fixes flat/placeholder mod eggs like artifacts:mimic)
+        om = find_omelet_spawn_egg(repo_root, primary_ns, eid, with_bytes=False)
+        if om:
+            return _aurl("omelet", om["asset_key"])
+        # 2. Fallback to real mod spawn egg texture PNG if it exists (Horizon or Java)
         for cand in (f"{primary_ns}/item/{eid}_spawn_egg.png", f"{primary_ns}/item/spawn_egg_{eid}.png"):
             if cand in h_pngs:
                 return _aurl("horizon", f"{primary_ns}/textures/{cand.split('/', 1)[1]}")
             if cand in j_pngs:
                 return _aurl("java", f"{primary_ns}/textures/{cand.split('/', 1)[1]}")
-        # 2. Check local Modded Omelet / spawn-egg resource pack in `.local/`
-        om = find_omelet_spawn_egg(repo_root, primary_ns, eid, with_bytes=False)
-        if om:
-            return _aurl("omelet", om["asset_key"])
         # 3. Otherwise crisp Minecraft spawn egg SVG tinted with Java exact colors (or deterministic hash)
         cols = j_spawn_eggs.get(eid)
         if cols and len(cols) >= 2:

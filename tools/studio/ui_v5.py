@@ -2448,6 +2448,7 @@ function _renderFrame(ts) {
 
   const showPlayer = document.getElementById('m3dShowPlayer') && document.getElementById('m3dShowPlayer').checked;
   let rightArmMat = null;
+  const playerBoneDelta = {};
   if (showPlayer) {
     if (!M3D._playerParts) {
       const specs = [
@@ -2482,6 +2483,7 @@ function _renderFrame(ts) {
         }
       }
       if (pp.name === 'right_arm') rightArmMat = pm;
+      playerBoneDelta[pp.name] = _mat4Mul(pm, _mat4Trans(-pp.piv[0], -pp.piv[1], -pp.piv[2]));
       gl.uniform3f(uTint, pp.tint[0], pp.tint[1], pp.tint[2]);
       gl.uniformMatrix4fv(uModel, false, pm);
       gl.uniformMatrix4fv(uMVP, false, _mat4Mul(vp, pm));
@@ -2522,11 +2524,28 @@ function _renderFrame(ts) {
     }
   }
 
+  const fmtLowAll = (M3D.model.format || '').toLowerCase();
+  const isBodyWearable = showPlayer && !gearRootXform && /^(mojang-layer|wearable-mesh|armor)/i.test(fmtLowAll);
+  const _matchPlayerSlot = (bn) => {
+    const low = String(bn || '').toLowerCase();
+    if (low.includes('right') && (low.includes('leg') || low.includes('foot') || low.includes('feet') || low.includes('boot'))) return 'right_leg';
+    if (low.includes('left') && (low.includes('leg') || low.includes('foot') || low.includes('feet') || low.includes('boot'))) return 'left_leg';
+    if (low.includes('feet') || low.includes('foot') || low.includes('boot')) return 'left_leg';
+    if (low.includes('right') && (low.includes('arm') || low.includes('artifact') || low.includes('hand'))) return 'right_arm';
+    if (low.includes('left') && (low.includes('arm') || low.includes('artifact') || low.includes('hand') || low.includes('piston'))) return 'left_arm';
+    if (low.includes('head') || low.includes('hat') || low.includes('mask') || low.includes('glass') || low.includes('snorkel')) return 'head';
+    if (low.includes('body') || low.includes('cloak') || low.includes('belt') || low.includes('wing') || low.includes('mantle')) return 'body';
+    return null;
+  };
   for (const b of M3D.model.bones) {
     if (!b._batches || !b._batches.length) continue;
     const st = getBoneState(b.name);
     if (st.hidden) continue;
-    const finalMat = gearRootXform ? _mat4Mul(gearRootXform, st.mat) : st.mat;
+    let finalMat = gearRootXform ? _mat4Mul(gearRootXform, st.mat) : st.mat;
+    if (isBodyWearable) {
+      const slot = _matchPlayerSlot(b.name);
+      if (slot && playerBoneDelta[slot]) finalMat = _mat4Mul(playerBoneDelta[slot], finalMat);
+    }
     gl.uniformMatrix4fv(uModel, false, finalMat);
     gl.uniformMatrix4fv(uMVP, false, _mat4Mul(vp, finalMat));
     for (const bat of b._batches) {
@@ -2593,7 +2612,7 @@ async function openModel3d(targetId, kind = 'entity', variant = '') {
   }
   const pWrap = document.getElementById('m3dPlayerWrap');
   const pChk = document.getElementById('m3dShowPlayer');
-  const isGear = /^(attachable|mojang-layer|wearable-mesh|armor)/i.test(mdl.format || '');
+  const isGear = M3D.curKind !== 'entity' && /^(attachable|mojang-layer|wearable-mesh|armor)/i.test(mdl.format || '');
   if (mdl.coord_mode !== 'block') {
     pWrap.style.display = 'flex';
     pChk.checked = isGear;
