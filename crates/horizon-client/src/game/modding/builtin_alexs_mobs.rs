@@ -7,6 +7,8 @@
 pub(crate) mod falconry;
 #[path = "builtin_alexs_mobs/pack1.rs"]
 pub(crate) mod pack1;
+#[path = "builtin_alexs_mobs/pack2.rs"]
+pub(crate) mod pack2;
 
 use crate::game::{Game, Hit, Mapping};
 use horizon_client::beehive::Release;
@@ -2479,6 +2481,7 @@ impl Game<'_> {
         for (sound, at, vol, pitch) in sounds_to_play {
             self.emit_sound(sound, at, vol, pitch);
         }
+        self.tick_pack2();
         for (stack, at) in drops {
             self.spawn_item(stack, at, [0.0, 0.15, 0.0], 10);
         }
