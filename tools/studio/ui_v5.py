@@ -730,6 +730,7 @@ async function runScan() {
     if (javaOv) q.set('java', javaOv);
     const res = await fetch('/api/scan?' + q.toString());
     const data = await res.json();
+    if (modId !== document.getElementById('modSelect').value) return;
     if (data.error) { toast('Lỗi: ' + data.error); return; }
     REPORT = data;
     renderSummary();
@@ -1186,7 +1187,9 @@ async function loadAndRenderCatalog() {
     const q = new URLSearchParams({ mod: modId });
     if (javaOv) q.set('java', javaOv);
     const res = await fetch('/api/catalog?' + q.toString());
-    CATALOG = await res.json();
+    const catData = await res.json();
+    if (modId !== document.getElementById('modSelect').value) return;
+    CATALOG = catData;
   }
   renderCatalog();
 }
