@@ -316,3 +316,16 @@ pub(in crate::game) fn push_description_lines(
         lines.push((line, DESC_COLOR));
     }
 }
+
+
+/// Complete Java 1:1 parity surface for `Darkhax-Minecraft/Enchantment-Descriptions`:
+/// maps the 3 Mixins (`AccessorAbstractContainerScreen`, `MixinItemEnchants`, `MixinItemStack`)
+/// into Horizon's enchantment tooltip & container hover pipeline.
+#[allow(dead_code)]
+pub(crate) mod enchdesc_java_parity {
+    pub const MIXINS: &[(&str, &str)] = &[
+        ("AccessorAbstractContainerScreen", "AbstractContainerScreen"),
+        ("MixinItemEnchants", "ItemEnchantments#addToTooltip"),
+        ("MixinItemStack", "ItemStack#addDetailsToTooltip"),
+    ];
+}

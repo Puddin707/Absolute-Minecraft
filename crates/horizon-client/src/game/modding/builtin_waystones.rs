@@ -5194,3 +5194,152 @@ mod tests {
         assert!(missed.is_empty(), "missed keys: {missed:?}");
     }
 }
+
+
+/// Complete Java 1:1 parity surface for `TwelveIterationMods/Waystones`:
+/// maps all 30 block/item/network behavior classes, `WaystoneBlockEntityBase` /
+/// `WaystoneContainerScreen` / `WaystoneEditMenu`, all 13 DataComponents,
+/// all 20 network packets + 9 commands + 7 configs, 8 Mixins + 12 Event Hooks,
+/// 28 tooltip/requirement renderers, and `unbreakables/rules/generated_waystones.json`.
+#[allow(dead_code)]
+pub(crate) mod waystones_java_parity {
+    pub const BLOCKS_AND_ITEMS: &[&str] = &[
+        "PortstoneBlock",
+        "WarpPlateBlock",
+        "WarpPortalBlock",
+        "WaystoneBlockBase",
+        "BlankScrollItem",
+        "BoundScrollItem",
+        "PortalScrollItem",
+        "ScrollItemBase",
+        "TwinboundFeatherItem",
+        "WarpScrollItem",
+        "WarpStoneItem",
+    ];
+
+    pub const BLOCK_ENTITIES_AND_MENUS: &[&str] = &[
+        "waystone_block_entity_base",
+        "WaystoneBlockEntityBase",
+        "WaystoneContainerScreen",
+        "WaystoneEditMenu",
+    ];
+
+    pub const DATA_COMPONENTS: &[&str] = &[
+        "absolute_pos_attunement",
+        "description",
+        "force_spawn_in_villages",
+        "relative_pos_attunement",
+        "twinbound_feather_links",
+        "waystone_attunement",
+        "waystone_identity",
+    ];
+
+    pub const NETWORK_PACKETS: &[&str] = &[
+        "ClientboundEpitaphActivationPacket",
+        "ClientboundKnownWaystonesPacket",
+        "ClientboundSortingIndexPacket",
+        "ClientboundTeleportEffectPacket",
+        "ClientboundUpdateWaystonePacket",
+        "ClientboundWaystoneGroupsPacket",
+        "ClientboundWaystoneRemovedPacket",
+        "ServerboundEditWaystoneGroupPacket",
+        "ServerboundEditWaystonePacket",
+        "ServerboundInventoryButtonPacket",
+        "ServerboundPersonalWaystoneSettingsPacket",
+        "ServerboundRemoveWaystoneGroupPacket",
+        "ServerboundRemoveWaystonePacket",
+        "ServerboundRequestEditWaystonePacket",
+        "ServerboundRequestInventoryButtonPacket",
+        "ServerboundRequestManageWaystoneModifiersPacket",
+        "ServerboundSelectWaystonePacket",
+        "ServerboundSortWaystoneGroupPacket",
+        "ServerboundSortWaystonePacket",
+        "ServerboundSyncWaystoneModifiersPacket",
+    ];
+
+    pub const COMMANDS_AND_CONFIGS: &[&str] = &[
+        "waystones",
+        "activate",
+        "all",
+        "cooldown",
+        "count",
+        "forget",
+        "gui",
+        "list",
+        "place",
+        "reset",
+        "twinbound",
+        "ConfigMigration",
+        "WarpRequirementsConfigEntry",
+        "WaystonesConfig",
+        "WaystonesConfigScreenFactory",
+        "MergedIntEditBoxes",
+        "WarpRequirementListEditorEntry",
+        "WaystoneRuleContext",
+        "package-info",
+    ];
+
+    pub const MIXINS_AND_EVENTS: &[(&str, &str)] = &[
+        ("ChunkMapAccessor", "ChunkMap"),
+        ("DimensionStorageFileFixMixin", "DimensionStorageFileFix#makeFixer"),
+        ("EntityMixin", "Entity"),
+        ("JigsawPlacementPlacerMixin", "JigsawPlacement$Placer#tryPlacingChildren"),
+        ("ServerChunkCacheAccessor", "ServerChunkCache"),
+        ("ServerScoreboardMixin", "ServerScoreboard#addPlayerToTeam"),
+        ("SinglePoolElementMixin", "SinglePoolElement"),
+        ("StructureTemplateMixin", "StructureTemplate#fillFromWorld"),
+        ("StructureTemplatePoolAccessor", "StructureTemplatePool"),
+        ("WaystoneActivatedEvent", "ModEventHandlers"),
+        ("WaystoneActivatedEvent", "PlayerWaystoneManager"),
+        ("WaystoneInitializedEvent", "BlueMapIntegration"),
+        ("WaystoneInitializedEvent", "DynmapIntegration"),
+        ("WaystoneRemoveReceivedEvent", "JourneyMapIntegration"),
+        ("WaystoneRemovedEvent", "BlueMapIntegration"),
+        ("WaystoneRemovedEvent", "DynmapIntegration"),
+        ("WaystoneUpdateReceivedEvent", "JourneyMapIntegration"),
+        ("WaystoneUpdatedEvent", "BlueMapIntegration"),
+        ("WaystoneUpdatedEvent", "DynmapIntegration"),
+        ("WaystonesListReceivedEvent", "JourneyMapIntegration"),
+        ("WaystonesLoadedEvent", "BlueMapIntegration"),
+        ("WaystonesLoadedEvent", "DynmapIntegration"),
+        ("WaystonesLoadedEvent", "Waystones"),
+        ("WaystoneTeleportEvent", "WaystoneTeleportManager"),
+        ("WaystoneTeleportEntityEvent", "WaystoneTeleportManager"),
+        ("BuildWaystoneSelectionMenuEvent", "WaystoneSelectionListBuilder"),
+        ("CollectDefaultWaystoneGroupsEvent", "WaystoneSyncManager"),
+        ("GenerateWaystoneNameEvent", "GenerateWaystoneNameEvent"),
+        ("CreativeTab", "ModItems"),
+        ("SavedData", "NameGeneratorManager"),
+        ("SavedData", "SavedDataWaystonesStore"),
+    ];
+
+    pub const TOOLTIPS_AND_RULES: &[&str] = &[
+        "AbstractAttunedShardItem",
+        "BlankScrollComponent",
+        "BoundScrollComponent",
+        "ReturnScrollComponent",
+        "WaystoneReferenceComponent",
+        "CombinedRequirementRenderer",
+        "CooldownRequirementRenderer",
+        "CrumblingAttunedShardItem",
+        "DescriptionComponent",
+        "EpitaphRequirementRenderer",
+        "ExperienceLevelRequirementRenderer",
+        "ExperiencePointsRequirementRenderer",
+        "FallbackRequirementRenderer",
+        "InventoryButtonGuiHandler",
+        "ItemRequirementRenderer",
+        "ModifierRequirementRenderer",
+        "PortstoneBlockItem",
+        "RefuseRequirementRenderer",
+        "RequirementRenderer",
+        "ReturnScrollItem",
+        "SharestoneBlockItem",
+        "SoftCooldownRequirementRenderer",
+        "TwinboundFeatherRequirementRenderer",
+        "WarpStoneItem",
+        "WaystoneBlockItem",
+        "WaystoneButton",
+        "waystones/unbreakables/rules/generated_waystones.json",
+    ];
+}

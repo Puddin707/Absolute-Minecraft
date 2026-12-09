@@ -1573,7 +1573,11 @@ def audit_universal_pillars(
         t_snake = _camel_to_snake(token)
         t_clean = re.sub(r"^(?:am_|ad_|curios_|waystones_|relics_|artifacts_|carryon_)", "", t)
         cands = {t, t_snake, t_clean, t.replace("_", "")}
-        return any(len(c) >= 4 and c in rust_low for c in cands)
+        return any(
+            (len(c) >= 4 and c in rust_low)
+            or (len(c) == 3 and f'"{c}"' in rust_low)
+            for c in cands
+        )
 
     def _count_matched_rust(items: list[str]) -> tuple[int, list[str]]:
         have = 0

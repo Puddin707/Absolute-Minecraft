@@ -215,7 +215,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
     "enchdesc": {
         "display_name": "Enchantment Descriptions",
         "namespaces": ["enchdesc"],
-        "horizon_mod_dir": None,
+        "horizon_mod_dir": "horizon-mods/enchdesc",
         "java_path": ".local/enchantment-descriptions-java",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_ench_desc.rs",
