@@ -1892,6 +1892,23 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         _parse_chain_into(vname, body[pos_v + m_var.start():stmt_end])
         pos_v = stmt_end + 1
 
+    # Apply BeltModel CharmPose offsets so belt charms sit on the waist belt instead of inside Steve's torso
+    _CHARM_POSES: dict[str, tuple[float, float, float, float]] = {
+        "obsidian_skull": (4.5, 9.0, -4.0, -0.5),
+        "antidote_vessel": (4.0, 9.0, -3.0, -0.5),
+        "universal_attractor": (2.5, 9.0, -3.0, 0.0),
+        "cloud_in_a_bottle": (3.0, 9.0, -3.0, -0.5),
+        "crystal_heart": (2.5, 9.0, -3.01, 0.0),
+        "chorus_totem": (4.0, 9.0, -3.0, -0.5),
+        "warp_drive": (3.5, 9.0, -3.0, -0.3),
+    }
+    if key in _CHARM_POSES:
+        cx, cy, cz, cry = _CHARM_POSES[key]
+        c_pose = (cx, cy, cz, 1.0, 0.0, cry * rad2deg, 0.0)
+        bone_pose["charm"] = c_pose
+        if key == "cloud_in_a_bottle":
+            bone_pose["cloud"] = c_pose
+
     if not builders:
         return None
 
@@ -2287,6 +2304,31 @@ def load_unified_model3d(
                                 })
                     if extra_feet:
                         parsed["bones"].extend(extra_feet)
+
+                # Relics Head/Belt/Necklace models rendered via custom RenderLayers (shifted by Layer poseStack in Java)
+                if engine_lbl == "mojang-layer" and entity_id.lower() in ("chef_hat", "reflective_necklace", "kinetic_belt"):
+                    dy = 0.0
+                    if entity_id.lower() == "chef_hat":
+                        h_ys = [c["origin"][1] for b in parsed["bones"] if b["name"] == "head" for c in (b.get("cubes") or [])]
+                        if h_ys and max(h_ys) < 15.0:
+                            dy = 24.0
+                    elif entity_id.lower() == "reflective_necklace":
+                        n_ys = [c["origin"][1] for b in parsed["bones"] if b["name"] in ("neck", "pendant") for c in (b.get("cubes") or [])]
+                        if n_ys and min(n_ys) > 25.0:
+                            dy = -14.0
+                    elif entity_id.lower() == "kinetic_belt":
+                        b_ys = [c["origin"][1] for b in parsed["bones"] if b["name"] == "body" for c in (b.get("cubes") or [])]
+                        if b_ys and max(b_ys) < 6.0:
+                            dy = 12.0
+                    if dy:
+                        for b in parsed["bones"]:
+                            if b["name"] == "root":
+                                continue
+                            b["pivot"][1] = round(b["pivot"][1] + dy, 4)
+                            for c in b.get("cubes") or []:
+                                c["origin"][1] = round(c["origin"][1] + dy, 4)
+                                if c.get("pivot"):
+                                    c["pivot"][1] = round(c["pivot"][1] + dy, 4)
 
                 rust_code = generate_rust_citadel_model_code(parsed, entity_id)
                 for b in parsed["bones"]:
