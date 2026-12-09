@@ -230,7 +230,7 @@ impl Game<'_> {
                             melee_hits.push((m.id, tid, 7.0, m.position));
                         }
                     } else if m.ai.target.is_none() && (m.age + m.id) % 110 == 0 {
-                        // AnimalAILeapRandomly / BunfungusAIBeg / AnimalAIWanderRanged
+                        // AnimalAILeapRandomly / BunfungusAIBeg / AnimalAIWanderRanged / LookAtPlayerGoal / RandomLookAroundGoal
                         if let Some(pp) = player_pos
                             && pp.distance_squared(m.position) <= 49.0
                         {
