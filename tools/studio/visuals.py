@@ -2283,7 +2283,7 @@ def _decode_armor_class_layer(class_path: Path, method_target: str = "setupOuter
         elif op == 0xBB:
             cname = str(cp_str(struct.unpack_from(">H", code, pc)[0]))
             pc += 2
-            if "5603" in cname or "CubeDeformation" in cname:
+            if "5605" in cname or "CubeDeformation" in cname:
                 stack.append(("deform", 0.0))
             else:
                 stack.append(("obj", cname))
@@ -2304,7 +2304,7 @@ def _decode_armor_class_layer(class_path: Path, method_target: str = "setupOuter
                 nargs += 1
             args = [stack.pop() for _ in range(nargs)][::-1]
             obj = None if op == 0xB8 else stack.pop()
-            if ("5603" in cls_n or "CubeDeformation" in cls_n) and m_n == "<init>" and args:
+            if ("5605" in cls_n or "CubeDeformation" in cls_n) and m_n == "<init>" and args:
                 for si in range(len(stack) - 1, -1, -1):
                     if isinstance(stack[si], tuple) and stack[si][0] == "deform":
                         stack[si] = ("deform", float(args[0]))
@@ -2329,7 +2329,7 @@ def _decode_armor_class_layer(class_path: Path, method_target: str = "setupOuter
                         inf = nums[6]
                     obj["boxes"].append({"u": obj["u"], "v": obj["v"], "mir": obj["mir"], "x": x, "y": y, "z": z, "w": w, "h": h, "d": d, "inflate": inf})
                 stack.append(obj)
-            elif ("5605" in cls_n or "PartPose" in cls_n) and op == 0xB8 and ("FFF)" in desc or "FFFFFF)" in desc):
+            elif ("5603" in cls_n or "PartPose" in cls_n) and op == 0xB8 and ("FFF)" in desc or "FFFFFF)" in desc):
                 nums = [float(a) for a in args]
                 stack.append(("pose", nums[:3], nums[3:6] if len(nums) >= 6 else [0.0, 0.0, 0.0]))
             elif ("5610" in cls_n or "PartDefinition" in cls_n) and desc.startswith("()"):
@@ -2356,7 +2356,7 @@ def _decode_armor_class_layer(class_path: Path, method_target: str = "setupOuter
         elif op == 0xB2:
             cls_n, f_n, _ = cp_ref(struct.unpack_from(">H", code, pc)[0])
             pc += 2
-            if f_n in ("field_32559", "NONE") and ("5605" in cls_n or "PartPose" in cls_n):
+            if f_n in ("field_32559", "NONE") and ("5603" in cls_n or "PartPose" in cls_n):
                 stack.append(("pose", [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]))
             elif f_n in ("field_27715", "NONE"):
                 stack.append(("deform", 0.0))
@@ -2512,6 +2512,15 @@ def _load_humanoid_armor_model3d(
                                 break
                             cur = by_name.get(cur, {}).get("parent")
                     slot_bones = [b for b in all_bones if b["name"] in keep]
+                    if slot == "legs":
+                        leg_ys = [b["pivot"][1] for b in slot_bones if "leg" in b["name"].lower()]
+                        if leg_ys and min(leg_ys) > 20.0:
+                            shift_y = min(leg_ys) - 12.0
+                            for b in slot_bones:
+                                b["pivot"][1] = round(b["pivot"][1] - shift_y, 4)
+                                for c in b.get("cubes") or []:
+                                    c["origin"][1] = round(c["origin"][1] - shift_y, 4)
+                                    c["pivot"][1] = round(c["pivot"][1] - shift_y, 4)
                     if slot_bones:
                         return {
                             "entity": target_id,
