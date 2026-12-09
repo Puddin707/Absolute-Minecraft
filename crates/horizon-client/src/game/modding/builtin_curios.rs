@@ -78,17 +78,17 @@ impl CurioSlotKind {
 
     pub(crate) const fn sprite_key(self) -> &'static str {
         match self {
-            Self::Head => "curios:gui/curios/slot_head",
-            Self::Necklace => "curios:gui/curios/slot_necklace",
-            Self::Back => "curios:gui/curios/slot_back",
-            Self::Body => "curios:gui/curios/slot_body",
-            Self::Bracelet => "curios:gui/curios/slot_bracelet",
-            Self::Hands => "curios:gui/curios/slot_hands",
-            Self::Ring => "curios:gui/curios/slot_ring",
-            Self::Belt => "curios:gui/curios/slot_belt",
-            Self::Feet => "curios:gui/curios/slot_feet",
-            Self::Charm => "curios:gui/curios/slot_charm",
-            Self::Curio => "curios:gui/curios/slot_curio",
+            Self::Head => "curios:slot/empty_head_slot",
+            Self::Necklace => "curios:slot/empty_necklace_slot",
+            Self::Back => "curios:slot/empty_back_slot",
+            Self::Body => "curios:slot/empty_body_slot",
+            Self::Bracelet => "curios:slot/empty_bracelet_slot",
+            Self::Hands => "curios:slot/empty_hands_slot",
+            Self::Ring => "curios:slot/empty_ring_slot",
+            Self::Belt => "curios:slot/empty_belt_slot",
+            Self::Feet => "curios:slot/empty_feet_slot",
+            Self::Charm => "curios:slot/empty_charm_slot",
+            Self::Curio => "curios:slot/empty_curio_slot",
         }
     }
 
@@ -872,7 +872,7 @@ impl Game<'_> {
 
         let hovered_btn = point_in_rect(self.cursor.0, self.cursor.1, btn);
         let sprite_key = if self.curios.open || hovered_btn {
-            "curios:gui/curios/button_hover"
+            "curios:gui/curios/button_highlighted"
         } else {
             "curios:gui/curios/button"
         };
