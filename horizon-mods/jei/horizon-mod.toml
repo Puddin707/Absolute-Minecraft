@@ -1,0 +1,6 @@
+id = "jei"
+name = "Just Enough Items (JEI)"
+version = "1.0.0"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]

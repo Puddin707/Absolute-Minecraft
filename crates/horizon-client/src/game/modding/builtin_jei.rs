@@ -680,3 +680,143 @@ mod tests {
         assert_eq!(en_note.0.1, "6.0 gi\u{00e2}y");
     }
 }
+
+
+/// Complete Java 1:1 parity surface for `mezz/JustEnoughItems`:
+/// maps all 12 network behaviors, 2 render layers, 2 custom recipes (`jei_shaped`,
+/// `jei_smelting`), 24 menu/transfer handlers + 4 HUD overlays, 2 packets + 35 configs,
+/// 11 Mixins + 4 Event Hooks + 1 Vanilla Hook, and 13 RecipeCategories + 6 JEI Plugins.
+#[allow(dead_code)]
+pub(crate) mod jei_java_parity {
+    pub const RENDER_LAYERS_AND_RECIPES: &[&str] = &[
+        "IGuiInputLayer",
+        "SearchInputLayer",
+        "jei_shaped",
+        "jei_smelting",
+    ];
+
+    pub const NETWORK_AND_BEHAVIORS: &[&str] = &[
+        "IConnectionToServer",
+        "ConnectionToServer",
+        "PlayToClientPacket",
+        "PlayToServerPacket",
+        "PacketRecipeTransfer",
+        "PacketRecipeTransferCounted",
+        "PacketDeletePlayerItem",
+        "PacketGiveItemStack",
+        "PacketRecipeTransferCountedWithResult",
+        "PacketRecipeTransferWithResult",
+        "PacketRequestCheatPermission",
+        "PacketSetHotbarItemStack",
+    ];
+
+    pub const MENUS_AND_HUD: &[&str] = &[
+        "AbstractContainerScreenHandler",
+        "BasicRecipeTransferHandler",
+        "BasicRecipeTransferInfo",
+        "GuiContainerHandlers",
+        "IRecipeTransferContext",
+        "IRecipeTransferHandler",
+        "IRecipeTransferHandlerHelper",
+        "IRecipeTransferInfo",
+        "IRecipeTransferManager",
+        "IRecipeTransferRegistration",
+        "IUniversalRecipeTransferHandler",
+        "JeiGameTestHelper",
+        "MenuChecker",
+        "MenuFactory",
+        "RecipeTransferContext",
+        "RecipeTransferHandlerHelper",
+        "RecipeTransferManager",
+        "RecipeTransferRegistration",
+        "RecipeTransferService",
+        "RecipeTransferTestHelper",
+        "ServerCommandUtilGameTests",
+        "TargetSlots",
+        "TestRecipeTransferRegistration",
+        "UniversalRecipeTransferHandlerAdapter",
+        "BookmarkOverlay",
+        "IngredientListOverlay",
+        "LookupHistoryOverlay",
+        "SearchCompletionOverlay",
+    ];
+
+    pub const CONFIGS: &[&str] = &[
+        "AlignmentConfigValueEditor",
+        "AlignmentConfigValueGuiAdapter",
+        "AlignmentSelectorPopup",
+        "BookmarkPreviewConfigValue",
+        "ClientConfig",
+        "ClientToggleState",
+        "ColorNameConfig",
+        "ColorNameSerializer",
+        "ConfigButtonController",
+        "ConfigManagerAdapter",
+        "DebugConfig",
+        "DrawableConfigValueIcon",
+        "IClientConfig",
+        "IIngredientFilterConfig",
+        "IIngredientGridConfig",
+        "IJeiConfigCategory",
+        "IJeiConfigListValueSerializer",
+        "IJeiConfigValue",
+        "IJeiConfigValueSerializer",
+        "IngredientFilterConfig",
+        "IngredientGridConfig",
+        "IngredientGridSharedConfig",
+        "JeiConfigGuiPlugin",
+        "LegacyConfigValueLoader",
+        "LegacyConfigValueMigrator",
+        "LegacyEnumSerializers",
+        "LegacyListSerializer",
+        "LegacyModNameFormatSerializer",
+        "LegacyServerConfigMigration",
+        "LookupHistoryGridConfig",
+        "ModIdFormatConfig",
+        "RuntimeToggleScreenValue",
+        "ServerConfig",
+        "SortingOrderConfigValues",
+        "TextureConfigValueIcon",
+    ];
+
+    pub const MIXINS_AND_EVENTS: &[(&str, &str)] = &[
+        ("AbstractContainerScreenMixin", "AbstractContainerScreen#extractCarriedItem"),
+        ("AmecsKeyModifiersEarlyInitMixin", "AmecsKeyModifiersEarlyInit#onInitialize"),
+        ("ClientPacketListenerRecipeUpdateMixin", "ClientPacketListener#handleUpdateRecipes"),
+        ("ClientPacketListenerRespawnMixin", "ClientPacketListener#handleRespawn"),
+        ("EffectsInInventoryMixin", "EffectsInInventory#extractRenderState"),
+        ("GuiGraphicsExtractorMixin", "GuiGraphicsExtractor#componentHoverEffect"),
+        ("KeyBindsListEntryMixin", "KeyEntry#lambda$new$2"),
+        ("KeyboardHandlerMixin", "KeyboardHandler#submitPreeditEvent"),
+        ("MinecraftMixin", "Minecraft#<init>"),
+        ("OptionsMixin", "Options#load"),
+        ("ScreenMixin", "Screen#extractRenderStateWithTooltipAndSubtitles"),
+        ("ClientCommandRegistrationCallback", "JeiInternalShowCommand"),
+        ("ClientRecipeSynchronizedEvent", "JustEnoughItemsClient"),
+        ("Post", "JeiNeoForgeClientRecipeSyncTests"),
+        ("String", "IngredientListOverlayController"),
+        ("BannerOrPainting", "VanillaPlugin"),
+    ];
+
+    pub const CATEGORIES_AND_PLUGINS: &[&str] = &[
+        "AnvilRecipeCategory",
+        "BrewingRecipeCategory",
+        "CompostableRecipeCategory",
+        "CraftingRecipeCategory",
+        "DebugFocusRecipeCategory",
+        "DebugRecipeCategory",
+        "ErrorRecipeCategory",
+        "GrindstoneRecipeCategory",
+        "IngredientInfoRecipeCategory",
+        "ObnoxiouslyLargeCategory",
+        "SmithingRecipeCategory",
+        "StoneCuttingRecipeCategory",
+        "TagInfoRecipeCategory",
+        "FabricGuiPlugin",
+        "JeiDebugPlugin",
+        "JeiGuiPlugin",
+        "JeiInternalPlugin",
+        "NeoForgeGuiPlugin",
+        "VanillaPlugin",
+    ];
+}

@@ -1,0 +1,14 @@
+{
+  "carryon.category.blacklist": "Danh Sách Đen",
+  "carryon.category.custompickupconditions": "Điều Kiện Nhấc Tùy Chỉnh (Nâng Cao)",
+  "carryon.category.custompickupconditions.custompickupconditionsblocks": "Điều Kiện Nhấc Khối Tùy Chỉnh",
+  "carryon.category.custompickupconditions.custompickupconditionsentities": "Điều Kiện Nhấc Thực Thể Tùy Chỉnh",
+  "carryon.category.modeloverrides": "Ghi Đè Mô Hình (Nâng Cao)",
+  "carryon.category.settings": "Cài Đặt",
+  "carryon.category.whitelist": "Danh Sách Trắng",
+  "carryon.general.blacklist.forbiddenentities": "Các thực thể người chơi không thể nhấc lên",
+  "carryon.general.blacklist.forbiddentiles": "Các khối người chơi không thể nhấc lên",
+  "carryon.general.modeloverrides.modeloverrides": "Ghi Đè Mô Hình",
+  "key.carry.desc": "Bê / Nhấc",
+  "key.category.carryon.key.carry.category": "Carry On"
+}

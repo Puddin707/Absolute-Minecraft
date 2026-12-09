@@ -175,7 +175,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
     "jei": {
         "display_name": "Just Enough Items (JEI)",
         "namespaces": ["jei"],
-        "horizon_mod_dir": None,
+        "horizon_mod_dir": "horizon-mods/jei",
         "java_path": ".local/jei-java",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_jei.rs",
