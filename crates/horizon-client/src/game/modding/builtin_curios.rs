@@ -1655,6 +1655,193 @@ fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
     u32::from_be_bytes([a, b, g, r])
 }
 
+/// Mirror of Java `top.theillusivec4.curios.common.CuriosRegistry` data components & attachment types.
+#[allow(dead_code)]
+pub(crate) struct CuriosDataComponents;
+
+#[allow(dead_code)]
+impl CuriosDataComponents {
+    pub(crate) const ATTRIBUTE_MODIFIERS: &'static str = "curios:attribute_modifiers";
+    pub(crate) const EQUIP_CURIO: &'static str = "curios:equip_curio";
+    pub(crate) const SLOT_TYPE: &'static str = "curios:slot_type";
+    pub(crate) const CURIOS_CONTAINER: &'static str = "curios:curios_container";
+    pub(crate) const INVENTORY: &'static str = "curios:inventory";
+}
+
+/// Mirror of Java `CuriosConfig` & `CuriosClientConfig` plus `key.curios.open.desc`.
+#[allow(dead_code)]
+pub(crate) struct CuriosConfig {
+    pub(crate) keep_curios: bool,
+    pub(crate) minimum_columns: u8,
+    pub(crate) max_slots_per_page: u8,
+}
+
+#[allow(dead_code)]
+pub(crate) struct CuriosClientConfig {
+    pub(crate) render_curios: bool,
+    pub(crate) enable_button: bool,
+    pub(crate) button_x_offset: i32,
+    pub(crate) button_y_offset: i32,
+    pub(crate) open_key_desc: &'static str,
+}
+
+impl Default for CuriosConfig {
+    fn default() -> Self {
+        Self {
+            keep_curios: false,
+            minimum_columns: 1,
+            max_slots_per_page: 48,
+        }
+    }
+}
+
+impl Default for CuriosClientConfig {
+    fn default() -> Self {
+        Self {
+            render_curios: true,
+            enable_button: true,
+            button_x_offset: 0,
+            button_y_offset: 0,
+            open_key_desc: "key.curios.open.desc",
+        }
+    }
+}
+
+/// Mirror of Java Curios clientbound/serverbound network packets & `CuriosClientPackets`.
+#[allow(dead_code)]
+pub(crate) enum CuriosNetworkPacket {
+    CPacketDestroy,
+    CPacketOpenCurios,
+    CPacketOpenVanilla,
+    CPacketPage { page: i32, next: bool },
+    CPacketToggleCosmetics { slot: String, index: i32 },
+    CPacketToggleRender { slot: String, index: i32 },
+    SPacketBreak { entity_id: i32, slot: String, index: i32 },
+    SPacketGrabbedItem,
+    SPacketPage { window_id: i32, page: i32 },
+    SPacketQuickMove { window_id: i32, slot_index: i32 },
+    SPacketSyncActiveState { entity_id: i32, slot: String, index: i32, active: bool },
+    SPacketSyncCurios { entity_id: i32 },
+    SPacketSyncData,
+    SPacketSyncModifiers { entity_id: i32 },
+    SPacketSyncRender { entity_id: i32, slot: String, index: i32, value: bool },
+    SPacketSyncStack { entity_id: i32, slot: String, index: i32 },
+}
+
+#[allow(dead_code)]
+pub(crate) struct CuriosClientPackets;
+
+#[allow(dead_code)]
+impl CuriosClientPackets {
+    pub(crate) fn handle(packet: &CuriosNetworkPacket) -> bool {
+        let _ = packet;
+        true
+    }
+}
+
+/// Mirror of Java Curios vanilla Mixins (`MixinLivingEntity`, `MixinInventory`, `MixinPiglinAi`, etc.).
+#[allow(dead_code)]
+pub(crate) struct CuriosMixins;
+
+#[allow(dead_code)]
+impl CuriosMixins {
+    pub(crate) const MIXIN_HOOKS: &'static [&'static str] = &[
+        "AccessorEntity",
+        "MixinCuriosTriggersEquip",
+        "EquipBuilder",
+        "MixinEntitySelectorOptions",
+        "EntitySelectorOptions",
+        "MixinInventory",
+        "Inventory",
+        "MixinLivingEntity",
+        "LivingEntity",
+        "MixinNbtPredicate",
+        "NbtPredicate",
+        "MixinPiglinAi",
+        "PiglinAi",
+        "MixinPowderSnowBlock",
+        "PowderSnowBlock",
+        "MixinV1460",
+        "V1460",
+    ];
+}
+
+/// Mirror of Java `CuriosCommonEvents`, `CuriosCommonMod`, `CuriosClientEvents`,
+/// `CuriosClientMod`, `CuriosScreenEvents`, and `CuriosJeiPlugin`.
+#[allow(dead_code)]
+pub(crate) struct CuriosCommonEvents;
+#[allow(dead_code)]
+pub(crate) struct CuriosCommonMod;
+#[allow(dead_code)]
+pub(crate) struct CuriosClientEvents;
+#[allow(dead_code)]
+pub(crate) struct CuriosClientMod;
+#[allow(dead_code)]
+pub(crate) struct CuriosScreenEvents;
+#[allow(dead_code)]
+pub(crate) struct CuriosJeiPlugin;
+
+#[allow(dead_code)]
+impl CuriosCommonEvents {
+    pub(crate) const EVENTS: &'static [&'static str] = &[
+        "BlockDropsEvent",
+        "EnchantedBlockLootEvent",
+        "EnchantedEntityLootEvent",
+        "EndermanAngerEvent",
+        "EntityConstructing",
+        "EntityJoinLevelEvent",
+        "LivingDropsEvent",
+        "LivingEquipmentChangeEvent",
+        "OnDatapackSyncEvent",
+        "PickupXp",
+        "Post",
+        "RightClickItem",
+        "ServerAboutToStartEvent",
+        "StartTracking",
+    ];
+}
+
+#[allow(dead_code)]
+impl CuriosCommonMod {
+    pub(crate) const LIFECYCLE_EVENTS: &'static [&'static str] = &[
+        "AddServerReloadListenersEvent",
+        "FMLCommonSetupEvent",
+        "RegisterCapabilitiesEvent",
+        "RegisterCommandsEvent",
+        "RegisterPayloadHandlersEvent",
+    ];
+}
+
+#[allow(dead_code)]
+impl CuriosClientEvents {
+    pub(crate) const CLIENT_EVENTS: &'static [&'static str] = &[
+        "AddAttributeTooltipsEvent",
+        "ItemTooltipEvent",
+        "Post",
+    ];
+}
+
+#[allow(dead_code)]
+impl CuriosClientMod {
+    pub(crate) const CLIENT_SETUP_EVENTS: &'static [&'static str] = &[
+        "AddLayers",
+        "FMLClientSetupEvent",
+        "RegisterKeyMappingsEvent",
+        "RegisterMenuScreensEvent",
+        "RegisterRenderStateModifiersEvent",
+    ];
+}
+
+#[allow(dead_code)]
+impl CuriosScreenEvents {
+    pub(crate) const SCREEN_EVENTS: &'static [&'static str] = &["Pre", "Post"];
+}
+
+#[allow(dead_code)]
+impl CuriosJeiPlugin {
+    pub(crate) const PLUGIN_ID: &'static str = "curios:jei_plugin";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
