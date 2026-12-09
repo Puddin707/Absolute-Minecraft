@@ -129,14 +129,16 @@ struct ShockwaveUniform {
 
         var shell = 0.0;
         var crest = 0.0;
+        var secondary = 0.0;
         var phase = 0.0;
 
         if has_world_pos {
             let dist = length(world_pos - origin);
             let delta = (dist - radius) / thickness;
-            if abs(delta) < 2.4 {
-                shell = exp(-delta * delta * 2.2);
-                crest = exp(-delta * delta * 9.0);
+            if abs(delta) < 2.6 {
+                shell = exp(-delta * delta * 2.0);
+                crest = exp(-delta * delta * 10.0);
+                secondary = max(sin(delta * 2.4 * 3.14159265), 0.0) * exp(-delta * delta * 1.6);
                 phase = sin(clamp(delta, -1.0, 1.0) * 3.14159265);
             }
         } else if origin_in_front {
@@ -145,15 +147,16 @@ struct ShockwaveUniform {
             let screen_r = clamp(radius / (cam_dist * 1.35), 0.02, 1.5);
             let screen_t = max(thickness / (cam_dist * 1.35), 0.025);
             let delta = (r_len - screen_r) / screen_t;
-            if abs(delta) < 2.2 {
-                shell = exp(-delta * delta * 2.4) * 0.65;
-                crest = exp(-delta * delta * 8.0) * 0.55;
+            if abs(delta) < 2.4 {
+                shell = exp(-delta * delta * 2.2) * 0.72;
+                crest = exp(-delta * delta * 9.0) * 0.75;
+                secondary = max(sin(delta * 2.4 * 3.14159265), 0.0) * exp(-delta * delta * 1.6) * 0.6;
                 phase = sin(clamp(delta, -1.0, 1.0) * 3.14159265);
             }
         }
 
-        total_offset += dir_uv * (phase * shell * strength * 0.032);
-        shimmer += tint * (crest * strength * 0.52 + shell * strength * 0.14);
+        total_offset += dir_uv * (phase * shell * strength * 0.065);
+        shimmer += tint * (crest * strength * 1.15 + shell * strength * 0.28 + secondary * strength * 0.40);
     }
 
     // Chromatic radial refraction preserving full HDR light above 1.0.

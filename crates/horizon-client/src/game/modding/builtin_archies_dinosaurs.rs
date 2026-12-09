@@ -9938,17 +9938,6 @@ impl Game<'_> {
                     }
                     ("ec_ad:sculksaur", ec_ad_anim::SCULK_EXPLOSION) => {
                         emitters.push(("ec_ad:sculksaur_explosion_roar", head_at, yaw, 1.0));
-                        emitters.push(("ec_ad:sculksaur_explosion_ground", ground_at, yaw, 1.0));
-                        for id in [
-                            "ec_ad:sculksaur_explosion_2",
-                            "ec_ad:sculksaur_explosion_3",
-                            "ec_ad:sculksaur_explosion_4",
-                            "ec_ad:sculksaur_explosion_5",
-                            "ec_ad:sculksaur_explosion_6",
-                        ] {
-                            emitters.push((id, mid_at, yaw, 1.0));
-                        }
-                        dust_pillars.push((ground_at, 0.42, 24, 2.5));
                     }
                     (
                         "ec_ad:sculksaur",
@@ -9963,6 +9952,26 @@ impl Game<'_> {
                         emitters.push(("ec_ad:sculksaur_listen_3", head_at, yaw, 1.0));
                     }
                     _ => {}
+                }
+            }
+
+            // 1b. `SculksaurEffects.explosionFinalEvent` at `4.68s` (tick 93) of `SCULK_EXPLOSION`:
+            // spawn the expanding sonic-wave ring (`ring_4`), `sonic_explosion` disc, and ground burst
+            // synchronized with the 3D `Shockwave` pass and `ColoredLight`.
+            if m.kind.id == "ec_ad:sculksaur" && act == ec_ad_anim::SCULK_EXPLOSION {
+                let (_, exp_tick, _, _) = ec_ad_anim::unpack_action(m.extra.ints[3]);
+                if exp_tick == 93 {
+                    emitters.push(("ec_ad:sculksaur_explosion_ground", ground_at, yaw, 1.0));
+                    for id in [
+                        "ec_ad:sculksaur_explosion_2",
+                        "ec_ad:sculksaur_explosion_3",
+                        "ec_ad:sculksaur_explosion_4",
+                        "ec_ad:sculksaur_explosion_5",
+                        "ec_ad:sculksaur_explosion_6",
+                    ] {
+                        emitters.push((id, mid_at, yaw, 1.0));
+                    }
+                    dust_pillars.push((ground_at, 0.42, 24, 2.5));
                 }
             }
 

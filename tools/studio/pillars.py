@@ -553,8 +553,19 @@ def _verify_shader_vfx_in_rust(
         elif kind == "shockwave":
             if item.get("screen_space", True):
                 if _has_api_near_target(r"\b(?:shockwave_pass|screen_shockwave|distortion_pass|shockwave_uniform|shockwavepass)\b", toks, radius=750):
-                    status = "pass"
-                    note = "Đã nối screen-space Shockwave distortion pass."
+                    # Check if sonic-wave burst emitters (e.g. sculksaur_explosion_5/6) are fired at tick 0 instead of explosionFinalEvent.
+                    m_start_burst = re.search(
+                        r'\("ec_ad:sculksaur",\s*ec_ad_anim::SCULK_EXPLOSION\)\s*=>\s*\{([^}]{0,700})\}',
+                        rust_text,
+                    )
+                    if m_start_burst and any(x in m_start_burst.group(1) for x in ("sculksaur_explosion_5", "sculksaur_explosion_6")):
+                        status = "partial"
+                        note = (
+                            "Đã có `shockwave_pass`, nhưng `sculksaur_explosion_5/6` (`sonic_explosion`/`ring_4`) đang bắn ở tick 0 thay vì lúc `explosionFinalEvent` (~4.68s), khiến vòng sóng âm biến mất trước khi nổ."
+                        )
+                    else:
+                        status = "pass"
+                        note = "Đã nối screen-space Shockwave distortion pass & đồng bộ vòng sóng âm."
                 else:
                     status = "missing"
                     note = "Chưa có post-process `Shockwave` bóp méo không gian (mới chỉ có particle phẳng nếu có)."
@@ -1114,6 +1125,12 @@ def extract_universal_pillars(
             out["vanilla_hooks"].append(f"VillagerTrades:{cls}")
         if "CreativeModeTab" in code and ("register(" in code or "builder()" in code) and not cls.endswith("Mixin"):
             out["vanilla_hooks"].append(f"CreativeTab:{cls}")
+        if any(k in code for k in ("AbstractTickableSoundInstance", "TickableSoundInstance")) and not cls.endswith("Mixin"):
+            out["vanilla_hooks"].append(f"TickableSound:{cls}")
+        if "ItemProperties.register(" in code:
+            out["vanilla_hooks"].append(f"ItemProperty:{cls}")
+        if any(k in code for k in ("BANNER_PATTERN", "PAINTING_VARIANT")) and ("register(" in code or "DeferredRegister" in code):
+            out["vanilla_hooks"].append(f"BannerOrPainting:{cls}")
 
         # 11. JEI / REI / EMI Recipe Categories, Mod Plugins & Tooltip Extensions
         if not any(t in cls for t in ("Test", "Tests", "Mock", "Helper", "Manager", "Lookup", "Builder", "Codec")):
@@ -1883,5 +1900,29 @@ def audit_universal_pillars(
         v_bits = [f"{cnt} {kind_short.get(k, k)}" for k, cnt in sorted(kind_counts.items())]
         _add_pillar("shader_vfx", "✨", "Shader, Post-Process, Ánh sáng động & VFX", h_vfx, len(vfx_list), m_vfx, v_bits, "shaders", "warn")
         checks.extend(vfx_extra_chks)
+
+    # Pillar 14b: Attachable 1P/3P Hold Transform Parity (`AttachableSpec` vs `.astemirmodel` hold clips)
+    att_list = pillars.get("attachables") or []
+    if att_list and "AttachableSpec" in rust_text:
+        bad_att: list[str] = []
+        for m_att in re.finditer(r"AttachableSpec\s*\{([\s\S]{120,2200}?)\n\s*\}", rust_text):
+            blk = m_att.group(1)
+            m_id = re.search(r'id:\s*"([^"]+)"', blk)
+            aid = m_id.group(1) if m_id else "?"
+            if "fp_rotation: [0.0, 90.0, 0.0]" in blk:
+                bad_att.append(f"{aid} (fp_rotation=[0,90,0] xoay ngang 90° so với hold_first_person)")
+            elif "tp_rotation: [90.0, 0.0, 0.0]" in blk:
+                bad_att.append(f"{aid} (tp_rotation=[90,0,0] triệt tiêu/lệch hold_third_person)")
+        if bad_att:
+            checks.append({
+                "id": "vfx:attachable_pose",
+                "category": "render_bones",
+                "status": "warn",
+                "title": f"[Attachable Pose] Lệch góc cầm 1P/3P ở {len(bad_att)} vũ khí 3D",
+                "java_val": "AstemirModel `hold_first_person` / `hold_third_person` tự định hướng sẵn",
+                "rust_val": f"{len(bad_att)} AttachableSpec dùng góc xoay giữ chỗ `[0,90,0]` / `[90,0,0]`",
+                "detail": "; ".join(bad_att[:6]),
+                "suggestion": "Chỉnh `fp_rotation` / `tp_rotation` trong `crates/horizon-client/src/mobs/citadel/astemir.rs` khớp với bone `hold_first_person` / `hold_third_person` của `.astemirmodel`.",
+            })
 
     return summary_rows, checks

@@ -5899,6 +5899,44 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"dc={bp52['data_components']}, attr={bp52['attributes']}, kb={bp52['keybinds']}, cfg={bp52['config_keys_count']}, ev={bp52['event_handlers']}, hud={bp52['hud_textures']}",
         })
 
+        (j52 / "src/main/java/demo/SoundLoop.java").write_text(
+            "package demo;\n"
+            "public class SoundLoop extends AbstractTickableSoundInstance {\n"
+            "  public void init() { ItemProperties.register(null, null, null); }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/Banners.java").write_text(
+            "package demo;\n"
+            "public class Banners { public static final DeferredRegister<?> R = DeferredRegister.create(Registries.BANNER_PATTERN, \"demo\"); }\n",
+            encoding="utf-8",
+        )
+        bp53 = studio_pillars.extract_universal_pillars(j52, ["demo"])
+        vh53 = bp53["vanilla_hooks"]
+        bad_rust53 = (
+            'AttachableSpec { id: "demo:scythe", items: vec![], emissive_sprite: None, bloom_pass: false,\n'
+            '  model_asset: "", mode: AttachableMode::SingleHand { mirror_left: true }, anims: Default::default(),\n'
+            '  fp_offset: [0.0, 0.0, 0.0], fp_rotation: [0.0, 90.0, 0.0],\n'
+            '  tp_offset: [0.0, 0.5, 0.0], tp_rotation: [90.0, 0.0, 0.0],\n'
+            '  suppress_fp_vanilla_motion: true, hides_other_hand_on_use: false, pose_hook: None,\n'
+            '}\n'
+        )
+        bp53["attachables"] = ["scythe"]
+        _, chks53 = studio_pillars.audit_universal_pillars({}, j52, bp53, bad_rust53)
+        has_att_warn = any(c["id"] == "vfx:attachable_pose" and c["status"] == "warn" for c in chks53)
+        ok_53 = (
+            "TickableSound:SoundLoop" in vh53
+            and "ItemProperty:SoundLoop" in vh53
+            and "BannerOrPainting:Banners" in vh53
+            and has_att_warn
+        )
+        cases.append({
+            "name": "53. [v10.1] Bắt TickableSound, ItemProperty, Banner/Painting & lỗi góc cầm Attachable",
+            "ok": ok_53,
+            "expected": "TickableSound+ItemProperty+BannerOrPainting+vfx:attachable_pose",
+            "detail": f"vh={vh53}, att_warn={has_att_warn}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),
