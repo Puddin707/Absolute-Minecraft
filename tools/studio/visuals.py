@@ -2197,11 +2197,17 @@ def _load_humanoid_armor_model3d(
     tex_cands: list[dict[str, Any]] = []
     for src in ("horizon", "java"):
         for rel in cands:
-            if read_mod_asset(mod_cfg, repo_root, src, rel):
+            res = read_mod_asset(mod_cfg, repo_root, src, rel)
+            if res:
+                dims = _read_png_dims_bytes(res[0])
+                # Vanilla HumanoidArmorLayer boxes strictly use 2:1 sheets (64x32, 128x64, ...).
+                # 1:1 sheets (e.g. 128x128 custom ADArmorModel) have custom geometry, not vanilla UVs.
+                if dims and dims[0] != dims[1] * 2:
+                    continue
                 u = f"/api/asset?mod={mod_id_enc}&src={src}&path={urllib.parse.quote(rel, safe='/')}"
                 if not tex_url:
                     tex_url = u
-                tex_cands.append({"label": f"[{src}] {rel.split('/')[-1]}", "url": u, "w": 64, "h": 32})
+                tex_cands.append({"label": f"[{src}] {rel.split('/')[-1]}", "url": u, "w": dims[0] if dims else 64, "h": dims[1] if dims else 32})
     if not tex_url:
         return None
 
@@ -2750,7 +2756,7 @@ def build_visual_catalog(
             icon_url = _resolve_model_icon("item", iid)
         icomp = iid.replace("_", "")
         in_mesh_defs = (iid in mesh_def_items) or (_MESH_ITEM_ALIASES.get(iid, "") in mesh_def_items)
-        is_std_armor = iid.endswith(("_helmet", "_chestplate", "_leggings", "_boots"))
+        is_std_armor = iid.endswith(("_helmet", "_chestplate", "_leggings", "_boots")) and primary_ns != "ec_ad"
         item_has_3d = (
             iid in attach_all
             or (iid == "lush_mace" and "lushsaur_mace" in attach_all)
