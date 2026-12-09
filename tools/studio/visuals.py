@@ -1639,6 +1639,7 @@ def _eval_simple_float(expr: str, env: dict[str, float] | None = None) -> float 
     if "?" in s and ":" in s:
         s = s.split(":", 1)[1].strip()
     s = re.sub(r"\((?:float|double|int)\)", "", s)
+    s = s.replace("Math.PI", "3.141592653589793").replace("PI", "3.141592653589793")
     s = re.sub(r"(?<=\d)[fFdD]\b", "", s)
     if env:
         for k in sorted(env.keys(), key=len, reverse=True):
@@ -1810,7 +1811,8 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         _add_box("base_body", 0, 0, -4.0, 0.0, -2.0, 8.0, 12.0, 4.0, 0.5, False)
     if "createNecklace(" in body or "createCenteredNecklace(" in body:
         _add_box("base_body", 0, 0, -4.0, 0.0, -2.0, 8.0, 12.0, 4.0, 0.5, False)
-        bone_pose["base_body"] = (0.0, 0.0, 0.0, 0.51)
+        bone_pose["base_body"] = (0.0, 0.0, 0.0, 0.51, 0.0, 0.0, 0.0)
+        bone_pose["body"] = (0.0, 0.0, 0.0, 0.51, 0.0, 0.0, 0.0)
     if "createBoots(" in body or "createSlippers(" in body or "createSleevedLegs(" in body:
         _add_box("leftLeg", 0, 16, -2.0, 0.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
         _add_box("rightLeg", 0, 0, -2.0, 0.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
@@ -1819,31 +1821,59 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         _add_box("rightArm", 0, 0, -3.0, -2.0, -2.0, 4.0, 12.0, 4.0, 0.5, False)
 
     # 1. Scan `addOrReplaceChild("bone", builderExpr, PartPose...)` for inline CubeListBuilders + PartPoses
-    for cm in re.finditer(r"addOrReplaceChild\s*\(", body):
+    bone_parent_hint: dict[str, str] = {}
+    rad2deg = 180.0 / 3.141592653589793
+    for cm in re.finditer(r"(?:getChild\(\s*\"([^\"]+)\"\s*\)\s*\.\s*)?addOrReplaceChild\s*\(", body):
+        parent_hint = cm.group(1) or ""
         inner, _ = _extract_parens(body, cm.end() - 1)
         cargs = _split_top_args(inner)
         if len(cargs) >= 2 and cargs[0].startswith('"'):
-            bname = cargs[0].strip('"')
+            raw_bname = cargs[0].strip('"')
+            bname = f"{parent_hint}__{raw_bname}" if (parent_hint in ("left_leg", "right_leg", "left_arm", "right_arm")) else raw_bname
+            if parent_hint:
+                bone_parent_hint[bname] = parent_hint
+                if not cargs[1].strip().startswith("CubeListBuilder"):
+                    var_ref = cargs[1].strip()
+                    bone_parent_hint[var_ref] = parent_hint
             if "CubeListBuilder.create()" in cargs[1]:
                 _parse_chain_into(bname, cargs[1])
             if len(cargs) >= 3:
                 pose_s = cargs[2]
-                ox = oy = oz = 0.0
+                ox = oy = oz = rx = ry = rz = 0.0
                 sc = 1.0
-                m_off = re.search(r"PartPose\.offset(?:AndRotation)?\s*\(([^)]+)\)", pose_s)
+                m_off = re.search(r"PartPose\.offset(?:AndRotation)?\s*\(", pose_s)
                 if m_off:
-                    oargs = _split_top_args(m_off.group(1))
+                    o_in, _ = _extract_parens(pose_s, m_off.end() - 1)
+                    oargs = _split_top_args(o_in)
                     if len(oargs) >= 3:
                         ox = _eval_simple_float(oargs[0], env) or 0.0
                         oy = _eval_simple_float(oargs[1], env) or 0.0
                         oz = _eval_simple_float(oargs[2], env) or 0.0
+                    if len(oargs) >= 6:
+                        rx = (_eval_simple_float(oargs[3], env) or 0.0) * rad2deg
+                        ry = (_eval_simple_float(oargs[4], env) or 0.0) * rad2deg
+                        rz = (_eval_simple_float(oargs[5], env) or 0.0) * rad2deg
+                m_rot = re.search(r"PartPose\.rotation\s*\(", pose_s)
+                if m_rot:
+                    r_in, _ = _extract_parens(pose_s, m_rot.end() - 1)
+                    rargs = _split_top_args(r_in)
+                    if len(rargs) >= 3:
+                        rx = (_eval_simple_float(rargs[0], env) or 0.0) * rad2deg
+                        ry = (_eval_simple_float(rargs[1], env) or 0.0) * rad2deg
+                        rz = (_eval_simple_float(rargs[2], env) or 0.0) * rad2deg
                 m_sc = re.search(r"\.withScale\(\s*([^)]+)\)", pose_s)
                 if m_sc:
                     sv = _eval_simple_float(m_sc.group(1), env)
                     if sv is not None:
                         sc = sv
-                if ox or oy or oz or sc != 1.0:
-                    bone_pose[bname] = (ox, oy, oz, sc)
+                if ox or oy or oz or rx or ry or rz or sc != 1.0:
+                    pose_val = (ox, oy, oz, sc, rx, ry, rz)
+                    bone_pose[bname] = pose_val
+                    if not cargs[1].strip().startswith("CubeListBuilder"):
+                        bone_pose[cargs[1].strip()] = pose_val
+                    camel = re.sub(r"_([a-z])", lambda m: m.group(1).upper(), raw_bname)
+                    if camel != bname and not parent_hint.endswith("_leg"):
+                        bone_pose.setdefault(camel, pose_val)
 
     # 2. Scan variable-based CubeListBuilder calls (`head.texOffs(...).addBox(...)` or `leftArtifact.addBox(...)`)
     pos_v = 0
@@ -1866,15 +1896,18 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
         return None
 
     # Anchor each bone to its exact Mojang HumanoidModel pivot in Blockbench Y-up space (feet=0, waist=12, top=32).
+    uses_empty_arms = "createEmptyArms(" in body or mname in ("createBracelet", "createPocketPiston", "createClaws")
+
     def _humanoid_anchor(bn: str) -> tuple[float, float, float]:
-        low = bn.lower()
+        ph = (bone_parent_hint.get(bn) or "").lower()
+        low = ph if any(k in ph for k in ("leg", "arm")) else bn.lower()
         if "rightleg" in low or "right_leg" in low:
             return (-2.0, 12.0, 0.0)
         if "leftleg" in low or "left_leg" in low:
             return (2.0, 12.0, 0.0)
-        if "rightartifact" in low or "right_artifact" in low:
+        if "rightartifact" in low or "right_artifact" in low or "rightpiston" in low or (uses_empty_arms and ("rightarm" in low or "right_arm" in low)):
             return (-6.0, 12.0, 0.0)
-        if "leftartifact" in low or "left_artifact" in low or "piston_head" in low:
+        if "leftartifact" in low or "left_artifact" in low or "leftpiston" in low or "piston_head" in low or (uses_empty_arms and ("leftarm" in low or "left_arm" in low)):
             return (6.0, 12.0, 0.0)
         if "rightarm" in low or "right_arm" in low:
             return (-5.0, 22.0, 0.0)
@@ -1885,11 +1918,11 @@ def parse_mesh_definitions_item(jpath: Path | None, target_id: str) -> dict[str,
     bones_out: list[dict[str, Any]] = []
     for bname, blist in builders.items():
         ax, ay, az = _humanoid_anchor(bname)
-        ox, oy, oz, sc = bone_pose.get(bname, (0.0, 0.0, 0.0, 1.0))
+        ox, oy, oz, sc, rx, ry, rz = bone_pose.get(bname, (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0))
         ax, ay, az = ax + ox, ay - oy, az + oz
         cubes_out: list[dict[str, Any]] = []
-        rot = [0.0, 0.0, 0.0]
-        if "createDiagonalHat(" in body and bname not in ("head", "base_head"):
+        rot = [-rx, -ry, rz] if (rx or ry or rz) else [0.0, 0.0, 0.0]
+        if "createDiagonalHat(" in body and bname not in ("head", "base_head") and not (rx or ry or rz):
             rot = [-45.0, 0.0, 0.0]
         for bx in blist:
             x, y, z, w, h, d = bx["x"], bx["y"], bx["z"], bx["w"], bx["h"], bx["d"]
