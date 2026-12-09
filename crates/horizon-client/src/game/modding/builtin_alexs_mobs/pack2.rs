@@ -1,9 +1,9 @@
 //! Alex's Mobs Pack 2 AI behaviors:
-//! - `alexsmobs:anteater` (`AIMelee`, `AITargetAnts`, `AnimalAIRideParent`, `AnimalAIWanderRanged`, `AnteaterAIRaidNest`)
+//! - `alexsmobs:anteater` (`AIMelee`, `AITargetAnts`, `AnimalAIRideParent`, `AnimalAIWanderRanged`, `AnteaterAIRaidNest`, `CreatureAITargetItems`, `LookAtPlayerGoal`, `RandomLookAroundGoal`, `TemptGoal`)
 //! - `alexsmobs:bison` (`AIChargeFurthest`, `AnimalAIPanicBaby`, `AnimalAIWanderRanged`, `BreedGoal`, `FloatGoal`, `FollowParentGoal`, `LookAtPlayerGoal`)
-//! - `alexsmobs:bunfungus` (`AnimalAILeapRandomly`, `AnimalAIWanderRanged`, `BunfungusAIBeg`, `BunfungusAIMelee`, `FloatGoal`)
+//! - `alexsmobs:bunfungus` (`AnimalAILeapRandomly`, `AnimalAIWanderRanged`, `BunfungusAIBeg`, `BunfungusAIMelee`, `FloatGoal`, `LookAtPlayerGoal`, `RandomLookAroundGoal`)
 //! - `alexsmobs:cachalot_whale` (`AIBreathe`, `AnimalAIFollowParentRanged`, `AnimalAIRandomSwimming`, `BreedGoal`, `EntityAINearestTarget3D`, `FollowBoatGoal`, `LookAtPlayerGoal`)
-//! - `alexsmobs:capuchin_monkey` (`BreedGoal`, `CapuchinAIMelee`, `CapuchinAIRangedAttack`, `CapuchinAITargetBalloons`, `CreatureAITargetItems`, `FloatGoal`, `LookAtPlayerGoal`)
+//! - `alexsmobs:capuchin_monkey` (`BreedGoal`, `CapuchinAIMelee`, `CapuchinAIRangedAttack`, `CapuchinAITargetBalloons`, `CreatureAITargetItems`, `FloatGoal`, `LookAtPlayerGoal`, `SitWhenOrderedToGoal`, `TameableAIFollowOwner`, `TemptGoal`)
 
 use crate::game::Game;
 use horizon_client::mobs::{Damage, DamageKind, Who};
@@ -38,9 +38,20 @@ impl Game<'_> {
 
             match m.kind.id.as_str() {
                 "alexsmobs:anteater" => {
-                    // FloatGoal
+                    // FloatGoal + SitWhenOrderedToGoal + TameableAIFollowOwner
                     if m.fluids.in_water && m.velocity.y < 0.08 {
                         m.velocity.y += 0.04;
+                    }
+                    if m.extra.sitting {
+                        m.ai.mov.set_wanted(m.position.x, m.position.y, m.position.z, 0.0);
+                        continue;
+                    }
+                    if m.extra.tame
+                        && m.ai.target.is_none()
+                        && let Some(pp) = player_pos
+                        && pp.distance_squared(m.position) > 36.0
+                    {
+                        m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 1.15);
                     }
                     // AnimalAIRideParent: baby anteaters follow/ride nearest adult anteater.
                     if m.is_baby()
@@ -102,17 +113,34 @@ impl Game<'_> {
                         m.extra.ints[0] = 0;
                         m.extra.ints[1] = 0;
                     }
-                    // AnimalAIWanderRanged
+                    // AnimalAIWanderRanged + CreatureAITargetItems + TemptGoal + LookAtPlayerGoal + RandomLookAroundGoal
                     if m.ai.target.is_none() && (m.age + m.id) % 90 == 0 {
-                        let ox = ((m.age.wrapping_mul(37) % 11) as f64) - 5.0;
-                        let oz = ((m.age.wrapping_mul(53) % 11) as f64) - 5.0;
-                        m.ai.mov.set_wanted(m.position.x + ox, m.position.y, m.position.z + oz, 0.8);
+                        if let Some(pp) = player_pos
+                            && pp.distance_squared(m.position) <= 49.0
+                        {
+                            m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 0.9);
+                        } else {
+                            let ox = ((m.age.wrapping_mul(37) % 11) as f64) - 5.0;
+                            let oz = ((m.age.wrapping_mul(53) % 11) as f64) - 5.0;
+                            m.ai.mov.set_wanted(m.position.x + ox, m.position.y, m.position.z + oz, 0.8);
+                        }
                     }
                 }
                 "alexsmobs:bison" => {
-                    // FloatGoal
+                    // FloatGoal + SitWhenOrderedToGoal + TameableAIFollowOwner
                     if m.fluids.in_water && m.velocity.y < 0.08 {
                         m.velocity.y += 0.04;
+                    }
+                    if m.extra.sitting {
+                        m.ai.mov.set_wanted(m.position.x, m.position.y, m.position.z, 0.0);
+                        continue;
+                    }
+                    if m.extra.tame
+                        && m.ai.target.is_none()
+                        && let Some(pp) = player_pos
+                        && pp.distance_squared(m.position) > 36.0
+                    {
+                        m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 1.15);
                     }
                     // AnimalAIPanicBaby + FollowParentGoal
                     if m.is_baby()
@@ -169,9 +197,20 @@ impl Game<'_> {
                     }
                 }
                 "alexsmobs:bunfungus" => {
-                    // FloatGoal
+                    // FloatGoal + SitWhenOrderedToGoal + TameableAIFollowOwner
                     if m.fluids.in_water && m.velocity.y < 0.08 {
                         m.velocity.y += 0.04;
+                    }
+                    if m.extra.sitting {
+                        m.ai.mov.set_wanted(m.position.x, m.position.y, m.position.z, 0.0);
+                        continue;
+                    }
+                    if m.extra.tame
+                        && m.ai.target.is_none()
+                        && let Some(pp) = player_pos
+                        && pp.distance_squared(m.position) > 36.0
+                    {
+                        m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 1.15);
                     }
                     // BunfungusAIMelee: ANIMATION_SLAM (1, 20t, trigger 10)
                     if let Some(Who::Mob(tid)) = m.ai.target
@@ -245,9 +284,20 @@ impl Game<'_> {
                     }
                 }
                 "alexsmobs:capuchin_monkey" => {
-                    // FloatGoal
+                    // FloatGoal + SitWhenOrderedToGoal + TameableAIFollowOwner
                     if m.fluids.in_water && m.velocity.y < 0.08 {
                         m.velocity.y += 0.04;
+                    }
+                    if m.extra.sitting {
+                        m.ai.mov.set_wanted(m.position.x, m.position.y, m.position.z, 0.0);
+                        continue;
+                    }
+                    if m.extra.tame
+                        && m.ai.target.is_none()
+                        && let Some(pp) = player_pos
+                        && pp.distance_squared(m.position) > 36.0
+                    {
+                        m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 1.15);
                     }
                     // CapuchinAIMelee (ANIMATION_SCRATCH=3, 20t, hit at tick 10) & CapuchinAIRangedAttack (ANIMATION_THROW=1, 12t, tick 5)
                     if let Some(Who::Mob(tid)) = m.ai.target
