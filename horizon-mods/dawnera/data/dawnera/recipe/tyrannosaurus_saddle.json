@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "L": "minecraft:leather",
+    "N": "minecraft:netherite_ingot",
+    "T": "dawnera:triceratops_horn"
+  },
+  "pattern": [
+    " TG",
+    "TNL",
+    "LLG"
+  ],
+  "result": {
+    "id": "dawnera:tyrannosaurus_saddle"
+  },
+  "show_notification": true
+}

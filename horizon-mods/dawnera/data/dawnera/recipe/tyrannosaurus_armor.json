@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "N": "minecraft:netherite_ingot"
+  },
+  "pattern": [
+    "   ",
+    " GN",
+    "NNN"
+  ],
+  "result": {
+    "id": "dawnera:tyrannosaurus_armor"
+  },
+  "show_notification": true
+}

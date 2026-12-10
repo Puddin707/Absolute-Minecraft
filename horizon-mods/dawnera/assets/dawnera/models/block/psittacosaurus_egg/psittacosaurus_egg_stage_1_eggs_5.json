@@ -1,0 +1,120 @@
+{
+	"credit": "Made with Blockbench",
+	"texture_size": [32, 32],
+	"textures": {
+		"2": "dawnera:block/psittacosaurus_egg/psittacosaurus_egg_1",
+		"particle": "dawnera:item/psittacosaurus_egg"
+	},
+	"elements": [
+		{
+			"from": [8, 0, 10],
+			"to": [11, 5, 13],
+			"rotation": {"angle": 0, "axis": "y", "origin": [7, 0, 8]},
+			"faces": {
+				"north": {"uv": [1.5, 1.5, 3, 4], "texture": "#2"},
+				"east": {"uv": [0, 1.5, 1.5, 4], "texture": "#2"},
+				"south": {"uv": [4.5, 1.5, 6, 4], "texture": "#2"},
+				"west": {"uv": [3, 1.5, 4.5, 4], "texture": "#2"},
+				"up": {"uv": [3, 1.5, 1.5, 0], "texture": "#2"},
+				"down": {"uv": [4.5, 0, 3, 1.5], "texture": "#2"}
+			}
+		},
+		{
+			"from": [3, 0, 8],
+			"to": [6, 4, 11],
+			"rotation": {"angle": 0, "axis": "y", "origin": [7, 0, 8]},
+			"faces": {
+				"north": {"uv": [7.5, 1.5, 9, 3.5], "texture": "#2"},
+				"east": {"uv": [6, 1.5, 7.5, 3.5], "texture": "#2"},
+				"south": {"uv": [10.5, 1.5, 12, 3.5], "texture": "#2"},
+				"west": {"uv": [9, 1.5, 10.5, 3.5], "texture": "#2"},
+				"up": {"uv": [9, 1.5, 7.5, 0], "texture": "#2"},
+				"down": {"uv": [10.5, 0, 9, 1.5], "texture": "#2"}
+			}
+		},
+		{
+			"from": [5, 0, 4],
+			"to": [8, 4, 7],
+			"rotation": {"angle": 0, "axis": "y", "origin": [7, 0, 8]},
+			"faces": {
+				"north": {"uv": [1.5, 5.5, 3, 7.5], "texture": "#2"},
+				"east": {"uv": [0, 5.5, 1.5, 7.5], "texture": "#2"},
+				"south": {"uv": [4.5, 5.5, 6, 7.5], "texture": "#2"},
+				"west": {"uv": [3, 5.5, 4.5, 7.5], "texture": "#2"},
+				"up": {"uv": [3, 5.5, 1.5, 4], "texture": "#2"},
+				"down": {"uv": [4.5, 4, 3, 5.5], "texture": "#2"}
+			}
+		},
+		{
+			"from": [10, 0, 6],
+			"to": [13, 3, 9],
+			"rotation": {"angle": 0, "axis": "y", "origin": [7, 0, 8]},
+			"faces": {
+				"north": {"uv": [7.5, 5, 9, 6.5], "texture": "#2"},
+				"east": {"uv": [6, 5, 7.5, 6.5], "texture": "#2"},
+				"south": {"uv": [10.5, 5, 12, 6.5], "texture": "#2"},
+				"west": {"uv": [9, 5, 10.5, 6.5], "texture": "#2"},
+				"up": {"uv": [9, 5, 7.5, 3.5], "texture": "#2"},
+				"down": {"uv": [10.5, 3.5, 9, 5], "texture": "#2"}
+			}
+		},
+		{
+			"from": [10, 0, 3],
+			"to": [12, 2, 5],
+			"rotation": {"angle": 0, "axis": "y", "origin": [7, 0, 8]},
+			"faces": {
+				"north": {"uv": [1, 8.5, 2, 9.5], "texture": "#2"},
+				"east": {"uv": [0, 8.5, 1, 9.5], "texture": "#2"},
+				"south": {"uv": [3, 8.5, 4, 9.5], "texture": "#2"},
+				"west": {"uv": [2, 8.5, 3, 9.5], "texture": "#2"},
+				"up": {"uv": [2, 8.5, 1, 7.5], "texture": "#2"},
+				"down": {"uv": [3, 7.5, 2, 8.5], "texture": "#2"}
+			}
+		}
+	],
+	"groups": [
+		{
+			"name": "eggs",
+			"origin": [7, 0, 8],
+			"color": 0,
+			"nbt": "{}",
+			"children": [
+				{
+					"name": "egg1",
+					"origin": [9.5, 0, 11.5],
+					"color": 0,
+					"nbt": "{}",
+					"children": [0]
+				},
+				{
+					"name": "egg2",
+					"origin": [4.5, 0, 9.5],
+					"color": 0,
+					"nbt": "{}",
+					"children": [1]
+				},
+				{
+					"name": "egg3",
+					"origin": [6.5, 0, 5.5],
+					"color": 0,
+					"nbt": "{}",
+					"children": [2]
+				},
+				{
+					"name": "egg4",
+					"origin": [11.5, 0, 7.5],
+					"color": 0,
+					"nbt": "{}",
+					"children": [3]
+				},
+				{
+					"name": "egg5",
+					"origin": [11, 0, 4],
+					"color": 0,
+					"nbt": "{}",
+					"children": [4]
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,40 @@
+{
+	"credit": "Made with Blockbench",
+	"texture_size": [32, 32],
+	"textures": {
+		"2": "dawnera:block/deinonychus_egg/deinonychus_egg_0",
+		"particle": "dawnera:item/deinonychus_egg"
+	},
+	"elements": [
+		{
+			"from": [6, 0, 6],
+			"to": [10, 8, 10],
+			"rotation": {"angle": 0, "axis": "y", "origin": [8, 0, 7]},
+			"faces": {
+				"north": {"uv": [2, 2, 4, 6], "texture": "#2"},
+				"east": {"uv": [0, 2, 2, 6], "texture": "#2"},
+				"south": {"uv": [6, 2, 8, 6], "texture": "#2"},
+				"west": {"uv": [4, 2, 6, 6], "texture": "#2"},
+				"up": {"uv": [4, 2, 2, 0], "texture": "#2"},
+				"down": {"uv": [6, 0, 4, 2], "texture": "#2"}
+			}
+		}
+	],
+	"groups": [
+		{
+			"name": "eggs",
+			"origin": [8, 0, 8],
+			"color": 0,
+			"nbt": "{}",
+			"children": [
+				{
+					"name": "egg1",
+					"origin": [8, 0, 8],
+					"color": 0,
+					"nbt": "{}",
+					"children": [0]
+				}
+			]
+		}
+	]
+}

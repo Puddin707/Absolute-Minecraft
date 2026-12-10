@@ -1,0 +1,141 @@
+{
+	"format_version": "1.12.0",
+	"minecraft:geometry": [
+		{
+			"description": {
+				"identifier": "geometry.unknown",
+				"texture_width": 256,
+				"texture_height": 256,
+				"visible_bounds_width": 13,
+				"visible_bounds_height": 4,
+				"visible_bounds_offset": [0, 1, 0]
+			},
+			"bones": [
+				{
+					"name": "Sachicasaurus",
+					"pivot": [0, 23, 0]
+				},
+				{
+					"name": "fin1",
+					"parent": "Sachicasaurus",
+					"pivot": [-14, 12, -19],
+					"rotation": [0, 0, 45],
+					"cubes": [
+						{"origin": [-15, -20, -26], "size": [2, 32, 16], "uv": [146, 171]},
+						{"origin": [-14.9, -27, -26], "size": [0, 39, 20], "uv": [0, 138]}
+					]
+				},
+				{
+					"name": "fin2",
+					"parent": "Sachicasaurus",
+					"pivot": [14, 12, -19],
+					"rotation": [0, 0, -45],
+					"cubes": [
+						{"origin": [13, -20, -26], "size": [2, 32, 16], "uv": [182, 171]},
+						{"origin": [14.9, -27, -26], "size": [0, 39, 20], "uv": [0, 197]}
+					]
+				},
+				{
+					"name": "fin3",
+					"parent": "Sachicasaurus",
+					"pivot": [-14, 12, 24],
+					"rotation": [45, 0, 45],
+					"cubes": [
+						{"origin": [-15, -22, 17], "size": [2, 34, 16], "uv": [110, 162]},
+						{"origin": [-14.9, -29, 17], "size": [0, 41, 20], "uv": [216, -20]}
+					]
+				},
+				{
+					"name": "fin4",
+					"parent": "Sachicasaurus",
+					"pivot": [14, 12, 24],
+					"rotation": [45, 0, -45],
+					"cubes": [
+						{"origin": [14.9, -29, 17], "size": [0, 41, 20], "uv": [45, 167]},
+						{"origin": [13, -22, 17], "size": [2, 34, 16], "uv": [89, 206]}
+					]
+				},
+				{
+					"name": "body",
+					"parent": "Sachicasaurus",
+					"pivot": [0, 26, 0],
+					"cubes": [
+						{"origin": [-14, 8, -23], "size": [28, 32, 48], "uv": [0, 0]}
+					]
+				},
+				{
+					"name": "tail1",
+					"parent": "body",
+					"pivot": [0, 25, 25],
+					"cubes": [
+						{"origin": [-9, 13, 25], "size": [18, 24, 26], "uv": [88, 80]}
+					]
+				},
+				{
+					"name": "tail2",
+					"parent": "tail1",
+					"pivot": [0, 28, 51],
+					"cubes": [
+						{"origin": [0, 14, 62], "size": [0, 19, 30], "uv": [63, 100]},
+						{"origin": [-6, 21, 51], "size": [12, 12, 30], "uv": [108, 4]}
+					]
+				},
+				{
+					"name": "neck",
+					"parent": "body",
+					"pivot": [0, 26, -23]
+				},
+				{
+					"name": "head",
+					"parent": "neck",
+					"pivot": [0, 31, -47],
+					"cubes": [
+						{"origin": [-10, 25, -64], "size": [20, 9, 19], "uv": [156, 143]},
+						{"origin": [-10, 31, -66], "size": [5, 3, 2], "uv": [0, 0]},
+						{"origin": [5, 31, -66], "size": [5, 3, 2], "uv": [0, 0], "mirror": true},
+						{"origin": [-7, 24, -87], "size": [14, 9, 23], "uv": [150, 57]},
+						{"origin": [-7, 21, -87], "size": [14, 3, 0], "uv": [0, 20]},
+						{"origin": [7, 21, -87], "size": [0, 3, 23], "pivot": [7, 24, -73], "rotation": [0, 0, -22.5], "uv": [0, 0]},
+						{"origin": [-7, 21, -87], "size": [0, 3, 23], "pivot": [-7, 24, -73], "rotation": [0, 0, 22.5], "uv": [0, 0]}
+					]
+				},
+				{
+					"name": "eye",
+					"parent": "head",
+					"pivot": [0, 30.75, -64],
+					"cubes": [
+						{"origin": [-10, 30, -64], "size": [20, 1, 4], "inflate": 0.01, "uv": [147, 220]}
+					]
+				},
+				{
+					"name": "pharynx",
+					"parent": "head",
+					"pivot": [0, 25, -59],
+					"cubes": [
+						{"origin": [-9.5, 16, -51], "size": [19, 9, 0], "uv": [62, 95]},
+						{"origin": [-9.5, 16, -61.1], "size": [19, 9, 16], "uv": [40, 158]}
+					]
+				},
+				{
+					"name": "jaw",
+					"parent": "head",
+					"pivot": [0, 25, -45],
+					"cubes": [
+						{"origin": [-6, 25, -84], "size": [12, 0, 20], "uv": [0, 0]},
+						{"origin": [-11, 16, -64], "size": [22, 9, 19], "uv": [0, 130]},
+						{"origin": [-7, 16, -88], "size": [14, 8, 24], "inflate": 0.01, "uv": [99, 130]},
+						{"origin": [-7, 24, -88], "size": [14, 2, 24], "inflate": 0.01, "uv": [152, 106]}
+					]
+				},
+				{
+					"name": "throat",
+					"parent": "neck",
+					"pivot": [0, 26, -34],
+					"cubes": [
+						{"origin": [-9, 13, -49], "size": [18, 24, 26], "uv": [0, 80]}
+					]
+				}
+			]
+		}
+	]
+}

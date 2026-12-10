@@ -191,9 +191,11 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
     "dawnera": {
         "display_name": "The Dawn Era",
         "namespaces": ["dawnera"],
-        "horizon_mod_dir": None,
+        "horizon_mod_dir": "horizon-mods/dawnera",
         "java_path": ".local/dawn-era-java/extracted",
-        "rust_files": [],
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_dawnera.rs",
+        ],
     },
     "jei": {
         "display_name": "Just Enough Items (JEI)",

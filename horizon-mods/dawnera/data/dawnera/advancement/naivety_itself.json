@@ -1,0 +1,33 @@
+{
+  "parent": "dawnera:living_fossil",
+  "criteria": {
+    "meet_dodo": {
+      "conditions": {},
+      "trigger": "dawnera:meet_mob"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancements.dawnera.naivety_itself.description"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "minecraft:air"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancements.dawnera.naivety_itself.title"
+    }
+  },
+  "requirements": [
+    [
+      "meet_dodo"
+    ]
+  ],
+  "rewards": {
+    "experience": 10
+  },
+  "sends_telemetry_event": true
+}

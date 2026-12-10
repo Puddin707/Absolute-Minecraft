@@ -1,0 +1,745 @@
+{
+  "block.egg.break": {
+    "sounds": [
+      "dawnera:block/egg/break0",
+      "dawnera:block/egg/break1"
+    ],
+    "subtitle": "subtitles.dawnera.block.egg.break"
+  },
+  "block.egg.fall": {
+    "sounds": [
+      "dawnera:block/egg/fall"
+    ]
+  },
+  "block.egg.hit": {
+    "sounds": [
+      "dawnera:block/egg/hit0",
+      "dawnera:block/egg/hit1"
+    ],
+    "subtitle": "subtitles.block.generic.hit"
+  },
+  "block.egg.place": {
+    "sounds": [
+      "dawnera:block/egg/place0",
+      "dawnera:block/egg/place1"
+    ],
+    "subtitle": "subtitles.block.generic.place"
+  },
+  "block.egg.step": {
+    "sounds": [
+      "dawnera:block/egg/step0",
+      "dawnera:block/egg/step1"
+    ],
+    "subtitle": "subtitles.block.generic.footsteps"
+  },
+  "effect.fracture": {
+    "sounds": [
+      "dawnera:effect/fracture0",
+      "dawnera:effect/fracture1",
+      "dawnera:effect/fracture2",
+      "dawnera:effect/fracture3"
+    ],
+    "subtitle": "subtitles.dawnera.effect.fracture"
+  },
+  "entity.ceratosaurus.attack": {
+    "sounds": [
+      "dawnera:mob/ceratosaurus/attack0",
+      "dawnera:mob/ceratosaurus/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.ceratosaurus.attack"
+  },
+  "entity.ceratosaurus.death": {
+    "sounds": [
+      "dawnera:mob/ceratosaurus/death"
+    ],
+    "subtitle": "subtitles.dawnera.entity.ceratosaurus.death"
+  },
+  "entity.ceratosaurus.hurt": {
+    "sounds": [
+      "dawnera:mob/ceratosaurus/hurt0",
+      "dawnera:mob/ceratosaurus/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.ceratosaurus.hurt"
+  },
+  "entity.ceratosaurus.idle": {
+    "sounds": [
+      "dawnera:mob/ceratosaurus/idle0",
+      "dawnera:mob/ceratosaurus/idle1",
+      "dawnera:mob/ceratosaurus/idle2",
+      "dawnera:mob/ceratosaurus/idle3"
+    ],
+    "subtitle": "subtitles.dawnera.entity.ceratosaurus.idle"
+  },
+  "entity.ceratosaurus.roar": {
+    "sounds": [
+      "dawnera:mob/ceratosaurus/roar0",
+      "dawnera:mob/ceratosaurus/roar1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.ceratosaurus.roar"
+  },
+  "entity.ceratosaurus.roar_strong": {
+    "sounds": [
+      "dawnera:mob/ceratosaurus/roar_strong"
+    ],
+    "subtitle": "subtitles.dawnera.entity.ceratosaurus.roar_strong"
+  },
+  "entity.ceratosaurus.sleep": {
+    "sounds": [
+      "dawnera:mob/ceratosaurus/sleep0",
+      "dawnera:mob/ceratosaurus/sleep1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.ceratosaurus.sleep"
+  },
+  "entity.ceratosaurus.step": {
+    "sounds": [
+      "dawnera:mob/ceratosaurus/step0",
+      "dawnera:mob/ceratosaurus/step1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.ceratosaurus.step"
+  },
+  "entity.deinonychus.attack": {
+    "sounds": [
+      "dawnera:mob/deinonychus/attack"
+    ],
+    "subtitle": "subtitles.dawnera.entity.deinonychus.attack"
+  },
+  "entity.deinonychus.bite": {
+    "sounds": [
+      "dawnera:mob/deinonychus/bite"
+    ],
+    "subtitle": "subtitles.dawnera.entity.deinonychus.bite"
+  },
+  "entity.deinonychus.call": {
+    "sounds": [
+      "dawnera:mob/deinonychus/call"
+    ],
+    "subtitle": "subtitles.dawnera.entity.deinonychus.call"
+  },
+  "entity.deinonychus.death": {
+    "sounds": [
+      "dawnera:mob/deinonychus/death0",
+      "dawnera:mob/deinonychus/death1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.deinonychus.death"
+  },
+  "entity.deinonychus.hurt": {
+    "sounds": [
+      "dawnera:mob/deinonychus/hurt0",
+      "dawnera:mob/deinonychus/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.deinonychus.hurt"
+  },
+  "entity.deinonychus.idle": {
+    "sounds": [
+      "dawnera:mob/deinonychus/idle0",
+      "dawnera:mob/deinonychus/idle1",
+      "dawnera:mob/deinonychus/idle2",
+      "dawnera:mob/deinonychus/idle3",
+      "dawnera:mob/deinonychus/idle4"
+    ],
+    "subtitle": "subtitles.dawnera.entity.deinonychus.idle"
+  },
+  "entity.deinonychus.jump": {
+    "sounds": [
+      "dawnera:mob/deinonychus/jump"
+    ],
+    "subtitle": "subtitles.dawnera.entity.deinonychus.jump"
+  },
+  "entity.deinonychus.scream": {
+    "sounds": [
+      "dawnera:mob/deinonychus/scream0",
+      "dawnera:mob/deinonychus/scream1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.deinonychus.scream"
+  },
+  "entity.diabloceratops.attack": {
+    "sounds": [
+      "dawnera:mob/diabloceratops/attack0",
+      "dawnera:mob/diabloceratops/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diabloceratops.attack"
+  },
+  "entity.diabloceratops.death": {
+    "sounds": [
+      "dawnera:mob/diabloceratops/death0",
+      "dawnera:mob/diabloceratops/death1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diabloceratops.death"
+  },
+  "entity.diabloceratops.hurt": {
+    "sounds": [
+      "dawnera:mob/diabloceratops/hurt"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diabloceratops.hurt"
+  },
+  "entity.diabloceratops.idle": {
+    "sounds": [
+      "dawnera:mob/diabloceratops/idle0",
+      "dawnera:mob/diabloceratops/idle1",
+      "dawnera:mob/diabloceratops/idle2",
+      "dawnera:mob/diabloceratops/idle3",
+      "dawnera:mob/diabloceratops/idle4"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diabloceratops.idle"
+  },
+  "entity.diabloceratops.scream": {
+    "sounds": [
+      "dawnera:mob/diabloceratops/scream"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diabloceratops.scream"
+  },
+  "entity.diabloceratops.step": {
+    "sounds": [
+      "dawnera:mob/diabloceratops/step0",
+      "dawnera:mob/diabloceratops/step1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diabloceratops.step"
+  },
+  "entity.dimorphodon.attack": {
+    "sounds": [
+      "dawnera:mob/dimorphodon/attack0",
+      "dawnera:mob/dimorphodon/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dimorphodon.attack"
+  },
+  "entity.dimorphodon.death": {
+    "sounds": [
+      "dawnera:mob/dimorphodon/death0",
+      "dawnera:mob/dimorphodon/death1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dimorphodon.death"
+  },
+  "entity.dimorphodon.hurt": {
+    "sounds": [
+      "dawnera:mob/dimorphodon/hurt0",
+      "dawnera:mob/dimorphodon/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dimorphodon.hurt"
+  },
+  "entity.dimorphodon.idle": {
+    "sounds": [
+      "dawnera:mob/dimorphodon/idle0",
+      "dawnera:mob/dimorphodon/idle1",
+      "dawnera:mob/dimorphodon/idle2",
+      "dawnera:mob/dimorphodon/idle3",
+      "dawnera:mob/dimorphodon/idle4",
+      "dawnera:mob/dimorphodon/idle5"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dimorphodon.idle"
+  },
+  "entity.dimorphodon.scream": {
+    "sounds": [
+      "dawnera:mob/dimorphodon/death0",
+      "dawnera:mob/dimorphodon/death1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dimorphodon.scream"
+  },
+  "entity.dimorphodon.sleep": {
+    "sounds": [
+      "dawnera:mob/dimorphodon/sleep0",
+      "dawnera:mob/dimorphodon/sleep1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dimorphodon.sleep"
+  },
+  "entity.diplocaulus.death": {
+    "sounds": [
+      "dawnera:mob/diplocaulus/death"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diplocaulus.death"
+  },
+  "entity.diplocaulus.hurt": {
+    "sounds": [
+      "dawnera:mob/diplocaulus/hurt"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diplocaulus.hurt"
+  },
+  "entity.diplocaulus.idle": {
+    "sounds": [
+      "dawnera:mob/diplocaulus/idle0",
+      "dawnera:mob/diplocaulus/idle1",
+      "dawnera:mob/diplocaulus/idle2"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diplocaulus.idle"
+  },
+  "entity.diplocaulus.scream": {
+    "sounds": [
+      "dawnera:mob/diplocaulus/scream"
+    ],
+    "subtitle": "subtitles.dawnera.entity.diplocaulus.scream"
+  },
+  "entity.dodo.death": {
+    "sounds": [
+      "dawnera:mob/dodo/death"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dodo.death"
+  },
+  "entity.dodo.hurt": {
+    "sounds": [
+      "dawnera:mob/dodo/hurt"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dodo.hurt"
+  },
+  "entity.dodo.idle": {
+    "sounds": [
+      "dawnera:mob/dodo/idle0",
+      "dawnera:mob/dodo/idle1",
+      "dawnera:mob/dodo/idle2"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dodo.idle"
+  },
+  "entity.dodo.scream": {
+    "sounds": [
+      "dawnera:mob/dodo/scream"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dodo.scream"
+  },
+  "entity.dunkleosteus.attack": {
+    "sounds": [
+      "dawnera:mob/dunkleosteus/attack0",
+      "dawnera:mob/dunkleosteus/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dunkleosteus.attack"
+  },
+  "entity.dunkleosteus.death": {
+    "sounds": [
+      "dawnera:mob/dunkleosteus/death"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dunkleosteus.death"
+  },
+  "entity.dunkleosteus.hurt": {
+    "sounds": [
+      "dawnera:mob/dunkleosteus/hurt0",
+      "dawnera:mob/dunkleosteus/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dunkleosteus.hurt"
+  },
+  "entity.dunkleosteus.idle": {
+    "sounds": [
+      "dawnera:mob/dunkleosteus/idle0",
+      "dawnera:mob/dunkleosteus/idle1",
+      "dawnera:mob/dunkleosteus/idle2"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dunkleosteus.idle"
+  },
+  "entity.dunkleosteus.ram": {
+    "sounds": [
+      "dawnera:mob/dunkleosteus/ram0",
+      "dawnera:mob/dunkleosteus/ram1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.dunkleosteus.ram"
+  },
+  "entity.mixosaurus.death": {
+    "sounds": [
+      "dawnera:mob/mixosaurus/death0",
+      "dawnera:mob/mixosaurus/death1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.mixosaurus.death"
+  },
+  "entity.mixosaurus.hurt": {
+    "sounds": [
+      "dawnera:mob/mixosaurus/hurt0",
+      "dawnera:mob/mixosaurus/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.mixosaurus.hurt"
+  },
+  "entity.mixosaurus.idle": {
+    "sounds": [
+      "dawnera:mob/mixosaurus/idle0",
+      "dawnera:mob/mixosaurus/idle1",
+      "dawnera:mob/mixosaurus/idle2",
+      "dawnera:mob/mixosaurus/idle3"
+    ],
+    "subtitle": "subtitles.dawnera.entity.mixosaurus.idle"
+  },
+  "entity.psittacosaurus.attack": {
+    "sounds": [
+      "dawnera:mob/psittacosaurus/attack0",
+      "dawnera:mob/psittacosaurus/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.psittacosaurus.attack"
+  },
+  "entity.psittacosaurus.death": {
+    "sounds": [
+      "dawnera:mob/psittacosaurus/death0",
+      "dawnera:mob/psittacosaurus/death1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.psittacosaurus.death"
+  },
+  "entity.psittacosaurus.hurt": {
+    "sounds": [
+      "dawnera:mob/psittacosaurus/hurt0",
+      "dawnera:mob/psittacosaurus/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.psittacosaurus.hurt"
+  },
+  "entity.psittacosaurus.idle": {
+    "sounds": [
+      "dawnera:mob/psittacosaurus/idle0",
+      "dawnera:mob/psittacosaurus/idle1",
+      "dawnera:mob/psittacosaurus/idle2",
+      "dawnera:mob/psittacosaurus/idle3"
+    ],
+    "subtitle": "subtitles.dawnera.entity.psittacosaurus.idle"
+  },
+  "entity.psittacosaurus.scream": {
+    "sounds": [
+      "dawnera:mob/psittacosaurus/scream"
+    ],
+    "subtitle": "subtitles.dawnera.entity.psittacosaurus.scream"
+  },
+  "entity.sachicasaurus.attack": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/attack0",
+      "dawnera:mob/sachicasaurus/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.attack"
+  },
+  "entity.sachicasaurus.attack_other": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/attack_other"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.attack"
+  },
+  "entity.sachicasaurus.death": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/death"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.death"
+  },
+  "entity.sachicasaurus.death_underwater": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/death_underwater"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.death"
+  },
+  "entity.sachicasaurus.hurt": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/hurt0",
+      "dawnera:mob/sachicasaurus/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.hurt"
+  },
+  "entity.sachicasaurus.hurt_underwater": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/hurt0_underwater",
+      "dawnera:mob/sachicasaurus/hurt1_underwater"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.hurt"
+  },
+  "entity.sachicasaurus.idle": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/idle0",
+      "dawnera:mob/sachicasaurus/idle1",
+      "dawnera:mob/sachicasaurus/idle2"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.idle"
+  },
+  "entity.sachicasaurus.idle_underwater": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/idle0_underwater",
+      "dawnera:mob/sachicasaurus/idle1_underwater",
+      "dawnera:mob/sachicasaurus/idle2_underwater",
+      "dawnera:mob/sachicasaurus/idle3_underwater"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.idle"
+  },
+  "entity.sachicasaurus.jaw_close": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/jaw_close"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.jaw_close"
+  },
+  "entity.sachicasaurus.jaw_open": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/jaw_open"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.jaw_open"
+  },
+  "entity.sachicasaurus.roar": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/roar0",
+      "dawnera:mob/sachicasaurus/roar1",
+      "dawnera:mob/sachicasaurus/roar2"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.roar"
+  },
+  "entity.sachicasaurus.roar_underwater": {
+    "sounds": [
+      "dawnera:mob/sachicasaurus/roar0_underwater",
+      "dawnera:mob/sachicasaurus/roar1_underwater",
+      "dawnera:mob/sachicasaurus/roar2_underwater"
+    ],
+    "subtitle": "subtitles.dawnera.entity.sachicasaurus.roar"
+  },
+  "entity.struthiomimus.attack": {
+    "sounds": [
+      "dawnera:mob/struthiomimus/attack0",
+      "dawnera:mob/struthiomimus/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.struthiomimus.attack"
+  },
+  "entity.struthiomimus.death": {
+    "sounds": [
+      "dawnera:mob/struthiomimus/death"
+    ],
+    "subtitle": "subtitles.dawnera.entity.struthiomimus.death"
+  },
+  "entity.struthiomimus.hurt": {
+    "sounds": [
+      "dawnera:mob/struthiomimus/hurt0",
+      "dawnera:mob/struthiomimus/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.struthiomimus.hurt"
+  },
+  "entity.struthiomimus.idle": {
+    "sounds": [
+      "dawnera:mob/struthiomimus/idle0",
+      "dawnera:mob/struthiomimus/idle1",
+      "dawnera:mob/struthiomimus/idle2",
+      "dawnera:mob/struthiomimus/idle3",
+      "dawnera:mob/struthiomimus/idle4",
+      "dawnera:mob/struthiomimus/idle5",
+      "dawnera:mob/struthiomimus/idle6",
+      "dawnera:mob/struthiomimus/idle7"
+    ],
+    "subtitle": "subtitles.dawnera.entity.struthiomimus.idle"
+  },
+  "entity.struthiomimus.scream": {
+    "sounds": [
+      "dawnera:mob/struthiomimus/scream"
+    ],
+    "subtitle": "subtitles.dawnera.entity.struthiomimus.scream"
+  },
+  "entity.torvosaurus.attack": {
+    "sounds": [
+      "dawnera:mob/torvosaurus/attack"
+    ],
+    "subtitle": "subtitles.dawnera.entity.torvosaurus.attack"
+  },
+  "entity.torvosaurus.death": {
+    "sounds": [
+      "dawnera:mob/torvosaurus/death"
+    ],
+    "subtitle": "subtitles.dawnera.entity.torvosaurus.death"
+  },
+  "entity.torvosaurus.hurt": {
+    "sounds": [
+      "dawnera:mob/torvosaurus/hurt"
+    ],
+    "subtitle": "subtitles.dawnera.entity.torvosaurus.hurt"
+  },
+  "entity.torvosaurus.idle": {
+    "sounds": [
+      "dawnera:mob/torvosaurus/idle0",
+      "dawnera:mob/torvosaurus/idle1",
+      "dawnera:mob/torvosaurus/idle2",
+      "dawnera:mob/torvosaurus/idle3"
+    ],
+    "subtitle": "subtitles.dawnera.entity.torvosaurus.idle"
+  },
+  "entity.torvosaurus.roar": {
+    "sounds": [
+      "dawnera:mob/torvosaurus/roar"
+    ],
+    "subtitle": "subtitles.dawnera.entity.torvosaurus.roar"
+  },
+  "entity.torvosaurus.step": {
+    "sounds": [
+      "dawnera:mob/torvosaurus/step0",
+      "dawnera:mob/torvosaurus/step1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.torvosaurus.step"
+  },
+  "entity.triceratops.attack": {
+    "sounds": [
+      "dawnera:mob/triceratops/attack0",
+      "dawnera:mob/triceratops/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.triceratops.attack"
+  },
+  "entity.triceratops.death": {
+    "sounds": [
+      "dawnera:mob/triceratops/death0",
+      "dawnera:mob/triceratops/death1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.triceratops.death"
+  },
+  "entity.triceratops.hurt": {
+    "sounds": [
+      "dawnera:mob/triceratops/hurt0",
+      "dawnera:mob/triceratops/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.triceratops.hurt"
+  },
+  "entity.triceratops.idle": {
+    "sounds": [
+      "dawnera:mob/triceratops/idle0",
+      "dawnera:mob/triceratops/idle1",
+      "dawnera:mob/triceratops/idle2",
+      "dawnera:mob/triceratops/idle3",
+      "dawnera:mob/triceratops/idle4"
+    ],
+    "subtitle": "subtitles.dawnera.entity.triceratops.idle"
+  },
+  "entity.triceratops.scream": {
+    "sounds": [
+      "dawnera:mob/triceratops/scream"
+    ],
+    "subtitle": "subtitles.dawnera.entity.triceratops.scream"
+  },
+  "entity.triceratops.step": {
+    "sounds": [
+      "dawnera:mob/triceratops/step0",
+      "dawnera:mob/triceratops/step1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.triceratops.step"
+  },
+  "entity.tyrannosaurus.attack": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/attack0",
+      "dawnera:mob/tyrannosaurus/attack1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.attack"
+  },
+  "entity.tyrannosaurus.attack_ground": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/attack_ground"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.attack_ground"
+  },
+  "entity.tyrannosaurus.death": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/death0",
+      "dawnera:mob/tyrannosaurus/death1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.death"
+  },
+  "entity.tyrannosaurus.hurt": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/hurt0",
+      "dawnera:mob/tyrannosaurus/hurt1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.hurt"
+  },
+  "entity.tyrannosaurus.idle": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/idle0",
+      "dawnera:mob/tyrannosaurus/idle1",
+      "dawnera:mob/tyrannosaurus/idle2",
+      "dawnera:mob/tyrannosaurus/idle3"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.idle"
+  },
+  "entity.tyrannosaurus.ram": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/ram"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.ram"
+  },
+  "entity.tyrannosaurus.roar": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/roar0",
+      "dawnera:mob/tyrannosaurus/roar1",
+      "dawnera:mob/tyrannosaurus/roar2",
+      "dawnera:mob/tyrannosaurus/roar3",
+      "dawnera:mob/tyrannosaurus/roar4"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.roar"
+  },
+  "entity.tyrannosaurus.sleep": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/sleep0",
+      "dawnera:mob/tyrannosaurus/sleep1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.sleep"
+  },
+  "entity.tyrannosaurus.sniff": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/sniff"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.sniff"
+  },
+  "entity.tyrannosaurus.step": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/step0",
+      "dawnera:mob/tyrannosaurus/step1"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.step"
+  },
+  "entity.tyrannosaurus.yawn": {
+    "sounds": [
+      "dawnera:mob/tyrannosaurus/yawn"
+    ],
+    "subtitle": "subtitles.dawnera.entity.tyrannosaurus.yawn"
+  },
+  "generic.eat.grass": {
+    "sounds": [
+      "dawnera:generic/eat/grass0"
+    ],
+    "subtitle": "subtitles.dawnera.generic.eat"
+  },
+  "generic.eat.meat": {
+    "sounds": [
+      "dawnera:generic/eat/meat0",
+      "dawnera:generic/eat/meat1"
+    ],
+    "subtitle": "subtitles.dawnera.generic.eat"
+  },
+  "generic.eat.short": {
+    "sounds": [
+      "dawnera:generic/eat/short0",
+      "dawnera:generic/eat/short1"
+    ],
+    "subtitle": "subtitles.dawnera.generic.eat"
+  },
+  "item.bone_whistle.follow": {
+    "sounds": [
+      "dawnera:item/whistle0"
+    ],
+    "subtitle": "subtitles.dawnera.item.bone_whistle.use"
+  },
+  "item.bone_whistle.wait": {
+    "sounds": [
+      "dawnera:item/whistle1"
+    ],
+    "subtitle": "subtitles.dawnera.item.bone_whistle.use"
+  },
+  "item.boomerang.fly": {
+    "sounds": [
+      "dawnera:item/boomerang/fly0",
+      "dawnera:item/boomerang/fly1",
+      "dawnera:item/boomerang/fly2",
+      "dawnera:item/boomerang/fly3"
+    ],
+    "subtitle": "subtitles.dawnera.item.boomerang.fly"
+  },
+  "item.boomerang.ground_impact": {
+    "sounds": [
+      "dawnera:item/boomerang/ground_impact0",
+      "dawnera:item/boomerang/ground_impact1"
+    ],
+    "subtitle": "subtitles.dawnera.item.boomerang.ground_impact"
+  },
+  "item.boomerang.throw": {
+    "sounds": [
+      "dawnera:item/boomerang/throw0",
+      "dawnera:item/boomerang/throw1"
+    ],
+    "subtitle": "subtitles.dawnera.item.boomerang.throw"
+  },
+  "misc.blood.land": {
+    "sounds": [
+      "dawnera:misc/blood_land0",
+      "dawnera:misc/blood_land1",
+      "dawnera:misc/blood_land2"
+    ],
+    "subtitle": "subtitles.dawnera.misc.blood.land"
+  },
+  "misc.tree.fall": {
+    "sounds": [
+      "dawnera:misc/tree_fall0",
+      "dawnera:misc/tree_fall1"
+    ],
+    "subtitle": "subtitles.dawnera.misc.tree.fall"
+  }
+}

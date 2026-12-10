@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "I": "minecraft:iron_ingot",
+    "L": "minecraft:leather"
+  },
+  "pattern": [
+    "II ",
+    "LLG",
+    " LL"
+  ],
+  "result": {
+    "id": "dawnera:diabloceratops_saddle"
+  },
+  "show_notification": true
+}

@@ -1,0 +1,259 @@
+{
+  "variants": {
+    "dawnera_five_eggs=1,dawnera_two_hatches=0": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_1"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_1",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_1",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_1",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=1,dawnera_two_hatches=1": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_1"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_1",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_1",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_1",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=1,dawnera_two_hatches=2": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_1"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_1",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_1",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_1",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=2,dawnera_two_hatches=0": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_2"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_2",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_2",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_2",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=2,dawnera_two_hatches=1": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_2"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_2",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_2",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_2",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=2,dawnera_two_hatches=2": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_2"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_2",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_2",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_2",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=3,dawnera_two_hatches=0": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_3"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_3",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_3",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_3",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=3,dawnera_two_hatches=1": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_3"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_3",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_3",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_3",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=3,dawnera_two_hatches=2": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_3"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_3",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_3",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_3",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=4,dawnera_two_hatches=0": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_4"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_4",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_4",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_4",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=4,dawnera_two_hatches=1": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_4"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_4",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_4",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_4",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=4,dawnera_two_hatches=2": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_4"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_4",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_4",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_4",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=5,dawnera_two_hatches=0": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_5"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_5",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_5",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_0_eggs_5",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=5,dawnera_two_hatches=1": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_5"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_5",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_5",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_1_eggs_5",
+        "y": 270
+      }
+    ],
+    "dawnera_five_eggs=5,dawnera_two_hatches=2": [
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_5"
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_5",
+        "y": 90
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_5",
+        "y": 180
+      },
+      {
+        "model": "dawnera:block/deinonychus_egg/deinonychus_egg_stage_2_eggs_5",
+        "y": 270
+      }
+    ]
+  }
+}

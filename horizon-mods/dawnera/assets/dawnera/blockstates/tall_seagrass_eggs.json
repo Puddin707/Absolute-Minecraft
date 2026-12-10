@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "half=lower": {
+      "model": "dawnera:block/tall_seagrass_eggs_bottom"
+    },
+    "half=upper": {
+      "model": "dawnera:block/tall_seagrass_eggs_top"
+    }
+  }
+}

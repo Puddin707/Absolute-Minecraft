@@ -1,0 +1,11 @@
+{
+  "replace": "false",
+  "values": [
+    "dawnera:diabloceratops",
+    "dawnera:ceratosaurus",
+    "minecraft:hoglin",
+    "minecraft:panda",
+    "minecraft:polar_bear",
+    "minecraft:sniffer"
+  ]
+}

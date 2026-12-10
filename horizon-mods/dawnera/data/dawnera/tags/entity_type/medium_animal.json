@@ -1,0 +1,23 @@
+{
+  "replace": "false",
+  "values": [
+    "dawnera:struthiomimus",
+    "dawnera:psittacosaurus",
+    "dawnera:deinonychus",
+    "minecraft:camel",
+    "minecraft:cow",
+    "minecraft:goat",
+    "minecraft:horse",
+    "minecraft:llama",
+    "minecraft:mule",
+    "minecraft:donkey",
+    "minecraft:pig",
+    "minecraft:player",
+    "minecraft:sheep",
+    "minecraft:turtle",
+    "minecraft:villager",
+    "minecraft:donkey",
+    "minecraft:wandering_trader",
+    "minecraft:trader_llama"
+  ]
+}

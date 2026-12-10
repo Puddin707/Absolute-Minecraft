@@ -1,0 +1,33 @@
+{
+  "parent": "dawnera:the_dawn_era",
+  "criteria": {
+    "meet_living_fossil": {
+      "conditions": {},
+      "trigger": "dawnera:meet_mob"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancements.dawnera.living_fossil.description"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "minecraft:air"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancements.dawnera.living_fossil.title"
+    }
+  },
+  "requirements": [
+    [
+      "meet_living_fossil"
+    ]
+  ],
+  "rewards": {
+    "experience": 20
+  },
+  "sends_telemetry_event": true
+}

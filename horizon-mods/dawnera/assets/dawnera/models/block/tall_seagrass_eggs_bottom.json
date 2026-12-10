@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/template_seagrass",
+  "render_type": "cutout",
+  "textures": {
+    "texture": "dawnera:block/tall_seagrass_eggs_bottom"
+  }
+}

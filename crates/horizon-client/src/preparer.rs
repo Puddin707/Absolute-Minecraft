@@ -330,6 +330,7 @@ pub fn put_builtin_mods(game_folder: &Path) {
         "artifacts",
         "relics",
         "reliquified_artifacts",
+        "dawnera",
     ] {
         let old = game_folder.join(crate::mod_list::DIR).join(legacy);
         if old.is_dir() {

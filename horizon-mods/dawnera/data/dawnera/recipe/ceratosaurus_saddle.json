@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "minecraft:bone",
+    "G": "minecraft:gold_ingot",
+    "I": "minecraft:iron_ingot",
+    "L": "minecraft:leather"
+  },
+  "pattern": [
+    "IB ",
+    "LGG",
+    " IL"
+  ],
+  "result": {
+    "id": "dawnera:ceratosaurus_saddle"
+  },
+  "show_notification": true
+}

@@ -1,0 +1,10 @@
+{
+  "replace": "false",
+  "values": [
+    "dawnera:dimorphodon",
+    "minecraft:cat",
+    "minecraft:fox",
+    "minecraft:ocelot",
+    "minecraft:wolf"
+  ]
+}

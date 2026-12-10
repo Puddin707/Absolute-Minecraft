@@ -1,0 +1,60 @@
+{
+	"credit": "Made with Blockbench",
+	"texture_size": [64, 64],
+	"textures": {
+		"1": "dawnera:block/torvosaurus_egg/torvosaurus_egg_2",
+		"particle": "dawnera:item/torvosaurus_egg"
+	},
+	"elements": [
+		{
+			"from": [5, 0, 8],
+			"to": [11, 12, 14],
+			"rotation": {"angle": 0, "axis": "y", "origin": [6, 0, 10]},
+			"faces": {
+				"north": {"uv": [1.5, 1.5, 3, 4.5], "texture": "#1"},
+				"east": {"uv": [0, 1.5, 1.5, 4.5], "texture": "#1"},
+				"south": {"uv": [4.5, 1.5, 6, 4.5], "texture": "#1"},
+				"west": {"uv": [3, 1.5, 4.5, 4.5], "texture": "#1"},
+				"up": {"uv": [3, 1.5, 1.5, 0], "texture": "#1"},
+				"down": {"uv": [4.5, 0, 3, 1.5], "texture": "#1"}
+			}
+		},
+		{
+			"from": [6, 0, 3],
+			"to": [10, 9, 7],
+			"rotation": {"angle": 0, "axis": "y", "origin": [10, 0, 1]},
+			"faces": {
+				"north": {"uv": [1, 5.5, 2, 7.75], "texture": "#1"},
+				"east": {"uv": [0, 5.5, 1, 7.75], "texture": "#1"},
+				"south": {"uv": [3, 5.5, 4, 7.75], "texture": "#1"},
+				"west": {"uv": [2, 5.5, 3, 7.75], "texture": "#1"},
+				"up": {"uv": [2, 5.5, 1, 4.5], "texture": "#1"},
+				"down": {"uv": [3, 4.5, 2, 5.5], "texture": "#1"}
+			}
+		}
+	],
+	"groups": [
+		{
+			"name": "eggs",
+			"origin": [8, 0, 8],
+			"color": 0,
+			"nbt": "{}",
+			"children": [
+				{
+					"name": "egg1",
+					"origin": [8, 0, 12],
+					"color": 0,
+					"nbt": "{}",
+					"children": [0]
+				},
+				{
+					"name": "egg2",
+					"origin": [8, 0, 5],
+					"color": 0,
+					"nbt": "{}",
+					"children": [1]
+				}
+			]
+		}
+	]
+}

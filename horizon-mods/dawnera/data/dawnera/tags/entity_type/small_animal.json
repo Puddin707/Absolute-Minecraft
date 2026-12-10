@@ -1,0 +1,15 @@
+{
+  "replace": "false",
+  "values": [
+    "dawnera:dodo",
+    "dawnera:dimorphodon",
+    "minecraft:cat",
+    "minecraft:chicken",
+    "minecraft:fox",
+    "minecraft:frog",
+    "minecraft:ocelot",
+    "minecraft:parrot",
+    "minecraft:rabbit",
+    "minecraft:wolf"
+  ]
+}

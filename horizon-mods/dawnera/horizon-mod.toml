@@ -1,0 +1,6 @@
+id = "dawnera"
+name = "The Dawn Era"
+version = "0.642"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

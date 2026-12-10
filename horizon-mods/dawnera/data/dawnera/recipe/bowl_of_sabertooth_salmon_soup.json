@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:bowl",
+    "minecraft:potato",
+    "minecraft:carrot",
+    "dawnera:raw_sabertooth_salmon",
+    "dawnera:raw_sabertooth_salmon"
+  ],
+  "result": {
+    "id": "dawnera:bowl_of_sabertooth_salmon_soup"
+  }
+}

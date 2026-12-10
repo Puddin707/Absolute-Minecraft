@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "#": "minecraft:bone",
+    "S": "minecraft:string"
+  },
+  "pattern": [
+    " #",
+    "#S"
+  ],
+  "result": {
+    "id": "dawnera:bone_whistle"
+  },
+  "show_notification": true
+}

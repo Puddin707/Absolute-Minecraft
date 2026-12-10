@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:turtle_egg",
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 0.5,
+    "occludes": false,
+    "sounds": "minecraft:metal"
+  }
+}

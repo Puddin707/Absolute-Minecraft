@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.65,
+  "attributes": {
+    "minecraft:max_health": 8.0,
+    "minecraft:movement_speed": 1.0,
+    "minecraft:follow_range": 16.0
+  },
+  "passenger_attachments": [
+    [
+      0.0,
+      1.35,
+      0.0
+    ]
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "parent": "dawnera:russian_birdwatching",
+  "criteria": {
+    "spyglass_at_trex": {
+      "conditions": {
+        "item": {
+          "items": [
+            "minecraft:spyglass"
+          ]
+        }
+      },
+      "trigger": "minecraft:using_item"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancements.dawnera.dont_move.description"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "minecraft:spyglass"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancements.dawnera.dont_move.title"
+    }
+  },
+  "requirements": [
+    [
+      "spyglass_at_trex"
+    ]
+  ],
+  "rewards": {
+    "experience": 50
+  },
+  "sends_telemetry_event": true
+}

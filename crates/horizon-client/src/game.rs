@@ -1347,6 +1347,7 @@ struct Game<'a> {
     pub(crate) relics: builtin_relics::RelicsState,
     /// Native Field Guide mod: scanning, entry discovery, journal pages & companion mod entries.
     pub(crate) field_guide: builtin_field_guide::FieldGuideState,
+    pub(crate) dawnera: builtin_dawnera::DawnEraState,
     /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
     use_duration: i32,
     /// What that use began with (`useItem`) and whether a mod set its ticks left
@@ -6288,6 +6289,7 @@ impl Game<'_> {
         self.tick_creatures()?;
         self.tick_alexs_mobs()?;
         self.tick_archies_dinosaurs()?;
+        self.tick_dawnera();
         self.tick_artifacts()?;
         self.tick_relics()?;
         if !self.entity_attachments.is_empty() {
@@ -10951,6 +10953,7 @@ impl<'a> Game<'a> {
             artifacts: builtin_artifacts::ArtifactsState::default(),
             relics: builtin_relics::RelicsState::default(),
             field_guide: builtin_field_guide::FieldGuideState::default(),
+            dawnera: builtin_dawnera::DawnEraState::default(),
             use_duration: 0,
             use_start: Default::default(),
             crossbow_sounds: [false; 2],

@@ -1,0 +1,14 @@
+{
+  "replace": "false",
+  "values": [
+    "minecraft:blaze",
+    "minecraft:slime",
+    "minecraft:magma_cube",
+    "minecraft:ghast",
+    "minecraft:skeleton",
+    "minecraft:skeleton_horse",
+    "minecraft:stray",
+    "minecraft:snow_golem",
+    "minecraft:iron_golem"
+  ]
+}

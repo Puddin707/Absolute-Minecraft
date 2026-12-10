@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:smelting",
+  "category": "food",
+  "cookingtime": 200,
+  "experience": 0.35,
+  "ingredient": "dawnera:struthiomimus_meat",
+  "result": {
+    "id": "dawnera:cooked_struthiomimus_meat"
+  }
+}

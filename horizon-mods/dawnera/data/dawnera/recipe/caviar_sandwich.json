@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "dawnera:bowl_of_caviar",
+    "minecraft:bread"
+  ],
+  "result": {
+    "id": "dawnera:caviar_sandwich"
+  }
+}

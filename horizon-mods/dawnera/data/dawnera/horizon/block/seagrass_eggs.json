@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:frogspawn",
+  "properties": {
+    "hardness": 0.2,
+    "explosion_resistance": 0.2,
+    "occludes": false,
+    "sounds": "minecraft:frogspawn"
+  }
+}

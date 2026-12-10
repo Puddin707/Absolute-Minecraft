@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:smelting",
+  "category": "food",
+  "cookingtime": 200,
+  "experience": 0.35,
+  "ingredient": "dawnera:raw_dodo",
+  "result": {
+    "id": "dawnera:cooked_dodo"
+  }
+}

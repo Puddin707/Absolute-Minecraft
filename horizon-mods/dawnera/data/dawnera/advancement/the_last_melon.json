@@ -1,0 +1,33 @@
+{
+  "parent": "dawnera:naivety_itself",
+  "criteria": {
+    "eat_melon": {
+      "conditions": {},
+      "trigger": "dawnera:eat_melon"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancements.dawnera.the_last_melon.description"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "minecraft:melon"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancements.dawnera.the_last_melon.title"
+    }
+  },
+  "requirements": [
+    [
+      "eat_melon"
+    ]
+  ],
+  "rewards": {
+    "experience": 10
+  },
+  "sends_telemetry_event": true
+}

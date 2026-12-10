@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "#": "minecraft:diamond",
+    "A": "minecraft:amethyst_shard",
+    "C": "minecraft:copper_ingot"
+  },
+  "pattern": [
+    " # ",
+    "CAC",
+    " C "
+  ],
+  "result": {
+    "id": "dawnera:inspecting_spyglass"
+  },
+  "show_notification": true
+}

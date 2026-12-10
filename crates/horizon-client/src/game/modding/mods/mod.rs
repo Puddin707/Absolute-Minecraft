@@ -176,7 +176,7 @@ impl ModsState {
         ))
     }
 
-    pub(in crate::game) const BUILTIN_CONTENT_MODS: [&str; 7] = [
+    pub(in crate::game) const BUILTIN_CONTENT_MODS: [&str; 8] = [
         "waystones",
         "alexsmobs",
         "archies_dinosaurs",
@@ -184,6 +184,7 @@ impl ModsState {
         "artifacts",
         "relics",
         "reliquified_artifacts",
+        "dawnera",
     ];
 
     pub(super) fn select(

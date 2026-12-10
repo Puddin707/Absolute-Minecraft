@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "N": "minecraft:netherite_ingot",
+    "S": "minecraft:shield"
+  },
+  "pattern": [
+    "S S",
+    "NNN"
+  ],
+  "result": {
+    "id": "dawnera:triceratops_armor"
+  },
+  "show_notification": true
+}

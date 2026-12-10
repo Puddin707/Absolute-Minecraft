@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "L": "minecraft:leather",
+    "N": "minecraft:netherite_ingot",
+    "P": "#minecraft:planks"
+  },
+  "pattern": [
+    "PPP",
+    "GNL",
+    "LLG"
+  ],
+  "result": {
+    "id": "dawnera:triceratops_saddle"
+  },
+  "show_notification": true
+}

@@ -1,0 +1,22 @@
+{
+  "replace": "false",
+  "values": [
+    "dawnera:raw_sturgeon",
+    "dawnera:raw_coelacanth",
+    "dawnera:raw_sabertooth_salmon",
+    "dawnera:raw_dodo",
+    "dawnera:raw_alligator_gar",
+    "dawnera:psittacosaurus_meat",
+    "dawnera:struthiomimus_meat",
+    "minecraft:mutton",
+    "minecraft:porkchop",
+    "minecraft:chicken",
+    "minecraft:rabbit",
+    "minecraft:beef",
+    "minecraft:rotten_flesh",
+    "minecraft:cod",
+    "minecraft:salmon",
+    "minecraft:tropical_fish",
+    "minecraft:salmon"
+  ]
+}

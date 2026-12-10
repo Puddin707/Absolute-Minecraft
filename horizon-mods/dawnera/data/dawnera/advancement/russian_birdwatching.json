@@ -1,0 +1,39 @@
+{
+  "parent": "dawnera:the_dawn_era",
+  "criteria": {
+    "spyglass_at_psittacosaurus": {
+      "conditions": {
+        "item": {
+          "items": [
+            "minecraft:spyglass"
+          ]
+        }
+      },
+      "trigger": "minecraft:using_item"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancements.dawnera.russian_birdwatching.description"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "minecraft:spyglass"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancements.dawnera.russian_birdwatching.title"
+    }
+  },
+  "requirements": [
+    [
+      "spyglass_at_psittacosaurus"
+    ]
+  ],
+  "rewards": {
+    "experience": 30
+  },
+  "sends_telemetry_event": true
+}

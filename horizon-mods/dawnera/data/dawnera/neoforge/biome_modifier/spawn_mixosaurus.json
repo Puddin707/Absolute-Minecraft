@@ -1,0 +1,14 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:warm_ocean",
+    "minecraft:deep_lukewarm_ocean",
+    "minecraft:lukewarm_ocean"
+  ],
+  "spawners": {
+    "type": "dawnera:mixosaurus",
+    "weight": 1,
+    "minCount": 3,
+    "maxCount": 3
+  }
+}
