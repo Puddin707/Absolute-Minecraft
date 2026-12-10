@@ -1,0 +1,13 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:river",
+    "minecraft:swamp"
+  ],
+  "spawners": {
+    "type": "alexsmobs:catfish",
+    "weight": 4,
+    "minCount": 1,
+    "maxCount": 3
+  }
+}

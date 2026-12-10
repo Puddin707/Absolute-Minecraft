@@ -2017,6 +2017,8 @@ def audit_universal_pillars(
             if not _gui_sp.is_file():
                 _hint = f" (file đang nằm ở textures/{_rpath_clean}.png nhưng GUI atlas đọc textures/gui/sprites/{_rpath_clean}.png)" if _raw_sp.is_file() else ""
                 _missing_gui_sprites.append(f"{_ref}{_hint}")
+            elif not _rpath.startswith("gui/sprites/"):
+                _missing_gui_sprites.append(f"{_ref} (thiếu tiền tố `gui/sprites/` -> phải là `{_rns}:gui/sprites/{_rpath_clean}`)")
         if _missing_gui_sprites:
             checks.append({
                 "id": "runtime:gui_sprite_paths",
@@ -2149,6 +2151,103 @@ def audit_universal_pillars(
                 "rust_val": f"Phát hiện {len(_fence_issues)} lỗi chặn load mod",
                 "detail": "; ".join(_fence_issues[:6]),
                 "suggestion": "Sửa các lỗi schema/namespace trên và chạy `cargo run -p cargo-horizon-mod -- build` trong thư mục mod để xác nhận.",
+            })
+
+    # 15g. Biome Modifier Compatibility Audit (catches custom Forge/NeoForge modifiers skipped by Horizon -> 0 natural spawns)
+    if hdir and hdir.is_dir() and _ns_list:
+        _supported_bm_types = {
+            "neoforge:add_spawns", "forge:add_spawns",
+            "neoforge:remove_spawns", "forge:remove_spawns",
+            "neoforge:add_features", "forge:add_features",
+            "neoforge:remove_features", "forge:remove_features",
+            "neoforge:add_spawn_costs", "forge:add_spawn_costs",
+            "neoforge:none", "forge:none",
+        }
+        _skipped_bm: list[str] = []
+        for _ns in _ns_list:
+            for _loader in ("neoforge", "forge"):
+                _bm_dir = hdir / "data" / _ns / _loader / "biome_modifier"
+                if not _bm_dir.is_dir():
+                    continue
+                for _bmf in sorted(_bm_dir.rglob("*.json")):
+                    try:
+                        _bmj = json.loads(_bmf.read_text(encoding="utf-8", errors="ignore"))
+                    except Exception:
+                        continue
+                    _btype = str(_bmj.get("type") or "")
+                    if _btype and _btype not in _supported_bm_types:
+                        _skipped_bm.append(f"{_bmf.name} (`{_btype}` bị Horizon bỏ qua)")
+        if _skipped_bm:
+            checks.append({
+                "id": "runtime:biome_modifier_compat",
+                "category": "data_refs",
+                "status": "fail",
+                "title": f"[Runtime Spawn] {len(_skipped_bm)} biome_modifier dùng type tùy chỉnh bị Horizon bỏ qua -> mob không spawn tự nhiên",
+                "java_val": "neoforge:add_spawns / forge:add_spawns chuẩn",
+                "rust_val": f"{len(_skipped_bm)} file bị skipped khi load game",
+                "detail": "; ".join(_skipped_bm[:6]),
+                "suggestion": "Chuyển `biome_modifier` sang chuẩn `neoforge:add_spawns` hoặc bổ sung vòng lặp spawn tự nhiên trong Rust.",
+            })
+
+    # 15h. Multiblock Half / Worldgen Top-Block Audit (catches double-bottom waystone/tall-block worldgen)
+    if hdir and hdir.is_dir() and _ns_list:
+        _half_issues: list[str] = []
+        for _ns in _ns_list:
+            _hb = hdir / "data" / _ns / "horizon" / "block"
+            _bs = hdir / "assets" / _ns / "blockstates"
+            if not (_hb.is_dir() and _bs.is_dir()):
+                continue
+            for _bf in sorted(_hb.glob("*.json")):
+                _stem = _bf.stem
+                _top_bf = _hb / f"{_stem}_top.json"
+                _bs_f = _bs / f"{_stem}.json"
+                if _top_bf.is_file() and _bs_f.is_file():
+                    # Check if Rust calls `.with_props(..., &[("half", "upper")])` on this base block that has no `half` property
+                    try:
+                        _bj = json.loads(_bf.read_text(encoding="utf-8", errors="ignore"))
+                    except Exception:
+                        _bj = {}
+                    if "state_properties" not in _bj and f'"{_ns}:{_stem}"' in _rust_non_test and '("half", "upper")' in _rust_non_test:
+                        _wg_slice = _rust_non_test.split("place_worldgen_waystone")[-1][:1500] if "place_worldgen_waystone" in _rust_non_test else ""
+                        if f"{_ns}:{_stem}_top" not in _wg_slice and '{ws_id}_top' not in _wg_slice:
+                            _half_issues.append(f"{_ns}:{_stem} thiếu `half=upper` nhưng worldgen gọi `with_props(half=upper)` -> rơi về đặt 2 khối `{_stem}` chồng nhau")
+        if _half_issues:
+            checks.append({
+                "id": "runtime:worldgen_multiblock_half",
+                "category": "behaviors",
+                "status": "fail",
+                "title": f"[Runtime Worldgen] {len(_half_issues)} khối 2 tầng đặt sai phần ngọn khi sinh tự nhiên",
+                "java_val": "Đặt đúng block phần trên (`*_top` hoặc `half=upper`)",
+                "rust_val": f"Phát hiện {len(_half_issues)} lỗi đặt trùng khối đáy",
+                "detail": "; ".join(_half_issues[:6]),
+                "suggestion": "Dùng `*_top` (ví dụ `waystones:waystone_top`) hoặc khai báo `half` property khi đặt khối ở `y + 1`.",
+            })
+
+    # 15i. Curio Wearable Texture Atlas & Geometry Audit (catches invisible Artifacts / distorted placeholder Relics)
+    if _has_wearables and "register_curio_wearable(" in _rust_non_test:
+        _wear_issues: list[str] = []
+        _missing_ent_tex: list[str] = []
+        for _mw in re.finditer(r'"([a-z0-9_]+:(?:entity|item)/[a-z0-9_./]+)"', _rust_non_test):
+            _tref = _mw.group(1)
+            _tns, _tpath = _tref.split(":", 1)
+            if _tns not in _ns_list:
+                continue
+            if not _tpath.startswith("entity/") and not _tpath.startswith("attachable/") and not _tpath.startswith("item/model/"):
+                _missing_ent_tex.append(f"{_tref} (HudAtlas chỉ pack `textures/entity/` và `item/model/`, không pack `textures/{_tpath}`)")
+        if _missing_ent_tex:
+            _wear_issues.append(f"{len(_missing_ent_tex)} texture wearable ngoài `textures/entity/`: {', '.join(_missing_ent_tex[:4])}")
+        if re.search(r"compile_curio_part\s*\(\s*\[64\.0\s*,\s*64\.0\]\s*,\s*&spec\s*\)", _rust_non_test) and "uv: [0.0, 0.0]" in _rust_non_test:
+            _wear_issues.append("Vẫn dùng `make_pass` hộp chữ nhật giả (`uv: [0.0, 0.0]`, `[64.0, 64.0]`) thay vì hình khối + UV thật từ Java")
+        if _wear_issues:
+            checks.append({
+                "id": "runtime:curio_wearable_textures",
+                "category": "render_bones",
+                "status": "fail",
+                "title": "[Runtime 3D] Model/Texture phụ kiện Curio trên Player bị thiếu atlas hoặc sai hộp UV",
+                "java_val": "Texture trong `textures/entity/` + đúng kích thước/UV từng bộ phận Java",
+                "rust_val": f"Phát hiện {len(_wear_issues)} lỗi wearable 3D",
+                "detail": " | ".join(_wear_issues),
+                "suggestion": "Pack hoặc đặt texture wearable vào `textures/entity/` (hoặc mở rộng `HudAtlas` cho `item/model`) và dùng đúng `CurioBox` + `[tex_w, tex_h]` từ Java.",
             })
 
     # 15f. 26.3 Datapack Advancement & Recipe Schema Audit (prevents integrated server crash on world load)

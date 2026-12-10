@@ -1,15 +1,15 @@
 {
-    "type":  "neoforge:add_spawns",
-    "biomes":  [
-                   "minecraft:deep_ocean",
-                   "minecraft:deep_cold_ocean",
-                   "minecraft:deep_lukewarm_ocean",
-                   "minecraft:deep_frozen_ocean"
-               ],
-    "spawners":  {
-                     "type":  "alexsmobs:blobfish",
-                     "weight":  30,
-                     "minCount":  2,
-                     "maxCount":  2
-                 }
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:deep_cold_ocean",
+    "minecraft:deep_frozen_ocean",
+    "minecraft:deep_lukewarm_ocean",
+    "minecraft:deep_ocean"
+  ],
+  "spawners": {
+    "type": "alexsmobs:blobfish",
+    "weight": 30,
+    "minCount": 2,
+    "maxCount": 2
+  }
 }

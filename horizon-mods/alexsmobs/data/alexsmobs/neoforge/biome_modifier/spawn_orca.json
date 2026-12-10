@@ -1,0 +1,15 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:cold_ocean",
+    "minecraft:deep_cold_ocean",
+    "minecraft:deep_frozen_ocean",
+    "minecraft:frozen_ocean"
+  ],
+  "spawners": {
+    "type": "alexsmobs:orca",
+    "weight": 2,
+    "minCount": 3,
+    "maxCount": 4
+  }
+}

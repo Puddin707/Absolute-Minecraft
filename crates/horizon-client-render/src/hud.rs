@@ -1858,12 +1858,14 @@ impl HudAtlas {
             for folder in [
                 "entity",
                 "attachable",
+                "item/model",
                 "mob_effect",
                 "particle",
                 "emitter",
                 "gui",
             ] {
-                if (((folder == "entity" || folder == "attachable") && folders.contains(&"entity"))
+                if (((folder == "entity" || folder == "attachable" || folder == "item/model")
+                    && folders.contains(&"entity"))
                     || (folder == "mob_effect" && folders.contains(&"mob_effect")))
                     || ((folder == "particle" || folder == "emitter")
                         && (folders.contains(&"particle") || folders.contains(&folder)))
@@ -2026,7 +2028,10 @@ impl HudAtlas {
                 .flatten();
             (gw <= 1024
                 && (gh <= 512
-                    || (gh <= 1024 && (name.starts_with("entity/") || name.contains(":entity/")))
+                    || (gh <= 1024
+                        && (name.starts_with("entity/")
+                            || name.contains(":entity/")
+                            || name.contains(":item/model/")))
                     || matches!(
                         name.as_str(),
                         "gui/title/background/panorama_0"

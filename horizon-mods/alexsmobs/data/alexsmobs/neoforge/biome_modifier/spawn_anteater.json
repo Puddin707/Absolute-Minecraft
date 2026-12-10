@@ -1,0 +1,13 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:jungle",
+    "minecraft:sparse_jungle"
+  ],
+  "spawners": {
+    "type": "alexsmobs:anteater",
+    "weight": 7,
+    "minCount": 1,
+    "maxCount": 3
+  }
+}

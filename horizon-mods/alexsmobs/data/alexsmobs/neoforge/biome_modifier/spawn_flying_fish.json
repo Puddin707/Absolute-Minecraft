@@ -1,0 +1,13 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:lukewarm_ocean",
+    "minecraft:ocean"
+  ],
+  "spawners": {
+    "type": "alexsmobs:flying_fish",
+    "weight": 8,
+    "minCount": 3,
+    "maxCount": 6
+  }
+}

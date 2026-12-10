@@ -78,17 +78,17 @@ impl CurioSlotKind {
 
     pub(crate) const fn sprite_key(self) -> &'static str {
         match self {
-            Self::Head => "curios:slot/empty_head_slot",
-            Self::Necklace => "curios:slot/empty_necklace_slot",
-            Self::Back => "curios:slot/empty_back_slot",
-            Self::Body => "curios:slot/empty_body_slot",
-            Self::Bracelet => "curios:slot/empty_bracelet_slot",
-            Self::Hands => "curios:slot/empty_hands_slot",
-            Self::Ring => "curios:slot/empty_ring_slot",
-            Self::Belt => "curios:slot/empty_belt_slot",
-            Self::Feet => "curios:slot/empty_feet_slot",
-            Self::Charm => "curios:slot/empty_charm_slot",
-            Self::Curio => "curios:slot/empty_curio_slot",
+            Self::Head => "curios:gui/sprites/slot/empty_head_slot",
+            Self::Necklace => "curios:gui/sprites/slot/empty_necklace_slot",
+            Self::Back => "curios:gui/sprites/slot/empty_back_slot",
+            Self::Body => "curios:gui/sprites/slot/empty_body_slot",
+            Self::Bracelet => "curios:gui/sprites/slot/empty_bracelet_slot",
+            Self::Hands => "curios:gui/sprites/slot/empty_hands_slot",
+            Self::Ring => "curios:gui/sprites/slot/empty_ring_slot",
+            Self::Belt => "curios:gui/sprites/slot/empty_belt_slot",
+            Self::Feet => "curios:gui/sprites/slot/empty_feet_slot",
+            Self::Charm => "curios:gui/sprites/slot/empty_charm_slot",
+            Self::Curio => "curios:gui/sprites/slot/empty_curio_slot",
         }
     }
 

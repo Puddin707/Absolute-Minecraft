@@ -1,0 +1,12 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:warm_ocean"
+  ],
+  "spawners": {
+    "type": "alexsmobs:hammerhead_shark",
+    "weight": 8,
+    "minCount": 2,
+    "maxCount": 3
+  }
+}

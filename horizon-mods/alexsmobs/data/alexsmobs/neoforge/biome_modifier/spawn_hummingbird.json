@@ -1,0 +1,18 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:bamboo_jungle",
+    "minecraft:cherry_grove",
+    "minecraft:flower_forest",
+    "minecraft:jungle",
+    "minecraft:meadow",
+    "minecraft:sparse_jungle",
+    "minecraft:sunflower_plains"
+  ],
+  "spawners": {
+    "type": "alexsmobs:hummingbird",
+    "weight": 19,
+    "minCount": 7,
+    "maxCount": 7
+  }
+}

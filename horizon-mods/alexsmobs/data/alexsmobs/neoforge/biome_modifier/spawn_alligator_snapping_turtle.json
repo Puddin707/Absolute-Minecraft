@@ -1,0 +1,12 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:swamp"
+  ],
+  "spawners": {
+    "type": "alexsmobs:alligator_snapping_turtle",
+    "weight": 20,
+    "minCount": 1,
+    "maxCount": 2
+  }
+}

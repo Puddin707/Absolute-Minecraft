@@ -1,0 +1,13 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:mangrove_swamp",
+    "minecraft:warm_ocean"
+  ],
+  "spawners": {
+    "type": "alexsmobs:mantis_shrimp",
+    "weight": 15,
+    "minCount": 1,
+    "maxCount": 4
+  }
+}

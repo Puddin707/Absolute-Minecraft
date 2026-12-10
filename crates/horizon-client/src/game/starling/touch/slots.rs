@@ -229,6 +229,8 @@ impl Game<'_> {
                         && let Some(p) = self.touch.slots.picked.take()
                     {
                         self.touch_grab(event_loop, id, t.device_id, p);
+                        // `touch_grab` moves `self.cursor` to `p.slot`; restore it to the tapped Curios slot!
+                        self.cursor = (x, y);
                         self.try_click_curios(&batch, false);
                         if self.carried.is_some() {
                             self.touch_slot_click(
@@ -243,6 +245,7 @@ impl Game<'_> {
                         self.touch_unpick(event_loop, id, t.device_id);
                         return true;
                     }
+                    self.cursor = (x, y);
                     if self.try_click_curios(&batch, false) {
                         return true;
                     }
@@ -332,6 +335,7 @@ impl Game<'_> {
                 true
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
+                self.curios_release_mouse();
                 if let Some(spread) = self.touch.slots.spread.take_if(|s| s.finger == t.id) {
                     if t.phase == TouchPhase::Ended {
                         self.touch_spread_end(

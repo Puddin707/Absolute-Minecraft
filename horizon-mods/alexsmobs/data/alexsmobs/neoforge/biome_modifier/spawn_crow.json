@@ -1,24 +1,26 @@
 {
-    "type":  "neoforge:add_spawns",
-    "biomes":  [
-                   "minecraft:plains",
-                   "minecraft:sunflower_plains",
-                   "minecraft:meadow",
-                   "minecraft:forest",
-                   "minecraft:flower_forest",
-                   "minecraft:birch_forest",
-                   "minecraft:old_growth_birch_forest",
-                   "minecraft:dark_forest",
-                   "minecraft:pale_garden",
-                   "minecraft:taiga",
-                   "minecraft:snowy_taiga",
-                   "minecraft:old_growth_pine_taiga",
-                   "minecraft:old_growth_spruce_taiga"
-               ],
-    "spawners":  {
-                     "type":  "alexsmobs:crow",
-                     "weight":  10,
-                     "minCount":  3,
-                     "maxCount":  5
-                 }
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:birch_forest",
+    "minecraft:cherry_grove",
+    "minecraft:dark_forest",
+    "minecraft:flower_forest",
+    "minecraft:forest",
+    "minecraft:grove",
+    "minecraft:meadow",
+    "minecraft:old_growth_birch_forest",
+    "minecraft:old_growth_pine_taiga",
+    "minecraft:old_growth_spruce_taiga",
+    "minecraft:plains",
+    "minecraft:snowy_plains",
+    "minecraft:snowy_taiga",
+    "minecraft:sunflower_plains",
+    "minecraft:taiga"
+  ],
+  "spawners": {
+    "type": "alexsmobs:crow",
+    "weight": 10,
+    "minCount": 3,
+    "maxCount": 5
+  }
 }

@@ -4873,6 +4873,12 @@ impl Game<'_> {
             .unwrap_or(lower_base);
         let upper_state = self
             .with_props(lower_base, &[("half", "upper"), ("seen", "false")])
+            .or_else(|| {
+                self.pack
+                    .assets
+                    .registry
+                    .default_state(&format!("{ws_id}_top"))
+            })
             .unwrap_or(lower_base);
         let ped_state = self.pack.assets.registry.default_state(ped_id);
 

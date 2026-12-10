@@ -1,0 +1,15 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:deep_cold_ocean",
+    "minecraft:deep_frozen_ocean",
+    "minecraft:deep_lukewarm_ocean",
+    "minecraft:deep_ocean"
+  ],
+  "spawners": {
+    "type": "alexsmobs:frilled_shark",
+    "weight": 11,
+    "minCount": 1,
+    "maxCount": 1
+  }
+}

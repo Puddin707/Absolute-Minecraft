@@ -1,0 +1,14 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:jungle",
+    "minecraft:mangrove_swamp",
+    "minecraft:sparse_jungle"
+  ],
+  "spawners": {
+    "type": "alexsmobs:capuchin_monkey",
+    "weight": 28,
+    "minCount": 9,
+    "maxCount": 16
+  }
+}

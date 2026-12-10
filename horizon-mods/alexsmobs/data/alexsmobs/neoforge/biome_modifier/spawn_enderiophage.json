@@ -1,0 +1,12 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:end_midlands"
+  ],
+  "spawners": {
+    "type": "alexsmobs:enderiophage",
+    "weight": 4,
+    "minCount": 2,
+    "maxCount": 2
+  }
+}

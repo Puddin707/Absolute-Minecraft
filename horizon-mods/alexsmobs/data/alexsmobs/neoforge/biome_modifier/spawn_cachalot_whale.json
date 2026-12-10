@@ -1,0 +1,18 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:cold_ocean",
+    "minecraft:deep_cold_ocean",
+    "minecraft:deep_frozen_ocean",
+    "minecraft:deep_lukewarm_ocean",
+    "minecraft:deep_ocean",
+    "minecraft:frozen_ocean",
+    "minecraft:lukewarm_ocean"
+  ],
+  "spawners": {
+    "type": "alexsmobs:cachalot_whale",
+    "weight": 2,
+    "minCount": 1,
+    "maxCount": 2
+  }
+}

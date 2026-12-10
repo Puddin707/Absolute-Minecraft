@@ -1,0 +1,17 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:badlands",
+    "minecraft:eroded_badlands",
+    "minecraft:savanna",
+    "minecraft:savanna_plateau",
+    "minecraft:windswept_savanna",
+    "minecraft:wooded_badlands"
+  ],
+  "spawners": {
+    "type": "alexsmobs:emu",
+    "weight": 20,
+    "minCount": 2,
+    "maxCount": 5
+  }
+}
