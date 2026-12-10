@@ -92,6 +92,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack1.rs",
             "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack2.rs",
             "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack3.rs",
+            "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack4.rs",
             "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs",
             "crates/horizon-client/src/mobs/species.rs",
             "crates/horizon-client/src/mobs/citadel.rs",

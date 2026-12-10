@@ -11,6 +11,8 @@ pub(crate) mod pack1;
 pub(crate) mod pack2;
 #[path = "builtin_alexs_mobs/pack3.rs"]
 pub(crate) mod pack3;
+#[path = "builtin_alexs_mobs/pack4.rs"]
+pub(crate) mod pack4;
 #[path = "builtin_alexs_mobs/systems.rs"]
 pub(crate) mod systems;
 
@@ -2520,6 +2522,7 @@ impl Game<'_> {
         }
         self.tick_pack2();
         self.tick_pack3();
+        self.tick_pack4();
         for (stack, at) in drops {
             self.spawn_item(stack, at, [0.0, 0.15, 0.0], 10);
         }

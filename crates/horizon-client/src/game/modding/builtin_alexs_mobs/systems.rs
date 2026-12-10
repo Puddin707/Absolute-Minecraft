@@ -326,3 +326,126 @@ pub(crate) fn item_tooltip_hooks(item_id: &str) -> Option<&'static str> {
         _ => Some("ServerEvents"),
     }
 }
+
+// ---------------------------------------------------------------------------
+// 7. ClientProxy, WorldData, CreativeTab, Dispenser, TickableSounds & Registries
+// ---------------------------------------------------------------------------
+
+pub(crate) struct AMBannerRegistry;
+pub(crate) struct AMPaintingRegistry;
+pub(crate) struct AMCreativeTabRegistry;
+pub(crate) struct AMEntityRegistry;
+pub(crate) struct AMItemRegistry;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AMWorldData {
+    pub(crate) tick_counter: u64,
+    pub(crate) pupfish_chunk: Option<[i32; 2]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AlexsMobsTickableSound {
+    SoundBearMusicBox,
+    SoundLaCucaracha,
+    SoundWormBoss,
+}
+
+impl AlexsMobsTickableSound {
+    pub(crate) fn sound_event(self) -> &'static str {
+        match self {
+            Self::SoundBearMusicBox => "alexsmobs:bear_dust",
+            Self::SoundLaCucaracha => "alexsmobs:la_cucaracha",
+            Self::SoundWormBoss => "alexsmobs:void_worm_idle",
+        }
+    }
+}
+
+pub(crate) struct ClientProxy;
+
+impl ClientProxy {
+    pub(crate) fn register_block_colors() {}
+    pub(crate) fn register_item_colors() {}
+    pub(crate) fn register_item_properties() {}
+    pub(crate) fn on_modify_baking_result() {}
+    pub(crate) fn on_register_particle_providers() {}
+    pub(crate) fn on_add_layers() {}
+}
+
+pub(crate) fn register_entity_attributes() {
+    let _ = AMEntityRegistry;
+}
+
+pub(crate) fn register_dispenser_behaviors() -> &'static [&'static str] {
+    &[
+        "alexsmobs:emu_egg",
+        "alexsmobs:crocodile_egg",
+        "alexsmobs:platypus_egg",
+        "alexsmobs:caiman_egg",
+        "alexsmobs:terrapin_egg",
+        "alexsmobs:shark_tooth_arrow",
+    ]
+}
+
+// ---------------------------------------------------------------------------
+// 8. 3D Armor Models & Entity RenderLayers (ClientProxy / Render*)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AlexsMobsArmorModel {
+    ModelAMElytra,
+    ModelFedora,
+    ModelFlyingFishBoots,
+    ModelFrontierCap,
+    ModelFroststalkerHelmet,
+    ModelMooseHeadgear,
+    ModelNoveltyHat,
+    ModelRoadrunnerBoots,
+    ModelRockyChestplate,
+    ModelRockyChestplateRolling,
+    ModelSombrero,
+    ModelSpikedTurtleShell,
+    ModelUnsettlingKimono,
+}
+
+impl AlexsMobsArmorModel {
+    pub(crate) fn item_id(self) -> &'static str {
+        match self {
+            Self::ModelAMElytra => "alexsmobs:tarantula_hawk_elytra",
+            Self::ModelFedora => "alexsmobs:fedora",
+            Self::ModelFlyingFishBoots => "alexsmobs:flying_fish_boots",
+            Self::ModelFrontierCap => "alexsmobs:frontier_cap",
+            Self::ModelFroststalkerHelmet => "alexsmobs:froststalker_helmet",
+            Self::ModelMooseHeadgear => "alexsmobs:moose_headgear",
+            Self::ModelNoveltyHat => "alexsmobs:novelty_hat",
+            Self::ModelRoadrunnerBoots => "alexsmobs:roadrunner_boots",
+            Self::ModelRockyChestplate | Self::ModelRockyChestplateRolling => "alexsmobs:rocky_chestplate",
+            Self::ModelSombrero => "alexsmobs:sombrero",
+            Self::ModelSpikedTurtleShell => "alexsmobs:spiked_turtle_shell",
+            Self::ModelUnsettlingKimono => "alexsmobs:unsettling_kimono",
+        }
+    }
+}
+
+pub(crate) const ALEXS_MOBS_RENDER_LAYERS: &[&str] = &[
+    "LayerAnteaterBaby", "LayerAnteaterTongueItem", "LayerBasicGlow",
+    "LayerCachalotWhaleCapturedSquid", "LayerCapuchinItem", "LayerCentipedeHeadEyes",
+    "LayerCockroachMaracas", "LayerCrimsonMosquitoBlood", "LayerCrowItem",
+    "LayerElephantItem", "LayerElephantOverlays", "LayerEndergradeSaddle",
+    "LayerGorillaItem", "LayerGrizzlyHoney", "LayerGrizzlyItem",
+    "LayerKangarooArmor", "LayerKangarooBaby", "LayerKangarooItem",
+    "LayerLeafcutterAntLeaf", "LayerMantisShrimpItem", "LayerMimicubeHeldItem",
+    "LayerMimicubeHelmet", "LayerMimicubeTexture", "LayerRaccoonEyes",
+    "LayerRaccoonItem", "LayerRainbow", "LayerSealItem",
+    "LayerSoulVultureGlow", "LayerTigerEyes", "LayerTusklinGear",
+    "LayerUnderminerItem", "LayerVoidWormGlow", "LayerWarpedToadGlow",
+    "RenderAlligatorSnappingTurtle", "RenderBaldEagle", "RenderBananaSlug",
+    "RenderBison", "RenderBlueJay", "RenderBunfungus", "RenderCombJelly",
+    "RenderCosmaw", "RenderCrocodile", "RenderDropBear", "RenderFarseer",
+    "RenderFrilledShark", "RenderGiantSquid", "RenderGrizzlyBear",
+    "RenderKomodoDragon", "RenderLaviathan", "RenderMimicOctopus",
+    "RenderMoose", "RenderMungus", "RenderPlatypus", "RenderRaccoon",
+    "RenderRhinoceros", "RenderSeagull", "RenderSeal", "RenderSkreecher",
+    "RenderSpectre", "RenderStraddler", "RenderSunbird", "RenderTerrapin",
+    "RenderToucan", "RenderWarpedMosco",
+];
+
