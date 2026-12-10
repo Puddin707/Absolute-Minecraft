@@ -179,6 +179,13 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_carry_on.rs",
         ],
     },
+    "field_guide": {
+        "display_name": "Field Guide",
+        "namespaces": ["fieldguide"],
+        "horizon_mod_dir": None,
+        "java_path": ".local/field-guide-java",
+        "rust_files": [],
+    },
     "jei": {
         "display_name": "Just Enough Items (JEI)",
         "namespaces": ["jei"],
@@ -1045,6 +1052,8 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
         for iv in item_vars:
             for m in re.finditer(rf"\b{re.escape(iv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
                 item_reg_hits.append((m.group(1), m.group(2)))
+        for m in re.finditer(r'registerItem\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+            item_reg_hits.append((m.group(1), m.group(2)))
         if item_vars and not block_vars and not entity_vars and not effect_vars:
             for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
                 item_reg_hits.append((m.group(1), m.group(2)))

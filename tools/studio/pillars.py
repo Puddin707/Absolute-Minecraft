@@ -748,6 +748,8 @@ def extract_universal_pillars(
         "config_entries": [],
         # Pillar 14: Shaders, Post-Process Passes, Dynamic/Colored Lights, Bloom, Shockwaves & Client VFX
         "shader_vfx": [],
+        # Pillar 16: Mod Integrations & Companion Support
+        "mod_integrations": {},
     }
     if not java_root or not java_root.exists():
         return out
@@ -804,8 +806,10 @@ def extract_universal_pillars(
             out["book_entries"].append(rel)
         elif "/guidebook/" in low and low.endswith(".json"):
             out["book_entries"].append(rel)
-        elif "/waystone_runes/" in low or "/punchy_rules/" in low or "/trashslot/" in low or "/atlases/" in low or "/skate_model_mappings/" in low:
+        elif "/waystone_runes/" in low or "/punchy_rules/" in low or "/trashslot/" in low or "/atlases/" in low or "/skate_model_mappings/" in low or "/fieldguide/" in low or ("/structure/" in low and low.endswith(".nbt")):
             out["custom_assets_extra"].append(rel)
+        if "/" in rel and ns and ns not in ns_set and ns not in {"minecraft", "forge", "neoforge", "c", "fabric", "common"}:
+            out["mod_integrations"].setdefault(ns, set()).add("assets")
 
     for rel, fp in data_list:
         parts = rel.split("/")
@@ -831,6 +835,10 @@ def extract_universal_pillars(
         # Skip unrelated test namespaces
         if ns.endswith("-test") or ns == "data":
             continue
+        if "/" in rel and ns and ns not in ns_set and ns not in {"minecraft", "forge", "neoforge", "c", "fabric", "common"}:
+            out["mod_integrations"].setdefault(ns, set()).add("data")
+        if "/fieldguide/" in low and low.endswith(".json"):
+            out["special_data"].append(rel)
 
         # Worldgen / Biome Modifiers / Structures (also capture exact per-mob spawn rules!)
         if "/biome_modifier/" in low and low.endswith(".json"):
@@ -1155,6 +1163,17 @@ def extract_universal_pillars(
                 out["mod_plugins"].append(cls)
         if any(k in code for k in ("appendHoverText(", "ItemTooltipEvent", "addToTooltip(")) and not cls.endswith("Tests"):
             out["tooltip_hooks"].append(cls)
+
+        # 16. Mod Integrations / Companion Support (`isModLoaded`, `compat.<mod>`)
+        for _m_comp in re.finditer(r'(?:isModLoaded|isLoaded)\s*\(\s*"([a-z0-9_]+)"\s*\)', code):
+            _cm = _m_comp.group(1)
+            if _cm not in ns_set and _cm not in {"minecraft", "forge", "neoforge", "fabric", "c"}:
+                out["mod_integrations"].setdefault(_cm, set()).add("code:isModLoaded")
+        _m_pkg = re.search(r"\bpackage\s+[A-Za-z0-9_.]*\.compat\.([a-z0-9_]+)", code)
+        if _m_pkg:
+            _cm = _m_pkg.group(1)
+            if _cm not in ns_set and _cm not in {"minecraft", "forge", "neoforge", "fabric", "c"}:
+                out["mod_integrations"].setdefault(_cm, set()).add("code:compat")
 
         # 14. Shaders, Post-Process Passes, Dynamic/Colored Lights, Bloom, Shockwaves & Client VFX
         out["shader_vfx"].extend(_extract_shader_vfx_from_java(cls, rel_j, code))
@@ -2181,5 +2200,55 @@ def audit_universal_pillars(
                 "detail": ", ".join(_rec_legacy[:8]),
                 "suggestion": "Chuyển `{\"item\": \"...\"}` → `\"...\"` và `{\"tag\": \"...\"}` → `\"#...\"` trong `data/<ns>/recipe/*.json`.",
             })
+
+    # Pillar 16: Mod Integrations & Companion Support (which other mods this mod enhances/supports)
+    _integ_map = pillars.get("mod_integrations") or {}
+    if _integ_map:
+        _horizon_ns: dict[str, str] = {}
+        _hmods_root = repo_root / "horizon-mods"
+        if _hmods_root.is_dir():
+            for _md in _hmods_root.iterdir():
+                if not _md.is_dir():
+                    continue
+                _tp = _md / "horizon-mod.toml"
+                if _tp.is_file():
+                    _tt = _tp.read_text(encoding="utf-8", errors="ignore")
+                    _mi = re.search(r'^\s*id\s*=\s*"([^"]+)"', _tt, re.M)
+                    if _mi:
+                        _horizon_ns[_mi.group(1).lower()] = _md.name
+                    _mn = re.search(r'^\s*namespaces\s*=\s*\[([^\]]*)\]', _tt, re.M)
+                    if _mn:
+                        for _ns_s in re.findall(r'"([^"]+)"', _mn.group(1)):
+                            _horizon_ns[_ns_s.lower()] = _md.name
+                _dd = _md / "data"
+                if _dd.is_dir():
+                    for _nsd in _dd.iterdir():
+                        if _nsd.is_dir() and _nsd.name not in ("minecraft", "forge", "neoforge"):
+                            _horizon_ns.setdefault(_nsd.name.lower(), _md.name)
+        _in_horizon = sorted(m for m in _integ_map if m.lower() in _horizon_ns)
+        _external = sorted(m for m in _integ_map if m.lower() not in _horizon_ns)
+        _wired_h = [m for m in _in_horizon if f"{m.lower()}:" in _rust_non_test or (hdir and ((hdir / "data" / m).is_dir() or (hdir / "assets" / m).is_dir()))]
+        _unwired_h = [m for m in _in_horizon if m not in _wired_h]
+        _bits = [f"{len(_integ_map)} mod tích hợp"]
+        if _in_horizon:
+            _bits.append(f"{len(_in_horizon)} đã có trong Horizon")
+        if _external:
+            _bits.append(f"{len(_external)} mod ngoài")
+        _detail_parts = []
+        if _in_horizon:
+            _detail_parts.append("Bổ trợ mod đã có trong Horizon: " + ", ".join(f"{m} ({_horizon_ns[m.lower()]})" for m in _in_horizon))
+        if _external:
+            _detail_parts.append("Mod ngoài hỗ trợ: " + ", ".join(_external[:14]) + (f" (+{len(_external)-14})" if len(_external) > 14 else ""))
+        _status = "warn" if _unwired_h else ("pass" if _in_horizon else "info")
+        checks.append({
+            "id": "pillar:mod_integrations",
+            "category": "behaviors",
+            "status": _status,
+            "title": f"[Tích hợp & Bổ trợ] Hỗ trợ {len(_integ_map)} mod khác ({len(_in_horizon)} có sẵn trong Horizon: {', '.join(_in_horizon) or 'không'})",
+            "java_val": " · ".join(_bits),
+            "rust_val": f"Đã nối {len(_wired_h)}/{len(_in_horizon)} mod Horizon" if _in_horizon else f"{len(_external)} mod ngoài",
+            "detail": " | ".join(_detail_parts),
+            "suggestion": f"Có thể port thêm gói bổ trợ cho: {', '.join(_unwired_h)}" if _unwired_h else "Các mod tích hợp trong Horizon đã có kết nối.",
+        })
 
     return summary_rows, checks
