@@ -2206,17 +2206,34 @@ def load_unified_model3d(
             gdir = sr / "assets" / ns / "geo"
             if not gdir.is_dir():
                 continue
-            for gf in gdir.rglob("*.json"):
+            for gf in sorted(gdir.rglob("*.json")):
                 gstem = gf.name.replace(".geo.json", "").replace(".json", "").lower()
-                if gstem == entity_id or gstem == entity_id.replace("_", ""):
+                parent_id = gf.parent.name.lower()
+                is_baby_form = (form == "baby")
+                nested_match = (
+                    (parent_id == entity_id or parent_id == entity_id.replace("_", ""))
+                    and (
+                        (is_baby_form and gstem in ("geo_baby", "baby"))
+                        or (not is_baby_form and gstem in ("geo", "model", entity_id))
+                    )
+                )
+                if gstem == entity_id or gstem == entity_id.replace("_", "") or nested_match:
                     try:
                         gdoc = json.loads(gf.read_text("utf-8-sig"))
                         adoc = None
                         adir = sr / "assets" / ns / "animations"
                         if adir.is_dir():
-                            for af in adir.rglob("*.animation.json"):
-                                astem = af.name.replace(".animation.json", "").lower()
-                                if astem == entity_id or astem == gstem:
+                            for af in sorted(adir.rglob("*.json")):
+                                astem = af.name.replace(".animation.json", "").replace(".json", "").lower()
+                                ap_id = af.parent.name.lower()
+                                anim_nested = (
+                                    (ap_id == entity_id or ap_id == entity_id.replace("_", ""))
+                                    and (
+                                        (is_baby_form and astem in ("animation_baby", "baby"))
+                                        or (not is_baby_form and astem in ("animation", "animations", entity_id))
+                                    )
+                                )
+                                if astem == entity_id or astem == gstem or anim_nested:
                                     adoc = json.loads(af.read_text("utf-8-sig"))
                                     break
                         return _finalize(_geckolib_to_unified(gdoc, adoc), "geckolib")

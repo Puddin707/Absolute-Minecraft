@@ -188,6 +188,13 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_field_guide.rs",
         ],
     },
+    "dawnera": {
+        "display_name": "The Dawn Era",
+        "namespaces": ["dawnera"],
+        "horizon_mod_dir": None,
+        "java_path": ".local/dawn-era-java/extracted",
+        "rust_files": [],
+    },
     "jei": {
         "display_name": "Just Enough Items (JEI)",
         "namespaces": ["jei"],
@@ -782,7 +789,7 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                 groups[grp] = groups.get(grp, 0) + 1
                 if "$" not in name:
                     if (
-                        re.search(r"(Blocks|Items|EntityTypes|MobEffects|SoundEvents|Particles|ArmorMaterials)$", name)
+                        re.search(r"(Blocks|Items|EntityTypes|Entities|MobEffects|SoundEvents|Particles|ArmorMaterials)$", name)
                         or re.search(r"(MobEffect|Effect)[A-Z]", name)
                         or name.endswith((
                             "ArmorItem", "WeaponItem", "MaceItem", "ScytheItem", "ClawsItem",
@@ -865,6 +872,34 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                         and f"item.{ns_part}.{iid}" in lang_en
                     ):
                         blueprint["items"][iid] = {"class": "models/item"}
+        # Enrich entities, items, and mob_effects from lang_en + asset folders (for compiled mods without javap)
+        for lk in lang_en:
+            for _ns in ns_list:
+                _ep = f"entity.{_ns}."
+                if lk.startswith(_ep):
+                    _eid = lk[len(_ep):]
+                    if re.match(r"^[a-z0-9_]+$", _eid) and _eid not in blueprint["entities"]:
+                        blueprint["entities"][_eid] = {"class": "lang_en"}
+                _ip = f"item.{_ns}."
+                if lk.startswith(_ip):
+                    _iid = lk[len(_ip):]
+                    if re.match(r"^[a-z0-9_]+$", _iid) and _iid not in blueprint["items"] and _iid not in blueprint["blocks"]:
+                        blueprint["items"][_iid] = {"class": "lang_en"}
+                _mp = f"effect.{_ns}."
+                if lk.startswith(_mp):
+                    _mid = lk[len(_mp):]
+                    if re.match(r"^[a-z0-9_]+$", _mid) and _mid not in blueprint["mob_effects"]:
+                        blueprint["mob_effects"][_mid] = {"class": "lang_en"}
+        for af in blueprint.get("asset_files") or []:
+            if "/geo/entity/" in af and af.endswith(".json"):
+                _tail = af.split("/geo/entity/", 1)[1]
+                _eid = _tail.split("/", 1)[0]
+                if "/" in _tail and re.match(r"^[a-z0-9_]+$", _eid) and _eid not in blueprint["entities"]:
+                    blueprint["entities"][_eid] = {"class": "geckolib_geo"}
+            elif "/textures/mob_effect/" in af and af.endswith(".png"):
+                _mid = Path(af).stem
+                if re.match(r"^[a-z0-9_]+$", _mid) and _mid not in blueprint["mob_effects"]:
+                    blueprint["mob_effects"][_mid] = {"class": "mob_effect_tex"}
         if not blueprint["registered_entities"] and blueprint["entities"]:
             blueprint["registered_entities"] = sorted(
                 k for k in blueprint["entities"] if re.match(r"^[a-z0-9_]+$", k) and not k.endswith("_part")
@@ -1295,7 +1330,7 @@ def _parse_java_bytecode_facts(dis: dict[Path, str], bp: dict[str, Any], work_ro
     weapon DEFAULT_STATS, item rarity, block strength/light) and behavioral methods from javap output.
     Runs in two passes so individual subclasses are parsed before registry classes map their IDs."""
     items_list = list(dis.items())
-    registry_suffixes = ("MobEffects", "Items", "EntityTypes", "Blocks")
+    registry_suffixes = ("MobEffects", "Items", "EntityTypes", "Entities", "Blocks")
     pass1 = [(cf, code) for cf, code in items_list if not cf.stem.endswith(registry_suffixes)]
     pass2 = [(cf, code) for cf, code in items_list if cf.stem.endswith(registry_suffixes)]
 
@@ -1431,8 +1466,8 @@ def _parse_java_bytecode_facts(dis: dict[Path, str], bp: dict[str, Any], work_ro
                                 "creative_no_break": True,
                             }
 
-        # --- E. ADEntityTypes: sized(w, h), fireImmune() ---
-        if cls.endswith("EntityTypes"):
+        # --- E. ADEntityTypes / TDEEntities: sized(w, h), fireImmune() ---
+        if cls.endswith(("EntityTypes", "Entities")):
             lambdas: dict[str, dict[str, Any]] = {}
             for m in re.finditer(r"private static .*?(lambda\$static\$\d+)\([^)]*\);\s*Code:(.*?)(?=\n\s*\n)", code, re.S):
                 lname, lbody = m.group(1), m.group(2)
