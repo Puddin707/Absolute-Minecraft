@@ -182,9 +182,11 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
     "field_guide": {
         "display_name": "Field Guide",
         "namespaces": ["fieldguide"],
-        "horizon_mod_dir": None,
+        "horizon_mod_dir": "horizon-mods/fieldguide",
         "java_path": ".local/field-guide-java",
-        "rust_files": [],
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_field_guide.rs",
+        ],
     },
     "jei": {
         "display_name": "Just Enough Items (JEI)",

@@ -1,0 +1,30 @@
+{
+  "parent": "fieldguide:first_discovery",
+  "display": {
+    "icon": {
+      "count": 1,
+      "id": "minecraft:zombie_head"
+    },
+    "title": {
+      "translate": "advancements.fieldguide.monster_hunter.title"
+    },
+    "description": {
+      "translate": "advancements.fieldguide.monster_hunter.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "complete": {
+      "trigger": "fieldguide:category_completed",
+      "conditions": {
+        "category": "fieldguide:monsters"
+      }
+    }
+  },
+  "rewards": {
+    "experience": 100
+  }
+}

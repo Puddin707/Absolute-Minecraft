@@ -1,0 +1,119 @@
+{
+  "replace": false,
+  "removals": [
+    {
+      "entry": "minecraft:wolf#ashen",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#black",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#chestnut",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#pale",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#rusty",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#snowy",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#spotted",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#striped",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#woods",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:gray",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:horizon",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:ombre",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:tawny",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:timber",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:bush",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:cream",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:golden",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:maned",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:masked",
+      "value": [
+        "autumnity:maple_forest"
+      ]
+    }
+  ]
+}

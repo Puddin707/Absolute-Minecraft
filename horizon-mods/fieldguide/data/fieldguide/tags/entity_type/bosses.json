@@ -1,0 +1,676 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "#c:bosses",
+      "required": false
+    },
+    {
+      "id": "#forge:bosses",
+      "required": false
+    },
+    "minecraft:wither",
+    "minecraft:ender_dragon",
+    "minecraft:elder_guardian",
+    {
+      "id": "bosses_of_mass_destruction:void_blossom",
+      "required": false
+    },
+    {
+      "id": "bosses_of_mass_destruction:lich",
+      "required": false
+    },
+    {
+      "id": "bosses_of_mass_destruction:obsidilith",
+      "required": false
+    },
+    {
+      "id": "bosses_of_mass_destruction:gauntlet",
+      "required": false
+    },
+    {
+      "id": "cataclysm:ignis",
+      "required": false
+    },
+    {
+      "id": "cataclysm:ancient_remnant",
+      "required": false
+    },
+    {
+      "id": "cataclysm:netherite_monstrosity",
+      "required": false
+    },
+    {
+      "id": "cataclysm:the_harbinger",
+      "required": false
+    },
+    {
+      "id": "cataclysm:the_leviathan",
+      "required": false
+    },
+    {
+      "id": "cataclysm:scylla",
+      "required": false
+    },
+    {
+      "id": "cataclysm:maledictus",
+      "required": false
+    },
+    {
+      "id": "cataclysm:ender_guardian",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:dead_king",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:fire_boss",
+      "required": false
+    },
+    {
+      "id": "unusualend:endstone_golem",
+      "required": false
+    },
+    {
+      "id": "block_factorys_bosses:sandworm",
+      "required": false
+    },
+    {
+      "id": "block_factorys_bosses:yeti",
+      "required": false
+    },
+    {
+      "id": "block_factorys_bosses:underworld_knight",
+      "required": false
+    },
+    {
+      "id": "block_factorys_bosses:infernal_dragon",
+      "required": false
+    },
+    {
+      "id": "minecells:concierge",
+      "required": false
+    },
+    {
+      "id": "minecells:conjunctivius",
+      "required": false
+    },
+    {
+      "id": "aquamirae:captain_cornelia",
+      "required": false
+    },
+    {
+      "id": "aquamirae:eel",
+      "required": false
+    },
+    {
+      "id": "born_in_chaos_v1:lord_pumpkinhead",
+      "required": false
+    },
+    {
+      "id": "fdbosses:malkuth",
+      "required": false
+    },
+    {
+      "id": "fdbosses:chesed",
+      "required": false
+    },
+    {
+      "id": "fdbosses:geburah",
+      "required": false
+    },
+    {
+      "id": "mowziesmobs:frostmaw",
+      "required": false
+    },
+    {
+      "id": "mowziesmobs:umvuthi",
+      "required": false
+    },
+    {
+      "id": "mowziesmobs:ferrous_wroughtnaut",
+      "required": false
+    },
+    {
+      "id": "mowziesmobs:sculptor",
+      "required": false
+    },
+    {
+      "id": "soulsweapons:draugr_boss",
+      "required": false
+    },
+    {
+      "id": "soulsweapons:night_shade",
+      "required": false
+    },
+    {
+      "id": "soulsweapons:returning_knight",
+      "required": false
+    },
+    {
+      "id": "soulsweapons:accursed_lord_boss",
+      "required": false
+    },
+    {
+      "id": "soulsweapons:day_stalker",
+      "required": false
+    },
+    {
+      "id": "soulsweapons:night_prowler",
+      "required": false
+    },
+    {
+      "id": "soulsweapons:chaos_monarch",
+      "required": false
+    },
+    {
+      "id": "soulsweapons:moonknight",
+      "required": false
+    },
+    {
+      "id": "eeeabsmobs:corpse_warlock",
+      "required": false
+    },
+    {
+      "id": "eeeabsmobs:nameless_guardian",
+      "required": false
+    },
+    {
+      "id": "call_of_yucutan:ah_puch",
+      "required": false
+    },
+    {
+      "id": "call_of_yucutan:kukulkan",
+      "required": false
+    },
+    {
+      "id": "alexsmobs:void_worm",
+      "required": false
+    },
+    {
+      "id": "alexsmobs:warped_mosco",
+      "required": false
+    },
+    {
+      "id": "alexscaves:luxtructosaurus",
+      "required": false
+    },
+    {
+      "id": "witherstormmod:wither_storm",
+      "required": false
+    },
+    {
+      "id": "witherstormmod:withered_symbiont",
+      "required": false
+    },
+    {
+      "id": "dungeonnowloading:chaos_spawner",
+      "required": false
+    },
+    {
+      "id": "dungeonnowloading:fairkeeper_boros",
+      "required": false
+    },
+    {
+      "id": "dungeonnowloading:fairkeeper_ouros",
+      "required": false
+    },
+    {
+      "id": "aether:slider",
+      "required": false
+    },
+    {
+      "id": "aether:valkyrie_queen",
+      "required": false
+    },
+    {
+      "id": "aether:sun_spirit",
+      "required": false
+    },
+    {
+      "id": "lost_aether_content:aerwhale_king",
+      "required": false
+    },
+    {
+      "id": "deep_aether:eots_controller",
+      "required": false
+    },
+    {
+      "id": "terramity:gob",
+      "required": false
+    },
+    {
+      "id": "terramity:super_sniffer",
+      "required": false
+    },
+    {
+      "id": "terramity:trial_guardian",
+      "required": false
+    },
+    {
+      "id": "terramity:virtue",
+      "required": false
+    },
+    {
+      "id": "terramity:gundalf",
+      "required": false
+    },
+    {
+      "id": "terramity:ultra_sniffer",
+      "required": false
+    },
+    {
+      "id": "hs_bosses:sand_warrior",
+      "required": false
+    },
+    {
+      "id": "wraithon:wraithon",
+      "required": false
+    },
+    {
+      "id": "goety:apostle",
+      "required": false
+    },
+    {
+      "id": "goety:vizier",
+      "required": false
+    },
+    {
+      "id": "goety:ender_keeper",
+      "required": false
+    },
+    {
+      "id": "goety:hostile_redstone_monstrosity",
+      "required": false
+    },
+    {
+      "id": "adventurez:blackstone_golem",
+      "required": false
+    },
+    {
+      "id": "adventurez:the_eye",
+      "required": false
+    },
+    {
+      "id": "adventurez:void_shadow",
+      "required": false
+    },
+    {
+      "id": "twilightforest:naga",
+      "required": false
+    },
+    {
+      "id": "twilightforest:lich",
+      "required": false
+    },
+    {
+      "id": "twilightforest:minoshroom",
+      "required": false
+    },
+    {
+      "id": "twilightforest:hydra",
+      "required": false
+    },
+    {
+      "id": "twilightforest:knight_phantom",
+      "required": false
+    },
+    {
+      "id": "twilightforest:ur_ghast",
+      "required": false
+    },
+    {
+      "id": "twilightforest:alpha_yeti",
+      "required": false
+    },
+    {
+      "id": "twilightforest:snow_queen",
+      "required": false
+    },
+    {
+      "id": "callfromthedepth_:agonysoul",
+      "required": false
+    },
+    {
+      "id": "callfromthedepth_:injured_ancient_guard",
+      "required": false
+    },
+    {
+      "id": "callfromthedepth_:deepdarkestspawn",
+      "required": false
+    },
+    {
+      "id": "ars_nouveau:wilden_boss",
+      "required": false
+    },
+    {
+      "id": "traveloptics:the_nightwarden",
+      "required": false
+    },
+    {
+      "id": "darkdoppelganger:dark_doppelganger",
+      "required": false
+    },
+    {
+      "id": "terra_entity:king_slime",
+      "required": false
+    },
+    {
+      "id": "terra_entity:eye_of_cthulhu",
+      "required": false
+    },
+    {
+      "id": "terra_entity:eater_of_worlds",
+      "required": false
+    },
+    {
+      "id": "terra_entity:brain_of_cthulhu",
+      "required": false
+    },
+    {
+      "id": "terra_entity:queen_bee",
+      "required": false
+    },
+    {
+      "id": "terra_entity:skeletron",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:cloud_golem",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:lava_eater",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:frostbitten_golem",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:shulker_mimic",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:dune_sentinel",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:ancient_guardian",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:overgrown_colossus",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:withered_abomination",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:posessed_paladin",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:skeletosaurus",
+      "required": false
+    },
+    {
+      "id": "legendary_monsters:endersent",
+      "required": false
+    },
+    {
+      "id": "illagerinvasion:invoker",
+      "required": false
+    },
+    {
+      "id": "graveyard:lich",
+      "required": false
+    },
+    {
+      "id": "mofus_better_end_:endermite_queen",
+      "required": false
+    },
+    {
+      "id": "mofus_better_end_:eye_guardian",
+      "required": false
+    },
+    {
+      "id": "mofus_better_end_:forgotten_litch",
+      "required": false
+    },
+    {
+      "id": "mofus_better_end_:reborn_litch",
+      "required": false
+    },
+    {
+      "id": "dungeons_and_combat:sunleia",
+      "required": false
+    },
+    {
+      "id": "dungeons_and_combat:kamath",
+      "required": false
+    },
+    {
+      "id": "rediscovered:red_dragon",
+      "required": false
+    },
+    {
+      "id": "deeperdarker:stalker",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:the_iron_colossus",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:the_gobelin_lord",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:arion_tyrantofthe_emerald_wrath_ravager",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:eldoraththe_ancient_builder",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:zoranththe_forgotten_one",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:elvenite_paladin",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:vaedricthe_fallen_wanderer",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:bringer_of_doom",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:the_discord",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:sanghor_lord_of_blood",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:zoranth_newborn_of_the_zenith",
+      "required": false
+    },
+    {
+      "id": "armageddon_mod:nyxaris_the_veil_of_oblivion",
+      "required": false
+    },
+    {
+      "id": "illageandspillage:magispeller",
+      "required": false
+    },
+    {
+      "id": "illageandspillage:spiritcaller",
+      "required": false
+    },
+    {
+      "id": "illageandspillage:freakager",
+      "required": false
+    },
+    {
+      "id": "blue_skies:summoner",
+      "required": false
+    },
+    {
+      "id": "blue_skies:alchemist",
+      "required": false
+    },
+    {
+      "id": "blue_skies:starlit_crusher",
+      "required": false
+    },
+    {
+      "id": "blue_skies:arachnarch",
+      "required": false
+    },
+    {
+      "id": "remnant_bosses:ossukage",
+      "required": false
+    },
+    {
+      "id": "ancient_elements:ancient_elemental",
+      "required": false
+    },
+    {
+      "id": "conjurer_illager:conjurer",
+      "required": false
+    },
+    {
+      "id": "sleepy_hollows:horseman",
+      "required": false
+    },
+    {
+      "id": "galosphere:berserker",
+      "required": false
+    },
+    {
+      "id": "knightquest:netherman",
+      "required": false
+    },
+    {
+      "id": "companions:sacred_pontiff",
+      "required": false
+    },
+    {
+      "id": "wetlands:elder_gear_golem",
+      "required": false
+    },
+    {
+      "id": "goety:crone",
+      "required": false
+    },
+    {
+      "id": "goety:endersent",
+      "required": false
+    },
+    {
+      "id": "goety:brood_mother",
+      "required": false
+    },
+    {
+      "id": "goety:hostile_redstone_golem",
+      "required": false
+    },
+    {
+      "id": "goety:wither_necromancer",
+      "required": false
+    },
+    {
+      "id": "goety:minister",
+      "required": false
+    },
+    {
+      "id": "goety:wight",
+      "required": false
+    },
+    {
+      "id": "goety:skull_lord",
+      "required": false
+    },
+    {
+      "id": "monsterexpansion:rhyza",
+      "required": false
+    },
+    {
+      "id": "monsterexpansion:skrythe",
+      "required": false
+    },
+    {
+      "id": "monsterexpansion:leivekilth",
+      "required": false
+    },
+    {
+      "id": "mutantmonsters:mutant_zombie",
+      "required": false
+    },
+    {
+      "id": "mutantmonsters:mutant_skeleton",
+      "required": false
+    },
+    {
+      "id": "mutantmonsters:mutant_creeper",
+      "required": false
+    },
+    {
+      "id": "mutantmonsters:mutant_enderman",
+      "required": false
+    },
+    {
+      "id": "arthropocolypse:behemoth_desert_spider",
+      "required": false
+    },
+    {
+      "id": "frostiful:frostologer",
+      "required": false
+    },
+    {
+      "id": "mutantmore:mutant_jungle_zombie",
+      "required": false
+    },
+    {
+      "id": "mutantmore:mutant_frozen_zombie",
+      "required": false
+    },
+    {
+      "id": "mutantmore:mutant_hoglin",
+      "required": false
+    },
+    {
+      "id": "mutantmore:mutant_husk",
+      "required": false
+    },
+    {
+      "id": "mutantmore:mutant_wither_skeleton",
+      "required": false
+    },
+    {
+      "id": "mutantmore:mutant_blaze",
+      "required": false
+    },
+    {
+      "id": "mutantmore:mutant_shulker",
+      "required": false
+    },
+    {
+      "id": "friendsandfoes:wildfire",
+      "required": false
+    },
+    {
+      "id": "mythsandlegends:black_charro",
+      "required": false
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+    "neoforge:conditions": [
+        {
+            "type": "neoforge:item_exists",
+            "item": "fieldguide:field_guide"
+        }
+    ],
+    "fabric:load_conditions": [
+        {
+            "condition": "fabric:registry_contains",
+            "registry": "minecraft:item",
+            "values": [
+                "fieldguide:field_guide"
+            ]
+        }
+    ],
+    "condition": {
+        "type": "nomansland:item_conditional",
+        "items": "fieldguide:field_guide"
+    },
+    "weight": 2,
+    "text": "Ooh!// A little book of discoveries./\nEvery leaf and creature,/ lovingly documented./\nAn honor it would be/ to lend my voice to its pages, wisdom printed for inquisitive eyes..."
+}

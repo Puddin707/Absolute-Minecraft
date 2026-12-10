@@ -1,0 +1,49 @@
+{
+  "sort_index": 2,
+  "icon": "fieldguide:textures/gui/icons/azalea.png",
+  "group_by": [
+    "tree",
+    "leaves",
+    "azalea",
+    "sapling",
+    "#small_flowers",
+    "#tall_flowers",
+    "#flowers",
+    "petal",
+    "blossom",
+    "flower",
+    "mushroom",
+    "fungus",
+    "shroom",
+    "grass",
+    "bush",
+    "shrub",
+    "vine",
+    "#replaceable",
+    "#crops",
+    "crops",
+    "berry",
+    "berries",
+    "pumpkin",
+    "melon",
+    "#coral",
+    "sea pickle",
+    "kelp",
+    "lily pad",
+    "drip leaf"
+  ],
+  "contents": [
+    {
+      "type": "entry",
+      "id": "minecraft:poplar_sapling"
+    },
+    {
+      "type": "auto_populate",
+      "strategy": "plants"
+    },
+    {
+      "type": "auto_populate",
+      "strategy": "trees"
+    }
+  ]
+}

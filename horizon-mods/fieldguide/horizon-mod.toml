@@ -1,0 +1,7 @@
+id = "fieldguide"
+name = "Field Guide"
+version = "1.0.0"
+api = "0.2"
+side = "both"
+namespaces = ["alexsmobs", "atmospheric", "autumnity", "biomesoplenty", "bloomingnature", "caverns_and_chasms", "cobblemon", "crittersandcompanions", "environmental", "farmersdelight", "neapolitan", "neolithic", "nomansland", "quark", "supplementaries", "windswept"]
+capabilities = ["registries"]

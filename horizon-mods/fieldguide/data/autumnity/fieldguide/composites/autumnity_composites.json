@@ -1,0 +1,52 @@
+{
+  "values": [
+    {
+      "id": "autumnity:maple_sapling",
+      "structure_nbt": "autumnity:maple_tree",
+      "components": [
+        "autumnity:maple_log",
+        "autumnity:maple_leaves"
+      ]
+    },
+    {
+      "id": "autumnity:red_maple_sapling",
+      "structure_nbt": "autumnity:maple_tree_red",
+      "components": [
+        "autumnity:maple_log",
+        "autumnity:red_maple_leaves"
+      ]
+    },
+    {
+      "id": "autumnity:orange_maple_sapling",
+      "structure_nbt": "autumnity:maple_tree_orange",
+      "components": [
+        "autumnity:maple_log",
+        "autumnity:orange_maple_leaves"
+      ]
+    },
+    {
+      "id": "autumnity:yellow_maple_sapling",
+      "structure_nbt": "autumnity:maple_tree_yellow",
+      "components": [
+        "autumnity:maple_log",
+        "autumnity:yellow_maple_leaves"
+      ]
+    },
+    {
+      "id": "autumnity:large_pumpkin_slice",
+      "components": [
+        "autumnity:large_pumpkin_slice"
+      ],
+      "render": [
+        "0,0,0|autumnity:large_pumpkin_slice|facing=north,half=bottom",
+        "0,0,1|autumnity:large_pumpkin_slice|facing=west,half=bottom",
+        "1,0,1|autumnity:large_pumpkin_slice|facing=south,half=bottom",
+        "1,0,0|autumnity:large_pumpkin_slice|facing=east,half=bottom",
+        "0,1,0|autumnity:large_pumpkin_slice|facing=north,half=top",
+        "0,1,1|autumnity:large_pumpkin_slice|facing=west,half=top",
+        "1,1,1|autumnity:large_pumpkin_slice|facing=south,half=top",
+        "1,1,0|autumnity:large_pumpkin_slice|facing=east,half=top"
+      ]
+    }
+  ]
+}

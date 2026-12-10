@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "fieldguide:lens",
+      "required": false
+    },
+    {
+      "id": "caverns_and_chasms:monocle",
+      "required": false
+    }
+  ]
+}

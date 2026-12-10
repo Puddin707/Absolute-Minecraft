@@ -1,0 +1,247 @@
+{
+  "replace": false,
+  "removals": [
+    {
+      "entry": "minecraft:wolf#ashen",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#black",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#chestnut",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#pale",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#rusty",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#snowy",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#spotted",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#striped",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#woods",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:gray",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:horizon",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:ombre",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:tawny",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#environmental:timber",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:bush",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:cream",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:golden",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:maned",
+      "value": [
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:kousa_jungle",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    },
+    {
+      "entry": "minecraft:wolf#atmospheric:masked",
+      "value": [
+        "atmospheric:sparse_rainforest",
+        "atmospheric:hot_springs",
+        "atmospheric:sparse_rainforest_basin",
+        "atmospheric:aspen_parkland",
+        "atmospheric:rainforest_basin",
+        "atmospheric:rainforest",
+        "atmospheric:laurel_forest"
+      ]
+    }
+  ]
+}

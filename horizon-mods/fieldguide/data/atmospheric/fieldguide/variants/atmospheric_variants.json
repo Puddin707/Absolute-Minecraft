@@ -1,0 +1,56 @@
+{
+  "replace": false,
+  "entries": [
+    {
+      "id": "minecraft:wolf",
+      "variants": [
+        {
+          "id": "atmospheric:cream",
+          "nbt": "{variant: \"atmospheric:cream\"}"
+        },
+        {
+          "id": "atmospheric:bush",
+          "nbt": "{variant: \"atmospheric:bush\"}"
+        },
+        {
+          "id": "atmospheric:golden",
+          "nbt": "{variant: \"atmospheric:golden\"}"
+        },
+        {
+          "id": "atmospheric:maned",
+          "nbt": "{variant: \"atmospheric:maned\"}"
+        },
+        {
+          "id": "atmospheric:masked",
+          "nbt": "{variant: \"atmospheric:masked\"}"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:camel",
+      "variants": [
+        {
+          "id": "atmospheric:desert",
+          "nbt": "{variant: \"atmospheric:desert\"}"
+        },
+        {
+          "id": "atmospheric:arid",
+          "nbt": "{variant: \"atmospheric:arid\"}"
+        },
+        {
+          "id": "atmospheric:hybrid",
+          "nbt": "{variant: \"atmospheric:hybrid\"}"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:rabbit",
+      "variants": [
+        {
+          "id": "atmospheric:yellow",
+          "nbt": "{RabbitType:1337}"
+        }
+      ]
+    }
+  ]
+}

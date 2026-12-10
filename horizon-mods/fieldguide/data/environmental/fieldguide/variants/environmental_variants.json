@@ -1,0 +1,60 @@
+{
+  "replace": false,
+  "entries": [
+    {
+      "id": "environmental:deer",
+      "variants": [
+        {
+          "id": "environmental:gray",
+          "nbt": "{variant: \"environmental:gray\"}"
+        },
+        {
+          "id": "environmental:chestnut",
+          "nbt": "{variant: \"environmental:chestnut\"}"
+        },
+        {
+          "id": "environmental:creamy",
+          "nbt": "{variant: \"environmental:creamy\"}"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wolf",
+      "variants": [
+        {
+          "id": "environmental:gray",
+          "nbt": "{variant: \"environmental:gray\"}"
+        },
+        {
+          "id": "environmental:horizon",
+          "nbt": "{variant: \"environmental:horizon\"}"
+        },
+        {
+          "id": "environmental:ombre",
+          "nbt": "{variant: \"environmental:ombre\"}"
+        },
+        {
+          "id": "environmental:tawny",
+          "nbt": "{variant: \"environmental:tawny\"}"
+        },
+        {
+          "id": "environmental:timber",
+          "nbt": "{variant: \"environmental:timber\"}"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:rabbit",
+      "variants": [
+        {
+          "id": "environmental:gray",
+          "nbt": "{RabbitType:9416}"
+        },
+        {
+          "id": "environmental:muddy",
+          "nbt": "{RabbitType:9415}"
+        }
+      ]
+    }
+  ]
+}
