@@ -1,6 +1,3 @@
 {
-  "template": "minecraft:stone",
-  "properties": {
-    "class": "blockstates"
-  }
+  "template": "minecraft:stone"
 }

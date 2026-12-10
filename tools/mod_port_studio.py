@@ -1946,8 +1946,8 @@ def scan_mod_paths(
     # Compare Java asset/data files vs Horizon
     coverage_pillars: list[dict[str, Any]] = []
     if blueprint:
-        # Skip files with characters forbidden by Horizon's content fence (e.g. `'` in devil's_hole_pupfish.txt)
-        missing_assets = [f for f in sorted(blueprint["asset_files"]) if f not in horizon_asset_files and "'" not in f]
+        # Skip files forbidden by Horizon's content fence (e.g. `'` in devil's_hole_pupfish.txt, or root assets/pepe.jpg without namespace)
+        missing_assets = [f for f in sorted(blueprint["asset_files"]) if f not in horizon_asset_files and "'" not in f and "/" in f]
         missing_data = []
         for f in sorted(blueprint["data_files"]):
             if f in horizon_data_files:
