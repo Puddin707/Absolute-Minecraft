@@ -3373,3 +3373,101 @@ pub(crate) mod relics_java_parity {
         ("Unload", "ClientScheduler"),
     ];
 }
+
+/// Registers 3D Curio wearable models for Relics & Reliquified Artifacts into `horizon_client::mobs::render`.
+pub(crate) fn ensure_relics_wearables_registered() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        use horizon_client::mobs::render::{
+            CurioAnim, CurioAttach, CurioBox, CurioCondition, CurioPartSpec, CurioPass,
+            CurioSlot, CurioWearableDef, compile_curio_part, register_curio_wearable,
+        };
+        use std::borrow::Cow;
+        use std::sync::Arc;
+
+        let make_pass = |attach: CurioAttach, tex: &'static str, flawless_tex: Option<&'static str>, origin: [f32; 3], dims: [f32; 3], inflate: f32| {
+            let spec = CurioPartSpec {
+                name: "main",
+                pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                boxes: vec![CurioBox {
+                    origin,
+                    dims,
+                    uv: [0.0, 0.0],
+                    inflate: [inflate, inflate, inflate],
+                    mirror: false,
+                }],
+                children: Vec::new(),
+            };
+            CurioPass {
+                attach,
+                part: Arc::new(compile_curio_part([64.0, 64.0], &spec)),
+                texture: Cow::Borrowed(tex),
+                flawless_texture: flawless_tex.map(Cow::Borrowed),
+                color: u32::MAX,
+                full_bright: false,
+                translucent: false,
+                cull_back: true,
+                anim: CurioAnim::None,
+                condition: CurioCondition::default(),
+            }
+        };
+
+        let head_relics: &[(&str, &'static str, Option<&'static str>)] = &[
+            ("relics:chef_hat", "relics:item/model/chef_hat", Some("relics:item/model/chef_hat_flawless")),
+            ("relics:piglin_mask", "relics:item/model/piglin_mask", Some("relics:item/model/piglin_mask_flawless")),
+        ];
+        for &(id, tex, ftex) in head_relics {
+            register_curio_wearable(
+                id,
+                CurioWearableDef {
+                    slot: CurioSlot::Head,
+                    hide_when_invisible: true,
+                    passes: vec![make_pass(CurioAttach::Head, tex, ftex, [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], 0.55)],
+                },
+            );
+        }
+
+        let body_relics: &[(&str, CurioSlot, &'static str, Option<&'static str>)] = &[
+            ("relics:astral_satchel", CurioSlot::Back, "relics:item/model/astral_satchel", Some("relics:item/model/astral_satchel_flawless")),
+            ("relics:ghostly_mantle", CurioSlot::Back, "relics:item/model/ghostly_mantle", Some("relics:item/model/ghostly_mantle_flawless")),
+            ("relics:glitchy_mantle", CurioSlot::Back, "relics:item/model/glitchy_mantle", Some("relics:item/model/glitchy_mantle_flawless")),
+            ("relics:leafy_mantle", CurioSlot::Back, "relics:item/model/leafy_mantle", Some("relics:item/model/leafy_mantle_flawless")),
+            ("relics:midnight_mantle", CurioSlot::Back, "relics:item/model/midnight_mantle", Some("relics:item/model/midnight_mantle_flawless")),
+            ("relics:hunting_belt", CurioSlot::Belt, "relics:item/model/hunting_belt", Some("relics:item/model/hunting_belt_flawless")),
+            ("relics:kinetic_belt", CurioSlot::Belt, "relics:item/model/kinetic_belt", Some("relics:item/model/kinetic_belt_flawless")),
+            ("relics:jellyfish_necklace", CurioSlot::Necklace, "relics:item/model/jellyfish_necklace", Some("relics:item/model/jellyfish_necklace_flawless")),
+            ("relics:reflective_necklace", CurioSlot::Necklace, "relics:item/model/reflective_necklace", Some("relics:item/model/reflective_necklace_flawless")),
+            ("relics:experience_disperser", CurioSlot::Charm, "relics:item/model/experience_disperser", Some("relics:item/model/experience_disperser_flawless")),
+            ("ramcompat:frost_robe", CurioSlot::Back, "relics:item/model/ghostly_mantle", None),
+        ];
+        for &(id, slot, tex, ftex) in body_relics {
+            register_curio_wearable(
+                id,
+                CurioWearableDef {
+                    slot,
+                    hide_when_invisible: true,
+                    passes: vec![make_pass(CurioAttach::Body, tex, ftex, [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], 0.4)],
+                },
+            );
+        }
+
+        let feet_relics: &[(&str, &'static str, Option<&'static str>)] = &[
+            ("relics:cut_glass_boot", "relics:item/model/cut_glass_boot", Some("relics:item/model/cut_glass_boot_flawless")),
+            ("relics:roller_skate", "relics:item/model/roller_skate", Some("relics:item/model/roller_skate_flawless")),
+            ("relics:springy_boot", "relics:item/model/springy_boot", Some("relics:item/model/springy_boot_flawless")),
+        ];
+        for &(id, tex, ftex) in feet_relics {
+            register_curio_wearable(
+                id,
+                CurioWearableDef {
+                    slot: CurioSlot::Feet,
+                    hide_when_invisible: true,
+                    passes: vec![
+                        make_pass(CurioAttach::RightLeg, tex, ftex, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.4),
+                        make_pass(CurioAttach::LeftLeg, tex, ftex, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.4),
+                    ],
+                },
+            );
+        }
+    });
+}

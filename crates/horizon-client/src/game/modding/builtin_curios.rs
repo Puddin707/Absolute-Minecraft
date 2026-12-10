@@ -547,6 +547,8 @@ impl Game<'_> {
         if self.lan_acting.is_some() {
             return;
         }
+        super::builtin_artifacts::ensure_artifacts_wearables_registered();
+        super::builtin_relics::ensure_relics_wearables_registered();
         let wearables =
             build_render_curios(&self.curios.slots, Some(&self.curios.hidden_cosmetics));
         horizon_client::mobs::render::set_equipped_curios(0, wearables);
@@ -817,7 +819,8 @@ impl Game<'_> {
 
     /// Updates scrollbar drag position while the left mouse button is held on the Curios scrollbar.
     pub(crate) fn curios_drag_scrollbar(&mut self) {
-        if !self.curios.dragging_scrollbar {
+        if !self.curios.dragging_scrollbar || !self.dragging {
+            self.curios.dragging_scrollbar = false;
             return;
         }
         let Some(size) = self

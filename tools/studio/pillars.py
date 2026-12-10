@@ -2016,7 +2016,7 @@ def audit_universal_pillars(
         _m_drag = re.search(r"fn\s+curios_drag_scrollbar\s*\([^)]*\)\s*\{([\s\S]{0,900}?)\n\s*\}", _rust_non_test)
         if _m_drag:
             _drag_body = _m_drag.group(1)
-            if "mouse_buttons" not in _drag_body and "left_down" not in _drag_body and "is_mouse_down" not in _drag_body:
+            if "self.dragging" not in _drag_body and "mouse_buttons" not in _drag_body and "left_down" not in _drag_body and "is_mouse_down" not in _drag_body:
                 _ui_issues.append("`curios_drag_scrollbar()` không kiểm tra nút chuột trái đang giữ -> dễ kẹt `dragging_scrollbar = true` làm trượt nhảy liên tục khi rê chuột")
         if "set_curios_scroll_from_y" in _rust_non_test and "wheel_delta" not in _rust_non_test and "delta_y.abs()" not in _rust_non_test:
             # Check if `try_scroll_curios` clamps/snaps cleanly without raw noisy delta

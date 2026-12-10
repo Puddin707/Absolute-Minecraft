@@ -1994,3 +1994,145 @@ impl Game<'_> {
         true
     }
 }
+
+/// Registers 3D Curio wearable models for Artifacts items into `horizon_client::mobs::render`.
+pub(crate) fn ensure_artifacts_wearables_registered() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        use horizon_client::mobs::render::{
+            CurioAnim, CurioAttach, CurioBox, CurioCondition, CurioPartSpec, CurioPass,
+            CurioSlot, CurioWearableDef, compile_curio_part, register_curio_wearable,
+        };
+        use std::borrow::Cow;
+        use std::sync::Arc;
+
+        let make_pass = |attach: CurioAttach, tex: &'static str, origin: [f32; 3], dims: [f32; 3], inflate: f32| {
+            let spec = CurioPartSpec {
+                name: "main",
+                pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                boxes: vec![CurioBox {
+                    origin,
+                    dims,
+                    uv: [0.0, 0.0],
+                    inflate: [inflate, inflate, inflate],
+                    mirror: false,
+                }],
+                children: Vec::new(),
+            };
+            CurioPass {
+                attach,
+                part: Arc::new(compile_curio_part([64.0, 64.0], &spec)),
+                texture: Cow::Borrowed(tex),
+                flawless_texture: None,
+                color: u32::MAX,
+                full_bright: false,
+                translucent: false,
+                cull_back: true,
+                anim: CurioAnim::None,
+                condition: CurioCondition::default(),
+            }
+        };
+
+        let head_items: &[(&str, &'static str)] = &[
+            ("artifacts:anglers_hat", "artifacts:entity/wearable/anglers_hat"),
+            ("artifacts:cowboy_hat", "artifacts:entity/wearable/cowboy_hat"),
+            ("artifacts:night_vision_goggles", "artifacts:entity/wearable/night_vision_goggles"),
+            ("artifacts:novelty_drinking_hat", "artifacts:entity/wearable/novelty_drinking_hat"),
+            ("artifacts:plastic_drinking_hat", "artifacts:entity/wearable/plastic_drinking_hat"),
+            ("artifacts:snorkel", "artifacts:entity/wearable/snorkel"),
+            ("artifacts:superstitious_hat", "artifacts:entity/wearable/superstitious_hat"),
+            ("artifacts:villager_hat", "artifacts:entity/wearable/villager_hat"),
+        ];
+        for &(id, tex) in head_items {
+            register_curio_wearable(
+                id,
+                CurioWearableDef {
+                    slot: CurioSlot::Head,
+                    hide_when_invisible: true,
+                    passes: vec![make_pass(CurioAttach::Head, tex, [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], 0.55)],
+                },
+            );
+        }
+
+        let body_items: &[(&str, CurioSlot, &'static str)] = &[
+            ("artifacts:cross_necklace", CurioSlot::Necklace, "artifacts:entity/wearable/cross_necklace"),
+            ("artifacts:flame_pendant", CurioSlot::Necklace, "artifacts:entity/wearable/flame_pendant"),
+            ("artifacts:lucky_scarf", CurioSlot::Necklace, "artifacts:entity/wearable/lucky_scarf"),
+            ("artifacts:panic_necklace", CurioSlot::Necklace, "artifacts:entity/wearable/panic_necklace"),
+            ("artifacts:scarf_of_invisibility", CurioSlot::Necklace, "artifacts:entity/wearable/scarf_of_invisibility"),
+            ("artifacts:shock_pendant", CurioSlot::Necklace, "artifacts:entity/wearable/shock_pendant"),
+            ("artifacts:thorn_pendant", CurioSlot::Necklace, "artifacts:entity/wearable/thorn_pendant"),
+            ("artifacts:antidote_vessel", CurioSlot::Belt, "artifacts:entity/wearable/antidote_vessel"),
+            ("artifacts:charm_of_shrinking", CurioSlot::Belt, "artifacts:entity/wearable/charm_of_shrinking"),
+            ("artifacts:charm_of_sinking", CurioSlot::Belt, "artifacts:entity/wearable/charm_of_sinking"),
+            ("artifacts:chorus_totem", CurioSlot::Belt, "artifacts:entity/wearable/chorus_totem"),
+            ("artifacts:cloud_in_a_bottle", CurioSlot::Belt, "artifacts:entity/wearable/cloud_in_a_bottle"),
+            ("artifacts:crystal_heart", CurioSlot::Belt, "artifacts:entity/wearable/crystal_heart"),
+            ("artifacts:helium_flamingo", CurioSlot::Belt, "artifacts:entity/wearable/helium_flamingo"),
+            ("artifacts:obsidian_skull", CurioSlot::Belt, "artifacts:entity/wearable/obsidian_skull"),
+            ("artifacts:universal_attractor", CurioSlot::Belt, "artifacts:entity/wearable/universal_attractor"),
+            ("artifacts:whoopee_cushion", CurioSlot::Head, "artifacts:entity/wearable/whoopee_cushion"),
+        ];
+        for &(id, slot, tex) in body_items {
+            register_curio_wearable(
+                id,
+                CurioWearableDef {
+                    slot,
+                    hide_when_invisible: true,
+                    passes: vec![make_pass(CurioAttach::Body, tex, [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], 0.35)],
+                },
+            );
+        }
+
+        let hand_items: &[(&str, &'static str)] = &[
+            ("artifacts:digging_claws", "artifacts:entity/wearable/digging_claws"),
+            ("artifacts:feral_claws", "artifacts:entity/wearable/feral_claws"),
+            ("artifacts:fire_gauntlet", "artifacts:entity/wearable/fire_gauntlet"),
+            ("artifacts:golden_hook", "artifacts:entity/wearable/golden_hook"),
+            ("artifacts:onion_ring", "artifacts:entity/wearable/onion_ring"),
+            ("artifacts:pickaxe_heater", "artifacts:entity/wearable/pickaxe_heater"),
+            ("artifacts:pocket_piston", "artifacts:entity/wearable/pocket_piston"),
+            ("artifacts:power_glove", "artifacts:entity/wearable/power_glove"),
+            ("artifacts:vampiric_glove", "artifacts:entity/wearable/vampiric_glove"),
+            ("artifacts:warp_drive", "artifacts:entity/wearable/warp_drive"),
+        ];
+        for &(id, tex) in hand_items {
+            register_curio_wearable(
+                id,
+                CurioWearableDef {
+                    slot: CurioSlot::Hands,
+                    hide_when_invisible: true,
+                    passes: vec![
+                        make_pass(CurioAttach::RightArm, tex, [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.35),
+                        make_pass(CurioAttach::LeftArm, tex, [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.35),
+                    ],
+                },
+            );
+        }
+
+        let feet_items: &[(&str, &'static str)] = &[
+            ("artifacts:aqua_dashers", "artifacts:entity/wearable/aqua_dashers"),
+            ("artifacts:bunny_hoppers", "artifacts:entity/wearable/bunny_hoppers"),
+            ("artifacts:flippers", "artifacts:entity/wearable/flippers"),
+            ("artifacts:kitty_slippers", "artifacts:entity/wearable/kitty_slippers"),
+            ("artifacts:rooted_boots", "artifacts:entity/wearable/rooted_boots"),
+            ("artifacts:running_shoes", "artifacts:entity/wearable/running_shoes"),
+            ("artifacts:snowshoes", "artifacts:entity/wearable/snowshoes"),
+            ("artifacts:steadfast_spikes", "artifacts:entity/wearable/steadfast_spikes"),
+            ("artifacts:strider_shoes", "artifacts:entity/wearable/strider_shoes"),
+        ];
+        for &(id, tex) in feet_items {
+            register_curio_wearable(
+                id,
+                CurioWearableDef {
+                    slot: CurioSlot::Feet,
+                    hide_when_invisible: true,
+                    passes: vec![
+                        make_pass(CurioAttach::RightLeg, tex, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.4),
+                        make_pass(CurioAttach::LeftLeg, tex, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.4),
+                    ],
+                },
+            );
+        }
+    });
+}
