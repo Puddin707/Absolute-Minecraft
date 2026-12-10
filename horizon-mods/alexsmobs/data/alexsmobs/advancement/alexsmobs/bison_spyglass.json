@@ -2,8 +2,7 @@
   "parent": "alexsmobs:alexsmobs/root",
   "display": {
     "icon": {
-      "item": "alexsmobs:tab_icon",
-      "nbt": "{DisplayEntityType:\"alexsmobs:bison\"}"
+      "id": "minecraft:spyglass"
     },
     "title": {
       "translate": "advancements.alexsmobs.bison_spyglass.title"
@@ -20,24 +19,19 @@
     "spyglass_at_bison": {
       "conditions": {
         "item": {
-          "items": [
-            "minecraft:spyglass"
-          ]
+          "items": "minecraft:spyglass"
         },
-        "player": [
-          {
-            "condition": "minecraft:entity_properties",
-            "entity": "this",
-            "predicate": {
-              "type_specific": {
-                "type": "player",
-                "looking_at": {
-                  "type": "alexsmobs:bison"
-                }
+        "player": {
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:type_specific/player": {
+              "looking_at": {
+                "minecraft:entity_type": "alexsmobs:bison"
               }
             }
           }
-        ]
+        }
       },
       "trigger": "minecraft:using_item"
     }

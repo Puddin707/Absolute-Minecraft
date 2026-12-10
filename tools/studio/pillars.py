@@ -2066,4 +2066,116 @@ def audit_universal_pillars(
                 "suggestion": "Đảm bảo entity dispatch trong `citadel::body`/`citadel::model` trả về đúng model + texture và `_spawn_egg.png` khớp Modded Omelet.",
             })
 
+    # 15e. Content Fence & Horizon TOML/JSON Schema Audit (prevents "mod content not loaded")
+    if hdir and hdir.is_dir():
+        _fence_issues: list[str] = []
+        _toml_p = hdir / "horizon-mod.toml"
+        if _toml_p.is_file():
+            _toml_txt = _toml_p.read_text(encoding="utf-8", errors="ignore")
+            _m_id = re.search(r'^\s*id\s*=\s*"([^"]+)"', _toml_txt, re.M)
+            _m_ns = re.search(r'^\s*namespaces\s*=\s*\[([^\]]*)\]', _toml_txt, re.M)
+            if _m_id and _m_ns:
+                _mid_s = _m_id.group(1)
+                if f'"{_mid_s}"' in _m_ns.group(1):
+                    _fence_issues.append(f"horizon-mod.toml: namespace `{_mid_s}` bị khai báo trùng trong `namespaces`")
+        _assets_dir = hdir / "assets"
+        if _assets_dir.is_dir():
+            for _af in _assets_dir.iterdir():
+                if _af.is_file():
+                    _fence_issues.append(f"assets/{_af.name}: file nằm ngoài `assets/<namespace>/` (lỗi not a plain assets/ path)")
+            for _af in _assets_dir.rglob("*"):
+                if _af.is_file() and "'" in _af.name:
+                    _fence_issues.append(f"{_af.relative_to(hdir).as_posix()}: chứa dấu `'` bị content fence chặn")
+        for _ns in _ns_list:
+            _hb = hdir / "data" / _ns / "horizon" / "block"
+            if _hb.is_dir():
+                for _bf in _hb.glob("*.json"):
+                    try:
+                        _bj = json.loads(_bf.read_text(encoding="utf-8", errors="ignore"))
+                    except Exception:
+                        continue
+                    if "destroy_time" in _bj:
+                        _fence_issues.append(f"{_bf.name}: `destroy_time` sai schema (dùng `properties.hardness`)")
+                    if isinstance(_bj.get("properties"), dict) and "class" in _bj["properties"]:
+                        _fence_issues.append(f"{_bf.name}: `properties.class` không hợp lệ")
+            _hi = hdir / "data" / _ns / "horizon" / "item"
+            if _hi.is_dir():
+                for _itf in _hi.glob("*.json"):
+                    try:
+                        _ij = json.loads(_itf.read_text(encoding="utf-8", errors="ignore"))
+                    except Exception:
+                        continue
+                    if isinstance(_ij.get("components"), dict) and "minecraft:max_stack_size" in _ij["components"]:
+                        _fence_issues.append(f"{_itf.name}: `minecraft:max_stack_size` phải đặt ở top-level `max_stack_size`")
+            _he = hdir / "data" / _ns / "horizon" / "entity_type"
+            if _he.is_dir():
+                for _ef in _he.glob("*.json"):
+                    try:
+                        _ej = json.loads(_ef.read_text(encoding="utf-8", errors="ignore"))
+                    except Exception:
+                        continue
+                    if _ej.get("template") == "minecraft:snowball" and "item" not in _ej:
+                        _fence_issues.append(f"{_ef.name}: `minecraft:snowball` thiếu `item` (dùng `minecraft:wolf` cho projectile)")
+        if _fence_issues:
+            checks.append({
+                "id": "runtime:content_fence_schema",
+                "category": "data_refs",
+                "status": "fail",
+                "title": f"[Content Fence] {len(_fence_issues)} lỗi cấu trúc khiến mod không load được",
+                "java_val": "Đúng chuẩn horizon-mod.toml & data/<ns>/horizon/*.json",
+                "rust_val": f"Phát hiện {len(_fence_issues)} lỗi chặn load mod",
+                "detail": "; ".join(_fence_issues[:6]),
+                "suggestion": "Sửa các lỗi schema/namespace trên và chạy `cargo run -p cargo-horizon-mod -- build` trong thư mục mod để xác nhận.",
+            })
+
+    # 15f. 26.3 Datapack Advancement & Recipe Schema Audit (prevents integrated server crash on world load)
+    if hdir and hdir.is_dir():
+        _adv_crashes: list[str] = []
+        _rec_legacy: list[str] = []
+        for _ns in _ns_list:
+            _adv_dir = hdir / "data" / _ns / "advancement"
+            if _adv_dir.is_dir():
+                for _af in _adv_dir.rglob("*.json"):
+                    _atxt = _af.read_text(encoding="utf-8", errors="ignore")
+                    if '"condition": "minecraft:entity_properties"' in _atxt or '"condition":"minecraft:entity_properties"' in _atxt or '"type_specific"' in _atxt:
+                        _adv_crashes.append(f"{_af.relative_to(_adv_dir).as_posix()} (dùng `condition`/`type_specific` 1.20.1 -> crash 26.3 `No key type in predicate`)")
+                    else:
+                        try:
+                            _aj = json.loads(_atxt)
+                            for _cname, _crit in (_aj.get("criteria") or {}).items():
+                                _pl = (_crit.get("conditions") or {}).get("player")
+                                if isinstance(_pl, dict) and "type" not in _pl:
+                                    _adv_crashes.append(f"{_af.relative_to(_adv_dir).as_posix()} ({_cname}.player thiếu key `type` -> crash 26.3)")
+                                    break
+                        except Exception:
+                            pass
+            _rec_dir = hdir / "data" / _ns / "recipe"
+            if _rec_dir.is_dir():
+                for _rf in _rec_dir.glob("*.json"):
+                    _rtxt = _rf.read_text(encoding="utf-8", errors="ignore")
+                    if re.search(r'"(?:item|tag)"\s*:\s*"', _rtxt) and ('"ingredients"' in _rtxt or '"key"' in _rtxt):
+                        _rec_legacy.append(_rf.name)
+        if _adv_crashes:
+            checks.append({
+                "id": "runtime:datapack_26_3_advancement",
+                "category": "data_refs",
+                "status": "fail",
+                "title": f"[Crash Vào Map] {len(_adv_crashes)} advancement dùng predicate 1.20.1 gây sập server 26.3",
+                "java_val": "Advancement 26.3 dùng `\"type\": \"minecraft:entity_properties\"` & `\"minecraft:type_specific/player\"`",
+                "rust_val": f"{len(_adv_crashes)} file sai schema (`No key type in predicate`)",
+                "detail": "; ".join(_adv_crashes[:6]),
+                "suggestion": "Đổi `player` predicate sang chuẩn 26.3 (`{\"type\": \"minecraft:entity_properties\", \"entity\": \"this\", \"predicate\": ...}` và `\"minecraft:type_specific/player\"`).",
+            })
+        if _rec_legacy:
+            checks.append({
+                "id": "runtime:datapack_26_3_recipe",
+                "category": "data_refs",
+                "status": "warn",
+                "title": f"[Recipe 26.3] {len(_rec_legacy)} recipe dùng `{{\"item\":...}}`/`{{\"tag\":...}}` cũ bị skip khi load",
+                "java_val": "Recipe 26.3 dùng chuỗi `\"ns:item\"` hoặc `\"#ns:tag\"` trong `key`/`ingredients`",
+                "rust_val": f"{len(_rec_legacy)} recipe dùng object 1.20.1",
+                "detail": ", ".join(_rec_legacy[:8]),
+                "suggestion": "Chuyển `{\"item\": \"...\"}` → `\"...\"` và `{\"tag\": \"...\"}` → `\"#...\"` trong `data/<ns>/recipe/*.json`.",
+            })
+
     return summary_rows, checks
