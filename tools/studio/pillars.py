@@ -2250,6 +2250,42 @@ def audit_universal_pillars(
                 "suggestion": "Pack hoặc đặt texture wearable vào `textures/entity/` (hoặc mở rộng `HudAtlas` cho `item/model`) và dùng đúng `CurioBox` + `[tex_w, tex_h]` từ Java.",
             })
 
+    # 15j. Creative Tab Coverage Audit (catches items/spawn eggs ported to horizon/item but missing from creative_tab/*.json)
+    if hdir and hdir.is_dir() and _ns_list:
+        _missing_tab_items: list[str] = []
+        for _ns in _ns_list:
+            _ct_dir = hdir / "data" / _ns / "horizon" / "creative_tab"
+            if not _ct_dir.is_dir():
+                continue
+            _tab_items: set[str] = set()
+            for _ctf in _ct_dir.glob("*.json"):
+                try:
+                    _ctj = json.loads(_ctf.read_text(encoding="utf-8", errors="ignore"))
+                    for _it in (_ctj.get("items") or []):
+                        _tab_items.add(str(_it))
+                except Exception:
+                    pass
+            _hi_dir = hdir / "data" / _ns / "horizon" / "item"
+            if _hi_dir.is_dir():
+                for _itf in sorted(_hi_dir.glob("*.json")):
+                    _stem = _itf.stem
+                    if _stem.endswith("_spawn_egg") and not _stem.startswith("spawn_egg_") and f"{_ns}:spawn_egg_{_stem[:-10]}" in _tab_items:
+                        continue
+                    _full = f"{_ns}:{_stem}"
+                    if _full not in _tab_items and not (_ns == "alexsmobs" and _stem.endswith("_spawn_egg") and not _stem.startswith("spawn_egg_")):
+                        _missing_tab_items.append(_full)
+        if _missing_tab_items:
+            checks.append({
+                "id": "runtime:creative_tab_coverage",
+                "category": "data_refs",
+                "status": "fail",
+                "title": f"[Runtime Creative] {len(_missing_tab_items)} item/trứng đã port nhưng thiếu trong `creative_tab/` -> không hiện trong túi Creative",
+                "java_val": "Đầy đủ item, block và spawn_egg trong `creative_tab/*.json`",
+                "rust_val": f"Thiếu {len(_missing_tab_items)} mục trong Creative Tab",
+                "detail": "; ".join(_missing_tab_items[:8]),
+                "suggestion": "Cập nhật `data/<ns>/horizon/creative_tab/*.json` để thêm toàn bộ item, block và trứng spawn mới.",
+            })
+
     # 15f. 26.3 Datapack Advancement & Recipe Schema Audit (prevents integrated server crash on world load)
     if hdir and hdir.is_dir():
         _adv_crashes: list[str] = []
