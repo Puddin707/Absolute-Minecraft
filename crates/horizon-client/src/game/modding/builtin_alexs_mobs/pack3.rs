@@ -86,7 +86,7 @@ impl Game<'_> {
                     tick_anim_done(m, match m.extra.ints[0] { 1 => 23, 2 => 40, _ => 0 });
                 }
                 "alexsmobs:elephant" => {
-                    // FloatGoal, BreedGoal, FollowParentGoal, AvoidEntityGoal, CreatureAITargetItems,
+                    // FloatGoal, BreedGoal, FollowParentGoal, PanicGoal, AvoidEntityGoal, CreatureAITargetItems,
                     // ElephantAIFollowCaravan, ElephantAIForageLeaves, ElephantAIVillagerRide, SitWhenOrderedToGoal, TemptGoal
                     float_in_water(m);
                     if m.extra.sitting {
@@ -328,7 +328,7 @@ impl Game<'_> {
                     }
                 }
                 "alexsmobs:moose" => {
-                    // FloatGoal, AnimalAIPanicBaby, AnimalAIWanderRanged, FollowParentGoal, LookAtPlayerGoal, MooseAIJostle
+                    // FloatGoal, AnimalAIPanicBaby, AnimalAIWanderRanged, FollowParentGoal, LookAtPlayerGoal, MooseAIJostle, TemptGoal
                     float_in_water(m);
                     if let Some(Who::Mob(tid)) = m.ai.target
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
@@ -349,7 +349,7 @@ impl Game<'_> {
                     tick_anim_done(m, match m.extra.ints[0] { 1 => 30, 2 => 15, _ => 0 });
                 }
                 "alexsmobs:orca" => {
-                    // FollowBoatGoal, LookAtPlayerGoal, OrcaAIJump, OrcaAIMelee, OrcaAIMeleeJump
+                    // FollowBoatGoal, LookAtPlayerGoal, OrcaAIJump, OrcaAIMelee, OrcaAIMeleeJump, SwimWithPlayerGoal
                     if let Some(Who::Mob(tid)) = m.ai.target
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
@@ -574,6 +574,30 @@ impl Game<'_> {
                         m.ai.mov.set_wanted(pp.x, pp.y + 4.0, pp.z, 1.2);
                     } else {
                         wander_step(m, 70, 25, 1.1);
+                    }
+                }
+                "alexsmobs:warped_toad" => {
+                    // FloatGoal, AnimalAIFindWater, AnimalAILeapRandomly, AnimalAILeaveWater, AnimalAIWanderRanged,
+                    // BreedGoal, CreatureAITargetItems, FollowParentGoal, HurtByTargetGoal, LookAtPlayerGoal,
+                    // RandomLookAroundGoal, SitWhenOrderedToGoal, TameableAIFollowOwner, TemptGoal, TongueAttack
+                    float_in_water(m);
+                    if m.extra.sitting {
+                        m.ai.mov.set_wanted(m.position.x, m.position.y, m.position.z, 0.0);
+                        continue;
+                    }
+                    if m.extra.tame && m.ai.target.is_none() && let Some(pp) = player_pos && pp.distance_squared(m.position) > 36.0 {
+                        m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 1.15);
+                    }
+                    if let Some(Who::Mob(tid)) = m.ai.target
+                        && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
+                    {
+                        m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
+                        if tpos.distance_squared(m.position) <= 9.0 && (m.age + m.id) % 25 == 0 {
+                            melee_hits.push((m.id, tid, 4.0, m.position));
+                        }
+                    } else if m.on_ground && (m.age + m.id) % 85 == 0 {
+                        m.velocity.y = 0.42;
+                        wander_step(m, 85, 13, 0.95);
                     }
                 }
                 "alexsmobs:warped_mosco" => {

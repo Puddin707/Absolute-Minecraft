@@ -2997,6 +2997,24 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
         }
         return out;
     }
+    if m.kind.id == "alexsmobs:warped_toad" && !m.extra.flag {
+        let alpha = (0.75 + ((m.age as f32 * 0.2).cos() + 1.0) * 0.125).clamp(0.0, 1.0);
+        let a_u32 = ((alpha * 255.0).round() as u32) << 24;
+        let tex = if m.extra.flag2 {
+            "alexsmobs:entity/warped_toad_glow_blink"
+        } else {
+            "alexsmobs:entity/warped_toad_glow"
+        };
+        return vec![crate::mobs::render::Layer {
+            model: "alexsmobs:warped_toad#main".into(),
+            texture: tex.into(),
+            color: a_u32 | 0x00FF_FFFF,
+            full_bright: true,
+            scroll: 0.0,
+            bloom_pass: false,
+            translucent_eyes: true,
+        }];
+    }
     pack1_models::layers(m)
 }
 

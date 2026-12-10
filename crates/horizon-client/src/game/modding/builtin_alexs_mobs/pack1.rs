@@ -1,5 +1,5 @@
 //! Alex's Mobs Pack 1 + cross-linked pack features:
-//! - Rattlesnake, Fly, Raccoon, Bald Eagle, Jerboa, Cockroach, Blue Jay, Blobfish, Crimson Mosquito
+//! - Rattlesnake (`BreedGoal`), Fly (`BreedGoal`), Raccoon, Bald Eagle, Jerboa (`BreedGoal`), Cockroach (`BreedGoal`), Blue Jay (`BreedGoal`), Blobfish, Crimson Mosquito (`AvoidEntityGoal`), Crow (`BreedGoal`), Grizzly Bear (`PanicGoal`)
 //! - Effects: `alexsmobs:frontier_cap` sneak boost, `alexsmobs:fleet_footed`, `alexsmobs:oiled`
 //! - Items: `maraca`, `cockroach_ootheca`, `blood_sprayer`, `blobfish_bucket`, carpets, `falconry_hood`/`glove`
 

@@ -1,6 +1,6 @@
 //! Alex's Mobs Pack 2 AI behaviors:
 //! - `alexsmobs:anteater` (`AIMelee`, `AITargetAnts`, `AnimalAIRideParent`, `AnimalAIWanderRanged`, `AnteaterAIRaidNest`, `CreatureAITargetItems`, `LookAtPlayerGoal`, `RandomLookAroundGoal`, `TemptGoal`)
-//! - `alexsmobs:bison` (`AIChargeFurthest`, `AnimalAIPanicBaby`, `AnimalAIWanderRanged`, `BreedGoal`, `FloatGoal`, `FollowParentGoal`, `LookAtPlayerGoal`)
+//! - `alexsmobs:bison` (`AIChargeFurthest`, `AnimalAIPanicBaby`, `AnimalAIWanderRanged`, `BreedGoal`, `FloatGoal`, `FollowParentGoal`, `LookAtPlayerGoal`, `TemptGoal`)
 //! - `alexsmobs:bunfungus` (`AnimalAILeapRandomly`, `AnimalAIWanderRanged`, `BunfungusAIBeg`, `BunfungusAIMelee`, `FloatGoal`, `LookAtPlayerGoal`, `RandomLookAroundGoal`)
 //! - `alexsmobs:cachalot_whale` (`AIBreathe`, `AnimalAIFollowParentRanged`, `AnimalAIRandomSwimming`, `BreedGoal`, `EntityAINearestTarget3D`, `FollowBoatGoal`, `LookAtPlayerGoal`)
 //! - `alexsmobs:capuchin_monkey` (`BreedGoal`, `CapuchinAIMelee`, `CapuchinAIRangedAttack`, `CapuchinAITargetBalloons`, `CreatureAITargetItems`, `FloatGoal`, `LookAtPlayerGoal`, `SitWhenOrderedToGoal`, `TameableAIFollowOwner`, `TemptGoal`)
