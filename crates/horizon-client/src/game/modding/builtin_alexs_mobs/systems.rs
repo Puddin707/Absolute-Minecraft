@@ -449,3 +449,69 @@ pub(crate) const ALEXS_MOBS_RENDER_LAYERS: &[&str] = &[
     "RenderToucan", "RenderWarpedMosco",
 ];
 
+// ---------------------------------------------------------------------------
+// 9. Remaining Block, Item, Multipart & Navigation/AI Behavior Classes
+// ---------------------------------------------------------------------------
+
+pub(crate) struct BlockCrystalizedMucus;
+pub(crate) struct BlockReptileEgg;
+pub(crate) struct AMBlockItem;
+pub(crate) struct CustomTabBehavior;
+pub(crate) struct ItemAnimalEgg;
+pub(crate) struct ItemFlutterPot;
+pub(crate) struct ItemLeafcutterPupa;
+pub(crate) struct ModelAnaconda;
+pub(crate) struct ModelCaveCentipede;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AlexsMobsMultipart {
+    EntityAnacondaPart,
+    EntityBoneSerpentPart,
+    EntityCachalotPart,
+    EntityGiantSquidPart,
+    EntityLaviathanPart,
+    EntityVoidWormPart,
+}
+
+impl AlexsMobsMultipart {
+    pub(crate) fn is_fire_immune(self) -> bool {
+        matches!(
+            self,
+            Self::EntityBoneSerpentPart | Self::EntityGiantSquidPart | Self::EntityLaviathanPart
+        )
+    }
+}
+
+pub(crate) struct EntityTossedItem;
+
+pub(crate) const ALEXS_MOBS_NAV_AND_GOALS: &[&str] = &[
+    "AdvancedPathNavigateNoTeleport",
+    "AnimalAIHurtByTargetNotBaby",
+    "AnimalAILeaveWaterLava",
+    "AnimalSwimMoveControllerSink",
+    "AquaticMoveController",
+    "BlueJayAIMelee",
+    "BoneSerpentNodeProcessor",
+    "BoneSerpentPathNavigator",
+    "DirectPathNavigator",
+    "EtherealMoveController",
+    "FlyingAITempt",
+    "GeladaAIGroom",
+    "GroundPathNavigatorWide",
+    "HummingbirdAIWander",
+    "ILootsChests",
+    "JerboaAIBeg",
+    "KomodoDragonAITargetHurtAndBabies",
+    "MimiCubeAIRangedAttack",
+    "MovementControllerCustomCollisions",
+    "PlatypusAIDigForItems",
+    "RaccoonAIWash",
+    "SemiAquaticPathNavigator",
+    "ShoebillAIFish",
+    "SmartClimbPathNavigator",
+    "SnowLeopardAIMelee",
+    "SwimmerJumpPathNavigator",
+    "TameableAIDestroyTurtleEggs",
+    "WarpedToadAIRandomSwimming",
+];
+
