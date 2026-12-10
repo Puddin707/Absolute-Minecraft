@@ -219,6 +219,7 @@ impl Game<'_> {
         if !self.settings.horizon.fog {
             horizon_client::fog::clear_distance_fog(&mut fog, &input);
         }
+        // `ClientEvents.onFogColor` (`alexsmobs:power_down`): blackout fog_color
         if fog_type == FogType::Atmospheric
             && let Some(pd) = self.potions.effects.get("alexsmobs:power_down")
         {

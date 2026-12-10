@@ -2813,6 +2813,23 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// `AMRenderTypes` rainbow & pride glint tint helpers (`cj_rainbow_glint`, `rainbow_glint`, `trans_glint`, `nonbi_glint`, `bi_glint`).
+#[inline]
+pub fn am_rainbow_glint_rgb(kind: &str, age: f32) -> [f32; 3] {
+    let t = (age * 0.08).sin() * 0.5 + 0.5;
+    match kind {
+        "cj_rainbow_glint" | "rainbow_glint" => [
+            (age * 0.1).sin() * 0.5 + 0.5,
+            (age * 0.1 + 2.094).sin() * 0.5 + 0.5,
+            (age * 0.1 + 4.188).sin() * 0.5 + 0.5,
+        ],
+        "trans_glint" => [0.36 + 0.6 * t, 0.81 + 0.15 * t, 0.98],
+        "nonbi_glint" => [0.99 * (1.0 - t) + 0.61 * t, 0.96 * (1.0 - t) + 0.35 * t, 0.2 * (1.0 - t) + 0.82 * t],
+        "bi_glint" => [0.84, 0.02 + 0.4 * t, 0.44 + 0.5 * t],
+        _ => [1.0, 1.0, 1.0],
+    }
+}
+
 /// Exact 1:1 port of `SculksaurClient.lambda$setupModel$2` (`ColorComponent$Dynamic.alpha`):
 /// gentle idle breathing (`cos(age * 0.06) * 0.35 + 0.45`), roaring surge (`0.7s..=4.7s` with
 /// cubic-out ramp, sine-in fade, and `0.85 + 0.15 * sin(age * 1.2)` vibration), and intense
