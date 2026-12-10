@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:stonecutting",
+  "count": 2,
+  "ingredient": "alexscaves:abyssmarine_bricks",
+  "result": "alexscaves:abyssmarine_brick_slab"
+}

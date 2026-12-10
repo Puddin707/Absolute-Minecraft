@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:stonecutting",
+  "count": 1,
+  "ingredient": "alexscaves:smooth_coprolith",
+  "result": "alexscaves:smooth_coprolith_stairs"
+}

@@ -617,8 +617,8 @@ def _geckolib_to_unified(gdoc: dict[str, Any], adoc: dict[str, Any] | None = Non
                 "origin": [float(v) for v in orig],
                 "size": [float(v) for v in size],
                 "inflate": float(c.get("inflate") or 0.0),
-                "mirror": bool(c.get("mirror", False)),
-                "rotation": [float(v) for v in c["rotation"]] if isinstance(c.get("rotation"), list) else None,
+                "mirror": bool(c.get("mirror", b.get("mirror", False))),
+                "rotation": [-float(c["rotation"][0]), -float(c["rotation"][1]), float(c["rotation"][2])] if isinstance(c.get("rotation"), list) and len(c["rotation"]) >= 3 else None,
                 "pivot": [float(v) for v in c["pivot"]] if isinstance(c.get("pivot"), list) else None,
                 "faces": faces_out,
                 "uv": [float(uv_box[0]), float(uv_box[1])] if uv_box else None,
@@ -628,7 +628,7 @@ def _geckolib_to_unified(gdoc: dict[str, Any], adoc: dict[str, Any] | None = Non
             "name": str(b["name"]),
             "parent": b.get("parent"),
             "pivot": [float(v) for v in piv],
-            "rotation": [float(v) for v in rot],
+            "rotation": [-float(rot[0]), -float(rot[1]), float(rot[2])] if len(rot) >= 3 else [0.0, 0.0, 0.0],
             "scale": [1.0, 1.0, 1.0],
             "visible": True,
             "cubes": cubes_out,
@@ -647,20 +647,38 @@ def _geckolib_to_unified(gdoc: dict[str, Any], adoc: dict[str, Any] | None = Non
                 for chan in ("rotation", "position", "scale"):
                     raw_ch = btrack.get(chan)
                     kfs: list[dict[str, Any]] = []
+                    def _geo_vec(v_raw: list[Any]) -> list[Any]:
+                        if chan == "rotation" and len(v_raw) >= 3:
+                            # Bedrock/GeckoLib animations negate X and Y relative to right-handed Blockbench Y-up
+                            return [
+                                -float(v_raw[0]) if isinstance(v_raw[0], (int, float)) else f"-({v_raw[0]})",
+                                -float(v_raw[1]) if isinstance(v_raw[1], (int, float)) else f"-({v_raw[1]})",
+                                v_raw[2],
+                            ]
+                        return v_raw[:3]
                     if isinstance(raw_ch, dict):
                         for t_str, val in sorted(raw_ch.items(), key=lambda kv: float(kv[0]) if re.match(r"^-?[0-9.]+$", str(kv[0])) else 0.0):
                             try:
                                 t = float(t_str)
                             except ValueError:
                                 continue
-                            vec = val.get("vector") if isinstance(val, dict) else val
-                            if isinstance(vec, list) and len(vec) >= 3:
-                                entry: dict[str, Any] = {"time": t, "value": vec[:3]}
-                                if isinstance(val, dict) and str(val.get("lerp_mode") or "").lower() == "catmullrom":
-                                    entry["interp"] = "catmullrom"
-                                kfs.append(entry)
+                            if isinstance(val, dict):
+                                post_v = val.get("post") if "post" in val else val.get("vector")
+                                pre_v = val.get("pre")
+                                vec = post_v if isinstance(post_v, list) else pre_v
+                                if isinstance(vec, list) and len(vec) >= 3:
+                                    entry: dict[str, Any] = {"time": t, "value": _geo_vec(vec[:3])}
+                                    if isinstance(pre_v, list) and len(pre_v) >= 3:
+                                        entry["pre"] = _geo_vec(pre_v[:3])
+                                    if isinstance(post_v, list) and len(post_v) >= 3:
+                                        entry["post"] = _geo_vec(post_v[:3])
+                                    if str(val.get("lerp_mode") or "").lower() == "catmullrom":
+                                        entry["interp"] = "catmullrom"
+                                    kfs.append(entry)
+                            elif isinstance(val, list) and len(val) >= 3:
+                                kfs.append({"time": t, "value": _geo_vec(val[:3])})
                     elif isinstance(raw_ch, list) and len(raw_ch) >= 3:
-                        kfs.append({"time": 0.0, "value": raw_ch[:3]})
+                        kfs.append({"time": 0.0, "value": _geo_vec(raw_ch[:3])})
                     if kfs:
                         nb[chan] = kfs
                 if nb:
@@ -1348,10 +1366,14 @@ def _find_entity_textures(
             total += 45 if tex_is_baby else -35
         if hint_low and hint_low in stem:
             total += 32
-        # Prefer base living skin over overlay/glow/eyes/sleeping/angry variants
+        # Prefer base living skin over overlay/glow/eyes/sleeping/angry/armor/saddle variants
         if _ENTITY_OVERLAY_SUFFIX_RE.search(stem) and not _ENTITY_OVERLAY_SUFFIX_RE.search(id_low):
             if not (is_baby_form and tex_is_baby and not re.search(r"(?:_glow|_eyes|_overlay)$", stem)):
                 total -= 28
+        if re.match(r"^(?:armor|saddle)(?:_|\d|$)", stem) and not any(k in id_low for k in ("armor", "saddle")):
+            total -= 32
+        if stem in ("male", "female", "adult", "default"):
+            total += 16
         if "/projectiles/" in low and "projectile" not in id_low:
             total -= 35
         if stem.endswith("_default") or stem.endswith("_wide"):
@@ -2236,7 +2258,16 @@ def load_unified_model3d(
                                 if astem == entity_id or astem == gstem or anim_nested:
                                     adoc = json.loads(af.read_text("utf-8-sig"))
                                     break
-                        return _finalize(_geckolib_to_unified(gdoc, adoc), "geckolib")
+                        g_variants = [{"key": "adult", "label": "Trưởng thành (Adult)"}]
+                        if (gf.parent / "geo_baby.json").is_file() or (gf.parent / f"{entity_id}_baby.geo.json").is_file():
+                            g_variants.append({"key": "baby", "label": "Con non (Baby)"})
+                        return _finalize(
+                            _geckolib_to_unified(gdoc, adoc),
+                            "geckolib",
+                            is_baby_form=is_baby_form,
+                            variants=g_variants if len(g_variants) > 1 else [],
+                            active_variant="baby" if is_baby_form else "adult",
+                        )
                     except Exception:
                         pass
 
@@ -3330,6 +3361,7 @@ def build_visual_catalog(
     j_spawn_eggs = (blueprint.get("spawn_eggs") or {}) if blueprint else {}
     j_astemir = (blueprint.get("astemir_models") or {}) if blueprint else {}
     j_gecko = (blueprint.get("geckolib_models") or {}) if blueprint else {}
+    j_gecko_anims = (blueprint.get("geckolib_animations") or {}) if blueprint else {}
     j_hitboxes = (blueprint.get("entity_hitboxes") or {}) if blueprint else {}
     j_citadel_anims = (blueprint.get("citadel_animations") or {}) if blueprint else {}
 
@@ -3427,7 +3459,8 @@ def build_visual_catalog(
         is_proj = bool(eb.get("projectile")) or eid.endswith(proj_suffixes)
         e_comp = eid.replace("_", "")
         am_info = j_astemir.get(f"{primary_ns}:{eid}")
-        anim_cnt = len((am_info or {}).get("animations") or {}) + len(j_citadel_anims.get(eid) or {})
+        gk_anim_info = j_gecko_anims.get(f"{primary_ns}:{eid}") or {}
+        anim_cnt = len((am_info or {}).get("animations") or {}) + len(gk_anim_info.get("animations") or {}) + len(j_citadel_anims.get(eid) or {})
         has_citadel_any = (
             e_comp in citadel_model_stems
             or eid in citadel_special
@@ -3436,6 +3469,7 @@ def build_visual_catalog(
         has_baby = (
             f"{eid}_baby" in h_astemir_stems
             or f"{primary_ns}:{eid}_baby" in j_astemir
+            or f"{primary_ns}:{eid}_baby" in j_gecko
             or f"{e_comp}baby" in citadel_model_stems
         )
         has_3d = (

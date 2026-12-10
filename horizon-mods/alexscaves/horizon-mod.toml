@@ -1,0 +1,7 @@
+id = "alexscaves"
+name = "Alex's Caves"
+version = "2.0.2"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+description = "Ported from Alex's Caves 2.0.2"

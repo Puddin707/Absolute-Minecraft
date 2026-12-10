@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:smelting",
+  "ingredient": "alexscaves:packed_galena",
+  "result": {
+    "id": "minecraft:iron_nugget"
+  },
+  "experience": 0.05,
+  "cookingtime": 200
+}

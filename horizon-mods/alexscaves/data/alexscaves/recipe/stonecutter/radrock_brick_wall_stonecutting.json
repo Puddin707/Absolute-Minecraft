@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:stonecutting",
+  "count": 1,
+  "ingredient": "alexscaves:radrock_bricks",
+  "result": "alexscaves:radrock_brick_wall"
+}

@@ -290,4 +290,13 @@ impl Game<'_> {
         batch.fill(atlas, cx, cy, 60.0, 4.0, rgba(20, 24, 28, 200));
         batch.fill(atlas, cx + 1.0, cy + 1.0, 58.0 * frac, 2.0, ModRenderTypes::scan_highlight_color(frac));
     }
+
+    /// Mirrors `DawnEraCompat.preRender(Entity)`: normalizes pose/yaw (180°) & tick=100 when rendering `dawnera:*` creatures in the Field Guide.
+    pub(crate) fn field_guide_dawnera_pre_render(&self, entity_id: &str) -> Option<(f32, u32)> {
+        if super::builtin_dawnera::is_dawnera_entity(entity_id) {
+            Some((180.0, 100))
+        } else {
+            None
+        }
+    }
 }

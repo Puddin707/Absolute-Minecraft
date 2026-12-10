@@ -257,5 +257,10 @@
   "subtitles.dawnera.item.boomerang.throw": "Boomerang thrown",
   "subtitles.dawnera.misc.blood.land": "Blood dripping",
   "subtitles.dawnera.misc.tree.fall": "Tree falls",
-  "tab.dawnera.the_dawn_era": "The Dawn Era"
+  "tab.dawnera.the_dawn_era": "The Dawn Era",
+  "item.dawnera.diplorang_in_hand": "Diplorang",
+  "item.dawnera.dodo_feather": "Dodo Feather",
+  "item.dawnera.inspecting_spyglass_in_hand": "Inspecting Spyglass",
+  "item.dawnera.struthiomimus_feather": "Struthiomimus Feather",
+  "item.dawnera.tooting_bone_whistle": "Bone Whistle"
 }

@@ -12301,6 +12301,16 @@ pub(in crate::game) fn coralosaur_chest_world_pos(mob: &Mob, slot: usize) -> [f6
     ]
 }
 
+/// Mirrors `PseudoRecipe` (custom recipe marker for JEI/recipe parity).
+#[allow(dead_code)]
+pub(crate) struct PseudoRecipe;
+
+/// Optional companion integration with `alexscaves` cave dinosaurs & tags.
+#[allow(dead_code)]
+pub(crate) fn archies_dinosaurs_alexscaves_compat(entity_id: &str) -> bool {
+    entity_id.starts_with("alexscaves:")
+}
+
 #[cfg(test)]
 mod ec_ad_parity_tests {
     use super::*;

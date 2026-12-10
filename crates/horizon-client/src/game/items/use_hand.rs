@@ -55,6 +55,9 @@ impl Game<'_> {
             if self.try_use_dawnera_item(&stack.item) {
                 return Ok(true);
             }
+            if self.try_use_alexscaves_item(&stack.item) {
+                return Ok(true);
+            }
             if self.try_use_artifacts_item(block_hit, &stack)? {
                 return Ok(true);
             }

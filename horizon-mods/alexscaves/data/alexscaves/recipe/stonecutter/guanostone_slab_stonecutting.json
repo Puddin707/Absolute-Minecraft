@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:stonecutting",
+  "count": 2,
+  "ingredient": "alexscaves:guanostone",
+  "result": "alexscaves:guanostone_slab"
+}

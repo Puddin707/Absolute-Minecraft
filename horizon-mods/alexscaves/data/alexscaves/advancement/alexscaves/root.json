@@ -1,0 +1,33 @@
+{
+  "display": {
+    "icon": {
+      "item": "alexscaves:advancement_tab_icon"
+    },
+    "title": {
+      "translate": "advancements.alexscaves.root.title"
+    },
+    "description": {
+      "translate": "advancements.alexscaves.root.desc"
+    },
+    "background": "minecraft:textures/block/stone.png",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "underground_cabin": {
+      "conditions": {
+        "player": {
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "location": {
+              "structure": "alexscaves:underground_cabin"
+            }
+          }
+        }
+      },
+      "trigger": "minecraft:location"
+    }
+  }
+}

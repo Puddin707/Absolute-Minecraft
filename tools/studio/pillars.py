@@ -681,6 +681,7 @@ def extract_universal_pillars(
         "player_anims": [],
         "render_layers": [],
         # Pillar 2: Worldgen, Structures, Natural Spawns & POI
+        "worldgen_biomes": [],
         "biome_modifiers": [],
         "spawn_entities": [],
         "structure_modifiers": [],
@@ -802,11 +803,11 @@ def extract_universal_pillars(
             out["paintings"].append(Path(rel).stem)
         elif "/sounds/music_disc/" in low and low.endswith(".ogg"):
             out["music_discs"].append(Path(rel).stem)
-        elif "/book/" in low and low.endswith(".json"):
+        elif ("/book/" in low or "/books/" in low) and low.endswith(".json"):
             out["book_entries"].append(rel)
         elif "/guidebook/" in low and low.endswith(".json"):
             out["book_entries"].append(rel)
-        elif "/waystone_runes/" in low or "/punchy_rules/" in low or "/trashslot/" in low or "/atlases/" in low or "/skate_model_mappings/" in low or "/fieldguide/" in low or ("/structure/" in low and low.endswith(".nbt")):
+        elif "/waystone_runes/" in low or "/punchy_rules/" in low or "/trashslot/" in low or "/atlases/" in low or "/skate_model_mappings/" in low or "/fieldguide/" in low or "/minigame/" in low or "/warning/" in low or ("/structure/" in low and low.endswith(".nbt")):
             out["custom_assets_extra"].append(rel)
         if "/" in rel and ns and ns not in ns_set and ns not in {"minecraft", "forge", "neoforge", "c", "fabric", "common"}:
             out["mod_integrations"].setdefault(ns, set()).add("assets")
@@ -859,9 +860,27 @@ def extract_universal_pillars(
                             "min": entry.get("minCount", 1),
                             "max": entry.get("maxCount", 1),
                         })
+        elif "/worldgen/biome/" in low and "/tags/" not in low and low.endswith(".json"):
+            bname = Path(rel).stem
+            out["worldgen_biomes"].append(bname)
+            jdoc = _read_json_safe(java_root, "data", rel, fp)
+            if isinstance(jdoc, dict) and isinstance(jdoc.get("spawners"), dict):
+                for _sp_cat, sp_list in jdoc["spawners"].items():
+                    if not isinstance(sp_list, list):
+                        continue
+                    for entry in sp_list:
+                        if isinstance(entry, dict) and isinstance(entry.get("type"), str):
+                            m_eid = entry["type"].split(":")[-1]
+                            spawn_ents_set.add(m_eid)
+                            out["spawn_details"].setdefault(m_eid, []).append({
+                                "biomes": bname,
+                                "weight": entry.get("weight", 0),
+                                "min": entry.get("minCount", 1),
+                                "max": entry.get("maxCount", 1),
+                            })
         elif "/structure_modifier/" in low or "/worldgen_modifier/" in low:
             out["structure_modifiers"].append(Path(rel).stem)
-        elif "/worldgen/structure/" in low or "/worldgen/structure_set/" in low or ("/structure/" in low and low.endswith(".nbt")):
+        elif "/worldgen/structure/" in low or "/worldgen/structure_set/" in low or (("/structure/" in low or "/structures/" in low) and low.endswith(".nbt")):
             out["worldgen_structures"].append(rel)
         elif "/worldgen/configured_feature/" in low or "/worldgen/placed_feature/" in low or "/worldgen/feature/" in low:
             out["worldgen_features"].append(Path(rel).stem)
@@ -1255,20 +1274,39 @@ def extract_universal_pillars(
             rel_c = cf.relative_to(java_root).as_posix()
             rel_low = rel_c.lower()
             try:
-                out["shader_vfx"].extend(_extract_shader_vfx_from_bytecode(cls, rel_c, cf.read_bytes()))
+                raw_b = cf.read_bytes()
+                out["shader_vfx"].extend(_extract_shader_vfx_from_bytecode(cls, rel_c, raw_b))
+                if b"isModLoaded" in raw_b or b"isLoaded" in raw_b:
+                    _known_mods = {"distanthorizons", "entityculling", "betteradvancements", "jei", "rei", "emi", "jade", "wthit", "theoneprobe", "curios", "create", "alexsmobs", "alexscaves", "optifine", "iris", "oculus", "sodium", "embeddium", "rubidium", "farmersdelight", "supplementaries", "quark", "patchouli", "waystones", "carryon", "dawnera", "fieldguide", "sereneseasons", "eclipticseasons", "exposure", "tide", "cobblemon"}
+                    for _bm in re.finditer(rb"\x01[\x00-\xff]{2}([a-z][a-z0-9_]{2,30})", raw_b):
+                        _cm = _bm.group(1).decode("ascii", "ignore")
+                        if _cm not in ns_set and _cm in _known_mods:
+                            out["mod_integrations"].setdefault(_cm, set()).add("code:isModLoaded")
             except Exception:
                 pass
-            if "/model/armor/" in rel_low and not cls.startswith(("Abstract", "Base")):
+            if ("/model/armor/" in rel_low or cls.endswith("ArmorModel")) and not cls.startswith(("Abstract", "Base")):
                 out["armor_models"].append(cls)
+            elif "/compat/" in rel_low and cls.endswith("Category"):
+                out["jei_categories"].append(cls)
+            elif "/compat/" in rel_low and cls.endswith("Plugin"):
+                out["mod_plugins"].append(cls)
+            elif "/recipe/" in rel_low and cls.endswith("Recipe") and not cls.startswith(("Abstract", "Base")):
+                out["custom_recipes"].append(cls)
             elif "/items/armor/" in rel_low or "armor" in cls.lower() and "item" in cls.lower():
                 out["weapon_classes"].append(cls)
             elif any(k in cls.lower() for k in ("claw", "mace", "scythe", "horn", "sword", "spear")) and cls.endswith("Item"):
                 out["weapon_classes"].append(cls)
-            elif "/networking/" in rel_low and cls.endswith(("Message", "Packet")) and not cls.startswith(("Abstract", "Base")):
+            elif ("/networking/" in rel_low or "/message/" in rel_low) and cls.endswith(("Message", "Packet")) and not cls.startswith(("Abstract", "Base")):
                 out["network_packets"].append(cls)
+            elif "/compat/" in rel_low:
+                _m_cp = re.search(r"/compat/([a-z0-9_]+)/", rel_low)
+                if _m_cp:
+                    _cm = _m_cp.group(1)
+                    if _cm not in ns_set and _cm not in {"minecraft", "forge", "neoforge", "fabric", "c"}:
+                        out["mod_integrations"].setdefault(_cm, set()).add("code:compat")
             elif (cls.endswith("Layer") or cls.startswith("Layer")) and not cls.startswith(("Abstract", "Base")) and "mixin" not in cls.lower():
                 out["render_layers"].append(cls)
-            elif (cls.endswith("KeyMappings") or "keymapping" in cls.lower()) and "mixin" not in cls.lower():
+            elif (cls.endswith("KeyMappings") or "keymapping" in cls.lower() or "keybind" in cls.lower()) and "mixin" not in cls.lower():
                 out["keybinds"].append(cls)
             elif cls.endswith("Config") and "mixin" not in cls.lower():
                 out["config_classes"].append(cls)
@@ -1278,7 +1316,7 @@ def extract_universal_pillars(
                 out["menus"].append(cls)
             elif cls.endswith("Command"):
                 out["commands"].append(cls)
-            elif "/entity/mob/" in rel_low and cls.endswith("Entity") and "part" not in cls.lower() and "$" not in cls:
+            elif ("/entity/mob/" in rel_low or "/entity/living/" in rel_low) and cls.endswith("Entity") and "part" not in cls.lower() and "$" not in cls:
                 eid = _camel_to_snake(cls) or cls.lower()
                 out["mob_profiles"].setdefault(eid, {
                     "class": cls,
@@ -1342,6 +1380,17 @@ def extract_universal_pillars(
                         out["shader_vfx"].extend(_extract_shader_vfx_from_bytecode(cls, zn, zf.read(zn)))
         except Exception:
             pass
+
+    # Fallback for compiled mods without .java source: pull enchantments from `en_us.json` (`enchantment.<ns>.<id>`)
+    if not out["enchantments"] and isinstance(blueprint, dict):
+        j_en = blueprint.get("java_lang_en") or {}
+        for lk in j_en:
+            for _ns in ns_set:
+                _ep = f"enchantment.{_ns}."
+                if lk.startswith(_ep):
+                    _eid = lk[len(_ep):]
+                    if "." not in _eid and re.match(r"^[a-z0-9_]+$", _eid):
+                        out["enchantments"].append(_eid)
 
     # Drop generic shared base armor-model wrappers (e.g. `ADArmorModel`, `ModArmorModel`) when concrete armor models exist
     if len(out["armor_models"]) > 1:
@@ -1697,18 +1746,22 @@ def audit_universal_pillars(
         _add_pillar("gear_layers", "🛡️", "Giáp 3D, Attachable & Render Layers", h1, len(p1_items), m1, bits, "render_bones", "warn")
 
     # Pillar 2: Worldgen, Structures, Natural Spawns & POI
-    p2_total = len(pillars["biome_modifiers"]) + len(pillars["worldgen_structures"]) + len(pillars["worldgen_features"]) + len(pillars["poi_types"])
+    wb_list = pillars.get("worldgen_biomes") or []
+    p2_total = len(wb_list) + len(pillars["biome_modifiers"]) + len(pillars["worldgen_structures"]) + len(pillars["worldgen_features"]) + len(pillars["poi_types"])
     if p2_total:
+        h_wb, m_wb = _count_matched_files(wb_list, h_data_set, "biome")
         h_bm, m_bm = _count_matched_files(pillars["biome_modifiers"], h_data_set, "biome_modifier")
         h_st, m_st = _count_matched_files(pillars["worldgen_structures"], h_data_set, "structure")
         h_ft, m_ft = _count_matched_files(pillars["worldgen_features"], h_data_set, "worldgen")
         h_poi, m_poi = _count_matched_rust(pillars["poi_types"])
         bits = []
+        if wb_list: bits.append(f"{len(wb_list)} Biome")
         if pillars["biome_modifiers"]: bits.append(f"{len(pillars['biome_modifiers'])} BiomeSpawn ({len(pillars['spawn_entities'])} mob)")
+        elif pillars["spawn_entities"]: bits.append(f"{len(pillars['spawn_entities'])} SpawnMob")
         if pillars["worldgen_structures"]: bits.append(f"{len(pillars['worldgen_structures'])} Structure")
         if pillars["worldgen_features"]: bits.append(f"{len(pillars['worldgen_features'])} Feature")
         if pillars["poi_types"]: bits.append(f"{len(pillars['poi_types'])} POI")
-        _add_pillar("worldgen_spawns", "🌍", "Worldgen, Công trình & Spawn tự nhiên", h_bm + h_st + h_ft + h_poi, p2_total, m_bm + m_st + m_ft + m_poi, bits, "data_refs", "warn")
+        _add_pillar("worldgen_spawns", "🌍", "Worldgen, Công trình & Spawn tự nhiên", h_wb + h_bm + h_st + h_ft + h_poi, p2_total, m_wb + m_bm + m_st + m_ft + m_poi, bits, "data_refs", "warn")
 
     # Pillar 3: Loot Modifiers, Chest/Equipment Injects, Custom Recipes & Trades
     p3_total = len(pillars["loot_modifiers"]) + len(pillars["chest_inject_loots"]) + len(pillars["custom_recipes"]) + len(pillars["recipe_serializers"]) + len(pillars["trades"])

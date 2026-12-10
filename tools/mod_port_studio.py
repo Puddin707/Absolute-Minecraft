@@ -197,6 +197,15 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_dawnera.rs",
         ],
     },
+    "alexscaves": {
+        "display_name": "Alex's Caves",
+        "namespaces": ["alexscaves"],
+        "horizon_mod_dir": "horizon-mods/alexscaves",
+        "java_path": ".local/alexs-caves-java/extracted",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_alexscaves.rs",
+        ],
+    },
     "jei": {
         "display_name": "Just Enough Items (JEI)",
         "namespaces": ["jei"],
@@ -727,7 +736,7 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                             parsed_am = _parse_astemirmodel_bytes(amf.read_bytes())
                             if parsed_am is not None:
                                 blueprint["astemir_models"][f"{ns}:{amf.stem}"] = parsed_am
-                    # v4: Parse GeckoLib / AzureLib `assets/<ns>/geo/**/*.geo.json` & `animations/**/*.animation.json`
+                    # v4: Parse GeckoLib / AzureLib `assets/<ns>/geo/**/*.geo.json` (or `geo/entity/<mob>/geo*.json`) & `animations/**/*.animation.json` (or `animations/entity/<mob>/animation*.json`)
                     gdir = ad / "geo"
                     if gdir.is_dir():
                         for gf in gdir.rglob("*.json"):
@@ -737,17 +746,33 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                                 for geom in gdoc.get("minecraft:geometry", []) if isinstance(gdoc.get("minecraft:geometry"), list) else []:
                                     if isinstance(geom, dict) and isinstance(geom.get("bones"), list):
                                         bones.extend(b["name"] for b in geom["bones"] if isinstance(b, dict) and isinstance(b.get("name"), str))
-                                stem = gf.name.replace(".geo.json", "").replace(".json", "")
+                                raw_stem = gf.name.replace(".geo.json", "").replace(".json", "")
+                                if raw_stem in ("geo", "model"):
+                                    stem = gf.parent.name
+                                elif raw_stem in ("geo_baby", "baby"):
+                                    stem = f"{gf.parent.name}_baby"
+                                elif raw_stem.startswith("geo_"):
+                                    stem = f"{gf.parent.name}_{raw_stem[4:]}"
+                                else:
+                                    stem = raw_stem
                                 blueprint["geckolib_models"][f"{ns}:{stem}"] = {
                                     "file": gf.relative_to(ad).as_posix(),
                                     "bones": sorted(set(bones)),
                                 }
                     adir = ad / "animations"
                     if adir.is_dir():
-                        for af in adir.rglob("*.animation.json"):
+                        for af in adir.rglob("*.json"):
                             adoc, _ = _read_json_safe(af)
                             if isinstance(adoc, dict) and isinstance(adoc.get("animations"), dict):
-                                stem = af.name.replace(".animation.json", "")
+                                raw_astem = af.name.replace(".animation.json", "").replace(".json", "")
+                                if raw_astem in ("animation", "animations"):
+                                    stem = af.parent.name
+                                elif raw_astem in ("animation_baby", "baby"):
+                                    stem = f"{af.parent.name}_baby"
+                                elif raw_astem.startswith("animation_"):
+                                    stem = f"{af.parent.name}_{raw_astem[10:]}"
+                                else:
+                                    stem = raw_astem
                                 clips: dict[str, dict[str, Any]] = {}
                                 for aname, adef in adoc["animations"].items():
                                     if isinstance(adef, dict):
@@ -779,6 +804,7 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
         class_files = sorted(work_root.rglob("*.class"))
         mod_classes = [c for c in class_files if "META-INF" not in c.parts]
         groups: dict[str, int] = {}
+        java_files: list[Path] = []
 
         if mod_classes:
             blueprint["source_mode"] = "bytecode"
@@ -845,7 +871,7 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
         blueprint["items"] = {k: v for k, v in blueprint["items"].items() if re.match(r"^[a-z0-9_]+$", k)}
         # Enrich dynamically loop-registered blocks (`blockstates/*.json`) & items (`models/item/*.json` backed by `item.<ns>.<id>` in en_us.json)
         # e.g. Balm DiscriminatedBlocks/DiscriminatedItems in Waystones, end_pirate_* in Alex's Mobs, all 26 blocks in Archie's Dinosaurs!
-        lang_en = blueprint.get("lang_en") or {}
+        lang_en = blueprint.get("java_lang_en") or blueprint.get("lang_en") or {}
         for af in blueprint.get("asset_files") or []:
             if "/blockstates/" in af and af.endswith(".json"):
                 tail = af.split("/blockstates/", 1)[1]
@@ -863,7 +889,7 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                         and iid not in blueprint["blocks"]
                     ):
                         blueprint["items"][iid] = {"class": "items_def"}
-            elif "/models/item/" in af and af.endswith(".json"):
+            elif not java_files and "/models/item/" in af and af.endswith(".json"):
                 ns_part, tail = af.split("/models/item/", 1)
                 if "/" not in tail:
                     iid = tail[:-5]
@@ -875,23 +901,24 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                     ):
                         blueprint["items"][iid] = {"class": "models/item"}
         # Enrich entities, items, and mob_effects from lang_en + asset folders (for compiled mods without javap)
-        for lk in lang_en:
-            for _ns in ns_list:
-                _ep = f"entity.{_ns}."
-                if lk.startswith(_ep):
-                    _eid = lk[len(_ep):]
-                    if re.match(r"^[a-z0-9_]+$", _eid) and _eid not in blueprint["entities"]:
-                        blueprint["entities"][_eid] = {"class": "lang_en"}
-                _ip = f"item.{_ns}."
-                if lk.startswith(_ip):
-                    _iid = lk[len(_ip):]
-                    if re.match(r"^[a-z0-9_]+$", _iid) and _iid not in blueprint["items"] and _iid not in blueprint["blocks"]:
-                        blueprint["items"][_iid] = {"class": "lang_en"}
-                _mp = f"effect.{_ns}."
-                if lk.startswith(_mp):
-                    _mid = lk[len(_mp):]
-                    if re.match(r"^[a-z0-9_]+$", _mid) and _mid not in blueprint["mob_effects"]:
-                        blueprint["mob_effects"][_mid] = {"class": "lang_en"}
+        if not java_files:
+            for lk in lang_en:
+                for _ns in ns_list:
+                    _ep = f"entity.{_ns}."
+                    if lk.startswith(_ep):
+                        _eid = lk[len(_ep):]
+                        if re.match(r"^[a-z0-9_]+$", _eid) and _eid not in blueprint["entities"]:
+                            blueprint["entities"][_eid] = {"class": "lang_en"}
+                    _ip = f"item.{_ns}."
+                    if lk.startswith(_ip):
+                        _iid = lk[len(_ip):]
+                        if re.match(r"^[a-z0-9_]+$", _iid) and _iid not in blueprint["items"] and _iid not in blueprint["blocks"]:
+                            blueprint["items"][_iid] = {"class": "lang_en"}
+                    _mp = f"effect.{_ns}."
+                    if lk.startswith(_mp):
+                        _mid = lk[len(_mp):]
+                        if re.match(r"^[a-z0-9_]+$", _mid) and _mid not in blueprint["mob_effects"]:
+                            blueprint["mob_effects"][_mid] = {"class": "lang_en"}
         for af in blueprint.get("asset_files") or []:
             if "/geo/entity/" in af and af.endswith(".json"):
                 _tail = af.split("/geo/entity/", 1)[1]
@@ -1436,6 +1463,9 @@ def _parse_java_bytecode_facts(dis: dict[Path, str], bp: dict[str, Any], work_ro
                         last_str = sm.group(1)
                     pm = re.search(r"putstatic.*//\s*Field\s+([A-Z0-9_]+):", line)
                     if pm and last_str:
+                        if last_str in (bp.get("namespaces") or ()) or pm.group(1) in ("ITEMS", "BLOCKS", "ENTITIES", "ENTITY_TYPES", "MOB_EFFECTS", "SOUND_EVENTS", "CREATIVE_TABS"):
+                            last_str = None
+                            continue
                         cname = field_cls.get(pm.group(1), "")
                         if cname and cname in bp["items"]:
                             bp["items"][last_str] = dict(bp["items"][cname], item_id=last_str)
@@ -2000,15 +2030,22 @@ def scan_mod_paths(
         for f in sorted(blueprint["data_files"]):
             if f in horizon_data_files:
                 continue
-            # Allow 1.21 -> 26.3 plural/singular renames
-            alt = (
-                f.replace("/recipes/", "/recipe/")
-                .replace("/loot_tables/", "/loot_table/")
-                .replace("/advancements/", "/advancement/")
-                .replace("/structures/", "/structure/")
-                .replace("/tags/blocks/", "/tags/block/")
-                .replace("/tags/items/", "/tags/item/")
-                .replace("/tags/entity_types/", "/tags/entity_type/")
+            # Allow 1.21 -> 26.3 plural/singular renames (top-level folder only so `advancements/recipes/` -> `advancement/recipes/`)
+            _26_3_map = {
+                "recipes": "recipe",
+                "loot_tables": "loot_table",
+                "advancements": "advancement",
+                "structures": "structure",
+                "tags/blocks": "tags/block",
+                "tags/items": "tags/item",
+                "tags/entity_types": "tags/entity_type",
+                "tags/fluids": "tags/fluid",
+                "tags/biomes": "tags/biome",
+            }
+            alt = re.sub(
+                r"^([^/]+)/(recipes|loot_tables|advancements|structures|tags/blocks|tags/items|tags/entity_types|tags/fluids|tags/biomes)/",
+                lambda m: f"{m.group(1)}/{_26_3_map[m.group(2)]}/",
+                f,
             )
             if alt not in horizon_data_files:
                 missing_data.append(f)
@@ -2262,7 +2299,7 @@ def scan_mod_paths(
                         category="effects",
                         status="fail",
                         title=f"Thiếu mob_effect/{eff_id}.json",
-                        java_val=f"category={j_eff['category']}, color={j_eff['color']}",
+                        java_val=f"category={j_eff.get('category', 'unknown')}, color={j_eff.get('color', 'unknown')}",
                         rust_val="(thiếu)",
                     ))
                 continue
@@ -3792,7 +3829,7 @@ def scan_mod_paths(
         for ns in namespaces:
             hadir = hmod_dir / "assets" / ns / "animations"
             if hadir.is_dir():
-                for af in hadir.rglob("*.animation.json"):
+                for af in hadir.rglob("*.json"):
                     adoc, _ = _read_json_safe(af)
                     if isinstance(adoc, dict) and isinstance(adoc.get("animations"), dict):
                         for cname, cdef in adoc["animations"].items():
@@ -4087,7 +4124,10 @@ def scan_mod_paths(
     # ------------------------------------------------------------------
     if blueprint and hmod_dir and hmod_dir.is_dir():
         j_data_files = set(blueprint.get("data_files") or ())
-        j_recipes = sorted(f for f in j_data_files if ("/recipes/" in f or "/recipe/" in f) and f.endswith(".json"))
+        j_recipes = sorted(
+            f for f in j_data_files
+            if f.endswith(".json") and len(f.split("/", 2)) >= 3 and f.split("/", 2)[1] in ("recipes", "recipe")
+        )
         if j_recipes:
             missing_rec = [
                 f for f in j_recipes
