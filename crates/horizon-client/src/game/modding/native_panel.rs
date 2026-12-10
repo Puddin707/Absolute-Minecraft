@@ -86,6 +86,8 @@ pub(super) struct Panel {
     /// The mods that asked for another look than the recipe book's.
     styles: std::collections::BTreeMap<String, PanelStyle>,
     pub(super) jei: super::builtin_jei::BuiltinJeiState,
+    /// When true, the JEI item/recipe panel is collapsed to a small reopen button.
+    pub(super) jei_hidden: bool,
 }
 
 impl Panel {
@@ -187,6 +189,7 @@ pub(super) struct Layout {
     pub(super) arrows_y: f32,
     pub(super) search: [f32; 4],
     settings: Option<[f32; 4]>,
+    toggle: Option<[f32; 4]>,
     /// The classic look: its page buttons always show and wrap around.
     classic: bool,
     /// The page row's left edge and width: the grid's, or JEI's least 80
@@ -301,6 +304,7 @@ fn classic_layout(
         arrows_y: CLASSIC_PAD,
         search,
         settings: Some(settings),
+        toggle: None,
         classic: true,
         nav: (list_x, list_width),
     })
@@ -443,6 +447,15 @@ impl Game<'_> {
         } else {
             [x, batch.height - MARGIN - 16.0, grid_width, 16.0]
         };
+        let toggle = recipes.then(|| {
+            search[2] -= RECIPES_SETTINGS_WIDTH;
+            [
+                search[0] + search[2],
+                search[1],
+                RECIPES_SETTINGS_WIDTH,
+                search[3],
+            ]
+        });
         let settings = recipes.then(|| {
             search[2] -= RECIPES_SETTINGS_WIDTH;
             [
@@ -465,6 +478,7 @@ impl Game<'_> {
             arrows_y,
             search,
             settings,
+            toggle,
             classic: false,
             nav: (x, grid_width),
         })
@@ -645,12 +659,43 @@ impl Game<'_> {
             );
         }
     }
+    fn jei_reopen_rect(&self, batch: &HudBatch) -> [f32; 4] {
+        let (width, height) = self.renderer.as_ref().map_or(
+            (batch.width, batch.height),
+            |renderer| {
+                (
+                    (renderer.config.width as f32 / batch.scale).floor(),
+                    (renderer.config.height as f32 / batch.scale).floor(),
+                )
+            },
+        );
+        [width - 30.0, height - 26.0, 24.0, 20.0]
+    }
+
     /// Draw the browser's contents once, leaving its tooltip for the screen's
     /// overlay phase. The carried stack belongs to the enclosing screen.
     pub(super) fn draw_mod_browser(&mut self, batch: &mut HudBatch) -> Option<BrowserTooltip> {
-        self.browser_sync()?;
-        let layout = self.browser_layout(batch)?;
+        let owner = self.browser_sync()?;
         let cursor = self.cursor;
+        if self.panel.jei_hidden && owner.native_id() == "recipes" {
+            let rect @ [x, y, width, height] = self.jei_reopen_rect(batch);
+            let hovered = inside(cursor, rect);
+            let sprite = if hovered {
+                "gui/sprites/widget/button_highlighted"
+            } else {
+                "gui/sprites/widget/button"
+            };
+            horizon_client::ui::nine_slice(batch, &self.gui.atlas, sprite, x, y, width, height, u32::MAX);
+            let tx = x + ((width - HudBatch::text_width(&self.gui.atlas, "JEI")) / 2.0).floor();
+            batch.text(&self.gui.atlas, "JEI", tx, y + 6.0, u32::MAX, true);
+            let label = self.translate_with_fallback("jei.toggle.show", "Show JEI");
+            horizon_client::widgets::record(&label, rect, true);
+            if hovered && self.carried.is_none() {
+                return Some(BrowserTooltip::Text(label));
+            }
+            return None;
+        }
+        let layout = self.browser_layout(batch)?;
         if self.panel.recipes.is_some() {
             self.draw_browser_recipes(batch, &layout);
         } else {
@@ -716,6 +761,22 @@ impl Game<'_> {
                 return Some(BrowserTooltip::Text(label));
             }
         }
+        if let Some(rect @ [x, y, width, height]) = layout.toggle {
+            let hovered = inside(cursor, rect);
+            let sprite = if hovered {
+                "gui/sprites/widget/button_highlighted"
+            } else {
+                "gui/sprites/widget/button"
+            };
+            horizon_client::ui::nine_slice(batch, &self.gui.atlas, sprite, x, y, width, height, u32::MAX);
+            let tx = x + ((width - HudBatch::text_width(&self.gui.atlas, "x")) / 2.0).floor();
+            batch.text(&self.gui.atlas, "x", tx, y + 6.0, u32::MAX, true);
+            let label = self.translate_with_fallback("jei.toggle.hide", "Hide JEI");
+            horizon_client::widgets::record(&label, rect, true);
+            if hovered && self.carried.is_none() {
+                return Some(BrowserTooltip::Text(label));
+            }
+        }
         if self.carried.is_some() {
             None
         } else if let Some(stack) = self.browser_pointed_stack(&layout) {
@@ -754,10 +815,28 @@ impl Game<'_> {
         let Some(batch) = self.browser_batch() else {
             return false;
         };
+        let cursor = self.cursor;
+        if self.panel.jei_hidden && owner.native_id() == "recipes" {
+            if inside(cursor, self.jei_reopen_rect(&batch)) {
+                if !right {
+                    self.panel.jei_hidden = false;
+                    self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+                }
+                return true;
+            }
+            return false;
+        }
         let Some(layout) = self.browser_layout(&batch) else {
             return false;
         };
-        let cursor = self.cursor;
+        if layout.toggle.is_some_and(|rect| inside(cursor, rect)) {
+            if !right {
+                self.panel.jei_hidden = true;
+                self.mod_browser_closed();
+                self.audio.play("minecraft:ui.button.click", None, 0.25, 1.0);
+            }
+            return true;
+        }
         if layout.settings.is_some_and(|rect| inside(cursor, rect)) {
             if !right {
                 self.list_native_mods();
@@ -828,7 +907,8 @@ impl Game<'_> {
 
     /// Whether keys go to the panel's search box.
     pub(super) fn mod_browser_typing(&self) -> bool {
-        matches!(self.screen, Screen::Inventory | Screen::Creative)
+        !self.panel.jei_hidden
+            && matches!(self.screen, Screen::Inventory | Screen::Creative)
             && self.panel.of.is_some()
             && self.panel.search.as_ref().is_some_and(|s| s.focused)
     }
@@ -919,6 +999,7 @@ impl Game<'_> {
         let batch = self.browser_batch()?;
         let stack = match self
             .browser_sync()
+            .filter(|o| !(self.panel.jei_hidden && o.native_id() == "recipes"))
             .and_then(|_| self.browser_layout(&batch))
         {
             // The panel's stacks as the mod sent them.
