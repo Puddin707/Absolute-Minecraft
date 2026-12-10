@@ -16,6 +16,7 @@ impl Game<'_> {
             return;
         }
         let player_pos = self.player.as_ref().map(|p| p.position);
+        let held_item: Option<String> = self.held().map(|s| s.item.to_string());
         let facts = self.res.facts();
         let mut melee_hits: Vec<(u32, u32, f32, Vec3)> = Vec::new();
 
@@ -183,8 +184,16 @@ impl Game<'_> {
                         m.extra.ints[0] = 0;
                         m.extra.ints[1] = 0;
                     }
-                    // AnimalAIWanderRanged + LookAtPlayerGoal
-                    if m.ai.target.is_none() && m.extra.ints[0] == 0 && (m.age + m.id) % 100 == 0 {
+                    // TemptGoal (`BISON_BREEDABLES`) + AnimalAIWanderRanged + LookAtPlayerGoal
+                    let tempted = held_item.as_deref() == Some("minecraft:wheat")
+                        && player_pos.is_some_and(|pp| pp.distance_squared(m.position) <= 100.0);
+                    if m.ai.target.is_none() && m.extra.ints[0] == 0 && tempted {
+                        if let Some(pp) = player_pos
+                            && pp.distance_squared(m.position) > 6.25
+                        {
+                            m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 1.0);
+                        }
+                    } else if m.ai.target.is_none() && m.extra.ints[0] == 0 && (m.age + m.id) % 100 == 0 {
                         if let Some(pp) = player_pos
                             && pp.distance_squared(m.position) <= 36.0
                         {
@@ -317,8 +326,16 @@ impl Game<'_> {
                             melee_hits.push((m.id, tid, 3.0, m.position));
                         }
                     } else if m.ai.target.is_none() && (m.age + m.id) % 90 == 0 {
-                        // BreedGoal / CreatureAITargetItems / CapuchinAITargetBalloons / LookAtPlayerGoal
-                        if let Some(pp) = player_pos
+                        // TemptGoal (`CAPUCHIN_MONKEY_TAMEABLES`: banana) / BreedGoal / CreatureAITargetItems / CapuchinAITargetBalloons / LookAtPlayerGoal
+                        let tempted = held_item.as_deref() == Some("alexsmobs:banana")
+                            && player_pos.is_some_and(|pp| pp.distance_squared(m.position) <= 100.0);
+                        if tempted
+                            && let Some(pp) = player_pos
+                        {
+                            if pp.distance_squared(m.position) > 6.25 {
+                                m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 1.1);
+                            }
+                        } else if let Some(pp) = player_pos
                             && pp.distance_squared(m.position) <= 36.0
                         {
                             m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 0.8);

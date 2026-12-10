@@ -40,6 +40,9 @@ impl Game<'_> {
             return;
         }
         let player_pos = self.player.as_ref().map(|p| p.position);
+        let held_item: Option<String> = self.held().map(|s| s.item.to_string());
+        let facts = self.res.facts();
+        let mut egg_places: Vec<([i32; 3], &'static str)> = Vec::new();
         let snap: Vec<(u32, String, Vec3, bool)> = self
             .mobs
             .iter()
@@ -66,6 +69,19 @@ impl Game<'_> {
                     }
                     if m.fluids.in_water && (m.age + m.id) % 100 < 20 {
                         m.velocity.y = m.velocity.y.max(0.05);
+                    }
+                    // LayEggGoal: when pregnant (`extra.flag`), seek nearby sand and lay `alexsmobs:crocodile_egg`.
+                    if m.extra.flag && m.ai.target.is_none() {
+                        let bx = m.position.x.floor() as i32;
+                        let by = m.position.y.floor() as i32;
+                        let bz = m.position.z.floor() as i32;
+                        let on_sand = facts.get(self.world.block(bx, by - 1, bz)).name.contains("sand");
+                        if on_sand && facts.is_air(self.world.block(bx, by, bz)) {
+                            egg_places.push(([bx, by, bz], "alexsmobs:crocodile_egg"));
+                            m.extra.flag = false;
+                        } else if (m.age + m.id) % 40 == 0 {
+                            wander_step(m, 40, 9, 1.0);
+                        }
                     }
                     if let Some(Who::Mob(tid)) = m.ai.target
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
@@ -513,7 +529,22 @@ impl Game<'_> {
                             melee_hits.push((m.id, tid, 4.0, m.position));
                         }
                     } else {
-                        wander_step(m, 75, 13, 0.95);
+                        // TemptGoal (`TASMANIAN_DEVIL_HOWLING_FOODS`): follow nearby player holding raw meat/rotten flesh
+                        let tempted = held_item.as_deref().is_some_and(|item| {
+                            matches!(
+                                item,
+                                "minecraft:rotten_flesh" | "minecraft:beef" | "minecraft:porkchop" | "minecraft:mutton" | "minecraft:chicken"
+                            )
+                        });
+                        if tempted
+                            && let Some(pp) = player_pos
+                            && pp.distance_squared(m.position) <= 100.0
+                            && pp.distance_squared(m.position) > 6.25
+                        {
+                            m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 1.1);
+                        } else {
+                            wander_step(m, 75, 13, 0.95);
+                        }
                     }
                     tick_anim_done(m, match m.extra.ints[0] { 1 => 40, 2 => 8, _ => 0 });
                 }
@@ -558,6 +589,84 @@ impl Game<'_> {
                         wander_step(m, 85, 13, 0.9);
                     }
                     tick_anim_done(m, match m.extra.ints[0] { 1 => 26, 2 | 3 => 25, 4 | 5 => 15, _ => 0 });
+                }
+                "alexsmobs:triops" => {
+                    // AnimalAISwimBottom, BreedGoal, CreatureAITargetItems, LayEggGoal, PanicGoal
+                    if m.fluids.in_water && (m.age + m.id) % 50 == 0 {
+                        wander_step(m, 50, 7, 1.0);
+                    }
+                    if m.hurt_time > 0 {
+                        let ox = ((m.age.wrapping_mul(29) % 11) as f64) - 5.0;
+                        let oz = ((m.age.wrapping_mul(41) % 11) as f64) - 5.0;
+                        m.ai.mov.set_wanted(m.position.x + ox, m.position.y, m.position.z + oz, 1.3);
+                    }
+                    if !m.is_baby() && m.extra.in_love > 0 && (m.age + m.id) % 20 == 0 {
+                        // BreedGoal / LayEggGoal: seek partner or lay triops eggs
+                        m.extra.flag = true;
+                    }
+                    if m.extra.flag && m.fluids.in_water {
+                        let bx = m.position.x.floor() as i32;
+                        let by = m.position.y.floor() as i32;
+                        let bz = m.position.z.floor() as i32;
+                        if facts.get(self.world.block(bx, by - 1, bz)).name.contains("sand") {
+                            egg_places.push(([bx, by, bz], "alexsmobs:triops_eggs"));
+                            m.extra.flag = false;
+                        }
+                    }
+                }
+                "alexsmobs:hummingbird" => {
+                    // FloatGoal, BreedGoal, FollowParentGoal, HummingbirdAIPollinate, TemptGoal
+                    float_in_water(m);
+                    let tempted = held_item.as_deref().is_some_and(|id| {
+                        id.contains("flower") || id == "minecraft:sugar"
+                    });
+                    if tempted
+                        && let Some(pp) = player_pos
+                        && pp.distance_squared(m.position) <= 100.0
+                        && pp.distance_squared(m.position) > 4.0
+                    {
+                        m.ai.mov.set_wanted(pp.x, pp.y + 1.2, pp.z, 1.2);
+                    } else if !m.is_baby() && m.extra.in_love > 0 {
+                        // BreedGoal / HummingbirdAIPollinate
+                        wander_step(m, 30, 7, 1.1);
+                    } else if (m.age + m.id) % 35 == 0 {
+                        // Pollinate / hover near flowers or feeder
+                        let ox = ((m.age.wrapping_mul(19) % 9) as f64) - 4.0;
+                        let oz = ((m.age.wrapping_mul(31) % 9) as f64) - 4.0;
+                        m.ai.mov.set_wanted(m.position.x + ox, m.position.y + 0.5, m.position.z + oz, 1.15);
+                    }
+                }
+                "alexsmobs:terrapin" => {
+                    // AnimalAIFindWater, AnimalAILeaveWater, LayEggGoal, LookAtPlayerGoal, MateGoal (BreedGoal), PanicGoal, TemptGoal
+                    if m.hurt_time > 0 {
+                        let ox = ((m.age.wrapping_mul(37) % 13) as f64) - 6.0;
+                        let oz = ((m.age.wrapping_mul(53) % 13) as f64) - 6.0;
+                        m.ai.mov.set_wanted(m.position.x + ox, m.position.y, m.position.z + oz, 1.25);
+                    }
+                    if !m.fluids.in_water && (m.age + m.id) % 80 == 0 {
+                        wander_step(m, 80, 9, 0.85);
+                    } else if m.fluids.in_water && (m.age + m.id) % 60 == 0 {
+                        wander_step(m, 60, 11, 1.0);
+                    }
+                    if !m.is_baby() && m.extra.in_love > 0 {
+                        // MateGoal / BreedGoal
+                        m.extra.flag = true;
+                    }
+                    if m.extra.flag && !m.fluids.in_water {
+                        let bx = m.position.x.floor() as i32;
+                        let by = m.position.y.floor() as i32;
+                        let bz = m.position.z.floor() as i32;
+                        if facts.get(self.world.block(bx, by - 1, bz)).name.contains("sand") {
+                            egg_places.push(([bx, by, bz], "alexsmobs:terrapin_egg"));
+                            m.extra.flag = false;
+                        }
+                    }
+                    if let Some(pp) = player_pos
+                        && pp.distance_squared(m.position) <= 36.0
+                        && (m.age + m.id) % 40 == 0
+                    {
+                        m.ai.mov.set_wanted(pp.x, pp.y, pp.z, 0.0);
+                    }
                 }
                 "alexsmobs:void_worm" => {
                     // AIEnterPortal, AIFlyIdle
@@ -625,6 +734,13 @@ impl Game<'_> {
             }
         }
 
+        for (pos, egg_id) in egg_places {
+            if let Some(egg_state) = self.pack.assets.registry.default_state(egg_id) {
+                self.with_level(|b, level, ticks| {
+                    b.set_block(level, ticks, horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]), egg_state, 0);
+                });
+            }
+        }
         for (attacker, target, dmg, at) in melee_hits {
             self.mob_hits_mob(
                 target,

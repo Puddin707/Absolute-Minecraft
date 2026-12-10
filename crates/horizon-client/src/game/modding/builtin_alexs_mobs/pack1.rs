@@ -1132,6 +1132,25 @@ impl Game<'_> {
                 } else if rt.tongue_ticks > 0 {
                     rt.tongue_ticks -= 1;
                 }
+                // BreedGoal: adult rattlesnakes in love seek a nearby partner to breed.
+                if self.remote.is_none()
+                    && !is_baby
+                    && self.mobs[idx].extra.in_love > 0
+                    && !matched_love_pairs.contains(&mid)
+                    && let Some((pid, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+                        *id != mid && k == "alexsmobs:rattlesnake" && !baby && *love > 0 && !matched_love_pairs.contains(id) && pos.distance_squared(mpos) < 64.0
+                    })
+                {
+                    if ppos.distance_squared(mpos) < 4.0 {
+                        matched_love_pairs.insert(mid);
+                        matched_love_pairs.insert(*pid);
+                        self.mobs[idx].extra.in_love = 0;
+                        bred_babies.push(("alexsmobs:rattlesnake", Vec3::new((mpos.x + ppos.x) * 0.5, mpos.y, (mpos.z + ppos.z) * 0.5)));
+                        particles_to_spawn.push((ParticleType::Heart, mob_at, [0.0, 0.05, 0.0]));
+                    } else {
+                        self.mobs[idx].ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.0);
+                    }
+                }
                 self.mobs[idx].extra.ints[1] = rt.bite_tick;
                 self.mobs[idx].extra.ints[2] = rt.tongue_ticks;
                 st.curl = if self.mobs[idx].extra.flag {
@@ -1145,6 +1164,25 @@ impl Game<'_> {
                 self.alexs_mobs.rattlesnake_runtime.insert(mid, rt);
             }
             "alexsmobs:fly" => {
+                // BreedGoal: adult flies in love seek a nearby partner to breed.
+                if self.remote.is_none()
+                    && !is_baby
+                    && self.mobs[idx].extra.in_love > 0
+                    && !matched_love_pairs.contains(&mid)
+                    && let Some((pid, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+                        *id != mid && k == "alexsmobs:fly" && !baby && *love > 0 && !matched_love_pairs.contains(id) && pos.distance_squared(mpos) < 64.0
+                    })
+                {
+                    if ppos.distance_squared(mpos) < 4.0 {
+                        matched_love_pairs.insert(mid);
+                        matched_love_pairs.insert(*pid);
+                        self.mobs[idx].extra.in_love = 0;
+                        bred_babies.push(("alexsmobs:fly", Vec3::new((mpos.x + ppos.x) * 0.5, mpos.y, (mpos.z + ppos.z) * 0.5)));
+                        particles_to_spawn.push((ParticleType::Heart, mob_at, [0.0, 0.05, 0.0]));
+                    } else {
+                        self.mobs[idx].ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.0);
+                    }
+                }
                 // `AnnoyZombieGoal`: hover above nearby Zombies & buzz annoyance
                 if now % 20 == 0
                     && let Some((_, _, zpos, ..)) = mob_snap.iter().find(|(_, k, pos, ..)| {
@@ -1669,6 +1707,25 @@ impl Game<'_> {
                 };
             }
             "alexsmobs:jerboa" => {
+                // BreedGoal: adult jerboas in love seek a nearby partner to breed.
+                if self.remote.is_none()
+                    && !is_baby
+                    && self.mobs[idx].extra.in_love > 0
+                    && !matched_love_pairs.contains(&mid)
+                    && let Some((pid, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+                        *id != mid && k == "alexsmobs:jerboa" && !baby && *love > 0 && !matched_love_pairs.contains(id) && pos.distance_squared(mpos) < 64.0
+                    })
+                {
+                    if ppos.distance_squared(mpos) < 4.0 {
+                        matched_love_pairs.insert(mid);
+                        matched_love_pairs.insert(*pid);
+                        self.mobs[idx].extra.in_love = 0;
+                        bred_babies.push(("alexsmobs:jerboa", Vec3::new((mpos.x + ppos.x) * 0.5, mpos.y, (mpos.z + ppos.z) * 0.5)));
+                        particles_to_spawn.push((ParticleType::Heart, mob_at, [0.0, 0.05, 0.0]));
+                    } else {
+                        self.mobs[idx].ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.0);
+                    }
+                }
                 // Hurt strips `fleet_footed` from attacker!
                 if self.mobs[idx].hurt_time >= 8 {
                     self.mobs[idx].extra.sitting = false;
@@ -1739,6 +1796,25 @@ impl Game<'_> {
                 }
             }
             "alexsmobs:cockroach" => {
+                // BreedGoal: adult cockroaches in love seek a nearby partner to breed.
+                if self.remote.is_none()
+                    && !is_baby
+                    && self.mobs[idx].extra.in_love > 0
+                    && !matched_love_pairs.contains(&mid)
+                    && let Some((pid, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+                        *id != mid && k == "alexsmobs:cockroach" && !baby && *love > 0 && !matched_love_pairs.contains(id) && pos.distance_squared(mpos) < 64.0
+                    })
+                {
+                    if ppos.distance_squared(mpos) < 4.0 {
+                        matched_love_pairs.insert(mid);
+                        matched_love_pairs.insert(*pid);
+                        self.mobs[idx].extra.in_love = 0;
+                        bred_babies.push(("alexsmobs:cockroach", Vec3::new((mpos.x + ppos.x) * 0.5, mpos.y, (mpos.z + ppos.z) * 0.5)));
+                        particles_to_spawn.push((ParticleType::Heart, mob_at, [0.0, 0.05, 0.0]));
+                    } else {
+                        self.mobs[idx].ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.0);
+                    }
+                }
                 let has_maracas = (self.mobs[idx].extra.variant & 1) != 0;
                 let breaded = (self.mobs[idx].extra.variant & 2) != 0;
                 // Headless survival! 1/3 chance at <= 1 HP (`EntityCockroach.tick`)
@@ -1842,6 +1918,25 @@ impl Game<'_> {
                 }
             }
             "alexsmobs:blue_jay" => {
+                // BreedGoal: adult blue jays in love seek a nearby partner to breed.
+                if self.remote.is_none()
+                    && !is_baby
+                    && self.mobs[idx].extra.in_love > 0
+                    && !matched_love_pairs.contains(&mid)
+                    && let Some((pid, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+                        *id != mid && k == "alexsmobs:blue_jay" && !baby && *love > 0 && !matched_love_pairs.contains(id) && pos.distance_squared(mpos) < 64.0
+                    })
+                {
+                    if ppos.distance_squared(mpos) < 4.0 {
+                        matched_love_pairs.insert(mid);
+                        matched_love_pairs.insert(*pid);
+                        self.mobs[idx].extra.in_love = 0;
+                        bred_babies.push(("alexsmobs:blue_jay", Vec3::new((mpos.x + ppos.x) * 0.5, mpos.y, (mpos.z + ppos.z) * 0.5)));
+                        particles_to_spawn.push((ParticleType::Heart, mob_at, [0.0, 0.05, 0.0]));
+                    } else {
+                        self.mobs[idx].ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.0);
+                    }
+                }
                 if self.mobs[idx].extra.ints[0] > 0 {
                     self.mobs[idx].extra.ints[0] -= 1;
                 }
@@ -1993,6 +2088,23 @@ impl Game<'_> {
                 }
             }
             "alexsmobs:crimson_mosquito" => {
+                // AvoidEntityGoal: flee `alexsmobs:triops` within 16 blocks at 1.3 speed.
+                if self.remote.is_none()
+                    && !self.mobs[idx].extra.passenger
+                    && let Some((_, _, tpos, ..)) = mob_snap.iter().find(|(_, k, pos, ..)| {
+                        k == "alexsmobs:triops" && pos.distance_squared(mpos) < 256.0
+                    })
+                {
+                    let away = mpos.subtract(*tpos);
+                    let len = (away.x * away.x + away.z * away.z).sqrt().max(0.2);
+                    self.mobs[idx].extra.flag = true;
+                    self.mobs[idx].ai.mov.set_wanted(
+                        mpos.x + (away.x / len) * 16.0,
+                        mpos.y + 1.5,
+                        mpos.z + (away.z / len) * 16.0,
+                        1.3,
+                    );
+                }
                 // Blood sucking latch (`passenger == true`): drain 2.0 blood damage every 20 ticks up to level 4!
                 if self.mobs[idx].extra.passenger {
                     self.mobs[idx].extra.flag = false;

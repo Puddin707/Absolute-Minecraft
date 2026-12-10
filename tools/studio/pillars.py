@@ -1411,6 +1411,7 @@ _JAVA_TO_RUST_GOAL_MAP: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"(?:sleep)", re.I), ("sleep",)),
     (re.compile(r"(?:beg)", re.I), ("beg",)),
     (re.compile(r"(?:breakdoor|opendoor)", re.I), ("door",)),
+    (re.compile(r"(?:layegg)", re.I), ("layegg", "lay_egg", "crocodile_egg", "triops_eggs")),
 ]
 
 _GOAL_STOPWORDS = {

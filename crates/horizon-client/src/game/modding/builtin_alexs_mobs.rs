@@ -11,6 +11,8 @@ pub(crate) mod pack1;
 pub(crate) mod pack2;
 #[path = "builtin_alexs_mobs/pack3.rs"]
 pub(crate) mod pack3;
+#[path = "builtin_alexs_mobs/systems.rs"]
+pub(crate) mod systems;
 
 use crate::game::{Game, Hit, Mapping};
 use horizon_client::beehive::Release;
@@ -955,6 +957,13 @@ impl Game<'_> {
                             }
                         }
 
+                    // PanicGoal: baby grizzly bears panic away from danger when hurt or burning.
+                    if self.remote.is_none() && m.is_baby() && (m.hurt_time > 0 || m.fire_ticks > 0) {
+                        let ox = ((m.age.wrapping_mul(37) % 15) as f64) - 7.0;
+                        let oz = ((m.age.wrapping_mul(53) % 15) as f64) - 7.0;
+                        m.ai.mov.set_wanted(m.position.x + ox, m.position.y, m.position.z + oz, 1.25);
+                    }
+
                     // GrizzlyBearAIFleeBees: wild, non-sitting bears flee angry bees.
                     let mut fleeing_bees = false;
                     if self.remote.is_none() && !m.extra.tame && !m.extra.sitting
@@ -1738,6 +1747,32 @@ impl Game<'_> {
                             st.fly = (st.fly + 1.0).min(5.0);
                         } else {
                             st.fly = (st.fly - 1.0).max(0.0);
+                        }
+                    }
+
+                    // BreedGoal: adult crows in love seek a nearby partner to breed.
+                    if self.remote.is_none()
+                        && !m.is_baby()
+                        && !is_sitting_or_passenger
+                        && m.extra.in_love > 0
+                        && !matched_love_pairs.contains(&m.id)
+                        && let Some((partner_id, _, ppos, ..)) = mob_snap.iter().find(|(id, k, pos, baby, _, love, ..)| {
+                            *id != m.id
+                                && k == "alexsmobs:crow"
+                                && !baby
+                                && *love > 0
+                                && !matched_love_pairs.contains(id)
+                                && pos.distance_squared(m.position) < 64.0
+                        })
+                    {
+                        if ppos.distance_squared(m.position) < 4.0 {
+                            matched_love_pairs.insert(m.id);
+                            matched_love_pairs.insert(*partner_id);
+                            m.extra.in_love = 0;
+                            bred_babies.push(("alexsmobs:crow", Vec3::new((m.position.x + ppos.x) * 0.5, m.position.y, (m.position.z + ppos.z) * 0.5)));
+                            particles_to_spawn.push((ParticleType::Heart, mob_at, [0.0, 0.05, 0.0]));
+                        } else {
+                            m.ai.mov.set_wanted(ppos.x, ppos.y, ppos.z, 1.0);
                         }
                     }
 
@@ -2630,6 +2665,7 @@ impl Game<'_> {
     }
 
     fn tick_power_down(&mut self) {
+        systems::tick_alexs_mobs_potion_effects(self);
         let active = self.potions.effects.get("alexsmobs:power_down").is_some();
         if active && let Some(p) = self.player.as_mut()
             && p.velocity.y > 0.0 && !p.fluids.was_touching_water {
