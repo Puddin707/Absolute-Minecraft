@@ -1,0 +1,433 @@
+{
+  "title.fieldguide.config": "Cài đặt Sổ Tay Sinh Vật",
+  "title.fieldguide.field_guide": "Sổ Tay Sinh Vật",
+
+  "gui.fieldguide.open": "Mở Sổ Tay Sinh Vật",
+  "gui.fieldguide.main.default": "Khám Phá Gần Đây",
+  "gui.fieldguide.search": "Tìm kiếm...",
+  "gui.fieldguide.no_results": "Không Có Kết Quả",
+  "gui.fieldguide.drops": "Rơi ra %s",
+  "gui.fieldguide.add_photograph": "Thêm Ảnh Chụp",
+  "gui.fieldguide.select_photograph": "Chọn Một Ảnh Chụp",
+  "gui.fieldguide.variants": "Biến Thể",
+
+  "gui.fieldguide.searching_name": "Đang Tìm Tên",
+  "gui.fieldguide.searching_drops": "Đang Tìm Vật Phẩm Rơi",
+  "gui.fieldguide.searching_biomes": "Đang Tìm Quần Xã",
+  "gui.fieldguide.searching_seasons": "Đang Tìm Mùa",
+  "gui.fieldguide.grows_in": "Mọc vào %s",
+  "gui.fieldguide.searching_tags": "Đang Tìm Thẻ",
+  "gui.fieldguide.searching_mod": "Đang Tìm Mod",
+
+  "category.fieldguide.main": "Sổ Tay Sinh Vật",
+
+  "key.category.fieldguide.main": "Sổ Tay Sinh Vật",
+  "category.fieldguide.general": "Cài Đặt Chung",
+  "category.fieldguide.interface": "Giao Diện",
+  "category.fieldguide.commands": "Lệnh",
+
+  "option.fieldguide.show_inventory_button": "Hiện Nút Trong Túi Đồ",
+  "option.fieldguide.show_inventory_button.tooltip": "Khi bật, nút mở Sổ Tay Sinh Vật sẽ xuất hiện trong túi đồ người chơi.",
+  "option.fieldguide.inventory_button_x": "Vị Trí Ngang Nút Túi Đồ",
+  "option.fieldguide.inventory_button_x.tooltip": "Độ lệch vị trí theo chiều ngang cho nút trong túi đồ.",
+  "option.fieldguide.inventory_button_y": "Vị Trí Dọc Nút Túi Đồ",
+  "option.fieldguide.inventory_button_y.tooltip": "Độ lệch vị trí theo chiều dọc cho nút trong túi đồ.",
+
+  "option.fieldguide.show_pause_button": "Hiện Nút Ở Menu Tạm Dừng",
+  "option.fieldguide.show_pause_button.tooltip": "Khi bật, nút mở Sổ Tay Sinh Vật sẽ xuất hiện trong menu tạm dừng.",
+  "option.fieldguide.pause_button_x": "Vị Trí Ngang Nút Tạm Dừng",
+  "option.fieldguide.pause_button_x.tooltip": "Độ lệch vị trí theo chiều ngang cho nút ở menu tạm dừng.",
+  "option.fieldguide.pause_button_y": "Vị Trí Dọc Nút Tạm Dừng",
+  "option.fieldguide.pause_button_y.tooltip": "Độ lệch vị trí theo chiều dọc cho nút ở menu tạm dừng.",
+
+  "option.fieldguide.show_undiscovered_names": "Hiện Tên Mục Chưa Khám Phá",
+  "option.fieldguide.show_undiscovered_names.tooltip": "Khi bật, tên của các mục chưa khám phá vẫn sẽ hiển thị.",
+
+  "option.fieldguide.hide_undiscovered_from_search": "Ẩn Mục Chưa Khám Phá Khi Tìm",
+  "option.fieldguide.hide_undiscovered_from_search.tooltip": "Khi bật, các mục chưa khám phá sẽ bị ẩn khỏi kết quả tìm kiếm.",
+  "option.fieldguide.hide_undiscovered_in_jade": "Ẩn Tên Chưa Khám Phá Trong Jade",
+  "option.fieldguide.hide_undiscovered_in_jade.tooltip": "Khi bật, Jade sẽ hiển thị '???' thay cho tên sinh vật và khối chưa được khám phá.",
+  "option.fieldguide.show_variants_in_jade": "Hiện Biến Thể Trong Jade",
+  "option.fieldguide.show_variants_in_jade.tooltip": "Khi bật, Jade sẽ hiển thị biến thể Field Guide của sinh vật ngay dưới tên.",
+
+  "option.fieldguide.disable_scanning": "Tắt Tính Năng Quét",
+  "option.fieldguide.disable_scanning.tooltip": "Khi bật, bạn sẽ không thể dùng ống nhòm để quét mục mới nữa.",
+
+  "option.fieldguide.disable_obtain_unlocks": "Tắt Mở Khóa Khi Nhặt Đồ",
+  "option.fieldguide.disable_obtain_unlocks.tooltip": "Khi bật, việc nhặt hoặc sở hữu vật phẩm sẽ không tự mở khóa mục tương ứng.",
+
+  "option.fieldguide.scan_speed": "Tốc Độ Quét",
+  "option.fieldguide.scan_speed.tooltip": "Thời gian (tính bằng giây) cần để quét xong một mục.",
+
+  "option.fieldguide.show_out_of_range_overlay": "Hiện Viền Khi Ngoài Tầm",
+  "option.fieldguide.show_out_of_range_overlay.tooltip": "Hiển thị viền đỏ nhấp nháy khi ngắm vào mục tiêu quá xa để quét.",
+
+  "option.fieldguide.scan_overlay_color": "Màu Lớp Phủ Quét",
+  "option.fieldguide.scan_overlay_color.tooltip": "Mã màu hex cho lớp phủ khi quét (ví dụ #FFFFFF).",
+
+  "option.fieldguide.scan_overlay_alpha": "Độ Đục Lớp Phủ Quét",
+  "option.fieldguide.scan_overlay_alpha.tooltip": "Độ trong suốt của lớp phủ khi quét (0.0 - 1.0).",
+
+  "option.fieldguide.scan_icon_y_offset": "Độ Lệch Dọc Biểu Tượng Quét",
+  "option.fieldguide.scan_icon_y_offset.tooltip": "Chỉnh vị trí dọc của tâm quét. Số dương đẩy lên, số âm hạ xuống.",
+
+  "option.fieldguide.scan_icon_x_offset": "Độ Lệch Ngang Biểu Tượng Quét",
+  "option.fieldguide.scan_icon_x_offset.tooltip": "Chỉnh vị trí ngang của tâm quét. Số dương sang phải, số âm sang trái.",
+
+  "option.fieldguide.show_scan_icon": "Hiện Biểu Tượng Quét",
+  "option.fieldguide.show_scan_icon.tooltip": "Bật/tắt hiển thị biểu tượng quét gần tâm ngắm.",
+
+  "option.fieldguide.min_scan_hitbox_size": "Kích Thước Hitbox Quét Tối Thiểu",
+  "option.fieldguide.min_scan_hitbox_size.tooltip": "Mở rộng vùng va chạm nhỏ lên kích thước này (tính bằng block) khi quét, giúp dễ quét các mob nhỏ hoặc nhanh hơn. Không thu nhỏ hitbox lớn hơn.",
+
+  "option.fieldguide.spyglass_scan_distance": "Tầm Quét Bằng Ống Nhòm",
+  "option.fieldguide.spyglass_scan_distance.tooltip": "Khoảng cách tối đa có thể quét mục khi đang dùng Ống nhòm.",
+
+  "option.fieldguide.naked_eye_scan_distance": "Tầm Quét Bằng Mắt Thường",
+  "option.fieldguide.naked_eye_scan_distance.tooltip": "Khoảng cách tối đa có thể quét mục bằng mắt thường (không cần Ống nhòm).",
+
+  "option.fieldguide.enable_spyglass_scanning": "Bật Quét Bằng Ống Nhòm",
+  "option.fieldguide.enable_spyglass_scanning.tooltip": "Cho phép người chơi quét mục từ xa bằng Ống nhòm.",
+
+  "option.fieldguide.enable_spyglass_discovery": "Bật Phát Hiện Bằng Ống Nhòm",
+  "option.fieldguide.enable_spyglass_discovery.tooltip": "Làm nổi bật các mục chưa khám phá từ xa khi dùng Ống nhòm.",
+
+  "option.fieldguide.enable_lens_discovery": "Bật Phát Hiện Bằng Thấu Kính",
+  "option.fieldguide.enable_lens_discovery.tooltip": "Làm nổi bật các mục chưa khám phá ở gần khi cầm Thấu kính.",
+
+  "option.fieldguide.enable_naked_eye_scanning": "Bật Quét Bằng Mắt Thường",
+  "option.fieldguide.enable_naked_eye_scanning.tooltip": "Cho phép người chơi quét mục chỉ bằng cách nhìn thẳng vào mà không cần Ống nhòm.",
+
+  "option.fieldguide.enable_naked_eye_discovery": "Bật Phát Hiện Bằng Mắt Thường",
+  "option.fieldguide.enable_naked_eye_discovery.tooltip": "Làm nổi bật các mục chưa khám phá ở gần.",
+
+  "option.fieldguide.naked_eye_discovery_distance": "Tầm Phát Hiện Bằng Mắt Thường",
+  "option.fieldguide.naked_eye_discovery_distance.tooltip": "Khoảng cách làm nổi bật các mục chưa khám phá xung quanh.",
+
+  "option.fieldguide.enable_field_guide_scanning": "Bật Quét Bằng Sổ Tay",
+  "option.fieldguide.enable_field_guide_scanning.tooltip": "Cho phép người chơi quét mục bằng cách giữ chuột phải khi cầm Sổ Tay Sinh Vật.",
+
+  "option.fieldguide.field_guide_scan_distance": "Tầm Quét Bằng Sổ Tay",
+  "option.fieldguide.field_guide_scan_distance.tooltip": "Khoảng cách tối đa có thể quét mục khi cầm Sổ Tay Sinh Vật.",
+
+  "option.fieldguide.enable_lens_scanning": "Bật Quét Bằng Thấu Kính",
+  "option.fieldguide.enable_lens_scanning.tooltip": "Cho phép người chơi quét mục khi giữ chuột phải với Thấu kính hoặc khi đang đeo.",
+  "option.fieldguide.lens_scan_distance": "Tầm Quét Bằng Thấu Kính",
+  "option.fieldguide.lens_scan_distance.tooltip": "Khoảng cách tối đa có thể quét mục khi cầm Thấu kính.",
+
+  "option.fieldguide.lens_discovery_distance": "Tầm Phát Hiện Bằng Thấu Kính",
+  "option.fieldguide.lens_discovery_distance.tooltip": "Khoảng cách làm nổi bật các mục chưa khám phá khi cầm Thấu kính.",
+
+  "option.fieldguide.grant_xp_on_scan": "Tặng XP Khi Quét",
+  "option.fieldguide.grant_xp_on_scan.tooltip": "Khi bật, khám phá mục mới qua việc quét sẽ tặng điểm kinh nghiệm cho người chơi.",
+
+  "option.fieldguide.xp_amount_on_scan": "Lượng XP Khi Quét",
+  "option.fieldguide.xp_amount_on_scan.tooltip": "Lượng điểm kinh nghiệm nhận được khi quét thành công mục mới lần đầu. Dùng cho các danh mục không nằm trong danh sách XP riêng.",
+  "option.fieldguide.category_xp_amounts": "Lượng XP Theo Danh Mục",
+  "option.fieldguide.category_xp_amounts.tooltip": "Điểm kinh nghiệm nhận được khi quét mục thuộc danh mục cụ thể lần đầu, ghi đè lượng mặc định. Định dạng: category_id=số_lượng",
+
+  "option.fieldguide.enable_reliable_remover": "Tích Hợp Reliable Remover",
+  "option.fieldguide.enable_reliable_remover.tooltip": "Ẩn các vật phẩm bị chặn khỏi mục Sổ Tay Sinh Vật và bảng vật phẩm rơi.",
+
+  "option.fieldguide.text_color": "Màu Chữ",
+  "option.fieldguide.text_color.tooltip": "Mã màu hex dùng cho chữ thông thường trong sổ tay.",
+
+  "option.fieldguide.text_title_color": "Màu Tiêu Đề",
+  "option.fieldguide.text_title_color.tooltip": "Mã màu hex dùng cho tiêu đề trong sổ tay.",
+
+  "option.fieldguide.text_muted_color": "Màu Chữ Phụ",
+  "option.fieldguide.text_muted_color.tooltip": "Mã màu hex dùng cho chữ mờ hoặc thông tin phụ.",
+
+  "option.fieldguide.text_cursor_color": "Màu Con Trỏ Chữ",
+  "option.fieldguide.text_cursor_color.tooltip": "Mã màu hex cho con trỏ nhập văn bản.",
+
+  "option.fieldguide.page_number_color": "Màu Số Trang",
+  "option.fieldguide.page_number_color.tooltip": "Mã màu hex dùng cho số trang.",
+
+  "option.fieldguide.list_silhouette_color": "Màu Bóng Mục Chưa Mở (Danh Sách)",
+  "option.fieldguide.list_silhouette_color.tooltip": "Mã màu hex cho bóng hình mục chưa khám phá trong trang danh sách.",
+
+  "option.fieldguide.list_silhouette_alpha": "Độ Đục Bóng Chưa Mở (Danh Sách)",
+  "option.fieldguide.list_silhouette_alpha.tooltip": "Độ trong suốt của bóng mục chưa khám phá trong trang danh sách (0.0 - 1.0).",
+
+  "option.fieldguide.list_unlocked_silhouette_color": "Màu Bóng Mục Đã Mở (Danh Sách)",
+  "option.fieldguide.list_unlocked_silhouette_color.tooltip": "Mã màu hex cho bóng hình mục đã khám phá trong trang danh sách.",
+
+  "option.fieldguide.list_unlocked_silhouette_alpha": "Độ Đục Bóng Đã Mở (Danh Sách)",
+  "option.fieldguide.list_unlocked_silhouette_alpha.tooltip": "Độ trong suốt của bóng mục đã khám phá trong trang danh sách (0.0 - 1.0).",
+
+  "option.fieldguide.details_silhouette_color": "Màu Bóng Mục Chưa Mở (Chi Tiết)",
+  "option.fieldguide.details_silhouette_color.tooltip": "Mã màu hex cho bóng hình mục chưa khám phá ở trang chi tiết.",
+
+  "option.fieldguide.details_silhouette_alpha": "Độ Đục Bóng Chưa Mở (Chi Tiết)",
+  "option.fieldguide.details_silhouette_alpha.tooltip": "Độ trong suốt của bóng mục chưa khám phá ở trang chi tiết (0.0 - 1.0).",
+
+  "option.fieldguide.details_unlocked_silhouette_color": "Màu Bóng Mục Đã Mở (Chi Tiết)",
+  "option.fieldguide.details_unlocked_silhouette_color.tooltip": "Mã màu hex cho bóng hình mục đã khám phá ở trang chi tiết.",
+
+  "option.fieldguide.details_unlocked_silhouette_alpha": "Độ Đục Bóng Đã Mở (Chi Tiết)",
+  "option.fieldguide.details_unlocked_silhouette_alpha.tooltip": "Độ trong suốt của bóng mục đã khám phá ở trang chi tiết (0.0 - 1.0).",
+
+  "option.fieldguide.show_unlock_date": "Hiện Biểu Tượng Ngày Mở Khóa",
+  "option.fieldguide.show_unlock_date.tooltip": "Khi bật, biểu tượng bút lông nhỏ sẽ xuất hiện ở góc trên phải mục đã khám phá. Rê chuột vào sẽ xem được ngày giờ mở khóa.",
+
+  "option.fieldguide.use_real_world_date": "Dùng Ngày Giờ Thực Tế",
+  "option.fieldguide.use_real_world_date.tooltip": "Khi bật, ngày khám phá sẽ hiển thị theo ngày thực tế thay vì ngày trong game.",
+
+  "option.fieldguide.play_scanning_sound": "Phát Âm Thanh Khi Quét",
+  "option.fieldguide.play_scanning_sound.tooltip": "Khi tắt, tiếng ghi chép sột soạt lúc quét mục sẽ không phát nữa.",
+
+  "option.fieldguide.play_unlock_sound": "Phát Âm Thanh Mở Khóa",
+  "option.fieldguide.play_unlock_sound.tooltip": "Khi tắt, tiếng chuông khi mở khóa mục mới sẽ bị tắt.",
+
+  "option.fieldguide.disable_loot_display": "Ẩn Bảng Vật Phẩm Rơi",
+  "option.fieldguide.disable_loot_display.tooltip": "Ẩn khung hiển thị vật phẩm rơi trong trang thông tin Sổ Tay.",
+
+  "option.fieldguide.disable_biome_display": "Ẩn Bảng Quần Xã Sinh Sản",
+  "option.fieldguide.disable_biome_display.tooltip": "Ẩn khung hiển thị quần xã xuất hiện trong trang thông tin Sổ Tay.",
+
+  "option.fieldguide.disable_editing_descriptions": "Chặn Sửa Mô Tả",
+  "option.fieldguide.disable_editing_descriptions.tooltip": "Không cho người chơi chỉnh sửa phần mô tả của các mục đã khám phá.",
+
+  "option.fieldguide.disable_editing_names": "Chặn Sửa Tên",
+  "option.fieldguide.disable_editing_names.tooltip": "Không cho người chơi chỉnh sửa tên của các mục đã khám phá.",
+
+  "option.fieldguide.default_screen": "Màn Hình Mở Mặc Định",
+  "option.fieldguide.default_screen.tooltip": "Màn hình hiển thị khi mới mở sổ tay. Tùy chọn: 'last_opened_screen', 'last_opened_category', 'current_biome', hoặc ID danh mục (vd: 'fieldguide:monsters').",
+
+  "option.fieldguide.hide_tabs_until_unlocked": "Ẩn Thẻ Chưa Mở Khóa",
+  "option.fieldguide.hide_tabs_until_unlocked.tooltip": "Khi bật, các thẻ danh mục ở thanh bên sẽ bị ẩn cho tới khi bạn mở khóa ít nhất một mục trong đó.",
+
+  "option.fieldguide.global_scan_commands": "Lệnh Quét Toàn Cục",
+  "option.fieldguide.global_scan_commands.tooltip": "Danh sách lệnh chạy mỗi khi quét thành công bất kỳ mục nào. Dùng @p cho tên người chơi.",
+
+  "option.fieldguide.category_scan_commands": "Lệnh Quét Danh Mục",
+  "option.fieldguide.category_scan_commands.tooltip": "Lệnh chạy khi hoàn thành quét một danh mục cụ thể. Định dạng: category_id=/lệnh1;/lệnh2",
+
+  "option.fieldguide.entry_scan_commands": "Lệnh Quét Mục",
+  "option.fieldguide.entry_scan_commands.tooltip": "Lệnh chạy khi quét một mục cụ thể. Định dạng: entry_id=/lệnh1;/lệnh2",
+
+  "option.fieldguide.show_toasts": "Hiện Thông Báo Toast",
+  "option.fieldguide.show_toasts.tooltip": "Hiển thị thông báo góc màn hình khi khám phá mục mới.",
+
+  "option.fieldguide.keep_silhouette": "Giữ Bóng Sau Khi Mở Khóa",
+  "option.fieldguide.keep_silhouette.tooltip": "Khi bật, các mục vẫn hiển thị dạng bóng đen ngay cả sau khi đã khám phá.",
+
+  "option.fieldguide.unlock_variants": "Mở Khóa Mọi Biến Thể",
+  "option.fieldguide.unlock_variants.tooltip": "Khi bật, tất cả biến thể của một mục sẽ tự mở khóa sau khi khám phá.",
+
+  "category.fieldguide.exposure": "Tích Hợp Exposure",
+
+  "category.fieldguide.seasons": "Tích Hợp Seasons",
+  "option.fieldguide.show_season_icons": "Hiện Biểu Tượng Mùa",
+  "option.fieldguide.show_season_icons.tooltip": "Khi bật, biểu tượng các mùa sinh trưởng sẽ hiện trên mục cây trồng.",
+  "fieldguide.season.spring": "Mùa Xuân",
+  "fieldguide.season.summer": "Mùa Hạ",
+  "fieldguide.season.autumn": "Mùa Thu",
+  "fieldguide.season.winter": "Mùa Đông",
+
+  "option.fieldguide.exposure.add_photograph_button": "Bật Nút 'Thêm Ảnh Chụp'",
+  "option.fieldguide.exposure.add_photograph_button.tooltip": "Khi bật, nút đính kèm ảnh chụp có sẵn trong túi đồ sẽ hiện ở màn hình chi tiết mục.",
+
+  "option.fieldguide.exposure.unlock_via_photograph": "Mở Khóa Qua Ảnh Chụp",
+  "option.fieldguide.exposure.unlock_via_photograph.tooltip": "Khi bật, chụp hoặc rửa ảnh của mục tiêu sẽ tự động mở khóa mục đó trong Sổ Tay.",
+
+  "option.fieldguide.exposure.show_photographs_in_grid": "Hiện Ảnh Chụp Trong Lưới Danh Mục",
+  "option.fieldguide.exposure.show_photographs_in_grid.tooltip": "Khi bật, lưới danh mục sẽ hiển thị ảnh chụp thay cho mô hình mặc định.",
+
+  "option.fieldguide.enable_field_guide_item": "Bật Vật Phẩm Sổ Tay (Cần Khởi Động Lại)",
+  "option.fieldguide.enable_field_guide_item.tooltip": "Khi bật, vật phẩm Sổ Tay Sinh Vật có thể chế tạo sẽ xuất hiện trong game.",
+  "option.fieldguide.enable_lens_item": "Bật Vật Phẩm Thấu Kính (Cần Khởi Động Lại)",
+  "option.fieldguide.enable_lens_item.tooltip": "Khi bật, vật phẩm Thấu kính sẽ có trong game. Cầm nó giúp phát hiện mục chưa khám phá ở gần.",
+
+  "option.fieldguide.enable_copying_pages": "Cho Phép Sao Chép Trang",
+  "option.fieldguide.enable_copying_pages.tooltip": "Khi bật, người chơi có thể chép trang từ Sổ Tay Sinh Vật để chia sẻ cho người khác.",
+  "option.fieldguide.uncopyable_entries": "Mục Không Thể Sao Chép",
+  "option.fieldguide.uncopyable_entries.tooltip": "Các mục không bao giờ sao chép được ngay cả khi đã bật tính năng. Dùng ID như minecraft:wither, entity:minecraft/wither.",
+  "option.fieldguide.uncopyable_categories": "Danh Mục Không Thể Sao Chép",
+  "option.fieldguide.uncopyable_categories.tooltip": "Các danh mục không thể sao chép ngay cả khi đã bật tính năng. Dùng ID như fieldguide:bosses.",
+
+  "option.fieldguide.require_item_to_open": "Cần Vật Phẩm Để Mở",
+  "option.fieldguide.require_item_to_open.tooltip": "Khi bật, người chơi phải có vật phẩm Sổ Tay mới mở được giao diện.",
+
+  "option.fieldguide.disable_variants": "Tắt Biến Thể",
+  "option.fieldguide.disable_variants.tooltip": "Khi bật, tắt hoàn toàn việc hiển thị và theo dõi biến thể mob trong Sổ Tay.",
+
+  "fieldguide.alignment.passive": "Thân Thiện",
+  "fieldguide.alignment.neutral": "Trung Lập",
+  "fieldguide.alignment.hostile": "Thù Địch",
+  "fieldguide.attribute.health": "Máu",
+  "fieldguide.attribute.armor": "Giáp",
+
+  "fieldguide.date.in_game": "Ngày %s, %s",
+  "fieldguide.time.day": "Buổi Sáng",
+  "fieldguide.time.noon": "Buổi Trưa",
+  "fieldguide.time.night": "Buổi Tối",
+  "fieldguide.time.midnight": "Nửa Đêm",
+
+  "fieldguide.tooltip.variants": "Biến thể: %s/%s",
+  "gui.fieldguide.variant_selector.tooltip": "Chọn Biến Thể",
+
+  "tag.item.fieldguide.spyglasses": "Ống Nhòm",
+
+  "item.fieldguide.field_guide": "Sổ Tay Sinh Vật",
+  "item.fieldguide.field_guide.tooltip": "Chuột phải để mở Sổ Tay Sinh Vật",
+  "item.fieldguide.lens": "Thấu Kính",
+  "item.fieldguide.lens.tooltip": "Cầm trên tay để phát hiện mục Sổ Tay ở gần.",
+
+  "item.fieldguide.page": "Ghi Chép Sổ Tay",
+  "item.fieldguide.page.entry": "Mục: %s",
+  "item.fieldguide.page.author": "Tác giả: %s",
+  "item.fieldguide.page.tooltip": "Chuột phải để thêm mục này vào Sổ Tay Sinh Vật",
+
+  "gui.fieldguide.copy.tooltip": "Sao Chép Trang",
+  "gui.fieldguide.copy.requires_paper": "Cần Giấy",
+  "gui.fieldguide.back": "Quay Lại",
+  "gui.fieldguide.loading": "Đang tải...",
+  "gui.fieldguide.friend_moon": "Mặt Trăng Bạn Bè",
+
+  "key.fieldguide.open": "Mở Sổ Tay Sinh Vật",
+  "key.fieldguide.scan": "Bắt Đầu Quét",
+
+  "fieldguide.unknown": "???",
+  "fieldguide.undiscovered": "???",
+  "fieldguide.description.missing": "Ghi chú...",
+
+  "fieldguide.hint.default": "Quan sát bằng ống nhòm để khám phá chi tiết.",
+  "fieldguide.hint.kill": "Đánh bại sinh vật này để khám phá chi tiết.",
+  "fieldguide.hint.eat": "Ăn vật phẩm này để khám phá chi tiết.",
+  "fieldguide.hint.obtain": "Thu thập vật phẩm này để khám phá chi tiết.",
+  "fieldguide.hint.no_spyglass": "Quan sát ở cự ly gần để khám phá chi tiết.",
+
+  "fieldguide.toast.discovered": "Đã Khám Phá!",
+  "fieldguide.toast.added": "Đã khám phá %s!",
+  "fieldguide.toast.view_hint": "Nhấn %s để xem",
+
+  "commands.fieldguide.grant.everything.success": "Đã cấp toàn bộ mục Sổ Tay Sinh Vật cho %s người chơi",
+  "commands.fieldguide.grant.category.success": "Đã cấp danh mục %s cho %s người chơi",
+  "commands.fieldguide.grant.entry.success": "Đã cấp mục %s cho mục tiêu",
+  "commands.fieldguide.grant.variant.success": "Đã cấp biến thể %s của %s cho người chơi",
+
+  "commands.fieldguide.revoke.everything.success": "Đã thu hồi toàn bộ mục Sổ Tay Sinh Vật khỏi mục tiêu",
+  "commands.fieldguide.revoke.category.success": "Đã thu hồi danh mục %s khỏi %s người chơi",
+  "commands.fieldguide.revoke.entry.success": "Đã thu hồi mục %s khỏi mục tiêu",
+  "commands.fieldguide.revoke.variant.success": "Đã thu hồi biến thể %s của %s khỏi người chơi",
+
+  "commands.fieldguide.category.not_found": "Không tìm thấy danh mục %s",
+  "commands.fieldguide.entry.not_found": "Không tìm thấy mục %s",
+  "commands.fieldguide.reload.started": "Đang tải lại dữ liệu Sổ Tay Sinh Vật...",
+  "commands.fieldguide.reload.success": "Đã tải lại và đồng bộ Sổ Tay Sinh Vật cho người chơi trực tuyến.",
+
+  "category.fieldguide.fieldguide.monsters": "Quái Vật",
+  "category.fieldguide.fieldguide.animals": "Động Vật",
+  "category.fieldguide.fieldguide.plants": "Thực Vật",
+  "category.fieldguide.fieldguide.bosses": "Trùm",
+  "category.fieldguide.fieldguide.cobblemon": "Cobblemon",
+
+  "fieldguide.name.minecraft.oak_sapling": "Cây Sồi",
+  "fieldguide.name.minecraft.spruce_sapling": "Cây Vân Sam",
+  "fieldguide.name.minecraft.birch_sapling": "Cây Bạch Dương",
+  "fieldguide.name.minecraft.jungle_sapling": "Cây Rừng Nhiệt Đới",
+  "fieldguide.name.minecraft.acacia_sapling": "Cây Keo",
+  "fieldguide.name.minecraft.dark_oak_sapling": "Cây Sồi Sẫm",
+  "fieldguide.name.minecraft.pale_oak_sapling": "Cây Sồi Nhợt",
+
+  "fieldguide.name.minecraft.mangrove_propagule": "Cây Đước",
+  "fieldguide.name.minecraft.cherry_sapling": "Cây Anh Đào",
+  "fieldguide.name.minecraft.poplar_sapling": "Cây Dương",
+  "fieldguide.name.minecraft.azalea_leaves": "Cây Đỗ Quyên",
+  "fieldguide.name.fieldguide.huge_brown_mushroom": "Nấm Nâu Khổng Lồ",
+  "fieldguide.name.fieldguide.huge_red_mushroom": "Nấm Đỏ Khổng Lồ",
+  "fieldguide.name.fieldguide.huge_crimson_fungus": "Nấm Đỏ Thẫm Khổng Lồ",
+  "fieldguide.name.fieldguide.huge_warped_fungus": "Nấm Kỳ Dị Khổng Lồ",
+
+  "fieldguide.minecraft.oak_sapling.description": "Loài cây phổ biến mọc ở nhiều quần xã. Có thể mọc thành dạng tán lớn hơn. Khi gần hoa, cây có thể mọc kèm tổ ong.",
+  "fieldguide.minecraft.dark_oak_sapling.description": "Mọc trong rừng sồi sẫm, cây có thân dày và cành đan thành tán rộng che kín ánh sáng, khiến rừng đủ tối để quái vật xuất hiện ngay cả ban ngày.",
+  "fieldguide.minecraft.spruce_sapling.description": "Vân sam mọc chủ yếu ở rừng taiga và các vùng lạnh. Cũng có thể mọc thành dạng cây khổng lồ. Gỗ vân sam có vân giống gỗ sồi nhưng sẫm màu hơn.",
+  "fieldguide.minecraft.birch_sapling.description": "Tương tự cây sồi, thường mọc nhiều ở rừng bạch dương. Cây thường thấp nhưng cao hơn ở rừng bạch dương cổ thụ. Gần hoa có thể mọc kèm tổ ong.",
+  "fieldguide.minecraft.jungle_sapling.description": "Loài cây mọc ở các khu rừng nhiệt đới hiếm. Có thể mọc thành dạng khổng lồ và cho phép hạt ca cao mọc trên thân gỗ.",
+  "fieldguide.minecraft.acacia_sapling.description": "Cây keo mọc ở quần xã thảo nguyên xavan. Thân cây khá cao, mọc nghiêng chéo và đôi khi có nhiều tầng tán.",
+  "fieldguide.minecraft.azalea_leaves.description": "Thường xuất hiện trên mặt đất với phần rễ gồm đất rễ và rễ treo vươn xuống tận hang động tươi tốt. Có thể trồng từ bụi đỗ quyên thường hoặc nở hoa.",
+  "fieldguide.minecraft.mangrove_propagule.description": "Cây đước mọc trong đầm lầy ngập mặn lầy lội, cả dưới nước lẫn trên cạn. Chúng lớn lên từ mầm đước treo lủng lẳng trên cành.",
+  "fieldguide.minecraft.cherry_sapling.description": "Mọc ở rừng anh đào, nổi bật với tán lá hồng và cành vươn ngang. Gần hoa có thể mọc kèm tổ ong.",
+  "fieldguide.minecraft.poplar_sapling.description": "Cây dương cao và thon, mọc ở các khu rừng thưa. Lá có thể mang màu đỏ, cam hoặc vàng, và đôi khi có nấm mọc trên thân.",
+  "fieldguide.minecraft.pale_oak_sapling.description": "Mọc ở khu vườn nhợt, cây có thân dày và tán rậm với rêu rủ màu nhợt. Đôi khi bên trong thân cây ẩn chứa Trái Tim Kẽo Kẹt.",
+  "fieldguide.fieldguide.huge_warped_fungus.description": "Nấm kỳ dị mọc quá khổ tại rừng kỳ dị, kích thước từ nhỏ tới khổng lồ và đôi khi có đèn nấm dưới mũ. Chỉ mọc khi bón bột xương trên nỉ kỳ dị.",
+  "fieldguide.fieldguide.huge_crimson_fungus.description": "Nấm đỏ thẫm mọc quá khổ tại rừng đỏ thẫm, đôi khi có đèn nấm dưới mũ. Chỉ mọc khi bón bột xương trên nỉ đỏ thẫm.",
+  "fieldguide.fieldguide.huge_brown_mushroom.description": "Cây nấm nâu cao lớn với mũ phẳng, bản địa của rừng sồi sẫm và đảo nấm. Chỉ có thể trồng bằng cách bón bột xương lên nấm nâu.",
+  "fieldguide.fieldguide.huge_red_mushroom.description": "Cây nấm đỏ cao lớn với mũ hình chuông, bản địa của rừng sồi sẫm và đảo nấm. Chỉ có thể trồng bằng cách bón bột xương lên nấm đỏ.",
+  "fieldguide.block.minecraft/chorus_plant.description": "Loài thực vật đặc trưng mọc ở vùng cao nguyên các đảo ngoài End, phân nhánh thành những cụm cao giống san hô.",
+
+  "fieldguide.atmospheric.aspen_sapling.description": "Quê hương tại công viên dương lá rung, những hàng cây vàng rực này trông như đang dõi theo từ mọi phía. Nhưng đừng lo, chúng vô hại thôi... chắc vậy.",
+  "fieldguide.atmospheric.aspen_sapling.aspen.description": "Quê hương tại công viên dương lá rung, những hàng cây vàng rực này trông như đang dõi theo từ mọi phía. Nhưng đừng lo, chúng vô hại thôi... chắc vậy.",
+  "fieldguide.atmospheric.aspen_sapling.green_aspen.description": "Quê hương tại công viên dương lá rung, những hàng cây xanh chanh này trông như đang dõi theo từ mọi phía. Nhưng đừng lo, chúng vô hại thôi... chắc vậy.",
+  "fieldguide.atmospheric.green_aspen_sapling.description": "Quê hương tại công viên dương lá rung, những hàng cây xanh chanh này trông như đang dõi theo từ mọi phía. Nhưng đừng lo, chúng vô hại thôi... chắc vậy.",
+  "fieldguide.atmospheric.currant_seedling.description": "Loài cây thấp và mảnh mọc ở rừng kousa. Quả lý chua mọc trên lá có thể hái được, nhưng cách duy nhất để trồng cây mới là để quả rụng xuống đất.",
+  "fieldguide.atmospheric.laurel_sapling.description": "Mọc ở rừng nguyệt quế, loài cây phân cành thấp này hiếm khi có quả cam. Cây non có thể trồng trên cát lẫn cỏ, và trồng 4 cây sẽ thành dạng thân dày.",
+  "fieldguide.atmospheric.dry_laurel_sapling.description": "Mọc ở rừng nguyệt quế hoặc vùng khô hạn, loài cây phân cành thấp này hiếm khi có quả cam. Có thể trồng trên cát lẫn cỏ, và ghép 4 cây non thành dạng thân dày.",
+  "fieldguide.atmospheric.morado_sapling.description": "Cây thấp nở hoa chủ yếu mọc ở rừng mưa. Nếu trồng từ cây non, tán cây có thể vươn rộng hơn. Ong có thể thụ phấn từ lá hoa của nó.",
+  "fieldguide.atmospheric.kousa_sapling.description": "Mọc ở rừng kousa lạnh giá, cây nổi bật với sắc lá và gỗ ánh xanh lam, kích thước vừa phải và xòe cành ở phần ngọn.",
+  "fieldguide.atmospheric.rosewood_sapling.description": "Gỗ hồng sắc có kích thước lớn nhờ phân tách thành nhiều nhánh lớn tạo thành nhiều tầng tán, đồng thời giúp dây leo chanh dây ra quả.",
+  "fieldguide.atmospheric.yucca_sapling.description": "Loài cây ưa khí hậu khô hạn với ngọn phân nhánh, thỉnh thoảng có cành rủ mang quả và hoa đặc trưng trên lá. Có thể trồng trên cát lẫn cỏ.",
+  "fieldguide.atmospheric.grimwood_sapling.description": "Loài cây hiếm chỉ tìm thấy dưới dạng kho báu ở cồn cát. Chỉ mọc khi ghép 4 cây non, nổi bật với thân cây cao xoắn vặn.",
+
+  "fieldguide.name.cobblemon.red_apricorn_sapling": "Cây Quả Apricorn",
+  "fieldguide.name.cobblemon.saccharine_sapling": "Cây Đường Mật",
+  "fieldguide.cobblemon.red_apricorn_sapling.description": "Những cây nhỏ tròn mọc hoang ở nhiều quần xã. Mỗi cây cho một màu quả apricorn riêng dùng để chế tạo Poké Ball.",
+  "fieldguide.cobblemon.saccharine_sapling.description": "Loài cây có hương thơm ngọt ngào mà thân gỗ có thể phết mật ong lên.",
+
+  "fieldguide.environmental.pine_sapling.description": "Mọc ở các quần xã lạnh hơn, cây thông rất cao, thon và đôi khi có mắt gỗ. Hiếm khi mọc kèm khối quả thông.",
+  "fieldguide.environmental.willow_sapling.description": "Mọc trong đầm lầy, cây liễu có dây leo rủ từ tán lá và đôi khi mọc tự nhiên ở vùng nước nông. Có thể mọc thành dạng lớn hơn.",
+  "fieldguide.environmental.plum_sapling.description": "Cây mận mọc ở quần xã hoa nở, kích thước lớn với cành xòe chéo và tán lá rậm rạp.",
+  "fieldguide.environmental.plum_sapling.plum.description": "Cây mận mọc ở quần xã hoa nở, kích thước lớn với cành xòe chéo và tán lá rậm rạp.",
+  "fieldguide.environmental.plum_sapling.cheerful_plum.description": "Cây mận tươi tắn mọc ở quần xã hoa nở, kích thước lớn với cành xòe chéo và tán lá rậm rạp.",
+  "fieldguide.environmental.plum_sapling.moody_plum.description": "Cây mận trầm lắng mọc ở quần xã hoa nở, kích thước lớn với cành xòe chéo và tán lá rậm rạp.",
+  "fieldguide.environmental.cheerful_plum_sapling.description": "Cây mận tươi tắn mọc ở quần xã hoa nở, kích thước lớn với cành xòe chéo và tán lá rậm rạp.",
+  "fieldguide.environmental.moody_plum_sapling.description": "Cây mận trầm lắng mọc ở quần xã hoa nở, kích thước lớn với cành xòe chéo và tán lá rậm rạp.",
+  "fieldguide.environmental.pink_wisteria_sapling.description": "Mọc ở rừng hoa hiếm, tử đằng hồng là dạng dây leo thân gỗ chia thành ba nhánh lớn mang tán lá rủ rực rỡ.",
+  "fieldguide.environmental.purple_wisteria_sapling.description": "Mọc ở rừng hoa hiếm, tử đằng tím là dạng dây leo thân gỗ chia thành ba nhánh lớn mang tán lá rủ rực rỡ.",
+  "fieldguide.environmental.blue_wisteria_sapling.description": "Mọc ở rừng hoa hiếm, tử đằng xanh là dạng dây leo thân gỗ chia thành ba nhánh lớn mang tán lá rủ rực rỡ.",
+  "fieldguide.environmental.white_wisteria_sapling.description": "Mọc ở rừng hoa hiếm, tử đằng trắng là dạng dây leo thân gỗ chia thành ba nhánh lớn mang tán lá rủ rực rỡ.",
+
+  "fieldguide.autumnity.maple_sapling.description": "Biến thể lá xanh của cây phong mọc ở rừng hoặc rừng phong. Có thể thu nhựa cây bằng chai khi tước vỏ gỗ. Gần hoa có thể mọc kèm tổ ong.",
+  "fieldguide.autumnity.orange_maple_sapling.description": "Biến thể lá cam của cây phong mọc ở rừng hoặc rừng phong. Có thể thu nhựa cây bằng chai khi tước vỏ gỗ. Gần hoa có thể mọc kèm tổ ong.",
+  "fieldguide.autumnity.red_maple_sapling.description": "Biến thể lá đỏ của cây phong mọc ở rừng hoặc rừng phong. Có thể thu nhựa cây bằng chai khi tước vỏ gỗ. Gần hoa có thể mọc kèm tổ ong.",
+  "fieldguide.autumnity.yellow_maple_sapling.description": "Biến thể lá vàng của cây phong mọc ở rừng hoặc rừng phong. Có thể thu nhựa cây bằng chai khi tước vỏ gỗ. Gần hoa có thể mọc kèm tổ ong.",
+  "fieldguide.quark.blue_blossom_sapling.description": "Cây kèn hoa có năm màu khác nhau tùy quần xã, thân cao phân nhánh như sồi lớn với những chiếc lá nhẹ rơi chậm rãi.",
+  "fieldguide.quark.blue_blossom_sapling.blue_blossom.description": "Cây kèn hoa băng giá mọc ở vùng lạnh với tán lá xanh nhạt tựa như đóng băng giữa tuyết trắng.",
+  "fieldguide.quark.blue_blossom_sapling.lavender_blossom.description": "Cây kèn hoa oải hương mọc ở đầm lầy, tô điểm sắc tím dịu nhẹ giữa những gốc sồi phủ dây leo tối màu.",
+  "fieldguide.quark.blue_blossom_sapling.orange_blossom.description": "Cây kèn hoa ấm áp mọc ở thảo nguyên xavan, sắc lá cam hòa cùng cỏ khô rực sáng như than hồng lúc hoàng hôn.",
+  "fieldguide.quark.blue_blossom_sapling.yellow_blossom.description": "Cây kèn hoa nắng vàng mọc thưa thớt trên đồng bằng với tán lá vàng rực dễ nhận ra từ xa.",
+  "fieldguide.quark.blue_blossom_sapling.red_blossom.description": "Cây kèn hoa rực lửa mọc ở vùng đất xấu, lá đỏ đồng điệu với đất nung và là nguồn bóng mát hiếm hoi tại đây.",
+  "fieldguide.quark.lavender_blossom_sapling.description": "Cây kèn hoa oải hương mọc ở đầm lầy, tô điểm sắc tím dịu nhẹ giữa những gốc sồi phủ dây leo tối màu.",
+  "fieldguide.quark.orange_blossom_sapling.description": "Cây kèn hoa ấm áp mọc ở thảo nguyên xavan, sắc lá cam hòa cùng cỏ khô rực sáng như than hồng lúc hoàng hôn.",
+  "fieldguide.quark.yellow_blossom_sapling.description": "Cây kèn hoa nắng vàng mọc thưa thớt trên đồng bằng với tán lá vàng rực dễ nhận ra từ xa.",
+  "fieldguide.quark.red_blossom_sapling.description": "Cây kèn hoa rực lửa mọc ở vùng đất xấu, lá đỏ đồng điệu với đất nung và là nguồn bóng mát hiếm hoi tại đây.",
+  "fieldguide.quark.ancient_sapling.description": "Di vật cổ xưa không còn mọc tự nhiên, chỉ có thể tìm thấy khi Sniffer đào lên. Chặt cây sẽ rơi Trái Cây Phù Phép cho một ít kinh nghiệm khi ăn.",
+
+  "advancements.fieldguide.root.title": "Sổ Tay Sinh Vật",
+  "advancements.fieldguide.root.description": "Sở hữu một chiếc Ống Nhòm để bắt đầu hành trình",
+  "advancements.fieldguide.first_discovery.title": "À Ha!",
+  "advancements.fieldguide.first_discovery.description": "Thực hiện khám phá đầu tiên của bạn",
+  "advancements.fieldguide.mushroom_collector.title": "Nhà Sưu Tầm Nấm",
+  "advancements.fieldguide.mushroom_collector.description": "Khám phá đủ cả bốn loại nấm khổng lồ",
+  "advancements.fieldguide.animal_expert.title": "Sinh Vật Huyền Bí",
+  "advancements.fieldguide.animal_expert.description": "Hoàn thành danh mục Động Vật trong Sổ Tay Sinh Vật",
+  "advancements.fieldguide.monster_hunter.title": "Thợ Săn Quái Vật",
+  "advancements.fieldguide.monster_hunter.description": "Hoàn thành danh mục Quái Vật trong Sổ Tay Sinh Vật",
+  "advancements.fieldguide.tree_hugger.title": "Tiếng Gọi Thiên Nhiên",
+  "advancements.fieldguide.tree_hugger.description": "Hoàn thành danh mục Thực Vật trong Sổ Tay Sinh Vật",
+  "advancements.fieldguide.enderman_scan.title": "Đấu Mắt",
+  "advancements.fieldguide.enderman_scan.description": "Quét một Enderman. Cố gắng đừng chớp mắt nhé",
+  "advancements.fieldguide.invisible_scan.title": "Ngươi Không Thấy Ta Đâu",
+  "advancements.fieldguide.invisible_scan.description": "Quét một sinh vật đang tàng hình",
+  "advancements.fieldguide.gem_alert.title": "Cảnh Báo Khoảng Cách",
+  "advancements.fieldguide.gem_alert.description": "Quét một mob ở khoảng cách dưới 2 block",
+  "advancements.fieldguide.let_him_cook.title": "Để Anh Ấy Nấu",
+  "advancements.fieldguide.let_him_cook.description": "Quét một mob đang bốc cháy",
+  "advancements.fieldguide.quick_review.title": "Ta Không Muốn Chơi Với Ngươi Nữa",
+  "advancements.fieldguide.quick_review.description": "Quét một mob rồi hạ gục nó ngay lập tức",
+
+  "fieldguide.journal.default.title": "Sổ Tay Của Tôi",
+  "fieldguide.journal.default": ""
+}

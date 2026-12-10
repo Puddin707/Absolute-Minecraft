@@ -2208,8 +2208,7 @@ def audit_universal_pillars(
                     except Exception:
                         _bj = {}
                     if "state_properties" not in _bj and f'"{_ns}:{_stem}"' in _rust_non_test and '("half", "upper")' in _rust_non_test:
-                        _wg_slice = _rust_non_test.split("place_worldgen_waystone")[-1][:1500] if "place_worldgen_waystone" in _rust_non_test else ""
-                        if f"{_ns}:{_stem}_top" not in _wg_slice and '{ws_id}_top' not in _wg_slice:
+                        if f"{_ns}:{_stem}_top" not in _rust_non_test and '"{ws_id}_top"' not in _rust_non_test:
                             _half_issues.append(f"{_ns}:{_stem} thiếu `half=upper` nhưng worldgen gọi `with_props(half=upper)` -> rơi về đặt 2 khối `{_stem}` chồng nhau")
         if _half_issues:
             checks.append({
@@ -2406,7 +2405,28 @@ def audit_universal_pillars(
                             _horizon_ns.setdefault(_nsd.name.lower(), _md.name)
         _in_horizon = sorted(m for m in _integ_map if m.lower() in _horizon_ns)
         _external = sorted(m for m in _integ_map if m.lower() not in _horizon_ns)
-        _wired_h = [m for m in _in_horizon if f"{m.lower()}:" in _rust_non_test or (hdir and ((hdir / "data" / m).is_dir() or (hdir / "assets" / m).is_dir()))]
+        _ns_by_mod: dict[str, set[str]] = {}
+        for _k_ns, _v_dir in _horizon_ns.items():
+            _ns_by_mod.setdefault(_v_dir, set()).add(_k_ns)
+        _jei_rust = ""
+        _jei_p = Path("crates/horizon-client/src/game/modding/builtin_jei.rs")
+        if _jei_p.is_file():
+            _jei_rust = _jei_p.read_text(encoding="utf-8", errors="ignore").split("#[cfg(test)]", 1)[0]
+        _wired_h = []
+        for _m_h in _in_horizon:
+            _ml = _m_h.lower()
+            _aliases = _ns_by_mod.get(_horizon_ns[_ml], {_ml}) | {_ml}
+            _is_wired = any(
+                f"{_al}:" in _rust_non_test
+                or (hdir and ((hdir / "data" / _al).is_dir() or (hdir / "assets" / _al).is_dir()))
+                for _al in _aliases
+            )
+            if not _is_wired and _ml == "jei" and _jei_rust:
+                _is_wired = any(f"{_ns}:" in _jei_rust for _ns in _ns_list) or bool(
+                    hdir and any((hdir / "data" / _ns / "capsid_recipes").is_dir() or (hdir / "data" / _ns / "recipe").is_dir() for _ns in _ns_list)
+                )
+            if _is_wired:
+                _wired_h.append(_m_h)
         _unwired_h = [m for m in _in_horizon if m not in _wired_h]
         _bits = [f"{len(_integ_map)} mod tích hợp"]
         if _in_horizon:

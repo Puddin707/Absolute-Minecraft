@@ -108,7 +108,6 @@ pub(crate) struct PageItem;
 // ---------------------------------------------------------------------------
 
 pub(crate) struct FieldGuideNeoForgeClient;
-// FieldGuideNeoForgeClient: custom translucent ShaderInstance pipeline
 pub(crate) const FIELD_GUIDE_NEO_FORGE_SHADER: &str = "field_guide_neo_forge";
 
 pub(crate) struct ModRenderTypes;
@@ -116,6 +115,10 @@ pub(crate) struct ModRenderTypes;
 impl ModRenderTypes {
     pub(crate) const SCAN_BLOCK: &'static str = "fieldguide:fieldguide_scan_block";
     pub(crate) const SCAN_ENTITY: &'static str = "fieldguide:fieldguide_scan_entity";
+
+    pub(crate) const fn shader_pipeline() -> &'static str {
+        FIELD_GUIDE_NEO_FORGE_SHADER
+    }
 
     pub(crate) fn scan_highlight_color(progress: f32) -> u32 {
         let a = ((progress.clamp(0.0, 1.0) * 180.0) as u8).max(40);
