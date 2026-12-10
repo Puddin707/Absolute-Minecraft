@@ -2329,6 +2329,23 @@ def audit_universal_pillars(
                 "suggestion": "Chỉnh `fp_offset` trong `astemir.rs` cho vừa tầm tay 1P và dùng `self.swing.count & 1` cho `swing_variant`.",
             })
 
+    # 15l. 3D Shockwave Depth Binding Audit (catches shockwaves falling back to 2D screen circles on scaled/Android targets)
+    if "shockwaves" in _rust_non_test or "EcAdShockwave" in _rust_non_test:
+        _gfx_p = Path("crates/horizon-client-render/src/gfx.rs")
+        if _gfx_p.is_file():
+            _gfx_txt = _gfx_p.read_text(encoding="utf-8", errors="ignore")
+            if "scaled_depth" not in _gfx_txt:
+                checks.append({
+                    "id": "runtime:shockwave_depth_pass",
+                    "category": "render_vfx",
+                    "status": "fail",
+                    "title": "[Runtime VFX] Sóng xung kích 3D thiếu depth khi render ở độ phân giải scale (Android) -> rơi về vòng tròn 2D",
+                    "java_val": "3D Shockwave đọc depth thế giới để lướt ánh sáng trên bề mặt block",
+                    "rust_val": "`gfx.rs` bỏ qua depth khi `scaled.is_some()` và không bật MSAA",
+                    "detail": "Overlay thiếu `scaled_depth` cho `VfxPost::draw_world` khi render scale trên Android/PC",
+                    "suggestion": "Truyền `scaled_depth` vào `Overlay` và `VfxPost::draw_world` trong `gfx.rs`.",
+                })
+
     # 15f. 26.3 Datapack Advancement & Recipe Schema Audit (prevents integrated server crash on world load)
     if hdir and hdir.is_dir():
         _adv_crashes: list[str] = []

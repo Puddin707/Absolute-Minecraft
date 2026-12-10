@@ -9488,6 +9488,35 @@ impl Game<'_> {
                     }
                     ("ec_ad:sculksaur", ec_ad_anim::SCULK_ROAR) => {
                         triggers.push((2, at, 32.0, 1.25, 30.0));
+                        if !self
+                            .archies_dinosaurs
+                            .shockwaves
+                            .iter()
+                            .any(|w| w.entity_id == Some(m.id))
+                        {
+                            self.archies_dinosaurs
+                                .colored_lights
+                                .push(EcAdColoredLight {
+                                    entity_id: Some(m.id),
+                                    pos: at,
+                                    rgb: 0x00D8D8,
+                                    radius: 16.0,
+                                    intensity: 1.45,
+                                    age: 0.0,
+                                    lifetime: 32.0,
+                                    fade_out: true,
+                                });
+                            self.archies_dinosaurs.shockwaves.push(EcAdShockwave {
+                                entity_id: Some(m.id),
+                                origin: at,
+                                max_radius: 16.0,
+                                thickness: 3.0,
+                                peak_strength: 0.65,
+                                color: [0.0, 0.78, 0.85],
+                                age: 0.0,
+                                lifetime: 32.0,
+                            });
+                        }
                     }
                     (
                         "ec_ad:sculksaur",
@@ -11379,7 +11408,7 @@ impl Game<'_> {
         let panel_h = 256.0_f32;
         let px = ((w - panel_w) * 0.5).floor();
         let py = ((h - panel_h) * 0.5).max(2.0).floor();
-        if let Some(r) = atlas.sprites.get("ec_ad:gui/talk").copied() {
+        if let Some(r) = atlas.sprites.get("ec_ad:gui/sprites/gui/talk").copied() {
             batch.rect_uv(px, py, panel_w, panel_h, r, u32::MAX);
         } else {
             batch.fill(
@@ -11435,7 +11464,7 @@ impl Game<'_> {
             } else {
                 u32::MAX
             };
-            if let Some(r) = atlas.sprites.get("ec_ad:gui/back").copied() {
+            if let Some(r) = atlas.sprites.get("ec_ad:gui/sprites/gui/back").copied() {
                 batch.rect_uv(bkx, bky, 16.0, 16.0, r, tint);
             } else {
                 ui::button(
@@ -11819,7 +11848,7 @@ impl Game<'_> {
         let panel_h = 172.0_f32;
         let left = ((w - panel_w) * 0.5).floor();
         let top = ((h - panel_h) * 0.5).max(4.0).floor();
-        if let Some(mut r) = atlas.sprites.get("ec_ad:gui/scorching_horn").copied() {
+        if let Some(mut r) = atlas.sprites.get("ec_ad:gui/sprites/gui/scorching_horn").copied() {
             let (du, dv) = ((r.u1 - r.u0) / r.w as f32, (r.v1 - r.v0) / r.h as f32);
             r.u1 = r.u0 + panel_w * du;
             r.v1 = r.v0 + panel_h * dv;

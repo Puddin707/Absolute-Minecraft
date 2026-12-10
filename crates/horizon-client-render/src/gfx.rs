@@ -12120,6 +12120,7 @@ impl Renderer {
                 first_crosshair: debug_depth + debug_top,
                 world_depth: false,
                 msaa_depth: false,
+                scaled_depth: None,
                 real: false,
                 hand_drawn: !pack_draws_hand,
                 hand_view_proj,
@@ -12203,6 +12204,7 @@ impl Renderer {
             first_crosshair: debug_depth + debug_top,
             world_depth: scaled.is_none(),
             msaa_depth: !fg && self.msaa_samples() > 1,
+            scaled_depth: scaled.as_ref().map(|(_, d)| d),
             real: true,
             hand_drawn: !pack_draws_hand,
             hand_view_proj,
@@ -12632,7 +12634,10 @@ impl Renderer {
             let world_depth = if overlay.world_depth {
                 Some(self.depth.as_ref().expect(WINDOW_DEPTH))
             } else {
-                self.world_post.depth_at(window).filter(|_| overlay.msaa_depth)
+                self.world_post
+                    .depth_at(window)
+                    .filter(|_| overlay.msaa_depth)
+                    .or(overlay.scaled_depth.filter(|_| !overlay.msaa_depth))
             };
             self.vfx_post.draw_world(
                 &self.device,
@@ -13114,7 +13119,7 @@ fn camera_section(camera: DVec3, min_y: i32) -> SectionKey {
 const NEAR_PLANE: f32 = 0.05;
 
 /// Counts and offsets `Renderer::draw_overlay` draws from this frame's buffers.
-struct Overlay {
+struct Overlay<'a> {
     /// Zero when a shader pack draws the hand.
     hand_quads: u32,
     first_hand_vertex: i32,
@@ -13126,6 +13131,8 @@ struct Overlay {
     /// frame generation: post effects read that target's depth. A frame-generation pair keeps
     /// none, as its made frame has no depth of its own and an effect would flicker.
     msaa_depth: bool,
+    /// Single-sample depth texture when world rendering used a scaled target without MSAA.
+    scaled_depth: Option<&'a wgpu::TextureView>,
     /// The real frame, not frame generation's made one: the world icon grabs it.
     real: bool,
     /// The game drew the first-person hand, in its own pass or at the end of the world's
