@@ -491,6 +491,7 @@ pub struct SwingState {
     pub ticks: i32,
     pub old_animation: f32,
     pub animation: f32,
+    pub count: u32,
 }
 impl SwingState {
     /// `startIfAble`: a swing restarts unless the current one is in its
@@ -513,6 +514,7 @@ impl SwingState {
         }
         self.current = Some(swing);
         self.ticks = 0;
+        self.count = self.count.wrapping_add(1);
         true
     }
     /// `tick` (from `LivingEntity.baseTick`).

@@ -544,7 +544,7 @@ impl Game<'_> {
                         first_person: true,
                         age_sec: self.animation_time() as f32,
                         swing: attack,
-                        swing_variant: (self.world.game_time & 1) as u8,
+                        swing_variant: (self.swing.count & 1) as u8,
                         using,
                         ticks_used: if using { ticks_used } else { 0.0 },
                         use_duration: owner.use_duration as f32,

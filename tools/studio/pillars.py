@@ -2274,16 +2274,60 @@ def audit_universal_pillars(
                     _full = f"{_ns}:{_stem}"
                     if _full not in _tab_items and not (_ns == "alexsmobs" and _stem.endswith("_spawn_egg") and not _stem.startswith("spawn_egg_")):
                         _missing_tab_items.append(_full)
-        if _missing_tab_items:
+            if _missing_tab_items:
+                checks.append({
+                    "id": "runtime:creative_tab_coverage",
+                    "category": "data_refs",
+                    "status": "fail",
+                    "title": f"[Runtime Creative] {len(_missing_tab_items)} item/trứng đã port nhưng thiếu trong `creative_tab/` -> không hiện trong túi Creative",
+                    "java_val": "Đầy đủ item, block và spawn_egg trong `creative_tab/*.json`",
+                    "rust_val": f"Thiếu {len(_missing_tab_items)} mục trong Creative Tab",
+                    "detail": "; ".join(_missing_tab_items[:8]),
+                    "suggestion": "Cập nhật `data/<ns>/horizon/creative_tab/*.json` để thêm toàn bộ item, block và trứng spawn mới.",
+                })
+
+    # 15k. Attachable First-Person Framing & Swing Animation Audit (catches off-screen 1P weapons & flickering swing_variant)
+    if hdir and hdir.is_dir() and _ns_list:
+        _att_issues: list[str] = []
+        _fg_path = Path("crates/horizon-client/src/game/interface/frame_geometry.rs")
+        if _fg_path.is_file():
+            _fg_txt = _fg_path.read_text(encoding="utf-8", errors="ignore")
+            if "swing_variant: (self.world.game_time & 1)" in _fg_txt:
+                _att_issues.append("`frame_geometry.rs` dùng `world.game_time & 1` cho `swing_variant` -> nhấp nháy giữa 2 animation chém mỗi tick")
+        _ast_path = Path("crates/horizon-client/src/mobs/citadel/astemir.rs")
+        if _ast_path.is_file():
+            _ast_txt = _ast_path.read_text(encoding="utf-8", errors="ignore").split("#[cfg(test)]", 1)[0]
+            for _ns in _ns_list:
+                _att_dir = hdir / "assets" / _ns / "models" / "attachable"
+                if not _att_dir.is_dir():
+                    continue
+                for _amf in sorted(_att_dir.glob("*.json")):
+                    try:
+                        _amd = json.loads(_amf.read_text(encoding="utf-8", errors="ignore"))
+                    except Exception:
+                        continue
+                    _hold_y = 0.0
+                    for _an in (_amd.get("animations") or []):
+                        if isinstance(_an, dict) and _an.get("name") in ("hold_first_person", "first_person_hold"):
+                            for _bn, _bdata in (_an.get("bones") or {}).items():
+                                for _pk in (_bdata.get("position") or []):
+                                    _pv = _pk.get("value") if isinstance(_pk, dict) else None
+                                    if isinstance(_pv, list) and len(_pv) >= 2:
+                                        _hold_y = max(_hold_y, abs(float(_pv[1])))
+                    if _hold_y > 12.0:
+                        _m_spec = re.search(rf'model_asset:\s*"{_ns}:models/attachable/{re.escape(_amf.stem)}"[\s\S]{{0,700}}?fp_offset:\s*\[([^\]]+)\]', _ast_txt)
+                        if _m_spec and _m_spec.group(1).replace(" ", "") == "0.0,0.0,0.0":
+                            _att_issues.append(f"{_ns}:{_amf.stem} có `hold_first_person` dịch Y={_hold_y:.1f}px nhưng `fp_offset = [0,0,0]` -> bị văng khỏi khung hình góc nhìn thứ 1")
+        if _att_issues:
             checks.append({
-                "id": "runtime:creative_tab_coverage",
-                "category": "data_refs",
+                "id": "runtime:attachable_fp_framing",
+                "category": "render_bones",
                 "status": "fail",
-                "title": f"[Runtime Creative] {len(_missing_tab_items)} item/trứng đã port nhưng thiếu trong `creative_tab/` -> không hiện trong túi Creative",
-                "java_val": "Đầy đủ item, block và spawn_egg trong `creative_tab/*.json`",
-                "rust_val": f"Thiếu {len(_missing_tab_items)} mục trong Creative Tab",
-                "detail": "; ".join(_missing_tab_items[:8]),
-                "suggestion": "Cập nhật `data/<ns>/horizon/creative_tab/*.json` để thêm toàn bộ item, block và trứng spawn mới.",
+                "title": f"[Runtime 1P] {len(_att_issues)} lỗi hiển thị/animation vũ khí 3D ở góc nhìn thứ nhất",
+                "java_val": "Vũ khí attachable nằm gọn trong tầm nhìn 1P & animation chém mượt",
+                "rust_val": f"Phát hiện {len(_att_issues)} lỗi attachable 1P",
+                "detail": " | ".join(_att_issues[:6]),
+                "suggestion": "Chỉnh `fp_offset` trong `astemir.rs` cho vừa tầm tay 1P và dùng `self.swing.count & 1` cho `swing_variant`.",
             })
 
     # 15f. 26.3 Datapack Advancement & Recipe Schema Audit (prevents integrated server crash on world load)
