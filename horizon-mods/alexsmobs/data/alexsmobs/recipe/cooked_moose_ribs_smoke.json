@@ -1,8 +1,6 @@
 {
   "type": "minecraft:smoking",
-  "ingredient": {
-    "item": "alexsmobs:moose_ribs"
-  },
+  "ingredient": "alexsmobs:moose_ribs",
   "result": "alexsmobs:cooked_moose_ribs",
   "experience": 0.15,
   "cookingtime": 100

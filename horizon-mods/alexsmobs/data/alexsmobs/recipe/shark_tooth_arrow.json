@@ -6,18 +6,12 @@
     "K"
   ],
   "key": {
-    "T": {
-      "item": "alexsmobs:shark_tooth"
-    },
-    "S": {
-      "tag": "forge:rods/wooden"
-    },
-    "K": {
-      "item": "minecraft:kelp"
-    }
+    "T": "alexsmobs:shark_tooth",
+    "S": "minecraft:stick",
+    "K": "minecraft:kelp"
   },
   "result": {
-    "item": "alexsmobs:shark_tooth_arrow",
-    "count": 6
+    "count": 6,
+    "id": "alexsmobs:shark_tooth_arrow"
   }
 }

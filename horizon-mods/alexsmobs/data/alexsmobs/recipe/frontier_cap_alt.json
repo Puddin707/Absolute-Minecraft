@@ -6,18 +6,12 @@
     "T  "
   ],
   "key": {
-    "H": {
-      "item": "alexsmobs:bear_fur"
-    },
-    "T": {
-      "item": "alexsmobs:raccoon_tail"
-    },
-    "C": {
-      "item": "minecraft:leather_helmet"
-    }
+    "H": "alexsmobs:bear_fur",
+    "T": "alexsmobs:raccoon_tail",
+    "C": "minecraft:leather_helmet"
   },
   "result": {
-    "item": "alexsmobs:frontier_cap",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:frontier_cap"
   }
 }

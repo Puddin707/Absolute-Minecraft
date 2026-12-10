@@ -1,14 +1,10 @@
 {
   "type": "minecraft:crafting_shapeless",
   "ingredients": [
-    {
-      "item": "minecraft:paper"
-    },
-    {
-      "item": "alexsmobs:emu_feather"
-    }
+    "minecraft:paper",
+    "alexsmobs:emu_feather"
   ],
   "result": {
-    "item": "alexsmobs:banner_pattern_australia_1"
+    "id": "alexsmobs:banner_pattern_australia_1"
   }
 }

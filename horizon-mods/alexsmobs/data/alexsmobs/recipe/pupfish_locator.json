@@ -6,18 +6,12 @@
     "SBS"
   ],
   "key": {
-    "A": {
-      "item": "alexsmobs:echolocator"
-    },
-    "S": {
-      "item": "minecraft:slime_ball"
-    },
-    "B": {
-      "item": "alexsmobs:fish_bones"
-    }
+    "A": "alexsmobs:echolocator",
+    "S": "minecraft:slime_ball",
+    "B": "alexsmobs:fish_bones"
   },
   "result": {
-    "item": "alexsmobs:pupfish_locator",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:pupfish_locator"
   }
 }

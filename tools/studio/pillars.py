@@ -1782,16 +1782,17 @@ def audit_universal_pillars(
         _add_pillar("systems_io", "📡", "Mạng, Phím tắt, Lệnh & Config", h_np + h_kb + h_cm + h_cf, p7_total, m_np + m_kb + m_cm + m_cf, bits, "behaviors", "warn")
 
     # Pillar 8: Multi-Format Guidebooks & Cross-Namespace Assets
-    p8_total = len(pillars["book_entries"]) + len(pillars["cross_namespace_assets"]) + len(pillars["custom_assets_extra"])
-    if p8_total:
-        h_bk, m_bk = _count_matched_files(pillars["book_entries"], h_assets_set, "book")
-        h_cn, m_cn = _count_matched_files(pillars["cross_namespace_assets"], h_assets_set, "")
-        h_ex, m_ex = _count_matched_files(pillars["custom_assets_extra"], h_assets_set, "")
-        bits = []
-        if pillars["book_entries"]: bits.append(f"{len(pillars['book_entries'])} Trang sách")
-        if pillars["cross_namespace_assets"]: bits.append(f"{len(pillars['cross_namespace_assets'])} Cross-NS Asset")
-        if pillars["custom_assets_extra"]: bits.append(f"{len(pillars['custom_assets_extra'])} Custom Asset")
-        _add_pillar("books_cross", "📖", "Sách hướng dẫn & Asset đặc thù", h_bk + h_cn + h_ex, p8_total, m_bk + m_cn + m_ex, bits, "files", "warn")
+        _cna = [x for x in pillars["cross_namespace_assets"] if "/" in x and "'" not in x]
+        p8_total = len(pillars["book_entries"]) + len(_cna) + len(pillars["custom_assets_extra"])
+        if p8_total:
+            h_bk, m_bk = _count_matched_files(pillars["book_entries"], h_assets_set, "book")
+            h_cn, m_cn = _count_matched_files(_cna, h_assets_set, "")
+            h_ex, m_ex = _count_matched_files(pillars["custom_assets_extra"], h_assets_set, "")
+            bits = []
+            if pillars["book_entries"]: bits.append(f"{len(pillars['book_entries'])} Trang sách")
+            if _cna: bits.append(f"{len(_cna)} Cross-NS Asset")
+            if pillars["custom_assets_extra"]: bits.append(f"{len(pillars['custom_assets_extra'])} Custom Asset")
+            _add_pillar("books_cross", "📖", "Sách hướng dẫn & Asset đặc thù", h_bk + h_cn + h_ex, p8_total, m_bk + m_cn + m_ex, bits, "files", "warn")
 
     # Pillar 9: Deep Per-Mob Entity Profiles
     mobs = pillars.get("mob_profiles") or {}
@@ -2043,7 +2044,9 @@ def audit_universal_pillars(
                     _eid = _ef.stem
                     _egg_png = hdir / "assets" / _ns / "textures" / "item" / f"{_eid}_spawn_egg.png"
                     _egg_item = hdir / "assets" / _ns / "items" / f"{_eid}_spawn_egg.json"
-                    if _egg_item.is_file() and not _egg_png.is_file():
+                    _egg_model = hdir / "assets" / _ns / "models" / "item" / f"{_eid}_spawn_egg.json"
+                    _uses_tpl = _egg_model.is_file() and "template_spawn_egg" in _egg_model.read_text(encoding="utf-8", errors="ignore")
+                    if _egg_item.is_file() and not _uses_tpl and not _egg_png.is_file():
                         _ent_issues.append(f"{_ns}:{_eid}_spawn_egg thiếu texture PNG")
                     try:
                         _ej = json.loads(_ef.read_text(encoding="utf-8", errors="ignore"))

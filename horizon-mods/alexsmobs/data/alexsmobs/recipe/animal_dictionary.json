@@ -1,17 +1,11 @@
 {
   "type": "minecraft:crafting_shapeless",
   "ingredients": [
-    {
-      "item": "minecraft:book"
-    },
-    {
-      "tag": "alexsmobs:animal_dictionary_ingredient"
-    },
-    {
-      "tag": "forge:dyes/green"
-    }
+    "minecraft:book",
+    "#alexsmobs:animal_dictionary_ingredient",
+    "minecraft:green_dye"
   ],
   "result": {
-    "item": "alexsmobs:animal_dictionary"
+    "id": "alexsmobs:animal_dictionary"
   }
 }

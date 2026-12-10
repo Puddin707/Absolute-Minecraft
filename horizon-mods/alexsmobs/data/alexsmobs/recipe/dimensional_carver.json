@@ -6,18 +6,12 @@
     " X "
   ],
   "key": {
-    "M": {
-      "item": "alexsmobs:void_worm_mandible"
-    },
-    "E": {
-      "item": "alexsmobs:void_worm_eye"
-    },
-    "X": {
-      "tag": "forge:ingots/netherite"
-    }
+    "M": "alexsmobs:void_worm_mandible",
+    "E": "alexsmobs:void_worm_eye",
+    "X": "minecraft:netherite_ingot"
   },
   "result": {
-    "item": "alexsmobs:dimensional_carver",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:dimensional_carver"
   }
 }

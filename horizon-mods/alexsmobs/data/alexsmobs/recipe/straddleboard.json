@@ -6,15 +6,11 @@
     "NS "
   ],
   "key": {
-    "S": {
-      "item": "alexsmobs:straddlite"
-    },
-    "N": {
-      "tag": "forge:ingots/netherite"
-    }
+    "S": "alexsmobs:straddlite",
+    "N": "minecraft:netherite_ingot"
   },
   "result": {
-    "item": "alexsmobs:straddleboard",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:straddleboard"
   }
 }

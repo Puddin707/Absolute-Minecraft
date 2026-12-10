@@ -6,24 +6,14 @@
     "M  "
   ],
   "key": {
-    "S": {
-      "item": "alexsmobs:hemolymph_sac"
-    },
-    "P": {
-      "item": "alexsmobs:mosquito_proboscis"
-    },
-    "M": {
-      "item": "alexsmobs:warped_muscle"
-    },
-    "C": {
-      "item": "alexsmobs:mimicream"
-    },
-    "B": {
-      "item": "alexsmobs:blood_sprayer"
-    }
+    "S": "alexsmobs:hemolymph_sac",
+    "P": "alexsmobs:mosquito_proboscis",
+    "M": "alexsmobs:warped_muscle",
+    "C": "alexsmobs:mimicream",
+    "B": "alexsmobs:blood_sprayer"
   },
   "result": {
-    "item": "alexsmobs:hemolymph_blaster",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:hemolymph_blaster"
   }
 }

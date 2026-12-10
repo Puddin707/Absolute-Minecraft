@@ -6,12 +6,10 @@
     "SSS"
   ],
   "key": {
-    "S": {
-      "item": "alexsmobs:straddlite"
-    }
+    "S": "alexsmobs:straddlite"
   },
   "result": {
-    "item": "alexsmobs:straddlite_block",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:straddlite_block"
   }
 }

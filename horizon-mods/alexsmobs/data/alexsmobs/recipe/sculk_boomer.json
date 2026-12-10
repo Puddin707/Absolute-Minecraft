@@ -6,18 +6,12 @@
     "BBB"
   ],
   "key": {
-    "F": {
-      "item": "minecraft:sculk"
-    },
-    "S": {
-      "item": "alexsmobs:skreecher_soul"
-    },
-    "B": {
-      "item": "minecraft:bone_block"
-    }
+    "F": "minecraft:sculk",
+    "S": "alexsmobs:skreecher_soul",
+    "B": "minecraft:bone_block"
   },
   "result": {
-    "item": "alexsmobs:sculk_boomer",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:sculk_boomer"
   }
 }

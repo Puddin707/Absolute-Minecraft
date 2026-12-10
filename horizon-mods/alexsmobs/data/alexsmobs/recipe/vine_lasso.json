@@ -6,18 +6,12 @@
     "SV "
   ],
   "key": {
-    "L": {
-      "item": "minecraft:lead"
-    },
-    "V": {
-      "item": "minecraft:vine"
-    },
-    "S": {
-      "item": "alexsmobs:shed_snake_skin"
-    }
+    "L": "minecraft:lead",
+    "V": "minecraft:vine",
+    "S": "alexsmobs:shed_snake_skin"
   },
   "result": {
-    "item": "alexsmobs:vine_lasso",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:vine_lasso"
   }
 }

@@ -6,18 +6,12 @@
     " P "
   ],
   "key": {
-    "A": {
-      "item": "alexsmobs:ambergris"
-    },
-    "C": {
-      "item": "alexsmobs:cachalot_whale_tooth"
-    },
-    "P": {
-      "tag": "forge:ingots/iron"
-    }
+    "A": "alexsmobs:ambergris",
+    "C": "alexsmobs:cachalot_whale_tooth",
+    "P": "minecraft:iron_ingot"
   },
   "result": {
-    "item": "alexsmobs:echolocator",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:echolocator"
   }
 }

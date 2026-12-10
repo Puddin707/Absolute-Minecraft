@@ -5,15 +5,11 @@
     "F F"
   ],
   "key": {
-    "F": {
-      "item": "alexsmobs:flying_fish"
-    },
-    "S": {
-      "tag": "forge:string"
-    }
+    "F": "alexsmobs:flying_fish",
+    "S": "minecraft:string"
   },
   "result": {
-    "item": "alexsmobs:flying_fish_boots",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:flying_fish_boots"
   }
 }

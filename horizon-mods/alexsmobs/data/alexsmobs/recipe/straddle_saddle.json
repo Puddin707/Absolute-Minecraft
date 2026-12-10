@@ -5,15 +5,11 @@
     "SS"
   ],
   "key": {
-    "S": {
-      "item": "alexsmobs:straddlite"
-    },
-    "E": {
-      "item": "minecraft:saddle"
-    }
+    "S": "alexsmobs:straddlite",
+    "E": "minecraft:saddle"
   },
   "result": {
-    "item": "alexsmobs:straddle_saddle",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:straddle_saddle"
   }
 }

@@ -5,15 +5,11 @@
     "L L"
   ],
   "key": {
-    "F": {
-      "item": "alexsmobs:roadrunner_feather"
-    },
-    "L": {
-      "item": "minecraft:leather"
-    }
+    "F": "alexsmobs:roadrunner_feather",
+    "L": "minecraft:leather"
   },
   "result": {
-    "item": "alexsmobs:falconry_hood",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:falconry_hood"
   }
 }

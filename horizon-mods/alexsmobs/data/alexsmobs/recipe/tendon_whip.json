@@ -6,18 +6,12 @@
     "ST "
   ],
   "key": {
-    "C": {
-      "item": "alexsmobs:dropbear_claw"
-    },
-    "T": {
-      "item": "alexsmobs:elastic_tendon"
-    },
-    "S": {
-      "tag": "forge:rods/wooden"
-    }
+    "C": "alexsmobs:dropbear_claw",
+    "T": "alexsmobs:elastic_tendon",
+    "S": "minecraft:stick"
   },
   "result": {
-    "item": "alexsmobs:tendon_whip",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:tendon_whip"
   }
 }

@@ -4,15 +4,11 @@
     "WEW"
   ],
   "key": {
-    "W": {
-      "item": "alexsmobs:tarantula_hawk_wing"
-    },
-    "E": {
-      "item": "minecraft:elytra"
-    }
+    "W": "alexsmobs:tarantula_hawk_wing",
+    "E": "minecraft:elytra"
   },
   "result": {
-    "item": "alexsmobs:tarantula_hawk_elytra",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:tarantula_hawk_elytra"
   }
 }

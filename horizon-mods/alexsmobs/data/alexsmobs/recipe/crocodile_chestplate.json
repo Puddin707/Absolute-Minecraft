@@ -6,12 +6,10 @@
     "SSS"
   ],
   "key": {
-    "S": {
-      "item": "alexsmobs:crocodile_scute"
-    }
+    "S": "alexsmobs:crocodile_scute"
   },
   "result": {
-    "item": "alexsmobs:crocodile_chestplate",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:crocodile_chestplate"
   }
 }

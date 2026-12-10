@@ -5,18 +5,12 @@
     "S S"
   ],
   "key": {
-    "A": {
-      "item": "alexsmobs:moose_antler"
-    },
-    "I": {
-      "tag": "forge:ingots/iron"
-    },
-    "S": {
-      "tag": "forge:string"
-    }
+    "A": "alexsmobs:moose_antler",
+    "I": "minecraft:iron_ingot",
+    "S": "minecraft:string"
   },
   "result": {
-    "item": "alexsmobs:moose_headgear",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:moose_headgear"
   }
 }

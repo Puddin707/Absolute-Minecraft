@@ -6,18 +6,12 @@
     "SRS"
   ],
   "key": {
-    "E": {
-      "item": "alexsmobs:guster_eye"
-    },
-    "S": {
-      "item": "minecraft:cut_sandstone"
-    },
-    "R": {
-      "item": "minecraft:redstone"
-    }
+    "E": "alexsmobs:guster_eye",
+    "S": "minecraft:cut_sandstone",
+    "R": "minecraft:redstone"
   },
   "result": {
-    "item": "alexsmobs:gustmaker",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:gustmaker"
   }
 }

@@ -6,18 +6,12 @@
     "LLL"
   ],
   "key": {
-    "E": {
-      "item": "alexsmobs:guster_eye"
-    },
-    "L": {
-      "item": "minecraft:leather"
-    },
-    "S": {
-      "tag": "minecraft:sand"
-    }
+    "E": "alexsmobs:guster_eye",
+    "L": "minecraft:leather",
+    "S": "#minecraft:sand"
   },
   "result": {
-    "item": "alexsmobs:pocket_sand",
-    "count": 1
+    "count": 1,
+    "id": "alexsmobs:pocket_sand"
   }
 }

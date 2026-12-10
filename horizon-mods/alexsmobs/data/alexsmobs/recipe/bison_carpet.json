@@ -4,12 +4,10 @@
     "FF"
   ],
   "key": {
-    "F": {
-      "item": "alexsmobs:bison_fur_block"
-    }
+    "F": "alexsmobs:bison_fur_block"
   },
   "result": {
-    "item": "alexsmobs:bison_carpet",
-    "count": 3
+    "count": 3,
+    "id": "alexsmobs:bison_carpet"
   }
 }
