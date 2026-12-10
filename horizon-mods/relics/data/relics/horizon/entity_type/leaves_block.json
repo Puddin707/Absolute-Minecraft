@@ -1,3 +1,4 @@
 {
-  "template": "minecraft:snowball"
+  "template": "minecraft:wolf",
+  "shadow_radius": 0.25
 }
