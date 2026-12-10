@@ -1992,10 +1992,11 @@ def audit_universal_pillars(
                 _sprite_refs.add(_ref)
         for _ref in sorted(_sprite_refs):
             _rns, _rpath = _ref.split(":", 1)
-            _gui_sp = hdir / "assets" / _rns / "textures" / "gui" / "sprites" / f"{_rpath}.png"
-            _raw_sp = hdir / "assets" / _rns / "textures" / f"{_rpath}.png"
+            _rpath_clean = _rpath[len("gui/sprites/"):] if _rpath.startswith("gui/sprites/") else _rpath
+            _gui_sp = hdir / "assets" / _rns / "textures" / "gui" / "sprites" / f"{_rpath_clean}.png"
+            _raw_sp = hdir / "assets" / _rns / "textures" / f"{_rpath_clean}.png"
             if not _gui_sp.is_file():
-                _hint = f" (file đang nằm ở textures/{_rpath}.png nhưng GUI atlas đọc textures/gui/sprites/{_rpath}.png)" if _raw_sp.is_file() else ""
+                _hint = f" (file đang nằm ở textures/{_rpath_clean}.png nhưng GUI atlas đọc textures/gui/sprites/{_rpath_clean}.png)" if _raw_sp.is_file() else ""
                 _missing_gui_sprites.append(f"{_ref}{_hint}")
         if _missing_gui_sprites:
             checks.append({
