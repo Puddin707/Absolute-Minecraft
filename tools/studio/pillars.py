@@ -1944,4 +1944,126 @@ def audit_universal_pillars(
                 "suggestion": "Chỉnh `fp_rotation` / `tp_rotation` trong `crates/horizon-client/src/mobs/citadel/astemir.rs` khớp với bone `hold_first_person` / `hold_third_person` của `.astemirmodel`.",
             })
 
+    # Pillar 15: Live Runtime Wiring Audits (3D Wearables, Entity Model Dispatch, GUI Sprite Paths, Scroll/Click UI)
+    _ns_list = [ns.lower() for ns in (mod_cfg.get("namespaces") or []) if ns]
+    _rust_non_test = rust_text.split("#[cfg(test)]", 1)[0] if "#[cfg(test)]" in rust_text else rust_text
+
+    # 15a. 3D Curios / Wearables wired into live player renderer (`register_curio_wearable` + `set_equipped_curios`)
+    _has_wearables = bool(
+        hdir and hdir.is_dir() and any(
+            ns in ("artifacts", "relics", "ramcompat", "curios")
+            for ns in _ns_list
+        )
+    )
+    if _has_wearables:
+        _missing_wire: list[str] = []
+        if any(ns in ("artifacts", "relics", "ramcompat") for ns in _ns_list):
+            if "register_curio_wearable(" not in _rust_non_test:
+                _missing_wire.append("register_curio_wearable(...) chưa được gọi trong runtime Rust -> mặc lên người không hiện model 3D!")
+        if "curios" in _ns_list or "builtin_curios.rs" in rust_text or "CuriosState" in _rust_non_test:
+            if "set_equipped_curios(" not in _rust_non_test:
+                _missing_wire.append("set_equipped_curios(0, ...) chưa đồng bộ slot Curios vào player renderer!")
+        if _missing_wire:
+            checks.append({
+                "id": "runtime:wearable_3d_wire",
+                "category": "render_bones",
+                "status": "fail",
+                "title": "[Runtime 3D] Thiếu nối model phụ kiện 3D (Curios/Artifacts/Relics) vào Player Renderer",
+                "java_val": "CuriosRendererRegistry / register_curio_wearable + set_equipped_curios",
+                "rust_val": f"Thiếu {len(_missing_wire)} kết nối runtime trong game",
+                "detail": " | ".join(_missing_wire),
+                "suggestion": "Đăng ký `CurioWearableDef` qua `horizon_client::mobs::render::register_curio_wearable` khi khởi tạo mod và đồng bộ `self.curios.slots` qua `set_equipped_curios(0, ...)`.",
+            })
+
+    # 15b. GUI Atlas Sprite Path Verification (`atlas.sprites.get("<ns>:<path>")` -> `textures/gui/sprites/<path>.png`)
+    if hdir and hdir.is_dir() and _ns_list:
+        _missing_gui_sprites: list[str] = []
+        _sprite_refs: set[str] = set()
+        for _m_sp in re.finditer(r'(?:atlas\.sprites\.get\(|sprite_key\s*\([^)]*\)[^{]*\{[^}]*|=>\s*)"([a-z0-9_]+:[a-z0-9_./]+)"', _rust_non_test):
+            _ref = _m_sp.group(1)
+            _rns, _rpath = _ref.split(":", 1)
+            if _rns in _ns_list and ("slot/" in _rpath or "gui/" in _rpath):
+                _sprite_refs.add(_ref)
+        # Also match `Self::... => "curios:slot/..."` arms
+        for _m_sp in re.finditer(r'"([a-z0-9_]+:slot/[a-z0-9_]+)"', _rust_non_test):
+            _ref = _m_sp.group(1)
+            if _ref.split(":", 1)[0] in _ns_list:
+                _sprite_refs.add(_ref)
+        for _ref in sorted(_sprite_refs):
+            _rns, _rpath = _ref.split(":", 1)
+            _gui_sp = hdir / "assets" / _rns / "textures" / "gui" / "sprites" / f"{_rpath}.png"
+            _raw_sp = hdir / "assets" / _rns / "textures" / f"{_rpath}.png"
+            if not _gui_sp.is_file():
+                _hint = f" (file đang nằm ở textures/{_rpath}.png nhưng GUI atlas đọc textures/gui/sprites/{_rpath}.png)" if _raw_sp.is_file() else ""
+                _missing_gui_sprites.append(f"{_ref}{_hint}")
+        if _missing_gui_sprites:
+            checks.append({
+                "id": "runtime:gui_sprite_paths",
+                "category": "assets",
+                "status": "fail",
+                "title": f"[Runtime GUI] Thiếu {len(_missing_gui_sprites)} sprite trong `textures/gui/sprites/` -> UI fallback về chữ",
+                "java_val": f"{len(_sprite_refs)} sprite GUI được Rust tham chiếu",
+                "rust_val": f"Thiếu {len(_missing_gui_sprites)} file trong `textures/gui/sprites/`",
+                "detail": "; ".join(_missing_gui_sprites[:6]),
+                "suggestion": "Copy/chuyển các icon slot từ `textures/slot/*.png` sang `textures/gui/sprites/slot/*.png` (hoặc load `textures/slot/` vào `gui.atlas.sprites`) để game hiện đúng icon thay vì chữ cái.",
+            })
+
+    # 15c. Scroll / Drag / Equip UI Input Sanity (`dragging_scrollbar` & `scroll_row`)
+    if "dragging_scrollbar" in _rust_non_test and "curios_drag_scrollbar" in _rust_non_test:
+        _ui_issues: list[str] = []
+        # Check if `curios_drag_scrollbar` checks actual mouse button down state or relies solely on release event
+        _m_drag = re.search(r"fn\s+curios_drag_scrollbar\s*\([^)]*\)\s*\{([\s\S]{0,900}?)\n\s*\}", _rust_non_test)
+        if _m_drag:
+            _drag_body = _m_drag.group(1)
+            if "mouse_buttons" not in _drag_body and "left_down" not in _drag_body and "is_mouse_down" not in _drag_body:
+                _ui_issues.append("`curios_drag_scrollbar()` không kiểm tra nút chuột trái đang giữ -> dễ kẹt `dragging_scrollbar = true` làm trượt nhảy liên tục khi rê chuột")
+        if "set_curios_scroll_from_y" in _rust_non_test and "wheel_delta" not in _rust_non_test and "delta_y.abs()" not in _rust_non_test:
+            # Check if `try_scroll_curios` clamps/snaps cleanly without raw noisy delta
+            pass
+        if _ui_issues:
+            checks.append({
+                "id": "runtime:ui_scroll_input",
+                "category": "behaviors",
+                "status": "fail",
+                "title": "[Runtime UI] Lỗi kẹt thanh trượt / thao tác gắn đồ Curios",
+                "java_val": "Thanh trượt chỉ cuộn khi giữ chuột trái trên track & thả ra phải dừng ngay",
+                "rust_val": f"Phát hiện {len(_ui_issues)} nguy cơ kẹt/giật scroll UI",
+                "detail": " | ".join(_ui_issues),
+                "suggestion": "Kiểm tra trạng thái nút chuột trái thực tế trong `curios_drag_scrollbar()`, chỉ kéo thanh trượt khi click đúng vùng thumb/track và hỗ trợ click-đổi/gắn đồ mượt.",
+            })
+
+    # 15d. Spawn Egg & Entity Model Runtime Dispatch Check (`zombie` fallback / missing egg PNG)
+    if hdir and hdir.is_dir() and _ns_list:
+        _egg_issues: list[str] = []
+        _ent_issues: list[str] = []
+        for _ns in _ns_list:
+            _et_dir = hdir / "data" / _ns / "horizon" / "entity_type"
+            if _et_dir.is_dir():
+                for _ef in sorted(_et_dir.glob("*.json")):
+                    _eid = _ef.stem
+                    _egg_png = hdir / "assets" / _ns / "textures" / "item" / f"{_eid}_spawn_egg.png"
+                    _egg_item = hdir / "assets" / _ns / "items" / f"{_eid}_spawn_egg.json"
+                    if _egg_item.is_file() and not _egg_png.is_file():
+                        _ent_issues.append(f"{_ns}:{_eid}_spawn_egg thiếu texture PNG")
+                    try:
+                        _ej = json.loads(_ef.read_text(encoding="utf-8", errors="ignore"))
+                    except Exception:
+                        _ej = {}
+                    if _ej.get("template") == "minecraft:zombie":
+                        _prof = (pillars.get("mob_profiles") or {}).get(_eid)
+                        if _prof and (_prof.get("render_layers") or _eid == "mimic"):
+                            if f'"{_ns}:{_eid}"' not in _rust_non_test:
+                                _ent_issues.append(f"{_ns}:{_eid} dùng template zombie nhưng chưa dispatch model trong Rust")
+        if _ent_issues:
+            checks.append({
+                "id": "runtime:entity_model_wire",
+                "category": "render_bones",
+                "status": "warn",
+                "title": f"[Runtime Entity] Kiểm tra model/trứng cho {len(_ent_issues)} thực thể",
+                "java_val": "Entity dùng model & spawn egg riêng",
+                "rust_val": f"Phát hiện {len(_ent_issues)} vấn đề",
+                "detail": "; ".join(_ent_issues[:6]),
+                "suggestion": "Đảm bảo entity dispatch trong `citadel::body`/`citadel::model` trả về đúng model + texture và `_spawn_egg.png` khớp Modded Omelet.",
+            })
+
     return summary_rows, checks
