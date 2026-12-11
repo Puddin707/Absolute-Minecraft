@@ -16,7 +16,7 @@
       "conditions": {
         "location": [
           {
-            "condition": "minecraft:match_tool",
+            "type": "minecraft:match_tool",
             "predicate": {
               "items": [
                 "alexscaves:pearl"
@@ -24,7 +24,7 @@
             }
           },
           {
-            "condition": "minecraft:location_check",
+            "type": "minecraft:location_check",
             "predicate": {
               "block": {
                 "blocks": [

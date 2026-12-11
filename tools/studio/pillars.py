@@ -2410,7 +2410,7 @@ def audit_universal_pillars(
             if _adv_dir.is_dir():
                 for _af in _adv_dir.rglob("*.json"):
                     _atxt = _af.read_text(encoding="utf-8", errors="ignore")
-                    if '"condition": "minecraft:entity_properties"' in _atxt or '"condition":"minecraft:entity_properties"' in _atxt or '"type_specific"' in _atxt:
+                    if re.search(r'"condition"\s*:\s*"', _atxt) or '"type_specific"' in _atxt:
                         _adv_crashes.append(f"{_af.relative_to(_adv_dir).as_posix()} (dùng `condition`/`type_specific` 1.20.1 -> crash 26.3 `No key type in predicate`)")
                     else:
                         try:
@@ -2426,7 +2426,7 @@ def audit_universal_pillars(
             if _rec_dir.is_dir():
                 for _rf in _rec_dir.rglob("*.json"):
                     _rtxt = _rf.read_text(encoding="utf-8", errors="ignore")
-                    if re.search(r'"(?:item|tag)"\s*:\s*"', _rtxt) and ('"ingredients"' in _rtxt or '"key"' in _rtxt):
+                    if re.search(r'"(?:item|tag)"\s*:\s*"', _rtxt) and ('"ingredients"' in _rtxt or '"key"' in _rtxt or '"template"' in _rtxt):
                         _rec_legacy.append(_rf.name)
                     if '"#forge:' in _rtxt:
                         _rec_forge_tags.append(_rf.name)
