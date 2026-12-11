@@ -69,7 +69,7 @@ pub fn settle_anger_end(m: &mut Mob, game_time: i64) -> i64 {
 /// `Wolf.defineSynchedData`: DATA_ANGER_END_TIME starts at -1 (the other
 /// `NeutralMob`s keep a plain long field, 0 until something sets it).
 pub fn init(m: &mut Mob) {
-    if m.species() == Species::Wolf {
+    if m.species() == Species::Wolf && m.kind.id == "minecraft:wolf" {
         m.extra.anger_end = -1;
     }
 }

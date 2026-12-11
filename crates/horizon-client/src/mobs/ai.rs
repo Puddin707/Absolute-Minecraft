@@ -2263,10 +2263,10 @@ pub(super) fn play_ambient(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>
         Species::Nautilus | Species::ZombieNautilus => super::nautilus::sounds(m)[0],
         Species::Enderman if m.ai.target.is_some() => "entity.enderman.scream",
         // Wolf.isAngry reads the persistent anger timer, not the current target.
-        Species::Wolf if super::tame::angry(m) => {
+        Species::Wolf if m.kind.id == "minecraft:wolf" && super::tame::angry(m) => {
             super::finalize::variant_sound(m, "growl").unwrap_or("entity.wolf.growl")
         }
-        Species::Wolf if m.random.next_int_bound(3).unwrap_or(1) == 0 => {
+        Species::Wolf if m.kind.id == "minecraft:wolf" && m.random.next_int_bound(3).unwrap_or(1) == 0 => {
             // Wolf.getAmbientSound: under 20 health, whatever the max health.
             let hurt = m.extra.tame && m.health < 20.0;
             let kind = if hurt { "whine" } else { "pant" };
@@ -3169,7 +3169,7 @@ fn species_ai_step(
         // Endermite.aiStep: `counter` is the life; an endermite not required
         // to persist is discarded at 2400.
         Species::Endermite => super::hostile::endermite_lifetime(m),
-        Species::Wolf => super::tame::ai_step(m, w, events),
+        Species::Wolf if m.kind.id == "minecraft:wolf" => super::tame::ai_step(m, w, events),
         Species::Cat => super::tame::cat_ai_step(m, events),
         Species::IronGolem => super::golem::iron_ai_step(m, w),
         Species::Piglin | Species::PiglinBrute | Species::Hoglin => {
@@ -3434,7 +3434,9 @@ pub(super) fn inherited_voice_sounds(m: &Mob) -> [&'static str; 3] {
             m.kind.sounds[2],
         ],
         // The mob's sound variant set, the baby one for a baby.
-        Species::Pig | Species::Cow | Species::Chicken | Species::Wolf | Species::Cat => {
+        Species::Pig | Species::Cow | Species::Chicken | Species::Wolf | Species::Cat
+            if m.kind.id.starts_with("minecraft:") =>
+        {
             use super::finalize::variant_sound as v;
             match (v(m, "ambient"), v(m, "hurt"), v(m, "death")) {
                 (Some(a), Some(h), Some(d)) => [a, h, d],
@@ -3739,7 +3741,11 @@ pub fn accepts_damage(
             true
         }
         // Wolf.hurtServer, Parrot.hurtServer, GrizzlyBear.hurt, Crow.hurt: stand up when hurt.
-        Species::Wolf | Species::Parrot | Species::Raccoon | Species::BaldEagle => {
+        Species::Wolf if m.kind.id == "minecraft:wolf" => {
+            super::tame::stand_when_hurt(m);
+            true
+        }
+        Species::Parrot | Species::Raccoon | Species::BaldEagle => {
             super::tame::stand_when_hurt(m);
             true
         }

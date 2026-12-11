@@ -2476,6 +2476,9 @@ pub fn variant_index(s: Species, name: &str) -> u8 {
 /// The variant data component a mob reports (`Entity.get`, e.g.
 /// `Wolf.get(DataComponents.WOLF_VARIANT)`): component id and registry entry.
 pub fn variant_component(m: &Mob) -> Option<(&'static str, String)> {
+    if !m.kind.id.starts_with("minecraft:") {
+        return None;
+    }
     species_variant_component(m.species(), m.extra.variant)
 }
 /// [`variant_component`] of a species with the game's variant index.
@@ -2532,6 +2535,9 @@ pub fn sound_variants(s: Species) -> &'static [&'static str] {
 /// without sound variants.
 pub fn variant_sound(m: &Mob, kind: &str) -> Option<&'static str> {
     use std::{collections::HashMap, sync::Mutex};
+    if !m.kind.id.starts_with("minecraft:") {
+        return None;
+    }
     let species = m.species();
     let name = match species {
         Species::Pig => "pig",

@@ -4379,6 +4379,7 @@ impl Mob {
     /// the world and the untyped kills).
     fn wolf_armor_absorbs(&self, source: &Damage) -> bool {
         self.species() == Species::Wolf
+            && self.kind.id == "minecraft:wolf"
             && self.extra.body_id() == Some("minecraft:wolf_armor")
             && !matches!(
                 source.kind,

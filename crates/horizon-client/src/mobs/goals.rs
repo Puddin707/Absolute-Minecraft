@@ -816,18 +816,18 @@ impl Mob {
     /// Whether the species is a `TamableAnimal` (not the horses and llamas,
     /// which are tamed another way).
     pub fn is_tamable_animal(&self) -> bool {
-        matches!(
-            self.species(),
-            Species::Wolf
-                | Species::Cat
-                | Species::Parrot
-                | Species::Nautilus
-                | Species::ZombieNautilus
-                | Species::GrizzlyBear
-                | Species::Crow
-                | Species::Raccoon
-                | Species::BaldEagle
-        )
+        (self.species() == Species::Wolf && self.kind.id == "minecraft:wolf")
+            || matches!(
+                self.species(),
+                Species::Cat
+                    | Species::Parrot
+                    | Species::Nautilus
+                    | Species::ZombieNautilus
+                    | Species::GrizzlyBear
+                    | Species::Crow
+                    | Species::Raccoon
+                    | Species::BaldEagle
+            )
     }
     /// A `TamableAnimal` or an `AbstractHorse` (camels and llamas too): the
     /// mobs `isTame` (`isTamed`) and an owner belong to. An allay's liked
@@ -2301,7 +2301,8 @@ impl Goal for Breed {
         // Wolf.canMate and Cat.canMate: both tame. The sitting pose sits on the
         // partner side only, and only for a wolf (`wolf.isInSittingPose()`), so
         // a tamed mob ordered to sit still walks off to breed.
-        let tamable = matches!(species, Species::Wolf | Species::Cat);
+        let tamable = (species == Species::Wolf && m.kind.id == "minecraft:wolf")
+            || species == Species::Cat;
         if tamable && !m.extra.tame {
             return false;
         }
@@ -2314,6 +2315,7 @@ impl Goal for Breed {
             return false;
         }
         let id = m.id;
+        let is_vanilla_wolf = species == Species::Wolf && m.kind.id == "minecraft:wolf";
         // Horses and donkeys breed together (AbstractHorse.canParent: tame).
         // Sniffer.canMate: calm states only.
         let sniffer = species == Species::Sniffer;
@@ -2348,7 +2350,7 @@ impl Goal for Breed {
                     && !s.baby
                     && (!tamable || s.tame)
                     // Wolf.canMate: a sitting wolf is no partner.
-                    && !(species == Species::Wolf && s.sitting)
+                    && !(is_vanilla_wolf && s.sitting)
                     // AbstractHorse.canParent of the partner.
                     && (!(equine || camel) || s.tame && !s.ridden && s.health >= s.stats[0] as f32)
                     && (!sniffer || super::sniffer::can_mate_state(s.variant))

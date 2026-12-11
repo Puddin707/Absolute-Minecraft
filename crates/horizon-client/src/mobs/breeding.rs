@@ -27,7 +27,10 @@ pub(super) fn voice_and_experience(
     // Wolf.getBreedOffspring picks its voice after the coat and before
     // finalizeSpawnChildFromBreeding draws XP. Collar mixing uses level RNG.
     // A baby-spawn listener defers both voice and XP until approval.
-    let wolf_voice = if m.species() == Species::Wolf && !world.asks_baby_spawn {
+    let wolf_voice = if m.species() == Species::Wolf
+        && m.kind.id == "minecraft:wolf"
+        && !world.asks_baby_spawn
+    {
         let voices = super::finalize::sound_variants(Species::Wolf);
         m.random
             .next_int_bound(voices.len() as i32)
