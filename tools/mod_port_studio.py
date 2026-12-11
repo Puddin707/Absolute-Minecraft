@@ -204,6 +204,9 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "java_path": ".local/alexs-caves-java/extracted",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_alexscaves.rs",
+            "crates/horizon-client/src/game/modding/builtin_alexscaves/ai.rs",
+            "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs",
+            "crates/horizon-client/src/mobs/citadel/alexscaves_models.rs",
         ],
     },
     "jei": {
@@ -3235,7 +3238,9 @@ def scan_mod_paths(
         all_rust_lower = ""
         for rp in rust_paths:
             try:
-                all_rust_lower += "\n" + rp.read_text("utf-8", errors="replace").lower()
+                all_rust_lower += "\n" + studio_pillars.strip_rust_string_table_stubs(
+                    rp.read_text("utf-8", errors="replace")
+                ).lower()
             except Exception:
                 continue
         ledger_overrides: dict[str, dict[str, Any]] = {}
@@ -4249,7 +4254,7 @@ def scan_mod_paths(
     # ------------------------------------------------------------------
     pillar_rows: list[dict[str, Any]] = []
     if blueprint and blueprint.get("pillars"):
-        all_rust_p = "\n".join(rust_file_texts.values())
+        all_rust_p = studio_pillars.strip_rust_string_table_stubs("\n".join(rust_file_texts.values()))
         mod_for_p = {**mod, "horizon_mod_dir": str(hmod_dir) if hmod_dir else ""}
         pillar_rows, p_chks = studio_pillars.audit_universal_pillars(mod_for_p, REPO_ROOT, blueprint["pillars"], all_rust_p)
         vfx_p_row = next((r for r in pillar_rows if r.get("id") == "shader_vfx"), None)
@@ -4273,6 +4278,327 @@ def scan_mod_paths(
                 detail=pc.get("detail", ""),
                 suggestion=pc.get("suggestion", ""),
             ))
+
+    # ------------------------------------------------------------------
+    # 22. Runtime Spawn-Egg & In-Game 3D Entity Model Dispatch Audit
+    # ------------------------------------------------------------------
+    if hmod_dir and hmod_dir.is_dir():
+        mod_rust_text = "\n".join(rust_file_texts.values())
+        bad_eggs: list[str] = []
+        total_eggs = 0
+        for ns in namespaces:
+            item_dir = hmod_dir / "data" / ns / "horizon" / "item"
+            if not item_dir.is_dir():
+                continue
+            for itf in sorted(item_dir.glob("*.json")):
+                stem = itf.stem
+                if not (stem.endswith("_spawn_egg") or stem.startswith("spawn_egg_")):
+                    continue
+                total_eggs += 1
+                idata, _ = _read_json_safe(itf)
+                tmpl = idata.get("template", "") if isinstance(idata, dict) else ""
+                if tmpl == "minecraft:stick":
+                    bad_eggs.append(f"{ns}:{stem} (template=minecraft:stick)")
+                elif tmpl == "minecraft:wolf_spawn_egg" and "_spawn_egg" not in mod_rust_text and "spawn_egg_" not in mod_rust_text:
+                    bad_eggs.append(f"{ns}:{stem} (wolf_spawn_egg không có handler Rust)")
+        if total_eggs > 0:
+            checks.append(CheckItem(
+                id="items:spawn_egg_valid",
+                category="items",
+                status="fail" if bad_eggs else "pass",
+                title=f"Kiểm tra Spawn Egg hợp lệ ({total_eggs} trứng)" if not bad_eggs else f"[Runtime Egg] {len(bad_eggs)}/{total_eggs} trứng spawn sai template / không spawn được mob",
+                java_val=f"{total_eggs} spawn eggs phải spawn đúng mob",
+                rust_val="Hợp lệ" if not bad_eggs else f"Lỗi {len(bad_eggs)} trứng",
+                detail=", ".join(bad_eggs[:12]) + (f" ... (+{len(bad_eggs) - 12})" if len(bad_eggs) > 12 else ""),
+                suggestion="Đổi template khỏi minecraft:stick và nối handler spawn mob trong builtin_<mod>.rs.",
+            ))
+
+        mob_render_srcs = ""
+        for mf in (
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack1_models.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack2_models.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack3_models.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "alexscaves_models.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "astemir.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "render.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "mobs" / "mob_blocks.rs",
+        ):
+            if mf.is_file():
+                try:
+                    mob_render_srcs += "\n" + mf.read_text("utf-8", errors="replace")
+                except Exception:
+                    pass
+        fallback_entities: list[str] = []
+        total_ent_defs = 0
+        for ns in namespaces:
+            ent_dir = hmod_dir / "data" / ns / "horizon" / "entity_type"
+            if not ent_dir.is_dir():
+                continue
+            for ef in sorted(ent_dir.glob("*.json")):
+                total_ent_defs += 1
+                edata, _ = _read_json_safe(ef)
+                tmpl = edata.get("template", "") if isinstance(edata, dict) else ""
+                eid = f"{ns}:{ef.stem}"
+                if tmpl.startswith("minecraft:") and f'"{eid}"' not in mob_render_srcs:
+                    fallback_entities.append(f"{eid} -> {tmpl}")
+        if total_ent_defs > 0:
+            checks.append(CheckItem(
+                id="render_models:entity_ingame",
+                category="render_models",
+                status="fail" if fallback_entities else "pass",
+                title=f"Kiểm tra model 3D trong game ({total_ent_defs} entity)" if not fallback_entities else f"[Runtime 3D] {len(fallback_entities)}/{total_ent_defs} entity chưa nối model 3D trong game (rơi về mob vanilla)",
+                java_val=f"{total_ent_defs} entity có model 3D riêng",
+                rust_val="Đầy đủ model 3D" if not fallback_entities else f"Rơi về vanilla: {len(fallback_entities)}",
+                detail=", ".join(fallback_entities[:12]) + (f" ... (+{len(fallback_entities) - 12})" if len(fallback_entities) > 12 else ""),
+                suggestion="Thêm model 3D / GeckoLib / Citadel dispatch cho các entity này vào crates/horizon-client/src/mobs/.",
+            ))
+
+        # 22b. Black/Purple Item Model Check (`builtin/entity` / `minecraft:special` / missing texture)
+        broken_item_models: list[str] = []
+        total_item_defs = 0
+        for ns in namespaces:
+            idefs_dir = hmod_dir / "assets" / ns / "items"
+            if not idefs_dir.is_dir():
+                continue
+            for itf in sorted(idefs_dir.glob("*.json")):
+                total_item_defs += 1
+                idata, _ = _read_json_safe(itf)
+                if not isinstance(idata, dict):
+                    continue
+                stack_nodes = [idata]
+                while stack_nodes:
+                    cur = stack_nodes.pop()
+                    if isinstance(cur, dict):
+                        if cur.get("type") in ("minecraft:special", "special"):
+                            broken_item_models.append(f"{ns}:{itf.stem} (special)")
+                        mref = cur.get("model")
+                        if isinstance(mref, str):
+                            mns, mrel = mref.split(":", 1) if ":" in mref else ("minecraft", mref)
+                            if mns == ns:
+                                mf = hmod_dir / "assets" / ns / "models" / f"{mrel}.json"
+                                if not mf.is_file():
+                                    broken_item_models.append(f"{ns}:{itf.stem} (thiếu model {mref})")
+                                else:
+                                    md, _ = _read_json_safe(mf)
+                                    if isinstance(md, dict) and md.get("parent") in ("builtin/entity", "minecraft:builtin/entity"):
+                                        broken_item_models.append(f"{ns}:{itf.stem} (builtin/entity -> đen hồng)")
+                        for v in cur.values():
+                            if isinstance(v, (dict, list)):
+                                stack_nodes.append(v)
+                    elif isinstance(cur, list):
+                        for v in cur:
+                            if isinstance(v, (dict, list)):
+                                stack_nodes.append(v)
+        if total_item_defs > 0:
+            checks.append(CheckItem(
+                id="items:model_texture_valid",
+                category="items",
+                status="fail" if broken_item_models else "pass",
+                title=f"Kiểm tra model & texture item ({total_item_defs} item)" if not broken_item_models else f"[Runtime Item] {len(broken_item_models)}/{total_item_defs} item bị lỗi đen hồng (builtin/entity hoặc thiếu model)",
+                java_val=f"{total_item_defs} item hiển thị đúng",
+                rust_val="Hợp lệ" if not broken_item_models else f"Lỗi {len(broken_item_models)} item",
+                detail=", ".join(broken_item_models[:12]) + (f" ... (+{len(broken_item_models) - 12})" if len(broken_item_models) > 12 else ""),
+                suggestion="Thay parent `builtin/entity` bằng `minecraft:item/generated` hoặc `minecraft:item/handheld` trỏ tới texture PNG thật.",
+            ))
+
+        # 22c. Advancement Display Title & Icon Integrity
+        adv_issues: list[str] = []
+        total_advs = 0
+        for ns in namespaces:
+            en_path = hmod_dir / "assets" / ns / "lang" / "en_us.json"
+            en_map, _ = _read_json_safe(en_path) if en_path.is_file() else ({}, None)
+            if not isinstance(en_map, dict):
+                en_map = {}
+            h_item_set = {f.stem for f in (hmod_dir / "data" / ns / "horizon" / "item").glob("*.json")} if (hmod_dir / "data" / ns / "horizon" / "item").is_dir() else set()
+            h_block_set = {f.stem for f in (hmod_dir / "data" / ns / "horizon" / "block").glob("*.json")} if (hmod_dir / "data" / ns / "horizon" / "block").is_dir() else set()
+            for adv_sub in ("advancement", "advancements"):
+                adir = hmod_dir / "data" / ns / adv_sub
+                if not adir.is_dir():
+                    continue
+                for af in sorted(adir.rglob("*.json")):
+                    total_advs += 1
+                    ad, _ = _read_json_safe(af)
+                    disp = ad.get("display") if isinstance(ad, dict) else None
+                    if not isinstance(disp, dict):
+                        continue
+                    for dk in ("title", "description"):
+                        dv = disp.get(dk)
+                        if isinstance(dv, dict) and "translate" in dv and dv["translate"] not in en_map:
+                            adv_issues.append(f"{af.stem}: thiếu key `{dv['translate']}`")
+                    ic = disp.get("icon") or {}
+                    iid = ic.get("id") or ic.get("item") or ""
+                    if iid.startswith(f"{ns}:"):
+                        inm = iid.split(":", 1)[1]
+                        if inm not in h_item_set and inm not in h_block_set:
+                            adv_issues.append(f"{af.stem}: icon `{iid}` chưa đăng ký")
+        if total_advs > 0:
+            checks.append(CheckItem(
+                id="advancements:display_valid",
+                category="data_refs",
+                status="fail" if adv_issues else "pass",
+                title=f"Kiểm tra tên & icon Advancement ({total_advs} mục)" if not adv_issues else f"[Runtime Adv] {len(adv_issues)} lỗi tên hoặc icon Advancement",
+                java_val=f"{total_advs} advancement đủ tên & icon",
+                rust_val="Đầy đủ" if not adv_issues else f"Lỗi {len(adv_issues)} mục",
+                detail=", ".join(adv_issues[:10]) + (f" ... (+{len(adv_issues) - 10})" if len(adv_issues) > 10 else ""),
+                suggestion="Bổ sung key `advancements.*` vào `en_us.json` và đảm bảo item icon tồn tại trong `horizon/item/`.",
+            ))
+
+        # 22d. Attachable First-Person Atlas Check
+        has_attachable_tex = any((hmod_dir / "assets" / ns / "textures" / "attachable").is_dir() for ns in namespaces)
+        if has_attachable_tex:
+            b_atlas = hmod_dir / "assets" / "minecraft" / "atlases" / "blocks.json"
+            atlas_ok = False
+            if b_atlas.is_file():
+                try:
+                    atlas_ok = "attachable" in b_atlas.read_text("utf-8", errors="replace")
+                except Exception:
+                    pass
+            checks.append(CheckItem(
+                id="render_models:attachable_atlas",
+                category="render_models",
+                status="pass" if atlas_ok else "fail",
+                title="Kiểm tra atlas texture vũ khí/attachable góc nhìn thứ nhất" if atlas_ok else "[Runtime 1P] Thiếu `assets/minecraft/atlases/blocks.json` nạp `attachable/` -> tàng hình ở góc nhìn thứ nhất",
+                java_val="Nạp thư mục textures/attachable/ vào atlas",
+                rust_val="Đã cấu hình blocks.json" if atlas_ok else "Chưa cấu hình blocks.json",
+                suggestion="Tạo `assets/minecraft/atlases/blocks.json` với source `attachable` để `self.gui.atlas.sprites` tải texture vũ khí 3D.",
+            ))
+
+        # 22e. Placed Block Model & Texture Integrity (`data/<ns>/horizon/block/*.json` -> blockstates -> models -> textures)
+        bad_blocks: list[str] = []
+        total_blk_defs = 0
+        for ns in namespaces:
+            hb_dir = hmod_dir / "data" / ns / "horizon" / "block"
+            if not hb_dir.is_dir():
+                continue
+            for bf in sorted(hb_dir.glob("*.json")):
+                total_blk_defs += 1
+                bname = bf.stem
+                bs_p = hmod_dir / "assets" / ns / "blockstates" / f"{bname}.json"
+                if not bs_p.is_file():
+                    bad_blocks.append(f"{ns}:{bname} (thiếu blockstate)")
+                    continue
+                bs, _ = _read_json_safe(bs_p)
+                mrefs: list[str] = []
+                stack_b = [bs]
+                while stack_b:
+                    cur = stack_b.pop()
+                    if isinstance(cur, dict):
+                        if isinstance(cur.get("model"), str):
+                            mrefs.append(cur["model"])
+                        for v in cur.values():
+                            if isinstance(v, (dict, list)):
+                                stack_b.append(v)
+                    elif isinstance(cur, list):
+                        for v in cur:
+                            if isinstance(v, (dict, list)):
+                                stack_b.append(v)
+                if not mrefs:
+                    bad_blocks.append(f"{ns}:{bname} (blockstate không có model)")
+                    continue
+                for mr in set(mrefs):
+                    mns, mrel = mr.split(":", 1) if ":" in mr else ("minecraft", mr)
+                    if mns == ns:
+                        mf = hmod_dir / "assets" / ns / "models" / f"{mrel}.json"
+                        if not mf.is_file():
+                            bad_blocks.append(f"{ns}:{bname} (thiếu model {mr})")
+                            break
+                        md, _ = _read_json_safe(mf)
+                        if isinstance(md, dict) and md.get("parent") in ("builtin/entity", "minecraft:builtin/entity"):
+                            bad_blocks.append(f"{ns}:{bname} (builtin/entity)")
+                            break
+                        for tv in (md.get("textures") or {}).values() if isinstance(md, dict) else ():
+                            if isinstance(tv, str) and not tv.startswith("#"):
+                                tns, trel = tv.split(":", 1) if ":" in tv else ("minecraft", tv)
+                                if tns == ns and not (hmod_dir / "assets" / ns / "textures" / f"{trel}.png").is_file():
+                                    bad_blocks.append(f"{ns}:{bname} (thiếu tex {tv})")
+                                    break
+        if total_blk_defs > 0:
+            checks.append(CheckItem(
+                id="blocks:model_texture_valid",
+                category="blocks",
+                status="fail" if bad_blocks else "pass",
+                title=f"Kiểm tra texture block khi đặt ({total_blk_defs} block)" if not bad_blocks else f"[Runtime Block] {len(bad_blocks)}/{total_blk_defs} block thiếu blockstate/model/texture khi đặt",
+                java_val=f"{total_blk_defs} block hiển thị đúng",
+                rust_val="Hợp lệ" if not bad_blocks else f"Lỗi {len(bad_blocks)} block",
+                detail=", ".join(bad_blocks[:12]) + (f" ... (+{len(bad_blocks) - 12})" if len(bad_blocks) > 12 else ""),
+                suggestion="Kiểm tra blockstate, model block và file PNG trong textures/block/.",
+            ))
+
+        # 22f. Custom Item Functional Dispatch & Entity AI Dispatch (stripped of string-table stubs!)
+        stripped_mod_rust = studio_pillars.strip_rust_string_table_stubs(mod_rust_text)
+        unwired_items: list[str] = []
+        total_func_items = 0
+        for ns in namespaces:
+            item_dir = hmod_dir / "data" / ns / "horizon" / "item"
+            if not item_dir.is_dir():
+                continue
+            for itf in sorted(item_dir.glob("*.json")):
+                stem = itf.stem
+                if stem.endswith("_spawn_egg") or stem.startswith("spawn_egg_"):
+                    continue
+                idata, _ = _read_json_safe(itf)
+                if not isinstance(idata, dict):
+                    continue
+                # Skip pure food / block-item / armor / basic material templates
+                tmpl = idata.get("template", "")
+                if idata.get("block") or "food" in idata or any(k in stem for k in ("_ingot", "_nugget", "_ore", "_dust", "_raw", "_cooked", "_meat", "_scales", "_feather", "_claw", "_bone", "_hide", "_fur", "_shell", "_tooth", "_fang", "_shard", "_seed", "_egg", "banner_pattern", "music_disc")):
+                    continue
+                if tmpl in ("minecraft:apple", "minecraft:cooked_beef", "minecraft:iron_ingot", "minecraft:stick", "minecraft:leather_helmet", "minecraft:leather_chestplate", "minecraft:leather_leggings", "minecraft:leather_boots"):
+                    continue
+                total_func_items += 1
+                suffix_match = any(
+                    f'ends_with("_{part}")' in stripped_mod_rust
+                    for part in stem.split("_")[1:]
+                    if len(part) >= 4
+                ) or (
+                    "_" in stem
+                    and f'ends_with("_{stem.split("_", 1)[1]}")' in stripped_mod_rust
+                )
+                if f'"{ns}:{stem}"' not in stripped_mod_rust and f'"{stem}"' not in stripped_mod_rust and not suffix_match:
+                    unwired_items.append(f"{ns}:{stem}")
+        if total_func_items > 0:
+            wired_cnt = total_func_items - len(unwired_items)
+            pct_i = round(100.0 * wired_cnt / total_func_items, 1)
+            istatus = "pass" if pct_i >= 90.0 else ("warn" if pct_i >= 50.0 else "fail")
+            if istatus != "pass":
+                checks.append(CheckItem(
+                    id="items:functional_dispatch",
+                    category="behaviors",
+                    status=istatus,
+                    title=f"[Runtime Item Logic] Chức năng item riêng: {wired_cnt}/{total_func_items} ({pct_i}%)",
+                    java_val=f"{total_func_items} item có chức năng/tương tác riêng",
+                    rust_val=f"Đã nối {wired_cnt}/{total_func_items} trong Rust (thiếu {len(unwired_items)})",
+                    detail=", ".join(unwired_items[:12]) + (f" ... (+{len(unwired_items) - 12})" if len(unwired_items) > 12 else ""),
+                    suggestion="Cài đặt logic chuột phải / tick / công cụ cho các item này trong `builtin_<mod>.rs`.",
+                ))
+
+        unwired_ai: list[str] = []
+        total_ai_ents = 0
+        for ns in namespaces:
+            ent_dir = hmod_dir / "data" / ns / "horizon" / "entity_type"
+            if not ent_dir.is_dir():
+                continue
+            for ef in sorted(ent_dir.glob("*.json")):
+                total_ai_ents += 1
+                eid = f"{ns}:{ef.stem}"
+                if f'"{eid}"' not in stripped_mod_rust and f'"{ef.stem}"' not in stripped_mod_rust:
+                    unwired_ai.append(eid)
+        if total_ai_ents > 0:
+            ai_wired = total_ai_ents - len(unwired_ai)
+            pct_a = round(100.0 * ai_wired / total_ai_ents, 1)
+            astatus = "pass" if pct_a >= 90.0 else ("warn" if pct_a >= 50.0 else "fail")
+            if astatus != "pass":
+                checks.append(CheckItem(
+                    id="entities:ai_dispatch",
+                    category="behaviors",
+                    status=astatus,
+                    title=f"[Runtime AI] Hành vi AI riêng của entity: {ai_wired}/{total_ai_ents} ({pct_a}%)",
+                    java_val=f"{total_ai_ents} entity có AI/hành vi riêng",
+                    rust_val=f"Đã nối {ai_wired}/{total_ai_ents} trong Rust (thiếu {len(unwired_ai)})",
+                    detail=", ".join(unwired_ai[:12]) + (f" ... (+{len(unwired_ai) - 12})" if len(unwired_ai) > 12 else ""),
+                    suggestion="Thêm AI tick / mục tiêu / kỹ năng riêng cho các entity này trong `builtin_<mod>.rs`.",
+                ))
 
     # ------------------------------------------------------------------
     # v5 Visual & 1-Click Auto-Fix Enricher Pass (attaches icons, 3D model refs, fix buttons)

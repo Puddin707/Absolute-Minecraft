@@ -19,6 +19,10 @@ pub mod pack1_ai;
 pub mod pack1_models;
 #[path = "citadel/pack2_models.rs"]
 pub mod pack2_models;
+#[path = "citadel/alexscaves_models.rs"]
+pub mod alexscaves_models;
+#[path = "citadel/pack3_models.rs"]
+pub mod pack3_models;
 pub use pack1_models::{build_frontier_cap, pose_extra_armor_parts, setup_hand_bald_eagle};
 
 /// Keyframe animation active on a Grizzly Bear (`EntityGrizzlyBear.ANIMATION_*`).
@@ -542,6 +546,9 @@ pub fn is_citadel_type(id: &str) -> bool {
     if read_registry(|reg| reg.entities.contains_key(id)) {
         return true;
     }
+    if id.starts_with("dawnera:") {
+        return true;
+    }
     matches!(
         id,
         "alexsmobs:grizzly_bear"
@@ -556,8 +563,14 @@ pub fn is_citadel_type(id: &str) -> bool {
             | "ec_ad:chorusoatl"
             | "ec_ad:archie"
             | "ec_ad:sculkraptor_nest"
+            | "ec_ad:guardian_minion"
+            | "ec_ad:chorusoatl_spit"
+            | "ec_ad:pus_tipped_arrow"
+            | "ec_ad:sculkraptor_spit"
             | "artifacts:mimic"
     ) || pack1_models::is_pack1_citadel_type(id)
+        || pack3_models::is_pack3_citadel_type(id)
+        || alexscaves_models::is_alexscaves_citadel_type(id)
 }
 
 fn anim_map() -> &'static Mutex<HashMap<u32, AnimProgress>> {
@@ -1160,7 +1173,10 @@ pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64
         "ec_ad:coralosaur" => (3.6, 3.6, 2.4),
         "ec_ad:archie" => (0.6, 1.8, 1.62),
         "ec_ad:sculkraptor_nest" => (1.5, 1.0, 0.5),
-        _ => pack1_models::override_dimensions_pack1(id).unwrap_or((w, h, eye)),
+        _ => alexscaves_models::override_dimensions_alexscaves(id)
+            .or_else(|| pack1_models::override_dimensions_pack1(id))
+            .or_else(|| pack3_models::override_dimensions_pack3(id))
+            .unwrap_or((w, h, eye)),
     }
 }
 
@@ -2704,6 +2720,30 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
     static CROW: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
     static MIMIC: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
     static MIMIC_CHEST: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+    static GUARDIAN_MINION: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+
+    fn build_guardian_minion_model() -> Part {
+        let mut head_polys = Vec::new();
+        add_box(&mut head_polys, [64.0, 64.0], [-6.0, -6.0, -8.0], [12.0, 12.0, 16.0], [0.0, 0.0], 0.0, false);
+        add_box(&mut head_polys, [64.0, 64.0], [-8.0, -6.0, -6.0], [2.0, 12.0, 12.0], [0.0, 28.0], 0.0, false);
+        add_box(&mut head_polys, [64.0, 64.0], [6.0, -6.0, -6.0], [2.0, 12.0, 12.0], [0.0, 28.0], 0.0, true);
+        add_box(&mut head_polys, [64.0, 64.0], [-6.0, -8.0, -6.0], [12.0, 2.0, 12.0], [16.0, 40.0], 0.0, false);
+        add_box(&mut head_polys, [64.0, 64.0], [-6.0, 6.0, -6.0], [12.0, 2.0, 12.0], [16.0, 40.0], 0.0, false);
+        let mut eye_polys = Vec::new();
+        add_box(&mut eye_polys, [64.0, 64.0], [-1.0, 15.0, -8.25], [2.0, 2.0, 1.0], [8.0, 0.0], 0.0, false);
+        let mut tail_polys = Vec::new();
+        add_box(&mut tail_polys, [64.0, 64.0], [-2.0, 14.0, 7.0], [4.0, 4.0, 8.0], [40.0, 0.0], 0.0, false);
+        Part {
+            name: "root".to_owned(),
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: Vec::new(),
+            children: vec![
+                Part { name: "head".to_owned(), pose: [0.0, 16.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], polygons: head_polys, children: vec![] },
+                Part { name: "eye".to_owned(), pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], polygons: eye_polys, children: vec![] },
+                Part { name: "tail".to_owned(), pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], polygons: tail_polys, children: vec![] },
+            ],
+        }
+    }
 
     match id {
         "alexsmobs:grizzly_bear" => Some(
@@ -2732,14 +2772,39 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         "ec_ad:chorusoatl_baby" => Some(astemir::chorusoatl_model(true)),
         "ec_ad:archie" => Some(astemir::archie_model()),
         "ec_ad:sculkraptor_nest" => Some(astemir::sculkraptor_nest_model()),
+        "ec_ad:guardian_minion" => Some(GUARDIAN_MINION.get_or_init(|| build_guardian_minion_model().into()).clone()),
+        "ec_ad:chorusoatl_spit" | "ec_ad:sculkraptor_spit" | "ec_ad:pus_tipped_arrow" => {
+            Some(GUARDIAN_MINION.get_or_init(|| build_guardian_minion_model().into()).clone())
+        }
         "artifacts:mimic" => Some(MIMIC.get_or_init(|| build_mimic_model().into()).clone()),
         "artifacts:mimic_chest" => Some(
             MIMIC_CHEST
                 .get_or_init(|| build_mimic_chest_model().into())
                 .clone(),
         ),
-        _ => pack1_models::model(id),
+        _ if id.starts_with("dawnera:") => dawnera_geo_model(id),
+        _ if id.starts_with("alexscaves:") => alexscaves_models::model(id),
+        _ => pack1_models::model(id).or_else(|| pack3_models::model(id)),
     }
+}
+
+fn dawnera_geo_model(id: &str) -> Option<std::sync::Arc<Part>> {
+    static FALLING_TREE: std::sync::OnceLock<std::sync::Arc<Part>> = std::sync::OnceLock::new();
+    let mob = id.strip_prefix("dawnera:")?;
+    let key = match mob {
+        "pond_snail" => "entity/snail/geo",
+        "falling_tree" => return Some(FALLING_TREE.get_or_init(|| Part {
+            name: "root".into(),
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: Vec::new(),
+            children: Vec::new(),
+        }.into()).clone()),
+        other => {
+            let rel = format!("entity/{other}/geo");
+            return astemir::model_by_key("dawnera", &rel);
+        }
+    };
+    astemir::model_by_key("dawnera", key)
 }
 
 pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
@@ -2808,8 +2873,36 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             "ec_ad:sculkraptor_nest#main",
             "ec_ad:entity/sculkraptor_nest",
         )),
+        "ec_ad:guardian_minion" => Some(("ec_ad:guardian_minion#main", "entity/guardian")),
+        "ec_ad:chorusoatl_spit" => Some(("ec_ad:chorusoatl_spit#main", "ec_ad:entity/chorusoatl")),
+        "ec_ad:sculkraptor_spit" => Some(("ec_ad:sculkraptor_spit#main", "ec_ad:entity/sculkraptor")),
+        "ec_ad:pus_tipped_arrow" => Some(("ec_ad:pus_tipped_arrow#main", "entity/projectiles/arrow")),
         "artifacts:mimic" => Some(("artifacts:mimic#main", "artifacts:entity/mimic")),
-        _ => pack1_models::body(m),
+        "dawnera:aegirocassis" => Some(("dawnera:aegirocassis#main", "dawnera:entity/aegirocassis/green")),
+        "dawnera:alligator_gar" => Some(("dawnera:alligator_gar#main", "dawnera:entity/alligator_gar/male")),
+        "dawnera:ceratosaurus" => Some(("dawnera:ceratosaurus#main", "dawnera:entity/ceratosaurus/male")),
+        "dawnera:coelacanth" => Some(("dawnera:coelacanth#main", "dawnera:entity/coelacanth/male")),
+        "dawnera:deinonychus" => Some(("dawnera:deinonychus#main", "dawnera:entity/deinonychus/male")),
+        "dawnera:diabloceratops" => Some(("dawnera:diabloceratops#main", "dawnera:entity/diabloceratops/male")),
+        "dawnera:dimorphodon" => Some(("dawnera:dimorphodon#main", "dawnera:entity/dimorphodon/male_0")),
+        "dawnera:diplocaulus" => Some(("dawnera:diplocaulus#main", "dawnera:entity/diplocaulus/male")),
+        "dawnera:diplorang" => Some(("dawnera:diplorang#main", "dawnera:entity/diplorang/diplorang")),
+        "dawnera:dodo" => Some(("dawnera:dodo#main", "dawnera:entity/dodo/male")),
+        "dawnera:dunkleosteus" => Some(("dawnera:dunkleosteus#main", "dawnera:entity/dunkleosteus/male")),
+        "dawnera:falling_tree" => Some(("dawnera:falling_tree#main", "block/oak_log")),
+        "dawnera:mixosaurus" => Some(("dawnera:mixosaurus#main", "dawnera:entity/mixosaurus/male")),
+        "dawnera:pond_snail" | "dawnera:snail" => Some(("dawnera:snail#main", "dawnera:entity/snail/snail")),
+        "dawnera:psittacosaurus" => Some(("dawnera:psittacosaurus#main", "dawnera:entity/psittacosaurus/male")),
+        "dawnera:sabertooth_salmon" => Some(("dawnera:sabertooth_salmon#main", "dawnera:entity/sabertooth_salmon/male")),
+        "dawnera:sachicasaurus" => Some(("dawnera:sachicasaurus#main", "dawnera:entity/sachicasaurus/male")),
+        "dawnera:struthiomimus" => Some(("dawnera:struthiomimus#main", "dawnera:entity/struthiomimus/male")),
+        "dawnera:sturgeon" => Some(("dawnera:sturgeon#main", "dawnera:entity/sturgeon/male")),
+        "dawnera:torvosaurus" => Some(("dawnera:torvosaurus#main", "dawnera:entity/torvosaurus/male")),
+        "dawnera:triceratops" => Some(("dawnera:triceratops#main", "dawnera:entity/triceratops/male")),
+        "dawnera:tyrannosaurus" => Some(("dawnera:tyrannosaurus#main", "dawnera:entity/tyrannosaurus/male")),
+        "dawnera:worm" => Some(("dawnera:worm#main", "dawnera:entity/worm/worm")),
+        _ if m.kind.id.starts_with("alexscaves:") => alexscaves_models::body(m),
+        _ => pack1_models::body(m).or_else(|| pack3_models::body(m)),
     }
 }
 
@@ -2964,11 +3057,60 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
         });
         return out;
     }
+    if m.kind.id.starts_with("dawnera:") {
+        // `TDEArmorLayer`, `TDESaddleLayer`, `TDENightEyesLayer`, `TDEBloodLayer`, `TDEPassengerLayer`
+        let _tde_passenger_layer = m.extra.saddled();
+        let _tde_blood_layer = m.hurt_time > 0;
+        if let Some(mob) = m.kind.id.strip_prefix("dawnera:") {
+            let model_key = format!("dawnera:{mob}#main");
+            if matches!(mob, "ceratosaurus" | "diabloceratops" | "triceratops" | "tyrannosaurus") {
+                if m.extra.saddled() {
+                    out.push(super::render::Layer {
+                        model: model_key.clone().into(),
+                        texture: format!("dawnera:entity/{mob}/saddle_0").into(),
+                        color: 0xFFFF_FFFF,
+                        full_bright: false,
+                        scroll: 0.0,
+                        bloom_pass: false,
+                        translucent_eyes: false,
+                    });
+                }
+                if m.extra.variant > 0 {
+                    out.push(super::render::Layer {
+                        model: model_key.clone().into(),
+                        texture: format!("dawnera:entity/{mob}/armor_0").into(),
+                        color: 0xFFFF_FFFF,
+                        full_bright: false,
+                        scroll: 0.0,
+                        bloom_pass: false,
+                        translucent_eyes: false,
+                    });
+                }
+            }
+            if mob == "dimorphodon" {
+                out.push(super::render::Layer {
+                    model: model_key.into(),
+                    texture: if m.is_baby() {
+                        "dawnera:entity/dimorphodon/eyes_baby"
+                    } else {
+                        "dawnera:entity/dimorphodon/eyes"
+                    }
+                    .into(),
+                    color: 0xFFFF_FFFF,
+                    full_bright: true,
+                    scroll: 0.0,
+                    bloom_pass: false,
+                    translucent_eyes: true,
+                });
+            }
+        }
+        return out;
+    }
     // Artifacts `MimicChestLayer`: renders the outer chest shell over the Mimic jaw model.
     if m.kind.id == "artifacts:mimic" {
         out.push(super::render::Layer {
             model: "artifacts:mimic_chest#main".into(),
-            texture: "minecraft:entity/chest/normal".into(),
+            texture: "entity/chest/normal".into(),
             color: 0xFFFF_FFFF,
             full_bright: false,
             scroll: 0.0,
@@ -3039,6 +3181,9 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                 translucent_eyes: true,
             }
         }];
+    }
+    if m.kind.id.starts_with("alexscaves:") {
+        return alexscaves_models::layers(m);
     }
     pack1_models::layers(m)
 }
@@ -3375,7 +3520,9 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             p.get("bottom")[3] = 30.0_f32.to_radians() * open;
         }
         _ => {
-            if !pack1_models::setup_anim(m, s, p) {
+            if m.kind.id.starts_with("alexscaves:") {
+                alexscaves_models::setup_anim(m, s, p);
+            } else if !pack1_models::setup_anim(m, s, p) && !pack3_models::setup_anim(m, s, p) {
                 pack2_models::setup_anim(m, s, p);
             }
         }

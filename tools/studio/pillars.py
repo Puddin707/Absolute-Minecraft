@@ -1620,6 +1620,17 @@ def enrich_mob_profiles_with_rust_ai(pillars: dict[str, Any], rust_text: str) ->
     return mobs
 
 
+_STUB_ARRAY_RE = re.compile(
+    r"(?:pub(?:\([^)]*\))?\s+)?const\s+[A-Z0-9_]+:\s*\[&(?:static\s+)?str;\s*\d+\]\s*=\s*\[.*?\];",
+    re.DOTALL,
+)
+
+
+def strip_rust_string_table_stubs(rust_text: str) -> str:
+    """Strip static `&str` catalog/stub arrays (`const *_BEHAVIORS: [&str; N] = [...]`) so they never fake behavior parity."""
+    return _STUB_ARRAY_RE.sub("", rust_text or "")
+
+
 def audit_universal_pillars(
     mod_cfg: dict[str, Any],
     repo_root: Path,
@@ -1635,7 +1646,7 @@ def audit_universal_pillars(
     h_assets_list, h_data_list = _collect_resource_files(hdir)
     h_assets_set = {r.lower() for r, _ in h_assets_list}
     h_data_set = {r.lower() for r, _ in h_data_list}
-    rust_low = (rust_text or "").lower()
+    rust_low = strip_rust_string_table_stubs(rust_text or "").lower()
 
     def _has_in_rust(token: str) -> bool:
         t = token.lower()
@@ -2120,7 +2131,8 @@ def audit_universal_pillars(
                     _egg_png = hdir / "assets" / _ns / "textures" / "item" / f"{_eid}_spawn_egg.png"
                     _egg_item = hdir / "assets" / _ns / "items" / f"{_eid}_spawn_egg.json"
                     _egg_model = hdir / "assets" / _ns / "models" / "item" / f"{_eid}_spawn_egg.json"
-                    _uses_tpl = _egg_model.is_file() and "template_spawn_egg" in _egg_model.read_text(encoding="utf-8", errors="ignore")
+                    _egg_model_txt = _egg_model.read_text(encoding="utf-8", errors="ignore") if _egg_model.is_file() else ""
+                    _uses_tpl = "template_spawn_egg" in _egg_model_txt or '"elements"' in _egg_model_txt
                     if _egg_item.is_file() and not _uses_tpl and not _egg_png.is_file():
                         _ent_issues.append(f"{_ns}:{_eid}_spawn_egg thiếu texture PNG")
                     try:

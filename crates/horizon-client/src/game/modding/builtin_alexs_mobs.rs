@@ -334,11 +334,21 @@ impl Game<'_> {
 
     /// Opens the Alex's Mobs Animal Dictionary directly (optionally jumping to a creature's entry).
     pub(crate) fn open_animal_dictionary(&mut self, entity_id: Option<&str>) {
+        let owned_name;
         let entry = match entity_id {
             Some("alexsmobs:grizzly_bear") => "grizzly_bear",
             Some("alexsmobs:roadrunner") => "roadrunner",
             Some("alexsmobs:crow") => "crow",
-            other => pack1::pack1_dictionary_entry(other).unwrap_or("root"),
+            other => match pack1::pack1_dictionary_entry(other) {
+                Some(e) => e,
+                None => match other.and_then(|id| id.strip_prefix("alexsmobs:")) {
+                    Some(mob) => {
+                        owned_name = mob.to_owned();
+                        &owned_name
+                    }
+                    None => "root",
+                },
+            },
         };
         self.open_animal_dictionary_screen(entry);
     }
@@ -349,6 +359,9 @@ impl Game<'_> {
         block_hit: Option<&Hit>,
         stack: &ItemStack,
     ) -> crate::Result<bool> {
+        if &*stack.item == "alexsmobs:cockroach_wing" || &*stack.item == "alexsmobs:tab_icon" {
+            return Ok(false);
+        }
         if &*stack.item == "alexsmobs:animal_dictionary" {
             self.open_animal_dictionary(None);
             self.swing_arm();
@@ -373,13 +386,25 @@ impl Game<'_> {
             return Ok(true);
         }
 
+        let owned_entity;
         let entity_id = match &*stack.item {
             "alexsmobs:spawn_egg_grizzly_bear" => "alexsmobs:grizzly_bear",
             "alexsmobs:spawn_egg_roadrunner" => "alexsmobs:roadrunner",
             "alexsmobs:spawn_egg_crow" => "alexsmobs:crow",
+            "alexsmobs:spawn_egg_centipede" => "alexsmobs:centipede_head",
             other => match pack1::pack1_spawn_egg_entity(other) {
                 Some(id) => id,
-                None => return Ok(false),
+                None => match other.strip_prefix("alexsmobs:spawn_egg_") {
+                    Some(mob) => {
+                        owned_entity = format!("alexsmobs:{mob}");
+                        if self.res.mob_types().contains_key(owned_entity.as_str()) {
+                            &owned_entity
+                        } else {
+                            return Ok(false);
+                        }
+                    }
+                    None => return Ok(false),
+                },
             },
         };
         let Some(hit) = block_hit else {

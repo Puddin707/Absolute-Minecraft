@@ -567,6 +567,7 @@ pub fn body(m: &Mob) -> (Cow<'static, str>, Cow<'_, str>) {
 pub fn body_color(m: &Mob, alpha: f32) -> u32 {
     if m.kind.id.starts_with("alexsmobs:")
         || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id.starts_with("dawnera:")
         || m.kind.id == "artifacts:mimic"
     {
         return 0xFFFF_FFFF;
@@ -589,6 +590,7 @@ pub fn layers(m: &Mob, age: f32, worn: &WornArmor) -> Vec<Layer> {
     let mut v = Vec::new();
     if m.kind.id.starts_with("alexsmobs:")
         || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id.starts_with("dawnera:")
         || m.kind.id == "artifacts:mimic"
     {
         return super::citadel::layers(m);
@@ -1278,6 +1280,7 @@ pub fn red_overlay(m: &Mob) -> bool {
 fn species_scale(m: &Mob, alpha: f32) -> glam::Mat4 {
     if m.kind.id.starts_with("alexsmobs:")
         || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id.starts_with("dawnera:")
         || m.kind.id == "artifacts:mimic"
     {
         return glam::Mat4::IDENTITY;
@@ -2244,6 +2247,7 @@ fn render_visible(
         Some(skin) => {
             !m.kind.id.starts_with("alexsmobs:")
                 && !m.kind.id.starts_with("ec_ad:")
+                && !m.kind.id.starts_with("dawnera:")
                 && m.kind.id != "artifacts:mimic"
                 && custom_body.is_none()
                 && extra.is_empty()

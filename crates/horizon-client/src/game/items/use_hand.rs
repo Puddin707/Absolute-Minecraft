@@ -52,16 +52,20 @@ impl Game<'_> {
             if self.try_use_archies_dinosaurs_item(block_hit, &stack)? {
                 return Ok(true);
             }
-            if self.try_use_dawnera_item(&stack.item) {
+            if self.try_use_dawnera_item(block_hit, &stack.item) {
                 return Ok(true);
             }
-            if self.try_use_alexscaves_item(&stack.item) {
+            if self.try_use_alexscaves_item(block_hit, &stack.item) {
                 return Ok(true);
             }
             if self.try_use_artifacts_item(block_hit, &stack)? {
                 return Ok(true);
             }
             if self.try_use_relics_item(block_hit, &stack)? {
+                return Ok(true);
+            }
+            if self.try_use_field_guide_item(&stack.item) {
+                self.swing_arm();
                 return Ok(true);
             }
             if self.is_waystone_item(&stack) && self.try_use_waystone_item(&stack)? {

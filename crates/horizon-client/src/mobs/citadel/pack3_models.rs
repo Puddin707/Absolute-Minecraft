@@ -1,0 +1,6180 @@
+//! Citadel 3D models, textures, dimensions & animations for the remaining 69 Alex's Mobs entities.
+//! Extracted 1:1 from `.local/alexsmobs-java` (`AdvancedEntityModel` Java sources).
+
+use super::{Poses, State, add_box, bob, face_target, flap, rad, swing, walk};
+use crate::mobs::{Mob, Part};
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
+
+struct AmBox {
+    u: f32,
+    v: f32,
+    pos: [f32; 3],
+    size: [f32; 3],
+    inflate: f32,
+    mirror: bool,
+}
+
+struct AmPartSpec {
+    name: &'static str,
+    pivot: [f32; 3],
+    rot: [f32; 3],
+    boxes: &'static [AmBox],
+    children: &'static [AmPartSpec],
+}
+
+fn build_am_part(spec: &AmPartSpec, tex_size: [f32; 2]) -> Part {
+    let mut polys = Vec::new();
+    for b in spec.boxes {
+        add_box(&mut polys, tex_size, b.pos, b.size, [b.u, b.v], b.inflate, b.mirror);
+    }
+    let children = spec.children.iter().map(|c| build_am_part(c, tex_size)).collect();
+    Part {
+        name: spec.name.to_owned(),
+        pose: [
+            spec.pivot[0], spec.pivot[1], spec.pivot[2],
+            spec.rot[0], spec.rot[1], spec.rot[2],
+            1.0, 1.0, 1.0,
+        ],
+        polygons: polys,
+        children,
+    }
+}
+
+fn build_am_root(roots: &[AmPartSpec], tex_size: [f32; 2]) -> Part {
+    if roots.len() == 1 && roots[0].name == "root" {
+        return build_am_part(&roots[0], tex_size);
+    }
+    Part {
+        name: "root".to_owned(),
+        pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        polygons: Vec::new(),
+        children: roots.iter().map(|r| build_am_part(r, tex_size)).collect(),
+    }
+}
+
+static CUBE_16_FLAT_SPEC: &[AmPartSpec] = &[AmPartSpec {
+    name: "body",
+    pivot: [0.0, 23.0, 0.0],
+    rot: [0.0, 0.0, 0.0],
+    boxes: &[AmBox { u: 0.0, v: 0.0, pos: [-8.0, 0.0, -8.0], size: [16.0, 1.0, 16.0], inflate: 0.0, mirror: false }],
+    children: &[],
+}];
+
+static CUBE_8_SPEC: &[AmPartSpec] = &[AmPartSpec {
+    name: "body",
+    pivot: [0.0, 20.0, 0.0],
+    rot: [0.0, 0.0, 0.0],
+    boxes: &[AmBox { u: 0.0, v: 0.0, pos: [-4.0, -4.0, -4.0], size: [8.0, 8.0, 8.0], inflate: 0.0, mirror: false }],
+    children: &[],
+}];
+
+static MODEL_MODELALLIGATORSNAPPINGTURTLE_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELALLIGATORSNAPPINGTURTLE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, 0.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 22.0, pos: [-7.0, -6.0, -8.0], size: [14.0, 6.0, 16.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "arm_left",
+                        pivot: [6.1, -1.7, -6.4],
+                        rot: [0.0, 0.5672, 0.0436],
+                        boxes: &[
+                            AmBox { u: 47.0, v: 45.0, pos: [-0.5, -1.5, -2.0], size: [9.0, 3.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "arm_right",
+                        pivot: [-6.1, -1.7, -6.4],
+                        rot: [0.0, -0.5672, -0.0436],
+                        boxes: &[
+                            AmBox { u: 47.0, v: 45.0, pos: [-8.5, -1.5, -2.0], size: [9.0, 3.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leg_left",
+                        pivot: [6.1, -1.7, 6.6],
+                        rot: [0.0, -0.6109, 0.0436],
+                        boxes: &[
+                            AmBox { u: 45.0, v: 22.0, pos: [-0.5, -1.5, -3.0], size: [8.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leg_right",
+                        pivot: [-6.1, -1.7, 6.6],
+                        rot: [0.0, 0.6109, -0.0436],
+                        boxes: &[
+                            AmBox { u: 45.0, v: 22.0, pos: [-7.5, -1.5, -3.0], size: [8.0, 3.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "shell",
+                        pivot: [0.0, -6.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-8.0, -1.0, -9.0], size: [16.0, 3.0, 18.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "spikes_left",
+                                pivot: [4.0, -2.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 45.0, pos: [-4.0, -1.0, -8.0], size: [7.0, 2.0, 16.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "spikes_right",
+                                pivot: [-4.0, -2.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 45.0, pos: [-3.0, -1.0, -8.0], size: [7.0, 2.0, 16.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "neck",
+                        pivot: [0.0, -2.0, -8.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 51.0, v: 9.0, pos: [-3.5, -3.0, -3.0], size: [7.0, 5.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "head",
+                                pivot: [0.0, -0.75, -3.05],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 51.0, v: 0.0, pos: [-3.0, -2.25, -4.95], size: [6.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "head_inside",
+                                        pivot: [0.0, 0.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 73.0, v: 0.0, pos: [-3.0, -2.25, -4.95], size: [6.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                    AmPartSpec {
+                                        name: "jaw",
+                                        pivot: [0.0, 1.15, 0.15],
+                                        rot: [-0.2182, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 51.0, v: 53.0, pos: [-2.5, -0.5, -5.0], size: [5.0, 2.0, 5.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -2.5, 8.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 31.0, v: 45.0, pos: [-1.5, -1.5, 0.0], size: [3.0, 3.0, 9.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELANACONDA_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELANACONDA: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "part",
+        pivot: [0.0, 0.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[
+            AmBox { u: 62.0, v: 32.0, pos: [-3.5, -3.0, -9.0], size: [7.0, 3.0, 10.0], inflate: 0.0, mirror: false },
+            AmBox { u: 67.0, v: 0.0, pos: [-3.5, -1.0, -9.0], size: [7.0, 0.0, 10.0], inflate: 0.0, mirror: false },
+            AmBox { u: 33.0, v: 32.0, pos: [-3.0, -3.0, -8.0], size: [6.0, 6.0, 16.0], inflate: 0.0, mirror: false },
+            AmBox { u: 33.0, v: 8.0, pos: [-4.0, -4.0, 0.0], size: [8.0, 7.0, 16.0], inflate: 0.0, mirror: false },
+            AmBox { u: 29.0, v: 55.0, pos: [-1.5, -2.0, 0.0], size: [3.0, 4.0, 16.0], inflate: 0.0, mirror: false },
+        ],
+        children: &[
+            AmPartSpec {
+                name: "jaw",
+                pivot: [0.0, 0.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 52.0, v: 55.0, pos: [-3.5, -1.0, -9.0], size: [7.0, 4.0, 10.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 66.0, v: 11.0, pos: [-3.5, 0.0, -9.0], size: [7.0, 0.0, 10.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+        ],
+    },
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 21.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[],
+    },
+];
+
+static MODEL_MODELBANANASLUG_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELBANANASLUG: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -2.0, -2.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 18.0, v: 23.0, pos: [-2.5, -2.0, -4.0], size: [5.0, 4.0, 7.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "goo",
+                        pivot: [0.0, 2.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-2.5, -0.001, 0.0], size: [5.0, 0.0, 17.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leftAntenna",
+                        pivot: [2.0, -1.0, -4.0],
+                        rot: [0.0, 0.0, -0.0873],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, -1.0, -5.0], size: [0.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightAntenna",
+                        pivot: [-2.0, -1.0, -4.0],
+                        rot: [0.0, 0.0, 0.0873],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, -1.0, -5.0], size: [0.0, 3.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 0.0, 3.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 18.0, pos: [-2.0, -1.0, 0.0], size: [4.0, 3.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELBONESERPENTHEAD_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELBONESERPENTHEAD: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "head",
+        pivot: [0.0, 16.0, 8.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "hornL",
+                pivot: [4.1, -7.0, -1.0],
+                rot: [0.6545, 0.3927, 0.0],
+                boxes: &[
+                    AmBox { u: 61.0, v: 42.0, pos: [-0.1, -3.0, -5.0], size: [5.0, 5.0, 16.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "hornR",
+                pivot: [-4.1, -7.0, -1.0],
+                rot: [0.6545, -0.3927, 0.0],
+                boxes: &[
+                    AmBox { u: 61.0, v: 42.0, pos: [-4.9, -3.0, -5.0], size: [5.0, 5.0, 16.0], inflate: 0.0, mirror: true },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "middlehorn",
+                pivot: [-2.9, -6.0, -1.0],
+                rot: [0.6545, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 67.0, v: 67.0, pos: [-0.1, -4.0, -5.0], size: [6.0, 6.0, 22.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "headtop",
+                pivot: [0.0, -2.5, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-9.0, -4.5, -30.0], size: [18.0, 11.0, 30.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "jaw",
+                pivot: [0.0, 2.5, -2.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 42.0, pos: [-8.0, -1.5, -26.0], size: [16.0, 7.0, 28.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELCAIMAN_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELCAIMAN: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -4.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-4.0, -3.0, -8.0], size: [8.0, 6.0, 16.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftLeg",
+                        pivot: [4.0, 1.0, 6.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 56.0, v: 13.0, pos: [-1.0, -1.0, -4.0], size: [3.0, 4.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftFoot",
+                                pivot: [1.0, 3.0, -3.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 26.0, v: 55.0, pos: [-2.0, -0.01, -4.0], size: [5.0, 0.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightLeg",
+                        pivot: [-4.0, 1.0, 6.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 56.0, v: 13.0, pos: [-2.0, -1.0, -4.0], size: [3.0, 4.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightFoot",
+                                pivot: [-1.0, 3.0, -3.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 26.0, v: 55.0, pos: [-3.0, -0.01, -4.0], size: [5.0, 0.0, 5.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "leftArm",
+                        pivot: [4.2, 0.2, -5.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.2, -1.2, -1.5], size: [3.0, 5.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftHand",
+                                pivot: [0.3, 3.8, -0.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 55.0, v: 39.0, pos: [-2.5, -0.01, -4.0], size: [5.0, 0.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightArm",
+                        pivot: [-4.2, 0.2, -5.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.8, -1.2, -1.5], size: [3.0, 5.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightHand",
+                                pivot: [-0.3, 3.8, -0.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 55.0, v: 39.0, pos: [-2.5, -0.01, -4.0], size: [5.0, 0.0, 5.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail1",
+                        pivot: [0.0, 0.0, 7.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 23.0, pos: [-3.0, -2.0, 1.0], size: [6.0, 5.0, 11.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 24.0, v: 23.0, pos: [-2.0, -3.0, 7.0], size: [4.0, 1.0, 5.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 50.0, v: 28.0, pos: [-4.0, -2.0, 1.0], size: [8.0, 0.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail2",
+                                pivot: [0.0, 1.0, 12.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 39.0, v: 13.0, pos: [-1.5, -2.0, 0.0], size: [3.0, 4.0, 10.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 43.0, v: 45.0, pos: [-1.5, -4.0, 0.0], size: [3.0, 2.0, 10.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "tail3",
+                                        pivot: [0.0, 0.0, 10.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 15.0, v: 55.0, pos: [0.0, -3.0, 0.0], size: [0.0, 5.0, 10.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, 0.0, -10.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 52.0, pos: [-3.5, -5.0, -3.0], size: [7.0, 7.0, 5.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 58.0, v: 0.0, pos: [-2.5, -6.0, -3.0], size: [5.0, 1.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "bottomJaw",
+                                pivot: [0.0, -3.0, -2.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 40.0, pos: [-3.0, 0.0, -10.0], size: [6.0, 2.0, 9.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 22.0, v: 44.0, pos: [-3.0, -1.0, -10.0], size: [6.0, 1.0, 9.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "topJaw",
+                                pivot: [0.0, -4.0, -3.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 33.0, v: 0.0, pos: [-3.5, -1.0, -10.0], size: [7.0, 2.0, 10.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 25.0, v: 30.0, pos: [-3.5, 1.0, -10.0], size: [7.0, 3.0, 10.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELCATFISHLARGE_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELCATFISHLARGE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -8.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-10.0, -7.0, -14.0], size: [20.0, 15.0, 26.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "left_fin",
+                        pivot: [10.0, 5.0, -5.0],
+                        rot: [0.0, 0.0, 0.6981],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, 0.0, -2.0], size: [5.0, 0.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_fin",
+                        pivot: [-10.0, 5.0, -5.0],
+                        rot: [0.0, 0.0, -0.6981],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-5.0, 0.0, -2.0], size: [5.0, 0.0, 8.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "dorsal_fin",
+                        pivot: [0.0, -7.0, -5.0],
+                        rot: [-0.0873, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, -7.0, 0.0], size: [0.0, 7.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -2.0, 13.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 41.0, pos: [-6.0, -5.0, -1.0], size: [12.0, 11.0, 20.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 56.0, pos: [0.0, 6.0, -1.0], size: [0.0, 4.0, 16.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 16.0, v: 18.0, pos: [0.0, -7.0, 4.0], size: [0.0, 2.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail_fin",
+                                pivot: [0.0, 0.0, 17.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 44.0, v: 18.0, pos: [0.0, -10.0, -5.0], size: [0.0, 17.0, 23.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -5.0, -15.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 56.0, v: 64.0, pos: [-9.5, -2.0, -7.0], size: [19.0, 13.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_BigWhisker",
+                                pivot: [9.5, 6.0, -5.0],
+                                rot: [0.0, -0.4363, 0.2618],
+                                boxes: &[
+                                    AmBox { u: 66.0, v: 0.0, pos: [0.0, 0.0, 0.0], size: [15.0, 8.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "right_BigWhisker",
+                                pivot: [-9.5, 6.0, -5.0],
+                                rot: [0.0, 0.4363, -0.2618],
+                                boxes: &[
+                                    AmBox { u: 66.0, v: 0.0, pos: [-15.0, 0.0, 0.0], size: [15.0, 8.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "left_SmallWhisker",
+                                pivot: [9.5, 8.0, -6.0],
+                                rot: [0.0, 0.0436, 0.3054],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 15.0, pos: [0.0, 0.0, 0.0], size: [7.0, 6.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "right_SmallWhisker",
+                                pivot: [-9.5, 8.0, -6.0],
+                                rot: [0.0, -0.0436, -0.3054],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 15.0, pos: [-7.0, 0.0, 0.0], size: [7.0, 6.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELCAVECENTIPEDE_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELCAVECENTIPEDE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 21.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "head",
+                pivot: [0.0, -7.875, -20.625],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 62.0, pos: [-7.0, -3.125, -5.375], size: [14.0, 7.0, 13.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "head2",
+                        pivot: [0.0, -2.125, -6.375],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-2.0, -1.0, -1.0], size: [4.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "antenna_left",
+                        pivot: [1.2, -2.125, -5.775],
+                        rot: [-0.2618, 0.48, -0.2618],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "antenna_left_r1",
+                                pivot: [0.5, 0.0, 0.0],
+                                rot: [0.1309, 0.0, 0.0873],
+                                boxes: &[
+                                    AmBox { u: 55.0, v: 17.0, pos: [-1.0, 0.0, -1.0], size: [23.0, 0.0, 10.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "antenna_right",
+                        pivot: [-1.2, -2.125, -5.775],
+                        rot: [-0.2618, -0.48, 0.2618],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "antenna_right_r1",
+                                pivot: [-0.5, 0.0, 0.0],
+                                rot: [0.1309, 0.0, -0.0873],
+                                boxes: &[
+                                    AmBox { u: 55.0, v: 17.0, pos: [-22.0, 0.0, -1.0], size: [23.0, 0.0, 10.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "fangs",
+                        pivot: [0.0, 1.875, -6.375],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 62.0, v: 28.0, pos: [-7.0, 0.0, -5.0], size: [14.0, 0.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -7.6, -21.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-8.0, -5.4, -8.0], size: [16.0, 10.0, 16.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftLegBodyF",
+                        pivot: [7.6, 3.6, 5.0],
+                        rot: [0.0, 0.0, -0.5672],
+                        boxes: &[
+                            AmBox { u: 42.0, v: 62.0, pos: [0.0, -2.0, -1.0], size: [10.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftLeg2BodyF",
+                                pivot: [9.1, 0.5, 0.1],
+                                rot: [0.0, 0.0, 1.4835],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-5.0, -4.0, -0.1], size: [15.0, 6.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightLegBodyF",
+                        pivot: [-7.6, 3.6, 5.0],
+                        rot: [0.0, 0.0, 0.5672],
+                        boxes: &[
+                            AmBox { u: 42.0, v: 62.0, pos: [-10.0, -2.0, -1.0], size: [10.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightLegBodyF2",
+                                pivot: [-9.1, 0.5, 0.1],
+                                rot: [0.0, 0.0, -1.4835],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-10.0, -4.0, -0.1], size: [15.0, 6.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "leftLegBodyB",
+                        pivot: [7.6, 3.6, -5.0],
+                        rot: [0.0, 0.0, -0.5672],
+                        boxes: &[
+                            AmBox { u: 42.0, v: 62.0, pos: [0.0, -2.0, -1.0], size: [10.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftLeg2BodyB",
+                                pivot: [9.1, 0.5, 0.1],
+                                rot: [0.0, 0.0, 1.4835],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-5.0, -4.0, -0.1], size: [15.0, 6.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightLegBodyB",
+                        pivot: [-7.6, 3.6, -5.0],
+                        rot: [0.0, 0.0, 0.5672],
+                        boxes: &[
+                            AmBox { u: 42.0, v: 62.0, pos: [-10.0, -2.0, -1.0], size: [10.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightLegBodyB2",
+                                pivot: [-9.1, 0.5, 0.1],
+                                rot: [0.0, 0.0, -1.4835],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-10.0, -4.0, -0.1], size: [15.0, 6.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+            AmPartSpec {
+                name: "tail",
+                pivot: [0.0, -7.6, -21.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 27.0, pos: [-7.0, -4.2, -8.0], size: [14.0, 9.0, 16.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftLegTailF",
+                        pivot: [6.6, 3.6, -5.0],
+                        rot: [0.2269, -0.1833, -0.5585],
+                        boxes: &[
+                            AmBox { u: 42.0, v: 62.0, pos: [0.0, -2.0, -1.0], size: [10.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftLeg2TailF",
+                                pivot: [9.1, 0.5, 0.1],
+                                rot: [0.0, 0.0, 1.4835],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-5.0, -4.0, 0.0], size: [15.0, 6.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightLegTailF",
+                        pivot: [-6.6, 3.6, -5.0],
+                        rot: [0.2269, 0.1833, 0.5585],
+                        boxes: &[
+                            AmBox { u: 42.0, v: 62.0, pos: [-10.0, -2.0, -1.0], size: [10.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightLeg2TailF",
+                                pivot: [-9.1, 0.5, 0.1],
+                                rot: [0.0, 0.0, -1.4835],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-10.0, -4.0, 0.0], size: [15.0, 6.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "leftLegTailB",
+                        pivot: [6.6, 3.6, 4.0],
+                        rot: [0.4977, -0.6749, -0.7314],
+                        boxes: &[
+                            AmBox { u: 42.0, v: 62.0, pos: [0.0, -2.0, -1.0], size: [10.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftLegTailB2",
+                                pivot: [9.1, 0.5, 0.1],
+                                rot: [0.0, 0.0, 1.4835],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-5.0, -4.0, 0.0], size: [15.0, 6.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightLegTailB",
+                        pivot: [-6.6, 3.6, 4.0],
+                        rot: [0.4977, 0.6749, 0.7314],
+                        boxes: &[
+                            AmBox { u: 42.0, v: 62.0, pos: [-10.0, -2.0, -1.0], size: [10.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightLegTailB2",
+                                pivot: [-9.1, 0.5, 0.1],
+                                rot: [0.0, 0.0, -1.4835],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-10.0, -4.0, 0.0], size: [15.0, 6.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "leftTail",
+                        pivot: [2.5, -0.1, 8.0],
+                        rot: [0.3054, 0.3927, 0.0],
+                        boxes: &[
+                            AmBox { u: 62.0, v: 35.0, pos: [-0.5, -1.1, -1.0], size: [2.0, 3.0, 12.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftTailEnd",
+                                pivot: [0.0, 0.0, 11.0],
+                                rot: [-0.5672, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 38.0, v: 30.0, pos: [0.5, -1.1, -1.0], size: [0.0, 8.0, 23.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightTail",
+                        pivot: [-2.5, -0.1, 8.0],
+                        rot: [0.3054, -0.3927, 0.0],
+                        boxes: &[
+                            AmBox { u: 62.0, v: 35.0, pos: [-1.5, -1.1, -1.0], size: [2.0, 3.0, 12.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightTailEnd",
+                                pivot: [0.0, 0.0, 11.0],
+                                rot: [-0.5672, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 38.0, v: 30.0, pos: [-0.5, -1.1, -1.0], size: [0.0, 8.0, 23.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELCOMBJELLY_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELCOMBJELLY: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -13.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-5.0, -2.0, -5.0], size: [10.0, 15.0, 10.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "inner_body",
+                        pivot: [0.0, -3.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 40.0, v: 6.0, pos: [-3.0, -1.0, -3.0], size: [6.0, 13.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELCOSMAW_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELCOSMAW: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -10.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-6.5, -7.0, -20.0], size: [13.0, 14.0, 32.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftArm",
+                        pivot: [5.0, 7.0, -12.2],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 17.0, v: 47.0, pos: [-1.0, 0.0, -0.8], size: [2.0, 4.0, 3.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 13.0, pos: [0.0, 2.0, 1.2], size: [0.0, 4.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightArm",
+                        pivot: [-5.0, 7.0, -12.2],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 17.0, v: 47.0, pos: [-1.0, 0.0, -0.8], size: [2.0, 4.0, 3.0], inflate: 0.0, mirror: true },
+                            AmBox { u: 0.0, v: 13.0, pos: [0.0, 2.0, 1.2], size: [0.0, 4.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leftFin",
+                        pivot: [4.5, -6.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 33.0, v: 47.0, pos: [0.0, 0.0, -5.0], size: [9.0, 0.0, 27.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightFin",
+                        pivot: [-4.5, -6.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 33.0, v: 47.0, pos: [-9.0, 0.0, -5.0], size: [9.0, 0.0, 27.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "mouthArm1",
+                        pivot: [0.0, -3.0, -20.0],
+                        rot: [1.0908, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 65.0, v: 75.0, pos: [-2.0, -1.0, -20.0], size: [4.0, 4.0, 22.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "mouthArm2",
+                                pivot: [0.0, 3.0, -20.0],
+                                rot: [-1.0472, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 79.0, v: 32.0, pos: [-2.0, -4.0, -17.0], size: [4.0, 4.0, 17.0], inflate: -0.1, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "mouth",
+                                        pivot: [0.0, -1.4, -16.7],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[],
+                                        children: &[
+                                            AmPartSpec {
+                                                name: "topJaw",
+                                                pivot: [0.0, 0.0, -1.0],
+                                                rot: [0.0, 0.0, 0.0],
+                                                boxes: &[
+                                                    AmBox { u: 0.0, v: 13.0, pos: [-2.5, -3.0, -7.0], size: [5.0, 3.0, 8.0], inflate: 0.0, mirror: false },
+                                                ],
+                                                children: &[],
+                                            },
+                                            AmPartSpec {
+                                                name: "lowerJaw",
+                                                pivot: [0.0, -1.0, 0.3],
+                                                rot: [0.0, 0.0, 0.0],
+                                                boxes: &[
+                                                    AmBox { u: 0.0, v: 0.0, pos: [-3.0, 0.0, -9.0], size: [6.0, 3.0, 9.0], inflate: 0.0, mirror: false },
+                                                ],
+                                                children: &[],
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "eyesBase",
+                        pivot: [0.0, -7.0, -11.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 3.0, v: 69.0, pos: [-11.0, -1.0, -1.0], size: [23.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftEye",
+                                pivot: [13.0, 0.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 47.0, pos: [-1.0, -3.0, -3.0], size: [2.0, 6.0, 6.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "rightEye",
+                                pivot: [-12.0, 0.0, 1.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 47.0, pos: [-1.0, -3.0, -4.0], size: [2.0, 6.0, 6.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -1.8, 11.6],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 59.0, v: 0.0, pos: [-4.5, -5.0, 0.0], size: [9.0, 11.0, 20.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftLeg",
+                                pivot: [3.0, 5.8, 3.2],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 19.0, v: 13.0, pos: [-1.0, 0.0, -0.8], size: [2.0, 4.0, 3.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 0.0, v: 0.0, pos: [0.0, 2.0, 1.2], size: [0.0, 4.0, 3.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "rightLeg",
+                                pivot: [-3.0, 5.8, 3.2],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 19.0, v: 13.0, pos: [-1.0, 0.0, -0.8], size: [2.0, 4.0, 3.0], inflate: 0.0, mirror: true },
+                                    AmBox { u: 0.0, v: 0.0, pos: [0.0, 2.0, 1.2], size: [0.0, 4.0, 3.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "tailFin",
+                                pivot: [0.0, 1.0, 7.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 47.0, pos: [0.0, -10.0, -3.0], size: [0.0, 19.0, 32.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELCOSMICCOD_TEX: [f32; 2] = [32.0, 32.0];
+static MODEL_MODELCOSMICCOD: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -2.0, -2.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-1.0, -1.0, -5.0], size: [2.0, 3.0, 8.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 15.0, v: 15.0, pos: [0.0, -3.0, -2.0], size: [0.0, 2.0, 5.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "left_fin",
+                        pivot: [1.0, 2.0, 0.0],
+                        rot: [0.0, 0.0, -0.829],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 12.0, pos: [0.0, 0.0, -1.0], size: [0.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_fin",
+                        pivot: [-1.0, 2.0, 0.0],
+                        rot: [0.0, 0.0, 0.829],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 12.0, pos: [0.0, 0.0, -1.0], size: [0.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "mouth",
+                        pivot: [0.0, 1.0, -5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -2.0, -1.0], size: [2.0, 2.0, 1.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 0.0, 3.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 6.0, pos: [-0.5, -1.0, 0.0], size: [1.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail_tip",
+                                pivot: [0.0, 0.0, 6.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 12.0, pos: [0.0, -3.0, -1.0], size: [0.0, 5.0, 7.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELDEVILSHOLEPUPFISH_TEX: [f32; 2] = [32.0, 32.0];
+static MODEL_MODELDEVILSHOLEPUPFISH: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -2.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-1.5, -2.0, -5.0], size: [3.0, 4.0, 9.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "bottom_fin",
+                        pivot: [0.0, 2.0, 1.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, 0.0, 0.0], size: [0.0, 2.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "dorsal_fin",
+                        pivot: [0.0, -2.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 11.0, v: 14.0, pos: [0.0, -3.0, -2.0], size: [0.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -1.0, 4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 14.0, pos: [0.0, -3.0, 0.0], size: [0.0, 6.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_fin",
+                        pivot: [1.5, 1.0, -2.0],
+                        rot: [0.0, 0.48, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 14.0, pos: [0.0, -1.0, 0.0], size: [0.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_fin",
+                        pivot: [-1.5, 1.0, -2.0],
+                        rot: [0.0, -0.48, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 14.0, pos: [0.0, -1.0, 0.0], size: [0.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELDROPBEAR_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELDROPBEAR: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -13.0, 8.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 31.0, pos: [-6.0, -8.0, -7.0], size: [12.0, 13.0, 13.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leg_left",
+                        pivot: [3.4, 5.0, 2.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 58.0, pos: [-2.5, 0.0, -2.5], size: [5.0, 8.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leg_right",
+                        pivot: [-3.4, 5.0, 2.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 58.0, pos: [-2.5, 0.0, -2.5], size: [5.0, 8.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "front_body",
+                        pivot: [0.0, -2.0, -7.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-8.0, -8.0, -14.0], size: [16.0, 16.0, 14.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "head",
+                                pivot: [0.0, -1.0, -14.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 42.0, v: 49.0, pos: [-5.0, -5.0, -9.0], size: [10.0, 8.0, 9.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "nose",
+                                        pivot: [0.0, -0.5, -9.5],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 7.0, pos: [-1.0, -1.5, -0.5], size: [2.0, 3.0, 1.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                    AmPartSpec {
+                                        name: "ear_left",
+                                        pivot: [2.75, -2.75, -3.5],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 21.0, v: 58.0, pos: [-0.75, -5.25, -1.5], size: [6.0, 6.0, 3.0], inflate: 0.0, mirror: false },
+                                            AmBox { u: 0.0, v: 0.0, pos: [2.25, 0.75, -1.5], size: [3.0, 3.0, 3.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                    AmPartSpec {
+                                        name: "ear_right",
+                                        pivot: [-2.75, -2.75, -3.5],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 21.0, v: 58.0, pos: [-5.25, -5.25, -1.5], size: [6.0, 6.0, 3.0], inflate: 0.0, mirror: true },
+                                            AmBox { u: 0.0, v: 0.0, pos: [-5.25, 0.75, -1.5], size: [3.0, 3.0, 3.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                    AmPartSpec {
+                                        name: "jaw",
+                                        pivot: [0.0, 1.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 47.0, v: 0.0, pos: [-5.0, 0.0, -9.0], size: [10.0, 4.0, 9.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                            AmPartSpec {
+                                name: "arm_left",
+                                pivot: [6.75, 3.0, -8.75],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 56.0, v: 26.0, pos: [-1.75, -3.0, -2.25], size: [5.0, 14.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "claws_left",
+                                        pivot: [0.25, 11.0, -2.25],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 61.0, v: 14.0, pos: [-3.0, 0.0, -2.0], size: [6.0, 2.0, 5.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                            AmPartSpec {
+                                name: "arm_right",
+                                pivot: [-6.75, 3.0, -8.75],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 56.0, v: 26.0, pos: [-3.25, -3.0, -2.25], size: [5.0, 14.0, 5.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "claws_right",
+                                        pivot: [-0.25, 11.0, -2.25],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 61.0, v: 14.0, pos: [-3.0, 0.0, -2.0], size: [6.0, 2.0, 5.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELENDERGRADE_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELENDERGRADE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "bodymain",
+                pivot: [0.0, -9.0, -1.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-4.5, -3.5, 0.0], size: [9.0, 9.0, 10.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "legbackL",
+                        pivot: [3.5, 3.5, 7.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 11.0, v: 45.0, pos: [-1.5, -1.5, -2.0], size: [3.0, 7.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legbackR",
+                        pivot: [-3.5, 3.5, 7.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 11.0, v: 45.0, pos: [-1.5, -1.5, -2.0], size: [3.0, 7.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legmidL",
+                        pivot: [3.5, 3.5, 1.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 39.0, v: 0.0, pos: [-1.5, -1.5, -2.0], size: [3.0, 7.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legmidR",
+                        pivot: [-3.5, 3.5, 1.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 39.0, v: 0.0, pos: [-1.5, -1.5, -2.0], size: [3.0, 7.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "bodyfront",
+                        pivot: [0.0, 0.5, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 25.0, v: 29.0, pos: [-4.0, -3.5, -8.0], size: [8.0, 8.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "head",
+                                pivot: [0.0, -0.5, -8.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 35.0, v: 16.0, pos: [-3.0, -2.0, -4.0], size: [6.0, 6.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "mouth",
+                                        pivot: [0.0, 1.5, -4.5],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 26.0, v: 46.0, pos: [-1.5, -1.5, -2.5], size: [3.0, 3.0, 3.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                            AmPartSpec {
+                                name: "legfrontL",
+                                pivot: [3.5, 3.0, -5.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 37.0, pos: [-1.5, -1.5, -2.0], size: [3.0, 7.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "legfrontR",
+                                pivot: [-3.5, 3.0, -5.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 37.0, pos: [-1.5, -1.5, -2.0], size: [3.0, 7.0, 4.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.5, -1.0, 9.9],
+                        rot: [-0.1745, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 20.0, pos: [-4.0, -1.5, -2.4], size: [7.0, 7.0, 9.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELFART_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELFART: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "main",
+        pivot: [0.0, 0.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[
+            AmBox { u: 0.0, v: 0.0, pos: [-4.0, -4.0, -5.0], size: [8.0, 8.0, 11.0], inflate: 0.0, mirror: false },
+        ],
+        children: &[
+            AmPartSpec {
+                name: "cube_r1",
+                pivot: [0.0, 0.0, 0.5],
+                rot: [0.0, 0.0, -0.7854],
+                boxes: &[
+                    AmBox { u: 0.0, v: 20.0, pos: [0.0, -4.0, -2.5], size: [0.0, 8.0, 11.0], inflate: 0.0, mirror: true },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "cube_r2",
+                pivot: [0.0, 0.0, 0.5],
+                rot: [0.0, 0.0, 0.7854],
+                boxes: &[
+                    AmBox { u: 0.0, v: 20.0, pos: [0.0, -4.0, -2.5], size: [0.0, 8.0, 11.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELFLUTTER_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELFLUTTER: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -3.9, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 13.0, pos: [-3.5, -3.0, -3.5], size: [7.0, 5.0, 7.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 0.0, v: 0.0, pos: [-3.5, -3.0, -3.5], size: [7.0, 5.0, 7.0], inflate: -0.2, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "eyes",
+                        pivot: [0.0, -1.0, -3.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 23.0, v: 30.0, pos: [-1.5, -0.5, 0.0], size: [3.0, 1.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "petals",
+                        pivot: [0.0, -3.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "front_petal",
+                                pivot: [0.0, 0.0, -1.5],
+                                rot: [1.1781, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 26.0, pos: [-3.5, -7.0, 0.0], size: [7.0, 7.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "left_petal",
+                                pivot: [1.5, 0.0, 0.0],
+                                rot: [1.1781, -1.5708, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 26.0, pos: [-3.5, -7.0, 0.0], size: [7.0, 7.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "right_petal",
+                                pivot: [-1.5, 0.0, 0.0],
+                                rot: [1.1781, 1.5708, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 26.0, pos: [-3.5, -7.0, 0.0], size: [7.0, 7.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "back_petal",
+                                pivot: [0.0, 0.0, 1.5],
+                                rot: [1.1781, 3.1416, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 26.0, pos: [-3.5, -7.0, 0.0], size: [7.0, 7.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_arm",
+                        pivot: [3.0, 1.9, -3.0],
+                        rot: [0.0, -0.7418, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -2.0], size: [1.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_leg",
+                        pivot: [3.0, 1.9, 3.0],
+                        rot: [-3.1416, -0.7418, 3.1416],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -2.0], size: [1.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_leg",
+                        pivot: [-3.0, 1.9, 3.0],
+                        rot: [-3.1416, 0.7418, -3.1416],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -2.0], size: [1.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_arm",
+                        pivot: [-3.0, 1.9, -3.0],
+                        rot: [0.0, 0.7418, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -2.0], size: [1.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELFLYINGFISH_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELFLYINGFISH: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -2.0, -2.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 11.0, v: 16.0, pos: [-1.5, -2.0, -4.0], size: [3.0, 4.0, 8.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 10.0, v: 6.0, pos: [-1.5, -2.0, -5.0], size: [3.0, 3.0, 1.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "left_pectoralFin",
+                        pivot: [1.5, 0.0, -1.0],
+                        rot: [-0.7503, -1.3169, -0.8498],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, 0.0, -2.0], size: [13.0, 0.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_pectoralFin",
+                        pivot: [-1.5, 0.0, -1.0],
+                        rot: [-0.7503, 1.3169, 0.8498],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-13.0, 0.0, -2.0], size: [13.0, 0.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -1.0, 4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 26.0, v: 6.0, pos: [-1.0, -1.0, 0.0], size: [2.0, 3.0, 8.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, -2.0, 2.0], size: [0.0, 1.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail_fin",
+                                pivot: [0.0, 1.0, 6.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 6.0, pos: [0.0, -5.0, -1.0], size: [0.0, 8.0, 9.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "left_pelvicFin",
+                                pivot: [1.0, 2.0, 1.0],
+                                rot: [0.0, 0.0, -0.5672],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 6.0, pos: [0.0, 0.0, 0.0], size: [0.0, 4.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "right_pelvicFin",
+                                pivot: [-1.0, 2.0, 1.0],
+                                rot: [0.0, 0.0, 0.5672],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 6.0, pos: [0.0, 0.0, 0.0], size: [0.0, 4.0, 4.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELGIANTSQUID_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELGIANTSQUID: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "head",
+                pivot: [0.0, -5.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 43.0, v: 35.0, pos: [-5.0, -9.0, -5.0], size: [10.0, 14.0, 10.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "beak",
+                        pivot: [0.0, 5.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 41.0, v: 0.0, pos: [-1.5, 0.0, -2.0], size: [3.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_FrontTentacle",
+                        pivot: [1.5, 5.0, -4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_FrontTentacleEnd",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_FrontMidTentacle",
+                        pivot: [4.0, 5.0, -2.0],
+                        rot: [0.0, -1.5708, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_FrontMidTentacleEnd",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_FrontMidTentacle",
+                        pivot: [-4.0, 5.0, -2.0],
+                        rot: [0.0, 1.5708, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_FrontMidTentacleEnd",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_BackMidTentacle",
+                        pivot: [4.0, 5.0, 2.0],
+                        rot: [0.0, -1.3963, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_BackMidTentacleEnd",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_BackMidTentacle",
+                        pivot: [-4.0, 5.0, 2.0],
+                        rot: [0.0, 1.3963, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_BackMidTentacleEnd",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_BackTentacle",
+                        pivot: [2.0, 5.0, 4.0],
+                        rot: [0.0, 3.1416, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_BackTentacleEnd",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_BackTentacle",
+                        pivot: [-2.0, 5.0, 4.0],
+                        rot: [0.0, -3.1416, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_BackTentacleEnd",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_FrontTentacle",
+                        pivot: [-1.5, 5.0, -4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_tentacleEnd",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 18.0, v: 70.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_arm",
+                        pivot: [3.0, 5.0, 0.0],
+                        rot: [0.0, -1.5708, 0.0],
+                        boxes: &[
+                            AmBox { u: 32.0, v: 66.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_arm2",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 45.0, v: 60.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 35.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "left_arm3",
+                                        pivot: [0.0, 35.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 45.0, v: 60.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 35.0, 2.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[
+                                            AmPartSpec {
+                                                name: "left_arm4",
+                                                pivot: [0.0, 35.0, 0.0],
+                                                rot: [0.0, 0.0, 0.0],
+                                                boxes: &[
+                                                    AmBox { u: 45.0, v: 60.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 35.0, 2.0], inflate: 0.0, mirror: false },
+                                                ],
+                                                children: &[
+                                                    AmPartSpec {
+                                                        name: "left_hand",
+                                                        pivot: [0.0, 35.0, 0.0],
+                                                        rot: [0.0, 0.0, 0.0],
+                                                        boxes: &[
+                                                            AmBox { u: 54.0, v: 60.0, pos: [-3.0, 0.0, -1.3], size: [6.0, 14.0, 3.0], inflate: 0.0, mirror: false },
+                                                        ],
+                                                        children: &[],
+                                                    },
+                                                ],
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_arm",
+                        pivot: [-3.0, 5.0, 0.0],
+                        rot: [0.0, 1.5708, 0.0],
+                        boxes: &[
+                            AmBox { u: 32.0, v: 66.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 20.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_arm2",
+                                pivot: [0.0, 20.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 45.0, v: 60.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 35.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "right_arm3",
+                                        pivot: [0.0, 35.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 45.0, v: 60.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 35.0, 2.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[
+                                            AmPartSpec {
+                                                name: "right_arm4",
+                                                pivot: [0.0, 35.0, 0.0],
+                                                rot: [0.0, 0.0, 0.0],
+                                                boxes: &[
+                                                    AmBox { u: 45.0, v: 60.0, pos: [-1.0, 0.0, -1.0], size: [2.0, 35.0, 2.0], inflate: 0.0, mirror: true },
+                                                ],
+                                                children: &[
+                                                    AmPartSpec {
+                                                        name: "right_hand",
+                                                        pivot: [0.0, 35.0, 0.0],
+                                                        rot: [0.0, 0.0, 0.0],
+                                                        boxes: &[
+                                                            AmBox { u: 54.0, v: 60.0, pos: [-3.0, 0.0, -1.3], size: [6.0, 14.0, 3.0], inflate: 0.0, mirror: true },
+                                                        ],
+                                                        children: &[],
+                                                    },
+                                                ],
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_eye",
+                        pivot: [5.9, 0.5, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 53.0, v: 19.0, pos: [-1.5, -3.5, -3.5], size: [3.0, 7.0, 7.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_pupil_pivot",
+                                pivot: [1.55, 0.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "left_pupil",
+                                        pivot: [0.0, 0.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 0.0, pos: [0.0, -2.5, -2.5], size: [0.0, 5.0, 5.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_eye",
+                        pivot: [-5.9, 0.5, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 53.0, v: 19.0, pos: [-1.5, -3.5, -3.5], size: [3.0, 7.0, 7.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_pupil_pivot",
+                                pivot: [-1.55, 0.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "right_pupil",
+                                        pivot: [0.0, 0.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 0.0, pos: [0.0, -2.5, -2.5], size: [0.0, 5.0, 5.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "mantle",
+                        pivot: [0.0, -5.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-7.0, -31.0, -6.0], size: [14.0, 32.0, 12.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "mantle_end",
+                                pivot: [0.0, -31.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 53.0, v: 0.0, pos: [-4.0, -7.0, -4.0], size: [8.0, 10.0, 8.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "left_membrane",
+                                        pivot: [0.0, -2.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 45.0, pos: [0.0, -12.0, 0.0], size: [17.0, 24.0, 0.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                    AmPartSpec {
+                                        name: "right_membrane",
+                                        pivot: [0.0, -2.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 45.0, pos: [-17.0, -12.0, 0.0], size: [17.0, 24.0, 0.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELGUSTER_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELGUSTER: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "tornado",
+                pivot: [0.0, -4.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 65.0, v: 72.0, pos: [-4.0, -4.0, -4.0], size: [8.0, 8.0, 8.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "tornado2",
+                        pivot: [0.0, -8.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 72.0, pos: [-8.0, -4.0, -8.0], size: [16.0, 8.0, 16.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tornadomid",
+                                pivot: [0.0, 6.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 16.0, v: 96.0, pos: [-14.0, -4.0, -14.0], size: [28.0, 4.0, 28.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "tornado3",
+                                pivot: [0.0, -8.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 39.0, pos: [-12.0, -4.0, -12.0], size: [24.0, 8.0, 24.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "tornado4",
+                                        pivot: [0.0, -8.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 0.0, pos: [-15.0, -4.0, -15.0], size: [30.0, 8.0, 30.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            AmPartSpec {
+                name: "eyes",
+                pivot: [0.0, -18.0, -15.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[],
+                children: &[
+                    AmPartSpec {
+                        name: "eye_left",
+                        pivot: [4.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 8.0, v: 13.0, pos: [-3.0, -4.0, 0.0], size: [6.0, 8.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "eye_right",
+                        pivot: [-4.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 8.0, v: 13.0, pos: [-3.0, -4.0, 0.0], size: [6.0, 8.0, 0.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELHAMMERHEADSHARK_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELHAMMERHEADSHARK: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "main_body",
+                pivot: [0.0, -6.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-5.0, -4.0, -14.0], size: [10.0, 10.0, 25.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -1.0, -14.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 40.0, v: 55.0, pos: [-4.0, -1.0, -6.5], size: [8.0, 7.0, 7.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "head_hammer",
+                                pivot: [0.0, 1.5, -7.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 32.0, v: 36.0, pos: [-11.0, -1.5, -3.5], size: [22.0, 3.0, 7.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "finL",
+                        pivot: [6.0, 6.0, -6.5],
+                        rot: [0.0, -0.2182, 0.2618],
+                        boxes: &[
+                            AmBox { u: 47.0, v: 47.0, pos: [-1.0, -1.0, -1.0], size: [14.0, 1.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "finR",
+                        pivot: [-6.0, 6.0, -6.5],
+                        rot: [0.0, 0.2182, -0.2618],
+                        boxes: &[
+                            AmBox { u: 47.0, v: 47.0, pos: [-13.0, -1.0, -1.0], size: [14.0, 1.0, 6.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "topfin",
+                        pivot: [0.0, -4.0, -3.5],
+                        rot: [-0.2182, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -13.0, -2.0], size: [2.0, 14.0, 7.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail1",
+                        pivot: [0.0, -0.3, 11.75],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 36.0, pos: [-4.0, -2.5, -0.75], size: [8.0, 8.0, 15.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail_finL",
+                                pivot: [3.0, 5.3, 5.75],
+                                rot: [0.0, -0.48, 1.0036],
+                                boxes: &[
+                                    AmBox { u: 64.0, v: 55.0, pos: [0.0, -1.0, 0.0], size: [8.0, 1.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "tail_finR",
+                                pivot: [-3.0, 5.3, 5.75],
+                                rot: [0.0, 0.48, -1.0036],
+                                boxes: &[
+                                    AmBox { u: 64.0, v: 55.0, pos: [-8.0, -1.0, 0.0], size: [8.0, 1.0, 4.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "topfintail",
+                                pivot: [0.0, -2.7, 9.75],
+                                rot: [-0.2182, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 36.0, pos: [-0.5, -4.0237, -1.7836], size: [1.0, 5.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "tail2",
+                                pivot: [0.0, 0.3, 14.75],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 46.0, v: 0.0, pos: [-2.5, -2.0, -0.5], size: [5.0, 6.0, 14.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "tail3",
+                                        pivot: [0.0, 0.0, 12.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[],
+                                        children: &[
+                                            AmPartSpec {
+                                                name: "tailbottomend",
+                                                pivot: [-0.5, 1.5, 0.0],
+                                                rot: [-2.7489, 0.0, 0.0],
+                                                boxes: &[
+                                                    AmBox { u: 17.0, v: 60.0, pos: [0.0, -11.5, -2.5], size: [1.0, 14.0, 6.0], inflate: 0.0, mirror: false },
+                                                ],
+                                                children: &[],
+                                            },
+                                            AmPartSpec {
+                                                name: "tailtopend",
+                                                pivot: [0.0, -0.5, 0.0],
+                                                rot: [-0.829, 0.0, 0.0],
+                                                boxes: &[
+                                                    AmBox { u: 0.0, v: 60.0, pos: [-1.0, -16.5, -1.5], size: [2.0, 19.0, 6.0], inflate: 0.0, mirror: false },
+                                                ],
+                                                children: &[],
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELHUMMINGBIRD_TEX: [f32; 2] = [32.0, 32.0];
+static MODEL_MODELHUMMINGBIRD: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -0.5, -0.5],
+                rot: [0.2618, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 6.0, pos: [-1.5, -4.7, -1.4], size: [3.0, 5.0, 3.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -4.4, 0.6],
+                        rot: [-0.2182, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 10.0, v: 12.0, pos: [-1.5, -3.1, -2.1], size: [3.0, 3.0, 3.0], inflate: 0.1, mirror: false },
+                            AmBox { u: 12.0, v: 0.0, pos: [-0.5, -2.1, -5.2], size: [1.0, 1.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "wingL",
+                        pivot: [1.5, -4.5, 0.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "wingL_r1",
+                                pivot: [-0.3, 0.0, -1.0],
+                                rot: [0.0, 0.0, -0.0873],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 15.0, pos: [0.0, 0.0, -0.1], size: [1.0, 5.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "wingR",
+                        pivot: [-1.5, -4.5, 0.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "wingR_r1",
+                                pivot: [0.3, 0.0, -1.0],
+                                rot: [0.0, 0.0, 0.0873],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 15.0, pos: [-1.0, 0.0, -0.1], size: [1.0, 5.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -0.1, 1.5],
+                        rot: [-0.48, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.5, 0.0, 0.0], size: [3.0, 0.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legL",
+                        pivot: [0.9, -0.7, -1.1],
+                        rot: [-0.2618, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -1.0], size: [1.0, 1.0, 1.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legR",
+                        pivot: [-0.9, -0.7, -1.1],
+                        rot: [-0.2618, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -1.0], size: [1.0, 1.0, 1.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELKOMODODRAGON_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELKOMODODRAGON: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -11.0, -1.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-5.0, -4.0, -11.0], size: [10.0, 9.0, 23.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "neck",
+                        pivot: [0.0, -1.0, -10.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 60.0, pos: [-3.5, -3.0, -7.0], size: [7.0, 7.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "head",
+                                pivot: [0.0, -1.0, -7.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 44.0, v: 0.0, pos: [-3.5, -2.0, -10.0], size: [7.0, 5.0, 10.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "tongue",
+                                        pivot: [0.0, 1.0, -10.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 60.0, v: 26.0, pos: [-1.5, 0.0, -7.0], size: [3.0, 0.0, 7.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail1",
+                        pivot: [0.0, -1.0, 11.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 33.0, pos: [-3.0, -2.0, 1.0], size: [6.0, 6.0, 20.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail2",
+                                pivot: [0.0, 1.0, 20.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 35.0, v: 42.0, pos: [-1.5, -2.0, 1.0], size: [3.0, 4.0, 18.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_shoulder",
+                        pivot: [1.5, 2.0, -5.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_arm",
+                                pivot: [4.5, 0.0, -0.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 33.0, pos: [-2.0, -3.0, -2.0], size: [4.0, 12.0, 4.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 57.0, v: 34.0, pos: [-4.0, 8.99, -5.0], size: [8.0, 0.0, 7.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_shoulder",
+                        pivot: [-1.5, 2.0, -5.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_arm",
+                                pivot: [-4.5, 0.0, -0.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 33.0, pos: [-2.0, -3.0, -2.0], size: [4.0, 12.0, 4.0], inflate: 0.0, mirror: true },
+                                    AmBox { u: 57.0, v: 34.0, pos: [-4.0, 8.99, -5.0], size: [8.0, 0.0, 7.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_hip",
+                        pivot: [1.5, 2.0, 7.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_leg",
+                                pivot: [2.5, 0.0, 0.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [-1.0, -3.0, -2.0], size: [4.0, 12.0, 5.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 33.0, v: 33.0, pos: [-3.0, 8.99, -5.0], size: [8.0, 0.0, 7.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_hip",
+                        pivot: [-1.5, 2.0, 7.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_leg",
+                                pivot: [-2.5, 0.0, 0.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [-3.0, -3.0, -2.0], size: [4.0, 12.0, 5.0], inflate: 0.0, mirror: true },
+                                    AmBox { u: 33.0, v: 33.0, pos: [-5.0, 8.99, -5.0], size: [8.0, 0.0, 7.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELLAVIATHAN_TEX: [f32; 2] = [256.0, 256.0];
+static MODEL_MODELLAVIATHAN: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, 0.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-20.0, -27.0, -31.0], size: [40.0, 27.0, 64.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftArm",
+                        pivot: [20.0, -9.0, -28.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 150.0, v: 151.0, pos: [0.0, -2.0, -3.0], size: [21.0, 4.0, 13.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 49.0, pos: [13.0, -1.9, 1.0], size: [10.0, 0.0, 14.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightArm",
+                        pivot: [-20.0, -9.0, -28.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 150.0, v: 151.0, pos: [-21.0, -2.0, -3.0], size: [21.0, 4.0, 13.0], inflate: 0.0, mirror: true },
+                            AmBox { u: 0.0, v: 49.0, pos: [-23.0, -1.9, 1.0], size: [10.0, 0.0, 14.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leftLeg",
+                        pivot: [20.0, -8.0, 21.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 65.0, v: 151.0, pos: [0.0, -2.0, -5.0], size: [25.0, 4.0, 17.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 30.0, pos: [23.0, -1.9, -4.0], size: [4.0, 0.0, 18.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightLeg",
+                        pivot: [-20.0, -8.0, 21.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 65.0, v: 151.0, pos: [-25.0, -2.0, -5.0], size: [25.0, 4.0, 17.0], inflate: 0.0, mirror: true },
+                            AmBox { u: 0.0, v: 30.0, pos: [-27.0, -1.9, -4.0], size: [4.0, 0.0, 18.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -20.0, 33.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 92.0, v: 92.0, pos: [-7.0, -4.0, 0.0], size: [14.0, 9.0, 49.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "neck",
+                        pivot: [0.0, -19.0, -32.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 138.0, pos: [-7.0, -5.0, -35.0], size: [14.0, 11.0, 36.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -7.0, -34.0], size: [2.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -7.0, -25.0], size: [2.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -7.0, -16.0], size: [2.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -7.0, -7.0], size: [2.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "neck2",
+                                pivot: [0.0, 0.0, -35.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 145.0, v: 0.0, pos: [-5.0, -4.0, -39.0], size: [10.0, 9.0, 39.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 0.0, v: 0.0, pos: [-1.0, -6.0, -35.0], size: [2.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 0.0, v: 0.0, pos: [-1.0, -6.0, -26.0], size: [2.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 0.0, v: 0.0, pos: [-1.0, -6.0, -17.0], size: [2.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 0.0, v: 0.0, pos: [-1.0, -6.0, -8.0], size: [2.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "head",
+                                        pivot: [0.0, -1.0, -40.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 0.0, pos: [-6.0, -5.0, -16.0], size: [12.0, 12.0, 17.0], inflate: 0.0, mirror: false },
+                                            AmBox { u: 0.0, v: 49.0, pos: [1.0, -10.0, -14.0], size: [3.0, 5.0, 3.0], inflate: 0.0, mirror: false },
+                                            AmBox { u: 0.0, v: 41.0, pos: [-3.0, -7.0, -8.0], size: [2.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                                            AmBox { u: 27.0, v: 30.0, pos: [0.0, -8.0, -4.0], size: [2.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[
+                                            AmPartSpec {
+                                                name: "bottom_jaw",
+                                                pivot: [0.0, 2.0, -16.0],
+                                                rot: [0.0, 0.0, 0.0],
+                                                boxes: &[
+                                                    AmBox { u: 27.0, v: 30.0, pos: [-4.0, 0.0, -9.0], size: [8.0, 3.0, 9.0], inflate: 0.0, mirror: false },
+                                                    AmBox { u: 0.0, v: 92.0, pos: [-3.5, -2.0, -9.0], size: [7.0, 2.0, 9.0], inflate: 0.0, mirror: false },
+                                                ],
+                                                children: &[],
+                                            },
+                                            AmPartSpec {
+                                                name: "top_jaw",
+                                                pivot: [0.0, 2.0, -16.0],
+                                                rot: [0.0, 0.0, 0.0],
+                                                boxes: &[
+                                                    AmBox { u: 103.0, v: 92.0, pos: [-3.0, -4.0, -9.0], size: [6.0, 4.0, 9.0], inflate: 0.0, mirror: false },
+                                                    AmBox { u: 0.0, v: 104.0, pos: [-3.0, 0.0, -9.0], size: [6.0, 2.0, 9.0], inflate: 0.0, mirror: false },
+                                                    AmBox { u: 0.0, v: 30.0, pos: [-2.0, -4.0, -11.0], size: [4.0, 8.0, 2.0], inflate: 0.0, mirror: false },
+                                                ],
+                                                children: &[],
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "shell",
+                        pivot: [0.0, -27.0, 1.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 92.0, pos: [-16.0, -7.0, -19.0], size: [32.0, 7.0, 38.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "vent1",
+                        pivot: [10.5, -27.0, -26.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 224.0, v: 65.0, pos: [-2.5, -10.0, -2.5], size: [5.0, 10.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "vent2",
+                        pivot: [7.0, -27.0, 27.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 216.0, v: 104.0, pos: [-2.0, -7.0, -2.0], size: [4.0, 7.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "vent3",
+                        pivot: [-6.5, -27.0, 24.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 182.0, v: 103.0, pos: [-2.5, -14.0, -2.5], size: [5.0, 14.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "vent4",
+                        pivot: [-6.0, -27.0, -23.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 226.0, v: 124.0, pos: [-3.0, -13.0, -3.0], size: [6.0, 13.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELLEAFCUTTERANT_TEX: [f32; 2] = [32.0, 32.0];
+static MODEL_MODELLEAFCUTTERANT: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -4.0, 0.125],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 14.0, v: 5.0, pos: [-1.0, -0.4, -2.125], size: [2.0, 2.0, 5.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "legfront_left",
+                        pivot: [1.0, 1.0, -1.125],
+                        rot: [0.0, 0.2618, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 19.0, pos: [0.0, -1.0, 0.0], size: [4.0, 4.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legfront_right",
+                        pivot: [-1.0, 1.0, -1.125],
+                        rot: [0.0, -0.2618, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 19.0, pos: [-4.0, -1.0, 0.0], size: [4.0, 4.0, 0.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legmid_left",
+                        pivot: [1.0, 1.0, 0.875],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 19.0, pos: [0.0, -1.0, 0.0], size: [4.0, 4.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legmid_right",
+                        pivot: [-1.0, 1.0, 0.875],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 19.0, pos: [-4.0, -1.0, 0.0], size: [4.0, 4.0, 0.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legback_left",
+                        pivot: [1.0, 1.0, 2.875],
+                        rot: [0.0, -0.3491, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 19.0, pos: [0.0, -1.0, 0.0], size: [4.0, 4.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legback_right",
+                        pivot: [-1.0, 1.0, 2.875],
+                        rot: [0.0, 0.3491, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 19.0, pos: [-4.0, -1.0, 0.0], size: [4.0, 4.0, 0.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "abdomen",
+                        pivot: [0.0, 0.0, 2.875],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-2.0, -3.0, 0.0], size: [4.0, 4.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -0.5, -2.125],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 10.0, pos: [-2.0, -2.0, -4.0], size: [4.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leaf",
+                                pivot: [0.0, 1.0, -5.0],
+                                rot: [0.3491, 0.0, 0.0],
+                                boxes: &[],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "leaf_r1",
+                                        pivot: [0.0, 0.0, 2.0],
+                                        rot: [0.5672, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 6.0, v: 5.0, pos: [0.0, -14.0, -6.0], size: [0.0, 14.0, 13.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                            AmPartSpec {
+                                name: "antenna_left",
+                                pivot: [0.0, -2.0, -4.0],
+                                rot: [-0.3927, -0.2618, 0.1745],
+                                boxes: &[
+                                    AmBox { u: 12.0, v: 13.0, pos: [0.0, 0.0, -6.0], size: [5.0, 0.0, 6.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "antenna_right",
+                                pivot: [0.0, -2.0, -4.0],
+                                rot: [-0.3927, 0.2618, -0.1745],
+                                boxes: &[
+                                    AmBox { u: 12.0, v: 13.0, pos: [-5.0, 0.0, -6.0], size: [5.0, 0.0, 6.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "fangs",
+                                pivot: [0.0, 1.0, -5.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 14.0, v: 0.0, pos: [-1.0, -1.0, -1.0], size: [2.0, 1.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELLOBSTER_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELLOBSTER: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -1.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 11.0, pos: [-2.0, -1.4, -7.0], size: [4.0, 2.0, 7.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "antenna_left",
+                        pivot: [1.4, -0.5, -7.0],
+                        rot: [-0.3054, -0.4363, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 18.0, pos: [0.0, -0.9, -5.0], size: [0.0, 1.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "antenna_right",
+                        pivot: [-1.4, -0.5, -7.0],
+                        rot: [-0.3054, 0.4363, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 20.0, pos: [0.0, -0.9, -5.0], size: [0.0, 1.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "arm_left",
+                        pivot: [1.7, -0.4, -5.0],
+                        rot: [0.0, 0.6981, 0.3491],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 5.0, pos: [0.0, 0.0, -0.5], size: [4.0, 0.0, 1.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "hand_left",
+                                pivot: [4.0, 0.4, 0.4],
+                                rot: [0.0, 0.6981, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 21.0, pos: [0.0, -1.0, -1.9], size: [3.0, 1.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "arm_right",
+                        pivot: [-1.7, -0.4, -5.0],
+                        rot: [0.0, -0.6981, -0.3491],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 6.0, pos: [-4.0, 0.0, -0.5], size: [4.0, 0.0, 1.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "hand_right",
+                                pivot: [-4.0, 0.4, 0.4],
+                                rot: [0.0, -0.6981, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 25.0, pos: [-3.0, -1.0, -1.9], size: [3.0, 1.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -0.4, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.5, -1.0, 0.0], size: [3.0, 2.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail2",
+                                pivot: [0.0, 0.0, 6.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 15.0, v: 0.0, pos: [-4.0, 0.0, 0.0], size: [8.0, 0.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "legs_left",
+                        pivot: [2.0, 0.1, -1.45],
+                        rot: [0.0, 0.0, 0.3054],
+                        boxes: &[
+                            AmBox { u: 16.0, v: 11.0, pos: [0.0, 0.0, -3.55], size: [3.0, 0.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legs_right",
+                        pivot: [-2.0, 0.1, -1.45],
+                        rot: [0.0, 0.0, -0.3054],
+                        boxes: &[
+                            AmBox { u: 25.0, v: 11.0, pos: [-3.0, 0.0, -3.55], size: [3.0, 0.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELMANEDWOLF_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELMANEDWOLF: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -17.0, 2.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-3.0, -4.0, -10.0], size: [6.0, 8.0, 17.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 0.0, v: 26.0, pos: [-3.5, -4.4, -10.1], size: [7.0, 5.0, 8.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "neck",
+                        pivot: [0.0, -1.0, -9.0],
+                        rot: [-0.6545, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 30.0, v: 0.0, pos: [-2.5, -3.0, -6.0], size: [5.0, 5.0, 7.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 42.0, v: 39.0, pos: [-1.5, -6.0, -5.0], size: [3.0, 3.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "head_pivot",
+                                pivot: [0.0, -0.8, -6.0],
+                                rot: [0.6545, 0.0, 0.0],
+                                boxes: &[],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "head",
+                                        pivot: [0.0, 0.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 40.0, pos: [-3.0, -2.0, -4.0], size: [6.0, 5.0, 5.0], inflate: 0.0, mirror: false },
+                                            AmBox { u: 44.0, v: 22.0, pos: [-1.5, 0.0, -8.0], size: [3.0, 3.0, 4.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[
+                                            AmPartSpec {
+                                                name: "left_ear_pivot",
+                                                pivot: [2.0, -2.0, -1.6],
+                                                rot: [0.0, 0.0, 0.0],
+                                                boxes: &[],
+                                                children: &[
+                                                    AmPartSpec {
+                                                        name: "left_ear",
+                                                        pivot: [0.0, 0.0, 0.0],
+                                                        rot: [-0.0479, -0.2129, 0.2233],
+                                                        boxes: &[
+                                                            AmBox { u: 47.0, v: 13.0, pos: [-1.0, -5.0, -0.4], size: [3.0, 6.0, 1.0], inflate: 0.0, mirror: false },
+                                                        ],
+                                                        children: &[],
+                                                    },
+                                                ],
+                                            },
+                                            AmPartSpec {
+                                                name: "right_ear_pivot",
+                                                pivot: [-2.0, -2.0, -1.6],
+                                                rot: [0.0, 0.0, 0.0],
+                                                boxes: &[],
+                                                children: &[
+                                                    AmPartSpec {
+                                                        name: "right_ear",
+                                                        pivot: [0.0, 0.0, 0.0],
+                                                        rot: [-0.0479, 0.2129, -0.2233],
+                                                        boxes: &[
+                                                            AmBox { u: 47.0, v: 13.0, pos: [-2.0, -5.0, -0.4], size: [3.0, 6.0, 1.0], inflate: 0.0, mirror: true },
+                                                        ],
+                                                        children: &[],
+                                                    },
+                                                ],
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -2.0, 7.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 31.0, v: 26.0, pos: [-2.0, -1.0, -1.0], size: [4.0, 14.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_arm",
+                        pivot: [1.8, 5.0, -8.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -1.0, -1.0], size: [2.0, 13.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_arm",
+                        pivot: [-1.8, 5.0, -8.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -1.0, -1.0], size: [2.0, 13.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_leg",
+                        pivot: [2.0, 3.0, 5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 23.0, v: 42.0, pos: [-0.8, -2.0, -0.9], size: [2.0, 16.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_leg",
+                        pivot: [-2.0, 3.0, 5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 23.0, v: 42.0, pos: [-1.2, -2.0, -0.9], size: [2.0, 16.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELMANTISSHRIMP_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELMANTISSHRIMP: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -14.0, -5.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-6.0, -2.0, 0.0], size: [12.0, 10.0, 25.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 0.0, 21.0],
+                        rot: [-0.2182, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 50.0, v: 0.0, pos: [-7.0, 0.0, 0.0], size: [14.0, 9.0, 9.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legs_front",
+                        pivot: [0.0, 5.0, -7.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 61.0, pos: [-5.0, 0.0, 0.0], size: [10.0, 9.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legs_back",
+                        pivot: [0.0, 8.0, 1.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 36.0, pos: [-5.0, 0.0, 0.0], size: [10.0, 6.0, 18.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, 4.0, 2.0],
+                        rot: [0.3491, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 49.0, v: 53.0, pos: [-6.0, -14.0, -8.0], size: [12.0, 14.0, 8.0], inflate: 0.1, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "flapper_left",
+                                pivot: [4.0, -14.0, -8.0],
+                                rot: [-0.48, 0.2182, 0.0],
+                                boxes: &[
+                                    AmBox { u: 50.0, v: 19.0, pos: [0.0, 0.0, 0.0], size: [14.0, 5.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "flapper_right",
+                                pivot: [-4.0, -14.0, -8.0],
+                                rot: [-0.48, -0.2182, 0.0],
+                                boxes: &[
+                                    AmBox { u: 50.0, v: 19.0, pos: [-14.0, 0.0, 0.0], size: [14.0, 5.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "eye_left",
+                                pivot: [3.0, -14.0, -4.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 15.0, pos: [-2.0, -4.0, -2.0], size: [4.0, 4.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "eye_right",
+                                pivot: [-3.0, -14.0, -4.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 15.0, pos: [-2.0, -4.0, -2.0], size: [4.0, 4.0, 4.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "arm_left",
+                                pivot: [4.0, -1.0, -8.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 36.0, pos: [-2.5, -9.0, -2.0], size: [5.0, 10.0, 3.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "fist_left",
+                                        pivot: [-1.0, -7.0, -1.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -1.0, -4.0], size: [4.0, 10.0, 4.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                            AmPartSpec {
+                                name: "arm_right",
+                                pivot: [-4.0, -1.0, -8.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 36.0, pos: [-2.5, -9.0, -2.0], size: [5.0, 10.0, 3.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "fist_right",
+                                        pivot: [1.0, -7.0, -1.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 0.0, pos: [-3.0, -1.0, -4.0], size: [4.0, 10.0, 4.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                            AmPartSpec {
+                                name: "whisker_left",
+                                pivot: [1.0, -14.0, -8.0],
+                                rot: [0.0, -0.3927, 0.0],
+                                boxes: &[
+                                    AmBox { u: 39.0, v: 39.0, pos: [0.0, 0.0, -13.0], size: [8.0, 0.0, 13.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "whisker_right",
+                                pivot: [-1.0, -14.0, -8.0],
+                                rot: [0.0, 0.3927, 0.0],
+                                boxes: &[
+                                    AmBox { u: 39.0, v: 39.0, pos: [-8.0, 0.0, -13.0], size: [8.0, 0.0, 13.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELMIMICOCTOPUS_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELMIMICOCTOPUS: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -3.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 30.0, v: 24.0, pos: [-3.0, -2.0, -4.0], size: [6.0, 4.0, 7.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftEye",
+                        pivot: [2.0, -2.0, -2.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 35.0, v: 18.0, pos: [-1.0, -1.0, -1.5], size: [2.0, 1.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftEyeSpike",
+                                pivot: [-1.0, -1.0, -1.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [0.0, -4.0, 0.0], size: [0.0, 4.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightEye",
+                        pivot: [-2.0, -2.0, -2.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 35.0, v: 18.0, pos: [-1.0, -1.0, -1.5], size: [2.0, 1.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightEyeSpike",
+                                pivot: [1.0, -1.0, -1.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [0.0, -4.0, 0.0], size: [0.0, 4.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "creeperPivots1",
+                        pivot: [0.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftFrontArm1",
+                                pivot: [2.0, 2.0, -4.0],
+                                rot: [0.0, 0.6109, 0.0],
+                                boxes: &[
+                                    AmBox { u: 26.0, v: 0.0, pos: [-1.0, -1.0, -1.0], size: [16.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 35.0, v: 11.0, pos: [11.0, -4.0, -1.0], size: [4.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "leftFrontArm2",
+                                pivot: [2.0, 2.0, -2.3],
+                                rot: [0.0, 0.3054, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 26.0, pos: [-1.0, -1.0, -1.0], size: [16.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 35.0, v: 5.0, pos: [11.0, -4.0, -1.0], size: [4.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "creeperPivots2",
+                        pivot: [0.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftBackArm1",
+                                pivot: [2.0, 2.0, -1.0],
+                                rot: [0.0, -0.2182, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 21.0, pos: [-1.0, -1.0, -1.0], size: [16.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 13.0, v: 31.0, pos: [11.0, -4.0, -1.0], size: [4.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "leftBackArm2",
+                                pivot: [2.0, 2.0, 1.0],
+                                rot: [0.0, -0.6981, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 16.0, pos: [-1.0, -1.0, -1.0], size: [16.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 0.0, v: 31.0, pos: [11.0, -4.0, -1.0], size: [4.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "creeperPivots3",
+                        pivot: [0.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightFrontArm1",
+                                pivot: [-2.0, 2.0, -4.0],
+                                rot: [0.0, -0.6109, 0.0],
+                                boxes: &[
+                                    AmBox { u: 26.0, v: 0.0, pos: [-15.0, -1.0, -1.0], size: [16.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                                    AmBox { u: 35.0, v: 11.0, pos: [-15.0, -4.0, -1.0], size: [4.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "rightFrontArm2",
+                                pivot: [-2.0, 2.0, -2.3],
+                                rot: [0.0, -0.3054, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 26.0, pos: [-15.0, -1.0, -1.0], size: [16.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                                    AmBox { u: 35.0, v: 5.0, pos: [-15.0, -4.0, -1.0], size: [4.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "creeperPivots4",
+                        pivot: [0.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightBackArm1",
+                                pivot: [-2.0, 2.0, -1.0],
+                                rot: [0.0, 0.2182, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 21.0, pos: [-15.0, -1.0, -1.0], size: [16.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                                    AmBox { u: 13.0, v: 31.0, pos: [-15.0, -4.0, -1.0], size: [4.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "rightBackArm2",
+                                pivot: [-2.0, 2.0, 1.0],
+                                rot: [0.0, 0.6981, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 16.0, pos: [-15.0, -1.0, -1.0], size: [16.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                                    AmBox { u: 0.0, v: 31.0, pos: [-15.0, -4.0, -1.0], size: [4.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "mantle",
+                        pivot: [0.0, -1.0, 2.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-4.0, -4.0, -2.0], size: [8.0, 6.0, 9.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELMIMICUBE_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELMIMICUBE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, 0.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-8.0, -14.0, -8.0], size: [16.0, 14.0, 16.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "innerbody",
+                pivot: [0.0, -7.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 31.0, pos: [-4.0, -4.0, -4.0], size: [8.0, 8.0, 8.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "mouth",
+                        pivot: [2.0, 4.0, -5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 12.0, pos: [-2.0, -2.0, 0.0], size: [2.0, 2.0, 1.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "eye_left",
+                        pivot: [3.5, -1.5, -4.0],
+                        rot: [0.0, 0.0, 0.3054],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 6.0, pos: [-1.5, -1.5, -1.0], size: [3.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "eye_right",
+                        pivot: [-3.5, -0.5, -4.0],
+                        rot: [0.0, 0.0, -0.3927],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.5, -1.5, -1.0], size: [3.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELMUDSKIPPER_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELMUDSKIPPER: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "head",
+                pivot: [0.0, -2.0, -5.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 15.0, pos: [-3.5, -3.0, -4.0], size: [7.0, 5.0, 6.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "eyes",
+                        pivot: [0.0, -3.0, -1.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 19.0, v: 0.0, pos: [-2.5, -2.0, -1.5], size: [5.0, 2.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 0.0, 3.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-2.0, -2.0, -1.0], size: [4.0, 4.0, 10.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 23.0, v: 9.0, pos: [0.0, -4.0, 4.0], size: [0.0, 2.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "dorsalFin",
+                                pivot: [0.0, -2.0, -2.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 27.0, pos: [0.0, -5.0, -1.0], size: [0.0, 5.0, 7.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "tailFin",
+                                pivot: [0.0, 0.0, 9.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 20.0, v: 20.0, pos: [0.0, -3.0, -1.0], size: [0.0, 6.0, 7.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "leftFin",
+                                pivot: [2.0, 2.0, -1.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 28.0, v: 18.0, pos: [0.0, 0.0, 0.0], size: [3.0, 0.0, 3.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "rightFin",
+                                pivot: [-2.0, 2.0, -1.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 28.0, v: 18.0, pos: [-3.0, 0.0, 0.0], size: [3.0, 0.0, 3.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELMUNGUS_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELMUNGUS: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -7.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-6.0, -16.0, -4.0], size: [12.0, 16.0, 8.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "hair",
+                        pivot: [0.0, -16.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 33.0, v: 0.0, pos: [-5.0, -5.0, 0.0], size: [10.0, 5.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "eye",
+                        pivot: [0.0, -11.0, -4.1],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -1.0, 0.0], size: [2.0, 2.0, 1.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leg_left",
+                        pivot: [3.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 39.0, pos: [-2.0, 0.0, -3.0], size: [5.0, 7.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leg_right",
+                        pivot: [-3.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 25.0, pos: [-3.0, 0.0, -3.0], size: [5.0, 7.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "nose",
+                        pivot: [0.0, -9.0, -4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 35.0, v: 43.0, pos: [-1.0, 0.0, -2.0], size: [2.0, 5.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "sack",
+                        pivot: [0.0, -7.0, 4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 23.0, v: 25.0, pos: [-4.0, -8.0, 0.0], size: [8.0, 10.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELMURMURBODY_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELMURMURBODY: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -14.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-7.0, -13.0, -5.0], size: [14.0, 14.0, 10.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 72.0, v: 20.0, pos: [-7.0, 1.0, -5.0], size: [14.0, 13.0, 10.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "arms",
+                        pivot: [0.0, -8.5, -1.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 25.0, pos: [-9.0, -2.5, -8.0], size: [18.0, 5.0, 10.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELMURMURHEAD_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELMURMURHEAD: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "head",
+                pivot: [0.0, -1.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 37.0, v: 41.0, pos: [-4.5, -8.0, -4.5], size: [9.0, 9.0, 9.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 0.0, v: 41.0, pos: [-4.5, -8.0, -4.5], size: [9.0, 9.0, 9.0], inflate: 0.2, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "backHair",
+                        pivot: [0.0, -5.0, 5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 49.0, v: 0.0, pos: [-5.5, -2.0, -1.5], size: [11.0, 20.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leftHair",
+                        pivot: [4.5, -5.0, 1.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 17.0, v: 60.0, pos: [-1.0, -2.0, -2.5], size: [2.0, 16.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightHair",
+                        pivot: [-4.5, -5.0, 1.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 17.0, v: 60.0, pos: [-1.0, -2.0, -2.5], size: [2.0, 16.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELPLATYPUS_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELPLATYPUS: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -2.6, -0.1],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 2.0, pos: [-3.5, -3.4, -5.9], size: [7.0, 6.0, 11.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -0.4, -5.9],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 5.0, v: 51.0, pos: [-3.0, -2.5, -4.0], size: [6.0, 5.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "beak",
+                                pivot: [0.0, 2.0, -5.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 28.0, v: 0.0, pos: [-2.0, -2.0, -3.0], size: [4.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "fedora",
+                                pivot: [0.0, -2.6, -1.9],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 23.0, v: 20.0, pos: [-4.0, 0.0, -4.0], size: [8.0, 0.0, 8.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 29.0, v: 30.0, pos: [-2.0, -2.0, -2.0], size: [4.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "arm_left",
+                        pivot: [3.5, 2.1, -4.9],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 7.0, v: 39.0, pos: [0.0, -0.5, 0.0], size: [3.0, 1.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "arm_right",
+                        pivot: [-3.5, 2.1, -4.9],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 7.0, v: 39.0, pos: [-3.0, -0.5, 0.0], size: [3.0, 1.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leg_left",
+                        pivot: [3.5, 2.1, 2.6],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 27.0, v: 43.0, pos: [0.0, -0.5, -0.5], size: [3.0, 1.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leg_right",
+                        pivot: [-3.5, 2.1, 2.6],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 27.0, v: 43.0, pos: [-3.0, -0.5, -0.5], size: [3.0, 1.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -0.4, 5.1],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 24.0, pos: [-3.0, -1.0, 0.0], size: [6.0, 3.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELPOLLENBALL_TEX: [f32; 2] = [8.0, 8.0];
+static MODEL_MODELPOLLENBALL: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 0.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[
+            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -1.0, -1.0], size: [2.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+        ],
+        children: &[],
+    },
+];
+
+static MODEL_MODELRAINFROG_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELRAINFROG: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -3.0, -0.5],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-3.5, -3.0, -4.5], size: [7.0, 5.0, 9.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "tongue",
+                        pivot: [0.0, -1.0, -4.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, 0.0, -2.0], size: [2.0, 0.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_arm",
+                        pivot: [3.5, 0.0, -3.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 15.0, pos: [-3.0, -0.01, -2.0], size: [4.0, 3.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_arm",
+                        pivot: [-3.5, 0.0, -3.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 15.0, pos: [-1.0, -0.01, -2.0], size: [4.0, 3.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_leg",
+                        pivot: [2.5, 1.25, 2.25],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 21.0, pos: [-0.5, -1.25, -0.25], size: [2.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 17.0, v: 15.0, pos: [-0.5, 1.749, -2.25], size: [4.0, 0.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_leg",
+                        pivot: [-2.5, 1.25, 2.25],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 21.0, pos: [-1.5, -1.25, -0.25], size: [2.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                            AmBox { u: 17.0, v: 15.0, pos: [-3.5, 1.749, -2.25], size: [4.0, 0.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_eye",
+                        pivot: [1.5, -3.0, -2.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 23.0, pos: [-1.0, -1.0, -2.0], size: [2.0, 1.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_eye",
+                        pivot: [-1.5, -3.0, -2.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 23.0, pos: [-1.0, -1.0, -2.0], size: [2.0, 1.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELROCKYROLLER_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELROCKYROLLER: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -16.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 29.0, pos: [-9.0, -8.0, -10.0], size: [18.0, 16.0, 20.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 64.0, v: 85.0, pos: [0.0, 1.0, -13.0], size: [15.0, 0.0, 28.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 64.0, v: 85.0, pos: [-15.0, 1.0, -13.0], size: [15.0, 0.0, 28.0], inflate: 0.0, mirror: true },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "HSpikes_r1",
+                        pivot: [-0.5, -4.0, 1.0],
+                        rot: [0.0, 0.0, 0.0873],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-14.5, 0.0, -14.0], size: [15.0, 0.0, 28.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "HSpikes_r2",
+                        pivot: [0.5, -4.0, 1.0],
+                        rot: [0.0, 0.0, -0.0873],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -14.0], size: [15.0, 0.0, 28.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "VSpikes_r1",
+                        pivot: [-6.0, 4.0, 1.0],
+                        rot: [0.0, 0.0, -0.1745],
+                        boxes: &[
+                            AmBox { u: 1.0, v: 69.0, pos: [0.0, -18.0, -14.0], size: [0.0, 18.0, 28.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "VSpikes_r2",
+                        pivot: [6.0, 4.0, 1.0],
+                        rot: [0.0, 0.0, 0.1745],
+                        boxes: &[
+                            AmBox { u: 1.0, v: 69.0, pos: [0.0, -18.0, -14.0], size: [0.0, 18.0, 28.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "VSpikes_r3",
+                        pivot: [-2.0, 2.0, 1.0],
+                        rot: [0.0, 0.0, -0.0436],
+                        boxes: &[
+                            AmBox { u: 49.0, v: 38.0, pos: [0.0, -16.0, -14.0], size: [0.0, 18.0, 28.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "VSpikes_r4",
+                        pivot: [2.0, 2.0, 1.0],
+                        rot: [0.0, 0.0, 0.0436],
+                        boxes: &[
+                            AmBox { u: 49.0, v: 38.0, pos: [0.0, -16.0, -14.0], size: [0.0, 18.0, 28.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 7.0, 10.0],
+                        rot: [-0.6109, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 59.0, v: 0.0, pos: [-2.0, -2.0, 0.0], size: [4.0, 4.0, 12.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 19.0, v: 8.0, pos: [0.0, -4.0, 8.0], size: [0.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, 6.0, -10.6],
+                        rot: [0.2618, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-3.0, -3.0, -4.0], size: [6.0, 6.0, 5.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 21.0, v: 15.0, pos: [0.0, -5.0, -4.0], size: [0.0, 2.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_arm",
+                        pivot: [4.0, 8.0, -7.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 29.0, pos: [-1.0, 0.0, -1.0], size: [3.0, 5.0, 3.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 18.0, v: 0.0, pos: [0.0, 3.0, 2.0], size: [2.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_arm",
+                        pivot: [-4.0, 8.0, -7.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 29.0, pos: [-2.0, 0.0, -1.0], size: [3.0, 5.0, 3.0], inflate: 0.0, mirror: true },
+                            AmBox { u: 18.0, v: 0.0, pos: [-2.0, 3.0, 2.0], size: [2.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_leg",
+                        pivot: [6.0, 9.0, 6.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 12.0, pos: [-3.0, -1.0, -3.0], size: [5.0, 8.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_leg",
+                        pivot: [-6.0, 9.0, 6.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 12.0, pos: [-2.0, -1.0, -3.0], size: [5.0, 8.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSEAGULL_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELSEAGULL: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -6.6, -0.5],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-2.0, -2.5, -4.5], size: [4.0, 5.0, 9.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -1.5, 4.5],
+                        rot: [-0.3927, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 0.0, pos: [-1.5, 0.0, 0.0], size: [3.0, 2.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -0.5, -4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 16.0, v: 26.0, pos: [-1.5, -6.0, -1.5], size: [3.0, 8.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "beak",
+                                pivot: [0.0, -4.0, -1.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 11.0, v: 15.0, pos: [-1.0, -1.0, -4.0], size: [2.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_wing",
+                        pivot: [2.0, -1.5, -2.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 15.0, pos: [0.0, -1.0, -1.0], size: [1.0, 4.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_wingtip",
+                                pivot: [1.5, 0.0, 8.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "left_wingtip_r1",
+                                        pivot: [-1.0, 1.0, -3.0],
+                                        rot: [0.2182, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 19.0, v: 15.0, pos: [0.0, -1.5, 0.0], size: [0.0, 3.0, 7.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_wing",
+                        pivot: [-2.0, -1.5, -2.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 15.0, pos: [-1.0, -1.0, -1.0], size: [1.0, 4.0, 8.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_wingtip",
+                                pivot: [-1.5, 0.0, 8.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "right_wingtip_r1",
+                                        pivot: [1.0, 1.0, -3.0],
+                                        rot: [0.2182, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 19.0, v: 15.0, pos: [0.0, -1.5, 0.0], size: [0.0, 3.0, 7.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_leg",
+                        pivot: [1.0, 2.5, 2.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 27.0, v: 8.0, pos: [-1.0, 0.0, -3.0], size: [3.0, 4.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_leg",
+                        pivot: [-1.0, 2.5, 2.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 27.0, v: 8.0, pos: [-2.0, 0.0, -3.0], size: [3.0, 4.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSEAL_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELSEAL: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -3.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-6.5, -6.0, -9.0], size: [13.0, 9.0, 18.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 1.0, 9.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 28.0, pos: [-4.0, -4.0, 0.0], size: [8.0, 6.0, 14.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftLeg",
+                                pivot: [2.0, -0.2, 13.4],
+                                rot: [0.0, 0.3491, 0.0],
+                                boxes: &[
+                                    AmBox { u: 45.0, v: 0.0, pos: [-1.0, -2.0, 0.0], size: [2.0, 4.0, 8.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "rightLeg",
+                                pivot: [-2.0, -0.2, 13.4],
+                                rot: [0.0, -0.3491, 0.0],
+                                boxes: &[
+                                    AmBox { u: 45.0, v: 0.0, pos: [-1.0, -2.0, 0.0], size: [2.0, 4.0, 8.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "leftArm",
+                        pivot: [7.5, 2.5, -4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 31.0, v: 28.0, pos: [-1.0, -0.5, -2.0], size: [8.0, 1.0, 5.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 7.0, pos: [7.0, 0.5, -2.0], size: [0.0, 2.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightArm",
+                        pivot: [-7.5, 2.5, -4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 31.0, v: 28.0, pos: [-7.0, -0.5, -2.0], size: [8.0, 1.0, 5.0], inflate: 0.0, mirror: true },
+                            AmBox { u: 0.0, v: 7.0, pos: [-7.0, 0.5, -2.0], size: [0.0, 2.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -1.0, -5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 35.0, v: 39.0, pos: [-3.5, -3.0, -9.0], size: [7.0, 6.0, 10.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 0.0, pos: [-2.5, 0.0, -12.0], size: [5.0, 3.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftWhisker",
+                                pivot: [2.5, 2.0, -11.0],
+                                rot: [0.0, -0.2182, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 7.0, pos: [0.0, -2.0, 0.0], size: [2.0, 3.0, 0.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "rightWhisker",
+                                pivot: [-2.5, 2.0, -11.0],
+                                rot: [0.0, 0.2182, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 7.0, pos: [-2.0, -2.0, 0.0], size: [2.0, 3.0, 0.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSKREECHER_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELSKREECHER: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -14.0, 0.0],
+                rot: [-0.3927, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 26.0, pos: [-3.0, -5.0, -1.5], size: [6.0, 6.0, 3.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -5.0, -1.0],
+                        rot: [0.5236, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 13.0, pos: [-5.0, -7.0, -4.2], size: [10.0, 7.0, 5.0], inflate: -0.1, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "upperJaw",
+                                pivot: [0.0, -7.0, 0.8],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [-6.0, 0.0, -4.8], size: [12.0, 7.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "leftEye",
+                                        pivot: [3.0, 1.6, -3.8],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 34.0, v: 16.0, pos: [-2.0, -2.0, -3.0], size: [4.0, 4.0, 4.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                    AmPartSpec {
+                                        name: "rightEye",
+                                        pivot: [-3.0, 1.6, -3.8],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 34.0, v: 16.0, pos: [-2.0, -2.0, -3.0], size: [4.0, 4.0, 4.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "leftLeg",
+                        pivot: [2.0, 2.0, 0.0],
+                        rot: [0.0, -0.3054, 0.0],
+                        boxes: &[
+                            AmBox { u: 27.0, v: 25.0, pos: [0.0, -1.0, -5.0], size: [0.0, 6.0, 7.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftFoot",
+                                pivot: [0.0, 2.0, -4.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 1.0, v: 48.0, pos: [-1.0, 0.0, -4.0], size: [1.0, 6.0, 6.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightLeg",
+                        pivot: [-2.0, 2.0, 0.0],
+                        rot: [0.0, 0.3054, 0.0],
+                        boxes: &[
+                            AmBox { u: 27.0, v: 25.0, pos: [0.0, -1.0, -5.0], size: [0.0, 6.0, 7.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightFoot",
+                                pivot: [0.0, 2.0, -4.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 1.0, v: 48.0, pos: [0.0, 0.0, -4.0], size: [1.0, 6.0, 6.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "leftArmPivot",
+                        pivot: [4.0, -3.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftArm",
+                                pivot: [0.0, 0.0, 0.0],
+                                rot: [1.5708, -1.1781, -1.5708],
+                                boxes: &[
+                                    AmBox { u: 17.0, v: 34.0, pos: [-1.0, -1.0, -1.0], size: [2.0, 16.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "leftHand",
+                                        pivot: [0.0, 15.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 31.0, v: 9.0, pos: [-4.0, -0.1, -2.0], size: [8.0, 3.0, 4.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightArmPivot",
+                        pivot: [-4.0, -3.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightArm",
+                                pivot: [0.0, 0.0, 0.0],
+                                rot: [1.5708, 1.1781, 1.5708],
+                                boxes: &[
+                                    AmBox { u: 17.0, v: 34.0, pos: [-1.0, -1.0, -1.0], size: [2.0, 16.0, 2.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "rightHand",
+                                        pivot: [0.0, 15.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 31.0, v: 9.0, pos: [-4.0, -0.1, -2.0], size: [8.0, 3.0, 4.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSKUNK_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELSKUNK: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -3.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-3.5, -4.0, -4.5], size: [7.0, 6.0, 9.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftLeg",
+                        pivot: [4.0, 2.0, 4.0],
+                        rot: [0.0, -0.7418, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 33.0, pos: [-1.0, -1.0, -3.0], size: [2.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightLeg",
+                        pivot: [-4.0, 2.0, 4.0],
+                        rot: [0.0, 0.7418, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 33.0, pos: [-1.0, -1.0, -3.0], size: [2.0, 2.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leftArm",
+                        pivot: [3.5, 2.0, -3.0],
+                        rot: [0.0, -0.5672, 0.0],
+                        boxes: &[
+                            AmBox { u: 32.0, v: 31.0, pos: [-1.0, -1.0, -3.0], size: [2.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightArm",
+                        pivot: [-3.5, 2.0, -3.0],
+                        rot: [0.0, 0.5672, 0.0],
+                        boxes: &[
+                            AmBox { u: 32.0, v: 31.0, pos: [-1.0, -1.0, -3.0], size: [2.0, 2.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -1.0, 4.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 16.0, pos: [-3.0, -10.0, 0.0], size: [6.0, 12.0, 4.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 21.0, v: 16.0, pos: [-3.0, -10.0, 4.0], size: [6.0, 7.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, 0.0, -5.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 24.0, v: 0.0, pos: [-3.0, -2.0, -3.0], size: [6.0, 4.0, 4.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 21.0, v: 29.0, pos: [-2.0, 0.0, -6.0], size: [4.0, 2.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSOULVULTURE_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELSOULVULTURE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -5.0, 4.0],
+                rot: [-0.3054, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 15.0, pos: [-3.0, -6.0, -9.0], size: [6.0, 6.0, 10.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 26.0, v: 25.0, pos: [-3.5, -6.5, -9.2], size: [7.0, 6.0, 7.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftWing",
+                        pivot: [3.0, -2.0, -7.0],
+                        rot: [1.1345, -1.3265, 0.3491],
+                        boxes: &[
+                            AmBox { u: 36.0, v: 15.0, pos: [-1.0, -1.0, -1.0], size: [7.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, 0.0, 0.0], size: [24.0, 0.0, 14.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightWing",
+                        pivot: [-3.0, -2.0, -7.0],
+                        rot: [1.1345, 1.3265, -0.3491],
+                        boxes: &[
+                            AmBox { u: 36.0, v: 15.0, pos: [-6.0, -1.0, -1.0], size: [7.0, 2.0, 2.0], inflate: 0.0, mirror: true },
+                            AmBox { u: 0.0, v: 0.0, pos: [-23.0, 0.0, 0.0], size: [24.0, 0.0, 14.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "heart",
+                        pivot: [0.0, 0.0, -6.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 15.0, pos: [-1.0, -2.0, -1.0], size: [2.0, 2.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leftLeg",
+                        pivot: [3.0, 0.0, 0.0],
+                        rot: [0.7418, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 6.0, pos: [-1.0, -1.0, -4.0], size: [1.0, 4.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftFoot",
+                                pivot: [0.0, 3.0, -4.0],
+                                rot: [-0.4363, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [-2.0, 0.0, -2.0], size: [3.0, 2.0, 3.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "rightLeg",
+                        pivot: [-3.0, 0.0, 0.0],
+                        rot: [0.7418, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 6.0, pos: [0.0, -1.0, -4.0], size: [1.0, 4.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "rightFoot",
+                                pivot: [0.0, 3.0, -4.0],
+                                rot: [-0.4363, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [-1.0, 0.0, -2.0], size: [3.0, 2.0, 3.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "neck",
+                        pivot: [0.0, -2.5, -10.0],
+                        rot: [0.48, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 17.0, v: 39.0, pos: [-1.5, -1.5, -7.0], size: [3.0, 3.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "head",
+                                pivot: [0.0, -2.5, -6.0],
+                                rot: [-0.1745, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 32.0, pos: [-2.5, -3.0, -5.0], size: [5.0, 4.0, 7.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 23.0, v: 15.0, pos: [-1.5, -2.0, -11.0], size: [3.0, 3.0, 6.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 32.0, v: 39.0, pos: [-1.5, 1.0, -11.0], size: [3.0, 1.0, 2.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSPECTRE_TEX: [f32; 2] = [256.0, 256.0];
+static MODEL_MODELSPECTRE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -0.5, 0.0],
+                rot: [0.0, -0.7854, 0.0],
+                boxes: &[
+                    AmBox { u: 43.0, v: 0.0, pos: [-12.0, -5.5, -12.0], size: [24.0, 6.0, 24.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "spine",
+                        pivot: [0.0, -5.5, 0.0],
+                        rot: [0.0, 0.7854, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, -3.0, -14.0], size: [0.0, 8.0, 42.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail",
+                                pivot: [0.0, 1.0, 28.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 76.0, v: 31.0, pos: [0.0, -6.0, 0.0], size: [0.0, 11.0, 27.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "wing_left_p",
+                        pivot: [12.0, -2.5, -12.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "wing_left",
+                                pivot: [0.0, 0.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 76.0, v: 76.0, pos: [0.0, -1.5, 0.0], size: [26.0, 3.0, 23.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "wing_right_p",
+                        pivot: [-12.0, -2.5, 12.0],
+                        rot: [0.0, 1.5708, 0.0],
+                        boxes: &[],
+                        children: &[
+                            AmPartSpec {
+                                name: "wing_right",
+                                pivot: [0.0, 0.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 51.0, pos: [-26.0, -1.5, 0.0], size: [26.0, 3.0, 23.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSQUIDGRAPPLE_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELSQUIDGRAPPLE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "tentacle",
+                pivot: [0.0, -1.7, 0.0],
+                rot: [-1.5708, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 54.0, v: 60.0, pos: [-3.0, -7.0, -1.3], size: [6.0, 14.0, 3.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSTRADDLEBOARD_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELSTRADDLEBOARD: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, 0.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-6.0, -2.0, -10.0], size: [12.0, 2.0, 26.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "hair_left",
+                        pivot: [6.0, -2.0, 0.0],
+                        rot: [0.0, 0.0, 0.8727],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 29.0, pos: [0.0, -10.0, -2.0], size: [0.0, 10.0, 24.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "hair_right",
+                        pivot: [-6.0, -2.0, 0.0],
+                        rot: [0.0, 0.0, -0.8727],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 29.0, pos: [0.0, -10.0, -2.0], size: [0.0, 10.0, 24.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "spikes",
+                        pivot: [0.0, -1.5, 13.5],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 25.0, v: 29.0, pos: [-4.0, -5.5, -3.5], size: [8.0, 11.0, 7.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "front",
+                        pivot: [0.0, 0.0, -10.0],
+                        rot: [-0.1309, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 48.0, v: 40.0, pos: [-5.0, -2.0, -8.0], size: [10.0, 2.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "spikes_front",
+                                pivot: [0.0, -4.0, -3.5],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [-2.0, -2.0, -2.5], size: [4.0, 4.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSTRADPOLE_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELSTRADPOLE: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -4.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-4.0, -4.0, -4.0], size: [8.0, 8.0, 8.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "hair_left",
+                        pivot: [4.0, -4.0, 0.0],
+                        rot: [0.0, 0.0, 1.1345],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 17.0, pos: [0.0, 0.0, -3.0], size: [9.0, 0.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "hair_right",
+                        pivot: [-4.0, -4.0, 0.0],
+                        rot: [0.0, 0.0, -1.1345],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 17.0, pos: [-9.0, 0.0, -3.0], size: [9.0, 0.0, 8.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 0.0, 4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 24.0, v: 24.0, pos: [0.0, -4.0, 0.0], size: [0.0, 8.0, 14.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSUGARGLIDER_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELSUGARGLIDER: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -2.0, -1.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-2.0, -1.0, -3.0], size: [4.0, 3.0, 7.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftArm",
+                        pivot: [1.0, 1.0, -3.0],
+                        rot: [0.0, 0.0, 0.2094],
+                        boxes: &[
+                            AmBox { u: 12.0, v: 11.0, pos: [-1.0, 0.0, -2.0], size: [6.0, 0.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightArm",
+                        pivot: [-1.0, 1.0, -3.0],
+                        rot: [0.0, 0.0, -0.2094],
+                        boxes: &[
+                            AmBox { u: 12.0, v: 11.0, pos: [-5.0, 0.0, -2.0], size: [6.0, 0.0, 6.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leftLeg",
+                        pivot: [1.0, 1.0, 3.0],
+                        rot: [0.0, 0.0, 0.2094],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 0.0, pos: [-1.0, 0.0, -2.0], size: [6.0, 0.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightLeg",
+                        pivot: [-1.0, 1.0, 3.0],
+                        rot: [0.0, 0.0, -0.2094],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 0.0, pos: [-5.0, 0.0, -2.0], size: [6.0, 0.0, 5.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 0.0, 4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 11.0, pos: [-1.0, -1.0, 0.0], size: [2.0, 2.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, 0.0, -3.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 17.0, v: 18.0, pos: [-2.5, -2.0, -4.0], size: [5.0, 4.0, 4.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 22.0, pos: [-1.5, 0.0, -5.0], size: [3.0, 2.0, 1.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "leftEar",
+                                pivot: [2.2, -1.6, -2.9],
+                                rot: [0.0, -0.6109, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [0.0, -2.0, 0.0], size: [2.0, 2.0, 1.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "rightEar",
+                                pivot: [-2.2, -1.6, -2.9],
+                                rot: [0.0, 0.6109, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [-2.0, -2.0, 0.0], size: [2.0, 2.0, 1.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELSUNBIRD_TEX: [f32; 2] = [256.0, 256.0];
+static MODEL_MODELSUNBIRD: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -13.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 106.0, v: 38.0, pos: [-7.0, -5.0, -11.0], size: [14.0, 12.0, 23.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "neck",
+                        pivot: [0.0, -1.0, -12.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 38.0, pos: [-3.0, -3.0, -12.0], size: [6.0, 6.0, 13.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "head",
+                                pivot: [0.0, 1.0, -13.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [-4.0, -5.0, -7.0], size: [8.0, 8.0, 8.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 12.0, v: 17.0, pos: [-2.0, -2.0, -12.0], size: [4.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                                    AmBox { u: 0.0, v: 0.0, pos: [-1.0, 1.0, -12.0], size: [2.0, 1.0, 1.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "hair",
+                                        pivot: [0.0, -5.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 17.0, pos: [0.0, -8.0, -9.0], size: [0.0, 8.0, 11.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_wing",
+                        pivot: [8.0, -3.0, -8.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 119.0, pos: [-1.0, -3.0, -5.2], size: [15.0, 5.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_wing1",
+                                pivot: [0.0, -1.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 103.0, v: 80.0, pos: [-1.0, 0.0, -8.0], size: [33.0, 0.0, 37.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "left_wing2",
+                                        pivot: [32.0, 0.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 0.0, pos: [0.0, 0.0, -8.0], size: [50.0, 0.0, 37.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_wing",
+                        pivot: [-8.0, -3.0, -8.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 119.0, pos: [-14.0, -3.0, -5.2], size: [15.0, 5.0, 6.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_wing1",
+                                pivot: [0.0, -1.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 103.0, v: 80.0, pos: [-32.0, 0.0, -8.0], size: [33.0, 0.0, 37.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "right_wing2",
+                                        pivot: [-32.0, 0.0, 0.0],
+                                        rot: [0.0, 0.0, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 0.0, pos: [-50.0, 0.0, -8.0], size: [50.0, 0.0, 37.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "tail1",
+                        pivot: [0.0, -5.0, 12.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 80.0, pos: [-23.0, 0.0, 0.0], size: [32.0, 0.0, 38.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail2",
+                                pivot: [-6.0, 0.0, 38.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 38.0, pos: [-16.0, 0.0, 0.0], size: [32.0, 0.0, 41.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_leg",
+                        pivot: [3.0, 8.0, 8.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 58.0, pos: [-2.0, -1.0, -5.0], size: [5.0, 4.0, 8.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_foot",
+                                pivot: [0.5, 3.0, -2.0],
+                                rot: [0.0436, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 22.0, v: 66.0, pos: [-2.0, 0.0, -5.0], size: [4.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_leg",
+                        pivot: [-3.0, 8.0, 8.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 58.0, pos: [-3.0, -1.0, -5.0], size: [5.0, 4.0, 8.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_foot",
+                                pivot: [-0.5, 3.0, -2.0],
+                                rot: [0.0436, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 22.0, v: 66.0, pos: [-2.0, 0.0, -5.0], size: [4.0, 3.0, 5.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELTARANTULAHAWK_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELTARANTULAHAWK: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -15.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 33.0, v: 54.0, pos: [-3.0, -3.0, -5.0], size: [6.0, 6.0, 10.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "wing_left",
+                        pivot: [1.0, -3.0, -3.0],
+                        rot: [0.0, 0.0, -0.1309],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [0.0, 0.0, -1.0], size: [20.0, 0.0, 21.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "wing_right",
+                        pivot: [-1.0, -3.0, -3.0],
+                        rot: [0.0, 0.0, 0.1309],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-20.0, 0.0, -1.0], size: [20.0, 0.0, 21.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legback_left",
+                        pivot: [2.0, 3.0, 3.0],
+                        rot: [0.0, -0.3054, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 41.0, pos: [0.0, -3.0, 0.0], size: [21.0, 15.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legback_right",
+                        pivot: [-2.0, 3.0, 3.0],
+                        rot: [0.0, 0.3054, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 41.0, pos: [-21.0, -3.0, 0.0], size: [21.0, 15.0, 0.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legmid_left",
+                        pivot: [2.0, 3.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 43.0, v: 38.0, pos: [0.0, -3.0, 0.0], size: [19.0, 15.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legmid_right",
+                        pivot: [-2.0, 3.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 43.0, v: 38.0, pos: [-19.0, -3.0, 0.0], size: [19.0, 15.0, 0.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legfront_left",
+                        pivot: [2.0, 3.0, -3.0],
+                        rot: [0.0, 0.2618, 0.0],
+                        boxes: &[
+                            AmBox { u: 41.0, v: 22.0, pos: [0.0, -3.0, 0.0], size: [19.0, 15.0, 0.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "legfront_right",
+                        pivot: [-2.0, 3.0, -3.0],
+                        rot: [0.0, -0.2618, 0.0],
+                        boxes: &[
+                            AmBox { u: 41.0, v: 22.0, pos: [-19.0, -3.0, 0.0], size: [19.0, 15.0, 0.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, 0.0, -5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 57.0, pos: [-4.0, -2.0, -4.0], size: [8.0, 7.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "fang_left",
+                                pivot: [1.0, 4.5, -3.3],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 22.0, pos: [-1.0, -1.0, -1.0], size: [3.0, 4.0, 1.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "fang_right",
+                                pivot: [-1.0, 4.5, -3.3],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 22.0, pos: [-2.0, -1.0, -1.0], size: [3.0, 4.0, 1.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "antenna_left",
+                                pivot: [1.0, -2.0, -4.0],
+                                rot: [0.0, -0.3927, -0.3491],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [0.0, 0.0, -8.0], size: [0.0, 11.0, 8.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "antenna_right",
+                                pivot: [-1.0, -2.0, -4.0],
+                                rot: [0.0, 0.3927, 0.3491],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 0.0, pos: [0.0, 0.0, -8.0], size: [0.0, 11.0, 8.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "abdomen",
+                        pivot: [0.0, -2.0, 5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 22.0, pos: [-4.0, 0.0, 0.0], size: [8.0, 6.0, 12.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "stinger",
+                                pivot: [0.0, 3.0, 12.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 9.0, v: 0.0, pos: [0.0, 0.0, 0.0], size: [0.0, 1.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELTERRAPIN_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELTERRAPIN: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -2.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 14.0, pos: [-3.5, -1.0, -4.0], size: [7.0, 2.0, 8.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -1.3, -5.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 25.0, pos: [-1.5, -1.5, -4.0], size: [3.0, 3.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, 0.5, 4.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 28.0, v: 26.0, pos: [-0.5, -0.5, 0.0], size: [1.0, 1.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "shell",
+                        pivot: [0.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-4.5, -3.0, -5.0], size: [9.0, 3.0, 10.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_arm",
+                        pivot: [4.0, 0.0, -3.6],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -1.0, -1.0], size: [2.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_hand",
+                                pivot: [0.0, 2.0, -1.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 28.0, v: 22.0, pos: [-1.0, -0.01, -2.0], size: [3.0, 0.0, 3.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_arm",
+                        pivot: [-4.0, 0.0, -3.6],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-1.0, -1.0, -1.0], size: [2.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_hand",
+                                pivot: [0.0, 2.0, -1.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 28.0, v: 22.0, pos: [-2.0, 0.0, -2.0], size: [3.0, 0.0, 3.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_leg",
+                        pivot: [4.0, 0.0, 4.4],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 17.0, v: 25.0, pos: [-1.0, -1.0, -2.0], size: [2.0, 3.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_foot",
+                                pivot: [0.0, 2.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 23.0, v: 14.0, pos: [-1.0, -0.01, -5.0], size: [3.0, 0.0, 5.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_leg",
+                        pivot: [-4.0, 0.0, 4.4],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 17.0, v: 25.0, pos: [-1.0, -1.0, -2.0], size: [2.0, 3.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_foot",
+                                pivot: [0.0, 2.0, 0.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 23.0, v: 14.0, pos: [-2.0, 0.0, -4.0], size: [3.0, 0.0, 5.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELTOUCAN_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELTOUCAN: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -4.3, 0.6],
+                rot: [-0.3491, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-2.0, -3.0, -5.0], size: [4.0, 4.0, 7.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "tail",
+                        pivot: [0.0, -2.0, 2.0],
+                        rot: [0.3927, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 18.0, v: 7.0, pos: [-1.5, -1.0, 0.0], size: [3.0, 2.0, 5.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "left_wing",
+                        pivot: [2.0, -2.0, -3.0],
+                        rot: [0.1309, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 11.0, v: 16.0, pos: [0.0, -1.0, -1.0], size: [1.0, 4.0, 6.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "left_wingtip",
+                                pivot: [0.3, 0.1, 3.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 20.0, v: 21.0, pos: [0.0, -1.0, -1.0], size: [0.0, 3.0, 6.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "right_wing",
+                        pivot: [-2.0, -2.0, -3.0],
+                        rot: [0.1309, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 11.0, v: 16.0, pos: [-1.0, -1.0, -1.0], size: [1.0, 4.0, 6.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "right_wingtip",
+                                pivot: [-0.3, 0.1, 3.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 20.0, v: 21.0, pos: [0.0, -1.0, -1.0], size: [0.0, 3.0, 6.0], inflate: 0.0, mirror: true },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                    AmPartSpec {
+                        name: "left_leg",
+                        pivot: [1.5, 1.0, 1.0],
+                        rot: [0.3491, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -2.0], size: [1.0, 3.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "right_leg",
+                        pivot: [-1.5, 1.0, 1.0],
+                        rot: [0.3491, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-0.5, 0.0, -2.0], size: [1.0, 3.0, 2.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, -2.0, -4.0],
+                        rot: [0.48, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 24.0, pos: [-1.5, -4.0, -2.0], size: [3.0, 5.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "beak",
+                                pivot: [0.0, -4.0, -1.8],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 12.0, pos: [-1.0, 0.0, -6.0], size: [2.0, 3.0, 6.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELTRIOPS_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELTRIOPS: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "body",
+                pivot: [0.0, -2.0, -2.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-3.5, -1.1, -3.5], size: [7.0, 3.0, 7.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "leftAntenna",
+                        pivot: [3.5, 2.0, -2.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 21.0, pos: [-1.0, -1.0, 0.0], size: [4.0, 1.0, 3.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightAntenna",
+                        pivot: [-3.5, 2.0, -2.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 15.0, v: 21.0, pos: [-3.0, -1.0, 0.0], size: [4.0, 1.0, 3.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "leftLegs",
+                        pivot: [0.0, 1.9, 0.0],
+                        rot: [0.0, 0.0, 0.0873],
+                        boxes: &[
+                            AmBox { u: 22.0, v: 0.0, pos: [0.0, 0.0, -2.0], size: [3.0, 0.0, 4.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "rightLegs",
+                        pivot: [0.0, 1.9, 0.0],
+                        rot: [0.0, 0.0, -0.0873],
+                        boxes: &[
+                            AmBox { u: 22.0, v: 0.0, pos: [-3.0, 0.0, -2.0], size: [3.0, 0.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "tail1",
+                        pivot: [0.0, 1.0, 2.3],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 18.0, pos: [-1.5, -1.0, -0.8], size: [3.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 22.0, v: 11.0, pos: [1.5, 1.0, -0.8], size: [2.0, 0.0, 4.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 22.0, v: 11.0, pos: [-3.5, 1.0, -0.8], size: [2.0, 0.0, 4.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "tail2",
+                                pivot: [0.0, 0.2, 3.2],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 11.0, v: 14.0, pos: [-1.5, -1.2, 0.0], size: [3.0, 2.0, 4.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[
+                                    AmPartSpec {
+                                        name: "leftTailFlipper",
+                                        pivot: [0.7, -1.0, 4.8],
+                                        rot: [0.2618, 0.2618, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 11.0, pos: [0.0, 0.0, -1.0], size: [1.0, 0.0, 6.0], inflate: 0.0, mirror: false },
+                                        ],
+                                        children: &[],
+                                    },
+                                    AmPartSpec {
+                                        name: "rightTailFlipper",
+                                        pivot: [-0.7, -1.0, 4.8],
+                                        rot: [0.2618, -0.2618, 0.0],
+                                        boxes: &[
+                                            AmBox { u: 0.0, v: 11.0, pos: [-1.0, 0.0, -1.0], size: [1.0, 0.0, 6.0], inflate: 0.0, mirror: true },
+                                        ],
+                                        children: &[],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELUNDERMINERDWARF_TEX: [f32; 2] = [128.0, 128.0];
+static MODEL_MODELUNDERMINERDWARF: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "body",
+        pivot: [0.0, 12.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[
+            AmBox { u: 0.0, v: 36.0, pos: [-5.0, -10.0, -3.0], size: [10.0, 11.0, 6.0], inflate: 0.0, mirror: false },
+        ],
+        children: &[
+            AmPartSpec {
+                name: "head",
+                pivot: [0.0, -10.02, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 30.0, v: 24.0, pos: [-5.0, -8.0, -5.0], size: [10.0, 8.0, 9.0], inflate: 0.0, mirror: false },
+                    AmBox { u: 0.0, v: 15.0, pos: [-5.0, -8.0, -5.0], size: [10.0, 8.0, 9.0], inflate: 0.1, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "helmet",
+                        pivot: [0.0, 0.0, 0.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-6.0, -10.0, -5.5], size: [12.0, 4.0, 10.0], inflate: 0.1, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "beard",
+                        pivot: [0.0, 0.1, -4.1],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 54.0, pos: [-5.0, 0.0, -1.0], size: [10.0, 9.0, 2.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                ],
+            },
+            AmPartSpec {
+                name: "leftArm",
+                pivot: [7.0, -9.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 45.0, v: 0.0, pos: [-2.0, -1.0, -2.5], size: [4.0, 13.0, 5.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "rightArm",
+                pivot: [-7.0, -9.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 45.0, v: 0.0, pos: [-2.0, -1.0, -2.5], size: [4.0, 13.0, 5.0], inflate: 0.0, mirror: true },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "leftLeg",
+                pivot: [2.0, 2.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 33.0, v: 42.0, pos: [-2.0, -1.0, -3.0], size: [5.0, 11.0, 6.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "rightLeg",
+                pivot: [-2.0, 2.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 33.0, v: 42.0, pos: [-3.0, -1.0, -3.0], size: [5.0, 11.0, 6.0], inflate: 0.0, mirror: true },
+                ],
+                children: &[],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELVOIDWORM_TEX: [f32; 2] = [256.0, 256.0];
+static MODEL_MODELVOIDWORM: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "neck",
+                pivot: [0.0, -10.0, 20.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 53.0, pos: [-10.0, -10.0, -28.0], size: [20.0, 20.0, 28.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[
+                    AmPartSpec {
+                        name: "topfrills_left",
+                        pivot: [10.0, -10.0, -20.0],
+                        rot: [0.0, 0.0, 0.7854],
+                        boxes: &[
+                            AmBox { u: 71.0, v: 76.0, pos: [0.0, -9.0, -7.0], size: [0.0, 9.0, 26.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "topfrills_right",
+                        pivot: [-10.0, -10.0, -20.0],
+                        rot: [0.0, 0.0, -0.7854],
+                        boxes: &[
+                            AmBox { u: 71.0, v: 76.0, pos: [0.0, -9.0, -7.0], size: [0.0, 9.0, 26.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "bottomfrills_left",
+                        pivot: [10.0, 10.0, -20.0],
+                        rot: [0.0, 0.0, 2.3562],
+                        boxes: &[
+                            AmBox { u: 71.0, v: 76.0, pos: [0.0, -9.0, -7.0], size: [0.0, 9.0, 26.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "bottomfrills_right",
+                        pivot: [-10.0, 10.0, -20.0],
+                        rot: [0.0, 0.0, -2.3562],
+                        boxes: &[
+                            AmBox { u: 71.0, v: 76.0, pos: [0.0, -9.0, -7.0], size: [0.0, 9.0, 26.0], inflate: 0.0, mirror: true },
+                        ],
+                        children: &[],
+                    },
+                    AmPartSpec {
+                        name: "head",
+                        pivot: [0.0, 0.0, -28.0],
+                        rot: [0.0, 0.0, 0.0],
+                        boxes: &[
+                            AmBox { u: 0.0, v: 0.0, pos: [-17.0, -17.0, -18.0], size: [34.0, 34.0, 18.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 25.0, v: 102.0, pos: [17.0, -5.0, -14.0], size: [2.0, 10.0, 10.0], inflate: 0.0, mirror: false },
+                            AmBox { u: 0.0, v: 102.0, pos: [-19.0, -5.0, -14.0], size: [2.0, 10.0, 10.0], inflate: 0.0, mirror: false },
+                        ],
+                        children: &[
+                            AmPartSpec {
+                                name: "eye_bottom_r1",
+                                pivot: [0.0, 18.0, -9.0],
+                                rot: [0.0, 0.0, 1.5708],
+                                boxes: &[
+                                    AmBox { u: 0.0, v: 53.0, pos: [-1.0, -5.0, -5.0], size: [2.0, 10.0, 10.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "eye_top_r1",
+                                pivot: [0.0, -18.0, -9.0],
+                                rot: [0.0, 0.0, 1.5708],
+                                boxes: &[
+                                    AmBox { u: 69.0, v: 54.0, pos: [-1.0, -5.0, -5.0], size: [2.0, 10.0, 10.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "topjaw",
+                                pivot: [0.0, 3.0, -18.0],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 98.0, v: 64.0, pos: [-5.0, -10.0, -16.0], size: [10.0, 10.0, 16.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                            AmPartSpec {
+                                name: "bottomjaw",
+                                pivot: [0.0, -3.0, -17.9],
+                                rot: [0.0, 0.0, 0.0],
+                                boxes: &[
+                                    AmBox { u: 89.0, v: 37.0, pos: [-5.0, 0.0, -16.0], size: [10.0, 10.0, 16.0], inflate: 0.0, mirror: false },
+                                ],
+                                children: &[],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+static MODEL_MODELVOIDWORMSHOT_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MODELVOIDWORMSHOT: &[AmPartSpec] = &[
+    AmPartSpec {
+        name: "root",
+        pivot: [0.0, 24.0, 0.0],
+        rot: [0.0, 0.0, 0.0],
+        boxes: &[],
+        children: &[
+            AmPartSpec {
+                name: "glass",
+                pivot: [0.0, -5.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 21.0, pos: [-4.0, -4.0, -4.0], size: [8.0, 8.0, 8.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+            AmPartSpec {
+                name: "cube",
+                pivot: [0.0, -5.0, 0.0],
+                rot: [0.0, 0.0, 0.0],
+                boxes: &[
+                    AmBox { u: 0.0, v: 0.0, pos: [-5.0, -5.0, -5.0], size: [10.0, 10.0, 10.0], inflate: 0.0, mirror: false },
+                ],
+                children: &[],
+            },
+        ],
+    },
+];
+
+pub fn is_pack3_citadel_type(id: &str) -> bool {
+    matches!(id,
+        "alexsmobs:alligator_snapping_turtle"
+            | "alexsmobs:anaconda"
+            | "alexsmobs:banana_slug"
+            | "alexsmobs:bone_serpent"
+            | "alexsmobs:cachalot_echo"
+            | "alexsmobs:caiman"
+            | "alexsmobs:catfish"
+            | "alexsmobs:centipede_body"
+            | "alexsmobs:centipede_head"
+            | "alexsmobs:centipede_tail"
+            | "alexsmobs:cockroach_egg"
+            | "alexsmobs:comb_jelly"
+            | "alexsmobs:cosmaw"
+            | "alexsmobs:cosmic_cod"
+            | "alexsmobs:devils_hole_pupfish"
+            | "alexsmobs:dropbear"
+            | "alexsmobs:emu_egg"
+            | "alexsmobs:endergrade"
+            | "alexsmobs:enderiophage_rocket"
+            | "alexsmobs:fart"
+            | "alexsmobs:flutter"
+            | "alexsmobs:flying_fish"
+            | "alexsmobs:giant_squid"
+            | "alexsmobs:gust"
+            | "alexsmobs:hammerhead_shark"
+            | "alexsmobs:hemolymph"
+            | "alexsmobs:hummingbird"
+            | "alexsmobs:ice_shard"
+            | "alexsmobs:komodo_dragon"
+            | "alexsmobs:laviathan"
+            | "alexsmobs:leafcutter_ant"
+            | "alexsmobs:lobster"
+            | "alexsmobs:maned_wolf"
+            | "alexsmobs:mantis_shrimp"
+            | "alexsmobs:mimic_octopus"
+            | "alexsmobs:mimicube"
+            | "alexsmobs:mud_ball"
+            | "alexsmobs:mudskipper"
+            | "alexsmobs:mungus"
+            | "alexsmobs:murmur"
+            | "alexsmobs:murmur_head"
+            | "alexsmobs:platypus"
+            | "alexsmobs:pollen_ball"
+            | "alexsmobs:rain_frog"
+            | "alexsmobs:rocky_roller"
+            | "alexsmobs:sand_shot"
+            | "alexsmobs:seagull"
+            | "alexsmobs:seal"
+            | "alexsmobs:shark_tooth_arrow"
+            | "alexsmobs:skreecher"
+            | "alexsmobs:skunk"
+            | "alexsmobs:soul_vulture"
+            | "alexsmobs:spectre"
+            | "alexsmobs:squid_grapple"
+            | "alexsmobs:straddleboard"
+            | "alexsmobs:stradpole"
+            | "alexsmobs:sugar_glider"
+            | "alexsmobs:sunbird"
+            | "alexsmobs:tarantula_hawk"
+            | "alexsmobs:tendon_segment"
+            | "alexsmobs:terrapin"
+            | "alexsmobs:tossed_item"
+            | "alexsmobs:toucan"
+            | "alexsmobs:triops"
+            | "alexsmobs:underminer"
+            | "alexsmobs:vine_lasso"
+            | "alexsmobs:void_portal"
+            | "alexsmobs:void_worm"
+            | "alexsmobs:void_worm_shot"
+    )
+}
+
+pub fn override_dimensions_pack3(id: &str) -> Option<(f64, f64, f64)> {
+    match id {
+        "alexsmobs:alligator_snapping_turtle" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:anaconda" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:banana_slug" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:bone_serpent" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:cachalot_echo" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:caiman" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:catfish" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:centipede_body" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:centipede_head" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:centipede_tail" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:cockroach_egg" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:comb_jelly" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:cosmaw" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:cosmic_cod" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:devils_hole_pupfish" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:dropbear" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:emu_egg" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:endergrade" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:enderiophage_rocket" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:fart" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:flutter" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:flying_fish" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:giant_squid" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:gust" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:hammerhead_shark" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:hemolymph" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:hummingbird" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:ice_shard" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:komodo_dragon" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:laviathan" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:leafcutter_ant" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:lobster" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:maned_wolf" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:mantis_shrimp" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:mimic_octopus" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:mimicube" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:mud_ball" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:mudskipper" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:mungus" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:murmur" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:murmur_head" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:platypus" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:pollen_ball" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:rain_frog" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:rocky_roller" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:sand_shot" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:seagull" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:seal" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:shark_tooth_arrow" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:skreecher" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:skunk" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:soul_vulture" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:spectre" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:squid_grapple" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:straddleboard" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:stradpole" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:sugar_glider" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:sunbird" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:tarantula_hawk" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:tendon_segment" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:terrapin" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:tossed_item" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:toucan" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:triops" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:underminer" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:vine_lasso" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:void_portal" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:void_worm" => Some((0.8, 0.8, 0.68)),
+        "alexsmobs:void_worm_shot" => Some((0.8, 0.8, 0.68)),
+        _ => None,
+    }
+}
+
+pub fn model(id: &str) -> Option<Arc<Part>> {
+    static CACHE: OnceLock<HashMap<&'static str, Arc<Part>>> = OnceLock::new();
+    let map = CACHE.get_or_init(|| {
+        let mut m: HashMap<&'static str, Arc<Part>> = HashMap::new();
+        m.insert("alexsmobs:alligator_snapping_turtle", Arc::new(build_am_root(MODEL_MODELALLIGATORSNAPPINGTURTLE, MODEL_MODELALLIGATORSNAPPINGTURTLE_TEX)));
+        m.insert("alexsmobs:anaconda", Arc::new(build_am_root(MODEL_MODELANACONDA, MODEL_MODELANACONDA_TEX)));
+        m.insert("alexsmobs:banana_slug", Arc::new(build_am_root(MODEL_MODELBANANASLUG, MODEL_MODELBANANASLUG_TEX)));
+        m.insert("alexsmobs:bone_serpent", Arc::new(build_am_root(MODEL_MODELBONESERPENTHEAD, MODEL_MODELBONESERPENTHEAD_TEX)));
+        m.insert("alexsmobs:cachalot_echo", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:caiman", Arc::new(build_am_root(MODEL_MODELCAIMAN, MODEL_MODELCAIMAN_TEX)));
+        m.insert("alexsmobs:catfish", Arc::new(build_am_root(MODEL_MODELCATFISHLARGE, MODEL_MODELCATFISHLARGE_TEX)));
+        m.insert("alexsmobs:centipede_body", Arc::new(build_am_root(MODEL_MODELCAVECENTIPEDE, MODEL_MODELCAVECENTIPEDE_TEX)));
+        m.insert("alexsmobs:centipede_head", Arc::new(build_am_root(MODEL_MODELCAVECENTIPEDE, MODEL_MODELCAVECENTIPEDE_TEX)));
+        m.insert("alexsmobs:centipede_tail", Arc::new(build_am_root(MODEL_MODELCAVECENTIPEDE, MODEL_MODELCAVECENTIPEDE_TEX)));
+        m.insert("alexsmobs:cockroach_egg", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:comb_jelly", Arc::new(build_am_root(MODEL_MODELCOMBJELLY, MODEL_MODELCOMBJELLY_TEX)));
+        m.insert("alexsmobs:cosmaw", Arc::new(build_am_root(MODEL_MODELCOSMAW, MODEL_MODELCOSMAW_TEX)));
+        m.insert("alexsmobs:cosmic_cod", Arc::new(build_am_root(MODEL_MODELCOSMICCOD, MODEL_MODELCOSMICCOD_TEX)));
+        m.insert("alexsmobs:devils_hole_pupfish", Arc::new(build_am_root(MODEL_MODELDEVILSHOLEPUPFISH, MODEL_MODELDEVILSHOLEPUPFISH_TEX)));
+        m.insert("alexsmobs:dropbear", Arc::new(build_am_root(MODEL_MODELDROPBEAR, MODEL_MODELDROPBEAR_TEX)));
+        m.insert("alexsmobs:emu_egg", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:endergrade", Arc::new(build_am_root(MODEL_MODELENDERGRADE, MODEL_MODELENDERGRADE_TEX)));
+        m.insert("alexsmobs:enderiophage_rocket", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:fart", Arc::new(build_am_root(MODEL_MODELFART, MODEL_MODELFART_TEX)));
+        m.insert("alexsmobs:flutter", Arc::new(build_am_root(MODEL_MODELFLUTTER, MODEL_MODELFLUTTER_TEX)));
+        m.insert("alexsmobs:flying_fish", Arc::new(build_am_root(MODEL_MODELFLYINGFISH, MODEL_MODELFLYINGFISH_TEX)));
+        m.insert("alexsmobs:giant_squid", Arc::new(build_am_root(MODEL_MODELGIANTSQUID, MODEL_MODELGIANTSQUID_TEX)));
+        m.insert("alexsmobs:gust", Arc::new(build_am_root(MODEL_MODELGUSTER, MODEL_MODELGUSTER_TEX)));
+        m.insert("alexsmobs:hammerhead_shark", Arc::new(build_am_root(MODEL_MODELHAMMERHEADSHARK, MODEL_MODELHAMMERHEADSHARK_TEX)));
+        m.insert("alexsmobs:hemolymph", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:hummingbird", Arc::new(build_am_root(MODEL_MODELHUMMINGBIRD, MODEL_MODELHUMMINGBIRD_TEX)));
+        m.insert("alexsmobs:ice_shard", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:komodo_dragon", Arc::new(build_am_root(MODEL_MODELKOMODODRAGON, MODEL_MODELKOMODODRAGON_TEX)));
+        m.insert("alexsmobs:laviathan", Arc::new(build_am_root(MODEL_MODELLAVIATHAN, MODEL_MODELLAVIATHAN_TEX)));
+        m.insert("alexsmobs:leafcutter_ant", Arc::new(build_am_root(MODEL_MODELLEAFCUTTERANT, MODEL_MODELLEAFCUTTERANT_TEX)));
+        m.insert("alexsmobs:lobster", Arc::new(build_am_root(MODEL_MODELLOBSTER, MODEL_MODELLOBSTER_TEX)));
+        m.insert("alexsmobs:maned_wolf", Arc::new(build_am_root(MODEL_MODELMANEDWOLF, MODEL_MODELMANEDWOLF_TEX)));
+        m.insert("alexsmobs:mantis_shrimp", Arc::new(build_am_root(MODEL_MODELMANTISSHRIMP, MODEL_MODELMANTISSHRIMP_TEX)));
+        m.insert("alexsmobs:mimic_octopus", Arc::new(build_am_root(MODEL_MODELMIMICOCTOPUS, MODEL_MODELMIMICOCTOPUS_TEX)));
+        m.insert("alexsmobs:mimicube", Arc::new(build_am_root(MODEL_MODELMIMICUBE, MODEL_MODELMIMICUBE_TEX)));
+        m.insert("alexsmobs:mud_ball", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:mudskipper", Arc::new(build_am_root(MODEL_MODELMUDSKIPPER, MODEL_MODELMUDSKIPPER_TEX)));
+        m.insert("alexsmobs:mungus", Arc::new(build_am_root(MODEL_MODELMUNGUS, MODEL_MODELMUNGUS_TEX)));
+        m.insert("alexsmobs:murmur", Arc::new(build_am_root(MODEL_MODELMURMURBODY, MODEL_MODELMURMURBODY_TEX)));
+        m.insert("alexsmobs:murmur_head", Arc::new(build_am_root(MODEL_MODELMURMURHEAD, MODEL_MODELMURMURHEAD_TEX)));
+        m.insert("alexsmobs:platypus", Arc::new(build_am_root(MODEL_MODELPLATYPUS, MODEL_MODELPLATYPUS_TEX)));
+        m.insert("alexsmobs:pollen_ball", Arc::new(build_am_root(MODEL_MODELPOLLENBALL, MODEL_MODELPOLLENBALL_TEX)));
+        m.insert("alexsmobs:rain_frog", Arc::new(build_am_root(MODEL_MODELRAINFROG, MODEL_MODELRAINFROG_TEX)));
+        m.insert("alexsmobs:rocky_roller", Arc::new(build_am_root(MODEL_MODELROCKYROLLER, MODEL_MODELROCKYROLLER_TEX)));
+        m.insert("alexsmobs:sand_shot", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:seagull", Arc::new(build_am_root(MODEL_MODELSEAGULL, MODEL_MODELSEAGULL_TEX)));
+        m.insert("alexsmobs:seal", Arc::new(build_am_root(MODEL_MODELSEAL, MODEL_MODELSEAL_TEX)));
+        m.insert("alexsmobs:shark_tooth_arrow", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:skreecher", Arc::new(build_am_root(MODEL_MODELSKREECHER, MODEL_MODELSKREECHER_TEX)));
+        m.insert("alexsmobs:skunk", Arc::new(build_am_root(MODEL_MODELSKUNK, MODEL_MODELSKUNK_TEX)));
+        m.insert("alexsmobs:soul_vulture", Arc::new(build_am_root(MODEL_MODELSOULVULTURE, MODEL_MODELSOULVULTURE_TEX)));
+        m.insert("alexsmobs:spectre", Arc::new(build_am_root(MODEL_MODELSPECTRE, MODEL_MODELSPECTRE_TEX)));
+        m.insert("alexsmobs:squid_grapple", Arc::new(build_am_root(MODEL_MODELSQUIDGRAPPLE, MODEL_MODELSQUIDGRAPPLE_TEX)));
+        m.insert("alexsmobs:straddleboard", Arc::new(build_am_root(MODEL_MODELSTRADDLEBOARD, MODEL_MODELSTRADDLEBOARD_TEX)));
+        m.insert("alexsmobs:stradpole", Arc::new(build_am_root(MODEL_MODELSTRADPOLE, MODEL_MODELSTRADPOLE_TEX)));
+        m.insert("alexsmobs:sugar_glider", Arc::new(build_am_root(MODEL_MODELSUGARGLIDER, MODEL_MODELSUGARGLIDER_TEX)));
+        m.insert("alexsmobs:sunbird", Arc::new(build_am_root(MODEL_MODELSUNBIRD, MODEL_MODELSUNBIRD_TEX)));
+        m.insert("alexsmobs:tarantula_hawk", Arc::new(build_am_root(MODEL_MODELTARANTULAHAWK, MODEL_MODELTARANTULAHAWK_TEX)));
+        m.insert("alexsmobs:tendon_segment", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:terrapin", Arc::new(build_am_root(MODEL_MODELTERRAPIN, MODEL_MODELTERRAPIN_TEX)));
+        m.insert("alexsmobs:tossed_item", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:toucan", Arc::new(build_am_root(MODEL_MODELTOUCAN, MODEL_MODELTOUCAN_TEX)));
+        m.insert("alexsmobs:triops", Arc::new(build_am_root(MODEL_MODELTRIOPS, MODEL_MODELTRIOPS_TEX)));
+        m.insert("alexsmobs:underminer", Arc::new(build_am_root(MODEL_MODELUNDERMINERDWARF, MODEL_MODELUNDERMINERDWARF_TEX)));
+        m.insert("alexsmobs:vine_lasso", Arc::new(build_am_root(CUBE_8_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:void_portal", Arc::new(build_am_root(CUBE_16_FLAT_SPEC, [16.0, 16.0])));
+        m.insert("alexsmobs:void_worm", Arc::new(build_am_root(MODEL_MODELVOIDWORM, MODEL_MODELVOIDWORM_TEX)));
+        m.insert("alexsmobs:void_worm_shot", Arc::new(build_am_root(MODEL_MODELVOIDWORMSHOT, MODEL_MODELVOIDWORMSHOT_TEX)));
+        m
+    });
+    map.get(id).cloned()
+}
+
+pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
+    match m.kind.id.as_str() {
+        "alexsmobs:alligator_snapping_turtle" => Some(("alexsmobs:alligator_snapping_turtle", "alexsmobs:entity/alligator_snapping_turtle")),
+        "alexsmobs:anaconda" => Some(("alexsmobs:anaconda", "alexsmobs:entity/anaconda")),
+        "alexsmobs:banana_slug" => Some(("alexsmobs:banana_slug", "alexsmobs:entity/banana_slug/banana_slug_0")),
+        "alexsmobs:bone_serpent" => Some(("alexsmobs:bone_serpent", "alexsmobs:entity/bone_serpent_head")),
+        "alexsmobs:cachalot_echo" => Some(("alexsmobs:cachalot_echo", "alexsmobs:entity/cachalot/cachalot_whale")),
+        "alexsmobs:caiman" => Some(("alexsmobs:caiman", "alexsmobs:entity/caiman")),
+        "alexsmobs:catfish" => Some(("alexsmobs:catfish", "alexsmobs:entity/catfish_large")),
+        "alexsmobs:centipede_body" => Some(("alexsmobs:centipede_body", "alexsmobs:entity/cave_centipede")),
+        "alexsmobs:centipede_head" => Some(("alexsmobs:centipede_head", "alexsmobs:entity/cave_centipede")),
+        "alexsmobs:centipede_tail" => Some(("alexsmobs:centipede_tail", "alexsmobs:entity/cave_centipede")),
+        "alexsmobs:cockroach_egg" => Some(("alexsmobs:cockroach_egg", "alexsmobs:item/cockroach_ootheca")),
+        "alexsmobs:comb_jelly" => Some(("alexsmobs:comb_jelly", "alexsmobs:entity/comb_jelly_blue")),
+        "alexsmobs:cosmaw" => Some(("alexsmobs:cosmaw", "alexsmobs:entity/cosmaw")),
+        "alexsmobs:cosmic_cod" => Some(("alexsmobs:cosmic_cod", "alexsmobs:entity/cosmic_cod")),
+        "alexsmobs:devils_hole_pupfish" => Some(("alexsmobs:devils_hole_pupfish", "alexsmobs:entity/devils_hole_pupfish")),
+        "alexsmobs:dropbear" => Some(("alexsmobs:dropbear", "alexsmobs:entity/dropbear")),
+        "alexsmobs:emu_egg" => Some(("alexsmobs:emu_egg", "alexsmobs:item/emu_egg")),
+        "alexsmobs:endergrade" => Some(("alexsmobs:endergrade", "alexsmobs:entity/endergrade")),
+        "alexsmobs:enderiophage_rocket" => Some(("alexsmobs:enderiophage_rocket", "alexsmobs:item/enderiophage_rocket")),
+        "alexsmobs:fart" => Some(("alexsmobs:fart", "alexsmobs:entity/fart")),
+        "alexsmobs:flutter" => Some(("alexsmobs:flutter", "alexsmobs:entity/flutter")),
+        "alexsmobs:flying_fish" => Some(("alexsmobs:flying_fish", "alexsmobs:entity/flying_fish_0")),
+        "alexsmobs:giant_squid" => Some(("alexsmobs:giant_squid", "alexsmobs:entity/giant_squid")),
+        "alexsmobs:gust" => Some(("alexsmobs:gust", "alexsmobs:entity/guster")),
+        "alexsmobs:hammerhead_shark" => Some(("alexsmobs:hammerhead_shark", "alexsmobs:entity/hammerhead_shark")),
+        "alexsmobs:hemolymph" => Some(("alexsmobs:hemolymph", "alexsmobs:entity/hemolymph")),
+        "alexsmobs:hummingbird" => Some(("alexsmobs:hummingbird", "alexsmobs:entity/hummingbird_0")),
+        "alexsmobs:ice_shard" => Some(("alexsmobs:ice_shard", "alexsmobs:entity/ice_shard")),
+        "alexsmobs:komodo_dragon" => Some(("alexsmobs:komodo_dragon", "alexsmobs:entity/komodo_dragon")),
+        "alexsmobs:laviathan" => Some(("alexsmobs:laviathan", "alexsmobs:entity/laviathan")),
+        "alexsmobs:leafcutter_ant" => Some(("alexsmobs:leafcutter_ant", "alexsmobs:entity/leafcutter_ant")),
+        "alexsmobs:lobster" => Some(("alexsmobs:lobster", "alexsmobs:entity/lobster_red")),
+        "alexsmobs:maned_wolf" => Some(("alexsmobs:maned_wolf", "alexsmobs:entity/maned_wolf")),
+        "alexsmobs:mantis_shrimp" => Some(("alexsmobs:mantis_shrimp", "alexsmobs:entity/mantis_shrimp_0")),
+        "alexsmobs:mimic_octopus" => Some(("alexsmobs:mimic_octopus", "alexsmobs:entity/mimic_octopus")),
+        "alexsmobs:mimicube" => Some(("alexsmobs:mimicube", "alexsmobs:entity/mimicube")),
+        "alexsmobs:mud_ball" => Some(("alexsmobs:mud_ball", "alexsmobs:entity/mud_ball")),
+        "alexsmobs:mudskipper" => Some(("alexsmobs:mudskipper", "alexsmobs:entity/mudskipper")),
+        "alexsmobs:mungus" => Some(("alexsmobs:mungus", "alexsmobs:entity/mungus")),
+        "alexsmobs:murmur" => Some(("alexsmobs:murmur", "alexsmobs:entity/murmur")),
+        "alexsmobs:murmur_head" => Some(("alexsmobs:murmur_head", "alexsmobs:entity/murmur")),
+        "alexsmobs:platypus" => Some(("alexsmobs:platypus", "alexsmobs:entity/platypus")),
+        "alexsmobs:pollen_ball" => Some(("alexsmobs:pollen_ball", "alexsmobs:entity/pollen_ball")),
+        "alexsmobs:rain_frog" => Some(("alexsmobs:rain_frog", "alexsmobs:entity/rain_frog_0")),
+        "alexsmobs:rocky_roller" => Some(("alexsmobs:rocky_roller", "alexsmobs:entity/rocky_roller")),
+        "alexsmobs:sand_shot" => Some(("alexsmobs:sand_shot", "alexsmobs:entity/sand_shot")),
+        "alexsmobs:seagull" => Some(("alexsmobs:seagull", "alexsmobs:entity/seagull")),
+        "alexsmobs:seal" => Some(("alexsmobs:seal", "alexsmobs:entity/seal/seal_arctic_0")),
+        "alexsmobs:shark_tooth_arrow" => Some(("alexsmobs:shark_tooth_arrow", "alexsmobs:entity/shark_tooth_arrow")),
+        "alexsmobs:skreecher" => Some(("alexsmobs:skreecher", "alexsmobs:entity/skreecher")),
+        "alexsmobs:skunk" => Some(("alexsmobs:skunk", "alexsmobs:entity/skunk")),
+        "alexsmobs:soul_vulture" => Some(("alexsmobs:soul_vulture", "alexsmobs:entity/soul_vulture/soul_vulture")),
+        "alexsmobs:spectre" => Some(("alexsmobs:spectre", "alexsmobs:entity/spectre")),
+        "alexsmobs:squid_grapple" => Some(("alexsmobs:squid_grapple", "alexsmobs:entity/squid_grapple")),
+        "alexsmobs:straddleboard" => Some(("alexsmobs:straddleboard", "alexsmobs:entity/straddleboard")),
+        "alexsmobs:stradpole" => Some(("alexsmobs:stradpole", "alexsmobs:entity/stradpole")),
+        "alexsmobs:sugar_glider" => Some(("alexsmobs:sugar_glider", "alexsmobs:entity/sugar_glider")),
+        "alexsmobs:sunbird" => Some(("alexsmobs:sunbird", "alexsmobs:entity/sunbird")),
+        "alexsmobs:tarantula_hawk" => Some(("alexsmobs:tarantula_hawk", "alexsmobs:entity/tarantula_hawk")),
+        "alexsmobs:tendon_segment" => Some(("alexsmobs:tendon_segment", "alexsmobs:entity/tendon_whip")),
+        "alexsmobs:terrapin" => Some(("alexsmobs:terrapin", "alexsmobs:entity/terrapin/terrapin_black")),
+        "alexsmobs:tossed_item" => Some(("alexsmobs:tossed_item", "alexsmobs:item/pocket_sand")),
+        "alexsmobs:toucan" => Some(("alexsmobs:toucan", "alexsmobs:entity/toucan/toucan_0")),
+        "alexsmobs:triops" => Some(("alexsmobs:triops", "alexsmobs:entity/triops")),
+        "alexsmobs:underminer" => Some(("alexsmobs:underminer", "alexsmobs:entity/underminer_0")),
+        "alexsmobs:vine_lasso" => Some(("alexsmobs:vine_lasso", "alexsmobs:entity/vine_lasso")),
+        "alexsmobs:void_portal" => Some(("alexsmobs:void_portal", "alexsmobs:entity/void_portal/void_portal_0")),
+        "alexsmobs:void_worm" => Some(("alexsmobs:void_worm", "alexsmobs:entity/void_worm/void_worm_beak")),
+        "alexsmobs:void_worm_shot" => Some(("alexsmobs:void_worm_shot", "alexsmobs:entity/void_worm/void_worm_shot")),
+        _ => None,
+    }
+}
+
+pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
+    if !is_pack3_citadel_type(&m.kind.id) {
+        return false;
+    }
+    let walk_sp = s.speed;
+    let walk_pos = s.pos;
+    let age = s.age;
+    face_target(p, s.y_rot, s.x_rot, 1.0, &["head", "neck"]);
+
+    match m.kind.id.as_str() {
+        "alexsmobs:hummingbird"
+        | "alexsmobs:seagull"
+        | "alexsmobs:toucan"
+        | "alexsmobs:sunbird"
+        | "alexsmobs:tarantula_hawk"
+        | "alexsmobs:sugar_glider" => {
+            flap(p, "left_wing", 0.55, 0.75, false, 0.0, 0.0, age, 1.0);
+            flap(p, "right_wing", 0.55, 0.75, true, 0.0, 0.0, age, 1.0);
+            flap(p, "leftWing", 0.55, 0.75, false, 0.0, 0.0, age, 1.0);
+            flap(p, "rightWing", 0.55, 0.75, true, 0.0, 0.0, age, 1.0);
+        }
+        "alexsmobs:catfish"
+        | "alexsmobs:comb_jelly"
+        | "alexsmobs:cosmic_cod"
+        | "alexsmobs:devils_hole_pupfish"
+        | "alexsmobs:flying_fish"
+        | "alexsmobs:giant_squid"
+        | "alexsmobs:hammerhead_shark"
+        | "alexsmobs:mimic_octopus"
+        | "alexsmobs:stradpole"
+        | "alexsmobs:triops" => {
+            swing(p, "tail", 0.45, 0.35, false, 0.0, 0.0, age, 0.6 + walk_sp);
+            swing(p, "body", 0.45, 0.15, false, 0.0, 0.0, age, 0.6 + walk_sp);
+        }
+        _ => {
+            walk(p, "left_leg", 0.5, 0.7, false, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "right_leg", 0.5, 0.7, true, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "leg_left", 0.5, 0.7, false, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "leg_right", 0.5, 0.7, true, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "arm_left", 0.5, 0.5, true, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "arm_right", 0.5, 0.5, false, 0.0, 0.0, walk_pos, walk_sp);
+            bob(p, "body", 0.3, 0.25, false, walk_pos, walk_sp);
+        }
+    }
+    if m.anim.attack_anim > 0.0 || s.swing > 0.0 {
+        let phase = (age * 0.45).sin();
+        p.get("head")[3] += rad(phase * 18.0);
+        p.get("jaw")[3] += rad(phase.abs() * 32.0);
+    }
+    true
+}

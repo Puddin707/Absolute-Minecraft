@@ -1365,7 +1365,9 @@ impl Game<'_> {
             }
             "attribute.modifier.add" => {
                 // LivingEntity.collectEquipmentChanges: the gear's modifiers are in the map too.
-                let taken_by_gear = worn.as_ref().is_some_and(|w| w.has_modifier(key, modifier_id));
+                let taken_by_gear = worn
+                    .as_ref()
+                    .is_some_and(|w| w.has_modifier(key, modifier_id));
                 let write =
                     AttributeWrite::add(modifier_id, value_arg, operation_named(op), true, false)
                         .ok_or_else(no_attribute)?;
@@ -1587,7 +1589,8 @@ impl Game<'_> {
     pub(in crate::game) fn passenger_vehicle_target(&self, target: Target) -> Option<Target> {
         match super::super::native_entities::target_id(target) {
             Some(id) => self.passenger_vehicle(id).and_then(|parent| {
-                self.level_entity(parent as i32).or_else(|| self.ride_vehicle(target))
+                self.level_entity(parent as i32)
+                    .or_else(|| self.ride_vehicle(target))
             }),
             None => self.ride_vehicle(target),
         }
@@ -2148,8 +2151,8 @@ mod allay_owner_damage_tests {
 #[cfg(test)]
 mod tests {
     use super::{look_at, take_new_reinforcements};
-    use horizon_gameplay::commands::sound::playsound_placement;
     use horizon_client::mobs::{MobEvent, Who};
+    use horizon_gameplay::commands::sound::playsound_placement;
 
     #[test]
     fn command_reinforcements_leave_prior_requests_and_other_events_queued() {

@@ -696,6 +696,16 @@ impl Game<'_> {
         Some([bx, by, 14.0, 14.0])
     }
 
+    fn relic_research_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
+        let [bx, by, _, _] = self.curios_button_rect(batch)?;
+        Some([bx + 16.0, by, 14.0, 14.0])
+    }
+
+    fn field_guide_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
+        let [bx, by, _, _] = self.curios_button_rect(batch)?;
+        Some([bx + 32.0, by, 14.0, 14.0])
+    }
+
     fn curios_drawer_layout(&self, batch: &HudBatch) -> Option<DrawerLayout> {
         if !self.curios.open || !self.curios_screen_open() {
             return None;
@@ -1303,14 +1313,74 @@ impl Game<'_> {
             }
         }
 
+        if let Some(rbtn) = self.relic_research_button_rect(batch) {
+            let hov_r = point_in_rect(self.cursor.0, self.cursor.1, rbtn);
+            draw_mini_button(batch, &self.gui.atlas, rbtn, self.relics.ui.open_item.is_some(), hov_r);
+            batch.text(&self.gui.atlas, "*", rbtn[0] + 4.0, rbtn[1] + 3.0, rgba(220, 150, 24, 255), false);
+            if hov_r {
+                let label = horizon_client::lang::get("tooltip.relics.research.title");
+                let text = if label.is_empty() || label == "tooltip.relics.research.title" {
+                    "Relics Research".to_owned()
+                } else {
+                    label
+                };
+                self.draw_tooltip_lines(batch, &[(Text::literal(text), 0xFFFF_D455)], self.cursor.0, self.cursor.1);
+            }
+        }
+        if let Some(fbtn) = self.field_guide_button_rect(batch) {
+            let hov_f = point_in_rect(self.cursor.0, self.cursor.1, fbtn);
+            draw_mini_button(batch, &self.gui.atlas, fbtn, self.field_guide.book_ui.is_some(), hov_f);
+            batch.text(&self.gui.atlas, "G", fbtn[0] + 4.0, fbtn[1] + 3.0, rgba(74, 140, 74, 255), false);
+            if hov_f {
+                let label = horizon_client::lang::get("item.fieldguide.field_guide");
+                self.draw_tooltip_lines(batch, &[(Text::literal(label), 0xFF90_EE90)], self.cursor.0, self.cursor.1);
+            }
+        }
+
         self.draw_relic_ui(batch);
+        self.draw_field_guide_ui(batch);
     }
 
     pub(crate) fn try_click_curios(&mut self, batch: &HudBatch, right_click: bool) -> bool {
+        if self.try_click_field_guide(batch) {
+            return true;
+        }
         if self.try_click_relic_ui(batch) {
             return true;
         }
         self.ensure_curios_loaded();
+
+        if let Some(rbtn) = self.relic_research_button_rect(batch)
+            && point_in_rect(self.cursor.0, self.cursor.1, rbtn)
+        {
+            let target = self
+                .held()
+                .map(|s| s.item.to_string())
+                .filter(|id| super::builtin_relics_ui::is_relic_item(id))
+                .or_else(|| {
+                    self.curios
+                        .slots
+                        .iter()
+                        .flatten()
+                        .map(|s| s.item.to_string())
+                        .find(|id| super::builtin_relics_ui::is_relic_item(id))
+                })
+                .unwrap_or_else(|| "relics:infinity_ham".to_owned());
+            self.open_relic_ui(&target);
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.1);
+            return true;
+        }
+        if let Some(fbtn) = self.field_guide_button_rect(batch)
+            && point_in_rect(self.cursor.0, self.cursor.1, fbtn)
+        {
+            if self.field_guide.book_ui.is_some() {
+                self.field_guide.book_ui = None;
+            } else {
+                self.field_guide.book_ui = Some(super::builtin_field_guide::FieldGuideBookUi::default());
+            }
+            self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 1.0);
+            return true;
+        }
 
         // 1. Toggle Curios button
         if let Some(btn) = self.curios_button_rect(batch)
@@ -1590,7 +1660,7 @@ impl Game<'_> {
     }
 }
 
-fn point_in_rect(x: f32, y: f32, r: [f32; 4]) -> bool {
+pub(super) fn point_in_rect(x: f32, y: f32, r: [f32; 4]) -> bool {
     x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
 }
 

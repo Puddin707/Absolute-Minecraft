@@ -929,7 +929,144 @@ pub fn extract_astemir_json(bytes: &[u8]) -> Result<&str, String> {
         .map_err(|e| format!("invalid UTF-8 in ASTEMIR-MODEL-1 JSON: {e}"))
 }
 
+fn try_compile_geckolib(json_src: &str) -> Result<CompiledAstemir, String> {
+    let val: serde_json::Value =
+        serde_json::from_str(json_src).map_err(|e| format!("GeckoLib JSON parse error: {e}"))?;
+    let geom = val
+        .get("minecraft:geometry")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .ok_or_else(|| "not a GeckoLib geometry JSON".to_owned())?;
+    let desc = geom.get("description").and_then(|v| v.as_object());
+    let tex_w = desc
+        .and_then(|d| d.get("texture_width"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(64.0) as f32;
+    let tex_h = desc
+        .and_then(|d| d.get("texture_height"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(64.0) as f32;
+    let f3 = |v: Option<&serde_json::Value>, def: [f32; 3]| -> [f32; 3] {
+        v.and_then(|a| a.as_array())
+            .filter(|a| a.len() >= 3)
+            .map_or(def, |a| {
+                [
+                    a[0].as_f64().unwrap_or(def[0] as f64) as f32,
+                    a[1].as_f64().unwrap_or(def[1] as f64) as f32,
+                    a[2].as_f64().unwrap_or(def[2] as f64) as f32,
+                ]
+            })
+    };
+    let mut bones = Vec::new();
+    for b in geom
+        .get("bones")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(name) = b.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let parent = b
+            .get("parent")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let pivot = f3(b.get("pivot"), [0.0, 0.0, 0.0]);
+        let rotation = f3(b.get("rotation"), [0.0, 0.0, 0.0]);
+        let mut cubes = Vec::new();
+        for c in b
+            .get("cubes")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let origin = f3(c.get("origin"), [0.0, 0.0, 0.0]);
+            let size = f3(c.get("size"), [0.0, 0.0, 0.0]);
+            let cpivot = c.get("pivot").map(|v| f3(Some(v), [0.0, 0.0, 0.0]));
+            let crotation = c.get("rotation").map(|v| f3(Some(v), [0.0, 0.0, 0.0]));
+            let inflate = c
+                .get("inflate")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32;
+            let mirror = c.get("mirror").and_then(|v| v.as_bool()).unwrap_or(false);
+            let mut faces = AstemirFaces::default();
+            if let Some(uv_arr) = c.get("uv").and_then(|v| v.as_array())
+                && uv_arr.len() >= 2
+            {
+                let u = uv_arr[0].as_f64().unwrap_or(0.0) as f32;
+                let v = uv_arr[1].as_f64().unwrap_or(0.0) as f32;
+                let (w, h, d) = (size[0], size[1], size[2]);
+                let mk = |u1: f32, v1: f32, u2: f32, v2: f32| -> Option<AstemirFace> {
+                    let (a, b) = if mirror { (u2, u1) } else { (u1, u2) };
+                    Some(AstemirFace {
+                        uv: [a, v1, b, v2],
+                        rotation: 0.0,
+                        texture: None,
+                    })
+                };
+                faces.up = mk(u + d + w, v + d, u + d, v);
+                faces.down = mk(u + d + w + w, v, u + d + w, v + d);
+                faces.east = mk(u, v + d, u + d, v + d + h);
+                faces.north = mk(u + d, v + d, u + d + w, v + d + h);
+                faces.west = mk(u + d + w, v + d, u + d + w + d, v + d + h);
+                faces.south = mk(u + d + w + d, v + d, u + 2.0 * (d + w), v + d + h);
+            } else if let Some(uv_obj) = c.get("uv").and_then(|v| v.as_object()) {
+                let face_of = |key: &str| -> Option<AstemirFace> {
+                    let fo = uv_obj.get(key)?.as_object()?;
+                    let uv = fo.get("uv")?.as_array()?;
+                    let sz = fo.get("uv_size")?.as_array()?;
+                    if uv.len() < 2 || sz.len() < 2 {
+                        return None;
+                    }
+                    let u = uv[0].as_f64()? as f32;
+                    let v = uv[1].as_f64()? as f32;
+                    let su = sz[0].as_f64()? as f32;
+                    let sv = sz[1].as_f64()? as f32;
+                    Some(AstemirFace {
+                        uv: [u, v, u + su, v + sv],
+                        rotation: 0.0,
+                        texture: None,
+                    })
+                };
+                faces.north = face_of("north");
+                faces.south = face_of("south");
+                faces.east = face_of("east");
+                faces.west = face_of("west");
+                faces.up = face_of("up");
+                faces.down = face_of("down");
+            }
+            cubes.push(AstemirCube {
+                origin,
+                size,
+                pivot: cpivot,
+                rotation: crotation,
+                inflate,
+                faces,
+                visible: true,
+            });
+        }
+        bones.push(AstemirBone {
+            name: name.to_owned(),
+            parent,
+            pivot,
+            rotation,
+            cubes,
+            visible: true,
+        });
+    }
+    Ok(compile_astemir_file(AstemirFile {
+        texture_width: tex_w,
+        texture_height: tex_h,
+        bones,
+        locators: Vec::new(),
+        animations: AstemirAnims::default(),
+    }))
+}
+
 fn try_compile_astemir(json_src: &str) -> Result<CompiledAstemir, String> {
+    if json_src.contains("\"minecraft:geometry\"") {
+        return try_compile_geckolib(json_src);
+    }
     let file: AstemirFile =
         serde_json::from_str(json_src).map_err(|e| format!("Astemir JSON parse error: {e}"))?;
     if file.bones.is_empty() && file.texture_width <= 0.0 {
@@ -1123,6 +1260,13 @@ fn load_compiled_model_from_source_opt(
                         warn_once(&json_path, &format!("{json_path}: {err}"));
                     }
                 }
+            }
+        }
+        let geo_path = format!("assets/{ns}/geo/{rel}.json");
+        if let Ok(bytes) = src.read(&geo_path) {
+            match extract_astemir_json(&bytes).and_then(try_compile_astemir) {
+                Ok(compiled) => return Some(Arc::new(compiled)),
+                Err(err) => warn_once(&geo_path, &format!("{geo_path}: {err}")),
             }
         }
     }

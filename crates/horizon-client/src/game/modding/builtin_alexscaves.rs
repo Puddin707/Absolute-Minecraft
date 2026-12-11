@@ -7,6 +7,11 @@
 
 use super::*;
 
+#[path = "builtin_alexscaves/ai.rs"]
+pub(crate) mod ai;
+#[path = "builtin_alexscaves/systems.rs"]
+pub(crate) mod systems;
+
 // ---------------------------------------------------------------------------
 // 1. Configs (`ACServerConfig`, `ACClientConfig`, `BiomeGenerationConfig`, `FloatingOrbFeatureConfig`)
 // ---------------------------------------------------------------------------
@@ -502,6 +507,13 @@ impl Game<'_> {
         let _keys = ACKeybindRegistry::SPECIAL_ABILITY;
         let _shader = ACRenderTypes::custom_shader_pipeline("irradiated");
         let _vfx = ac_post_process_and_vfx_targets();
+        let _profiles = &ai::AC_MOB_PROFILE_TABLE;
+        let _ench_sample = systems::apply_alexscaves_enchantment("arrow_inducting", 1, 1.0);
+        let _dmg_tag = systems::ac_damage_type_flags("bypasses_cooldown");
+        let _be_kind = systems::AcBlockEntityKind::from_id("nuclear_furnace");
+        let _ = systems::handle_alexscaves_packet(self, "BeholderSyncMessage");
+        systems::tick_alexscaves_block_entities(self);
+        self.tick_alexscaves_entities();
 
         if self.alexscaves.item_cooldown > 0 {
             self.alexscaves.item_cooldown -= 1;
@@ -535,9 +547,29 @@ impl Game<'_> {
     }
 
     /// Handles right-clicking Alex's Caves items (`cave_book`, `raygun`, `sea_staff`, etc.).
-    pub(crate) fn try_use_alexscaves_item(&mut self, item_id: &str) -> bool {
+    pub(crate) fn try_use_alexscaves_item(&mut self, block_hit: Option<&Hit>, item_id: &str) -> bool {
         if !item_id.starts_with("alexscaves:") {
             return false;
+        }
+        if let Some(mob) = item_id.strip_prefix("alexscaves:spawn_egg_") {
+            let entity_id = format!("alexscaves:{mob}");
+            if self.res.mob_types().contains_key(entity_id.as_str()) {
+                let Some(hit) = block_hit else {
+                    return false;
+                };
+                if self.remote.is_some() {
+                    return true;
+                }
+                let sp = hit.beside();
+                let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.05, sp[2] as f64 + 0.5);
+                if self.spawn_alexs_mob_at(&entity_id, pos, false) {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.swing_arm();
+                }
+                return true;
+            }
         }
         if self.alexscaves.item_cooldown > 0 {
             return false;

@@ -1105,6 +1105,12 @@ impl horizon_world::worldgen::structure::custom_processor::CustomStructureProces
                 }
                 if hi - lo > self.max_delta {
                     processed.clear();
+                    return Ok(());
+                }
+                // Ensure the crater is actually embedded in the terrain rather than floating in the sky or on trees.
+                let min_placed_y = processed.iter().map(|b| b.pos[1]).min().unwrap_or(lo);
+                if min_placed_y > lo {
+                    processed.clear();
                 }
                 Ok(())
             }
@@ -1388,7 +1394,13 @@ impl horizon_world::worldgen::structure::mod_types::ModStructureType
         };
         let pivot = [template.size[0] / 2, 0, template.size[2] / 2];
         let initial_bb = template.bounding_box([chunk.x * 16, 0, chunk.z * 16], rotation, pivot, mirror);
-        let y = placement.find_suitable_y(context, air_pocket, setup.depth, initial_bb, random);
+        let mut y = placement.find_suitable_y(context, air_pocket, setup.depth, initial_bb, random);
+        if setup.archie_processor == "process_crater" && setup.depth.is_none() {
+            // Crater templates have 2-3 solid/bowl layers at the bottom and 2 air-carve layers on top;
+            // sink them into the ground so the meteor bowl sits below the surface instead of floating above it.
+            let crater_sink = if template_name.contains("big_crater") { 4 } else { 3 };
+            y -= crater_sink;
+        }
         let center = initial_bb.center();
         let pos = [center[0], y, center[2]];
 
@@ -7857,7 +7869,7 @@ impl Game<'_> {
                         }
                         let d2 = m.position.distance_squared(tpos);
                         if active_act == 0 {
-                            if (36.0..=576.0).contains(&d2) && ai.special_cd == 0 {
+                            if d2 <= 576.0 && ai.special_cd == 0 {
                                 // Devastating Sonic Boom Explosion beam (Java `SculksaurEntity`: sound `sculksaur.explosion`, fire tick 100/155)!
                                 face_pos(m, tpos);
                                 ai.special_cd = 175;
@@ -8039,11 +8051,34 @@ impl Game<'_> {
 
         // Roar AoE impulses (Lushsaur & Sculksaur).
         for (roarer_id, rpos) in roar_impulses {
-            let roarer_tame = self
+            let (roarer_tame, is_sculksaur) = self
                 .mobs
                 .iter()
                 .find(|m| m.id == roarer_id)
-                .is_some_and(|m| m.extra.tame);
+                .map_or((false, false), |m| (m.extra.tame, m.kind.id == "ec_ad:sculksaur"));
+            if is_sculksaur {
+                let at = [rpos.x, rpos.y + 1.5, rpos.z];
+                self.archies_dinosaurs.colored_lights.push(EcAdColoredLight {
+                    entity_id: Some(roarer_id),
+                    pos: at,
+                    rgb: 0x00D8D8,
+                    radius: 18.0,
+                    intensity: 1.6,
+                    age: 0.0,
+                    lifetime: 36.0,
+                    fade_out: true,
+                });
+                self.archies_dinosaurs.shockwaves.push(EcAdShockwave {
+                    entity_id: Some(roarer_id),
+                    origin: at,
+                    max_radius: 18.0,
+                    thickness: 3.2,
+                    peak_strength: 0.75,
+                    color: [0.0, 0.78, 0.85],
+                    age: 0.0,
+                    lifetime: 36.0,
+                });
+            }
             if !roarer_tame {
                 if let Some(ppos) = self.player.as_ref().map(|p| p.position)
                     && ppos.distance_squared(rpos) <= 49.0

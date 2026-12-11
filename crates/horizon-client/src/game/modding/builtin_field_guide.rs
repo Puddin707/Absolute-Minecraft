@@ -267,12 +267,20 @@ impl Game<'_> {
         match item_id {
             "fieldguide:field_guide" => {
                 self.field_guide.book_ui = Some(FieldGuideBookUi::default());
+                if self.screen == crate::game::Screen::Playing {
+                    self.set_screen(crate::game::Screen::Inventory);
+                }
                 self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.7, 1.0);
                 true
             }
             "fieldguide:page" => {
                 self.field_guide.unlocked_entries.insert("fieldguide:intro".to_owned());
                 self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.7, 1.15);
+                true
+            }
+            "fieldguide:lens" => {
+                self.field_guide.scan_ticks = self.field_guide.scan_ticks.saturating_add(10);
+                self.emit_sound("minecraft:item.spyglass.use", [0.0, 0.0, 0.0], 0.6, 1.1);
                 true
             }
             _ => false,
@@ -298,5 +306,97 @@ impl Game<'_> {
         } else {
             None
         }
+    }
+
+    fn field_guide_ui_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
+        self.field_guide.book_ui.as_ref()?;
+        let w = 260.0_f32.min(batch.width - 16.0);
+        let h = 172.0_f32.min(batch.height - 16.0);
+        let x = ((batch.width - w) * 0.5).floor();
+        let y = ((batch.height - h) * 0.5).floor();
+        Some([x, y, w, h])
+    }
+
+    pub(crate) fn draw_field_guide_ui(&mut self, batch: &mut HudBatch) {
+        let Some(rect) = self.field_guide_ui_rect(batch) else {
+            return;
+        };
+        let Some(ui_state) = self.field_guide.book_ui.clone() else {
+            return;
+        };
+        let atlas = &self.gui.atlas;
+        batch.fill(atlas, 0.0, 0.0, batch.width, batch.height, rgba(0, 0, 0, 110));
+        batch.fill(atlas, rect[0] - 2.0, rect[1] - 2.0, rect[2] + 4.0, rect[3] + 4.0, rgba(92, 68, 42, 255));
+        batch.fill(atlas, rect[0], rect[1], rect[2], rect[3], rgba(242, 228, 198, 255));
+
+        let title = horizon_client::lang::get("item.fieldguide.field_guide");
+        batch.text(atlas, &title, rect[0] + 10.0, rect[1] + 8.0, rgba(48, 34, 20, 255), false);
+
+        let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
+        let close_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect);
+        batch.fill(atlas, close_rect[0], close_rect[1], close_rect[2], close_rect[3], if close_hov { rgba(190, 60, 60, 255) } else { rgba(140, 50, 50, 255) });
+        batch.text(atlas, "X", close_rect[0] + 3.5, close_rect[1] + 2.5, rgba(255, 255, 255, 255), false);
+
+        let cats = [
+            ("fieldguide:intro", "fieldguide.category.intro"),
+            ("fieldguide:animals", "fieldguide.category.animals"),
+            ("fieldguide:monsters", "fieldguide.category.monsters"),
+            ("fieldguide:plants", "fieldguide.category.plants"),
+            ("fieldguide:bosses", "fieldguide.category.bosses"),
+        ];
+        for (i, (cid, ckey)) in cats.iter().enumerate() {
+            let cy = rect[1] + 26.0 + i as f32 * 22.0;
+            let crect = [rect[0] + 10.0, cy, 86.0, 18.0];
+            let active = ui_state.selected_category == *cid;
+            let hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, crect);
+            batch.fill(atlas, crect[0], crect[1], crect[2], crect[3], if active { rgba(168, 130, 82, 255) } else if hov { rgba(214, 194, 156, 255) } else { rgba(226, 210, 178, 255) });
+            let label = horizon_client::lang::get(ckey);
+            batch.text(atlas, &label, crect[0] + 5.0, crect[1] + 5.0, rgba(42, 30, 18, 255), false);
+        }
+
+        batch.fill(atlas, rect[0] + 104.0, rect[1] + 24.0, 1.0, rect[3] - 34.0, rgba(176, 152, 118, 255));
+        let mut entries: Vec<&str> = self.field_guide.unlocked_entries.iter().map(String::as_str).collect();
+        entries.sort_unstable();
+        if entries.is_empty() {
+            let hint = horizon_client::lang::get("fieldguide.journal.default");
+            let msg = if hint.is_empty() { horizon_client::lang::get("item.fieldguide.field_guide") } else { hint };
+            batch.text(atlas, &msg, rect[0] + 114.0, rect[1] + 32.0, rgba(96, 76, 54, 255), false);
+        } else {
+            for (idx, eid) in entries.iter().take(8).enumerate() {
+                batch.text(atlas, eid, rect[0] + 114.0, rect[1] + 30.0 + idx as f32 * 14.0, rgba(42, 30, 18, 255), false);
+            }
+        }
+    }
+
+    pub(crate) fn try_click_field_guide(&mut self, batch: &HudBatch) -> bool {
+        let Some(rect) = self.field_guide_ui_rect(batch) else {
+            return false;
+        };
+        let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
+        if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect)
+            || !super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, rect)
+        {
+            self.field_guide.book_ui = None;
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
+            return true;
+        }
+        let cats = [
+            "fieldguide:intro",
+            "fieldguide:animals",
+            "fieldguide:monsters",
+            "fieldguide:plants",
+            "fieldguide:bosses",
+        ];
+        for (i, cid) in cats.iter().enumerate() {
+            let crect = [rect[0] + 10.0, rect[1] + 26.0 + i as f32 * 22.0, 86.0, 18.0];
+            if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, crect) {
+                if let Some(ui_state) = self.field_guide.book_ui.as_mut() {
+                    ui_state.selected_category = (*cid).to_owned();
+                }
+                self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 1.0);
+                return true;
+            }
+        }
+        true
     }
 }

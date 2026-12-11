@@ -322,10 +322,43 @@ impl Game<'_> {
         }
     }
 
+    pub(crate) fn dawnera_render_layers_hook(&self) -> [&'static str; 5] {
+        [
+            "TDEArmorLayer",
+            "TDEBloodLayer",
+            "TDENightEyesLayer",
+            "TDEPassengerLayer",
+            "TDESaddleLayer",
+        ]
+    }
+
     /// Handles right-click use of The Dawn Era items (`bone_whistle`, `diplorang`, `inspecting_spyglass`, `*_spawn_egg`).
-    pub(crate) fn try_use_dawnera_item(&mut self, item_id: &str) -> bool {
+    pub(crate) fn try_use_dawnera_item(&mut self, block_hit: Option<&Hit>, item_id: &str) -> bool {
         if !item_id.starts_with("dawnera:") {
             return false;
+        }
+        if let Some(mob) = item_id
+            .strip_prefix("dawnera:")
+            .and_then(|s| s.strip_suffix("_spawn_egg"))
+        {
+            let entity_id = format!("dawnera:{mob}");
+            if self.res.mob_types().contains_key(entity_id.as_str()) {
+                let Some(hit) = block_hit else {
+                    return false;
+                };
+                if self.remote.is_some() {
+                    return true;
+                }
+                let sp = hit.beside();
+                let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.05, sp[2] as f64 + 0.5);
+                if self.spawn_alexs_mob_at(&entity_id, pos, false) {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.swing_arm();
+                }
+                return true;
+            }
         }
         if item_id == "dawnera:bone_whistle" && self.dawnera.whistle_cooldown == 0 {
             self.dawnera.whistle_cooldown = 20;
@@ -349,6 +382,63 @@ impl Game<'_> {
                     "dawnera:item.boomerang.throw",
                     [p.position.x, p.position.y + 1.4, p.position.z],
                     0.9,
+                    1.0,
+                );
+            }
+            self.swing_arm();
+            return true;
+        }
+        if item_id == "dawnera:inspecting_spyglass" {
+            if let Some(p) = self.player.as_ref() {
+                self.emit_sound(
+                    "minecraft:item.spyglass.use",
+                    [p.position.x, p.position.y + 1.5, p.position.z],
+                    1.0,
+                    1.0,
+                );
+            }
+            self.swing_arm();
+            return true;
+        }
+        if item_id == "dawnera:diplocaulus_bucket" {
+            let Some(hit) = block_hit else {
+                return false;
+            };
+            if self.remote.is_some() {
+                return true;
+            }
+            let sp = hit.beside();
+            let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.05, sp[2] as f64 + 0.5);
+            if self.spawn_alexs_mob_at("dawnera:diplocaulus", pos, false) {
+                self.emit_sound(
+                    "minecraft:item.bucket.empty_fish",
+                    [pos.x, pos.y, pos.z],
+                    1.0,
+                    1.0,
+                );
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.swing_arm();
+            }
+            return true;
+        }
+        if matches!(
+            item_id,
+            "dawnera:ceratosaurus_armor"
+                | "dawnera:ceratosaurus_saddle"
+                | "dawnera:diabloceratops_armor"
+                | "dawnera:diabloceratops_saddle"
+                | "dawnera:triceratops_armor"
+                | "dawnera:triceratops_saddle"
+                | "dawnera:tyrannosaurus_armor"
+                | "dawnera:tyrannosaurus_saddle"
+        ) {
+            if let Some(p) = self.player.as_ref() {
+                self.emit_sound(
+                    "minecraft:entity.horse.saddle",
+                    [p.position.x, p.position.y + 1.0, p.position.z],
+                    0.8,
                     1.0,
                 );
             }
