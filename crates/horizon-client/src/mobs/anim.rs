@@ -928,7 +928,10 @@ fn vanilla_setup(
     w_anims: &HashMap<String, super::keyframes::Animation>,
 ) {
     if m.kind.id.starts_with("alexsmobs:")
+        || m.kind.id.starts_with("alexscaves:")
         || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id.starts_with("dawnera:")
+        || m.kind.id.starts_with("relics:")
         || m.kind.id == "artifacts:mimic"
     {
         super::citadel::setup_anim(m, s, p);

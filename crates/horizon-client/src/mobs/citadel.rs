@@ -23,6 +23,8 @@ pub mod pack2_models;
 pub mod alexscaves_models;
 #[path = "citadel/pack3_models.rs"]
 pub mod pack3_models;
+#[path = "citadel/relics_models.rs"]
+pub mod relics_models;
 pub use pack1_models::{build_frontier_cap, pose_extra_armor_parts, setup_hand_bald_eagle};
 
 /// Keyframe animation active on a Grizzly Bear (`EntityGrizzlyBear.ANIMATION_*`).
@@ -571,6 +573,7 @@ pub fn is_citadel_type(id: &str) -> bool {
     ) || pack1_models::is_pack1_citadel_type(id)
         || pack3_models::is_pack3_citadel_type(id)
         || alexscaves_models::is_alexscaves_citadel_type(id)
+        || relics_models::is_relics_citadel_type(id)
 }
 
 fn anim_map() -> &'static Mutex<HashMap<u32, AnimProgress>> {
@@ -1176,6 +1179,7 @@ pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64
         _ => alexscaves_models::override_dimensions_alexscaves(id)
             .or_else(|| pack1_models::override_dimensions_pack1(id))
             .or_else(|| pack3_models::override_dimensions_pack3(id))
+            .or_else(|| relics_models::override_dimensions_relics(id))
             .unwrap_or((w, h, eye)),
     }
 }
@@ -2632,7 +2636,9 @@ fn build_mimic_model() -> Part {
     );
     Part {
         name: "root".to_owned(),
-        pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        // Java `MimicChestLayer` rotates 180 deg around X (`Axis.XP.rotationDegrees(180)`):
+        // flips chest Y-up (`lid` at y=0..3, `bottom` at y=-4..-1) right-side up in entity space.
+        pose: [0.0, 24.0, 0.0, std::f32::consts::PI, 0.0, 0.0, 1.0, 1.0, 1.0],
         polygons: Vec::new(),
         children: vec![
             Part {
@@ -2683,7 +2689,9 @@ fn build_mimic_chest_model() -> Part {
     );
     Part {
         name: "root".to_owned(),
-        pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        // Java `MimicChestLayer` rotates 180 deg around X (`Axis.XP.rotationDegrees(180)`):
+        // flips chest Y-up (`lid` at y=0..3, `bottom` at y=-4..-1) right-side up in entity space.
+        pose: [0.0, 24.0, 0.0, std::f32::consts::PI, 0.0, 0.0, 1.0, 1.0, 1.0],
         polygons: Vec::new(),
         children: vec![
             Part {
@@ -2784,6 +2792,7 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         ),
         _ if id.starts_with("dawnera:") => dawnera_geo_model(id),
         _ if id.starts_with("alexscaves:") => alexscaves_models::model(id),
+        _ if id.starts_with("relics:") => relics_models::model(id),
         _ => pack1_models::model(id).or_else(|| pack3_models::model(id)),
     }
 }
@@ -2902,6 +2911,7 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "dawnera:tyrannosaurus" => Some(("dawnera:tyrannosaurus#main", "dawnera:entity/tyrannosaurus/male")),
         "dawnera:worm" => Some(("dawnera:worm#main", "dawnera:entity/worm/worm")),
         _ if m.kind.id.starts_with("alexscaves:") => alexscaves_models::body(m),
+        _ if m.kind.id.starts_with("relics:") => relics_models::body(m),
         _ => pack1_models::body(m).or_else(|| pack3_models::body(m)),
     }
 }
@@ -3522,6 +3532,8 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         _ => {
             if m.kind.id.starts_with("alexscaves:") {
                 alexscaves_models::setup_anim(m, s, p);
+            } else if m.kind.id.starts_with("relics:") {
+                relics_models::setup_anim(m, s, p);
             } else if !pack1_models::setup_anim(m, s, p) && !pack3_models::setup_anim(m, s, p) {
                 pack2_models::setup_anim(m, s, p);
             }
@@ -4954,6 +4966,298 @@ pub fn register_goals(m: &mut Mob) {
     }
 }
 
+fn register_goals_alexscaves(m: &mut Mob) {
+    use super::goals::{
+        Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, RandomLookAround,
+        Stroll,
+    };
+    let g = &mut m.ai.goals;
+    let t = &mut m.ai.targets;
+    let id = m.kind.id.strip_prefix("alexscaves:").unwrap_or("");
+    let is_stationary_or_proj = matches!(
+        id,
+        "beholder_eye"
+            | "boat"
+            | "boundroid_winch"
+            | "burrowing_arrow"
+            | "candy_cane_hook"
+            | "chest_boat"
+            | "cinder_brick"
+            | "crushed_block"
+            | "dark_arrow"
+            | "desolate_dagger"
+            | "dinosaur_spirit"
+            | "extinction_spear"
+            | "falling_frostmint"
+            | "falling_guano"
+            | "falling_tree_block"
+            | "floater"
+            | "frostmint_spear"
+            | "guano"
+            | "gumball"
+            | "ink_bomb"
+            | "limestone_spear"
+            | "magnetic_weapon"
+            | "melted_caramel"
+            | "mine_guardian_anchor"
+            | "moving_metal_block"
+            | "nuclear_bomb"
+            | "nuclear_explosion"
+            | "quarry_smasher"
+            | "seeking_arrow"
+            | "soda_bottle_rocket"
+            | "spinning_peppermint"
+            | "submarine"
+            | "sugar_staff_hex"
+            | "tephra"
+            | "thrown_waste_drum"
+            | "water_bolt"
+            | "wave"
+    );
+    if is_stationary_or_proj {
+        m.ai.nav.can_float = false;
+        return;
+    }
+    let is_aquatic = matches!(
+        id,
+        "lanternfish"
+            | "radgill"
+            | "sweetish_fish"
+            | "tripodfish"
+            | "sea_pig"
+            | "gossamer_worm"
+            | "hullbreaker"
+            | "deep_one"
+            | "deep_one_knight"
+            | "deep_one_mage"
+            | "mine_guardian"
+    );
+    if is_aquatic {
+        m.ai.nav.can_float = false;
+        m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
+        m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
+            max_turn_x: 85.0,
+            max_turn_y: 10.0,
+            in_water: 0.02,
+            outside: 0.1,
+            gravity: true,
+        };
+        g.add(4, Stroll::swimming(1.0, 40));
+        g.add(6, RandomLookAround::default());
+        if matches!(id, "hullbreaker" | "deep_one_knight" | "deep_one_mage" | "mine_guardian") {
+            g.add(2, MeleeAttack::new(1.25, true));
+            t.add(1, HurtByTarget::new().alert());
+            t.add(2, NearestTarget::player(true));
+        } else if id == "deep_one" {
+            g.add(2, MeleeAttack::new(1.15, true));
+            t.add(1, HurtByTarget::new().alert());
+        }
+        return;
+    }
+
+    m.ai.nav.can_float = true;
+    g.add(0, Float);
+    let is_hostile = matches!(
+        id,
+        "brainiac"
+            | "caniac"
+            | "corrodent"
+            | "forsaken"
+            | "gammaroach"
+            | "gingerbread_man"
+            | "gumbeeper"
+            | "gummy_bear"
+            | "gum_worm"
+            | "gum_worm_segment"
+            | "licowitch"
+            | "nucleeper"
+            | "teletor"
+            | "underzealot"
+            | "vesper"
+            | "watcher"
+    );
+    let is_neutral = matches!(
+        id,
+        "atlatitan"
+            | "boundroid"
+            | "candicorn"
+            | "ferrouslime"
+            | "grottoceratops"
+            | "luxtructosaurus"
+            | "magnetron"
+            | "relicheirus"
+            | "tremorsaurus"
+            | "tremorzilla"
+            | "vallumraptor"
+    );
+    if is_hostile {
+        g.add(2, MeleeAttack::new(1.2, true));
+        t.add(1, HurtByTarget::new().alert());
+        t.add(2, NearestTarget::player(true));
+    } else if is_neutral {
+        g.add(2, MeleeAttack::new(1.15, true));
+        t.add(1, HurtByTarget::new().alert());
+    } else {
+        g.add(1, Panic::new(1.25));
+    }
+    g.add(5, Stroll::avoiding_water(1.0));
+    g.add(6, LookAtPlayer::new(8.0));
+    g.add(7, RandomLookAround::default());
+}
+
+fn register_goals_dawnera(m: &mut Mob) {
+    use super::goals::{
+        Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, RandomLookAround,
+        Stroll,
+    };
+    let g = &mut m.ai.goals;
+    let t = &mut m.ai.targets;
+    let id = m.kind.id.strip_prefix("dawnera:").unwrap_or("");
+    if id == "falling_tree" {
+        m.ai.nav.can_float = false;
+        return;
+    }
+    let is_aquatic = matches!(
+        id,
+        "aegirocassis" | "alligator_gar" | "coelacanth" | "sabertooth_salmon" | "sturgeon"
+    );
+    if is_aquatic {
+        m.ai.nav.can_float = false;
+        m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
+        m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
+            max_turn_x: 85.0,
+            max_turn_y: 10.0,
+            in_water: 0.02,
+            outside: 0.1,
+            gravity: true,
+        };
+        g.add(4, Stroll::swimming(1.0, 40));
+        g.add(6, RandomLookAround::default());
+        return;
+    }
+    m.ai.nav.can_float = true;
+    g.add(0, Float);
+    if matches!(
+        id,
+        "tyrannosaurus" | "ceratosaurus" | "deinonychus" | "torvosaurus" | "titanis"
+    ) {
+        g.add(2, MeleeAttack::new(1.25, true));
+        t.add(1, HurtByTarget::new().alert());
+        t.add(2, NearestTarget::player(true));
+    } else if matches!(id, "triceratops" | "diabloceratops" | "edmontosaurus") {
+        g.add(2, MeleeAttack::new(1.15, true));
+        t.add(1, HurtByTarget::new().alert());
+    } else {
+        g.add(1, Panic::new(1.25));
+    }
+    g.add(5, Stroll::avoiding_water(1.0));
+    g.add(6, LookAtPlayer::new(8.0));
+    g.add(7, RandomLookAround::default());
+}
+
+fn register_goals_pack3(m: &mut Mob) {
+    use super::goals::{
+        Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, RandomLookAround,
+        Stroll,
+    };
+    let g = &mut m.ai.goals;
+    let t = &mut m.ai.targets;
+    let id = m.kind.id.strip_prefix("alexsmobs:").unwrap_or("");
+    let is_proj = matches!(
+        id,
+        "cachalot_echo"
+            | "cockroach_egg"
+            | "emu_egg"
+            | "enderiophage_rocket"
+            | "fart"
+            | "gust"
+            | "hemolymph"
+            | "ice_shard"
+            | "mud_ball"
+            | "pollen_ball"
+            | "sand_shot"
+            | "shark_tooth_arrow"
+            | "squid_grapple"
+            | "straddleboard"
+            | "tendon_segment"
+            | "tossed_item"
+            | "vine_lasso"
+            | "void_portal"
+            | "void_worm_shot"
+    );
+    if is_proj {
+        m.ai.nav.can_float = false;
+        return;
+    }
+    let is_aquatic = matches!(
+        id,
+        "catfish"
+            | "comb_jelly"
+            | "cosmic_cod"
+            | "devils_hole_pupfish"
+            | "flying_fish"
+            | "giant_squid"
+            | "hammerhead_shark"
+            | "lobster"
+            | "mimic_octopus"
+            | "stradpole"
+            | "triops"
+    );
+    if is_aquatic {
+        m.ai.nav.can_float = false;
+        m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
+        m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
+            max_turn_x: 85.0,
+            max_turn_y: 10.0,
+            in_water: 0.02,
+            outside: 0.1,
+            gravity: true,
+        };
+        g.add(4, Stroll::swimming(1.0, 40));
+        g.add(6, RandomLookAround::default());
+        if matches!(id, "hammerhead_shark" | "giant_squid") {
+            g.add(2, MeleeAttack::new(1.2, true));
+            t.add(1, HurtByTarget::new().alert());
+        }
+        return;
+    }
+    m.ai.nav.can_float = true;
+    g.add(0, Float);
+    if matches!(
+        id,
+        "murmur"
+            | "murmur_head"
+            | "skreecher"
+            | "mimicube"
+            | "dropbear"
+            | "bone_serpent"
+            | "void_worm"
+            | "centipede_head"
+    ) {
+        g.add(2, MeleeAttack::new(1.2, true));
+        t.add(1, HurtByTarget::new().alert());
+        t.add(2, NearestTarget::player(true));
+    } else if matches!(
+        id,
+        "alligator_snapping_turtle"
+            | "anaconda"
+            | "caiman"
+            | "komodo_dragon"
+            | "mantis_shrimp"
+            | "rocky_roller"
+            | "tarantula_hawk"
+            | "cosmaw"
+    ) {
+        g.add(2, MeleeAttack::new(1.15, true));
+        t.add(1, HurtByTarget::new().alert());
+    } else {
+        g.add(1, Panic::new(1.25));
+    }
+    g.add(5, Stroll::avoiding_water(1.0));
+    g.add(6, LookAtPlayer::new(8.0));
+    g.add(7, RandomLookAround::default());
+}
+
 /// Per-tick physics/AI hook for Alex's Mobs creatures (skips vanilla template ai_step).
 pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEvent>) {
     if let Some(f) = read_registry(|reg| reg.entities.get(&m.kind.id).and_then(|e| e.ai_step)) {
@@ -5041,6 +5345,35 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
             }
         } else if m.ai.target.is_some() && m.extra.ints[1] > 10 {
             m.extra.ints[1] = 10;
+        }
+        return;
+    }
+    if m.kind.id.starts_with("alexscaves:")
+        || m.kind.id.starts_with("dawnera:")
+        || m.kind.id.starts_with("relics:")
+        || pack3_models::is_pack3_citadel_type(&m.kind.id)
+    {
+        if m.anim.attack_anim > 0.0 {
+            m.anim.attack_anim = (m.anim.attack_anim - 0.1).max(0.0);
+        }
+        let is_flyer = matches!(
+            m.kind.id.as_str(),
+            "alexscaves:subterranodon"
+                | "alexscaves:gloomoth"
+                | "alexscaves:vesper"
+                | "alexscaves:notor"
+                | "alexscaves:teletor"
+                | "dawnera:anhanguera"
+                | "dawnera:pteranodon"
+                | "alexsmobs:hummingbird"
+                | "alexsmobs:seagull"
+                | "alexsmobs:toucan"
+                | "alexsmobs:sunbird"
+                | "alexsmobs:sugar_glider"
+                | "alexsmobs:spectre"
+        );
+        if is_flyer && !m.on_ground && m.velocity.y < 0.0 {
+            m.velocity.y *= 0.65;
         }
         return;
     }
@@ -5152,6 +5485,22 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                 }
             }
         }
+        return;
+    }
+    if m.kind.id.starts_with("relics:") {
+        m.ai.nav.can_float = false;
+        return;
+    }
+    if m.kind.id.starts_with("alexscaves:") {
+        register_goals_alexscaves(m);
+        return;
+    }
+    if m.kind.id.starts_with("dawnera:") {
+        register_goals_dawnera(m);
+        return;
+    }
+    if pack3_models::is_pack3_citadel_type(&m.kind.id) {
+        register_goals_pack3(m);
         return;
     }
     match m.species() {

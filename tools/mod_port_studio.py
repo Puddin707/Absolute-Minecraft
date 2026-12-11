@@ -437,9 +437,10 @@ def discover_mods() -> list[dict[str, Any]]:
             "config_file": cfg.get("config_file", ""),
         }
     hmods_root = REPO_ROOT / "horizon-mods"
+    known_hdirs = {m.get("horizon_mod_dir") for m in mods.values() if m.get("horizon_mod_dir")}
     if hmods_root.is_dir():
         for d in sorted(hmods_root.iterdir()):
-            if not d.is_dir() or d.name in mods:
+            if not d.is_dir() or d.name in mods or f"horizon-mods/{d.name}" in known_hdirs:
                 continue
             ns = [p.name for p in (d / "assets").iterdir() if p.is_dir()] if (d / "assets").is_dir() else [d.name]
             mods[d.name] = {
@@ -2436,7 +2437,11 @@ def scan_mod_paths(
 
         # 5c. Items: coverage + rarity & durability checks (with known item_id aliases like guidebook -> dinosaur_guidebook)
         item_aliases = {"guidebook": "dinosaur_guidebook"}
-        j_item_keys = sorted(k for k in blueprint["items"] if k != "tab_icon")
+        state_item_pat = re.compile(r"(_in_hand|_pulling_\d+|_filled|_active|_empty|_blocking|_shard_\d+)$|^tooting_")
+        j_item_keys = sorted(
+            k for k in blueprint["items"]
+            if k not in ("tab_icon", "advancement_tab_icon") and not state_item_pat.search(k)
+        )
         missing_items = [
             iid for iid in j_item_keys
             if iid not in horizon_items and iid not in horizon_blocks and item_aliases.get(iid) not in horizon_items
@@ -4319,6 +4324,7 @@ def scan_mod_paths(
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack1_models.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack2_models.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack3_models.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "relics_models.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "alexscaves_models.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "astemir.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "render.rs",
@@ -4402,6 +4408,110 @@ def scan_mod_paths(
                 suggestion="Thay parent `builtin/entity` bằng `minecraft:item/generated` hoặc `minecraft:item/handheld` trỏ tới texture PNG thật.",
             ))
 
+        # 22b2. Non-Atlas Texture & Template AI/Render/Anim Leak Audit
+        atlas_sources: set[str] = {"block", "item"}
+        atlas_file = hmod_dir / "assets" / "minecraft" / "atlases" / "blocks.json"
+        if atlas_file.is_file():
+            ad, _ = _read_json_safe(atlas_file)
+            if isinstance(ad, dict):
+                for src in ad.get("sources") or []:
+                    if isinstance(src, dict) and isinstance(src.get("source"), str):
+                        atlas_sources.add(src["source"].strip("/"))
+        non_atlas_items: list[str] = []
+        for ns in namespaces:
+            mitem_dir = hmod_dir / "assets" / ns / "models" / "item"
+            if not mitem_dir.is_dir():
+                continue
+            for mf in sorted(mitem_dir.glob("*.json")):
+                md, _ = _read_json_safe(mf)
+                texs = md.get("textures") if isinstance(md, dict) else None
+                if not isinstance(texs, dict):
+                    continue
+                for tv in texs.values():
+                    if isinstance(tv, str) and not tv.startswith("#") and ":" in tv:
+                        tns, trel = tv.split(":", 1)
+                        if tns == ns and "/" in trel:
+                            top_dir = trel.split("/", 1)[0]
+                            if top_dir not in atlas_sources:
+                                non_atlas_items.append(f"{ns}:{mf.stem} -> {tv} (thiếu atlases/blocks.json)")
+        if total_item_defs > 0:
+            checks.append(CheckItem(
+                id="items:atlas_valid",
+                category="items",
+                status="fail" if non_atlas_items else "pass",
+                title="Kiểm tra texture item nằm trong Atlas" if not non_atlas_items else f"[Runtime Atlas] {len(non_atlas_items)} item trỏ texture ngoài block/item atlas (-> đen hồng)",
+                java_val="Mọi texture item nằm trong blocks atlas",
+                rust_val="Hợp lệ" if not non_atlas_items else f"Thiếu atlas cho {len(non_atlas_items)} item",
+                detail=", ".join(non_atlas_items[:10]),
+                suggestion="Thêm `assets/minecraft/atlases/blocks.json` cho thư mục `entity/` hoặc `armor/`.",
+            ))
+
+        # 22b3. State-Variant Fake Item Check (e.g. *_in_hand, *_pulling_0, *_filled, tooting_*)
+        state_pat = re.compile(r"(_in_hand|_pulling_\d+|_filled|_active|_empty|_blocking|_shard_\d+)$|^tooting_")
+        fake_state_items: list[str] = []
+        bad_egg_models: list[str] = []
+        for ns in namespaces:
+            hitem_d = hmod_dir / "data" / ns / "horizon" / "item"
+            if hitem_d.is_dir():
+                for hf in sorted(hitem_d.glob("*.json")):
+                    if state_pat.search(hf.stem):
+                        fake_state_items.append(f"{ns}:{hf.stem}")
+                    if hf.stem.endswith("_spawn_egg") or hf.stem.startswith("spawn_egg_"):
+                        mf = hmod_dir / "assets" / ns / "models" / "item" / f"{hf.stem}.json"
+                        if mf.is_file():
+                            md, _ = _read_json_safe(mf)
+                            if isinstance(md, dict) and md.get("elements"):
+                                bad_egg_models.append(f"{ns}:{hf.stem} (model 3D thay vì trứng 2D)")
+        if bad_egg_models:
+            checks.append(CheckItem(
+                id="items:spawn_egg_model_valid",
+                category="items",
+                status="fail",
+                title=f"[Runtime Egg] {len(bad_egg_models)} trứng spawn dùng model 3D thay vì trứng Modded Omelet",
+                java_val="item/generated trỏ tới texture PNG trứng",
+                rust_val=f"Sai {len(bad_egg_models)} trứng",
+                detail=", ".join(bad_egg_models[:10]),
+                suggestion="Đổi models/item/<egg>.json sang parent `minecraft:item/generated` trỏ tới PNG trứng Modded Omelet.",
+            ))
+        checks.append(CheckItem(
+            id="items:state_variant_leak",
+            category="items",
+            status="fail" if fake_state_items else "pass",
+            title="Kiểm tra item biến thể trạng thái (in_hand / pulling / filled)" if not fake_state_items else f"[Item State Leak] {len(fake_state_items)} biến thể model bị port nhầm thành item riêng",
+            java_val="Biến thể trạng thái dùng chung 1 item gốc qua assets/<ns>/items/*.json",
+            rust_val="Sạch" if not fake_state_items else f"Dư {len(fake_state_items)} item giả",
+            detail=", ".join(fake_state_items[:10]),
+            suggestion="Xóa các file data/<ns>/horizon/item/<state>.json thừa và gộp state vào assets/<ns>/items/<base>.json.",
+        ))
+
+        if total_ent_defs > 0:
+            leak_msgs: list[str] = []
+            ai_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "ai.rs").read_text("utf-8", errors="replace")
+            render_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "render.rs").read_text("utf-8", errors="replace")
+            anim_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "anim.rs").read_text("utf-8", errors="replace")
+            citadel_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace")
+            for ns in namespaces:
+                ns_tag = f'"{ns}:"'
+                ns_exact = f'"{ns}:'
+                if ns_tag not in ai_rs and ns_exact not in ai_rs:
+                    leak_msgs.append(f"{ns}: thiếu trong mobs/ai.rs (sẽ chạy AI con sói!)")
+                if ns_tag not in render_rs and ns_exact not in render_rs:
+                    leak_msgs.append(f"{ns}: thiếu trong mobs/render.rs (sẽ chạy GPU skin/tint sói!)")
+                if ns_tag not in anim_rs and ns_exact not in anim_rs:
+                    leak_msgs.append(f"{ns}: thiếu trong mobs/anim.rs (sẽ chạy anim sói!)")
+                if ns_tag not in citadel_rs and ns_exact not in citadel_rs:
+                    leak_msgs.append(f"{ns}: thiếu trong mobs/citadel.rs (thiếu register_goals/ai_step)")
+            checks.append(CheckItem(
+                id="runtime:template_leak",
+                category="behaviors",
+                status="fail" if leak_msgs else "pass",
+                title="Kiểm tra rò rỉ AI/Render/Anim từ template vanilla" if not leak_msgs else f"[Runtime Template Leak] {len(leak_msgs)} điểm bị rò rỉ hành vi/render của template (vd: sói)",
+                java_val="Mob mod tách khỏi AI/Render/Anim của template",
+                rust_val="Đã tách sạch" if not leak_msgs else f"Rò rỉ {len(leak_msgs)} vị trí",
+                detail="; ".join(leak_msgs[:8]),
+                suggestion="Thêm `starts_with(\"<ns>:\")` vào mobs/ai.rs, mobs/render.rs, mobs/anim.rs và mobs/citadel.rs.",
+            ))
+
         # 22c. Advancement Display Title & Icon Integrity
         adv_issues: list[str] = []
         total_advs = 0
@@ -4463,6 +4573,31 @@ def scan_mod_paths(
                 rust_val="Đã cấu hình blocks.json" if atlas_ok else "Chưa cấu hình blocks.json",
                 suggestion="Tạo `assets/minecraft/atlases/blocks.json` với source `attachable` để `self.gui.atlas.sprites` tải texture vũ khí 3D.",
             ))
+            # Check that every models/attachable/*.json and animations/player/attachable/*.astemiranim is wired in astemir.rs
+            astemir_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "astemir.rs").read_text("utf-8", errors="replace")
+            unwired_att: list[str] = []
+            for ns in namespaces:
+                matt_dir = hmod_dir / "assets" / ns / "models" / "attachable"
+                if matt_dir.is_dir():
+                    for af in sorted(matt_dir.glob("*.json")):
+                        if f"{ns}:models/attachable/{af.stem}" not in astemir_rs:
+                            unwired_att.append(f"model:{af.stem}")
+                ap_dir = hmod_dir / "assets" / ns / "animations" / "player" / "attachable"
+                if ap_dir.is_dir():
+                    for pf in sorted(ap_dir.glob("*.astemiranim")):
+                        if f"{ns}:animations/player/attachable/{pf.stem}" not in astemir_rs:
+                            unwired_att.append(f"player_anim:{pf.stem}")
+            if unwired_att or any((hmod_dir / "assets" / ns / "models" / "attachable").is_dir() for ns in namespaces):
+                checks.append(CheckItem(
+                    id="render_models:attachable_parity",
+                    category="render_models",
+                    status="fail" if unwired_att else "pass",
+                    title="Kiểm tra nối model & animation vũ khí 3D (Attachable)" if not unwired_att else f"[Runtime Attachable] {len(unwired_att)} model/animation vũ khí chưa nối trong astemir.rs",
+                    java_val="Đầy đủ model & player anim attachable",
+                    rust_val="Đã nối đầy đủ" if not unwired_att else f"Thiếu {len(unwired_att)} mục",
+                    detail=", ".join(unwired_att[:10]),
+                    suggestion="Đăng ký AttachableSpec và player_anim_asset trong mobs/citadel/astemir.rs.",
+                ))
 
         # 22e. Placed Block Model & Texture Integrity (`data/<ns>/horizon/block/*.json` -> blockstates -> models -> textures)
         bad_blocks: list[str] = []

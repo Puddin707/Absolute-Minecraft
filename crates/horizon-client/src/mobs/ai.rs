@@ -803,6 +803,9 @@ pub fn set_brain_target(mob: &mut Mob, target: Option<Who>) -> bool {
 pub fn register(m: &mut Mob) {
     constructor_maluses(m);
     if m.kind.id.starts_with("alexsmobs:")
+        || m.kind.id.starts_with("alexscaves:")
+        || m.kind.id.starts_with("dawnera:")
+        || m.kind.id.starts_with("relics:")
         || m.kind.id.starts_with("ec_ad:")
         || m.kind.id == "artifacts:mimic"
     {
@@ -2242,6 +2245,9 @@ pub fn ambient_sound(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     super::entity_sounds::ambient(m, w, events);
 }
 pub(super) fn play_ambient(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+    if !m.kind.id.starts_with("minecraft:") {
+        return;
+    }
     if super::axolotl::is_playing_dead(m) {
         return;
     }
@@ -2724,7 +2730,11 @@ fn push_entities(
 /// `Mob.aiStep` -> `Mob.burnUndead`: undead burn in daylight. It runs with
 /// or without AI (`NoAI` only skips `serverAiStep`).
 fn burn_undead(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    if m.kind.flags.burns_in_day && m.alive() && sun_burn_tick(m, w) {
+    if m.kind.flags.burns_in_day
+        && m.kind.id.starts_with("minecraft:")
+        && m.alive()
+        && sun_burn_tick(m, w)
+    {
         if m.item_by_slot(m.sun_protection_slot()).is_some() {
             events.push(MobEvent::SunProtectionWear { mob: m.id });
         } else {
@@ -3108,6 +3118,7 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
             armadillo_server_ai_step(m, cx.w.mob_drops, cx.events);
         }
         Species::Sheep => {}
+        Species::Zombie if m.kind.id == "artifacts:mimic" => {}
         Species::Zombie
         | Species::Husk
         | Species::Drowned
@@ -3144,6 +3155,9 @@ fn species_ai_step(
         aquatic::ai_step(m, w, level, events);
     }
     if m.kind.id.starts_with("alexsmobs:")
+        || m.kind.id.starts_with("alexscaves:")
+        || m.kind.id.starts_with("dawnera:")
+        || m.kind.id.starts_with("relics:")
         || m.kind.id.starts_with("ec_ad:")
         || m.kind.id == "artifacts:mimic"
     {
@@ -3783,6 +3797,9 @@ pub fn accepts_damage(
 /// Reactions after taking damage (sounds, anger).
 pub fn after_hurt(m: &mut Mob, source: &Damage) {
     m.ai.no_action_time = 0;
+    if m.kind.id == "artifacts:mimic" {
+        return;
+    }
     match m.species() {
         Species::Armadillo => super::armadillo::after_hurt(m, source),
         Species::Warden => super::warden::hurt(m, source),

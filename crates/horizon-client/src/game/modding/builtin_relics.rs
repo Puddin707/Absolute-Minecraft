@@ -1117,6 +1117,7 @@ impl Game<'_> {
 
     pub(crate) fn tick_relics(&mut self) -> crate::Result<()> {
         self.tick_relics_status_effects();
+        self.tick_relics_entities();
 
         let Some(p) = self.player.as_ref() else {
             return Ok(());
@@ -3462,4 +3463,47 @@ pub(crate) fn ensure_relics_wearables_registered() {
         });
         // `relics:experience_disperser` has no 3D wearable model texture in Java.
     });
+}
+
+impl Game<'_> {
+    /// Per-tick AI/projectile behavior for all 20 Relics entities (`relics:*`).
+    pub(crate) fn tick_relics_entities(&mut self) {
+        let gt = self.world.game_time;
+        for m in &mut self.mobs {
+            if !m.alive() || m.removed {
+                continue;
+            }
+            match m.kind.id.as_str() {
+                "relics:constellation_star"
+                | "relics:falling_star"
+                | "relics:falling_star_shockwave"
+                | "relics:springy_boot_shockwave"
+                | "relics:ghostly_fog"
+                | "relics:glitchy_illusion" => {
+                    m.velocity.y = 0.0;
+                }
+                "relics:death_essence"
+                | "relics:life_essence"
+                | "relics:reflective_orb"
+                | "relics:relic_experience_orb" => {
+                    m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.15).sin() * 0.025;
+                }
+                "relics:electric_spark"
+                | "relics:kinetic_electricity"
+                | "relics:roller_spark"
+                | "relics:golden_tooth"
+                | "relics:self_sacrifice_projectile"
+                | "relics:shadow_glaive"
+                | "relics:spore"
+                | "relics:thrown_relic_experience_bottle" => {
+                    // Projectile velocity maintained by physics tick
+                }
+                "relics:leaves_block" | "relics:shockwave_block" => {
+                    m.velocity.x = 0.0;
+                    m.velocity.z = 0.0;
+                }
+                _ => {}
+            }
+        }
+    }
 }

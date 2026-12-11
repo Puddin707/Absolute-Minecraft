@@ -1646,14 +1646,14 @@ fn apply_player_astemir_anim(
         if !ba.rotation.is_empty() {
             let r = sample_keyframes(&ba.rotation, t, &local_ctx);
             let pose = p.get(target);
-            pose[3] += r[0].to_radians() * weight;
+            pose[3] -= r[0].to_radians() * weight;
             pose[4] -= r[1].to_radians() * weight * mx;
-            pose[5] -= r[2].to_radians() * weight * mx;
+            pose[5] += r[2].to_radians() * weight * mx;
         }
         if !ba.position.is_empty() {
             let pos = sample_keyframes(&ba.position, t, &local_ctx);
             let pose = p.get(target);
-            pose[0] += pos[0] * weight * mx;
+            pose[0] -= pos[0] * weight * mx;
             pose[1] -= pos[1] * weight;
             pose[2] += pos[2] * weight;
         }
@@ -2208,12 +2208,26 @@ pub fn lookup_attachable(item_id: &str) -> Option<(Arc<AttachableSpec>, &'static
 
 fn load_attachable_compiled(spec: &AttachableSpec) -> Option<Arc<CompiledAstemir>> {
     let (ns, rel) = split_asset_key(spec.model_asset, "models/");
-    let fallback = if ns == "ec_ad" && rel == "attachable/therimoss_claws" {
-        Some(include_str!(
+    let fallback = match (ns, rel) {
+        ("ec_ad", "attachable/therimoss_claws") => Some(include_str!(
             "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/therimoss_claws.json"
-        ))
-    } else {
-        None
+        )),
+        ("ec_ad", "attachable/chorus_scythe") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/chorus_scythe.json"
+        )),
+        ("ec_ad", "attachable/lushsaur_mace") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/lushsaur_mace.json"
+        )),
+        ("ec_ad", "attachable/rib_bow") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/rib_bow.json"
+        )),
+        ("ec_ad", "attachable/scorching_horn") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/scorching_horn.json"
+        )),
+        ("ec_ad", "attachable/sculk_bow") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/models/attachable/sculk_bow.json"
+        )),
+        _ => None,
     };
     load_compiled_model(ns, rel, fallback)
 }
@@ -2411,12 +2425,26 @@ fn load_player_attachable_anims(
 ) -> Option<Arc<HashMap<String, AstemirAnim>>> {
     let asset = spec.anims.player_anim_asset?;
     let (ns, rel) = split_asset_key(asset, "animations/");
-    let fallback = if ns == "ec_ad" && rel == "player/attachable/therimoss_claws" {
-        Some(include_str!(
+    let fallback = match (ns, rel) {
+        ("ec_ad", "player/attachable/therimoss_claws") => Some(include_str!(
             "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/therimoss_claws.astemiranim"
-        ))
-    } else {
-        None
+        )),
+        ("ec_ad", "player/attachable/chorus_scythe") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/chorus_scythe.astemiranim"
+        )),
+        ("ec_ad", "player/attachable/lushsaur_mace") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/lushsaur_mace.astemiranim"
+        )),
+        ("ec_ad", "player/attachable/rib_bow") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/rib_bow.astemiranim"
+        )),
+        ("ec_ad", "player/attachable/scorching_horn") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/scorching_horn.astemiranim"
+        )),
+        ("ec_ad", "player/attachable/sculk_bow") => Some(include_str!(
+            "../../../../../horizon-mods/archies_dinosaurs/assets/ec_ad/animations/player/attachable/sculk_bow.astemiranim"
+        )),
+        _ => None,
     };
     load_player_anims(ns, rel, fallback)
 }

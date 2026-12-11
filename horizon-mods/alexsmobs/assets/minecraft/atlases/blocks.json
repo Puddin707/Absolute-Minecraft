@@ -1,0 +1,14 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:directory",
+      "source": "entity",
+      "prefix": "entity/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "armor",
+      "prefix": "armor/"
+    }
+  ]
+}
