@@ -14,26 +14,29 @@
   "criteria": {
     "use_charcoal": {
       "conditions": {
-        "location": [
-          {
-            "type": "minecraft:match_tool",
-            "predicate": {
-              "items": [
-                "alexscaves:pearl"
-              ]
-            }
-          },
-          {
-            "type": "minecraft:location_check",
-            "predicate": {
-              "block": {
-                "blocks": [
-                  "alexscaves:abyssal_altar"
+        "location": {
+          "type": "minecraft:all_of",
+          "terms": [
+            {
+              "type": "minecraft:match_tool",
+              "predicate": {
+                "items": [
+                  "alexscaves:pearl"
                 ]
               }
+            },
+            {
+              "type": "minecraft:location_check",
+              "predicate": {
+                "block": {
+                  "blocks": [
+                    "alexscaves:abyssal_altar"
+                  ]
+                }
+              }
             }
-          }
-        ]
+          ]
+        }
       },
       "trigger": "minecraft:item_used_on_block"
     }

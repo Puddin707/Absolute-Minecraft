@@ -2416,10 +2416,15 @@ def audit_universal_pillars(
                         try:
                             _aj = json.loads(_atxt)
                             for _cname, _crit in (_aj.get("criteria") or {}).items():
-                                _pl = (_crit.get("conditions") or {}).get("player")
-                                if isinstance(_pl, dict) and "type" not in _pl:
-                                    _adv_crashes.append(f"{_af.relative_to(_adv_dir).as_posix()} ({_cname}.player thiếu key `type` -> crash 26.3)")
-                                    break
+                                _conds = _crit.get("conditions") or {}
+                                for _pk in ("player", "location"):
+                                    _pv = _conds.get(_pk)
+                                    if isinstance(_pv, list) or (isinstance(_pv, dict) and "type" not in _pv):
+                                        _adv_crashes.append(f"{_af.relative_to(_adv_dir).as_posix()} ({_cname}.{_pk} sai schema 26.3 -> crash `No key type in predicate`)")
+                                        break
+                                else:
+                                    continue
+                                break
                         except Exception:
                             pass
             _rec_dir = hdir / "data" / _ns / "recipe"
