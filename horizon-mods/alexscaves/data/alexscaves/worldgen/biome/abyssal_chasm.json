@@ -1,6 +1,5 @@
 {
-  "carvers": {
-  },
+  "carvers": [],
   "downfall": 0.5,
   "effects": {
     "ambient_sound": "alexscaves:abyssal_chasm_ambience",
@@ -71,8 +70,7 @@
       "minecraft:disk_gravel"
     ],
     [],
-    [
-    ],
+    [],
     [
       "alexscaves:tube_worm",
       "alexscaves:mussel",
@@ -223,5 +221,6 @@
       }
     ]
   },
-  "temperature": 0.5
+  "temperature": 0.5,
+  "attributes": {}
 }

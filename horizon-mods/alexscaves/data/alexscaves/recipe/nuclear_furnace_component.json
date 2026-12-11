@@ -7,7 +7,7 @@
   ],
   "key": {
     "C": "alexscaves:charred_remnant",
-    "U": "#forge:raw_materials/uranium",
+    "U": "alexscaves:uranium",
     "F": "minecraft:blast_furnace"
   },
   "result": {

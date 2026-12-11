@@ -3,7 +3,7 @@
   "ingredients": [
     "minecraft:book",
     "alexscaves:cave_tablet",
-    "#forge:nuggets/gold"
+    "minecraft:gold_nugget"
   ],
   "result": {
     "id": "alexscaves:cave_book"

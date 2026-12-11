@@ -7,7 +7,7 @@
   ],
   "key": {
     "L": "alexscaves:limestone",
-    "S": "#forge:rods/wooden"
+    "S": "minecraft:stick"
   },
   "result": {
     "count": 4,

@@ -8,7 +8,7 @@
   "key": {
     "S": "minecraft:sugar",
     "P": "alexscaves:peppermint_powder",
-    "D": "#forge:dyes/green"
+    "D": "minecraft:green_dye"
   },
   "result": {
     "count": 4,

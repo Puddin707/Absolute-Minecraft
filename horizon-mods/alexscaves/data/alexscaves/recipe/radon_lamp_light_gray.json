@@ -8,7 +8,7 @@
   "key": {
     "R": "alexscaves:radon_bottle",
     "G": "minecraft:glowstone",
-    "D": "#forge:dyes/light_gray"
+    "D": "minecraft:light_gray_dye"
   },
   "result": {
     "count": 4,

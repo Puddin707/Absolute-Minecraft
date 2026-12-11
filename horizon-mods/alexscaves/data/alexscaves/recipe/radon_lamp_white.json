@@ -8,7 +8,7 @@
   "key": {
     "R": "alexscaves:radon_bottle",
     "G": "minecraft:glowstone",
-    "D": "#forge:dyes/white"
+    "D": "minecraft:white_dye"
   },
   "result": {
     "count": 4,

@@ -7,7 +7,7 @@
   ],
   "key": {
     "S": "alexscaves:scrap_metal",
-    "B": "#forge:barrels/wooden"
+    "B": "minecraft:barrel"
   },
   "result": {
     "id": "alexscaves:metal_barrel"

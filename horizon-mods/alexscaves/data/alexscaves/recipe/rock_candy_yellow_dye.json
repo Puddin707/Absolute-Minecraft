@@ -7,7 +7,7 @@
   ],
   "key": {
     "L": "#alexscaves:rock_candies",
-    "D": "#forge:dyes/yellow"
+    "D": "minecraft:yellow_dye"
   },
   "result": {
     "count": 8,

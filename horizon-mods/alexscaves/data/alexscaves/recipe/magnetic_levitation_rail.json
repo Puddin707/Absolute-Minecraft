@@ -7,8 +7,8 @@
   ],
   "key": {
     "N": "alexscaves:azure_neodymium_ingot",
-    "I": "#forge:ingots/iron",
-    "S": "#forge:rods/wooden"
+    "I": "minecraft:iron_ingot",
+    "S": "minecraft:stick"
   },
   "result": {
     "count": 6,

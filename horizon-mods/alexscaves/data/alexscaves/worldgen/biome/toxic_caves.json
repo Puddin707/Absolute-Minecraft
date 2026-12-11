@@ -1,11 +1,9 @@
 {
-  "carvers": {
-    "air": [
-      "minecraft:cave",
-      "minecraft:cave_extra_underground",
-      "minecraft:canyon"
-    ]
-  },
+  "carvers": [
+    "minecraft:cave",
+    "minecraft:cave_extra_underground",
+    "minecraft:canyon"
+  ],
   "downfall": 0.4,
   "has_precipitation": true,
   "effects": {
@@ -26,12 +24,6 @@
       "replace_current_music": false,
       "sound": "alexscaves:toxic_caves_music"
     },
-    "music": {
-      "max_delay": 24000,
-      "min_delay": 12000,
-      "replace_current_music": false,
-      "sound": "alexscaves:toxic_caves_music"
-    },
     "particle": {
       "options": {
         "type": "alexscaves:fallout"
@@ -44,8 +36,7 @@
     "water_fog_color": 4944498
   },
   "features": [
-    [
-    ],
+    [],
     [
       "alexscaves:acid_lake",
       "alexscaves:toxic_ruins"
@@ -92,8 +83,7 @@
       "minecraft:disk_gravel",
       "alexscaves:radrock_uranium_ore"
     ],
-    [
-    ],
+    [],
     [
       "minecraft:spring_water",
       "minecraft:spring_lava",
@@ -119,8 +109,7 @@
     ]
   ],
   "precipitation": "rain",
-  "spawn_costs": {
-  },
+  "spawn_costs": {},
   "creature_spawn_probability": 0.01,
   "spawners": {
     "ambient": [
@@ -234,5 +223,6 @@
     ],
     "water_creature": []
   },
-  "temperature": 0.5
+  "temperature": 0.5,
+  "attributes": {}
 }

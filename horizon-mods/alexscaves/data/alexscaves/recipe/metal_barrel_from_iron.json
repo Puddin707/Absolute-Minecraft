@@ -6,8 +6,8 @@
     "III"
   ],
   "key": {
-    "I": "#forge:ingots/iron",
-    "B": "#forge:barrels/wooden"
+    "I": "minecraft:iron_ingot",
+    "B": "minecraft:barrel"
   },
   "result": {
     "id": "alexscaves:metal_barrel"

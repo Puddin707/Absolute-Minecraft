@@ -2403,6 +2403,8 @@ def audit_universal_pillars(
     if hdir and hdir.is_dir():
         _adv_crashes: list[str] = []
         _rec_legacy: list[str] = []
+        _rec_forge_tags: list[str] = []
+        _bad_biomes: list[str] = []
         for _ns in _ns_list:
             _adv_dir = hdir / "data" / _ns / "advancement"
             if _adv_dir.is_dir():
@@ -2422,10 +2424,22 @@ def audit_universal_pillars(
                             pass
             _rec_dir = hdir / "data" / _ns / "recipe"
             if _rec_dir.is_dir():
-                for _rf in _rec_dir.glob("*.json"):
+                for _rf in _rec_dir.rglob("*.json"):
                     _rtxt = _rf.read_text(encoding="utf-8", errors="ignore")
                     if re.search(r'"(?:item|tag)"\s*:\s*"', _rtxt) and ('"ingredients"' in _rtxt or '"key"' in _rtxt):
                         _rec_legacy.append(_rf.name)
+                    if '"#forge:' in _rtxt:
+                        _rec_forge_tags.append(_rf.name)
+            _bio_dir = hdir / "data" / _ns / "worldgen" / "biome"
+            if _bio_dir.is_dir():
+                for _bf in _bio_dir.glob("*.json"):
+                    try:
+                        _bdoc = json.loads(_bf.read_text(encoding="utf-8-sig"))
+                    except Exception:
+                        continue
+                    if isinstance(_bdoc, dict):
+                        if isinstance(_bdoc.get("carvers"), dict) or not isinstance(_bdoc.get("attributes"), dict):
+                            _bad_biomes.append(f"{_ns}/{_bf.name}")
         if _adv_crashes:
             checks.append({
                 "id": "runtime:datapack_26_3_advancement",
@@ -2447,6 +2461,28 @@ def audit_universal_pillars(
                 "rust_val": f"{len(_rec_legacy)} recipe dùng object 1.20.1",
                 "detail": ", ".join(_rec_legacy[:8]),
                 "suggestion": "Chuyển `{\"item\": \"...\"}` → `\"...\"` và `{\"tag\": \"...\"}` → `\"#...\"` trong `data/<ns>/recipe/*.json`.",
+            })
+        if _rec_forge_tags:
+            checks.append({
+                "id": "runtime:recipe_forge_tags",
+                "category": "data_refs",
+                "status": "warn",
+                "title": f"[Recipe 26.3] {len(_rec_forge_tags)} recipe dùng tag `#forge:*` 1.20.1 không tồn tại -> bị skip",
+                "java_val": "Dùng ID item vanilla (`minecraft:*`) hoặc tag `#c:*` / `#minecraft:*`",
+                "rust_val": f"{len(_rec_forge_tags)} recipe dùng `#forge:*`",
+                "detail": ", ".join(_rec_forge_tags[:8]),
+                "suggestion": "Đổi `#forge:dyes/*`, `#forge:ingots/iron`, `#forge:rods/wooden`... sang ID item/tag 26.3 tương ứng.",
+            })
+        if _bad_biomes:
+            checks.append({
+                "id": "runtime:datapack_26_3_biome",
+                "category": "data_refs",
+                "status": "fail",
+                "title": f"[Crash Vào Map] {len(_bad_biomes)} biome dùng `carvers` object 1.20.1 / thiếu `attributes` -> crash `invalid world generation field: type`",
+                "java_val": "Biome 26.3 dùng `\"carvers\": [...]` (mảng) và `\"attributes\": {}`",
+                "rust_val": f"{len(_bad_biomes)} biome sai schema 26.3",
+                "detail": ", ".join(_bad_biomes[:8]),
+                "suggestion": "Chuyển `carvers` từ `{}` / `{\"air\": [...]}` sang mảng `[...]` và thêm `\"attributes\": {}` trong `worldgen/biome/*.json`.",
             })
 
     # Pillar 16: Mod Integrations & Companion Support (which other mods this mod enhances/supports)

@@ -6,9 +6,9 @@
     "UIU"
   ],
   "key": {
-    "U": "#forge:raw_materials/uranium",
+    "U": "alexscaves:uranium",
     "B": "minecraft:blaze_rod",
-    "I": "#forge:ingots/iron"
+    "I": "minecraft:iron_ingot"
   },
   "result": {
     "id": "alexscaves:uranium_rod"

@@ -6,7 +6,7 @@
   ],
   "key": {
     "R": "alexscaves:notor_gizmo",
-    "I": "#forge:ingots/iron"
+    "I": "minecraft:iron_ingot"
   },
   "result": {
     "count": 4,

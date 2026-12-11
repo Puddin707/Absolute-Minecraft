@@ -7,7 +7,7 @@
   ],
   "key": {
     "L": "#alexscaves:rock_candies",
-    "D": "#forge:dyes/blue"
+    "D": "minecraft:blue_dye"
   },
   "result": {
     "count": 8,

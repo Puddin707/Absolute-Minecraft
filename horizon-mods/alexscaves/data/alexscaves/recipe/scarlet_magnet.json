@@ -7,7 +7,7 @@
   ],
   "key": {
     "N": "alexscaves:scarlet_neodymium_ingot",
-    "I": "#forge:ingots/iron"
+    "I": "minecraft:iron_ingot"
   },
   "result": {
     "count": 1,

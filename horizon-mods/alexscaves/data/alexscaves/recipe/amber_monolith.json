@@ -9,7 +9,7 @@
     "A": "alexscaves:amber",
     "C": "alexscaves:amber_curiosity",
     "L": "alexscaves:limestone",
-    "D": "#forge:gems/diamond"
+    "D": "minecraft:diamond"
   },
   "result": {
     "count": 1,

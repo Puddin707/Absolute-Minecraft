@@ -7,7 +7,7 @@
   ],
   "key": {
     "T": "alexscaves:corrodent_teeth",
-    "S": "#forge:rods/wooden",
+    "S": "minecraft:stick",
     "D": "alexscaves:dark_tatters"
   },
   "result": {

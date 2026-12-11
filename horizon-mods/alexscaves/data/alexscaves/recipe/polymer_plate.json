@@ -4,7 +4,7 @@
     "alexscaves:toxic_paste",
     "alexscaves:radon_bottle",
     "alexscaves:sulfur_dust",
-    "#forge:ingots/iron"
+    "minecraft:iron_ingot"
   ],
   "result": {
     "count": 4,

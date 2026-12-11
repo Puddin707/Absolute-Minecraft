@@ -8,8 +8,8 @@
   "key": {
     "S": "alexscaves:sugar_glass",
     "P": "alexscaves:gumball_pile",
-    "I": "#forge:ingots/iron",
-    "N": "#forge:nuggets/iron"
+    "I": "minecraft:iron_ingot",
+    "N": "minecraft:iron_nugget"
   },
   "result": {
     "count": 1,

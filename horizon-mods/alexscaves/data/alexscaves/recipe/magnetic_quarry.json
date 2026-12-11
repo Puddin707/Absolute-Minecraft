@@ -8,7 +8,7 @@
   "key": {
     "N": "alexscaves:azure_neodymium_ingot",
     "S": "alexscaves:scrap_metal_plate",
-    "D": "#forge:gems/diamond",
+    "D": "minecraft:diamond",
     "H": "alexscaves:heart_of_iron"
   },
   "result": {

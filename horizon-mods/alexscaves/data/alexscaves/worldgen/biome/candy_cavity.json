@@ -1,5 +1,5 @@
 {
-  "carvers": {},
+  "carvers": [],
   "downfall": 0.0,
   "has_precipitation": false,
   "effects": {
@@ -90,10 +90,8 @@
       "alexscaves:sweet_puff",
       "alexscaves:sundrop_patch"
     ],
-    [
-    ],
-    [
-    ],
+    [],
+    [],
     [
       "alexscaves:candy_cane",
       "alexscaves:encrusted_peppermint",
@@ -188,5 +186,6 @@
       }
     ]
   },
-  "temperature": 0.7
+  "temperature": 0.7,
+  "attributes": {}
 }

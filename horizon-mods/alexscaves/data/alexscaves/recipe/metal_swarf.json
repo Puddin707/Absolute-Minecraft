@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shapeless",
   "ingredients": [
     "alexscaves:ferrouslime_ball",
-    "#forge:raw_materials/iron",
-    "#forge:gravel",
-    "#forge:gravel"
+    "minecraft:raw_iron",
+    "minecraft:gravel",
+    "minecraft:gravel"
   ],
   "result": {
     "count": 2,

@@ -8,8 +8,8 @@
   "key": {
     "E": "minecraft:redstone",
     "R": "alexscaves:radon_bottle",
-    "G": "#forge:glass/colorless",
-    "I": "#forge:ingots/iron"
+    "G": "minecraft:glass",
+    "I": "minecraft:iron_ingot"
   },
   "result": {
     "count": 1,

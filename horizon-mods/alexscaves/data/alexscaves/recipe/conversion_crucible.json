@@ -8,7 +8,7 @@
   "key": {
     "E": "alexscaves:radiant_essence",
     "C": "minecraft:cauldron",
-    "G": "#forge:storage_blocks/gold"
+    "G": "minecraft:gold_block"
   },
   "result": {
     "count": 1,

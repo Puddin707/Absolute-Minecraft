@@ -6,7 +6,7 @@
     "ISI"
   ],
   "key": {
-    "I": "#forge:ingots/iron",
+    "I": "minecraft:iron_ingot",
     "S": "alexscaves:sea_glass_shards"
   },
   "result": {

@@ -7,8 +7,8 @@
   ],
   "key": {
     "C": "alexscaves:charred_remnant",
-    "U": "#forge:raw_materials/uranium",
-    "I": "#forge:ingots/iron"
+    "U": "alexscaves:uranium",
+    "I": "minecraft:iron_ingot"
   },
   "result": {
     "id": "alexscaves:nuclear_siren"

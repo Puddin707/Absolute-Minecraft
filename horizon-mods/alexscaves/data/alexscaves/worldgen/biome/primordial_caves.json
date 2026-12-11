@@ -1,5 +1,5 @@
 {
-  "carvers": {},
+  "carvers": [],
   "downfall": 0.4,
   "has_precipitation": true,
   "effects": {
@@ -80,8 +80,7 @@
       "alexscaves:primordial_caves_grass",
       "alexscaves:flytrap"
     ],
-    [
-    ],
+    [],
     [
       "alexscaves:amber_monolith"
     ],
@@ -168,5 +167,6 @@
       }
     ]
   },
-  "temperature": 0.95
+  "temperature": 0.95,
+  "attributes": {}
 }

@@ -4,9 +4,9 @@
     "alexscaves:raw_azure_neodymium",
     "alexscaves:raw_azure_neodymium",
     "alexscaves:raw_azure_neodymium",
-    "#forge:ingots/iron",
-    "#forge:ingots/iron",
-    "#forge:ingots/iron"
+    "minecraft:iron_ingot",
+    "minecraft:iron_ingot",
+    "minecraft:iron_ingot"
   ],
   "result": {
     "count": 1,

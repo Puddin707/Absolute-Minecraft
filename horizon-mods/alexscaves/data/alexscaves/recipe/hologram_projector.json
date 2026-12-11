@@ -7,8 +7,8 @@
   ],
   "key": {
     "N": "alexscaves:notor_gizmo",
-    "G": "#forge:glass/colorless",
-    "I": "#forge:ingots/iron"
+    "G": "minecraft:glass",
+    "I": "minecraft:iron_ingot"
   },
   "result": {
     "count": 1,
