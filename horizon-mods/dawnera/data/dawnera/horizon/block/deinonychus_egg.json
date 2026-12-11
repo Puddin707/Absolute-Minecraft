@@ -4,6 +4,6 @@
     "hardness": 0.5,
     "explosion_resistance": 0.5,
     "occludes": false,
-    "sounds": "minecraft:metal"
+    "sounds": "minecraft:turtle_egg"
   }
 }

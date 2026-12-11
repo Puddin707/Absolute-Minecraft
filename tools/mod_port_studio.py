@@ -2408,6 +2408,29 @@ def scan_mod_paths(
                     location=rel_loc,
                 ))
 
+        # 5b-2. Validate `sounds` in horizon/block/*.json points to a real vanilla block ID (not Forge SoundType like `minecraft:metal`)
+        _v_bs_dir = REPO_ROOT / ".local" / "horizon-client" / "26.3" / "assets" / "minecraft" / "blockstates"
+        _bad_sound_types = {"metal", "wood", "cloth", "plant", "crop", "ground", "coral", "honey", "wet_grass", "hard_crop", "vines", "twig", "roots", "stem", "amethyst", "copper", "empty"}
+        bad_block_sounds: list[str] = []
+        for bid, (r_blk, r_path) in sorted(horizon_blocks.items()):
+            snd = r_blk.get("sounds") or (r_blk.get("properties") or {}).get("sounds")
+            if isinstance(snd, str) and snd.startswith("minecraft:"):
+                snd_id = snd.split(":", 1)[1]
+                is_bad = (not (_v_bs_dir / f"{snd_id}.json").is_file()) if _v_bs_dir.is_dir() else (snd_id in _bad_sound_types)
+                if is_bad:
+                    bad_block_sounds.append(f"{bid} -> {snd}")
+        if bad_block_sounds:
+            checks.append(CheckItem(
+                id="block:sounds_invalid",
+                category="blocks",
+                status="fail",
+                title=f"{len(bad_block_sounds)} block dùng `sounds` không phải block vanilla -> Horizon từ chối nạp mod!",
+                java_val="ID block vanilla hợp lệ (vd: minecraft:turtle_egg, minecraft:iron_block, minecraft:stone)",
+                rust_val=f"Sai {len(bad_block_sounds)} block",
+                detail="; ".join(bad_block_sounds[:12]),
+                suggestion="Đổi `sounds` sang tên block vanilla thật (vd: `minecraft:metal` -> `minecraft:iron_block` hoặc `minecraft:turtle_egg`).",
+            ))
+
         # 5c. Items: coverage + rarity & durability checks (with known item_id aliases like guidebook -> dinosaur_guidebook)
         item_aliases = {"guidebook": "dinosaur_guidebook"}
         j_item_keys = sorted(k for k in blueprint["items"] if k != "tab_icon")
