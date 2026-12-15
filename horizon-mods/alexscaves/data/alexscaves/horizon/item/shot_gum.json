@@ -1,3 +1,4 @@
 {
-  "template": "minecraft:cooked_beef"
+  "template": "minecraft:cooked_beef",
+  "max_stack_size": 1
 }

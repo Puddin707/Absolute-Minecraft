@@ -1,7 +1,7 @@
 {
   "template": "minecraft:iron_helmet",
   "components": {
-    "minecraft:max_damage": 99,
+    "minecraft:max_damage": 117,
     "minecraft:enchantable": {
       "value": 15
     },
@@ -19,7 +19,7 @@
         "slot": "head"
       },
       {
-        "id": "minecraft:armor.helmet.toughness",
+        "id": "minecraft:armor.helmet_toughness",
         "type": "minecraft:armor_toughness",
         "amount": 0.5,
         "operation": "add_value",

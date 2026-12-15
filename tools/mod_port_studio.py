@@ -6007,6 +6007,89 @@ def scan_mod_paths(
                         detail="; ".join(f_bad[:14]),
                         suggestion=f"Chạy `python tools/studio/java_block_facts.py --apply {ns}` để đồng bộ 1:1 từ Java.",
                     ))
+            # 1:1 Item Properties (max_stack_size, max_damage, rarity, fire_resistant, armor & weapon stats)
+            try:
+                import java_item_facts as _jif
+            except Exception:
+                _jif = None
+            if _jif is not None:
+                _if = _jif.get_item_facts(ns)
+                if _if:
+                    idir_p = hmod_dir / "data" / ns / "horizon" / "item"
+                    i_bad = []
+                    for iid, jf in sorted(_if.items()):
+                        fp = idir_p / f"{iid}.json"
+                        if not fp.is_file():
+                            continue
+                        try:
+                            doc = json.loads(fp.read_text("utf-8"))
+                        except Exception:
+                            continue
+                        comps = doc.get("components") or {}
+                        diffs = []
+                        if "max_damage" in jf:
+                            if comps.get("minecraft:max_damage") != jf["max_damage"]:
+                                diffs.append(f"dmg:{comps.get('minecraft:max_damage')}->{jf['max_damage']}")
+                        elif "max_stack_size" in jf:
+                            rs = doc.get("max_stack_size", 64)
+                            if rs != jf["max_stack_size"]:
+                                diffs.append(f"stack:{rs}->{jf['max_stack_size']}")
+                            if jf["max_stack_size"] > 1 and "minecraft:max_damage" in comps:
+                                diffs.append("stackable_has_max_damage")
+                        if "rarity" in jf and jf["rarity"] != "common":
+                            rr = (doc.get("rarity") or "common").lower()
+                            if rr != jf["rarity"]:
+                                diffs.append(f"rarity:{rr}->{jf['rarity']}")
+                        if jf.get("fire_resistant") and "minecraft:damage_resistant" not in comps:
+                            diffs.append("missing_fire_resistant")
+                        if "armor" in jf:
+                            arm = jf["armor"]
+                            amap = {a.get("type", "").split(":")[-1]: a.get("amount") for a in comps.get("minecraft:attribute_modifiers") or [] if isinstance(a, dict)}
+                            if amap.get("armor") != arm["defense"] or (arm["toughness"] > 0 and amap.get("armor_toughness") != arm["toughness"]) or (arm["kb_res"] > 0 and amap.get("knockback_resistance") != arm["kb_res"]):
+                                diffs.append(f"armor:{amap}->{arm['defense']}/{arm['toughness']}/{arm['kb_res']}")
+                        if "weapon" in jf:
+                            w = jf["weapon"]
+                            amap = {a.get("type", "").split(":")[-1]: a.get("amount") for a in comps.get("minecraft:attribute_modifiers") or [] if isinstance(a, dict)}
+                            if amap.get("attack_damage") != w["attack_damage"] or abs(float(amap.get("attack_speed", 99)) - w["attack_speed"]) > 0.01:
+                                diffs.append(f"weapon:{amap}->{w['attack_damage']}/{w['attack_speed']}")
+                        if diffs:
+                            i_bad.append(f"{iid}({','.join(diffs[:3])})")
+                    checks.append(CheckItem(
+                        id=f"parity:item_stats:{ns}",
+                        category="items",
+                        status="fail" if i_bad else "pass",
+                        title=(f"[1:1 Java] Chỉ số item/giáp/vũ khí (bền/stack/hiếm/sát thương/giáp) khớp 100% ({len(_if)} items)"
+                               if not i_bad else
+                               f"[1:1 Java] {len(i_bad)}/{len(_if)} item/giáp/vũ khí lệch chỉ số so với Java!"),
+                        java_val=f"{len(_if)} `Item.Properties` + `ArmorMaterial` + vũ khí từ Java",
+                        rust_val="Khớp 100%" if not i_bad else f"Lệch {len(i_bad)} item",
+                        detail="; ".join(i_bad[:14]),
+                        suggestion=f"Chạy `python tools/studio/java_item_facts.py --apply {ns}` để đồng bộ 1:1 từ Java.",
+                    ))
+            # 1:1 `data/minecraft/tags/` (mineable/pickaxe, climbable, logs, damage_type, entity_type...)
+            try:
+                import sync_mc_tags as _smt
+            except Exception:
+                _smt = None
+            if _smt is not None:
+                _mct = _smt.expected_mc_tags(ns)
+                if _mct:
+                    t_miss = []
+                    for rel in sorted(_mct):
+                        if not (hmod_dir / "data" / "minecraft" / "tags" / rel).is_file():
+                            t_miss.append(rel)
+                    checks.append(CheckItem(
+                        id=f"parity:mc_tags:{ns}",
+                        category="data_refs",
+                        status="fail" if t_miss else "pass",
+                        title=(f"[1:1 Java] Thẻ Vanilla `data/minecraft/tags/` (đào cuốc/leo trèo/sát thương/vật phẩm) đủ 100% ({len(_mct)} file)"
+                               if not t_miss else
+                               f"[1:1 Java] Thiếu {len(t_miss)}/{len(_mct)} thẻ `data/minecraft/tags/` (khối không đào được bằng cuốc/rìu)!"),
+                        java_val=f"{len(_mct)} file trong `data/minecraft/tags/` bản Java",
+                        rust_val="Đủ 100%" if not t_miss else f"Thiếu {len(t_miss)} file",
+                        detail=", ".join(t_miss[:12]),
+                        suggestion=f"Chạy `python tools/studio/sync_mc_tags.py --apply {ns}` để đồng bộ đầy đủ thẻ Minecraft 26.3.",
+                    ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

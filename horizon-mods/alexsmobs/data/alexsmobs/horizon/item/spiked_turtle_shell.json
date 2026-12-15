@@ -1,7 +1,7 @@
 {
   "template": "minecraft:iron_helmet",
   "components": {
-    "minecraft:max_damage": 385,
+    "minecraft:max_damage": 455,
     "minecraft:enchantable": {
       "value": 30
     },
@@ -19,14 +19,14 @@
         "slot": "head"
       },
       {
-        "id": "minecraft:armor.helmet.toughness",
+        "id": "minecraft:armor.helmet_toughness",
         "type": "minecraft:armor_toughness",
         "amount": 1.0,
         "operation": "add_value",
         "slot": "head"
       },
       {
-        "id": "minecraft:armor.helmet.knockback",
+        "id": "minecraft:armor.helmet_knockback_resistance",
         "type": "minecraft:knockback_resistance",
         "amount": 0.2,
         "operation": "add_value",

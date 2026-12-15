@@ -6,5 +6,6 @@
     "minecraft:enchantable": {
       "value": 15
     }
-  }
+  },
+  "rarity": "epic"
 }

@@ -1,7 +1,7 @@
 {
   "template": "minecraft:iron_leggings",
   "components": {
-    "minecraft:max_damage": 135,
+    "minecraft:max_damage": 144,
     "minecraft:enchantable": {
       "value": 20
     },
@@ -19,7 +19,7 @@
         "slot": "legs"
       },
       {
-        "id": "minecraft:armor.leggings.toughness",
+        "id": "minecraft:armor.leggings_toughness",
         "type": "minecraft:armor_toughness",
         "amount": 0.5,
         "operation": "add_value",

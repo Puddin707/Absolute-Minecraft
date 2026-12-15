@@ -3,9 +3,9 @@
 //! Do not hand-edit.
 
 use crate::mobs::goals::{
-    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FollowMob, FollowParent, Goal,
-    GrazeBlocks, HurtByTarget, LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey,
-    RandomLookAround, Stroll, Tempt, TryFindWater,
+    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FlyTowardsTarget, FollowMob,
+    FollowParent, Goal, GrazeBlocks, HurtByTarget, JumpOutOfWater, LayEggBlock, LeapAtTarget,
+    MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, Tempt, TryFindWater,
 };
 use crate::mobs::{Mob, MobWorld, Seen};
 
@@ -162,10 +162,14 @@ fn cond_8(m: &Mob, _w: &MobWorld) -> bool {
 }
 
 fn cond_9(m: &Mob, _w: &MobWorld) -> bool {
-    m.fluids.in_water && m.air > 800
+    m.air < 800
 }
 
 fn cond_10(m: &Mob, _w: &MobWorld) -> bool {
+    m.fluids.in_water && m.air > 800
+}
+
+fn cond_11(m: &Mob, _w: &MobWorld) -> bool {
     m.air > 800
 }
 
@@ -526,6 +530,15 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, TryFindWater::default());
             g.add(1, Breed::new(1.0));
             g.add(
+                1,
+                gated(
+                    LayEggBlock::new(0.8, "dawnera:alligator_gar_roe", true, true),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
+            g.add(
                 2,
                 gated(
                     GrazeBlocks::new(
@@ -563,6 +576,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             g.add(0, Float);
             g.add(0, Breed::new(1.0));
+            g.add(
+                1,
+                LayEggBlock::new(1.25, "dawnera:ceratosaurus_egg", false, false),
+            );
             g.add(2, Breed::new(1.0));
             g.add(2, MeleeAttack::new(2.5, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(2.5, 10.0, 3.0));
@@ -617,6 +634,11 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(1, AvoidLowHealth::new(1.4, 1.4, 20.0, 0.25));
             g.add(1, Breed::new(0.7));
             g.add(1, LeapAtTarget::new(0.4));
+            g.add(2, crate::mobs::doors::InteractWithDoor::default());
+            g.add(
+                2,
+                LayEggBlock::new(0.7, "dawnera:deinonychus_egg", false, false),
+            );
             g.add(
                 3,
                 gated(MeleeAttack::new(1.4, true), Some(cond_2), None, false),
@@ -643,6 +665,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, Breed::new(1.0));
             g.add(1, AvoidLowHealth::new(1.75, 1.75, 20.0, 0.25));
             g.add(2, gated(Panic::new(1.75), Some(cond_3), None, false));
+            g.add(
+                2,
+                LayEggBlock::new(0.6, "dawnera:diabloceratops_egg", false, false),
+            );
             g.add(2, Breed::new(0.6));
             g.add(
                 2,
@@ -703,6 +729,11 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             g.add(0, Float);
             g.add(0, Breed::new(1.0));
+            g.add(0, FlyTowardsTarget::new(1.2, 1.5));
+            g.add(
+                1,
+                LayEggBlock::new(1.0, "dawnera:dimorphodon_egg", false, false),
+            );
             g.add(1, Breed::new(1.0));
             g.add(
                 3,
@@ -726,6 +757,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, Breed::new(1.0));
             g.add(1, BreathAir);
             g.add(1, Breed::new(0.6));
+            g.add(
+                1,
+                LayEggBlock::new(0.6, "dawnera:diplocaulus_roe", true, true),
+            );
             g.add(1, Panic::new(0.6));
             g.add(
                 3,
@@ -753,6 +788,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, Breed::new(1.0));
             g.add(1, Panic::new(1.0));
             g.add(1, Breed::new(0.65));
+            g.add(2, LayEggBlock::new(0.65, "dawnera:dodo_egg", false, false));
             g.add(3, crate::mobs::tame::FollowOwner::new(0.65, 4.0, 2.0));
             g.add(
                 4,
@@ -790,6 +826,15 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(3, Breed::new(1.0));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.0, 7.0, 3.0));
             g.add(
+                3,
+                gated(
+                    LayEggBlock::new(0.8, "dawnera:dunkleosteus_egg", true, true),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
+            g.add(
                 4,
                 GrazeBlocks::new(0.8, 10, 10, 200, 4.0, false, &["minecraft:glass"]),
             );
@@ -807,20 +852,24 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Breed::new(1.0));
+            g.add(
+                0,
+                gated(JumpOutOfWater::new(0.7, 0.4, 20), Some(cond_9), None, false),
+            );
             g.add(1, TryFindWater::default());
             g.add(1, BreathAir);
             g.add(1, Breed::new(0.9));
             g.add(1, Panic::new(1.1));
             g.add(
                 3,
-                gated(MeleeAttack::new(1.1, true), Some(cond_9), None, false),
+                gated(MeleeAttack::new(1.1, true), Some(cond_10), None, false),
             );
             g.add(
                 4,
                 gated(
                     FollowMob::new(0.9, 2.0, 8.0),
-                    Some(cond_10),
-                    Some(cond_10),
+                    Some(cond_11),
+                    Some(cond_11),
                     false,
                 ),
             );
@@ -835,6 +884,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, Breed::new(1.0));
             g.add(1, Breed::new(0.6));
+            g.add(
+                2,
+                LayEggBlock::new(0.6, "dawnera:seagrass_eggs", true, false),
+            );
             g.add(4, Stroll::avoiding_water(0.6));
             true
         }
@@ -851,10 +904,34 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             );
             g.add(1, Breed::new(0.8));
             g.add(
+                2,
+                LayEggBlock::new(0.8, "dawnera:psittacosaurus_egg", false, false),
+            );
+            g.add(
                 3,
                 gated(MeleeAttack::new(1.3, true), Some(cond_2), None, false),
             );
             g.add(3, crate::mobs::tame::FollowOwner::new(1.3, 4.0, 2.0));
+            g.add(
+                4,
+                GrazeBlocks::new(
+                    0.85,
+                    10,
+                    10,
+                    10,
+                    1.75,
+                    true,
+                    &[
+                        "minecraft:wheat",
+                        "minecraft:carrots",
+                        "minecraft:potatoes",
+                        "minecraft:beetroots",
+                        "minecraft:sweet_berry_bush",
+                        "minecraft:melon",
+                        "minecraft:pumpkin",
+                    ],
+                ),
+            );
             g.add(4, FollowParent::new(1.3));
             g.add(
                 4,
@@ -878,7 +955,20 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
+            g.add(
+                0,
+                gated(JumpOutOfWater::new(0.7, 0.4, 6), Some(cond_2), None, false),
+            );
             g.add(1, Breed::new(1.0));
+            g.add(
+                1,
+                gated(
+                    LayEggBlock::new(1.0, "dawnera:sabertooth_salmon_roe", true, true),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
             g.add(
                 2,
                 gated(
@@ -947,6 +1037,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(1, gated(Panic::new(1.4), Some(cond_3), None, false));
             g.add(2, Breed::new(0.8));
             g.add(
+                2,
+                LayEggBlock::new(0.8, "dawnera:struthiomimus_egg", false, false),
+            );
+            g.add(
                 3,
                 gated(MeleeAttack::new(1.25, true), Some(cond_2), None, false),
             );
@@ -981,6 +1075,15 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, AvoidEntity::new(Avoid::Player, 8.0, 1.2, 1.2));
             g.add(0, Panic::new(1.2));
             g.add(1, Breed::new(1.0));
+            g.add(
+                1,
+                gated(
+                    LayEggBlock::new(1.0, "dawnera:sturgeon_roe", true, true),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
             g.add(
                 2,
                 gated(
@@ -1018,6 +1121,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             g.add(0, Float);
             g.add(0, Breed::new(1.0));
+            g.add(
+                1,
+                LayEggBlock::new(1.25, "dawnera:torvosaurus_egg", false, false),
+            );
             g.add(2, Breed::new(1.0));
             g.add(2, MeleeAttack::new(2.5, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(2.5, 10.0, 3.0));
@@ -1050,6 +1157,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, Breed::new(1.0));
             g.add(1, AvoidLowHealth::new(1.9, 1.9, 20.0, 0.25));
             g.add(2, gated(Panic::new(1.9), Some(cond_3), None, false));
+            g.add(
+                2,
+                LayEggBlock::new(0.8, "dawnera:triceratops_egg", false, false),
+            );
             g.add(2, Breed::new(0.8));
             g.add(
                 2,
@@ -1110,6 +1221,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             g.add(0, Float);
             g.add(0, Breed::new(1.0));
+            g.add(
+                1,
+                LayEggBlock::new(0.8, "dawnera:tyrannosaurus_egg", false, false),
+            );
             g.add(2, Breed::new(0.8));
             g.add(2, MeleeAttack::new(1.7, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.7, 10.0, 3.0));
@@ -1146,9 +1261,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
 
 /// Config goals with no Horizon engine equivalent yet (reported by Mod Port Studio).
 pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
-    ("deinonychus.open_door", &["deinonychus"]),
     ("dimorphodon.climb_on_tree", &["dimorphodon"]),
-    ("dimorphodon.fly_or_attack", &["dimorphodon"]),
     (
         "eat_food",
         &[
@@ -1173,30 +1286,7 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
         ],
     ),
     ("give_birth", &["coelacanth", "mixosaurus"]),
-    ("jump_out_of_water", &["mixosaurus", "sabertooth_salmon"]),
-    (
-        "lay_egg",
-        &[
-            "alligator_gar",
-            "ceratosaurus",
-            "deinonychus",
-            "diabloceratops",
-            "dimorphodon",
-            "diplocaulus",
-            "dodo",
-            "dunkleosteus",
-            "psittacosaurus",
-            "sabertooth_salmon",
-            "struthiomimus",
-            "sturgeon",
-            "torvosaurus",
-            "triceratops",
-            "tyrannosaurus",
-        ],
-    ),
     ("mixosaurus.steal_fish", &["mixosaurus"]),
-    ("psittacosaurus.collect_crops", &["psittacosaurus"]),
-    ("snail.lay_egg", &["pond_snail"]),
     ("sturgeon.dig_for_food", &["sturgeon"]),
 ];
 

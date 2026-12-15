@@ -1,3 +1,8 @@
 {
-  "template": "minecraft:feather"
+  "template": "minecraft:feather",
+  "components": {
+    "minecraft:damage_resistant": {
+      "types": "#minecraft:is_fire"
+    }
+  }
 }

@@ -2,19 +2,22 @@
   "template": "minecraft:leather_boots",
   "rarity": "uncommon",
   "components": {
-    "minecraft:max_damage": 260,
+    "minecraft:max_damage": 66,
     "minecraft:equippable": {
       "slot": "feet",
       "equip_sound": "minecraft:item.armor.equip_leather"
     },
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.boots",
         "type": "minecraft:armor",
-        "id": "alexscaves:rainbounce_boots_armor",
-        "amount": 3.0,
+        "amount": 2.0,
         "operation": "add_value",
         "slot": "feet"
       }
-    ]
+    ],
+    "minecraft:enchantable": {
+      "value": 40
+    }
   }
 }

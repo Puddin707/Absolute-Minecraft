@@ -1,7 +1,7 @@
 {
   "template": "minecraft:iron_boots",
   "components": {
-    "minecraft:max_damage": 117,
+    "minecraft:max_damage": 99,
     "minecraft:enchantable": {
       "value": 8
     },

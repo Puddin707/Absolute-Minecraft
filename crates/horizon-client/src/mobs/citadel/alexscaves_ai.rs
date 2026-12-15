@@ -4,8 +4,8 @@
 
 use crate::mobs::goals::{
     Avoid, AvoidEntity, Breed, FleeLight, Float, FollowMob, FollowParent, HurtByTarget,
-    LeapAtTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll,
-    Tempt,
+    LayEggBlock, LeapAtTarget, LeapRandomly, LookAtPlayer, LookForwards, MeleeAttack,
+    NearestTarget, Panic, Prey, RandomLookAround, Stroll, Tempt,
 };
 use crate::mobs::{Mob, MobWorld, Seen, Species};
 
@@ -146,11 +146,16 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.0, true));
             g.add(2, Breed::new(1.0));
+            g.add(
+                3,
+                LayEggBlock::new(100.0, "alexscaves:atlatitan_egg", false, false),
+            );
             g.add(4, Tempt::new(1.1, items(&["alexscaves:tree_star"]), false));
             g.add(6, Stroll::new(1.0).interval(50));
             g.add(7, LookAtPlayer::new(30.0));
             g.add(8, RandomLookAround::default());
             g.add(9, LookAtPlayer::mobs(10.0));
+            g.add(10, LookForwards);
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new().ignoring_if(filter_0));
             true
@@ -342,6 +347,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.0, true));
+            g.add(2, LeapRandomly::new(60, 0.55, 0.45));
             g.add(3, Stroll::new(1.0).interval(30));
             g.add(4, LookAtPlayer::new(8.0));
             g.add(4, RandomLookAround::default());
@@ -370,6 +376,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
             g.add(0, Float);
+            g.add(1, crate::mobs::doors::InteractWithDoor::default());
             g.add(2, super::CitadelSit);
             g.add(3, Panic::new(1.25));
             g.add(4, MeleeAttack::new(1.0, true));
@@ -419,6 +426,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.35, true));
             g.add(2, Breed::new(1.0));
+            g.add(
+                3,
+                LayEggBlock::new(100.0, "alexscaves:grottoceratops_egg", false, false),
+            );
             g.add(4, Tempt::new(1.1, items(&["alexscaves:tree_star"]), false));
             g.add(6, Stroll::new(1.0).interval(45));
             g.add(7, LookAtPlayer::new(8.0));
@@ -543,6 +554,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(3, LookAtPlayer::new(30.0));
             g.add(4, RandomLookAround::default());
             g.add(5, LookAtPlayer::mobs(10.0));
+            g.add(6, LookForwards);
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new().ignoring_if(filter_9));
             t.add(2, NearestTarget::player(false).interval(10));
@@ -651,6 +663,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.0, true));
             g.add(2, Breed::new(1.0));
+            g.add(
+                3,
+                LayEggBlock::new(100.0, "alexscaves:relicheirus_egg", false, false),
+            );
             g.add(4, Tempt::new(1.1, items(&["alexscaves:tree_star"]), false));
             g.add(7, Stroll::new(1.0).interval(45));
             g.add(8, LookAtPlayer::new(8.0));
@@ -707,6 +723,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                     false,
                 ),
             );
+            g.add(
+                7,
+                LayEggBlock::new(100.0, "alexscaves:subterranodon_egg", false, false),
+            );
             g.add(8, Panic::new(1.25));
             g.add(9, Stroll::flying(1.0));
             g.add(10, LookAtPlayer::new(8.0));
@@ -755,6 +775,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(3, crate::mobs::tame::FollowOwner::new(1.2, 5.0, 2.0));
             g.add(4, Breed::new(1.0));
             g.add(
+                5,
+                LayEggBlock::new(100.0, "alexscaves:tremorsaurus_egg", false, false),
+            );
+            g.add(
                 6,
                 Tempt::new(
                     1.1,
@@ -800,6 +824,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, MeleeAttack::new(1.0, true));
             g.add(2, crate::mobs::tame::FollowOwner::new(1.0, 14.0, 6.0));
             g.add(3, Breed::new(1.0));
+            g.add(
+                4,
+                LayEggBlock::new(100.0, "alexscaves:tremorzilla_egg", false, false),
+            );
             g.add(
                 5,
                 Tempt::new(
@@ -873,6 +901,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, super::CitadelSit);
             g.add(2, crate::mobs::tame::FollowOwner::new(1.0, 5.0, 2.0));
             g.add(3, Breed::new(1.0));
+            g.add(
+                4,
+                LayEggBlock::new(100.0, "alexscaves:vallumraptor_egg", false, false),
+            );
             g.add(5, FollowMob::new(1.0, 4.0, 24.0));
             g.add(6, Panic::new(1.25));
             g.add(
@@ -1002,18 +1034,6 @@ pub const SIMPLIFIED_CUSTOM_GOALS: &[(&str, &[&str])] = &[
 /// Java goals with no Horizon engine equivalent yet (reported by Mod Port Studio).
 pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("?field(non-int pri)", &["gingerbread_man"]),
-    (
-        "AnimalLayEggGoal",
-        &[
-            "atlatitan",
-            "grottoceratops",
-            "relicheirus",
-            "subterranodon",
-            "tremorsaurus",
-            "tremorzilla",
-            "vallumraptor",
-        ],
-    ),
     ("AnimalLootChestsGoal", &["vallumraptor"]),
     ("AnimalPackTargetGoal", &["vallumraptor"]),
     ("AtlatitanNibbleTreesGoal", &["atlatitan"]),
@@ -1032,8 +1052,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
         &["deep_one", "deep_one_knight", "deep_one_mage"],
     ),
     ("FerrouslimeEntity$FormGoal", &["ferrouslime"]),
-    ("ForsakenRandomlyJumpGoal", &["forsaken"]),
-    ("GingerbreadManOpenDoorGoal", &["gingerbread_man"]),
     ("GingerbreadManStealGoal", &["gingerbread_man"]),
     ("GingerbreadManStoreStolenItemsGoal", &["gingerbread_man"]),
     ("GingerbreadManTargetEverythingGoal", &["gingerbread_man"]),
@@ -1049,7 +1067,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("LicowitchEntity$RandomlyTeleportGoal", &["licowitch"]),
     ("LicowitchUseCrucibleGoal", &["licowitch"]),
     ("LookAtLargeMobsGoal", &["tremorzilla"]),
-    ("LookForwardsGoal", &["atlatitan", "luxtructosaurus"]),
     ("MobTargetItemGoal", &["vallumraptor"]),
     ("MobWanderThroughStructureGoal", &["gingerbread_man"]),
     ("MoveToBlockGoal", &["brainiac"]),

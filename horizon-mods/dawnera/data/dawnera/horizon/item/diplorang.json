@@ -1,4 +1,23 @@
 {
   "template": "minecraft:trident",
-  "max_stack_size": 1
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 150,
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:base_attack_damage",
+        "type": "minecraft:attack_damage",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "id": "minecraft:base_attack_speed",
+        "type": "minecraft:attack_speed",
+        "amount": -2.9,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
 }

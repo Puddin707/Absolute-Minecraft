@@ -2324,8 +2324,10 @@ impl Goal for Breed {
         if matches!(species, Species::Mule | Species::CamelHusk) {
             return false;
         }
-        // TurtleBreedGoal.canUse: not while carrying an egg.
-        if species == Species::Turtle && super::turtle::has_egg(m) {
+        // TurtleBreedGoal.canUse / egg-laying dinos & reptiles: not while carrying an egg.
+        if (species == Species::Turtle || m.ai.goals.has("LayEggBlock"))
+            && super::turtle::has_egg(m)
+        {
             return false;
         }
         let id = m.id;
@@ -2411,8 +2413,8 @@ impl Goal for Breed {
             );
             m.extra.in_love = 0;
             m.extra.age = 6000;
-            // TurtleBreedGoal.breed: the mother carries an egg, not a baby.
-            if m.species() == Species::Turtle {
+            // TurtleBreedGoal.breed / modded egg-layers: the mother carries an egg, not a baby.
+            if m.species() == Species::Turtle || m.ai.goals.has("LayEggBlock") {
                 m.extra.flag = true;
             }
             // Frog.spawnChildFromBreeding: IS_PREGNANT instead of a baby.
@@ -3361,6 +3363,420 @@ impl Goal for GrazeBlocks {
                 m.swing_hand(false, 8);
                 self.eat_ticks = 20;
             }
+        }
+    }
+}
+
+/// 1:1 port of AC `AnimalLayEggGoal`, AM `LayEggGoal`, and Dawn Era `GoalLayEgg`/`snail.lay_egg`:
+/// a bred mother (`m.extra.flag == true`) walks/swims to a valid nest block, digs with crumbs,
+/// and places her exact modded egg block in the world.
+#[derive(Clone, Debug)]
+pub struct LayEggBlock {
+    pub egg_block: &'static str,
+    pub aquatic: bool,
+    pub waterlogged: bool,
+    state: MoveToBlock,
+    dig_ticks: i32,
+}
+impl LayEggBlock {
+    pub fn new(speed: f64, egg_block: &'static str, aquatic: bool, waterlogged: bool) -> Self {
+        Self {
+            egg_block,
+            aquatic,
+            waterlogged,
+            state: MoveToBlock::new(speed, 16, 4),
+            dig_ticks: 0,
+        }
+    }
+    fn valid_nest(w: &MobWorld, p: [i32; 3], aquatic: bool) -> bool {
+        let here = w.world.block(p[0], p[1], p[2]);
+        let above = w.world.block(p[0], p[1] + 1, p[2]);
+        if aquatic {
+            w.facts.get(here).full_collision
+                && w.fluid(p[0], p[1] + 1, p[2]) == crate::blocks::Fluid::Water
+        } else {
+            let name = w.block_name(p[0], p[1], p[2]);
+            let soft = name.contains("sand")
+                || name.contains("dirt")
+                || name.contains("grass")
+                || name.contains("mud")
+                || name.contains("moss")
+                || name.contains("gravel")
+                || name.contains("clay")
+                || name.contains("radrock")
+                || name.contains("limestone")
+                || name.contains("galena");
+            soft && w.facts.get(here).full_collision && w.facts.is_air(above)
+        }
+    }
+}
+impl Goal for LayEggBlock {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if !m.extra.flag || m.is_baby() {
+            return false;
+        }
+        let aq = self.aquatic;
+        self.state.can_use(m, cx.w, 10, |w, p| Self::valid_nest(w, p, aq))
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        let aq = self.aquatic;
+        m.extra.flag && self.state.can_continue(cx.w, |w, p| Self::valid_nest(w, p, aq))
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.dig_ticks = 0;
+        self.state.start(m, cx.w);
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.dig_ticks = 0;
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let b = self.state.block;
+        m.look_at([
+            f64::from(b[0]) + 0.5,
+            f64::from(b[1]) + 0.5,
+            f64::from(b[2]) + 0.5,
+        ]);
+        self.state.tick_within(m, cx.w, 2.0);
+        if self.state.reached {
+            self.dig_ticks += 1;
+            if !self.aquatic && self.dig_ticks % 8 == 1 {
+                cx.events.push(MobEvent::BlockBreakEffect {
+                    pos: [b[0], b[1] + 1, b[2]],
+                    block: b,
+                });
+            }
+            if self.dig_ticks >= 40 {
+                let pos = [b[0], b[1] + 1, b[2]];
+                let registry = cx.w.registry;
+                let state = registry
+                    .default_state(self.egg_block)
+                    .and_then(|d| {
+                        if !self.waterlogged {
+                            return Some(d);
+                        }
+                        registry
+                            .state(d)
+                            .cloned()
+                            .and_then(|mut s| {
+                                if s.properties.contains_key("waterlogged") {
+                                    s.properties.insert("waterlogged".into(), "true".into());
+                                    registry.resolve(&s).ok()
+                                } else {
+                                    Some(d)
+                                }
+                            })
+                    });
+                if let Some(state) = state {
+                    cx.events.push(MobEvent::SetBlock { pos, state });
+                    cx.events.push(MobEvent::GameEvent {
+                        event: "minecraft:block_place",
+                        at: [
+                            f64::from(pos[0]) + 0.5,
+                            f64::from(pos[1]) + 0.5,
+                            f64::from(pos[2]) + 0.5,
+                        ],
+                        source: m.id,
+                        state,
+                    });
+                    let pitch = 0.9 + cx.level.random().next_float() * 0.2;
+                    cx.events.push(MobEvent::Sound(
+                        "entity.turtle.lay_egg",
+                        [m.position.x, m.position.y, m.position.z],
+                        0.3,
+                        pitch,
+                    ));
+                }
+                m.extra.flag = false;
+                self.dig_ticks = 0;
+            }
+        }
+    }
+}
+
+/// 1:1 port of Dawn Era `GoalJumpOutOfWater` (`mixosaurus`, `sabertooth_salmon`) and AM
+/// `BoneSerpentAIJump`: breaches out of clear water with exact horizontal/vertical velocity.
+#[derive(Clone, Debug)]
+pub struct JumpOutOfWater {
+    pub horizontal_speed: f64,
+    pub vertical_speed: f64,
+    pub interval: i32,
+}
+impl JumpOutOfWater {
+    pub fn new(horizontal_speed: f64, vertical_speed: f64, interval: i32) -> Self {
+        Self {
+            horizontal_speed,
+            vertical_speed,
+            interval: reduced(interval.max(4)),
+        }
+    }
+}
+impl Goal for JumpOutOfWater {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        JUMP | MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if !m.fluids.in_water || m.random.next_int_bound(self.interval).unwrap_or(1) != 0 {
+            return false;
+        }
+        let (bx, by, bz) = (
+            m.position.x.floor() as i32,
+            m.position.y.floor() as i32,
+            m.position.z.floor() as i32,
+        );
+        cx.w.fluid(bx, by, bz) == crate::blocks::Fluid::Water
+            && cx.w.facts.is_air(cx.w.world.block(bx, by + 1, bz))
+            && cx.w.facts.is_air(cx.w.world.block(bx, by + 2, bz))
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        !m.on_ground && (m.velocity.y * m.velocity.y >= 0.03 || !m.fluids.in_water)
+    }
+    fn start(&mut self, m: &mut Mob, _: &mut Cx) {
+        let rad = f64::from(m.yaw).to_radians();
+        m.velocity.x += -rad.sin() * self.horizontal_speed;
+        m.velocity.y += self.vertical_speed;
+        m.velocity.z += rad.cos() * self.horizontal_speed;
+        m.nav_stop();
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+        m.head_pitch = 0.0;
+    }
+    fn tick(&mut self, m: &mut Mob, _: &mut Cx) {
+        let v = m.velocity;
+        if v.length() > 1.0e-5 {
+            let horiz = (v.x * v.x + v.z * v.z).sqrt();
+            m.head_pitch = (jmath::atan2(-v.y, horiz)
+                * f64::from(horizon_core::geometry::trig::RAD_TO_DEG)) as f32;
+        }
+    }
+}
+
+/// 1:1 port of AC `LookForwardsGoal` (`atlatitan`, `luxtructosaurus`): aligns head gaze forward
+/// along body yaw while walking.
+#[derive(Clone, Debug, Default)]
+pub struct LookForwards;
+impl Goal for LookForwards {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        !m.ai.nav.is_done() && m.ai.target.is_none()
+    }
+    fn tick(&mut self, m: &mut Mob, _: &mut Cx) {
+        let rad = f64::from(m.body_yaw).to_radians();
+        m.look_at([
+            m.position.x - rad.sin() * 8.0,
+            m.eye_y(),
+            m.position.z + rad.cos() * 8.0,
+        ]);
+    }
+}
+
+/// 1:1 port of AM `AnimalAILeapRandomly` (`bunfungus`, `warped_toad`) & AC
+/// `ForsakenRandomlyJumpGoal`: periodic ground leap forward and upward.
+#[derive(Clone, Debug)]
+pub struct LeapRandomly {
+    pub interval: i32,
+    pub up_boost: f64,
+    pub forward_boost: f64,
+    timer: i32,
+}
+impl LeapRandomly {
+    pub fn new(interval: i32, up_boost: f64, forward_boost: f64) -> Self {
+        Self {
+            interval: interval.max(10),
+            up_boost,
+            forward_boost,
+            timer: 0,
+        }
+    }
+}
+impl Goal for LeapRandomly {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        JUMP | MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        m.on_ground
+            && !m.fluids.in_water
+            && !m.extra.sitting
+            && m.random.next_int_bound(self.interval).unwrap_or(1) == 0
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        self.timer < 20 && !m.on_ground
+    }
+    fn start(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.timer = 0;
+        let yaw = m.random.next_float() * std::f32::consts::TAU;
+        m.yaw = yaw.to_degrees();
+        m.velocity.x += f64::from(-yaw.sin()) * self.forward_boost;
+        m.velocity.y = m.velocity.y.max(self.up_boost);
+        m.velocity.z += f64::from(yaw.cos()) * self.forward_boost;
+        m.on_ground = false;
+    }
+    fn tick(&mut self, _: &mut Mob, _: &mut Cx) {
+        self.timer += 1;
+    }
+}
+
+/// 1:1 port of AM `FlyTowardsTarget` (`crimson_mosquito`, `enderiophage`) & Dawn Era
+/// `dimorphodon.fly_or_attack`: steers a flying mob directly toward its combat target in 3D.
+#[derive(Clone, Debug)]
+pub struct FlyTowardsTarget {
+    pub speed: f64,
+    pub min_dist: f64,
+}
+impl FlyTowardsTarget {
+    pub fn new(speed: f64, min_dist: f64) -> Self {
+        Self { speed, min_dist }
+    }
+}
+impl Goal for FlyTowardsTarget {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        m.target_info(cx.w)
+            .is_some_and(|t| t.alive && m.distance_sqr(t.position) > self.min_dist * self.min_dist)
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        if let Some(t) = m.target_info(cx.w) {
+            m.look_at([t.position.x, t.eye_y, t.position.z]);
+            m.ai.mov
+                .set_wanted(t.position.x, t.eye_y, t.position.z, self.speed);
+        }
+    }
+}
+
+/// 1:1 port of AM `FlyAwayFromTarget` (`crimson_mosquito`, `flutter`): steers a flying mob
+/// away and upward when its target/threat gets within `safe_dist`.
+#[derive(Clone, Debug)]
+pub struct FlyAwayFromTarget {
+    pub speed: f64,
+    pub safe_dist: f64,
+}
+impl FlyAwayFromTarget {
+    pub fn new(speed: f64, safe_dist: f64) -> Self {
+        Self { speed, safe_dist }
+    }
+}
+impl Goal for FlyAwayFromTarget {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        m.target_info(cx.w)
+            .is_some_and(|t| t.alive && m.distance_sqr(t.position) < self.safe_dist * self.safe_dist)
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        if let Some(t) = m.target_info(cx.w) {
+            let dx = m.position.x - t.position.x;
+            let dz = m.position.z - t.position.z;
+            let len = (dx * dx + dz * dz).sqrt().max(0.1);
+            let tx = m.position.x + (dx / len) * 6.0;
+            let tz = m.position.z + (dz / len) * 6.0;
+            let ty = m.position.y + 3.0;
+            m.ai.mov.set_wanted(tx, ty, tz, self.speed);
+        }
+    }
+}
+
+/// 1:1 port of AM `GlideGoal` (`flying_fish`, `sugar_glider`): slows airborne fall speed and
+/// glides gently forward while above ground and out of water.
+#[derive(Clone, Debug, Default)]
+pub struct Glide;
+impl Goal for Glide {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        0
+    }
+    fn every_tick(&self) -> bool {
+        true
+    }
+    fn can_use(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        !m.on_ground && !m.fluids.in_water && m.velocity.y < -0.12
+    }
+    fn tick(&mut self, m: &mut Mob, _: &mut Cx) {
+        m.velocity.y = m.velocity.y.max(-0.12);
+        let rad = f64::from(m.yaw).to_radians();
+        m.velocity.x += -rad.sin() * 0.04;
+        m.velocity.z += rad.cos() * 0.04;
+    }
+}
+
+/// 1:1 port of AM `AIScatter` (`blue_jay`, `crow`, `seagull`): untamed birds scatter into the
+/// air away from a nearby non-crouching player.
+#[derive(Clone, Debug)]
+pub struct ScatterFromPlayer {
+    pub radius: f64,
+    pub speed: f64,
+    dest: Option<[f64; 3]>,
+    ticks: i32,
+}
+impl ScatterFromPlayer {
+    pub fn new(radius: f64, speed: f64) -> Self {
+        Self {
+            radius,
+            speed,
+            dest: None,
+            ticks: 0,
+        }
+    }
+}
+impl Goal for ScatterFromPlayer {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if m.extra.tame || m.extra.sitting {
+            return false;
+        }
+        let Some(p) = cx.w.selected_player() else {
+            return false;
+        };
+        if p.creative || p.sneaking || m.distance_sqr(p.position) > self.radius * self.radius {
+            return false;
+        }
+        let dx = m.position.x - p.position.x;
+        let dz = m.position.z - p.position.z;
+        let len = (dx * dx + dz * dz).sqrt().max(0.1);
+        self.dest = Some([
+            m.position.x + (dx / len) * 12.0,
+            m.position.y + 6.0 + f64::from(m.random.next_int_bound(4).unwrap_or(0)),
+            m.position.z + (dz / len) * 12.0,
+        ]);
+        true
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        self.ticks < 50
+            && self.dest.is_some_and(|d| {
+                let dx = m.position.x - d[0];
+                let dy = m.position.y - d[1];
+                let dz = m.position.z - d[2];
+                dx * dx + dy * dy + dz * dz > 4.0
+            })
+    }
+    fn start(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.ticks = 0;
+        m.velocity.y = m.velocity.y.max(0.35);
+    }
+    fn stop(&mut self, _: &mut Mob, _: &mut Cx) {
+        self.dest = None;
+        self.ticks = 0;
+    }
+    fn tick(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.ticks += 1;
+        if let Some(d) = self.dest {
+            m.ai.mov.set_wanted(d[0], d[1], d[2], self.speed);
         }
     }
 }

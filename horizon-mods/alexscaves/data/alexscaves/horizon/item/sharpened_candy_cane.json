@@ -4,6 +4,22 @@
     "minecraft:food": {
       "nutrition": 2,
       "saturation": 0.4
-    }
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:base_attack_damage",
+        "type": "minecraft:attack_damage",
+        "amount": 3.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "id": "minecraft:base_attack_speed",
+        "type": "minecraft:attack_speed",
+        "amount": 4.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
   }
 }

@@ -3,9 +3,10 @@
 //! is read 1:1 from Java. Do not hand-edit.
 
 use crate::mobs::goals::{
-    Avoid, AvoidEntity, BreathAir, Breed, Cx, FleeLight, Float, FollowParent, Goal, HurtByTarget,
-    LeapAtTarget, LeaveWater, LookAtPlayer, MeleeAttack, NearestTarget, Panic, Prey,
-    RandomLookAround, Stroll, Tempt, TryFindWater,
+    Avoid, AvoidEntity, BreathAir, Breed, Cx, FleeLight, Float, FlyAwayFromTarget,
+    FlyTowardsTarget, FollowParent, Glide, Goal, HurtByTarget, JumpOutOfWater, LayEggBlock,
+    LeapAtTarget, LeapRandomly, LeaveWater, LookAtPlayer, MeleeAttack, NearestTarget, Panic, Prey,
+    RandomLookAround, ScatterFromPlayer, Stroll, Tempt, TryFindWater,
 };
 use crate::mobs::{Mob, MobWorld, Seen, Species};
 
@@ -926,6 +927,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(2, MeleeAttack::new(1.0, true));
             g.add(3, FollowParent::new(1.0));
             g.add(6, Stroll::flying(1.0));
+            g.add(7, ScatterFromPlayer::new(6.0, 1.3));
             g.add(8, LookAtPlayer::new(6.0));
             g.add(9, LookAtPlayer::new(6.0));
             g.add(10, RandomLookAround::default());
@@ -938,6 +940,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, BreathAir);
             g.add(1, MeleeAttack::new(1.0, true));
+            g.add(2, JumpOutOfWater::new(0.6, 0.55, 20));
             g.add(3, Stroll::swimming(1.0, 8));
             g.add(4, RandomLookAround::default());
             g.add(5, LookAtPlayer::new(6.0));
@@ -964,6 +967,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.0, true));
             g.add(3, Stroll::avoiding_water(1.0).interval(60));
+            g.add(4, LeapRandomly::new(60, 0.55, 0.45));
             g.add(9, LookAtPlayer::new(10.0));
             g.add(10, RandomLookAround::default());
             let t = &mut m.ai.targets;
@@ -991,6 +995,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(4, Stroll::swimming(0.6, 10));
             g.add(5, RandomLookAround::default());
             g.add(6, LookAtPlayer::new(20.0));
+            g.add(7, crate::mobs::dolphin::FollowPlayerRidden::new(false));
             let t = &mut m.ai.targets;
             t.add(1, adult_only(HurtByTarget::new().alert()));
             t.add(
@@ -1004,6 +1009,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, super::CitadelSit);
             g.add(1, Breed::new(1.0));
+            g.add(
+                1,
+                LayEggBlock::new(1.0, "alexsmobs:caiman_egg", false, false),
+            );
             g.add(2, MeleeAttack::new(1.2, true));
             g.add(3, BreathAir);
             g.add(4, crate::mobs::tame::FollowOwner::new(1.1, 4.0, 2.0));
@@ -1151,6 +1160,8 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
         "alexsmobs:crimson_mosquito" => {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
+            g.add(2, FlyTowardsTarget::new(1.2, 1.5));
+            g.add(2, FlyAwayFromTarget::new(1.2, 6.0));
             g.add(3, Stroll::flying(1.0));
             g.add(4, LookAtPlayer::new(32.0));
             g.add(5, RandomLookAround::default());
@@ -1172,6 +1183,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, super::CitadelSit);
             g.add(1, Breed::new(1.0));
+            g.add(
+                1,
+                LayEggBlock::new(1.0, "alexsmobs:crocodile_egg", false, false),
+            );
             g.add(2, BreathAir);
             g.add(2, TryFindWater::default());
             g.add(2, LeaveWater::new(1.0, 30));
@@ -1201,6 +1216,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, super::CitadelSit);
             g.add(2, MeleeAttack::new(1.0, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.0, 4.0, 2.0));
+            g.add(4, ScatterFromPlayer::new(6.0, 1.3));
             g.add(5, Breed::new(1.0));
             g.add(7, Stroll::avoiding_water(1.0));
             g.add(8, LookAtPlayer::new(6.0));
@@ -1315,6 +1331,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
             g.add(0, Float);
+            g.add(1, FlyTowardsTarget::new(1.2, 1.5));
             g.add(2, Stroll::avoiding_water(1.0));
             let t = &mut m.ai.targets;
             t.add(
@@ -1351,6 +1368,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
             g.add(0, Float);
+            g.add(1, FlyAwayFromTarget::new(1.2, 6.0));
             g.add(2, Tempt::new(1.1, items(&["minecraft:bone_meal"]), false));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.3, 7.0, 2.0));
             g.add(4, Breed::new(1.0));
@@ -1406,6 +1424,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             };
             let g = &mut m.ai.goals;
             g.add(1, TryFindWater::default());
+            g.add(2, Glide);
             g.add(3, Panic::new(1.0));
             g.add(4, Stroll::swimming(1.0, 12));
             true
@@ -1426,6 +1445,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(3, Stroll::swimming(0.8, 7));
             g.add(4, Stroll::swimming(0.8, 3));
             g.add(5, RandomLookAround::default());
+            g.add(6, crate::mobs::dolphin::FollowPlayerRidden::new(false));
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new());
             t.add(
@@ -1658,6 +1678,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, TryFindWater::default());
             g.add(4, Stroll::swimming(0.6, 7));
             g.add(4, RandomLookAround::default());
+            g.add(8, crate::mobs::dolphin::FollowPlayerRidden::new(false));
             g.add(
                 9,
                 AvoidEntity::new(
@@ -2070,6 +2091,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(5, LookAtPlayer::new(6.0));
             g.add(6, MeleeAttack::new(1.0, true));
             g.add(6, MeleeAttack::new(1.2, true));
+            g.add(8, crate::mobs::dolphin::FollowPlayerRidden::new(false));
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new().alert());
             t.add(
@@ -2089,6 +2111,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, TryFindWater::default());
             g.add(1, LeaveWater::new(1.0, 30));
             g.add(2, Breed::new(1.0));
+            g.add(
+                2,
+                LayEggBlock::new(1.0, "alexsmobs:platypus_egg", false, false),
+            );
             g.add(2, Breed::new(0.8));
             g.add(3, Panic::new(1.1));
             g.add(
@@ -2348,6 +2374,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(6, LookAtPlayer::new(6.0));
             g.add(7, LookAtPlayer::new(6.0));
             g.add(8, RandomLookAround::default());
+            g.add(9, ScatterFromPlayer::new(6.0, 1.3));
             true
         }
         "alexsmobs:seal" => {
@@ -2624,6 +2651,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                 ),
             );
             g.add(4, Breed::new(0.8));
+            g.add(5, Glide);
             g.add(6, Panic::new(1.0));
             g.add(7, Stroll::avoiding_water(1.0).interval(100));
             g.add(8, LookAtPlayer::new(6.0));
@@ -2732,6 +2760,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, BreathAir);
             g.add(1, Breed::new(1.0));
+            g.add(
+                1,
+                LayEggBlock::new(1.0, "alexsmobs:terrapin_egg", false, false),
+            );
             g.add(2, Tempt::new(1.1, items(&["minecraft:seagrass"]), false));
             g.add(3, TryFindWater::default());
             g.add(3, LeaveWater::new(1.0, 30));
@@ -2787,6 +2819,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             };
             let g = &mut m.ai.goals;
             g.add(0, Breed::new(1.0));
+            g.add(
+                1,
+                LayEggBlock::new(1.0, "alexsmobs:triops_eggs", true, false),
+            );
             g.add(2, TryFindWater::default());
             g.add(3, Panic::new(1.0));
             g.add(4, Stroll::swimming(1.0, 7));
@@ -2877,6 +2913,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                 ),
             );
             g.add(5, Stroll::swimming(1.0, 7));
+            g.add(6, LeapRandomly::new(50, 0.55, 0.45));
             g.add(7, Stroll::avoiding_water(1.0).interval(60));
             g.add(10, LookAtPlayer::new(10.0));
             g.add(11, RandomLookAround::default());
@@ -2976,7 +3013,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("AIPerch", &["potoo"]),
     ("AIPickupOwner", &["cosmaw"]),
     ("AIPlantTrees", &["toucan"]),
-    ("AIScatter", &["blue_jay", "crow", "seagull"]),
     ("AIStealFromVillagers", &["raccoon"]),
     ("AITackle", &["bald_eagle"]),
     ("AITargetAnts", &["anteater"]),
@@ -2987,7 +3023,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("AnimalAIFindWaterLava", &["laviathan"]),
     ("AnimalAIFleeAdult", &["komodo_dragon"]),
     ("AnimalAIFollowParentRanged", &["cachalot_whale"]),
-    ("AnimalAILeapRandomly", &["bunfungus", "warped_toad"]),
     ("AnimalAILootChests", &["raccoon"]),
     ("AnimalAIRideParent", &["anteater", "gorilla", "kangaroo"]),
     ("AnimalAITemptDistance", &["cosmaw"]),
@@ -2996,7 +3031,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("AnteaterAIRaidNest", &["anteater"]),
     ("AvoidCircleAI", &["sea_bear"]),
     ("BoneSerpentAIFindLava", &["bone_serpent"]),
-    ("BoneSerpentAIJump", &["bone_serpent"]),
     ("BunfungusAIBeg", &["bunfungus"]),
     ("CaimanAIBellow", &["caiman"]),
     ("CapuchinAITargetBalloons", &["capuchin_monkey"]),
@@ -3041,23 +3075,11 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
         &["alligator_snapping_turtle"],
     ),
     ("FascinateLanternGoal", &["catfish"]),
-    ("FlyAwayFromTarget", &["crimson_mosquito", "flutter"]),
-    ("FlyTowardsTarget", &["crimson_mosquito", "enderiophage"]),
     ("FlyingAITargetDroppedItems", &["toucan"]),
     ("FlyingAITempt", &["blue_jay"]),
-    (
-        "FollowBoatGoal",
-        &[
-            "cachalot_whale",
-            "frilled_shark",
-            "hammerhead_shark",
-            "orca",
-        ],
-    ),
     ("FollowTargetGoal", &["skreecher"]),
     ("FroststalkerAIFollowLeader", &["froststalker"]),
     ("GeladaAIGroom", &["gelada_monkey"]),
-    ("GlideGoal", &["flying_fish", "sugar_glider"]),
     ("GorillaAIChargeLooker", &["gorilla"]),
     ("GorillaAIFollowCaravan", &["gorilla"]),
     ("GorillaAIForageLeaves", &["gorilla"]),
@@ -3068,10 +3090,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("JerboaAIBeg", &["jerboa"]),
     ("KomodoDragonAIBreed", &["komodo_dragon"]),
     ("KomodoDragonAIJostle", &["komodo_dragon"]),
-    (
-        "LayEggGoal",
-        &["caiman", "crocodile", "platypus", "terrapin", "triops"],
-    ),
     ("LeafcutterAntAIFollowCaravan", &["leafcutter_ant"]),
     ("LeafcutterAntAIForageLeaves", &["leafcutter_ant"]),
     ("MantisShrimpAIBreakBlocks", &["mantis_shrimp"]),

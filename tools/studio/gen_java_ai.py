@@ -623,6 +623,33 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                 elif base == "AIFleeRoadrunners":
                     fn = filter_fn('s.kind.id == "alexsmobs:roadrunner"')
                     g_lines.append(f"g.add({pri}, AvoidEntity::new(Avoid::Filter({fn}), 10.0, 1.0, 1.2));")
+                elif base == "AnimalLayEggGoal" and ns == "alexscaves":
+                    sp = _f(args[0], 1.0) if args and re.fullmatch(r"[\d.]+", str(args[0])) else 1.0
+                    g_lines.append(f'g.add({pri}, LayEggBlock::new({sp!r}, "alexscaves:{mob}_egg", false, false));')
+                elif base == "LayEggGoal" and ns == "alexsmobs":
+                    sp = _f(args[0], 1.0) if args and re.fullmatch(r"[\d.]+", str(args[0])) else 1.0
+                    egg_id = "alexsmobs:triops_eggs" if mob == "triops" else f"alexsmobs:{mob}_egg"
+                    aq = "true" if mob == "triops" else "false"
+                    g_lines.append(f'g.add({pri}, LayEggBlock::new({sp!r}, "{egg_id}", {aq}, false));')
+                elif base == "FollowBoatGoal":
+                    g_lines.append(f"g.add({pri}, crate::mobs::dolphin::FollowPlayerRidden::new(false));")
+                elif base == "GingerbreadManOpenDoorGoal":
+                    g_lines.append(f"g.add({pri}, crate::mobs::doors::InteractWithDoor::default());")
+                elif base == "LookForwardsGoal":
+                    g_lines.append(f"g.add({pri}, LookForwards);")
+                elif base in ("AnimalAILeapRandomly", "ForsakenRandomlyJumpGoal"):
+                    iv = _i(args[0], 60) if args and re.fullmatch(r"\d+", str(args[0])) else 60
+                    g_lines.append(f"g.add({pri}, LeapRandomly::new({iv}, 0.55, 0.45));")
+                elif base == "FlyTowardsTarget":
+                    g_lines.append(f"g.add({pri}, FlyTowardsTarget::new(1.2, 1.5));")
+                elif base == "FlyAwayFromTarget":
+                    g_lines.append(f"g.add({pri}, FlyAwayFromTarget::new(1.2, 6.0));")
+                elif base == "GlideGoal":
+                    g_lines.append(f"g.add({pri}, Glide);")
+                elif base == "AIScatter":
+                    g_lines.append(f"g.add({pri}, ScatterFromPlayer::new(6.0, 1.3));")
+                elif base == "BoneSerpentAIJump":
+                    g_lines.append(f"g.add({pri}, JumpOutOfWater::new(0.6, 0.55, 20));")
                 elif (ns == "alexscaves" and cls in melee_speeds) or (ns == "alexsmobs" and (mob, base) in melee_speeds):
                     sp = melee_speeds[cls] if ns == "alexscaves" else melee_speeds[(mob, base)]
                     g_lines.append(f"g.add({pri}, MeleeAttack::new({sp!r}, true));")
@@ -776,9 +803,11 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
     uses_items = "items(&[" in all_code
     imports = []
     for sym in ("Avoid", "AvoidEntity", "BreathAir", "Breed", "Cx", "FleeLight", "Float",
-                "FollowMob", "FollowParent", "Goal", "HurtByTarget", "LeapAtTarget", "LeaveWater",
-                "LookAtPlayer", "MeleeAttack", "NearestTarget", "Panic", "Prey",
-                "RandomLookAround", "Stroll", "Tempt", "TryFindWater"):
+                "FlyAwayFromTarget", "FlyTowardsTarget", "FollowMob", "FollowParent", "Glide",
+                "Goal", "HurtByTarget", "JumpOutOfWater", "LayEggBlock", "LeapAtTarget",
+                "LeapRandomly", "LeaveWater", "LookAtPlayer", "LookForwards", "MeleeAttack",
+                "NearestTarget", "Panic", "Prey", "RandomLookAround", "ScatterFromPlayer",
+                "Stroll", "Tempt", "TryFindWater"):
         if re.search(rf"\b{sym}\b", all_code) or (uses_baby_or_adult and sym in ("Cx", "Goal")):
             imports.append(sym)
     uses_world = uses_untamed or uses_is_angry

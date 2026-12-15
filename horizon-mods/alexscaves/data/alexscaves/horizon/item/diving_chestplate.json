@@ -1,9 +1,9 @@
 {
   "template": "minecraft:iron_chestplate",
   "components": {
-    "minecraft:max_damage": 352,
+    "minecraft:max_damage": 300,
     "minecraft:enchantable": {
-      "value": 14
+      "value": 25
     },
     "minecraft:equippable": {
       "slot": "chest",
@@ -15,13 +15,6 @@
         "id": "minecraft:armor.chestplate",
         "type": "minecraft:armor",
         "amount": 6.0,
-        "operation": "add_value",
-        "slot": "chest"
-      },
-      {
-        "id": "minecraft:armor.chestplate.toughness",
-        "type": "minecraft:armor_toughness",
-        "amount": 1.0,
         "operation": "add_value",
         "slot": "chest"
       }

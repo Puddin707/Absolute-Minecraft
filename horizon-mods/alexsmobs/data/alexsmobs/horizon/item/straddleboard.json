@@ -1,6 +1,9 @@
 {
   "template": "minecraft:stick",
   "components": {
-    "minecraft:max_damage": 220
+    "minecraft:max_damage": 220,
+    "minecraft:damage_resistant": {
+      "types": "#minecraft:is_fire"
+    }
   }
 }

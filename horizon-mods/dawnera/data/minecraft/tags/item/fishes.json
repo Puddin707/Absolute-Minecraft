@@ -1,0 +1,9 @@
+{
+  "values": [
+    "dawnera:raw_sturgeon",
+    "dawnera:raw_alligator_gar",
+    "dawnera:raw_sabertooth_salmon",
+    "dawnera:raw_coelacanth"
+  ],
+  "replace": false
+}

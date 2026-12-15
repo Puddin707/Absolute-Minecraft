@@ -4157,9 +4157,9 @@ impl Game<'_> {
             self.lay_sniffer_egg(&p);
             return None;
         }
-        // TurtleBreedGoal.breed: the goal gave the mother her egg; only the
+        // TurtleBreedGoal.breed / modded LayEggBlock: the goal gave the mother her egg; only the
         // experience is left, and only with mob loot on.
-        if matches!(p.species(), Species::Turtle | Species::Frog) {
+        if matches!(p.species(), Species::Turtle | Species::Frog) || p.ai.goals.has("LayEggBlock") {
             self.finalize_breeding(&p, partner, None, OrbOrder::BeforeChild);
             // One `new ExperienceOrb`, not split as `ExperienceOrb.award` does.
             self.award_breeding_experience(parent, [p.position.x, p.position.y, p.position.z]);

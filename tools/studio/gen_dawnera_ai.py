@@ -103,9 +103,10 @@ def generate():
         "//! Do not hand-edit.",
         "",
         "use crate::mobs::goals::{",
-        "    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FollowMob, FollowParent,",
-        "    Goal, GrazeBlocks, HurtByTarget, LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey,",
-        "    RandomLookAround, Stroll, Tempt, TryFindWater,",
+        "    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FlyTowardsTarget,",
+        "    FollowMob, FollowParent, Goal, GrazeBlocks, HurtByTarget, JumpOutOfWater, LayEggBlock,",
+        "    LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, Tempt,",
+        "    TryFindWater,",
         "};",
         "use crate::mobs::{Mob, MobWorld, Seen};",
         "",
@@ -367,6 +368,40 @@ def generate():
                          f"{f(g.get('VisibilityDistance'), 16.0)!r})")
             elif gid == "deinonychus.jump_on_target":
                 inner = "LeapAtTarget::new(0.4)"
+            elif gid == "lay_egg":
+                eb = g.get("EggBlock")
+                egg_id = eb.get("ID") if isinstance(eb, dict) else (str(eb) if eb else "")
+                wl = bool(isinstance(eb, dict) and (eb.get("Properties") or {}).get("waterlogged"))
+                aq = str(g.get("PositionChooser", "LAND")).upper() == "WATER"
+                if egg_id:
+                    inner = f'LayEggBlock::new({sp!r}, "{egg_id}", {str(aq).lower()}, {str(wl).lower()})'
+            elif gid == "snail.lay_egg":
+                inner = f'LayEggBlock::new({sp!r}, "dawnera:seagrass_eggs", true, false)'
+            elif gid == "jump_out_of_water":
+                hs = f(g.get("HorizontalSpeed"), 0.7)
+                vs = f(g.get("VerticalSpeed"), 0.4)
+                iv = 20
+                cu_clean = []
+                for cc in (g.get("CanUse") or []):
+                    if cc.startswith("dawnera:random_chance,"):
+                        try:
+                            iv = max(4, int(float(cc.split(",", 1)[1])) * 2)
+                        except Exception:
+                            pass
+                    else:
+                        cu_clean.append(cc)
+                g = dict(g, CanUse=cu_clean)
+                inner = f"JumpOutOfWater::new({hs!r}, {vs!r}, {iv})"
+            elif gid == "deinonychus.open_door":
+                inner = "crate::mobs::doors::InteractWithDoor::default()"
+            elif gid == "dimorphodon.fly_or_attack":
+                inner = "FlyTowardsTarget::new(1.2, 1.5)"
+            elif gid == "psittacosaurus.collect_crops":
+                inner = (f"GrazeBlocks::new({sp!r}, {int(g.get('HorizontalDistance', 10))}, "
+                         f"{int(g.get('VerticalDistance', 10))}, {int(g.get('Interval', 10))}, "
+                         f"{f(g.get('AcceptableDistance'), 1.75)!r}, true, "
+                         '&["minecraft:wheat", "minecraft:carrots", "minecraft:potatoes", '
+                         '"minecraft:beetroots", "minecraft:sweet_berry_bush", "minecraft:melon", "minecraft:pumpkin"])')
             if inner is None:
                 unported.setdefault(gid, []).append(mob)
             else:

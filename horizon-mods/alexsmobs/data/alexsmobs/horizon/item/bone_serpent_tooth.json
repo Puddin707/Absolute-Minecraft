@@ -1,3 +1,8 @@
 {
-  "template": "minecraft:bone"
+  "template": "minecraft:bone",
+  "components": {
+    "minecraft:damage_resistant": {
+      "types": "#minecraft:is_fire"
+    }
+  }
 }

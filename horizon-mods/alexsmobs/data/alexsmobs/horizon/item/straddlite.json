@@ -1,3 +1,8 @@
 {
-  "template": "minecraft:flint"
+  "template": "minecraft:flint",
+  "components": {
+    "minecraft:damage_resistant": {
+      "types": "#minecraft:is_fire"
+    }
+  }
 }

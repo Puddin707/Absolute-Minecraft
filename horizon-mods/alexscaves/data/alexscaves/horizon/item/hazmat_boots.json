@@ -1,9 +1,9 @@
 {
   "template": "minecraft:iron_boots",
   "components": {
-    "minecraft:max_damage": 208,
+    "minecraft:max_damage": 220,
     "minecraft:enchantable": {
-      "value": 12
+      "value": 25
     },
     "minecraft:equippable": {
       "slot": "feet",
@@ -15,6 +15,13 @@
         "id": "minecraft:armor.boots",
         "type": "minecraft:armor",
         "amount": 2.0,
+        "operation": "add_value",
+        "slot": "feet"
+      },
+      {
+        "id": "minecraft:armor.boots_toughness",
+        "type": "minecraft:armor_toughness",
+        "amount": 0.5,
         "operation": "add_value",
         "slot": "feet"
       }
