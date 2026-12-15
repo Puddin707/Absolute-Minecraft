@@ -3,12 +3,26 @@
 //! Do not hand-edit.
 
 use crate::mobs::goals::{
-    Avoid, AvoidEntity, BreathAir, Breed, Cx, Float, FollowMob, FollowParent, Goal, HurtByTarget,
-    LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, TryFindWater,
+    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FollowMob, FollowParent, Goal,
+    GrazeBlocks, HurtByTarget, LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey,
+    RandomLookAround, Stroll, Tempt, TryFindWater,
 };
 use crate::mobs::{Mob, MobWorld, Seen};
 
 type Cond = fn(&Mob, &MobWorld) -> bool;
+
+fn items(list: &[&str]) -> std::sync::Arc<[String]> {
+    list.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn defend_baby(m: &Mob, w: &MobWorld) -> bool {
+    !m.extra.tame
+        && !m.is_baby()
+        && w.nearby(m.position, 16.0, |s| s.baby && s.kind.id == m.kind.id)
+            .into_iter()
+            .next()
+            .is_some()
+}
 
 /// Dawn Era's `CustomGoal` gates: `isCanBeUsed` before the goal's own `canUse`, and
 /// `isCanBeContinuedToUse` (the `CanUse` gate again when `ShouldCanBeUsedToContinue`,
@@ -123,25 +137,35 @@ fn cond_3(m: &Mob, _w: &MobWorld) -> bool {
 }
 
 fn cond_4(m: &Mob, _w: &MobWorld) -> bool {
-    !m.extra.tame
+    (m.rider.is_none() && m.extra.rider.is_none()) && !m.fluids.in_water
 }
 
 fn cond_5(m: &Mob, _w: &MobWorld) -> bool {
+    !m.extra.tame
+}
+
+fn cond_6(m: &Mob, _w: &MobWorld) -> bool {
     !m.extra.tame
         && !m.is_baby()
         && (m.rider.is_none() && m.extra.rider.is_none())
         && !m.fluids.in_water
 }
 
-fn cond_6(m: &Mob, _w: &MobWorld) -> bool {
-    m.air > 1000
-}
-
-fn cond_7(m: &Mob, _w: &MobWorld) -> bool {
-    m.fluids.in_water && m.air > 800
+fn cond_7(m: &Mob, w: &MobWorld) -> bool {
+    !m.is_baby()
+        && m.target_info(w)
+            .is_some_and(|t| m.distance_sqr(t.position) < 16.0)
 }
 
 fn cond_8(m: &Mob, _w: &MobWorld) -> bool {
+    m.air > 1000
+}
+
+fn cond_9(m: &Mob, _w: &MobWorld) -> bool {
+    m.fluids.in_water && m.air > 800
+}
+
+fn cond_10(m: &Mob, _w: &MobWorld) -> bool {
     m.air > 800
 }
 
@@ -306,6 +330,20 @@ fn prey_mixosaurus(s: &Seen) -> bool {
     )
 }
 
+fn avoid_psittacosaurus(s: &Seen) -> bool {
+    matches!(
+        s.kind.id.as_str(),
+        "dawnera:ceratosaurus"
+            | "dawnera:diabloceratops"
+            | "dawnera:triceratops"
+            | "dawnera:tyrannosaurus"
+            | "minecraft:hoglin"
+            | "minecraft:panda"
+            | "minecraft:polar_bear"
+            | "minecraft:sniffer"
+    )
+}
+
 fn prey_sabertooth_salmon(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
@@ -355,6 +393,22 @@ fn prey_sachicasaurus(s: &Seen) -> bool {
             | "minecraft:turtle"
             | "minecraft:villager"
             | "minecraft:wandering_trader"
+    )
+}
+
+fn avoid_struthiomimus(s: &Seen) -> bool {
+    matches!(
+        s.kind.id.as_str(),
+        "dawnera:ceratosaurus"
+            | "dawnera:deinonychus"
+            | "dawnera:deynonichus"
+            | "dawnera:diabloceratops"
+            | "dawnera:triceratops"
+            | "dawnera:tyrannosaurus"
+            | "minecraft:hoglin"
+            | "minecraft:panda"
+            | "minecraft:polar_bear"
+            | "minecraft:sniffer"
     )
 }
 
@@ -458,6 +512,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
     match id {
         "dawnera:aegirocassis" => {
             let g = &mut m.ai.goals;
+            g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
             g.add(0, Panic::new(1.2));
             g.add(1, Breed::new(1.0));
@@ -467,8 +522,30 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         "dawnera:alligator_gar" => {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
+            g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
             g.add(1, Breed::new(1.0));
+            g.add(
+                2,
+                gated(
+                    GrazeBlocks::new(
+                        0.8,
+                        10,
+                        2,
+                        20,
+                        2.0,
+                        true,
+                        &[
+                            "dawnera:sabertooth_salmon_roe",
+                            "dawnera:sturgeon_roe",
+                            "minecraft:frogspawn",
+                        ],
+                    ),
+                    Some(cond_0),
+                    None,
+                    true,
+                ),
+            );
             g.add(
                 4,
                 gated(MeleeAttack::new(1.0, true), Some(cond_0), None, false),
@@ -485,6 +562,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
             g.add(2, Breed::new(1.0));
             g.add(2, MeleeAttack::new(2.5, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(2.5, 10.0, 3.0));
@@ -494,6 +572,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(1, HurtByTarget::new());
+            t.add(1, NearestTarget::player(true).when(defend_baby));
             t.add(
                 2,
                 NearestTarget::new(Prey::Filter(prey_ceratosaurus), false).when(untamed),
@@ -512,6 +591,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         "dawnera:coelacanth" => {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
+            g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
             g.add(0, Panic::new(1.3));
             g.add(0, AvoidEntity::new(Avoid::Player, 8.0, 1.3, 1.3));
@@ -532,6 +612,9 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
+            g.add(0, FollowMob::new(1.0, 2.0, 16.0));
+            g.add(1, AvoidLowHealth::new(1.4, 1.4, 20.0, 0.25));
             g.add(1, Breed::new(0.7));
             g.add(1, LeapAtTarget::new(0.4));
             g.add(
@@ -540,12 +623,13 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             );
             g.add(3, crate::mobs::tame::FollowOwner::new(1.4, 4.0, 2.0));
             g.add(4, FollowParent::new(1.4));
-            g.add(4, FollowMob::new(1.4, 10.0, 8.0));
+            g.add(4, FollowMob::new(1.4, 10.0, 16.0));
             g.add(5, RandomLookAround::default());
             g.add(6, Stroll::avoiding_water(0.7));
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(1, HurtByTarget::new());
+            t.add(1, NearestTarget::player(true).when(defend_baby));
             t.add(
                 2,
                 NearestTarget::new(Prey::Filter(prey_deinonychus), false).when(untamed),
@@ -556,6 +640,8 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
+            g.add(1, AvoidLowHealth::new(1.75, 1.75, 20.0, 0.25));
             g.add(2, gated(Panic::new(1.75), Some(cond_3), None, false));
             g.add(2, Breed::new(0.6));
             g.add(
@@ -566,9 +652,31 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(
                 4,
                 gated(
+                    GrazeBlocks::new(
+                        0.6,
+                        10,
+                        2,
+                        200,
+                        2.5,
+                        true,
+                        &[
+                            "minecraft:grass",
+                            "minecraft:short_grass",
+                            "minecraft:tall_grass",
+                            "minecraft:wheat",
+                        ],
+                    ),
+                    Some(cond_4),
+                    None,
+                    true,
+                ),
+            );
+            g.add(
+                4,
+                gated(
                     FollowMob::new(0.6, 15.0, 32.0),
-                    Some(cond_4),
-                    Some(cond_4),
+                    Some(cond_5),
+                    Some(cond_5),
                     false,
                 ),
             );
@@ -578,11 +686,12 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(1, HurtByTarget::new());
+            t.add(1, NearestTarget::player(true).when(defend_baby));
             t.add(
                 2,
                 gated(
                     NearestTarget::player(true).when(untamed_grown),
-                    Some(cond_5),
+                    Some(cond_6),
                     None,
                     true,
                 ),
@@ -593,10 +702,11 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
             g.add(1, Breed::new(1.0));
             g.add(
                 3,
-                gated(MeleeAttack::new(2.5, true), Some(cond_2), None, false),
+                gated(MeleeAttack::new(2.5, true), Some(cond_7), None, false),
             );
             g.add(4, crate::mobs::tame::FollowOwner::new(2.5, 5.0, 3.0));
             g.add(6, RandomLookAround::default());
@@ -613,19 +723,20 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         "dawnera:diplocaulus" => {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
+            g.add(0, Breed::new(1.0));
             g.add(1, BreathAir);
             g.add(1, Breed::new(0.6));
             g.add(1, Panic::new(0.6));
             g.add(
                 3,
-                gated(MeleeAttack::new(0.6, true), Some(cond_6), None, false),
+                gated(MeleeAttack::new(0.6, true), Some(cond_8), None, false),
             );
             g.add(
                 4,
                 gated(
                     FollowMob::new(0.6, 4.0, 15.0),
-                    Some(cond_4),
-                    Some(cond_4),
+                    Some(cond_5),
+                    Some(cond_5),
                     false,
                 ),
             );
@@ -639,9 +750,29 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         "dawnera:dodo" => {
             let g = &mut m.ai.goals;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
             g.add(1, Panic::new(1.0));
             g.add(1, Breed::new(0.65));
             g.add(3, crate::mobs::tame::FollowOwner::new(0.65, 4.0, 2.0));
+            g.add(
+                4,
+                Tempt::new(
+                    0.65,
+                    items(&[
+                        "dawnera:worm",
+                        "minecraft:apple",
+                        "minecraft:beetroot",
+                        "minecraft:carrot",
+                        "minecraft:glow_berries",
+                        "minecraft:melon",
+                        "minecraft:melon_slice",
+                        "minecraft:potato",
+                        "minecraft:pumpkin",
+                        "minecraft:sweet_berries",
+                    ]),
+                    false,
+                ),
+            );
             g.add(5, FollowParent::new(0.65));
             g.add(6, RandomLookAround::default());
             g.add(7, Stroll::avoiding_water(0.65));
@@ -650,6 +781,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         "dawnera:dunkleosteus" => {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
+            g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
             g.add(
                 2,
@@ -657,6 +789,10 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             );
             g.add(3, Breed::new(1.0));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.0, 7.0, 3.0));
+            g.add(
+                4,
+                GrazeBlocks::new(0.8, 10, 10, 200, 4.0, false, &["minecraft:glass"]),
+            );
             g.add(6, Stroll::swimming(0.8, 50));
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
@@ -670,20 +806,21 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         "dawnera:mixosaurus" => {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
+            g.add(0, Breed::new(1.0));
             g.add(1, TryFindWater::default());
             g.add(1, BreathAir);
             g.add(1, Breed::new(0.9));
             g.add(1, Panic::new(1.1));
             g.add(
                 3,
-                gated(MeleeAttack::new(1.1, true), Some(cond_7), None, false),
+                gated(MeleeAttack::new(1.1, true), Some(cond_9), None, false),
             );
             g.add(
                 4,
                 gated(
                     FollowMob::new(0.9, 2.0, 8.0),
-                    Some(cond_8),
-                    Some(cond_8),
+                    Some(cond_10),
+                    Some(cond_10),
                     false,
                 ),
             );
@@ -696,6 +833,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         }
         "dawnera:pond_snail" => {
             let g = &mut m.ai.goals;
+            g.add(0, Breed::new(1.0));
             g.add(1, Breed::new(0.6));
             g.add(4, Stroll::avoiding_water(0.6));
             true
@@ -704,7 +842,13 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
+            g.add(1, AvoidLowHealth::new(1.3, 1.3, 20.0, 0.25));
             g.add(1, Panic::new(1.3));
+            g.add(
+                1,
+                AvoidEntity::new(Avoid::Filter(avoid_psittacosaurus), 20.0, 1.3, 1.3),
+            );
             g.add(1, Breed::new(0.8));
             g.add(
                 3,
@@ -716,8 +860,8 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 4,
                 gated(
                     FollowMob::new(0.8, 10.0, 32.0),
-                    Some(cond_4),
-                    Some(cond_4),
+                    Some(cond_5),
+                    Some(cond_5),
                     false,
                 ),
             );
@@ -726,13 +870,36 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(1, HurtByTarget::new());
+            t.add(1, NearestTarget::player(true).when(defend_baby));
             true
         }
         "dawnera:sabertooth_salmon" => {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
+            g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
             g.add(1, Breed::new(1.0));
+            g.add(
+                2,
+                gated(
+                    GrazeBlocks::new(
+                        1.2,
+                        10,
+                        2,
+                        20,
+                        2.0,
+                        true,
+                        &[
+                            "dawnera:alligator_gar_roe",
+                            "dawnera:sturgeon_roe",
+                            "minecraft:frogspawn",
+                        ],
+                    ),
+                    Some(cond_0),
+                    None,
+                    true,
+                ),
+            );
             g.add(
                 4,
                 gated(MeleeAttack::new(1.2, true), Some(cond_0), None, false),
@@ -748,6 +915,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         "dawnera:sachicasaurus" => {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
+            g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
             g.add(
                 2,
@@ -769,6 +937,13 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
+            g.add(0, AvoidEntity::new(Avoid::Player, 20.0, 1.6, 1.6));
+            g.add(
+                0,
+                AvoidEntity::new(Avoid::Filter(avoid_struthiomimus), 20.0, 1.6, 1.6),
+            );
+            g.add(1, AvoidLowHealth::new(1.4, 1.4, 20.0, 0.25));
             g.add(1, gated(Panic::new(1.4), Some(cond_3), None, false));
             g.add(2, Breed::new(0.8));
             g.add(
@@ -781,8 +956,8 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 4,
                 gated(
                     FollowMob::new(0.8, 10.0, 32.0),
-                    Some(cond_4),
-                    Some(cond_4),
+                    Some(cond_5),
+                    Some(cond_5),
                     false,
                 ),
             );
@@ -791,6 +966,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(1, HurtByTarget::new());
+            t.add(1, NearestTarget::player(true).when(defend_baby));
             t.add(
                 2,
                 NearestTarget::new(Prey::Filter(prey_struthiomimus), false).when(untamed),
@@ -800,10 +976,32 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
         "dawnera:sturgeon" => {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
+            g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
             g.add(0, AvoidEntity::new(Avoid::Player, 8.0, 1.2, 1.2));
             g.add(0, Panic::new(1.2));
             g.add(1, Breed::new(1.0));
+            g.add(
+                2,
+                gated(
+                    GrazeBlocks::new(
+                        0.8,
+                        10,
+                        2,
+                        20,
+                        2.0,
+                        true,
+                        &[
+                            "dawnera:alligator_gar_roe",
+                            "dawnera:sabertooth_salmon_roe",
+                            "minecraft:frogspawn",
+                        ],
+                    ),
+                    Some(cond_0),
+                    None,
+                    true,
+                ),
+            );
             g.add(
                 4,
                 gated(MeleeAttack::new(1.0, true), Some(cond_0), None, false),
@@ -819,6 +1017,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
             g.add(2, Breed::new(1.0));
             g.add(2, MeleeAttack::new(2.5, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(2.5, 10.0, 3.0));
@@ -828,6 +1027,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(1, HurtByTarget::new());
+            t.add(1, NearestTarget::player(true).when(defend_baby));
             t.add(
                 2,
                 NearestTarget::new(Prey::Filter(prey_torvosaurus), false).when(untamed),
@@ -847,6 +1047,8 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
+            g.add(1, AvoidLowHealth::new(1.9, 1.9, 20.0, 0.25));
             g.add(2, gated(Panic::new(1.9), Some(cond_3), None, false));
             g.add(2, Breed::new(0.8));
             g.add(
@@ -857,9 +1059,31 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(
                 4,
                 gated(
+                    GrazeBlocks::new(
+                        0.8,
+                        10,
+                        2,
+                        200,
+                        3.0,
+                        true,
+                        &[
+                            "minecraft:grass",
+                            "minecraft:short_grass",
+                            "minecraft:tall_grass",
+                            "minecraft:wheat",
+                        ],
+                    ),
+                    Some(cond_4),
+                    None,
+                    true,
+                ),
+            );
+            g.add(
+                4,
+                gated(
                     FollowMob::new(0.8, 20.0, 48.0),
-                    Some(cond_4),
-                    Some(cond_4),
+                    Some(cond_5),
+                    Some(cond_5),
                     false,
                 ),
             );
@@ -869,11 +1093,12 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(1, HurtByTarget::new());
+            t.add(1, NearestTarget::player(true).when(defend_baby));
             t.add(
                 2,
                 gated(
                     NearestTarget::player(true).when(untamed_grown),
-                    Some(cond_5),
+                    Some(cond_6),
                     None,
                     true,
                 ),
@@ -884,6 +1109,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Float);
+            g.add(0, Breed::new(1.0));
             g.add(2, Breed::new(0.8));
             g.add(2, MeleeAttack::new(1.7, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.7, 10.0, 3.0));
@@ -893,6 +1119,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             t.add(0, crate::mobs::tame::OwnerHurt::default());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(1, HurtByTarget::new());
+            t.add(1, NearestTarget::player(true).when(defend_baby));
             t.add(
                 2,
                 NearestTarget::new(Prey::Filter(prey_tyrannosaurus), false).when(untamed),
@@ -919,30 +1146,9 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
 
 /// Config goals with no Horizon engine equivalent yet (reported by Mod Port Studio).
 pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
-    (
-        "avoid_low_health",
-        &[
-            "deinonychus",
-            "diabloceratops",
-            "psittacosaurus",
-            "struthiomimus",
-            "triceratops",
-        ],
-    ),
-    ("condition dawnera:distance_to_target,<,4", &["dimorphodon"]),
     ("deinonychus.open_door", &["deinonychus"]),
     ("dimorphodon.climb_on_tree", &["dimorphodon"]),
     ("dimorphodon.fly_or_attack", &["dimorphodon"]),
-    (
-        "eat_block",
-        &[
-            "alligator_gar",
-            "diabloceratops",
-            "sabertooth_salmon",
-            "sturgeon",
-            "triceratops",
-        ],
-    ),
     (
         "eat_food",
         &[
@@ -967,7 +1173,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
         ],
     ),
     ("give_birth", &["coelacanth", "mixosaurus"]),
-    ("join_pack", &["deinonychus"]),
     ("jump_out_of_water", &["mixosaurus", "sabertooth_salmon"]),
     (
         "lay_egg",
@@ -989,52 +1194,16 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
             "tyrannosaurus",
         ],
     ),
-    (
-        "love_timed",
-        &[
-            "aegirocassis",
-            "alligator_gar",
-            "ceratosaurus",
-            "coelacanth",
-            "deinonychus",
-            "diabloceratops",
-            "dimorphodon",
-            "diplocaulus",
-            "dodo",
-            "dunkleosteus",
-            "mixosaurus",
-            "pond_snail",
-            "psittacosaurus",
-            "sabertooth_salmon",
-            "sachicasaurus",
-            "struthiomimus",
-            "sturgeon",
-            "torvosaurus",
-            "triceratops",
-            "tyrannosaurus",
-        ],
-    ),
     ("mixosaurus.steal_fish", &["mixosaurus"]),
-    ("move_to_block", &["dunkleosteus"]),
-    ("panic_of_entity", &["psittacosaurus", "struthiomimus"]),
     ("psittacosaurus.collect_crops", &["psittacosaurus"]),
     ("snail.lay_egg", &["pond_snail"]),
     ("sturgeon.dig_for_food", &["sturgeon"]),
-    (
-        "target_has_baby",
-        &[
-            "ceratosaurus",
-            "deinonychus",
-            "diabloceratops",
-            "psittacosaurus",
-            "struthiomimus",
-            "torvosaurus",
-            "triceratops",
-            "tyrannosaurus",
-        ],
-    ),
-    ("tempt_by_item", &["dodo"]),
 ];
 
 /// Dawn Era states Horizon doesn't track; their conditions always hold here.
-pub const IDLE_STATE_CONDITIONS: &[&str] = &["is_no_action", "is_not_flying", "is_not_sleeping"];
+pub const IDLE_STATE_CONDITIONS: &[&str] = &[
+    "is_no_action",
+    "is_not_flying",
+    "is_not_sleeping",
+    "is_not_sleeping_or_resting",
+];

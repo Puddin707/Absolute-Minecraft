@@ -3073,6 +3073,298 @@ impl MoveToBlock {
     }
 }
 
+/// `AnimalAILeaveWater`: semi-aquatic mob climbs back onto nearby dry solid land when in water.
+#[derive(Clone, Debug)]
+pub struct LeaveWater {
+    pub speed: f64,
+    pub chance: i32,
+    wanted: [f64; 3],
+}
+impl LeaveWater {
+    pub fn new(speed: f64, chance: i32) -> Self {
+        Self {
+            speed,
+            chance: chance.max(1),
+            wanted: [0.0; 3],
+        }
+    }
+}
+impl Goal for LeaveWater {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if !m.fluids.in_water {
+            return false;
+        }
+        if m.ai.target.is_none() && m.random.next_int_bound(self.chance).unwrap_or(1) != 0 {
+            return false;
+        }
+        let [bx, by, bz] = block_of(m);
+        for _ in 0..10 {
+            let x = bx + m.random.next_int_bound(20).unwrap_or(0) - 10;
+            let y = by + m.random.next_int_bound(6).unwrap_or(0) - 2;
+            let z = bz + m.random.next_int_bound(20).unwrap_or(0) - 10;
+            let here = cx.w.world.block(x, y, z);
+            let below = cx.w.world.block(x, y - 1, z);
+            let hf = cx.w.facts.get(here);
+            let bf = cx.w.facts.get(below);
+            if hf.fluid == crate::blocks::Fluid::None
+                && cx
+                    .w
+                    .data
+                    .pathfindable(here, super::data::PathComputationType::Land)
+                && bf.fluid == crate::blocks::Fluid::None
+                && bf.full_collision
+            {
+                self.wanted = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+                return true;
+            }
+        }
+        false
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        m.fluids.in_water && !m.ai.nav.is_done()
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        m.nav_move_to(cx.w, self.wanted, self.speed);
+    }
+}
+
+/// `AnimalAIFleeLight` / `CorrodentFearLightGoal`: flee bright light to a darker standable block.
+#[derive(Clone, Debug)]
+pub struct FleeLight {
+    pub speed: f64,
+    pub chance: i32,
+    pub light_level: i32,
+    wanted: [f64; 3],
+}
+impl FleeLight {
+    pub fn new(speed: f64, chance: i32, light_level: i32) -> Self {
+        Self {
+            speed,
+            chance: chance.max(1),
+            light_level,
+            wanted: [0.0; 3],
+        }
+    }
+    fn raw_light(w: &MobWorld, x: i32, y: i32, z: i32) -> i32 {
+        let light = w.world.light(x, y, z);
+        let sky = i32::from(light >> 4) - w.sky_darken();
+        sky.max(i32::from(light & 15)).clamp(0, 15)
+    }
+}
+impl Goal for FleeLight {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if m.ai.target.is_some() || m.random.next_int_bound(self.chance).unwrap_or(1) != 0 {
+            return false;
+        }
+        let [bx, by, bz] = block_of(m);
+        if Self::raw_light(cx.w, bx, by, bz) < self.light_level {
+            return false;
+        }
+        for _ in 0..10 {
+            let x = bx + m.random.next_int_bound(20).unwrap_or(0) - 10;
+            let y = by + m.random.next_int_bound(6).unwrap_or(0) - 3;
+            let z = bz + m.random.next_int_bound(20).unwrap_or(0) - 10;
+            if Self::raw_light(cx.w, x, y, z) < self.light_level {
+                let here = cx.w.world.block(x, y, z);
+                let below = cx.w.world.block(x, y - 1, z);
+                if cx
+                    .w
+                    .data
+                    .pathfindable(here, super::data::PathComputationType::Land)
+                    && cx.w.facts.get(below).full_collision
+                {
+                    self.wanted = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        !m.ai.nav.is_done()
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        m.nav_move_to(cx.w, self.wanted, self.speed);
+    }
+}
+
+/// Dawn Era `GoalAvoidLowHealth`: untamed mob flees its last attacker when health <= `ratio * max_health`.
+#[derive(Clone, Debug)]
+pub struct AvoidLowHealth {
+    pub walk: f64,
+    pub sprint: f64,
+    pub max_dist: f32,
+    pub ratio: f32,
+    from: Vec3,
+}
+impl AvoidLowHealth {
+    pub fn new(walk: f64, sprint: f64, max_dist: f32, ratio: f32) -> Self {
+        Self {
+            walk,
+            sprint,
+            max_dist,
+            ratio,
+            from: Vec3::ZERO,
+        }
+    }
+}
+impl Goal for AvoidLowHealth {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if m.extra.tame || m.health > m.kind.max_health * self.ratio {
+            return false;
+        }
+        let Some(who) = m.ai.last_hurt_by else {
+            return false;
+        };
+        let Some(info) = cx.w.target_info(who) else {
+            return false;
+        };
+        let max = f64::from(self.max_dist);
+        if m.distance_sqr(info.position) > max * max {
+            return false;
+        }
+        let Some(pos) = m.default_random_pos_away(
+            cx.w,
+            16,
+            7,
+            [info.position.x, info.position.y, info.position.z],
+        ) else {
+            return false;
+        };
+        let to_pos = (info.position.x - pos[0]).powi(2)
+            + (info.position.y - pos[1]).powi(2)
+            + (info.position.z - pos[2]).powi(2);
+        if to_pos < m.distance_sqr(info.position) {
+            return false;
+        }
+        self.from = info.position;
+        let path = m.create_path_to(
+            cx.w,
+            [
+                pos[0].floor() as i32,
+                pos[1].floor() as i32,
+                pos[2].floor() as i32,
+            ],
+            0,
+        );
+        m.ai.pending_path = path;
+        m.ai.pending_path.is_some()
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        !m.extra.tame && !m.ai.nav.is_done() && m.ai.last_hurt_by.is_some()
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        m.set_ai_target(cx.w, None);
+        let path = m.ai.pending_path.take();
+        m.nav_move_to_path(cx.w, path, self.walk);
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        if let Some(who) = m.ai.last_hurt_by
+            && let Some(info) = cx.w.target_info(who)
+        {
+            self.from = info.position;
+        }
+        m.ai.nav.speed_modifier = if m.distance_sqr(self.from) < 49.0 {
+            self.sprint
+        } else {
+            self.walk
+        };
+    }
+}
+
+/// Dawn Era `GoalGoAndEatBlock` / `GoalMoveToBlock`: walk to a matching block, optionally graze it.
+#[derive(Clone, Debug)]
+pub struct GrazeBlocks {
+    pub interval: i32,
+    pub accepted: f64,
+    pub eat: bool,
+    pub blocks: &'static [&'static str],
+    state: MoveToBlock,
+    eat_ticks: i32,
+}
+impl GrazeBlocks {
+    pub fn new(
+        speed: f64,
+        h_range: i32,
+        v_range: i32,
+        interval: i32,
+        accepted: f64,
+        eat: bool,
+        blocks: &'static [&'static str],
+    ) -> Self {
+        Self {
+            interval: interval.max(10),
+            accepted: accepted.max(1.0),
+            eat,
+            blocks,
+            state: MoveToBlock::new(speed, h_range.clamp(1, 16), v_range.clamp(1, 10)),
+            eat_ticks: 0,
+        }
+    }
+    fn matches(&self, w: &MobWorld, pos: [i32; 3]) -> bool {
+        let name = w.block_name(pos[0], pos[1], pos[2]);
+        self.blocks.contains(&name)
+    }
+}
+impl Goal for GrazeBlocks {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        let blocks = self.blocks;
+        self.state.can_use(m, cx.w, self.interval, |w, p| {
+            blocks.contains(&w.block_name(p[0], p[1], p[2]))
+        })
+    }
+    fn can_continue(&mut self, _: &mut Mob, cx: &mut Cx) -> bool {
+        self.eat_ticks < 20 && self.state.can_continue(cx.w, |w, p| self.matches(w, p))
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.eat_ticks = 0;
+        self.state.start(m, cx.w);
+    }
+    fn stop(&mut self, _: &mut Mob, _: &mut Cx) {
+        self.eat_ticks = 0;
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let b = self.state.block;
+        m.look_at([
+            f64::from(b[0]) + 0.5,
+            f64::from(b[1]) + 0.5,
+            f64::from(b[2]) + 0.5,
+        ]);
+        self.state.tick_within(m, cx.w, self.accepted);
+        if self.state.reached {
+            self.eat_ticks += 1;
+            if self.eat && self.eat_ticks == 10 {
+                if cx.w.can_grief(m.id) && self.matches(cx.w, b) {
+                    cx.events.push(MobEvent::BreakBlock {
+                        pos: b,
+                        by: None,
+                        drop: false,
+                        breaker: None,
+                    });
+                }
+                m.swing_hand(false, 8);
+                self.eat_ticks = 20;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod breeding_variant_tests {
     use super::*;

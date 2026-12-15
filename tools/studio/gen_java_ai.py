@@ -603,6 +603,26 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                             g_lines.append(f"g.add({pri}, AvoidEntity::new(Avoid::Filter({fn}), {dist!r}, {walk!r}, {sprint!r}));")
                         else:
                             unported.setdefault(f"AvoidEntityGoal({cname})", []).append(mob)
+                elif base == "AnimalAILeaveWater":
+                    g_lines.append(f"g.add({pri}, LeaveWater::new(1.0, 30));")
+                elif base == "AnimalAIFleeLight":
+                    sp = _f(args[0], 1.0) if len(args) > 0 else 1.0
+                    ch = _i(args[1], 50) if len(args) > 1 else 50
+                    lv = _i(args[2], 10) if len(args) > 2 else 10
+                    g_lines.append(f"g.add({pri}, FleeLight::new({sp!r}, {ch}, {lv}));")
+                elif base == "CorrodentFearLightGoal":
+                    g_lines.append(f"g.add({pri}, FleeLight::new(1.2, 20, 10));")
+                elif base == "AIBreathe":
+                    g_lines.append(f"g.add({pri}, BreathAir);")
+                elif base == "AnimalJoinPackGoal":
+                    # AnimalJoinPackGoal(mob, maxPack, dist)
+                    g_lines.append(f"g.add({pri}, FollowMob::new(1.0, 4.0, 24.0));")
+                elif base == "AIAvoidWhales":
+                    fn = filter_fn('matches!(s.kind.id.as_str(), "alexsmobs:cachalot_whale" | "alexsmobs:orca")')
+                    g_lines.append(f"g.add({pri}, AvoidEntity::new(Avoid::Filter({fn}), 20.0, 1.0, 1.3));")
+                elif base == "AIFleeRoadrunners":
+                    fn = filter_fn('s.kind.id == "alexsmobs:roadrunner"')
+                    g_lines.append(f"g.add({pri}, AvoidEntity::new(Avoid::Filter({fn}), 10.0, 1.0, 1.2));")
                 elif (ns == "alexscaves" and cls in melee_speeds) or (ns == "alexsmobs" and (mob, base) in melee_speeds):
                     sp = melee_speeds[cls] if ns == "alexscaves" else melee_speeds[(mob, base)]
                     g_lines.append(f"g.add({pri}, MeleeAttack::new({sp!r}, true));")
@@ -619,6 +639,8 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                     t_lines.append(f"t.add({pri}, crate::mobs::tame::OwnerHurtBy::default());")
                 elif base in ("OwnerHurtTargetGoal",):
                     t_lines.append(f"t.add({pri}, crate::mobs::tame::OwnerHurt::default());")
+                elif base == "ResetUniversalAngerTargetGoal":
+                    t_lines.append(f"t.add({pri}, crate::mobs::golem::ResetUniversalAnger::default());")
                 elif base in ("HurtByTargetGoal", "AnimalAIHurtByTargetNotBaby", "AnimalHurtByTargetDefendBabiesGoal", "UnderzealotHurtByTargetGoal", "AngerGoal"):
                     call = "HurtByTarget::new()"
                     if any(c in ("setAlertOthers", "m_26044_") for c in chain):
@@ -667,8 +689,11 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                     untamed_only = base in ("MobTargetUntamedGoal", "NonTameRandomTargetGoal")
                     extra_when = ".when(untamed)" if untamed_only else ""
                     if "this::isAngryAt" in pred:
-                        # Anger-only target goal (only attacks angry target via HurtByTarget)
-                        unported.setdefault(f"{base}(isAngryAt)", []).append(mob)
+                        t_lines.append(f"t.add({pri}, NearestTarget::player({str(must_see).lower()}).interval({iv}).when(is_angry));")
+                        continue
+                    if cname == "LivingEntity.class" and not pred:
+                        fn = filter_fn(f's.kind.id != "{ns}:{mob}"')
+                        t_lines.append(f"t.add({pri}, NearestTarget::new(Prey::Filter({fn}), {str(must_see).lower()}).interval({iv}){extra_when});")
                         continue
                     if cname == "Player.class":
                         t_lines.append(f"t.add({pri}, NearestTarget::player({str(must_see).lower()}).interval({iv}){extra_when});")
@@ -747,14 +772,16 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
     uses_species = "Species::" in all_code
     uses_baby_or_adult = ("baby_only(" in all_code) or ("adult_only(" in all_code)
     uses_untamed = "untamed" in all_code
+    uses_is_angry = "is_angry" in all_code
     uses_items = "items(&[" in all_code
     imports = []
-    for sym in ("Avoid", "AvoidEntity", "BreathAir", "Breed", "Cx", "Float", "FollowParent",
-                "Goal", "HurtByTarget", "LeapAtTarget", "LookAtPlayer", "MeleeAttack",
-                "NearestTarget", "Panic", "Prey", "RandomLookAround", "Stroll", "Tempt", "TryFindWater"):
+    for sym in ("Avoid", "AvoidEntity", "BreathAir", "Breed", "Cx", "FleeLight", "Float",
+                "FollowMob", "FollowParent", "Goal", "HurtByTarget", "LeapAtTarget", "LeaveWater",
+                "LookAtPlayer", "MeleeAttack", "NearestTarget", "Panic", "Prey",
+                "RandomLookAround", "Stroll", "Tempt", "TryFindWater"):
         if re.search(rf"\b{sym}\b", all_code) or (uses_baby_or_adult and sym in ("Cx", "Goal")):
             imports.append(sym)
-    uses_world = uses_untamed
+    uses_world = uses_untamed or uses_is_angry
     mob_imports = ["Mob"]
     if uses_world:
         mob_imports.append("MobWorld")
@@ -783,6 +810,13 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
         lines += [
             "fn untamed(m: &Mob, _w: &MobWorld) -> bool {",
             "    !m.extra.tame",
+            "}",
+            "",
+        ]
+    if uses_is_angry:
+        lines += [
+            "fn is_angry(m: &Mob, _w: &MobWorld) -> bool {",
+            "    m.extra.anger > 0",
             "}",
             "",
         ]

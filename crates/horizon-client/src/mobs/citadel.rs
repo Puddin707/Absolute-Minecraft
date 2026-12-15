@@ -1346,6 +1346,11 @@ pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64
         "ec_ad:coralosaur" => (3.6, 3.6, 2.4),
         "ec_ad:archie" => (0.6, 1.8, 1.62),
         "ec_ad:sculkraptor_nest" => (1.5, 1.0, 0.5),
+        "ec_ad:guardian_minion" => (0.85, 0.85, 0.425),
+        "ec_ad:chorusoatl_spit" | "ec_ad:pus_tipped_arrow" | "ec_ad:sculkraptor_spit" => {
+            (0.5, 0.5, 0.25)
+        }
+        "ec_ad:therimoss_projectile" => (0.85, 0.85, 0.425),
         _ => alexscaves_models::override_dimensions_alexscaves(id)
             .or_else(|| pack1_models::override_dimensions_pack1(id))
             .or_else(|| pack2_geo::override_dimensions_pack2(id))

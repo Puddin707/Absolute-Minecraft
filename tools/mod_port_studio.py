@@ -5746,6 +5746,100 @@ def scan_mod_paths(
                     detail=", ".join(invented),
                     suggestion="Xoá biome_modifier không có trong Java; mob đó sinh từ công trình/khối/sự kiện riêng.",
                 ))
+            # Alex's Mobs natural spawn parity against `AMWorldRegistry.java` + `AMConfig.java` + `BiomeConfig.java`
+            if ns == "alexsmobs":
+                am_src_root = REPO_ROOT / ".local" / "alexsmobs-java" / "src" / "main" / "java" / "com" / "github" / "alexthe666" / "alexsmobs"
+                wr_p = am_src_root / "world" / "AMWorldRegistry.java"
+                cfg_p = am_src_root / "config" / "AMConfig.java"
+                bcfg_p = am_src_root / "config" / "BiomeConfig.java"
+                er_p = am_src_root / "entity" / "AMEntityRegistry.java"
+                if all(p.is_file() for p in (wr_p, cfg_p, bcfg_p, er_p)):
+                    wr_t = wr_p.read_text("utf-8", errors="replace")
+                    cfg_t = cfg_p.read_text("utf-8", errors="replace")
+                    bcfg_t = bcfg_p.read_text("utf-8", errors="replace")
+                    er_t = er_p.read_text("utf-8", errors="replace")
+                    er_map = dict(re.findall(r'RegistryObject<EntityType<[^>]+>>\s+(\w+)\s*=.*?"(\w+)"\)\);', er_t, re.S))
+                    j_w = dict(re.findall(r"public static int (\w+)SpawnWeight\s*=\s*(\d+)\s*;", cfg_t))
+                    empty_bcfg = set(re.findall(r"Pair<String,\s*SpawnBiomeData>\s+(\w+)\s*=\s*Pair\.of\([^,]+,\s*DefaultBiomes\.EMPTY\)", bcfg_t))
+                    am_sp_bad, am_sp_total = [], 0
+                    bm_dir = hmod_dir / "data" / ns / "neoforge" / "biome_modifier"
+                    for mm in re.finditer(
+                        r"testBiome\(BiomeConfig\.(\w+),\s*biome\)\s*&&\s*AMConfig\.(\w+)SpawnWeight\s*>\s*0\)\s*\{\s*builder\.getMobSpawnSettings\(\)\.getSpawner\(MobCategory\.(\w+)\)\.add\(new MobSpawnSettings\.SpawnerData\(AMEntityRegistry\.(\w+)\.get\(\),\s*AMConfig\.\w+SpawnWeight,\s*(\d+),\s*(\d+)\)\);",
+                        wr_t, re.S,
+                    ):
+                        bname, wname, _, er_f, mn_s, mx_s = mm.groups()
+                        eid = er_map.get(er_f, er_f.lower())
+                        w_val = int(j_w.get(wname, 0))
+                        # Skip DefaultBiomes.EMPTY (warped_mosco) and world-border-only farseer
+                        if bname in empty_bcfg or eid == "farseer":
+                            continue
+                        f_bm = bm_dir / f"spawn_{eid}.json"
+                        if w_val == 0:
+                            if f_bm.is_file():
+                                am_sp_bad.append(f"{eid}: Java weight=0 nhưng vẫn có spawn_{eid}.json")
+                            continue
+                        am_sp_total += 1
+                        if not f_bm.is_file():
+                            am_sp_bad.append(f"{eid}: thiếu spawn_{eid}.json (java w={w_val}, {mn_s}..{mx_s})")
+                            continue
+                        bdoc, _ = _read_json_safe(f_bm)
+                        sp = (bdoc or {}).get("spawners")
+                        if isinstance(sp, list) and sp:
+                            sp = sp[0]
+                        if not isinstance(sp, dict) or (sp.get("weight"), sp.get("minCount"), sp.get("maxCount")) != (w_val, int(mn_s), int(mx_s)):
+                            am_sp_bad.append(f"{eid}: java=({w_val},{mn_s},{mx_s}) vs horizon=({(sp or {}).get('weight')},{(sp or {}).get('minCount')},{(sp or {}).get('maxCount')})")
+                    checks.append(CheckItem(
+                        id="parity:natural_spawns:alexsmobs",
+                        category="worldgen",
+                        status="fail" if am_sp_bad else "pass",
+                        title=(f"[1:1 Java] Spawn tự nhiên Alex's Mobs khớp 100% AMWorldRegistry ({am_sp_total} loài)"
+                               if not am_sp_bad else
+                               f"[1:1 Java] {len(am_sp_bad)} loài Alex's Mobs thiếu hoặc sai weight/min/max spawn so với Java!"),
+                        java_val=f"AMWorldRegistry.java + AMConfig.java ({am_sp_total} loài)",
+                        rust_val="Khớp 100%" if not am_sp_bad else f"Lệch {len(am_sp_bad)}",
+                        detail="; ".join(am_sp_bad[:12]),
+                        suggestion="Đồng bộ `data/alexsmobs/neoforge/biome_modifier/spawn_*.json` đúng weight/minCount/maxCount từ `AMWorldRegistry.java` + `AMConfig.java`.",
+                    ))
+            # Dawn Era natural spawn parity against `data/dawnera/configs/mobs/*.json` `SpawnData`
+            if ns == "dawnera":
+                de_cfg_dir = REPO_ROOT / ".local" / "dawn-era-java" / "extracted" / "data" / "dawnera" / "configs" / "mobs"
+                bm_dir = hmod_dir / "data" / ns / "neoforge" / "biome_modifier"
+                if de_cfg_dir.is_dir():
+                    de_sp_bad, de_sp_total = [], 0
+                    for cf in sorted(de_cfg_dir.glob("*.json")):
+                        cdoc, _ = _read_json_safe(cf)
+                        sd = (cdoc or {}).get("SpawnData") or {}
+                        j_biomes = sorted(b["ID"] for b in (sd.get("Biomes") or []) if isinstance(b, dict) and "ID" in b)
+                        if not j_biomes:
+                            continue
+                        de_sp_total += 1
+                        jw = int(sd.get("SpawnWeight", 1))
+                        sc = str(sd.get("SpawnCount", "1"))
+                        jmin, jmax = (int(sc.split("-")[0]), int(sc.split("-")[1])) if "-" in sc else (int(sc), int(sc))
+                        f_bm = bm_dir / f"spawn_{cf.stem}.json"
+                        if not f_bm.is_file():
+                            de_sp_bad.append(f"{cf.stem}: thiếu spawn_{cf.stem}.json")
+                            continue
+                        bdoc, _ = _read_json_safe(f_bm)
+                        raw_b = (bdoc or {}).get("biomes")
+                        hb = sorted([raw_b] if isinstance(raw_b, str) else (raw_b or []))
+                        sp = (bdoc or {}).get("spawners")
+                        if isinstance(sp, list) and sp:
+                            sp = sp[0]
+                        if hb != j_biomes or not isinstance(sp, dict) or (sp.get("weight"), sp.get("minCount"), sp.get("maxCount")) != (jw, jmin, jmax):
+                            de_sp_bad.append(f"{cf.stem}: lệch biome hoặc weight/count so với configs/mobs/{cf.name}")
+                    checks.append(CheckItem(
+                        id="parity:natural_spawns:dawnera",
+                        category="worldgen",
+                        status="fail" if de_sp_bad else "pass",
+                        title=(f"[1:1 Java] Spawn tự nhiên Dawn Era khớp 100% `configs/mobs` ({de_sp_total} loài)"
+                               if not de_sp_bad else
+                               f"[1:1 Java] {len(de_sp_bad)} loài Dawn Era lệch spawn so với `configs/mobs`!"),
+                        java_val=f"data/dawnera/configs/mobs/*.json `SpawnData` ({de_sp_total} loài)",
+                        rust_val="Khớp 100%" if not de_sp_bad else f"Lệch {len(de_sp_bad)}",
+                        detail="; ".join(de_sp_bad[:12]),
+                        suggestion="Đồng bộ `data/dawnera/neoforge/biome_modifier/spawn_*.json` 1:1 theo `SpawnData` trong jar.",
+                    ))
             # Dawn Era AI is data: `configs/mobs/*.json` goal lists must be what Rust registers.
             if ns == "dawnera":
                 try:

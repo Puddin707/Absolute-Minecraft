@@ -31,13 +31,14 @@ COND = {
 IDLE_STATE = {"is_no_action", "is_not_sleeping", "is_not_sleeping_or_resting", "is_not_flying"}
 
 
-def load_tag(ns, name, seen=None):
+def load_tag(ns, name, seen=None, kind="entity_types"):
     seen = seen or set()
-    key = f"{ns}:{name}"
+    key = f"{kind}:{ns}:{name}"
     if key in seen:
         return []
     seen.add(key)
-    for folder in ("entity_types", "entity_type"):
+    folders = ("entity_types", "entity_type") if kind == "entity_types" else ("items", "item")
+    for folder in folders:
         p = JAR / ns / "tags" / folder / f"{name}.json"
         if p.is_file():
             out = []
@@ -45,7 +46,7 @@ def load_tag(ns, name, seen=None):
                 v = v["id"] if isinstance(v, dict) else v
                 if v.startswith("#"):
                     tns, tname = v[1:].split(":", 1)
-                    out += load_tag(tns, tname, seen)
+                    out += load_tag(tns, tname, seen, kind=kind) or []
                 else:
                     out.append(v)
             return out
@@ -72,6 +73,9 @@ def cond_expr(c, idle_used, missing):
             alts.append("true")
         elif name == "is_air" and len(args) == 2 and args[0] in ("<", ">", "<=", ">=", "=="):
             alts.append(f"m.air {args[0]} {int(args[1])}")
+        elif name == "distance_to_target" and len(args) == 2 and args[0] in ("<", ">", "<=", ">="):
+            d = f(args[1], 4.0)
+            alts.append(f"m.target_info(w).is_some_and(|t| m.distance_sqr(t.position) {args[0]} {round(d * d, 4)!r})")
         else:
             missing.add(name)
             return None
@@ -99,12 +103,26 @@ def generate():
         "//! Do not hand-edit.",
         "",
         "use crate::mobs::goals::{",
-        "    Avoid, AvoidEntity, BreathAir, Breed, Cx, Float, FollowMob, FollowParent, Goal, HurtByTarget,",
-        "    LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, TryFindWater,",
+        "    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FollowMob, FollowParent,",
+        "    Goal, GrazeBlocks, HurtByTarget, LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey,",
+        "    RandomLookAround, Stroll, Tempt, TryFindWater,",
         "};",
         "use crate::mobs::{Mob, MobWorld, Seen};",
         "",
         "type Cond = fn(&Mob, &MobWorld) -> bool;",
+        "",
+        "fn items(list: &[&str]) -> std::sync::Arc<[String]> {",
+        "    list.iter().map(|s| (*s).to_owned()).collect()",
+        "}",
+        "",
+        "fn defend_baby(m: &Mob, w: &MobWorld) -> bool {",
+        "    !m.extra.tame",
+        "        && !m.is_baby()",
+        "        && w.nearby(m.position, 16.0, |s| s.baby && s.kind.id == m.kind.id)",
+        "            .into_iter()",
+        "            .next()",
+        "            .is_some()",
+        "}",
         "",
         "/// Dawn Era's `CustomGoal` gates: `isCanBeUsed` before the goal's own `canUse`, and",
         "/// `isCanBeContinuedToUse` (the `CanUse` gate again when `ShouldCanBeUsedToContinue`,",
@@ -239,6 +257,46 @@ def generate():
                 else:
                     prey_ids += vals
         prey_ids = sorted(set(i for i in prey_ids if i != f"dawnera:{mob}"))
+        food_items = []
+        for it in (c.get("FoodRation") or {}).get("Items") or []:
+            if "ID" in it:
+                food_items.append(it["ID"])
+            elif "Tag" in it:
+                tns, tname = it["Tag"].split(":", 1)
+                vals = load_tag(tns, tname, kind="items")
+                if vals:
+                    food_items += vals
+        food_items = sorted(set(food_items))
+
+        def _parse_blocks(blist):
+            out_b = []
+            for b in blist or []:
+                bid = b.get("ID") if isinstance(b, dict) else str(b)
+                if not bid:
+                    continue
+                if bid == "minecraft:grass":
+                    out_b.append("minecraft:short_grass")
+                out_b.append(bid)
+            return sorted(set(out_b))
+
+        def _panic_target_ids(tc_str):
+            has_player = False
+            ids = []
+            for part in str(tc_str or "").split("||"):
+                p = part.strip()
+                if p == "dawnera:is_player":
+                    has_player = True
+                elif p == "dawnera:is_big":
+                    ids += load_tag("dawnera", "big_animal") or []
+                elif p == "dawnera:is_giant":
+                    ids += load_tag("dawnera", "giant_animal") or []
+                elif p.startswith("dawnera:is_entity_type,"):
+                    eid = p.split(",", 1)[1].strip()
+                    ids.append(eid)
+                    if eid == "dawnera:deynonichus":
+                        ids.append("dawnera:deinonychus")
+            return has_player, sorted(set(x for x in ids if x != f"dawnera:{mob}"))
+
         for g in sorted(goals, key=lambda x: x.get("Priority", 0)):
             gid, pr = g["ID"].split(":", 1)[1], int(g.get("Priority", 0))
             sp = f(g.get("Speed"), 1.0)
@@ -264,8 +322,21 @@ def generate():
                 inner = f"FollowParent::new({sp!r})"
             elif gid == "panic_of_damage":
                 inner = f"Panic::new({sp!r})"
-            elif gid == "breed_pregnancy":
+            elif gid == "avoid_low_health":
+                inner = (f"AvoidLowHealth::new({f(g.get('WalkSpeed'), 1.2)!r}, "
+                         f"{f(g.get('SprintSpeed'), 1.2)!r}, {f(g.get('MaxDistance'), 20.0)!r}, 0.25)")
+            elif gid in ("breed_pregnancy", "love_timed"):
                 inner = f"Breed::new({sp!r})"
+            elif gid == "tempt_by_item" and food_items:
+                lit = ", ".join(f'"{x}"' for x in food_items)
+                inner = f"Tempt::new({sp!r}, items(&[{lit}]), false)"
+            elif gid in ("eat_block", "move_to_block"):
+                blks = _parse_blocks(g.get("Blocks"))
+                if blks:
+                    lit = ", ".join(f'"{x}"' for x in blks)
+                    inner = (f"GrazeBlocks::new({sp!r}, {int(g.get('HorizontalDistance', 10))}, "
+                             f"{int(g.get('VerticalDistance', 2))}, {int(g.get('Interval', 200))}, "
+                             f"{f(g.get('AcceptableDistance'), 2.5)!r}, {str(gid == 'eat_block').lower()}, &[{lit}])")
             elif gid == "try_to_find_water":
                 inner = "TryFindWater::default()"
             elif gid == "try_to_find_air":
@@ -273,9 +344,27 @@ def generate():
             elif gid == "avoid_entity" and "dawnera:is_player" in json.dumps(g.get("TargetConditions", "")):
                 inner = (f"AvoidEntity::new(Avoid::Player, {f(g.get('MaxDistance'), 8.0)!r}, "
                          f"{f(g.get('WalkSpeed'), 1.0)!r}, {f(g.get('SprintSpeed'), 1.2)!r})")
-            elif gid in ("follow_entity", "follow_pack_leader"):
+            elif gid == "panic_of_entity":
+                has_pl, av_ids = _panic_target_ids(g.get("TargetConditions", ""))
+                md = f(g.get("MaxDistance"), 20.0)
+                ws, ss = f(g.get("WalkSpeed"), 1.3), f(g.get("SprintSpeed"), 1.3)
+                emitted = False
+                if has_pl:
+                    body.append(f"g.add({pr}, {wrap(f'AvoidEntity::new(Avoid::Player, {md!r}, {ws!r}, {ss!r})', g, mob)});")
+                    emitted = True
+                if av_ids:
+                    fn = f"avoid_{mob}"
+                    prey_fns.append(
+                        f"fn {fn}(s: &Seen) -> bool {{\n    matches!(\n        s.kind.id.as_str(),\n"
+                        + "\n".join(f'        {"| " if i else ""}"{x}"' for i, x in enumerate(av_ids))
+                        + "\n    )\n}\n")
+                    body.append(f"g.add({pr}, {wrap(f'AvoidEntity::new(Avoid::Filter({fn}), {md!r}, {ws!r}, {ss!r})', g, mob)});")
+                    emitted = True
+                if emitted:
+                    continue
+            elif gid in ("follow_entity", "follow_pack_leader", "join_pack"):
                 inner = (f"FollowMob::new({sp!r}, {f(g.get('AcceptableDistance'), 2.0)!r}, "
-                         f"{f(g.get('VisibilityDistance'), 8.0)!r})")
+                         f"{f(g.get('VisibilityDistance'), 16.0)!r})")
             elif gid == "deinonychus.jump_on_target":
                 inner = "LeapAtTarget::new(0.4)"
             if inner is None:
@@ -291,6 +380,8 @@ def generate():
                 inner = "crate::mobs::tame::OwnerHurt::default()"
             elif tid == "target_owner_hit_by":
                 inner = "crate::mobs::tame::OwnerHurtBy::default()"
+            elif tid == "target_has_baby":
+                inner = "NearestTarget::player(true).when(defend_baby)"
             elif tid == "target_hunt" and prey_ids:
                 fn = f"prey_{mob}"
                 prey_fns.append(
@@ -317,7 +408,8 @@ def generate():
         reg_arms.append("\n".join(arm))
 
     for expr, name in cond_fns.items():
-        lines += [f"fn {name}(m: &Mob, _w: &MobWorld) -> bool {{", f"    {expr}", "}", ""]
+        w_param = "w" if "w)" in expr or "w." in expr else "_w"
+        lines += [f"fn {name}(m: &Mob, {w_param}: &MobWorld) -> bool {{", f"    {expr}", "}", ""]
     lines += prey_fns
     lines += [
         "/// Registers the jar's goal list for `id`; `false` for an id the configs don't describe.",

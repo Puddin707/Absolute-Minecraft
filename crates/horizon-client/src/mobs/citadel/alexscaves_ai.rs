@@ -3,8 +3,9 @@
 //! is read 1:1 from Java. Do not hand-edit.
 
 use crate::mobs::goals::{
-    Avoid, AvoidEntity, Breed, Float, FollowParent, HurtByTarget, LeapAtTarget, LookAtPlayer,
-    MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, Tempt,
+    Avoid, AvoidEntity, Breed, FleeLight, Float, FollowMob, FollowParent, HurtByTarget,
+    LeapAtTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll,
+    Tempt,
 };
 use crate::mobs::{Mob, MobWorld, Seen, Species};
 
@@ -251,6 +252,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
             g.add(0, Float);
+            g.add(1, FleeLight::new(1.2, 20, 10));
             g.add(2, MeleeAttack::new(1.0, true));
             g.add(2, Stroll::avoiding_water(1.0));
             g.add(7, Stroll::new(1.0).interval(20));
@@ -690,6 +692,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, super::CitadelSit);
             g.add(2, MeleeAttack::new(1.4, false));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.2, 5.0, 2.0));
+            g.add(4, FollowMob::new(1.0, 4.0, 24.0));
             g.add(5, Breed::new(1.0));
             g.add(
                 6,
@@ -853,6 +856,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
             g.add(0, Float);
+            g.add(1, FollowMob::new(1.0, 4.0, 24.0));
             g.add(4, MeleeAttack::new(1.3, true));
             g.add(9, Stroll::new(1.0).interval(100));
             g.add(9, LookAtPlayer::new(15.0));
@@ -869,6 +873,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, super::CitadelSit);
             g.add(2, crate::mobs::tame::FollowOwner::new(1.0, 5.0, 2.0));
             g.add(3, Breed::new(1.0));
+            g.add(5, FollowMob::new(1.0, 4.0, 24.0));
             g.add(6, Panic::new(1.25));
             g.add(
                 7,
@@ -998,10 +1003,6 @@ pub const SIMPLIFIED_CUSTOM_GOALS: &[(&str, &[&str])] = &[
 pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("?field(non-int pri)", &["gingerbread_man"]),
     (
-        "AnimalJoinPackGoal",
-        &["subterranodon", "underzealot", "vallumraptor"],
-    ),
-    (
         "AnimalLayEggGoal",
         &[
             "atlatitan",
@@ -1018,7 +1019,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("AtlatitanNibbleTreesGoal", &["atlatitan"]),
     ("BoundroidWinchEntity$FindShelterGoal", &["boundroid_winch"]),
     ("CaramelCubeEntity$RandomDirectionGoal", &["caramel_cube"]),
-    ("CorrodentFearLightGoal", &["corrodent"]),
     (
         "DeepOneBarterGoal",
         &["deep_one", "deep_one_knight", "deep_one_mage"],
