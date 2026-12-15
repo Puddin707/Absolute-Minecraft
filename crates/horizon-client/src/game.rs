@@ -5227,7 +5227,12 @@ impl Game<'_> {
             }
             Screen::Chat => self.draw_chat_screen(&mut batch),
             Screen::Waystone => self.draw_waystone_screen(&mut batch),
-            Screen::Playing | Screen::Options | Screen::Win => {}
+            Screen::Playing => {
+                if show_hud {
+                    self.draw_field_guide_hud(&mut batch, &self.gui.atlas);
+                }
+            }
+            Screen::Options | Screen::Win => {}
         }
         // ScreenEvent.Render.Post: the open screen has drawn itself and its
         // tooltips, so a native mod draws over it here. Never `Playing`: the
@@ -6294,6 +6299,7 @@ impl Game<'_> {
         self.tick_alexscaves();
         self.tick_artifacts()?;
         self.tick_relics()?;
+        self.tick_field_guide();
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();
         }
@@ -8770,10 +8776,14 @@ impl Game<'_> {
             Vec::new()
         };
         let shockwaves = if self.title.is_none() {
+            horizon_client::gfx::set_screen_post_effect(self.collect_mod_screen_post_effect(alpha));
             let mut waves = self.collect_ec_ad_shockwaves(alpha);
             waves.extend(self.collect_relics_shockwaves(alpha));
             waves
         } else {
+            horizon_client::gfx::set_screen_post_effect(
+                horizon_client::gfx::ScreenPostEffect::default(),
+            );
             Vec::new()
         };
         // Map textures and font glyphs changed while building this frame's

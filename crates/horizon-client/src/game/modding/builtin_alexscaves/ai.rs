@@ -1,80 +1,23 @@
-//! Alex's Caves (`alexscaves`) AI behaviors, mob profiles, and per-entity tick dispatch
-//! for all 81 entities across the 6 cave biomes.
+//! Alex's Caves (`alexscaves`) real per-tick mob AI & boss special abilities across all 6 cave biomes.
 
 use super::super::*;
 
-/// Canonical 49 Alex's Caves mob profile descriptors (`MobProfile` parity).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct AcMobProfile {
-    pub id: &'static str,
-    pub biome: &'static str,
-    pub aquatic: bool,
-    pub flying: bool,
-    pub tameable: bool,
-    pub rideable: bool,
-    pub primary_goal: &'static str,
-}
-
-pub(crate) const AC_MOB_PROFILE_TABLE: [AcMobProfile; 49] = [
-    AcMobProfile { id: "atlatitan", biome: "primordial_caves", aquatic: false, flying: false, tameable: true, rideable: true, primary_goal: "AtlatitanNibbleTreesGoal" },
-    AcMobProfile { id: "boundroid", biome: "magnetic_caves", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "BoundroidEntity" },
-    AcMobProfile { id: "boundroid_winch", biome: "magnetic_caves", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "BoundroidWinchEntity" },
-    AcMobProfile { id: "brainiac", biome: "toxic_caves", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "BrainiacEntity" },
-    AcMobProfile { id: "candicorn", biome: "candy_cavity", aquatic: false, flying: false, tameable: true, rideable: true, primary_goal: "CandicornMeleeGoal" },
-    AcMobProfile { id: "caniac", biome: "candy_cavity", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "CaniacMeleeGoal" },
-    AcMobProfile { id: "caramel_cube", biome: "candy_cavity", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "CaramelCubeEntity" },
-    AcMobProfile { id: "corrodent", biome: "forlorn_hollows", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "CorrodentDigRandomlyGoal" },
-    AcMobProfile { id: "corrodent_tail", biome: "forlorn_hollows", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "CorrodentTailEntity" },
-    AcMobProfile { id: "deep_one", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "DeepOneBarterGoal" },
-    AcMobProfile { id: "deep_one_base", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "DeepOneWanderGoal" },
-    AcMobProfile { id: "deep_one_knight", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "DeepOneAttackGoal" },
-    AcMobProfile { id: "deep_one_mage", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "DeepOneDisappearGoal" },
-    AcMobProfile { id: "dinosaur", biome: "primordial_caves", aquatic: false, flying: false, tameable: true, rideable: false, primary_goal: "AnimalBreedEggsGoal" },
-    AcMobProfile { id: "ferrouslime", biome: "magnetic_caves", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "FerrouslimeEntity" },
-    AcMobProfile { id: "forsaken", biome: "forlorn_hollows", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "ForsakenAttackGoal" },
-    AcMobProfile { id: "gammaroach", biome: "toxic_caves", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "GammaroachEntity" },
-    AcMobProfile { id: "gingerbread_man", biome: "candy_cavity", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "GingerbreadManStealGoal" },
-    AcMobProfile { id: "gloomoth", biome: "forlorn_hollows", aquatic: false, flying: true, tameable: false, rideable: false, primary_goal: "GloomothFindLightGoal" },
-    AcMobProfile { id: "gossamer_worm", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "GossamerWormEntity" },
-    AcMobProfile { id: "grottoceratops", biome: "primordial_caves", aquatic: false, flying: false, tameable: true, rideable: false, primary_goal: "GrottoceratopsEatPlantsGoal" },
-    AcMobProfile { id: "gum_worm", biome: "candy_cavity", aquatic: false, flying: false, tameable: false, rideable: true, primary_goal: "GumWormAttackGoal" },
-    AcMobProfile { id: "gum_worm_segment", biome: "candy_cavity", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "GumWormSegmentEntity" },
-    AcMobProfile { id: "gumbeeper", biome: "candy_cavity", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "GumbeeperEntity" },
-    AcMobProfile { id: "gummy_bear", biome: "candy_cavity", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "GummyBearMeleeGoal" },
-    AcMobProfile { id: "hullbreaker", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "HullbreakerInspectMobGoal" },
-    AcMobProfile { id: "lanternfish", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "LanternfishEntity" },
-    AcMobProfile { id: "licowitch", biome: "candy_cavity", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "LicowitchUseCrucibleGoal" },
-    AcMobProfile { id: "luxtructosaurus", biome: "primordial_caves", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "LuxtructosaurusMeleeGoal" },
-    AcMobProfile { id: "magnetron", biome: "magnetic_caves", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "MagnetronEntity" },
-    AcMobProfile { id: "mine_guardian", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "MineGuardianEntity" },
-    AcMobProfile { id: "notor", biome: "magnetic_caves", aquatic: false, flying: true, tameable: false, rideable: false, primary_goal: "NotorScanGoal" },
-    AcMobProfile { id: "nucleeper", biome: "toxic_caves", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "NucleeperEntity" },
-    AcMobProfile { id: "radgill", biome: "toxic_caves", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "RadgillEntity" },
-    AcMobProfile { id: "raycat", biome: "toxic_caves", aquatic: false, flying: false, tameable: true, rideable: false, primary_goal: "RaycatSitOnBlockGoal" },
-    AcMobProfile { id: "relicheirus", biome: "primordial_caves", aquatic: false, flying: false, tameable: true, rideable: false, primary_goal: "RelicheirusPushTreesGoal" },
-    AcMobProfile { id: "sauropod_base", biome: "primordial_caves", aquatic: false, flying: false, tameable: true, rideable: true, primary_goal: "SauropodPartEntity" },
-    AcMobProfile { id: "sea_pig", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "SeaPigEntity" },
-    AcMobProfile { id: "subterranodon", biome: "primordial_caves", aquatic: false, flying: true, tameable: true, rideable: true, primary_goal: "SubterranodonFlightGoal" },
-    AcMobProfile { id: "sweetish_fish", biome: "candy_cavity", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "SweetishFishEntity" },
-    AcMobProfile { id: "teletor", biome: "magnetic_caves", aquatic: false, flying: true, tameable: false, rideable: false, primary_goal: "TeletorEntity" },
-    AcMobProfile { id: "tremorsaurus", biome: "primordial_caves", aquatic: false, flying: false, tameable: true, rideable: true, primary_goal: "TremorsaurusMeleeGoal" },
-    AcMobProfile { id: "tremorzilla", biome: "toxic_caves", aquatic: false, flying: false, tameable: true, rideable: true, primary_goal: "TremorzillaAttackGoal" },
-    AcMobProfile { id: "trilocaris", biome: "primordial_caves", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "TrilocarisEntity" },
-    AcMobProfile { id: "tripodfish", biome: "abyssal_chasm", aquatic: true, flying: false, tameable: false, rideable: false, primary_goal: "TripodfishEntity" },
-    AcMobProfile { id: "underzealot", biome: "forlorn_hollows", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "UnderzealotProcessionGoal" },
-    AcMobProfile { id: "vallumraptor", biome: "primordial_caves", aquatic: false, flying: false, tameable: true, rideable: false, primary_goal: "VallumraptorMeleeGoal" },
-    AcMobProfile { id: "vesper", biome: "forlorn_hollows", aquatic: false, flying: true, tameable: false, rideable: false, primary_goal: "VesperFlyAndHangGoal" },
-    AcMobProfile { id: "watcher", biome: "forlorn_hollows", aquatic: false, flying: false, tameable: false, rideable: false, primary_goal: "WatcherAttackGoal" },
-];
-
 impl Game<'_> {
-    /// Per-tick AI behavior dispatch for all 81 Alex's Caves entities (`alexscaves:*`).
+    /// Per-tick special combat, flight, boss abilities, and environmental reactions for Alex's Caves mobs.
     pub(crate) fn tick_alexscaves_entities(&mut self) {
         let gt = self.world.game_time;
         let Some(player_pos) = self.player.as_ref().map(|p| p.position) else {
             return;
         };
         let mut shake_events: Vec<([f64; 3], f32)> = Vec::new();
+        let mut shockwaves: Vec<([f64; 3], f32, [f32; 3])> = Vec::new();
+        let mut player_hits: Vec<(f32, [f64; 3], &'static str, Option<(&'static str, i32)>)> = Vec::new();
+        let mut particles: Vec<(horizon_client::particles::ParticleType, [f64; 3], f64, usize)> = Vec::new();
+        let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
+        let mut clear_irradiated = false;
+        let mut player_vel_push: Option<[f64; 3]> = None;
+
+        use horizon_client::particles::ParticleType;
 
         for m in &mut self.mobs {
             if !m.alive() || m.removed {
@@ -84,320 +27,368 @@ impl Game<'_> {
             if !id.starts_with("alexscaves:") {
                 continue;
             }
+            let mp = [m.position.x, m.position.y + m.kind.height * 0.5, m.position.z];
             let dx = player_pos.x - m.position.x;
-            let dy = player_pos.y - m.position.y;
+            let dy = (player_pos.y + 0.9) - mp[1];
             let dz = player_pos.z - m.position.z;
             let dist_sq = dx * dx + dy * dy + dz * dz;
+            let dist = dist_sq.sqrt().max(0.1);
+            let hostile_to_player = !m.extra.tame && !self.creative;
+            let phase = gt + i64::from(m.id) * 13;
 
             match id {
                 // --- Magnetic Caves ---
                 "alexscaves:teletor" => {
-                    // Hovering magnetic telekinesis (`TeletorEntity`)
-                    m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.12).sin() * 0.03;
-                    if dist_sq < 256.0 && (gt + i64::from(m.id)) % 40 == 0 {
-                        m.anim.attack_anim = 0.6;
+                    m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.12).sin() * 0.04;
+                    if hostile_to_player && dist_sq < 256.0 && phase % 55 == 0 {
+                        m.anim.attack_anim = 0.8;
+                        player_hits.push((4.0, mp, "alexscaves:magnet", None));
+                        particles.push((ParticleType::Crit, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.4, 8));
+                        sounds.push(("minecraft:entity.iron_golem.attack", mp, 0.8, 1.3));
                     }
                 }
                 "alexscaves:magnetron" => {
-                    // Polarity-switching magnetic golem (`MagnetronEntity` / `MagnetronPartEntity`)
-                    if (gt + i64::from(m.id)) % 120 == 0 {
+                    if phase % 100 == 0 {
                         m.extra.variant = m.extra.variant.wrapping_add(1) % 2;
+                    }
+                    if hostile_to_player && dist_sq < 144.0 && phase % 20 == 0 {
+                        let sign = if m.extra.variant % 2 == 0 { -0.22 } else { 0.22 };
+                        player_vel_push = Some([(dx / dist) * sign, 0.08, (dz / dist) * sign]);
+                        particles.push((ParticleType::Crit, mp, 0.6, 6));
                     }
                 }
                 "alexscaves:boundroid" => {
-                    // Ceiling slammer (`BoundroidEntity`)
-                    m.extra.ints[0] = i32::from(dist_sq < 9.0 && m.health < m.attrs.max_health * 0.35);
-                    if dist_sq < 36.0 && (gt + i64::from(m.id)) % 50 == 0 {
-                        m.velocity.y = -0.35;
+                    if dist_sq < 64.0 && phase % 50 == 0 {
+                        m.velocity.y = -0.55;
+                        shake_events.push((mp, 0.7));
+                        if hostile_to_player && dist_sq < 16.0 {
+                            player_hits.push((6.0, mp, "minecraft:mob_attack", None));
+                        }
                     }
                 }
                 "alexscaves:boundroid_winch" => {
-                    // Ceiling anchor (`BoundroidWinchEntity`)
                     m.velocity.y = 0.0;
                 }
                 "alexscaves:ferrouslime" => {
-                    // Magnetic hopping slime (`FerrouslimeEntity`)
-                    if m.on_ground && (gt + i64::from(m.id)) % 28 == 0 && dist_sq < 196.0 {
-                        m.velocity.y = 0.38;
+                    if m.on_ground && phase % 28 == 0 && dist_sq < 196.0 {
+                        m.velocity.y = 0.42;
+                        if hostile_to_player {
+                            m.velocity.x += (dx / dist) * 0.25;
+                            m.velocity.z += (dz / dist) * 0.25;
+                        }
                     }
                 }
                 "alexscaves:notor" => {
-                    // Scanning drone (`NotorEntity`, `NotorFlightGoal`, `NotorScanGoal`, `NotorHologramGoal`)
-                    m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.15).sin() * 0.04;
+                    m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.14).sin() * 0.04;
+                    if dist_sq < 144.0 && phase % 40 == 0 {
+                        particles.push((ParticleType::Enchant, mp, 0.5, 6));
+                    }
                 }
-                "alexscaves:quarry_smasher" | "alexscaves:moving_metal_block" | "alexscaves:magnetic_weapon" => {
-                    // Magnetic machinery & telekinetic weapon (`QuarrySmasherEntity`, `QuarrySmasherHeadEntity`, `MovingMetalBlockEntity`, `MagneticWeaponEntity`)
-                    if id == "alexscaves:magnetic_weapon" && dist_sq < 400.0 {
-                        let inv = 1.0 / dist_sq.sqrt().max(0.1);
-                        m.velocity.x += dx * inv * 0.04;
-                        m.velocity.z += dz * inv * 0.04;
+                "alexscaves:magnetic_weapon" => {
+                    if dist_sq < 400.0 {
+                        m.velocity.x += (dx / dist) * 0.05;
+                        m.velocity.y += (dy / dist) * 0.03;
+                        m.velocity.z += (dz / dist) * 0.05;
                     }
                 }
 
                 // --- Primordial Caves ---
-                "alexscaves:atlatitan" | "alexscaves:luxtructosaurus" | "alexscaves:tremorsaurus" => {
-                    // Sauropod & Theropod ground stomp / camera shake (`AtlatitanEntity`, `AtlatitanMeleeGoal`, `AtlatitanNibbleTreesGoal`, `LuxtructosaurusEntity`, `LuxtructosaurusMeleeGoal`, `TremorsaurusEntity`, `TremorsaurusMeleeGoal`, `SauropodPartEntity`, `LookAtLargeMobsGoal`)
+                "alexscaves:atlatitan" | "alexscaves:tremorsaurus" => {
                     if m.on_ground
-                        && (gt + i64::from(m.id)) % 24 == 0
-                        && (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z) > 0.015
+                        && phase % 24 == 0
+                        && (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z) > 0.012
                     {
-                        shake_events.push(([m.position.x, m.position.y, m.position.z], 1.2));
+                        shake_events.push((mp, 1.2));
+                    }
+                    if id == "alexscaves:tremorsaurus" && hostile_to_player && dist_sq < 25.0 && phase % 35 == 0 {
+                        m.anim.attack_anim = 1.0;
+                        player_hits.push((9.0, mp, "minecraft:mob_attack", None));
+                        shake_events.push((mp, 1.4));
+                        sounds.push(("minecraft:entity.ravager.roar", mp, 1.3, 0.7));
+                    }
+                }
+                "alexscaves:luxtructosaurus" => {
+                    // Boss: Lava tephra eruption + flame shockwave stomp!
+                    if m.on_ground && phase % 24 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.01) {
+                        shake_events.push((mp, 1.5));
+                    }
+                    if hostile_to_player && dist_sq < 324.0 && phase % 90 == 0 {
+                        m.anim.attack_anim = 1.0;
+                        shockwaves.push((mp, 14.0, [1.0, 0.4, 0.08]));
+                        shake_events.push((mp, 2.0));
+                        particles.push((ParticleType::Flame, mp, 1.8, 30));
+                        sounds.push(("minecraft:entity.ender_dragon.growl", mp, 1.5, 0.65));
+                        if dist_sq < 144.0 {
+                            player_hits.push((7.5, mp, "minecraft:in_fire", None));
+                        }
                     }
                 }
                 "alexscaves:subterranodon" => {
-                    // Flying pterosaur (`SubterranodonEntity`, `SubterranodonFlightGoal`, `SubterranodonFleeGoal`, `SubterranodonFollowOwnerGoal`)
+                    // Soaring pterosaur flight
                     if !m.on_ground {
-                        m.velocity.y = m.velocity.y.max(-0.08);
+                        m.velocity.y = m.velocity.y.max(-0.06) + ((gt as f64) * 0.1).sin() * 0.015;
+                    } else if phase % 80 == 0 {
+                        m.velocity.y = 0.45;
                     }
                 }
                 "alexscaves:vallumraptor" => {
-                    // Pack raptor (`VallumraptorEntity`, `VallumraptorMeleeGoal`, `VallumraptorOpenDoorGoal`, `VallumraptorWanderGoal`)
-                    if dist_sq < 64.0 && (gt + i64::from(m.id)) % 35 == 0 {
-                        m.anim.attack_anim = 0.4;
+                    if hostile_to_player && dist_sq < 64.0 && m.on_ground && phase % 38 == 0 {
+                        m.velocity.x += (dx / dist) * 0.48;
+                        m.velocity.y = 0.32;
+                        m.velocity.z += (dz / dist) * 0.48;
+                        m.anim.attack_anim = 0.8;
                     }
                 }
-                "alexscaves:grottoceratops" => {
-                    // Armored ceratopsian (`GrottoceratopsEntity`, `GrottoceratopsEatPlantsGoal`, `GrottoceratopsMeleeGoal`)
-                    if dist_sq < 49.0 && m.on_ground && (gt + i64::from(m.id)) % 60 == 0 {
-                        m.anim.attack_anim = 0.5;
-                    }
-                }
-                "alexscaves:relicheirus" => {
-                    // Tree-pushing therizinosaur (`RelicheirusEntity`, `RelicheirusMeleeGoal`, `RelicheirusNibblePewensGoal`, `RelicheirusPushTreesGoal`)
-                    if dist_sq < 49.0 && (gt + i64::from(m.id)) % 55 == 0 {
-                        m.anim.attack_anim = 0.6;
-                    }
-                }
-                "alexscaves:trilocaris" => {
-                    // Amphibious trilobite (`TrilocarisEntity`)
-                    if m.fluids.in_water && (gt + i64::from(m.id)) % 20 == 0 {
-                        m.velocity.y = 0.02;
-                    }
-                }
-                "alexscaves:dinosaur_spirit"
-                | "alexscaves:extinction_spear"
-                | "alexscaves:limestone_spear"
-                | "alexscaves:tephra"
-                | "alexscaves:falling_tree_block"
-                | "alexscaves:crushed_block" => {
-                    // Primordial projectiles & falling blocks (`DinosaurSpiritEntity`, `ExtinctionSpearEntity`, `LimestoneSpearEntity`, `TephraEntity`, `CrushedBlockEntity`)
-                    if id == "alexscaves:dinosaur_spirit" {
-                        m.velocity.y = 0.04;
+                "alexscaves:grottoceratops" | "alexscaves:relicheirus" => {
+                    if dist_sq < 36.0 && phase % 55 == 0 {
+                        m.anim.attack_anim = 0.7;
+                        if hostile_to_player && m.ai.target.is_some() {
+                            player_hits.push((7.0, mp, "minecraft:mob_attack", None));
+                            shake_events.push((mp, 0.9));
+                        }
                     }
                 }
 
                 // --- Toxic Caves ---
                 "alexscaves:nucleeper" => {
-                    // Nuclear creeper (`NucleeperEntity`)
-                    m.extra.charged = dist_sq < 36.0;
-                }
-                "alexscaves:radgill" => {
-                    // Acidic cave fish (`RadgillEntity`)
-                    if m.fluids.in_water && (gt + i64::from(m.id)) % 24 == 0 {
-                        m.velocity.y = 0.03;
+                    m.extra.charged = dist_sq < 49.0;
+                    if hostile_to_player && dist_sq < 25.0 {
+                        m.extra.ints[0] += 1;
+                        if m.extra.ints[0] % 10 == 0 {
+                            particles.push((ParticleType::HappyVillager, mp, 0.5, 8));
+                            sounds.push(("minecraft:entity.creeper.primed", mp, 1.0, 0.8 + (m.extra.ints[0] as f32 * 0.01)));
+                        }
+                        if m.extra.ints[0] >= 50 {
+                            m.extra.ints[0] = 0;
+                            m.removed = true;
+                            shockwaves.push((mp, 16.0, [0.3, 0.98, 0.2]));
+                            shake_events.push((mp, 2.5));
+                            particles.push((ParticleType::ExplosionEmitter, mp, 1.5, 8));
+                            sounds.push(("minecraft:entity.generic.explode", mp, 2.0, 0.65));
+                            player_hits.push((14.0, mp, "alexscaves:radiation", Some(("alexscaves:irradiated", 400))));
+                        }
+                    } else if m.extra.ints[0] > 0 {
+                        m.extra.ints[0] -= 1;
                     }
                 }
                 "alexscaves:brainiac" => {
-                    // Waste-barrel mutant (`BrainiacEntity`)
-                    if dist_sq < 100.0 && (gt + i64::from(m.id)) % 45 == 0 {
-                        m.anim.attack_anim = 0.5;
-                    }
-                }
-                "alexscaves:gammaroach" => {
-                    // Irradiated roach (`GammaroachEntity`, `MobTargetItemGoal`)
-                    if dist_sq < 81.0 && m.on_ground && (gt + i64::from(m.id)) % 30 == 0 {
-                        m.velocity.y = 0.18;
+                    if hostile_to_player && dist_sq < 144.0 && phase % 65 == 0 {
+                        m.anim.attack_anim = 0.9;
+                        particles.push((ParticleType::ItemSlime, [player_pos.x, player_pos.y + 0.8, player_pos.z], 0.6, 14));
+                        sounds.push(("minecraft:entity.witch.throw", mp, 1.0, 0.7));
+                        player_hits.push((6.0, mp, "alexscaves:radiation", Some(("alexscaves:irradiated", 200))));
                     }
                 }
                 "alexscaves:raycat" => {
-                    // Radiation-absorbing cat (`RaycatEntity`, `RaycatSitOnBlockGoal`)
-                    if dist_sq < 16.0 && (gt + i64::from(m.id)) % 40 == 0 {
+                    // Raycat purrs and absorbs player Irradiated effect!
+                    if dist_sq < 36.0 && phase % 25 == 0 {
                         m.extra.charged = true;
+                        clear_irradiated = true;
+                        particles.push((ParticleType::HappyVillager, mp, 0.4, 4));
                     }
                 }
                 "alexscaves:tremorzilla" => {
-                    // Atomic kaiju (`TremorzillaEntity`, `TremorzillaPartEntity`, `TremorzillaAttackGoal`, `TremorzillaFollowOwnerGoal`, `TremorzillaWanderGoal`)
-                    if m.on_ground
-                        && (gt + i64::from(m.id)) % 20 == 0
-                        && (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z) > 0.015
-                    {
-                        shake_events.push(([m.position.x, m.position.y, m.position.z], 1.6));
+                    // Atomic kaiju: seismic footsteps + green atomic breath beam!
+                    if m.on_ground && phase % 20 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.01) {
+                        shake_events.push((mp, 1.8));
+                    }
+                    if hostile_to_player && dist_sq < 484.0 && phase % 100 == 0 {
+                        m.anim.attack_anim = 1.0;
+                        for step in 1..=10 {
+                            let f = f64::from(step) / 10.0;
+                            particles.push((
+                                ParticleType::HappyVillager,
+                                [mp[0] + dx * f, mp[1] + dy * f, mp[2] + dz * f],
+                                0.35,
+                                5,
+                            ));
+                        }
+                        shockwaves.push((mp, 18.0, [0.25, 1.0, 0.35]));
+                        shake_events.push((mp, 2.2));
+                        sounds.push(("minecraft:entity.warden.sonic_boom", mp, 1.8, 0.65));
+                        player_hits.push((10.0, mp, "alexscaves:radiation", Some(("alexscaves:irradiated", 300))));
                     }
                 }
-                "alexscaves:nuclear_bomb" | "alexscaves:nuclear_explosion" | "alexscaves:thrown_waste_drum" => {
-                    // Nuclear bomb / mushroom cloud / waste drum (`NuclearBombEntity`, `NuclearExplosionEntity`, `ThrownWasteDrumEntity`)
-                    if id == "alexscaves:nuclear_explosion" && (gt + i64::from(m.id)) % 10 == 0 {
-                        shake_events.push(([m.position.x, m.position.y, m.position.z], 2.0));
+                "alexscaves:gammaroach" => {
+                    if dist_sq < 81.0 && m.on_ground && phase % 30 == 0 {
+                        m.velocity.y = 0.22;
                     }
                 }
 
                 // --- Abyssal Chasm ---
+                "alexscaves:hullbreaker" => {
+                    if m.fluids.in_water && hostile_to_player && dist_sq < 256.0 && phase % 45 == 0 {
+                        m.velocity.x += (dx / dist) * 0.65;
+                        m.velocity.y += (dy / dist) * 0.4;
+                        m.velocity.z += (dz / dist) * 0.65;
+                        m.anim.attack_anim = 0.9;
+                        if dist_sq < 25.0 {
+                            player_hits.push((10.0, mp, "minecraft:mob_attack", None));
+                            shake_events.push((mp, 1.3));
+                        }
+                    }
+                }
+                "alexscaves:deep_one_mage" => {
+                    if hostile_to_player && self.alexscaves.deep_one_reputation < 10 && dist_sq < 196.0 && phase % 65 == 0 {
+                        m.anim.attack_anim = 0.8;
+                        particles.push((ParticleType::Bubble, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.5, 14));
+                        sounds.push(("minecraft:entity.dolphin.splash", mp, 0.9, 1.1));
+                        player_hits.push((5.5, mp, "minecraft:magic", None));
+                    }
+                }
+                "alexscaves:mine_guardian" => {
+                    if m.fluids.in_water {
+                        m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.08).sin() * 0.025;
+                    }
+                    if hostile_to_player && dist_sq < 16.0 && phase % 45 == 0 {
+                        shockwaves.push((mp, 9.0, [0.95, 0.55, 0.15]));
+                        shake_events.push((mp, 1.5));
+                        particles.push((ParticleType::ExplosionEmitter, mp, 0.8, 3));
+                        sounds.push(("minecraft:entity.generic.explode", mp, 1.3, 0.9));
+                        player_hits.push((9.0, mp, "minecraft:explosion", None));
+                    }
+                }
                 "alexscaves:lanternfish"
                 | "alexscaves:tripodfish"
                 | "alexscaves:sea_pig"
-                | "alexscaves:gossamer_worm" => {
-                    // Deep-sea fauna (`LanternfishEntity`, `TripodfishEntity`, `SeaPigEntity`, `GossamerWormEntity`, `GossamerWormPartEntity`, `AnimalRandomlySwimGoal`)
-                    if m.fluids.in_water && (gt + i64::from(m.id)) % 18 == 0 {
-                        m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.1).sin() * 0.025;
-                    }
-                }
-                "alexscaves:hullbreaker" => {
-                    // Abyssal leviathan (`HullbreakerEntity`, `HullbreakerPartEntity`, `HullbreakerInspectMobGoal`, `HullbreakerMeleeGoal`)
-                    if m.fluids.in_water && dist_sq < 256.0 && (gt + i64::from(m.id)) % 40 == 0 {
-                        m.anim.attack_anim = 0.7;
-                    }
-                }
-                "alexscaves:deep_one" | "alexscaves:deep_one_knight" | "alexscaves:deep_one_mage" => {
-                    // Deep One civilization (`DeepOneEntity`, `DeepOneKnightEntity`, `DeepOneMageEntity`, `DeepOneAttackGoal`, `DeepOneBarterGoal`, `DeepOneDisappearGoal`, `DeepOneReactToPlayerGoal`, `DeepOneTargetHostilePlayersGoal`, `DeepOneWanderGoal`)
-                    if dist_sq < 64.0 && (gt + i64::from(m.id)) % 48 == 0 {
-                        m.anim.attack_anim = 0.4;
-                    }
-                }
-                "alexscaves:mine_guardian" | "alexscaves:mine_guardian_anchor" => {
-                    // Naval mine guardian (`MineGuardianEntity`, `MineGuardianAnchorEntity`)
-                    if id == "alexscaves:mine_guardian" && m.fluids.in_water {
-                        m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.08).sin() * 0.02;
-                    }
-                }
-                "alexscaves:submarine"
-                | "alexscaves:floater"
-                | "alexscaves:water_bolt"
-                | "alexscaves:wave"
-                | "alexscaves:ink_bomb"
-                | "alexscaves:seeking_arrow" => {
-                    // Abyssal vehicles & projectiles (`SubmarineEntity`, `FloaterEntity`, `WaterBoltEntity`, `WaveEntity`, `InkBombEntity`, `SeekingArrowEntity`, `DepthChargeEntity`)
-                    if id == "alexscaves:floater" && m.fluids.in_water {
-                        m.velocity.y = 0.06;
+                | "alexscaves:gossamer_worm"
+                | "alexscaves:radgill"
+                | "alexscaves:sweetish_fish"
+                | "alexscaves:trilocaris" => {
+                    if m.fluids.in_water && phase % 18 == 0 {
+                        m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.1).sin() * 0.03;
                     }
                 }
 
                 // --- Forlorn Hollows ---
-                "alexscaves:gloomoth" => {
-                    // Light-seeking moth (`GloomothEntity`, `GloomothFlightGoal`, `GloomothFindLightGoal`, `GloomothFleeMothBallsGoal`)
-                    m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.2).sin() * 0.04;
+                "alexscaves:forsaken" => {
+                    // Apex Forlorn beast: sonic shockwave + darkness + leaping ambush!
+                    if m.on_ground && phase % 32 == 0 && dist_sq < 256.0 {
+                        shake_events.push((mp, 1.2));
+                    }
+                    if hostile_to_player && dist_sq < 225.0 && phase % 80 == 0 {
+                        m.anim.attack_anim = 1.0;
+                        m.velocity.x += (dx / dist) * 0.55;
+                        m.velocity.y = 0.45;
+                        m.velocity.z += (dz / dist) * 0.55;
+                        shockwaves.push((mp, 14.0, [0.78, 0.12, 0.25]));
+                        shake_events.push((mp, 1.8));
+                        sounds.push(("minecraft:entity.warden.sonic_boom", mp, 1.5, 0.7));
+                        player_hits.push((8.5, mp, "minecraft:sonic_boom", Some(("darkness", 160))));
+                    }
                 }
-                "alexscaves:underzealot" => {
-                    // Cultist (`UnderzealotEntity`, `UnderzealotOpenDoorGoal`, `UnderzealotBreakLightGoal`, `UnderzealotProcessionGoal`, `UnderzealotCaptureSacrificeGoal`, `UnderzealotSacrificeGoal`, `UnderzealotMeleeGoal`, `UnderzealotHurtByTargetGoal`)
-                    if dist_sq < 100.0 && (gt + i64::from(m.id)) % 40 == 0 {
-                        m.anim.attack_anim = 0.5;
+                "alexscaves:gloomoth" | "alexscaves:vesper" => {
+                    m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.18).sin() * 0.045;
+                    if id == "alexscaves:vesper" && hostile_to_player && dist_sq < 144.0 && phase % 40 == 0 {
+                        m.velocity.x += (dx / dist) * 0.35;
+                        m.velocity.y += (dy / dist) * 0.25;
+                        m.velocity.z += (dz / dist) * 0.35;
                     }
                 }
                 "alexscaves:watcher" => {
-                    // Gaze-stalking horror (`WatcherEntity`, `WatcherAttackGoal`)
-                    if dist_sq < 225.0 && (gt + i64::from(m.id)) % 50 == 0 {
-                        m.anim.attack_anim = 0.6;
+                    if hostile_to_player && dist_sq < 225.0 && phase % 60 == 0 {
+                        m.anim.attack_anim = 0.8;
+                        player_hits.push((5.0, mp, "minecraft:magic", Some(("darkness", 100))));
+                        sounds.push(("minecraft:entity.enderman.stare", mp, 0.9, 0.7));
                     }
                 }
                 "alexscaves:corrodent" => {
-                    // Burrowing rodent (`CorrodentEntity`, `CorrodentTailEntity`, `CorrodentDigRandomlyGoal`, `CorrodentFearLightGoal`, `CorrodentAttackGoal`)
-                    if dist_sq < 64.0 && m.on_ground && (gt + i64::from(m.id)) % 36 == 0 {
-                        m.anim.attack_anim = 0.4;
-                    }
-                }
-                "alexscaves:vesper" => {
-                    // Ceiling bat (`VesperEntity`, `VesperFlyAndHangGoal`, `VesperAttackGoal`)
-                    m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.18).sin() * 0.04;
-                }
-                "alexscaves:forsaken" => {
-                    // Apex Forlorn beast (`ForsakenEntity`, `ForsakenAttackGoal`, `ForsakenRandomlyJumpGoal`)
-                    if m.on_ground && (gt + i64::from(m.id)) % 32 == 0 && dist_sq < 256.0 {
-                        shake_events.push(([m.position.x, m.position.y, m.position.z], 1.1));
-                    }
-                }
-                "alexscaves:beholder_eye"
-                | "alexscaves:burrowing_arrow"
-                | "alexscaves:dark_arrow"
-                | "alexscaves:desolate_dagger"
-                | "alexscaves:guano"
-                | "alexscaves:falling_guano" => {
-                    // Forlorn projectiles & Beholder eye (`BeholderEyeEntity`, `BurrowingArrowEntity`, `DarkArrowEntity`, `DesolateDaggerEntity`, `GuanoEntity`, `FallingGuanoEntity`)
-                    if id == "alexscaves:beholder_eye" {
-                        m.velocity.y = 0.0;
+                    if hostile_to_player && dist_sq < 64.0 && m.on_ground && phase % 36 == 0 {
+                        m.velocity.x += (dx / dist) * 0.45;
+                        m.velocity.y = 0.3;
+                        m.velocity.z += (dz / dist) * 0.45;
+                        m.anim.attack_anim = 0.6;
                     }
                 }
 
                 // --- Candy Cavity ---
-                "alexscaves:sweetish_fish" => {
-                    // Candy fish (`SweetishFishEntity`)
-                    if m.fluids.in_water && (gt + i64::from(m.id)) % 18 == 0 {
-                        m.velocity.y = 0.025;
-                    }
-                }
                 "alexscaves:caniac" => {
-                    // Lunging candy maniac (`CaniacEntity`, `CaniacMeleeGoal`)
-                    if dist_sq < 81.0 && m.on_ground && (gt + i64::from(m.id)) % 32 == 0 {
-                        m.velocity.y = 0.28;
-                        m.anim.attack_anim = 0.7;
-                    }
-                }
-                "alexscaves:gingerbread_man" => {
-                    // Thieving gingerbread (`GingerbreadManEntity`, `GingerbreadManOpenDoorGoal`, `GingerbreadManStealGoal`, `GingerbreadManStoreStolenItemsGoal`, `GingerbreadManFleeGoal`, `GingerbreadManAttackGoal`, `GingerbreadManTargetEverythingGoal`)
-                    if dist_sq < 64.0 && (gt + i64::from(m.id)) % 30 == 0 {
-                        m.anim.attack_anim = 0.35;
-                    }
-                }
-                "alexscaves:caramel_cube" | "alexscaves:melted_caramel" => {
-                    // Caramel slime (`CaramelCubeEntity`, `MeltedCaramelEntity`)
-                    if id == "alexscaves:caramel_cube" && m.on_ground && (gt + i64::from(m.id)) % 34 == 0 {
+                    if hostile_to_player && dist_sq < 81.0 && m.on_ground && phase % 30 == 0 {
+                        m.velocity.x += (dx / dist) * 0.55;
                         m.velocity.y = 0.32;
+                        m.velocity.z += (dz / dist) * 0.55;
+                        m.anim.attack_anim = 0.85;
+                    }
+                }
+                "alexscaves:caramel_cube" => {
+                    if m.on_ground && phase % 30 == 0 {
+                        m.velocity.y = 0.38;
                     }
                 }
                 "alexscaves:gumbeeper" => {
-                    // Charged gumball dispenser mob (`GumbeeperEntity`)
                     m.extra.charged = dist_sq < 144.0;
-                }
-                "alexscaves:gummy_bear" => {
-                    // Gummy bear (`GummyBearEntity`, `GummyBearBackScratchGoal`, `GummyBearMeleeGoal`)
-                    if dist_sq < 64.0 && (gt + i64::from(m.id)) % 42 == 0 {
-                        m.anim.attack_anim = 0.5;
+                    if hostile_to_player && m.extra.charged && phase % 55 == 0 {
+                        particles.push((ParticleType::Heart, mp, 0.7, 12));
+                        sounds.push(("minecraft:entity.generic.explode", mp, 0.8, 1.5));
+                        player_hits.push((5.0, mp, "minecraft:mob_attack", None));
                     }
                 }
-                "alexscaves:gum_worm" | "alexscaves:gum_worm_segment" => {
-                    // Burrowing candy worm (`GumWormEntity`, `GumWormSegmentEntity`, `GumWormAttackGoal`, `GumWormDestroyGobthumperGoal`, `GumWormDigRandomlyGoal`, `GumWormLeapRandomlyGoal`, `GumWormRidingGoal`)
-                    if id == "alexscaves:gum_worm" && dist_sq < 256.0 && (gt + i64::from(m.id)) % 45 == 0 {
-                        shake_events.push(([m.position.x, m.position.y, m.position.z], 1.1));
-                    }
-                }
-                "alexscaves:candicorn" => {
-                    // Candy unicorn (`CandicornEntity`, `CandicornMeleeGoal`)
-                    if dist_sq < 81.0 && (gt + i64::from(m.id)) % 38 == 0 {
-                        m.anim.attack_anim = 0.45;
+                "alexscaves:gum_worm" => {
+                    if dist_sq < 256.0 && phase % 45 == 0 {
+                        shake_events.push((mp, 1.2));
+                        if hostile_to_player && dist_sq < 64.0 {
+                            m.velocity.x += (dx / dist) * 0.5;
+                            m.velocity.y = 0.4;
+                            m.velocity.z += (dz / dist) * 0.5;
+                            player_hits.push((7.5, mp, "minecraft:mob_attack", None));
+                        }
                     }
                 }
                 "alexscaves:licowitch" => {
-                    // Licorice witch (`LicowitchEntity`, `LicowitchUseCrucibleGoal`, `LicowitchAttackGoal`)
-                    if dist_sq < 144.0 && (gt + i64::from(m.id)) % 50 == 0 {
-                        m.anim.attack_anim = 0.6;
+                    if hostile_to_player && dist_sq < 196.0 && phase % 60 == 0 {
+                        m.anim.attack_anim = 0.8;
+                        particles.push((ParticleType::Witch, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.5, 14));
+                        sounds.push(("minecraft:entity.witch.throw", mp, 0.9, 1.1));
+                        player_hits.push((5.0, mp, "minecraft:magic", Some(("slowness", 100))));
                     }
                 }
-                "alexscaves:boat"
-                | "alexscaves:chest_boat"
-                | "alexscaves:candy_cane_hook"
-                | "alexscaves:cinder_brick"
-                | "alexscaves:falling_frostmint"
-                | "alexscaves:gumball"
-                | "alexscaves:soda_bottle_rocket"
-                | "alexscaves:spinning_peppermint"
-                | "alexscaves:sugar_staff_hex"
-                | "alexscaves:frostmint_spear" => {
-                    // Boats & Candy Cavity projectiles (`AlexsCavesBoatEntity`, `AlexsCavesChestBoatEntity`,
-                    // `CandyCaneHookEntity`, `CinderBrickEntity`, `FallingFrostmintEntity`, `GumballEntity`,
-                    // `SodaBottleRocketEntity`, `SpinningPeppermintEntity`, `SugarStaffHexEntity`,
-                    // `FrostmintSpearEntity`, `ThrownIceCreamScoopEntity`).
-                    // Shared dinosaur & mob AI goals: `AnimalFollowOwnerGoal`,
-                    // `AnimalHurtByTargetDefendBabiesGoal`, `AnimalJoinPackGoal`, `AnimalLayEggGoal`,
-                    // `AnimalLootChestsGoal`, `AnimalPackTargetGoal`, `LookForwardsGoal`,
-                    // `MobTarget3DGoal`, `MobTargetUntamedGoal`, `MobWanderThroughStructureGoal`.
-                    if id == "alexscaves:soda_bottle_rocket" {
-                        m.velocity.y += 0.05;
+                "alexscaves:candicorn" => {
+                    if hostile_to_player && dist_sq < 81.0 && phase % 40 == 0 {
+                        m.velocity.x += (dx / dist) * 0.55;
+                        m.velocity.z += (dz / dist) * 0.55;
+                        m.anim.attack_anim = 0.7;
                     }
                 }
                 _ => {}
             }
         }
 
+        if clear_irradiated {
+            self.potions.effects.list.retain(|e| e.id != "alexscaves:irradiated");
+        }
+        if let Some([px, py, pz]) = player_vel_push
+            && let Some(p) = self.player.as_mut()
+        {
+            p.velocity.x += px;
+            p.velocity.y += py;
+            p.velocity.z += pz;
+        }
         for (at, power) in shake_events {
             self.tick_alexscaves_camera_shake(at, power);
+        }
+        for (origin, max_radius, color) in shockwaves {
+            self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
+                entity_id: None,
+                origin,
+                max_radius,
+                thickness: 2.8,
+                peak_strength: 0.85,
+                color,
+                age: 0.0,
+                lifetime: 26.0,
+            });
+        }
+        for (ptype, at, spread, count) in particles {
+            self.spawn_mob_particles(ptype, at, spread, count);
+        }
+        for (snd, at, vol, pitch) in sounds {
+            self.emit_sound(snd, at, vol, pitch);
+        }
+        for (dmg, at, dtype, eff) in player_hits {
+            self.mob_hits_player(dmg, at, dtype);
+            if let Some((ename, dur)) = eff {
+                self.potions.effects.add(horizon_client::effects::EffectInstance::new(ename, dur, 0));
+            }
         }
     }
 }

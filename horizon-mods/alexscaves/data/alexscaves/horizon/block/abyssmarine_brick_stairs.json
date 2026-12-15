@@ -1,3 +1,11 @@
 {
-  "template": "minecraft:stone_stairs"
+  "template": "minecraft:stone_stairs",
+  "state_properties": {
+    "active": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "active": "false"
+  }
 }

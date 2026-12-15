@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:galena_gauntlet",
-      "nbt": "{UseTime:5,PrevUseTime:5}"
+      "id": "alexscaves:galena_gauntlet"
     },
     "title": {
       "translate": "advancements.alexscaves.galena_gauntlet_challenge.title"

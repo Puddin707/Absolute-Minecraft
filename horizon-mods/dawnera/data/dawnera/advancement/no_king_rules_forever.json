@@ -14,7 +14,7 @@
     "frame": "challenge",
     "hidden": false,
     "icon": {
-      "item": "minecraft:air"
+      "id": "dawnera:tyrannosaurus_armor"
     },
     "show_toast": true,
     "title": {

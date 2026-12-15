@@ -203,8 +203,13 @@ pub(crate) struct ArchiesDinosaursState {
     pub(crate) seen_particle_actions: HashMap<u32, u8>,
     /// Tracks dead Sculksaurs that have already emitted their death Bedrock particle burst.
     pub(crate) seen_dead_sculksaurs: HashSet<u32>,
-    /// Active 3D attachable action clip (`item_id`, elapsed ticks, max duration ticks) for `AttachableCtx.action_timer_sec`.
-    pub(crate) attachable_action: Option<(String, u16, u16)>,
+    /// Active 3D attachable action clip (`item_id`, `kind`, elapsed ticks, max duration ticks).
+    pub(crate) attachable_action: Option<(
+        String,
+        horizon_client::mobs::citadel::astemir::AttachableActionKind,
+        u16,
+        u16,
+    )>,
     /// Whether the local player is actively wall-sliding with Theri Claws (`AttachableCtx.sliding`).
     pub(crate) theri_claws_sliding: bool,
     pub(crate) roar_cooldown: HashMap<u32, u16>,
@@ -875,6 +880,7 @@ fn ensure_ec_ad_egg_renderers() {
 struct EcAdStructureProcessor {
     id: &'static str,
     force_water: bool,
+    #[allow(dead_code)]
     max_delta: i32,
 }
 
@@ -1014,7 +1020,29 @@ impl horizon_world::worldgen::structure::custom_processor::CustomStructureProces
                     }
                     return Ok(Some(current));
                 }
-                // Keep crater rim/meteor blocks from floating over open air on unexpected ledges.
+                // Never place solid meteor/obsidian/amber blocks into open sky above terrain or
+                // perched on top of trees/leaves: only embed them inside existing ground or below
+                // the solid rim.
+                let below = [world_pos[0], world_pos[1] - 1, world_pos[2]];
+                let below_is_water = ctx.world.water_at(below)?;
+                let at_id = ctx.world.block_state(world_pos)?;
+                let below_id = ctx.world.block_state(below)?;
+                let at_is_air = ctx.resources.registry.state(at_id).is_some_and(|s| {
+                    matches!(
+                        s.name.as_str(),
+                        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                    )
+                });
+                let below_is_air = ctx.resources.registry.state(below_id).is_some_and(|s| {
+                    let n = s.name.as_str();
+                    matches!(n, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
+                        || n.ends_with("_leaves")
+                        || n.ends_with("_log")
+                        || n.ends_with("_wood")
+                });
+                if at_is_air && (below_is_air || below_is_water) {
+                    return Ok(None);
+                }
                 let _ = position;
                 Ok(Some(current))
             }
@@ -1065,52 +1093,44 @@ impl horizon_world::worldgen::structure::custom_processor::CustomStructureProces
                 Ok(())
             }
             "ec_ad:crater_processor" => {
-                // Enforce Java `GenericTemplateStructure` terrain-flatness (`delta`) gate and avoid
-                // spawning dry-land craters submerged in oceans/rivers or jutting off steep cliffs.
-                if processed.is_empty() || self.max_delta <= 0 {
+                // Full-footprint flatness, underwater, and burial checks already ran cleanly on
+                // tree-free noise terrain in `EcAdCustomTemplateStructure::find_generation_point`
+                // (avoiding per-chunk-slice splitting and tree-height false rejections).
+                // Here we only reject any degenerate placement if a chunk slice landed entirely
+                // above open water.
+                if processed.is_empty() {
                     return Ok(());
                 }
-                let (mut min_x, mut max_x) = (i32::MAX, i32::MIN);
-                let (mut min_z, mut max_z) = (i32::MAX, i32::MIN);
-                for b in processed.iter() {
-                    min_x = min_x.min(b.pos[0]);
-                    max_x = max_x.max(b.pos[0]);
-                    min_z = min_z.min(b.pos[2]);
-                    max_z = max_z.max(b.pos[2]);
-                }
-                let cx = (min_x + max_x) / 2;
-                let cz = (min_z + max_z) / 2;
-                let hm_surface = horizon_world::heightmap::HeightmapType::WorldSurfaceWg;
-                let hm_ocean = horizon_world::heightmap::HeightmapType::OceanFloorWg;
-                let center_surface = ctx.world.height(hm_surface, cx, cz)?;
-                let center_ocean = ctx.world.height(hm_ocean, cx, cz)?;
-                if center_ocean + 1 < center_surface {
-                    // Underwater spot: abort dry crater so craters don't slice ocean floors.
-                    processed.clear();
-                    return Ok(());
-                }
-                let samples = [
-                    (cx, cz),
-                    (min_x, min_z),
-                    (max_x, min_z),
-                    (min_x, max_z),
-                    (max_x, max_z),
-                ];
-                let mut lo = i32::MAX;
-                let mut hi = i32::MIN;
-                for (sx, sz) in samples {
-                    let y = ctx.world.height(hm_ocean, sx, sz)?;
-                    lo = lo.min(y);
-                    hi = hi.max(y);
-                }
-                if hi - lo > self.max_delta {
-                    processed.clear();
-                    return Ok(());
-                }
-                // Ensure the crater is actually embedded in the terrain rather than floating in the sky or on trees.
-                let min_placed_y = processed.iter().map(|b| b.pos[1]).min().unwrap_or(lo);
-                if min_placed_y > lo {
-                    processed.clear();
+                let has_meteor = processed.iter().any(|b| {
+                    ctx.resources.registry.state(b.state).is_some_and(|s| {
+                        matches!(
+                            s.name.as_str(),
+                            "ec_ad:amber_ore" | "ec_ad:raw_amber_block" | "minecraft:obsidian"
+                        )
+                    })
+                });
+                if has_meteor {
+                    let mut water_hits = 0usize;
+                    let mut solid_hits = 0usize;
+                    for b in processed.iter() {
+                        if ctx.world.water_at(b.pos)? {
+                            water_hits += 1;
+                        } else {
+                            let bid = ctx.world.block_state(b.pos)?;
+                            let is_air = ctx.resources.registry.state(bid).is_some_and(|s| {
+                                matches!(
+                                    s.name.as_str(),
+                                    "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                                )
+                            });
+                            if !is_air {
+                                solid_hits += 1;
+                            }
+                        }
+                    }
+                    if water_hits > solid_hits && solid_hits < 4 {
+                        processed.clear();
+                    }
                 }
                 Ok(())
             }
@@ -1393,16 +1413,54 @@ impl horizon_world::worldgen::structure::mod_types::ModStructureType
             Mirror::None
         };
         let pivot = [template.size[0] / 2, 0, template.size[2] / 2];
-        let initial_bb = template.bounding_box([chunk.x * 16, 0, chunk.z * 16], rotation, pivot, mirror);
-        let mut y = placement.find_suitable_y(context, air_pocket, setup.depth, initial_bb, random);
-        if setup.archie_processor == "process_crater" && setup.depth.is_none() {
-            // Crater templates have 2-3 solid/bowl layers at the bottom and 2 air-carve layers on top;
-            // sink them into the ground so the meteor bowl sits below the surface instead of floating above it.
-            let crater_sink = if template_name.contains("big_crater") { 4 } else { 3 };
-            y -= crater_sink;
-        }
-        let center = initial_bb.center();
-        let pos = [center[0], y, center[2]];
+        // Keep the EXACT same `[chunk.x * 16, y, chunk.z * 16]` origin used to compute `initial_bb`
+        // so `CustomTemplatePiece::new`'s `bounding_box` matches the sampled terrain 1:1 (previously
+        // passing `initial_bb.center()` shifted the placed structure +size/2 off the sampled ground!).
+        let base_origin = [chunk.x * 16, 0, chunk.z * 16];
+        let initial_bb = template.bounding_box(base_origin, rotation, pivot, mirror);
+        let is_crater = setup.archie_processor == "process_crater";
+        let mut crater_sink = 0i32;
+        let y = if is_crater {
+            // Validate ALL 5 footprint points on tree-free noise terrain before emitting the piece:
+            // reject oceans/rivers and steep cliffs, then sink relative to the LOWEST corner so
+            // every single corner of the crater bowl is embedded INSIDE solid ground (never
+            // floating in sky, cliffs, or treetops!).
+            let hm_surface = horizon_world::heightmap::HeightmapType::WorldSurfaceWg;
+            let hm_ocean = horizon_world::heightmap::HeightmapType::OceanFloorWg;
+            let sea_level = context.sea_level();
+            let c = initial_bb.center();
+            let pts = [
+                (c[0], c[2]),
+                (initial_bb.min[0], initial_bb.min[2]),
+                (initial_bb.max[0], initial_bb.min[2]),
+                (initial_bb.min[0], initial_bb.max[2]),
+                (initial_bb.max[0], initial_bb.max[2]),
+            ];
+            let mut lo = i32::MAX;
+            let mut hi = i32::MIN;
+            for (sx, sz) in pts {
+                let ocean = context.base_height(sx, sz, hm_ocean);
+                let surface = context.base_height(sx, sz, hm_surface);
+                // Reject underwater / shoreline / submerged spots.
+                if ocean + 1 < surface || ocean < sea_level {
+                    return None;
+                }
+                lo = lo.min(ocean);
+                hi = hi.max(ocean);
+            }
+            let max_slope = if setup.delta > 0 { setup.delta } else { 4 };
+            if hi - lo > max_slope {
+                return None;
+            }
+            // Crater templates have 2-3 solid/bowl layers at the bottom and 2-3 air-carve layers
+            // on top (`y=0..1` obsidian/amber core, `y=2..5` carved depression): sink `y` below
+            // `lo` so the amber meteor sits buried inside an actual ground crater!
+            crater_sink = if template_name.contains("big_crater") { 4 } else { 3 };
+            lo + setup.depth.unwrap_or(0) - crater_sink
+        } else {
+            placement.find_suitable_y(context, air_pocket, setup.depth, initial_bb, random)
+        };
+        let pos = [base_origin[0], y, base_origin[2]];
 
         let (processors, waterlogging) = ec_ad_custom_template_processors(
             &setup.archie_processor,
@@ -1434,8 +1492,10 @@ impl horizon_world::worldgen::structure::mod_types::ModStructureType
         )
         .with_extra_save(extra);
         let adj = ec_ad_terrain_adjustment(cfg.terrain_adaptation.as_deref());
-        if adj != horizon_core::density::TerrainAdjustment::None {
-            piece = piece.with_beardifier(adj, 0);
+        // For craters, never flatten surrounding terrain down to the buried bowl floor (`delta=0`);
+        // let the crater `.nbt` air-carve layers cut naturally into untouched ground.
+        if adj != horizon_core::density::TerrainAdjustment::None && !is_crater {
+            piece = piece.with_beardifier(adj, crater_sink);
         }
         Some((pos, vec![Box::new(piece) as Box<dyn LegacyPiece>]))
     }
@@ -2624,7 +2684,7 @@ impl Game<'_> {
             // sound immediately; `executeSpinAttack` fires at tick 12 with 600t cooldown & 2013
             // SMASH_ATTACK particles.
             self.archies_dinosaurs.active_weapon_spin = Some((EcAdSpinKind::LushMace, 0));
-            self.start_ec_ad_attachable_action("ec_ad:lush_mace", 44);
+            self.start_ec_ad_attachable_action("ec_ad:lush_mace", 55);
             self.emit_sound("ec_ad:item.lushsaur_mace.spin", pat, 3.0, 1.0);
             self.swing_arm();
             self.award_stat("used", "ec_ad:lush_mace", 1);
@@ -3616,12 +3676,27 @@ impl Game<'_> {
         let at = [ppos.x, ppos.y, ppos.z];
         if item_id == "ec_ad:chorus_scythe" {
             self.archies_dinosaurs.last_weapon_swing_tick = self.world.game_time;
+            self.start_ec_ad_attachable_action_kind(
+                "ec_ad:chorus_scythe",
+                horizon_client::mobs::citadel::astemir::AttachableActionKind::Attack,
+                25,
+            );
             self.emit_sound("ec_ad:item.chorus_scythe.attack", at, 1.0, 1.0);
         } else if item_id == "ec_ad:lush_mace" {
             self.archies_dinosaurs.last_weapon_swing_tick = self.world.game_time;
+            self.start_ec_ad_attachable_action_kind(
+                "ec_ad:lush_mace",
+                horizon_client::mobs::citadel::astemir::AttachableActionKind::Attack,
+                20,
+            );
             self.emit_sound("ec_ad:item.lushsaur_mace.attack", at, 0.5, 1.0);
         } else if is_theri_claws(&item_id) {
             self.archies_dinosaurs.last_weapon_swing_tick = self.world.game_time;
+            self.start_ec_ad_attachable_action_kind(
+                &item_id,
+                horizon_client::mobs::citadel::astemir::AttachableActionKind::Attack,
+                25,
+            );
             self.emit_sound("ec_ad:item.therimoss_claws.attack", at, 1.0, 1.0);
             let yr = yaw_deg.to_radians();
             let pr = pitch_deg.to_radians();
@@ -5543,8 +5618,10 @@ impl Game<'_> {
             }
         }
 
-        // 0c. Advance 3D attachable action clip timer (`action_timer_sec` for Mace/Scythe spin & Bow release).
-        if let Some((item, ticks, max_ticks)) = self.archies_dinosaurs.attachable_action.clone() {
+        // 0c. Advance 3D attachable action clip timer (`action_timer_sec` for Mace/Scythe attack & spin, Bow release).
+        if let Some((item, kind, ticks, max_ticks)) =
+            self.archies_dinosaurs.attachable_action.clone()
+        {
             let next_ticks = ticks.saturating_add(1);
             let still_held = self.held().is_some_and(|s| &*s.item == item.as_str())
                 || self
@@ -5554,7 +5631,8 @@ impl Game<'_> {
             if next_ticks >= max_ticks || !still_held {
                 self.archies_dinosaurs.attachable_action = None;
             } else {
-                self.archies_dinosaurs.attachable_action = Some((item, next_ticks, max_ticks));
+                self.archies_dinosaurs.attachable_action =
+                    Some((item, kind, next_ticks, max_ticks));
             }
         }
 
@@ -7846,10 +7924,16 @@ impl Game<'_> {
                         roar_impulses.push((m.id, m.position));
                     }
                 } else if self.remote.is_none() {
-                    // Wart popped (`DATA_WARTS` 6-bit mask) -> enraged roar!
+                    // Wart popped (`DATA_WARTS` 6-bit mask) OR provoked hit -> enraged roar + 3D terrain light shockwave!
                     let warts = (m.extra.ints[2] & 0x3F).count_ones() as i32;
-                    if warts > ai.prev_warts {
-                        ai.prev_warts = warts;
+                    let provoked_roar = m.hurt_time >= 8 && active_act == 0 && ai.special_cd == 0;
+                    if warts > ai.prev_warts || provoked_roar {
+                        if warts > ai.prev_warts {
+                            ai.prev_warts = warts;
+                        }
+                        if provoked_roar {
+                            ai.special_cd = 140;
+                        }
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_ROAR, 114);
                         sounds.push(("ec_ad:mob.sculksaur.roar", [m.position.x, m.position.y + 2.0, m.position.z], 2.4, 1.05));
                         roar_impulses.push((m.id, m.position));
@@ -8205,21 +8289,22 @@ impl Game<'_> {
                 continue;
             }
 
-            // Sonic Boom beam trail (kind 2).
+            // Sonic Boom explosion pulse (kind 2): driven by true 3D terrain shockwave + Sculk soul burst
+            // instead of flat camera-facing SonicBoom billboard rings.
             if kind == 2 {
                 sounds.push(("ec_ad:mob.sculksaur.explosion", from_arr, 2.2, 1.0));
                 if let Some(tpos) = resolve_target_pos(from, target) {
                     for step in 1..=8 {
                         let f = f64::from(step) / 8.0;
                         particles.push((
-                            ParticleType::SonicBoom,
+                            ParticleType::SculkSoul,
                             [
                                 from.x + (tpos.x - from.x) * f,
                                 from.y + 1.6 + (tpos.y + 0.8 - (from.y + 1.6)) * f,
                                 from.z + (tpos.z - from.z) * f,
                             ],
-                            0.15,
-                            1,
+                            0.35,
+                            3,
                         ));
                     }
                 }
@@ -9703,21 +9788,49 @@ impl Game<'_> {
             .collect()
     }
 
-    /// Starts a timed 3D attachable animation clip (e.g., Lush Mace / Chorus Scythe spin or Bow release).
-    pub(in crate::game) fn start_ec_ad_attachable_action(&mut self, item: &str, max_ticks: u16) {
-        self.archies_dinosaurs.attachable_action = Some((item.to_owned(), 0, max_ticks.max(1)));
+    /// Starts a timed 3D attachable animation clip with explicit `AttachableActionKind`.
+    pub(in crate::game) fn start_ec_ad_attachable_action_kind(
+        &mut self,
+        item: &str,
+        kind: horizon_client::mobs::citadel::astemir::AttachableActionKind,
+        max_ticks: u16,
+    ) {
+        self.archies_dinosaurs.attachable_action =
+            Some((item.to_owned(), kind, 0, max_ticks.max(1)));
     }
 
-    /// Returns `(action_timer_sec, sliding)` for `astemir::AttachableCtx` in first-person & third-person rendering.
-    pub(in crate::game) fn ec_ad_attachable_state(&self, item: &str, partial: f32) -> (f32, bool) {
-        let action_timer_sec = self
+    /// Starts a timed 3D attachable animation clip (e.g., Lush Mace / Chorus Scythe spin or Bow release).
+    pub(in crate::game) fn start_ec_ad_attachable_action(&mut self, item: &str, max_ticks: u16) {
+        use horizon_client::mobs::citadel::astemir::AttachableActionKind;
+        let kind = match item {
+            "ec_ad:rib_bow" | "ec_ad:sculk_bow" => AttachableActionKind::Release,
+            "ec_ad:chorus_scythe" | "ec_ad:lush_mace" => AttachableActionKind::Spin,
+            _ => AttachableActionKind::Attack,
+        };
+        self.start_ec_ad_attachable_action_kind(item, kind, max_ticks);
+    }
+
+    /// Returns `(action_timer_sec, action_kind, sliding)` for `astemir::AttachableCtx` in 1P/3P rendering.
+    pub(in crate::game) fn ec_ad_attachable_state(
+        &self,
+        item: &str,
+        partial: f32,
+    ) -> (
+        f32,
+        horizon_client::mobs::citadel::astemir::AttachableActionKind,
+        bool,
+    ) {
+        use horizon_client::mobs::citadel::astemir::AttachableActionKind;
+        let (action_timer_sec, action_kind) = self
             .archies_dinosaurs
             .attachable_action
             .as_ref()
-            .filter(|(active_item, _, _)| active_item == item)
-            .map_or(0.0, |(_, ticks, _)| (f32::from(*ticks) + partial) / 20.0);
+            .filter(|(active_item, _, _, _)| active_item == item)
+            .map_or((0.0, AttachableActionKind::None), |(_, kind, ticks, _)| {
+                ((f32::from(*ticks) + partial) / 20.0, *kind)
+            });
         let sliding = self.archies_dinosaurs.theri_claws_sliding && is_theri_claws(item);
-        (action_timer_sec, sliding)
+        (action_timer_sec, action_kind, sliding)
     }
 
     /// Spawns one of Archie's Dinosaurs' 106 Bedrock `.particle.json` emitters via Horizon's

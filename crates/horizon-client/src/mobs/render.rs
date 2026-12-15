@@ -4853,6 +4853,9 @@ pub fn compile_curio_part(tex: [f32; 2], spec: &CurioPartSpec) -> Part {
         };
         let rects = curio_box_rects(b.uv, b.dims);
         for ((corners, base_normal), [u1, v1, u2, v2]) in CURIO_FACES.iter().zip(rects) {
+            if (u1 - u2).abs() < 1e-4 || (v1 - v2).abs() < 1e-4 {
+                continue;
+            }
             let uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
             let mut vertices: [[f32; 5]; 4] = std::array::from_fn(|k| {
                 let [x, y, z] = corner(corners[k]);

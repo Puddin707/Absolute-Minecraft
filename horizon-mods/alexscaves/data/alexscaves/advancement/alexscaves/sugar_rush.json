@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "citadel:effect_item",
-      "nbt": "{DisplayEffect:\"alexscaves:sugar_rush\"}"
+      "id": "alexscaves:sweet_tooth"
     },
     "title": {
       "translate": "advancements.alexscaves.sugar_rush.title"

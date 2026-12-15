@@ -1,3 +1,11 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "state_properties": {
+    "open": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "open": "false"
+  }
 }

@@ -1,3 +1,4 @@
 {
-  "template": "minecraft:stick"
+  "template": "minecraft:glass_bottle",
+  "max_stack_size": 16
 }

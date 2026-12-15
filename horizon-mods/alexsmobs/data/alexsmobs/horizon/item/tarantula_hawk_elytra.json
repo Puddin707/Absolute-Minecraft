@@ -1,7 +1,12 @@
 {
-  "template": "minecraft:stick",
+  "template": "minecraft:elytra",
   "rarity": "uncommon",
   "components": {
-    "minecraft:max_damage": 800
+    "minecraft:max_damage": 800,
+    "minecraft:equippable": {
+      "slot": "chest",
+      "equip_sound": "minecraft:item.armor.equip_elytra"
+    },
+    "minecraft:glider": {}
   }
 }

@@ -414,6 +414,12 @@ impl Game<'_> {
             crate::game::citadel_book::CitadelBookState::animal_dictionary(entry),
         )));
     }
+    /// Opens Alex's Caves Cave Compendium directly to `entry` ("root", "primordial_caves/chapter", etc.).
+    pub(crate) fn open_cave_compendium_screen(&mut self, entry: &str) {
+        self.open_book(BookScreen::AnimalDictionary(Box::new(
+            crate::game::citadel_book::CitadelBookState::cave_compendium(entry),
+        )));
+    }
     /// Opens Archie's Dinosaurs Guidebook directly to `entry` ("root", "lushsaur", "badges", etc.).
     pub(crate) fn open_archies_guidebook_screen(&mut self, entry: &str) {
         self.open_book(BookScreen::ArchiesGuidebook(Box::new(

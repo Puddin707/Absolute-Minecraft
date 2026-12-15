@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:nuclear_bomb"
+      "id": "alexscaves:nuclear_bomb"
     },
     "title": {
       "translate": "advancements.alexscaves.ride_nuclear_bomb.title"

@@ -17,6 +17,8 @@ pub mod astemir;
 pub mod pack1_ai;
 #[path = "citadel/pack1_models.rs"]
 pub mod pack1_models;
+#[path = "citadel/pack2_geo.rs"]
+pub mod pack2_geo;
 #[path = "citadel/pack2_models.rs"]
 pub mod pack2_models;
 #[path = "citadel/alexscaves_models.rs"]
@@ -571,9 +573,154 @@ pub fn is_citadel_type(id: &str) -> bool {
             | "ec_ad:sculkraptor_spit"
             | "artifacts:mimic"
     ) || pack1_models::is_pack1_citadel_type(id)
+        || pack2_geo::is_pack2_citadel_type(id)
         || pack3_models::is_pack3_citadel_type(id)
         || alexscaves_models::is_alexscaves_citadel_type(id)
         || relics_models::is_relics_citadel_type(id)
+}
+
+/// Applies per-entity physics flags & sounds for `Species::Modded` entities so they never
+/// inherit vanilla template traits (no wolf barking/taming, no zombie sunburn/groaning).
+pub fn apply_species_facts(
+    id: &str,
+    flags: &mut super::Flags,
+    sounds: &mut [&'static str; 3],
+    water_slowdown: &mut f32,
+) {
+    if id == "artifacts:mimic" {
+        flags.undead = false;
+        flags.burns_in_day = false;
+        flags.animal = false;
+        *sounds = ["", "artifacts:entity.mimic.hurt", "artifacts:entity.mimic.death"];
+        return;
+    }
+    if id == "ec_ad:guardian_minion" {
+        flags.breathes_water = true;
+        *water_slowdown = 0.9;
+        *sounds = [
+            "entity.guardian.ambient",
+            "entity.guardian.hurt",
+            "entity.guardian.death",
+        ];
+        return;
+    }
+    let aquatic = matches!(
+        id,
+        "alexsmobs:cachalot_whale"
+            | "alexsmobs:orca"
+            | "alexsmobs:frilled_shark"
+            | "alexsmobs:hammerhead_shark"
+            | "alexsmobs:skelewag"
+            | "alexsmobs:catfish"
+            | "alexsmobs:comb_jelly"
+            | "alexsmobs:cosmic_cod"
+            | "alexsmobs:devils_hole_pupfish"
+            | "alexsmobs:flying_fish"
+            | "alexsmobs:giant_squid"
+            | "alexsmobs:lobster"
+            | "alexsmobs:mantis_shrimp"
+            | "alexsmobs:mimic_octopus"
+            | "alexsmobs:stradpole"
+            | "alexsmobs:triops"
+            | "alexsmobs:sea_bear"
+            | "alexsmobs:crocodile"
+            | "alexsmobs:caiman"
+            | "alexsmobs:alligator_snapping_turtle"
+            | "alexsmobs:anaconda"
+            | "alexsmobs:platypus"
+            | "alexsmobs:seal"
+            | "alexsmobs:terrapin"
+            | "alexsmobs:mudskipper"
+            | "alexscaves:lanternfish"
+            | "alexscaves:radgill"
+            | "alexscaves:sweetish_fish"
+            | "alexscaves:tripodfish"
+            | "alexscaves:sea_pig"
+            | "alexscaves:gossamer_worm"
+            | "alexscaves:hullbreaker"
+            | "alexscaves:deep_one"
+            | "alexscaves:deep_one_knight"
+            | "alexscaves:deep_one_mage"
+            | "alexscaves:mine_guardian"
+            | "dawnera:aegirocassis"
+            | "dawnera:alligator_gar"
+            | "dawnera:coelacanth"
+            | "dawnera:dunkleosteus"
+            | "dawnera:mixosaurus"
+            | "dawnera:sabertooth_salmon"
+            | "dawnera:sachicasaurus"
+            | "dawnera:sturgeon"
+            | "dawnera:diplocaulus"
+    );
+    if aquatic {
+        flags.breathes_water = true;
+        *water_slowdown = 0.9;
+    }
+    let needs_water = matches!(
+        id,
+        "alexsmobs:cachalot_whale"
+            | "alexsmobs:orca"
+            | "alexsmobs:frilled_shark"
+            | "alexsmobs:hammerhead_shark"
+            | "alexsmobs:catfish"
+            | "alexsmobs:comb_jelly"
+            | "alexsmobs:devils_hole_pupfish"
+            | "alexsmobs:flying_fish"
+            | "alexsmobs:giant_squid"
+            | "alexsmobs:mimic_octopus"
+            | "alexsmobs:triops"
+            | "alexscaves:lanternfish"
+            | "alexscaves:radgill"
+            | "alexscaves:sweetish_fish"
+            | "alexscaves:tripodfish"
+            | "alexscaves:sea_pig"
+            | "alexscaves:gossamer_worm"
+            | "alexscaves:hullbreaker"
+            | "dawnera:aegirocassis"
+            | "dawnera:alligator_gar"
+            | "dawnera:coelacanth"
+            | "dawnera:dunkleosteus"
+            | "dawnera:mixosaurus"
+            | "dawnera:sabertooth_salmon"
+            | "dawnera:sachicasaurus"
+            | "dawnera:sturgeon"
+    );
+    if needs_water {
+        flags.needs_water = true;
+    }
+    let undead = matches!(
+        id,
+        "alexsmobs:skelewag"
+            | "alexsmobs:bone_serpent"
+            | "alexsmobs:soul_vulture"
+            | "alexsmobs:underminer"
+            | "alexscaves:underzealot"
+            | "alexscaves:watcher"
+            | "alexscaves:forsaken"
+            | "alexscaves:corrodent"
+            | "alexscaves:vesper"
+    );
+    if undead {
+        flags.undead = true;
+        flags.breathes_water = true;
+    }
+    let fire_immune = matches!(
+        id,
+        "alexsmobs:bone_serpent"
+            | "alexsmobs:dropbear"
+            | "alexsmobs:laviathan"
+            | "alexsmobs:soul_vulture"
+            | "alexsmobs:straddler"
+            | "alexsmobs:stradpole"
+            | "alexsmobs:warped_mosco"
+            | "alexsmobs:warped_toad"
+            | "alexscaves:luxtructosaurus"
+            | "alexscaves:tremorzilla"
+            | "alexscaves:tremorsaurus"
+    );
+    if fire_immune {
+        flags.fire_immune = true;
+    }
 }
 
 fn anim_map() -> &'static Mutex<HashMap<u32, AnimProgress>> {
@@ -1178,6 +1325,7 @@ pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64
         "ec_ad:sculkraptor_nest" => (1.5, 1.0, 0.5),
         _ => alexscaves_models::override_dimensions_alexscaves(id)
             .or_else(|| pack1_models::override_dimensions_pack1(id))
+            .or_else(|| pack2_geo::override_dimensions_pack2(id))
             .or_else(|| pack3_models::override_dimensions_pack3(id))
             .or_else(|| relics_models::override_dimensions_relics(id))
             .unwrap_or((w, h, eye)),
@@ -2596,6 +2744,8 @@ pub fn build_ec_ad_dino_armor(base: &Part, dino: &str, slot: &str) -> Part {
 }
 
 fn build_mimic_model() -> Part {
+    // 1:1 port of Java `artifacts.client.mimic.MimicModel.createLayer()` (64x32):
+    // Rendered directly in entity model space (+Y down, y=24 is feet, NO X-180 flip!).
     let mut bottom_polys = Vec::new();
     add_box(
         &mut bottom_polys,
@@ -2636,9 +2786,7 @@ fn build_mimic_model() -> Part {
     );
     Part {
         name: "root".to_owned(),
-        // Java `MimicChestLayer` rotates 180 deg around X (`Axis.XP.rotationDegrees(180)`):
-        // flips chest Y-up (`lid` at y=0..3, `bottom` at y=-4..-1) right-side up in entity space.
-        pose: [0.0, 24.0, 0.0, std::f32::consts::PI, 0.0, 0.0, 1.0, 1.0, 1.0],
+        pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
         polygons: Vec::new(),
         children: vec![
             Part {
@@ -2658,11 +2806,16 @@ fn build_mimic_model() -> Part {
 }
 
 fn build_mimic_chest_model() -> Part {
+    // 1:1 port of Java `MimicChestLayer` + `MimicModel.createChestLayer()` (64x64):
+    // `poseStack.mulPose(Axis.XP.rotationDegrees(180)); poseStack.translate(-0.5, -1.5, -0.5);`
+    // In pixels: `R_x(PI) * T(-8, -24, -8) == T(-8, 24, 8) * R_x(PI)`.
+    // Transforms chest-space `bottom` (y=0..10) to entity-space y=14..24 (on ground) and
+    // `lid` (y=9..14) to entity-space y=10..15 (on top), latch at front (-Z), hinge at back (+Z).
     let mut bottom_polys = Vec::new();
     add_box(
         &mut bottom_polys,
         [64.0, 64.0],
-        [-7.0, -9.0, -14.0],
+        [1.0, -9.0, 0.0],
         [14.0, 10.0, 14.0],
         [0.0, 19.0],
         0.0,
@@ -2672,7 +2825,7 @@ fn build_mimic_chest_model() -> Part {
     add_box(
         &mut lid_polys,
         [64.0, 64.0],
-        [-7.0, 0.0, -14.0],
+        [1.0, 0.0, 0.0],
         [14.0, 5.0, 14.0],
         [0.0, 0.0],
         0.0,
@@ -2681,7 +2834,7 @@ fn build_mimic_chest_model() -> Part {
     add_box(
         &mut lid_polys,
         [64.0, 64.0],
-        [-1.0, -2.0, -15.0],
+        [7.0, -2.0, 14.0],
         [2.0, 4.0, 1.0],
         [0.0, 0.0],
         0.0,
@@ -2689,20 +2842,18 @@ fn build_mimic_chest_model() -> Part {
     );
     Part {
         name: "root".to_owned(),
-        // Java `MimicChestLayer` rotates 180 deg around X (`Axis.XP.rotationDegrees(180)`):
-        // flips chest Y-up (`lid` at y=0..3, `bottom` at y=-4..-1) right-side up in entity space.
-        pose: [0.0, 24.0, 0.0, std::f32::consts::PI, 0.0, 0.0, 1.0, 1.0, 1.0],
+        pose: [-8.0, 24.0, 8.0, std::f32::consts::PI, 0.0, 0.0, 1.0, 1.0, 1.0],
         polygons: Vec::new(),
         children: vec![
             Part {
                 name: "bottom".to_owned(),
-                pose: [0.0, 15.0, 7.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                pose: [0.0, 9.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
                 polygons: bottom_polys,
                 children: Vec::new(),
             },
             Part {
                 name: "lid".to_owned(),
-                pose: [0.0, 15.0, 7.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                pose: [0.0, 9.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
                 polygons: lid_polys,
                 children: Vec::new(),
             },
@@ -2729,6 +2880,18 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
     static MIMIC: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
     static MIMIC_CHEST: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
     static GUARDIAN_MINION: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+    static SPIT_PROJ: OnceLock<std::sync::Arc<Part>> = OnceLock::new();
+
+    fn build_spit_proj_model() -> Part {
+        let mut polys = Vec::new();
+        add_box(&mut polys, [32.0, 32.0], [-2.0, -2.0, -2.0], [4.0, 4.0, 4.0], [0.0, 0.0], 0.0, false);
+        Part {
+            name: "root".to_owned(),
+            pose: [0.0, 20.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: polys,
+            children: Vec::new(),
+        }
+    }
 
     fn build_guardian_minion_model() -> Part {
         let mut head_polys = Vec::new();
@@ -2782,7 +2945,7 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         "ec_ad:sculkraptor_nest" => Some(astemir::sculkraptor_nest_model()),
         "ec_ad:guardian_minion" => Some(GUARDIAN_MINION.get_or_init(|| build_guardian_minion_model().into()).clone()),
         "ec_ad:chorusoatl_spit" | "ec_ad:sculkraptor_spit" | "ec_ad:pus_tipped_arrow" => {
-            Some(GUARDIAN_MINION.get_or_init(|| build_guardian_minion_model().into()).clone())
+            Some(SPIT_PROJ.get_or_init(|| build_spit_proj_model().into()).clone())
         }
         "artifacts:mimic" => Some(MIMIC.get_or_init(|| build_mimic_model().into()).clone()),
         "artifacts:mimic_chest" => Some(
@@ -2793,7 +2956,9 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         _ if id.starts_with("dawnera:") => dawnera_geo_model(id),
         _ if id.starts_with("alexscaves:") => alexscaves_models::model(id),
         _ if id.starts_with("relics:") => relics_models::model(id),
-        _ => pack1_models::model(id).or_else(|| pack3_models::model(id)),
+        _ => pack1_models::model(id)
+            .or_else(|| pack2_geo::model(id))
+            .or_else(|| pack3_models::model(id)),
     }
 }
 
@@ -2882,7 +3047,7 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             "ec_ad:sculkraptor_nest#main",
             "ec_ad:entity/sculkraptor_nest",
         )),
-        "ec_ad:guardian_minion" => Some(("ec_ad:guardian_minion#main", "entity/guardian")),
+        "ec_ad:guardian_minion" => Some(("ec_ad:guardian_minion#main", "entity/guardian/guardian")),
         "ec_ad:chorusoatl_spit" => Some(("ec_ad:chorusoatl_spit#main", "ec_ad:entity/chorusoatl")),
         "ec_ad:sculkraptor_spit" => Some(("ec_ad:sculkraptor_spit#main", "ec_ad:entity/sculkraptor")),
         "ec_ad:pus_tipped_arrow" => Some(("ec_ad:pus_tipped_arrow#main", "entity/projectiles/arrow")),
@@ -2912,7 +3077,9 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "dawnera:worm" => Some(("dawnera:worm#main", "dawnera:entity/worm/worm")),
         _ if m.kind.id.starts_with("alexscaves:") => alexscaves_models::body(m),
         _ if m.kind.id.starts_with("relics:") => relics_models::body(m),
-        _ => pack1_models::body(m).or_else(|| pack3_models::body(m)),
+        _ => pack1_models::body(m)
+            .or_else(|| pack2_geo::body(m))
+            .or_else(|| pack3_models::body(m)),
     }
 }
 
@@ -3068,9 +3235,7 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
         return out;
     }
     if m.kind.id.starts_with("dawnera:") {
-        // `TDEArmorLayer`, `TDESaddleLayer`, `TDENightEyesLayer`, `TDEBloodLayer`, `TDEPassengerLayer`
-        let _tde_passenger_layer = m.extra.saddled();
-        let _tde_blood_layer = m.hurt_time > 0;
+        // Real `TDESaddleLayer`, `TDEArmorLayer`, `TDENightEyesLayer`, `TDEBloodLayer`, `TDEPassengerLayer`
         if let Some(mob) = m.kind.id.strip_prefix("dawnera:") {
             let model_key = format!("dawnera:{mob}#main");
             if matches!(mob, "ceratosaurus" | "diabloceratops" | "triceratops" | "tyrannosaurus") {
@@ -3085,7 +3250,7 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                         translucent_eyes: false,
                     });
                 }
-                if m.extra.variant > 0 {
+                if m.extra.ints[1] > 0 || m.extra.variant > 0 {
                     out.push(super::render::Layer {
                         model: model_key.clone().into(),
                         texture: format!("dawnera:entity/{mob}/armor_0").into(),
@@ -3099,7 +3264,7 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
             }
             if mob == "dimorphodon" {
                 out.push(super::render::Layer {
-                    model: model_key.into(),
+                    model: model_key.clone().into(),
                     texture: if m.is_baby() {
                         "dawnera:entity/dimorphodon/eyes_baby"
                     } else {
@@ -3108,6 +3273,20 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                     .into(),
                     color: 0xFFFF_FFFF,
                     full_bright: true,
+                    scroll: 0.0,
+                    bloom_pass: false,
+                    translucent_eyes: true,
+                });
+            }
+            // `TDEBloodLayer`: wounded predators / injured dinos render crimson blood overlay
+            if (m.hurt_time > 0 || (m.health > 0.0 && m.health < m.attrs.max_health * 0.45))
+                && let Some((_, base_tex)) = body(m)
+            {
+                out.push(super::render::Layer {
+                    model: model_key.into(),
+                    texture: base_tex.into(),
+                    color: 0x4C1A_1AA8,
+                    full_bright: false,
                     scroll: 0.0,
                     bloom_pass: false,
                     translucent_eyes: true,
@@ -3195,7 +3374,11 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
     if m.kind.id.starts_with("alexscaves:") {
         return alexscaves_models::layers(m);
     }
-    pack1_models::layers(m)
+    let mut layers = pack1_models::layers(m);
+    if layers.is_empty() && m.kind.id.starts_with("alexsmobs:") {
+        layers = pack3_models::layers(m);
+    }
+    layers
 }
 
 // ---------------------------------------------------------------------------
@@ -3521,17 +3704,24 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "ec_ad:archie" => astemir::anim_archie(m, s, p),
         "ec_ad:sculkraptor_nest" => astemir::anim_sculkraptor_nest(m, s, p),
         "artifacts:mimic" => {
-            let open = if !m.on_ground && !m.extra.flag {
-                1.0
+            let ticks_in_air = if m.extra.ints[0] > 0 && !m.extra.flag {
+                (m.extra.ints[0] as f32 - 1.0 + s.partial).max(0.0)
             } else {
                 0.0
             };
-            p.get("lid")[3] = -60.0_f32.to_radians() * open;
-            p.get("bottom")[3] = 30.0_f32.to_radians() * open;
+            if ticks_in_air > 0.0 {
+                p.get("lid")[3] = (-60.0_f32).max(ticks_in_air * -6.0).to_radians();
+                p.get("bottom")[3] = (30.0_f32).min(ticks_in_air * 3.0).to_radians();
+            } else {
+                p.get("lid")[3] = 0.0;
+                p.get("bottom")[3] = 0.0;
+            }
         }
         _ => {
             if m.kind.id.starts_with("alexscaves:") {
                 alexscaves_models::setup_anim(m, s, p);
+            } else if m.kind.id.starts_with("dawnera:") {
+                astemir::anim_dawnera(m, s, p);
             } else if m.kind.id.starts_with("relics:") {
                 relics_models::setup_anim(m, s, p);
             } else if !pack1_models::setup_anim(m, s, p) && !pack3_models::setup_anim(m, s, p) {
@@ -4962,8 +5152,95 @@ pub fn register_goals(m: &mut Mob) {
             t.add(2, super::tame::OwnerHurt::default());
             t.add(3, HurtByTarget::new().alert());
         }
+        _ if m.kind.id.starts_with("alexscaves:") => register_goals_alexscaves(m),
+        _ if m.kind.id.starts_with("dawnera:") => register_goals_dawnera(m),
+        _ if m.kind.id.starts_with("relics:") => {
+            m.ai.nav.can_float = false;
+        }
+        _ if pack2_geo::is_pack2_citadel_type(&m.kind.id) => register_goals_pack2(m),
+        _ if pack3_models::is_pack3_citadel_type(&m.kind.id) => register_goals_pack3(m),
         _ => pack1_ai::register_goals_pack1(m),
     }
+}
+
+fn register_goals_pack2(m: &mut Mob) {
+    use super::goals::{
+        Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, RandomLookAround,
+        Stroll,
+    };
+    let g = &mut m.ai.goals;
+    let t = &mut m.ai.targets;
+    let id = m.kind.id.strip_prefix("alexsmobs:").unwrap_or("");
+    let is_aquatic = matches!(
+        id,
+        "cachalot_whale" | "orca" | "frilled_shark" | "skelewag" | "sea_bear"
+    );
+    if is_aquatic {
+        m.ai.nav.can_float = false;
+        m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
+        m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
+            max_turn_x: 85.0,
+            max_turn_y: 10.0,
+            in_water: 0.02,
+            outside: 0.1,
+            gravity: true,
+        };
+        g.add(4, Stroll::swimming(1.0, 40));
+        g.add(6, RandomLookAround::default());
+        if matches!(id, "frilled_shark" | "skelewag" | "sea_bear") {
+            g.add(2, MeleeAttack::new(1.25, true));
+            t.add(1, HurtByTarget::new().alert());
+            t.add(2, NearestTarget::player(true));
+        } else {
+            g.add(2, MeleeAttack::new(1.15, true));
+            t.add(1, HurtByTarget::new().alert());
+        }
+        return;
+    }
+    m.ai.nav.can_float = true;
+    g.add(0, Float);
+    let is_hostile = matches!(
+        id,
+        "enderiophage"
+            | "farseer"
+            | "froststalker"
+            | "guster"
+            | "straddler"
+            | "warped_mosco"
+    );
+    let is_neutral = matches!(
+        id,
+        "anteater"
+            | "bison"
+            | "bunfungus"
+            | "capuchin_monkey"
+            | "crocodile"
+            | "elephant"
+            | "emu"
+            | "gelada_monkey"
+            | "gorilla"
+            | "kangaroo"
+            | "moose"
+            | "rhinoceros"
+            | "snow_leopard"
+            | "tasmanian_devil"
+            | "tiger"
+            | "tusklin"
+            | "warped_toad"
+    );
+    if is_hostile {
+        g.add(2, MeleeAttack::new(1.25, true));
+        t.add(1, HurtByTarget::new().alert());
+        t.add(2, NearestTarget::player(true));
+    } else if is_neutral {
+        g.add(2, MeleeAttack::new(1.15, true));
+        t.add(1, HurtByTarget::new().alert());
+    } else {
+        g.add(1, Panic::new(1.25));
+    }
+    g.add(5, Stroll::avoiding_water(1.0));
+    g.add(6, LookAtPlayer::new(8.0));
+    g.add(7, RandomLookAround::default());
 }
 
 fn register_goals_alexscaves(m: &mut Mob) {
@@ -5107,19 +5384,26 @@ fn register_goals_alexscaves(m: &mut Mob) {
 
 fn register_goals_dawnera(m: &mut Mob) {
     use super::goals::{
-        Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, RandomLookAround,
-        Stroll,
+        Avoid, AvoidEntity, Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic,
+        RandomLookAround, Stroll,
     };
     let g = &mut m.ai.goals;
     let t = &mut m.ai.targets;
     let id = m.kind.id.strip_prefix("dawnera:").unwrap_or("");
-    if id == "falling_tree" {
+    if matches!(id, "falling_tree" | "diplorang") {
         m.ai.nav.can_float = false;
         return;
     }
     let is_aquatic = matches!(
         id,
-        "aegirocassis" | "alligator_gar" | "coelacanth" | "sabertooth_salmon" | "sturgeon"
+        "aegirocassis"
+            | "alligator_gar"
+            | "coelacanth"
+            | "dunkleosteus"
+            | "mixosaurus"
+            | "sabertooth_salmon"
+            | "sachicasaurus"
+            | "sturgeon"
     );
     if is_aquatic {
         m.ai.nav.can_float = false;
@@ -5131,24 +5415,47 @@ fn register_goals_dawnera(m: &mut Mob) {
             outside: 0.1,
             gravity: true,
         };
+        if matches!(id, "dunkleosteus" | "sachicasaurus" | "alligator_gar") {
+            g.add(2, MeleeAttack::new(1.25, true));
+            t.add(1, HurtByTarget::new().alert());
+            if matches!(id, "dunkleosteus" | "sachicasaurus") {
+                t.add(2, NearestTarget::player(true));
+            }
+        } else {
+            g.add(1, Panic::new(1.3));
+        }
         g.add(4, Stroll::swimming(1.0, 40));
         g.add(6, RandomLookAround::default());
         return;
     }
     m.ai.nav.can_float = true;
     g.add(0, Float);
+    g.add(1, CitadelSit);
     if matches!(
         id,
-        "tyrannosaurus" | "ceratosaurus" | "deinonychus" | "torvosaurus" | "titanis"
+        "tyrannosaurus" | "ceratosaurus" | "deinonychus" | "torvosaurus"
     ) {
-        g.add(2, MeleeAttack::new(1.25, true));
-        t.add(1, HurtByTarget::new().alert());
-        t.add(2, NearestTarget::player(true));
-    } else if matches!(id, "triceratops" | "diabloceratops" | "edmontosaurus") {
-        g.add(2, MeleeAttack::new(1.15, true));
-        t.add(1, HurtByTarget::new().alert());
+        g.add(2, MeleeAttack::new(1.3, true));
+        g.add(3, super::tame::FollowOwner::new(1.2, 10.0, 3.0));
+        t.add(1, super::tame::OwnerHurtBy::default());
+        t.add(2, super::tame::OwnerHurt::default());
+        t.add(3, HurtByTarget::new().alert());
+        t.add(4, NearestTarget::player(true));
+    } else if matches!(id, "triceratops" | "diabloceratops" | "dimorphodon") {
+        g.add(2, MeleeAttack::new(1.18, true));
+        g.add(3, super::tame::FollowOwner::new(1.15, 10.0, 3.0));
+        t.add(1, super::tame::OwnerHurtBy::default());
+        t.add(2, super::tame::OwnerHurt::default());
+        t.add(3, HurtByTarget::new().alert());
+    } else if matches!(id, "dodo" | "psittacosaurus" | "struthiomimus") {
+        g.add(1, Panic::new(1.4));
+        g.add(
+            2,
+            AvoidEntity::new(Avoid::Player, 8.0, 1.0, 1.35).player_when(|mob, p| !mob.extra.tame && !p.sneaking),
+        );
+        g.add(3, super::tame::FollowOwner::new(1.15, 10.0, 3.0));
     } else {
-        g.add(1, Panic::new(1.25));
+        g.add(1, Panic::new(1.2));
     }
     g.add(5, Stroll::avoiding_water(1.0));
     g.add(6, LookAtPlayer::new(8.0));
@@ -5330,18 +5637,34 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                 m.extra.ints[2] -= 1;
             }
         }
-        // `HopGoal` + `AttackGoal` + `PanicGoal` (`MimicMovementController` jumpDelay)
-        if m.on_ground && (m.ai.target.is_some() || m.ai.nav.path.is_some() || m.extra.ints[1] <= 0)
-        {
-            if m.extra.ints[1] <= 0 {
-                m.ai.jump = true;
-                m.extra.ints[1] = if m.ai.target.is_some() {
-                    10
+        // `HopGoal` + `AttackGoal` + `PanicGoal` (`MimicMovementController` jumpDelay):
+        // Mimics hop like slimes instead of sliding smoothly on the ground.
+        if m.on_ground {
+            m.velocity.x *= 0.2;
+            m.velocity.z *= 0.2;
+            if m.ai.target.is_some() || m.ai.nav.path.is_some() || m.extra.ints[1] <= 0 {
+                if m.extra.ints[1] <= 0 {
+                    if let Some(t) = m.target_info(w) {
+                        let dx = t.position.x - m.position.x;
+                        let dz = t.position.z - m.position.z;
+                        let yaw = (-dx.atan2(dz)).to_degrees() as f32;
+                        m.yaw = yaw;
+                        m.body_yaw = yaw;
+                        m.head_yaw = yaw;
+                    }
+                    let rad = m.yaw.to_radians();
+                    let hop_speed = if m.ai.target.is_some() { 0.36 } else { 0.24 };
+                    m.velocity.x = f64::from(-rad.sin() * hop_speed);
+                    m.velocity.z = f64::from(rad.cos() * hop_speed);
+                    m.ai.jump = true;
+                    m.extra.ints[1] = if m.ai.target.is_some() {
+                        10
+                    } else {
+                        640 + ((m.age as i32).wrapping_mul(29) & 0x13F)
+                    };
                 } else {
-                    640 + ((m.age as i32).wrapping_mul(29) & 0x13F)
-                };
-            } else {
-                m.extra.ints[1] -= 1;
+                    m.extra.ints[1] -= 1;
+                }
             }
         } else if m.ai.target.is_some() && m.extra.ints[1] > 10 {
             m.extra.ints[1] = 10;
@@ -5351,6 +5674,7 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
     if m.kind.id.starts_with("alexscaves:")
         || m.kind.id.starts_with("dawnera:")
         || m.kind.id.starts_with("relics:")
+        || pack2_geo::is_pack2_citadel_type(&m.kind.id)
         || pack3_models::is_pack3_citadel_type(&m.kind.id)
     {
         if m.anim.attack_anim > 0.0 {
@@ -5363,14 +5687,22 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                 | "alexscaves:vesper"
                 | "alexscaves:notor"
                 | "alexscaves:teletor"
-                | "dawnera:anhanguera"
-                | "dawnera:pteranodon"
+                | "dawnera:dimorphodon"
                 | "alexsmobs:hummingbird"
                 | "alexsmobs:seagull"
                 | "alexsmobs:toucan"
                 | "alexsmobs:sunbird"
                 | "alexsmobs:sugar_glider"
                 | "alexsmobs:spectre"
+                | "alexsmobs:potoo"
+                | "alexsmobs:shoebill"
+                | "alexsmobs:enderiophage"
+                | "alexsmobs:farseer"
+                | "alexsmobs:guster"
+                | "alexsmobs:warped_mosco"
+                | "alexsmobs:soul_vulture"
+                | "alexsmobs:tarantula_hawk"
+                | "alexsmobs:cosmaw"
         );
         if is_flyer && !m.on_ground && m.velocity.y < 0.0 {
             m.velocity.y *= 0.65;
@@ -5485,22 +5817,6 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                 }
             }
         }
-        return;
-    }
-    if m.kind.id.starts_with("relics:") {
-        m.ai.nav.can_float = false;
-        return;
-    }
-    if m.kind.id.starts_with("alexscaves:") {
-        register_goals_alexscaves(m);
-        return;
-    }
-    if m.kind.id.starts_with("dawnera:") {
-        register_goals_dawnera(m);
-        return;
-    }
-    if pack3_models::is_pack3_citadel_type(&m.kind.id) {
-        register_goals_pack3(m);
         return;
     }
     match m.species() {

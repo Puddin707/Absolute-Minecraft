@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexsmobs:tab_icon",
-      "nbt": "{DisplayEntityType:\"alexsmobs:capuchin_monkey\"}"
+      "id": "alexsmobs:tab_icon"
     },
     "title": {
       "translate": "advancements.alexsmobs.tame_capuchin_monkey.title"

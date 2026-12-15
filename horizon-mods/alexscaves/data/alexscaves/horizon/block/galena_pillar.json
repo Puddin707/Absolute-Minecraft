@@ -1,3 +1,17 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:quartz_pillar",
+  "state_properties": {
+    "shape": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    }
+  },
+  "default_state": {
+    "shape": "0"
+  }
 }

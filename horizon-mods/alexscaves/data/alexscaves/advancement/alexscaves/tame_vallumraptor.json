@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "minecraft:chest"
+      "id": "minecraft:chest"
     },
     "title": {
       "translate": "advancements.alexscaves.tame_vallumraptor.title"

@@ -1,3 +1,19 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "state_properties": {
+    "connect_x": {
+      "type": "boolean"
+    },
+    "connect_y": {
+      "type": "boolean"
+    },
+    "connect_z": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "connect_x": "false",
+    "connect_y": "false",
+    "connect_z": "false"
+  }
 }

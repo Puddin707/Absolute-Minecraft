@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "citadel:effect_item",
-      "nbt": "{DisplayEffect:\"alexsmobs:ender_flu\"}"
+      "id": "alexsmobs:capsid"
     },
     "title": {
       "translate": "advancements.alexsmobs.ender_flu.title"

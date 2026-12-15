@@ -1743,6 +1743,11 @@ impl<'a> Plan<'a> {
                 fields.set("wallBlock", J::Str(wall.clone()));
             }
             if components {
+                if let Some(entity_id) = crate::block_entity_item::spawn_egg_entity_id(&i.rename.to)
+                    && let Some(ed) = v.get_mut("minecraft:entity_data")
+                {
+                    ed.set("id", J::Str(entity_id));
+                }
                 if let Some(n) = i.max_stack_size {
                     v.set("minecraft:max_stack_size", J::Num(n.into()));
                 }

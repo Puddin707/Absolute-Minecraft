@@ -1,3 +1,21 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "state_properties": {
+    "eastorwest": {
+      "type": "boolean"
+    },
+    "sail": {
+      "type": "enum",
+      "values": [
+        "bottom",
+        "middle",
+        "single",
+        "top"
+      ]
+    }
+  },
+  "default_state": {
+    "eastorwest": "false",
+    "sail": "bottom"
+  }
 }

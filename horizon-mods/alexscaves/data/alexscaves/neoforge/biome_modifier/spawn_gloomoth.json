@@ -1,0 +1,14 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:deep_dark",
+    "minecraft:dark_forest",
+    "minecraft:dripstone_caves"
+  ],
+  "spawners": {
+    "type": "alexscaves:gloomoth",
+    "weight": 20,
+    "minCount": 2,
+    "maxCount": 4
+  }
+}

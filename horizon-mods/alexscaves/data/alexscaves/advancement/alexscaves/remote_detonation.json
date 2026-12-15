@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:remote_detonator"
+      "id": "alexscaves:remote_detonator"
     },
     "title": {
       "translate": "advancements.alexscaves.remote_detonation.title"

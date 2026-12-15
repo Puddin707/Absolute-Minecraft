@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:scarlet_magnet"
+      "id": "alexscaves:scarlet_magnet"
     },
     "title": {
       "translate": "advancements.alexscaves.magnet.title"
@@ -18,9 +18,7 @@
       "conditions": {
         "items": [
           {
-            "items": [
-              "alexscaves:azure_magnet"
-            ]
+            "items": "alexscaves:azure_magnet"
           }
         ]
       }
@@ -30,9 +28,7 @@
       "conditions": {
         "items": [
           {
-            "items": [
-              "alexscaves:scarlet_magnet"
-            ]
+            "items": "alexscaves:scarlet_magnet"
           }
         ]
       }

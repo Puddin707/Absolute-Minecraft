@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:tectonic_shard"
+      "id": "alexscaves:tectonic_shard"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_luxtructosaurus.title"

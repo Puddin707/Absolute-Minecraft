@@ -235,7 +235,7 @@ mod crumbling_tests;
 mod entity_batch;
 mod entity_outline;
 mod vfx_post;
-pub use vfx_post::Shockwave;
+pub use vfx_post::{ScreenPostEffect, Shockwave, set_screen_post_effect};
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod entity_pixel_test;
@@ -9961,6 +9961,11 @@ impl Renderer {
             (outline_base, outlined / 4),
             [self.config.width, self.config.height],
         );
+        let screen_fx = if frame.title {
+            ScreenPostEffect::default()
+        } else {
+            vfx_post::current_screen_post_effect()
+        };
         self.vfx_post.prepare(
             &self.device,
             &mut self.uploads,
@@ -9969,6 +9974,7 @@ impl Renderer {
             frame.additive,
             frame.hand,
             if frame.title { &[] } else { frame.shockwaves },
+            screen_fx,
             [self.config.width, self.config.height],
             self.output.frame.overlay_format,
         );
@@ -10280,8 +10286,11 @@ impl Renderer {
         // Post effects (a resource pack's chains, `use_depth_buffer`) read the world's depth
         // after the world pass, as `GameRenderer.render` hands them the main target's.
         let post_reads_depth = !frame.title && !frame.post_effects.effects.is_empty();
+        let vfx_reads_depth = !frame.title
+            && (!frame.shockwaves.is_empty() || self.vfx_post.needs_world_depth());
         let keep_depth = pack_reads_world
             || post_reads_depth
+            || vfx_reads_depth
             || (taa && self.world_post.taa)
             || oit_on
             || native_render::needs().world_depth
@@ -10338,6 +10347,7 @@ impl Renderer {
         // `world_drawn`): one render pass fewer, ~10 µs of wgpu's encoding a frame.
         let hand_in_world = (frame.hand.len() / 4) > 0
             && !pack_draws_hand
+            && !vfx_reads_depth
             && scaled.is_none()
             && self.hdr.is_none()
             // Frame generation draws the hand over the real and the made frame after the world.
@@ -12637,8 +12647,9 @@ impl Renderer {
                 self.world_post
                     .depth_at(window)
                     .filter(|_| overlay.msaa_depth)
-                    .or(overlay.scaled_depth.filter(|_| !overlay.msaa_depth))
+                    .or(overlay.scaled_depth)
             };
+            let screen_fx = vfx_post::current_screen_post_effect();
             self.vfx_post.draw_world(
                 &self.device,
                 &mut self.uploads,
@@ -12651,6 +12662,7 @@ impl Renderer {
                 frame.camera,
                 overlay.world_view_proj,
                 frame.shockwaves,
+                screen_fx,
                 window,
             );
         }

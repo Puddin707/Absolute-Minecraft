@@ -642,6 +642,39 @@ fn default_builtin_ability_keys() -> Vec<BuiltinAbilityKey> {
             context: InGame,
             mode: AbilityTriggerMode::Cast { emit_ticks: true },
         },
+        BuiltinAbilityKey {
+            mod_id: "alexscaves",
+            key_id: "KeybindUsingArmor",
+            ability_id: "alexscaves:armor_ability",
+            label_key: "key.alexscaves.special_ability",
+            category_key: "key.categories.alexscaves",
+            default_key: "key.keyboard.g",
+            default_modifiers: 0,
+            context: InGame,
+            mode: AbilityTriggerMode::Cast { emit_ticks: false },
+        },
+        BuiltinAbilityKey {
+            mod_id: "alexscaves",
+            key_id: "KeybindUsingMount",
+            ability_id: "alexscaves:mount_ability",
+            label_key: "key.alexscaves.mount_ability",
+            category_key: "key.categories.alexscaves",
+            default_key: "key.keyboard.r",
+            default_modifiers: 0,
+            context: InGame,
+            mode: AbilityTriggerMode::Cast { emit_ticks: false },
+        },
+        BuiltinAbilityKey {
+            mod_id: "dawnera",
+            key_id: "TDEKeybinds",
+            ability_id: "dawnera:roar",
+            label_key: "key.dawnera.roar",
+            category_key: "key.categories.dawnera",
+            default_key: "key.keyboard.r",
+            default_modifiers: 0,
+            context: InGame,
+            mode: AbilityTriggerMode::Cast { emit_ticks: false },
+        },
     ]
 }
 
@@ -821,7 +854,96 @@ fn collect_capsid_jei(game: &Game<'_>, item_id: &str, is_uses: bool) -> Vec<Nati
     out
 }
 
-/// Ensures built-in ability keybinds, enchantment hooks, and custom JEI categories are
+/// `AlexsCavesPlugin` JEI category: `NuclearFurnaceRecipeCategory` (2x fission ore smelting).
+fn collect_nuclear_furnace_jei(_game: &Game<'_>, item_id: &str, is_uses: bool) -> Vec<NativeRecipeView> {
+    const NUCLEAR_PAIRS: &[(&str, &str, u8)] = &[
+        ("minecraft:raw_iron", "minecraft:iron_ingot", 2),
+        ("minecraft:raw_gold", "minecraft:gold_ingot", 2),
+        ("minecraft:raw_copper", "minecraft:copper_ingot", 2),
+        ("alexscaves:raw_azure_neodymium", "alexscaves:azure_neodymium_ingot", 2),
+        ("alexscaves:raw_scarlet_neodymium", "alexscaves:scarlet_neodymium_ingot", 2),
+        ("alexscaves:uranium_shard", "alexscaves:uranium", 1),
+    ];
+    let mut out = Vec::new();
+    for &(input, output, count) in NUCLEAR_PAIRS {
+        let matched = if is_uses { input == item_id } else { output == item_id };
+        if !matched {
+            continue;
+        }
+        if let (Some(in_s), Some(out_s)) = (browser_stack(input, 1), browser_stack(output, u32::from(count))) {
+            out.push(NativeRecipeView {
+                layout: NativeRecipeLayout::Single,
+                width: 1,
+                height: 1,
+                slots: vec![vec![in_s]],
+                results: vec![NativeRecipeResult {
+                    stacks: vec![out_s],
+                    chance: None,
+                }],
+                fluid_inputs: Vec::new(),
+                fluid_outputs: Vec::new(),
+                note: lang::tr("jei.cooking.time", &[&"2.0"]),
+                action: None,
+            });
+        }
+    }
+    out
+}
+
+/// `AlexsCavesPlugin` JEI category: `SpelunkeryTableRecipeCategory` (cave tablet -> codex).
+fn collect_spelunkery_table_jei(_game: &Game<'_>, item_id: &str, is_uses: bool) -> Vec<NativeRecipeView> {
+    let matched = if is_uses {
+        item_id == "alexscaves:cave_tablet"
+    } else {
+        item_id == "alexscaves:cave_codex"
+    };
+    if !matched {
+        return Vec::new();
+    }
+    if let (Some(in_s), Some(out_s)) = (
+        browser_stack("alexscaves:cave_tablet", 1),
+        browser_stack("alexscaves:cave_codex", 1),
+    ) {
+        vec![NativeRecipeView {
+            layout: NativeRecipeLayout::Single,
+            width: 1,
+            height: 1,
+            slots: vec![vec![in_s]],
+            results: vec![NativeRecipeResult {
+                stacks: vec![out_s],
+                chance: None,
+            }],
+            fluid_inputs: Vec::new(),
+            fluid_outputs: Vec::new(),
+            note: String::new(),
+            action: None,
+        }]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Real GlobalLootModifiers for Alex's Mobs (`BananaLootModifier`, `BlossomLootModifier`,
+/// `AncientDartLootModifier`, `PigshoesLootModifier`).
+fn apply_alexsmobs_loot_modifiers(
+    _game: &Game<'_>,
+    loot_table_id: &str,
+    drops: &mut Vec<ItemStack>,
+    random: &mut LegacyRandom,
+) {
+    use horizon_core::random::RandomSource;
+    if loot_table_id.ends_with("blocks/jungle_leaves") && random.next_int_bound(20) == Ok(0) {
+        drops.push(ItemStack::new("alexsmobs:banana", 1));
+    } else if loot_table_id.ends_with("blocks/acacia_leaves") && random.next_int_bound(25) == Ok(0) {
+        drops.push(ItemStack::new("alexsmobs:acacia_blossom", 1));
+    } else if loot_table_id.ends_with("blocks/suspicious_sand") && random.next_int_bound(12) == Ok(0) {
+        drops.push(ItemStack::new("alexsmobs:ancient_dart", 1));
+    } else if loot_table_id.contains("piglin_bartering") && random.next_int_bound(18) == Ok(0) {
+        drops.push(ItemStack::new("alexsmobs:pigshoes", 1));
+    }
+}
+
+/// Ensures built-in ability keybinds, enchantment hooks, loot modifiers, and custom JEI categories are
 /// registered once per process.
 pub(in crate::game) fn ensure_builtin_contracts() {
     BUILTINS_INIT.call_once(|| {
@@ -839,9 +961,22 @@ pub(in crate::game) fn ensure_builtin_contracts() {
             ("ec_ad".to_owned(), "*".to_owned()),
             crate::game::builtin_archies_dinosaurs::handle_ec_ad_ability_packet,
         );
+        guard.ability_handlers.insert(
+            ("alexscaves".to_owned(), "*".to_owned()),
+            crate::game::builtin_alexscaves::handle_alexscaves_ability_packet,
+        );
+        guard.ability_handlers.insert(
+            ("dawnera".to_owned(), "*".to_owned()),
+            crate::game::builtin_dawnera::handle_dawnera_ability_packet,
+        );
         guard.mining_speed_hooks.push(artifacts_mining_speed_hook);
         guard.knockback_hooks.push(artifacts_knockback_hook);
         guard.jump_boost_hooks.push(alexsmobs_straddle_jump_hook);
+        guard.register_loot_modifier(LootModifierContract {
+            id: "alexsmobs:global_loot_modifiers",
+            priority: 10,
+            apply: apply_alexsmobs_loot_modifiers,
+        });
         guard.register_custom_recipe_type(CustomRecipeTypeContract {
             id: "ec_ad:archie_trade".to_owned(),
             category_key: "jei.category.ec_ad.archie_trade".to_owned(),
@@ -849,6 +984,14 @@ pub(in crate::game) fn ensure_builtin_contracts() {
         guard.register_custom_recipe_type(CustomRecipeTypeContract {
             id: "alexsmobs:capsid_recipes".to_owned(),
             category_key: "jei.category.alexsmobs.capsid".to_owned(),
+        });
+        guard.register_custom_recipe_type(CustomRecipeTypeContract {
+            id: "alexscaves:nuclear_furnace".to_owned(),
+            category_key: "jei.category.alexscaves.nuclear_furnace".to_owned(),
+        });
+        guard.register_custom_recipe_type(CustomRecipeTypeContract {
+            id: "alexscaves:spelunkery_table".to_owned(),
+            category_key: "jei.category.alexscaves.spelunkery_table".to_owned(),
         });
         guard.register_jei_category(CustomJeiCategory {
             id: "ec_ad:archie_trade".to_owned(),
@@ -861,6 +1004,18 @@ pub(in crate::game) fn ensure_builtin_contracts() {
             icon_id: "alexsmobs:capsid".to_owned(),
             name_key: "jei.category.alexsmobs.capsid".to_owned(),
             collector: collect_capsid_jei,
+        });
+        guard.register_jei_category(CustomJeiCategory {
+            id: "alexscaves:nuclear_furnace".to_owned(),
+            icon_id: "alexscaves:nuclear_furnace_component".to_owned(),
+            name_key: "jei.category.alexscaves.nuclear_furnace".to_owned(),
+            collector: collect_nuclear_furnace_jei,
+        });
+        guard.register_jei_category(CustomJeiCategory {
+            id: "alexscaves:spelunkery_table".to_owned(),
+            icon_id: "alexscaves:spelunkery_table".to_owned(),
+            name_key: "jei.category.alexscaves.spelunkery_table".to_owned(),
+            collector: collect_spelunkery_table_jei,
         });
     });
 }

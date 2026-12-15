@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:depth_charge"
+      "id": "alexscaves:depth_charge"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_mine_guardian.title"

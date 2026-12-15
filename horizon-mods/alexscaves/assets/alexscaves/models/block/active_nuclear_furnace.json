@@ -1,8 +1,7 @@
 {
-	"parent": "block/block",
-	"render_type": "cutout",
-	"ambientocclusion": false,
-	"textures": {
-		"particle": "alexscaves:block/nuclear_furnace_component"
-	}
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "alexscaves:block/nuclear_furnace_component",
+    "particle": "alexscaves:block/nuclear_furnace_component"
+  }
 }

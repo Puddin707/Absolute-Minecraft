@@ -7582,3 +7582,313 @@ fn all_builtin_horizon_mods_load_cleanly() {
         });
     }
 }
+
+#[test]
+#[ignore]
+fn diagnose_all_mods_runtime() {
+    use crate::hud::HudAtlas;
+    use crate::item_render::{ItemRenderer, LayerGeometry, sprite_name};
+    use horizon_assets::item_model::{DisplayContext, NoEnv};
+    use horizon_core::{geometry::Vec3, position::BlockPos};
+    use std::collections::BTreeMap;
+
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let res_root = repo_root.join(".local/horizon-client/26.3");
+    if !res_root.is_dir() {
+        eprintln!("SKIP: missing .local/horizon-client/26.3");
+        return;
+    }
+    let known = crate::mod_content::known_components(&res_root).unwrap();
+    let all_mod_ids = [
+        "alexscaves",
+        "alexsmobs",
+        "archies_dinosaurs",
+        "artifacts",
+        "carryon",
+        "curios",
+        "dawnera",
+        "enchdesc",
+        "fieldguide",
+        "jei",
+        "jei_biome",
+        "jei_enchant",
+        "jei_structures",
+        "relics",
+        "reliquified_artifacts",
+        "waystones",
+    ];
+    let mut mods = Vec::new();
+    let mut inventory = Vec::new();
+    for id in all_mod_ids {
+        let dir = repo_root.join("horizon-mods").join(id);
+        let manifest_raw = fs::read_to_string(dir.join("horizon-mod.toml")).unwrap();
+        let manifest = horizon_mod_package::Manifest::parse(&manifest_raw).unwrap();
+        let content = horizon_mod_package::Content::read_declaring(&dir, &manifest, &[])
+            .unwrap_or_else(|e| panic!("mod {id} failed read_declaring: {e}"));
+        inventory.push((manifest.id.clone(), manifest.side));
+        if let Err(e) = crate::mod_content::accept_mod(
+            &mut mods,
+            crate::mod_content::ContentMod {
+                id: manifest.id.clone(),
+                content,
+                jars: manifest.jar,
+            },
+            &known,
+        ) {
+            eprintln!("[DIAG][ACCEPT_MOD ERROR] mod {id}: {e}");
+        }
+    }
+    mods.sort_by(|a, b| a.id.cmp(&b.id));
+    let dropped = crate::mod_content::drop_dangling_remainders(&mut mods);
+    eprintln!("[DIAG] Loaded {} mods, dropped={:?}", mods.len(), dropped);
+
+    let tmp = std::env::temp_dir().join(format!("horizon-diag-all-mods-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let scratch_root = tmp.join("root");
+    let jar_store = tmp.join("jars");
+    let cache_dir = tmp.join("cache");
+    fs::create_dir_all(&scratch_root).unwrap();
+    fs::create_dir_all(&jar_store).unwrap();
+    fs::create_dir_all(&cache_dir).unwrap();
+
+    let enabled = horizon_mod_package::enabled::EnabledMods::new(inventory);
+    crate::mod_content::build(&res_root, &jar_store, &mods, &scratch_root, &enabled)
+        .unwrap_or_else(|e| panic!("mod_content::build failed: {e}"));
+    let resolved = crate::mod_content::resolved_resources(
+        &res_root,
+        scratch_root.clone(),
+        &jar_store,
+        &mods,
+        cache_dir,
+    )
+    .unwrap_or_else(|e| panic!("resolved_resources failed: {e}"));
+
+    eprintln!("[DIAG] Building HudAtlas...");
+    let atlas = HudAtlas::build_over_with_image(resolved.source(), resolved.source(), false)
+        .unwrap_or_else(|e| panic!("HudAtlas failed: {e}"));
+    eprintln!("[DIAG] HudAtlas packed {} sprites", atlas.sprites.len());
+
+    eprintln!("[DIAG] Loading Assets & RenderAssets...");
+    let assets = Assets::load(&scratch_root).unwrap_or_else(|e| panic!("Assets::load failed: {e}"));
+    let render = crate::assets::RenderAssets::load(&resolved, &assets)
+        .unwrap_or_else(|e| panic!("RenderAssets::load failed: {e}"));
+
+    let item_data = crate::test_resources::item_data(&scratch_root, DataLoadOrigin::ClientPreload)
+        .unwrap_or_else(|e| panic!("ItemData::load failed: {e}"));
+    let item_renderer =
+        ItemRenderer::load_with_library(&resolved, render.model_library.clone(), &item_data)
+            .unwrap_or_else(|e| panic!("ItemRenderer failed: {e}"));
+
+    // 0. Check Curios slot icons and key GUI sprites in HudAtlas
+    eprintln!("\n=== [DIAG 0] CURIOS & GUI SPRITES IN HUD ATLAS ===");
+    for key in [
+        "curios:gui/sprites/slot/empty_head_slot",
+        "curios:gui/sprites/slot/empty_necklace_slot",
+        "curios:gui/sprites/slot/empty_back_slot",
+        "curios:gui/sprites/slot/empty_hands_slot",
+        "curios:gui/sprites/slot/empty_feet_slot",
+        "curios:slot/empty_head_slot",
+        "artifacts:entity/wearable/anglers_hat",
+        "artifacts:entity/wearable/aqua_dashers",
+        "artifacts:entity/wearable/bunny_hoppers",
+        "artifacts:entity/wearable/onion_ring/onion_ring_wide",
+        "relics:item/model/chef_hat",
+        "relics:item/model/springy_boot",
+        "ec_ad:gui/sprites/gui/back",
+        "waystones:gui/sprites/waystone_selection/sort_name",
+    ] {
+        eprintln!("  atlas.sprites.contains({key:?}) = {}", atlas.sprites.contains_key(key));
+    }
+
+    // 1. Check ALL placed mod blocks (default state)
+    let mut bad_placed: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut placed_total: BTreeMap<String, usize> = BTreeMap::new();
+    for m in &mods {
+        for b in &m.content.blocks {
+            let ns = b.id.split(':').next().unwrap_or("?").to_owned();
+            *placed_total.entry(ns.clone()).or_default() += 1;
+            let Some(state) = assets.registry.default_state(&b.id) else {
+                bad_placed.entry(ns).or_default().push(format!("{} (no default_state)", b.id));
+                continue;
+            };
+            match render.model_catalog.collect(state, BlockPos::new(0, 64, 0)) {
+                Ok(models) if models.is_empty() => {
+                    bad_placed.entry(ns).or_default().push(format!("{} (empty models)", b.id));
+                }
+                Ok(models) => {
+                    let mut bad = false;
+                    let mut why = String::new();
+                    for (v, bm) in &models {
+                        if v.model.contains("missing") || bm.faces.is_empty() {
+                            bad = true;
+                            why = format!("variant={} faces={}", v.model, bm.faces.len());
+                            break;
+                        }
+                        for f in &bm.faces {
+                            if f.layer == 0 {
+                                bad = true;
+                                why = format!("missing sprite layer=0 variant={}", v.model);
+                                break;
+                            }
+                        }
+                        if bad {
+                            break;
+                        }
+                    }
+                    if bad {
+                        bad_placed.entry(ns).or_default().push(format!("{} ({why})", b.id));
+                    }
+                }
+                Err(e) => {
+                    bad_placed.entry(ns).or_default().push(format!("{} (err: {e})", b.id));
+                }
+            }
+        }
+    }
+    eprintln!("\n=== [DIAG 1] PLACED BLOCKS (RenderAssets) ===");
+    for (ns, tot) in &placed_total {
+        let bad = bad_placed.get(ns).map_or(0, Vec::len);
+        eprintln!("  {ns:20}: total={tot:3} | BROKEN={bad:3}");
+        if let Some(list) = bad_placed.get(ns) {
+            for s in list.iter().take(12) {
+                eprintln!("    [BLOCK BROKEN] {s}");
+            }
+        }
+    }
+
+    // 2. Check ALL mod items & block-items in ItemRenderer + HudAtlas
+    let mut bad_items: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut item_total: BTreeMap<String, usize> = BTreeMap::new();
+    for m in &mods {
+        let mut all_ids: Vec<(String, bool)> = Vec::new();
+        for b in &m.content.blocks {
+            if b.item {
+                all_ids.push((b.id.clone(), true));
+            }
+        }
+        for i in &m.content.items {
+            all_ids.push((i.id.clone(), false));
+        }
+        for (id, is_block) in all_ids {
+            let ns = id.split(':').next().unwrap_or("?").to_owned();
+            *item_total.entry(ns.clone()).or_default() += 1;
+            let stack = crate::items::ItemStack::new(&id, 1);
+            let view = crate::item_render::stack_view(&stack);
+            let state = item_renderer.resolve(&view, DisplayContext::Gui, None, None, 0, &NoEnv);
+            let kind_tag = if is_block { "BLOCK_ITEM" } else { "ITEM" };
+            if state.layers.is_empty() {
+                bad_items
+                    .entry(ns)
+                    .or_default()
+                    .push(format!("{id} [{kind_tag}] (0 layers!)"));
+                continue;
+            }
+            let mut issue = None;
+            for layer in &state.layers {
+                match &layer.geometry {
+                    LayerGeometry::Quads(baked) => {
+                        if baked.quads.is_empty() {
+                            issue = Some("0 quads".to_owned());
+                            break;
+                        }
+                        if baked.particle.sprite.contains("missing") {
+                            issue = Some(format!("missing particle={}", baked.particle.sprite));
+                            break;
+                        }
+                        for q in &baked.quads {
+                            let sp = sprite_name(&q.material.sprite);
+                            if sp.contains("missing") {
+                                issue = Some(format!("missing quad sprite={sp}"));
+                                break;
+                            }
+                            if !atlas.sprites.contains_key(sp) {
+                                issue = Some(format!("NOT IN HUD ATLAS: {sp}"));
+                                break;
+                            }
+                        }
+                        if issue.is_some() {
+                            break;
+                        }
+                    }
+                    LayerGeometry::Special { .. } => {}
+                }
+            }
+            if let Some(why) = issue {
+                bad_items
+                    .entry(ns)
+                    .or_default()
+                    .push(format!("{id} [{kind_tag}] ({why})"));
+            }
+        }
+    }
+    eprintln!("\n=== [DIAG 2] ITEMS & BLOCK ITEMS (ItemRenderer + HudAtlas) ===");
+    for (ns, tot) in &item_total {
+        let bad = bad_items.get(ns).map_or(0, Vec::len);
+        eprintln!("  {ns:20}: total={tot:3} | BROKEN={bad:3}");
+        if let Some(list) = bad_items.get(ns) {
+            for s in list.iter().take(20) {
+                eprintln!("    [ITEM BROKEN] {s}");
+            }
+        }
+    }
+
+    // 3. Check ALL mod entities (citadel::body, citadel::model, polygon count, HudAtlas texture)
+    crate::mobs::citadel::astemir::sync_resource_source(resolved.source());
+    let mob_types = crate::mobs::MobTypes::load(&scratch_root)
+        .unwrap_or_else(|e| panic!("MobTypes::load failed: {e}"));
+    fn count_polys(p: &crate::mobs::Part) -> usize {
+        p.polygons.len() + p.children.iter().map(count_polys).sum::<usize>()
+    }
+    let mut bad_mobs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut mob_total: BTreeMap<String, usize> = BTreeMap::new();
+    for (id, kind) in mob_types.types.iter() {
+        if id.starts_with("minecraft:") {
+            continue;
+        }
+        let ns = id.split(':').next().unwrap_or("?").to_owned();
+        *mob_total.entry(ns.clone()).or_default() += 1;
+        let m = crate::mobs::Mob::new(1, std::sync::Arc::new(kind.clone()), Vec3::ZERO, 0.0);
+        let Some((model_key, tex)) = crate::mobs::citadel::body(&m) else {
+            bad_mobs
+                .entry(ns)
+                .or_default()
+                .push(format!("{id} (citadel::body == None -> vanilla {:?})", m.species()));
+            continue;
+        };
+        let model = model_key
+            .strip_suffix("#main")
+            .and_then(crate::mobs::citadel::model)
+            .or_else(|| crate::mobs::citadel::model(id));
+        let Some(part) = model else {
+            bad_mobs
+                .entry(ns)
+                .or_default()
+                .push(format!("{id} (citadel::model == None for key={model_key} -> vanilla {:?})", m.species()));
+            continue;
+        };
+        let polys = count_polys(&part);
+        let tex_name = tex.strip_prefix("minecraft:").unwrap_or(tex);
+        let in_atlas = atlas.sprites.contains_key(tex_name);
+        if !in_atlas || (polys == 0 && !matches!(id.as_str(), "dawnera:falling_tree")) {
+            bad_mobs.entry(ns).or_default().push(format!(
+                "{id} (polys={polys}, tex={tex}, in_atlas={in_atlas})"
+            ));
+        }
+    }
+    eprintln!("\n=== [DIAG 3] MOD ENTITIES (citadel::body + model + HudAtlas) ===");
+    for (ns, tot) in &mob_total {
+        let bad = bad_mobs.get(ns).map_or(0, Vec::len);
+        eprintln!("  {ns:20}: total={tot:3} | BROKEN={bad:3}");
+        if let Some(list) = bad_mobs.get(ns) {
+            for s in list.iter().take(20) {
+                eprintln!("    [MOB BROKEN] {s}");
+            }
+        }
+    }
+
+    let _ = fs::remove_dir_all(&tmp);
+}

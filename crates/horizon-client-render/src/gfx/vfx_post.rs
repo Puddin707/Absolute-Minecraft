@@ -9,11 +9,51 @@
 
 use super::{BLOOM_ENTITY, Vertex};
 use glam::{DVec3, Mat4};
+use std::sync::{Mutex, OnceLock};
 
 /// HDR float format for bloom pyramid (`docs/hdr-passes.md` Rule 1: keep light above 1.0).
 const BLOOM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Maximum concurrent 3D shockwaves rendered per frame.
 pub const MAX_SHOCKWAVES: usize = 4;
+
+/// Active full-screen HDR post-processing intensities (`ACInternalShaders`, `ClientProxy` post
+/// chains: `irradiated`, `sugar_rush`, `darkness_incarnate` / Watcher blur, `deepsight`, `sepia`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScreenPostEffect {
+    pub irradiated: f32,
+    pub sugar_rush: f32,
+    pub darkness_incarnate: f32,
+    pub deepsight: f32,
+    pub sepia: f32,
+    pub time_sec: f32,
+}
+
+impl ScreenPostEffect {
+    #[inline]
+    pub fn is_active(&self) -> bool {
+        self.irradiated > 0.005
+            || self.sugar_rush > 0.005
+            || self.darkness_incarnate > 0.005
+            || self.deepsight > 0.005
+            || self.sepia > 0.005
+    }
+}
+
+static SCREEN_POST_EFFECT: OnceLock<Mutex<ScreenPostEffect>> = OnceLock::new();
+
+pub fn set_screen_post_effect(fx: ScreenPostEffect) {
+    let lock = SCREEN_POST_EFFECT.get_or_init(|| Mutex::new(ScreenPostEffect::default()));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = fx;
+    }
+}
+
+pub(super) fn current_screen_post_effect() -> ScreenPostEffect {
+    SCREEN_POST_EFFECT
+        .get()
+        .and_then(|l| l.lock().ok().map(|g| *g))
+        .unwrap_or_default()
+}
 
 /// One active 3D world-space shockwave distortion (`SculksaurEffects.explosionFinalEvent`).
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +79,8 @@ struct ShockwaveUniform {
     params: [[f32; 4]; MAX_SHOCKWAVES],
     colors: [[f32; 4]; MAX_SHOCKWAVES],
     info: [f32; 4],
+    screen_fx: [f32; 4],
+    screen_fx2: [f32; 4],
 }
 
 struct BloomTargets {
@@ -80,6 +122,7 @@ pub(super) struct VfxPost {
     bloom_no_room: Option<[u32; 2]>,
     shockwave_target: Option<ShockwaveTarget>,
     shockwave_no_room: Option<[u32; 2]>,
+    has_active_shockwaves: bool,
 }
 
 impl VfxPost {
@@ -315,6 +358,7 @@ impl VfxPost {
             bloom_no_room: None,
             shockwave_target: None,
             shockwave_no_room: None,
+            has_active_shockwaves: false,
         }
     }
 
@@ -327,8 +371,14 @@ impl VfxPost {
         })
     }
 
+    /// Whether world-space bloom or 3D shockwaves need the full world depth buffer intact
+    /// (i.e. before the first-person hand pass clears depth).
+    pub(super) fn needs_world_depth(&self) -> bool {
+        self.world_bloom_quads > 0 || self.has_active_shockwaves
+    }
+
     /// Scans `entities`, `additive`, and `hand` for `BLOOM_ENTITY` quads, uploads them, and
-    /// prepares GPU targets only when bloom or shockwaves are active this frame.
+    /// prepares GPU targets only when bloom, shockwaves, or screen post effects are active.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare(
         &mut self,
@@ -339,6 +389,7 @@ impl VfxPost {
         additive: &[Vertex],
         hand: &[Vertex],
         shockwaves: &[Shockwave],
+        screen_fx: ScreenPostEffect,
         size: [u32; 2],
         target_format: wgpu::TextureFormat,
     ) {
@@ -400,7 +451,8 @@ impl VfxPost {
             }
         }
 
-        if shockwaves.is_empty() {
+        self.has_active_shockwaves = !shockwaves.is_empty();
+        if shockwaves.is_empty() && !screen_fx.is_active() {
             self.shockwave_target = None;
             self.shockwave_no_room = None;
         } else if !self
@@ -518,6 +570,7 @@ impl VfxPost {
         camera: DVec3,
         world_view_proj: Mat4,
         shockwaves: &[Shockwave],
+        screen_fx: ScreenPostEffect,
         size: [u32; 2],
     ) {
         // 1. World emissive BloomPass (Sculksaur, Obsidiceratops, DinoEgg, 3P ScorchingHorn).
@@ -536,8 +589,8 @@ impl VfxPost {
             );
         }
 
-        // 2. 3D world-space Shockwave distortion (`SculksaurEffects.explosionFinalEvent`).
-        if !shockwaves.is_empty()
+        // 2. 3D world-space Shockwave distortion + HDR ScreenPostEffect (`ACInternalShaders` / `ClientProxy`).
+        if (!shockwaves.is_empty() || screen_fx.is_active())
             && target_texture
                 .usage()
                 .contains(wgpu::TextureUsages::COPY_SRC)
@@ -563,6 +616,18 @@ impl VfxPost {
                     count as f32,
                     if depth.is_some() { 1.0 } else { 0.0 },
                     size[0].max(1) as f32 / size[1].max(1) as f32,
+                    0.0,
+                ],
+                screen_fx: [
+                    screen_fx.irradiated.clamp(0.0, 1.0),
+                    screen_fx.sugar_rush.clamp(0.0, 1.0),
+                    screen_fx.darkness_incarnate.clamp(0.0, 1.0),
+                    screen_fx.deepsight.clamp(0.0, 1.0),
+                ],
+                screen_fx2: [
+                    screen_fx.sepia.clamp(0.0, 1.0),
+                    screen_fx.time_sec,
+                    0.0,
                     0.0,
                 ],
             };

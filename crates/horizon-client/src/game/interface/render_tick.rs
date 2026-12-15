@@ -231,12 +231,105 @@ impl Game<'_> {
             fog.render_distance_start = -8.0;
             fog.render_distance_end = far;
         }
+        // Alex's Caves `ClientEvents`: acid / purple_soda submersion fog, deepsight clarity,
+        // and subterranean 6-cave-biome atmospheric fog palette.
+        if self.title.is_none() {
+            let cam_state = self.world.block(
+                camera.x.floor() as i32,
+                camera.y.floor() as i32,
+                camera.z.floor() as i32,
+            );
+            let cam_block = self.res.facts().get(cam_state).name.clone();
+            if &*cam_block == "alexscaves:acid" {
+                fog.color = [0.24, 0.72, 0.14, 1.0];
+                fog.environmental_start = 0.0;
+                fog.environmental_end = 10.0;
+                fog.render_distance_start = 0.0;
+                fog.render_distance_end = 12.0;
+            } else if &*cam_block == "alexscaves:purple_soda" {
+                fog.color = [0.58, 0.18, 0.72, 1.0];
+                fog.environmental_start = 0.0;
+                fog.environmental_end = 14.0;
+                fog.render_distance_start = 0.0;
+                fog.render_distance_end = 16.0;
+            } else {
+                if fog_type == FogType::Water
+                    && self.potions.effects.get("alexscaves:deepsight").is_some()
+                {
+                    fog.environmental_end = (fog.environmental_end * 3.2).max(48.0);
+                    fog.render_distance_end = (fog.render_distance_end * 3.2).max(48.0);
+                }
+                if self.dim == crate::game::Dim::Overworld
+                    && let Some((kind, blend)) =
+                        crate::game::builtin_alexscaves::worldgen::cave_biome_at_pos(
+                            self.level.seed,
+                            at,
+                        )
+                {
+                    let (target_rgb, dist_scale) = kind.fog_palette();
+                    let t = (blend * 0.85).clamp(0.0, 0.85);
+                    fog.color[0] += (target_rgb[0] - fog.color[0]) * t;
+                    fog.color[1] += (target_rgb[1] - fog.color[1]) * t;
+                    fog.color[2] += (target_rgb[2] - fog.color[2]) * t;
+                    let s = 1.0 - (1.0 - dist_scale) * t;
+                    fog.environmental_end = (fog.environmental_end * s).max(16.0);
+                    fog.render_distance_end = (fog.render_distance_end * s).max(16.0);
+                }
+            }
+        }
         if self.title.is_none() {
             fog.color =
                 self.native_fog_color_now(self.clock.fraction() as f32, at, fog_type, fog.color);
             fog = self.native_fog_now(self.clock.fraction() as f32, at, fog_type, fog);
         }
         fog
+    }
+    /// Computes active HDR screen post-processing intensities (`ACInternalShaders` / `ClientProxy`)
+    /// from player status effects, nearby horror bosses (`watcher`/`forsaken`), and book UIs.
+    pub(in crate::game) fn collect_mod_screen_post_effect(
+        &self,
+        alpha: f64,
+    ) -> horizon_client::gfx::ScreenPostEffect {
+        let mut fx = horizon_client::gfx::ScreenPostEffect {
+            time_sec: ((self.world.game_time as f64 + alpha) * 0.05) as f32,
+            ..Default::default()
+        };
+        if let Some(ir) = self.potions.effects.get("alexscaves:irradiated") {
+            let amp = (ir.amplifier as f32 + 1.0).clamp(1.0, 5.0);
+            fx.irradiated = (0.35 + amp * 0.14).clamp(0.0, 0.95);
+        } else if self.alexscaves.irradiated_ticks > 0 {
+            fx.irradiated = (self.alexscaves.irradiated_ticks as f32 / 80.0).clamp(0.0, 0.65);
+        }
+        if self.potions.effects.get("alexscaves:sugar_rush").is_some() {
+            fx.sugar_rush = 0.72;
+        }
+        if self.potions.effects.get("alexscaves:darkness_incarnate").is_some() {
+            fx.darkness_incarnate = 0.85;
+        } else if let Some(p) = self.player.as_ref() {
+            // Watcher / Forsaken proximity screen dread blur (`WatcherRenderer` / `ForsakenEntity`)
+            let mut closest = 22.0f64;
+            for m in &self.mobs {
+                if !m.alive() || m.removed {
+                    continue;
+                }
+                if matches!(&*m.kind.id, "alexscaves:watcher" | "alexscaves:forsaken") {
+                    let d = m.distance_sqr(p.position).sqrt();
+                    if d < closest {
+                        closest = d;
+                    }
+                }
+            }
+            if closest < 22.0 {
+                fx.darkness_incarnate = ((22.0 - closest) / 22.0) as f32 * 0.65;
+            }
+        }
+        if self.potions.effects.get("alexscaves:deepsight").is_some() {
+            fx.deepsight = 0.65;
+        }
+        if matches!(self.book, Some(crate::game::books::BookScreen::AnimalDictionary(_))) {
+            fx.sepia = 0.42;
+        }
+        fx
     }
     fn native_fog_color_now(
         &self,
@@ -289,7 +382,7 @@ impl Game<'_> {
     /// `GameRenderer.nightVisionScale`, but not while Darkness is on.
     fn fog_night_vision(&self) -> f32 {
         let partial = self.clock.fraction() as f32;
-        match self.potions.effects.get("night_vision") {
+        let base = match self.potions.effects.get("night_vision") {
             Some(e) if self.potions.effects.get("darkness").is_none() => {
                 // MobEffectInstance.endsWithin(200); -1 is infinite.
                 if e.duration < 0 || e.duration > 200 {
@@ -299,7 +392,8 @@ impl Game<'_> {
                 }
             }
             _ => 0.0,
-        }
+        };
+        self.artifacts_night_vision_scale(base)
     }
     /// `ClientLevelData.isFlat`: on the server thread, the world-wide flag.
     fn level_flat(&self) -> bool {

@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexsmobs:tab_icon",
-      "nbt": "{DisplayEntityType:\"alexsmobs:mantis_shrimp\"}"
+      "id": "alexsmobs:tab_icon"
     },
     "title": {
       "translate": "advancements.alexsmobs.tame_mantis_shrimp.title"

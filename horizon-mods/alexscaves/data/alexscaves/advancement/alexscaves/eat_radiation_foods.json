@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:slam"
+      "id": "alexscaves:slam"
     },
     "title": {
       "translate": "advancements.alexscaves.eat_radiation_foods.title"
@@ -17,9 +17,7 @@
       "trigger": "minecraft:consume_item",
       "conditions": {
         "item": {
-          "items": [
-            "alexscaves:spelunkie"
-          ]
+          "items": "alexscaves:spelunkie"
         }
       }
     },
@@ -27,9 +25,7 @@
       "trigger": "minecraft:consume_item",
       "conditions": {
         "item": {
-          "items": [
-            "alexscaves:slam"
-          ]
+          "items": "alexscaves:slam"
         }
       }
     },
@@ -37,9 +33,7 @@
       "trigger": "minecraft:consume_item",
       "conditions": {
         "item": {
-          "items": [
-            "alexscaves:green_soylent"
-          ]
+          "items": "alexscaves:green_soylent"
         }
       }
     }

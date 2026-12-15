@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:submarine"
+      "id": "alexscaves:submarine"
     },
     "title": {
       "translate": "advancements.alexscaves.ride_submarine.title"

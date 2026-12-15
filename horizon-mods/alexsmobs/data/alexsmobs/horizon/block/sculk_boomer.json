@@ -1,4 +1,16 @@
 {
   "template": "minecraft:stone",
-  "properties": {}
+  "properties": {},
+  "state_properties": {
+    "open": {
+      "type": "boolean"
+    },
+    "powered": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "open": "false",
+    "powered": "false"
+  }
 }

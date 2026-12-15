@@ -1,3 +1,16 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "state_properties": {
+    "hatch": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2"
+      ]
+    }
+  },
+  "default_state": {
+    "hatch": "0"
+  }
 }

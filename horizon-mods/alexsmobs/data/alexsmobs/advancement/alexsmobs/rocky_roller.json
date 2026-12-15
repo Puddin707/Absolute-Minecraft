@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexsmobs:tab_icon",
-      "nbt": "{DisplayEntityType:\"alexsmobs:rocky_roller\"}"
+      "id": "alexsmobs:tab_icon"
     },
     "title": {
       "translate": "advancements.alexsmobs.rocky_roller.title"

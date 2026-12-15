@@ -1,0 +1,7 @@
+{
+  "sources": [
+    { "type": "directory", "source": "abilities", "prefix": "abilities/" },
+    { "type": "directory", "source": "entities", "prefix": "entities/" },
+    { "type": "directory", "source": "entity", "prefix": "entity/" }
+  ]
+}

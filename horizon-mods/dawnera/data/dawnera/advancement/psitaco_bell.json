@@ -16,7 +16,7 @@
     "frame": "task",
     "hidden": false,
     "icon": {
-      "item": "dawnera:psittaco"
+      "id": "dawnera:psittaco"
     },
     "show_toast": true,
     "title": {

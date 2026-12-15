@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:heavy_bone"
+      "id": "alexscaves:heavy_bone"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_big_dinosaur.title"

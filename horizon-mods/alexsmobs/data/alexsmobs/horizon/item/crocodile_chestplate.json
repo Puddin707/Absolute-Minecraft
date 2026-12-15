@@ -1,3 +1,30 @@
 {
-  "template": "minecraft:stick"
+  "template": "minecraft:iron_chestplate",
+  "components": {
+    "minecraft:max_damage": 352,
+    "minecraft:enchantable": {
+      "value": 25
+    },
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "alexsmobs:crocodile_chestplate",
+      "equip_sound": "minecraft:item.armor.equip_turtle"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:armor.chestplate",
+        "type": "minecraft:armor",
+        "amount": 7.0,
+        "operation": "add_value",
+        "slot": "chest"
+      },
+      {
+        "id": "minecraft:armor.chestplate.toughness",
+        "type": "minecraft:armor_toughness",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "chest"
+      }
+    ]
+  }
 }

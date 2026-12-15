@@ -1,3 +1,4 @@
 {
-  "template": "minecraft:stick"
+  "template": "minecraft:lava_bucket",
+  "max_stack_size": 1
 }

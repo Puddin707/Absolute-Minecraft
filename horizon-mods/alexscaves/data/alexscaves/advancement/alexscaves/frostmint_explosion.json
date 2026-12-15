@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:frostmint"
+      "id": "alexscaves:frostmint"
     },
     "title": {
       "translate": "advancements.alexscaves.frostmint_explosion.title"

@@ -11,17 +11,26 @@ impl Game<'_> {
         explosion: Option<f32>,
         drops: &mut Vec<ItemStack>,
     ) {
-        if !mod_api::__private::listened(mod_api::HookId::LootDrops) {
-            return;
-        }
-        let Ok(snapshot) = tool.try_into_api() else {
-            return;
-        };
         let items = match &self.world_tables {
             Some(tables) => &tables.items,
             None => self.res.items(),
         };
         let table = items.block_loot_table(self.pack.assets.registry, state);
+        if let Some(table_id) = table.as_deref() {
+            let seed = self.world.game_time as u64
+                ^ (pos[0] as u64).wrapping_mul(0x9E37_79B9)
+                ^ (pos[2] as u64).wrapping_mul(0xBF58_476D);
+            let mut rng = horizon_core::random::LegacyRandom::new(seed as i64);
+            crate::game::mod_contracts::run_loot_modifiers(self, table_id, drops, &mut rng);
+        }
+        self.apply_artifacts_block_drops(state, tool, drops);
+        if !mod_api::__private::listened(mod_api::HookId::LootDrops) {
+            drops.retain(|stack| stack.count > 0 && &*stack.item != "minecraft:air");
+            return;
+        }
+        let Ok(snapshot) = tool.try_into_api() else {
+            return;
+        };
         let Ok(state) = state.try_into_api() else {
             return;
         };
@@ -54,7 +63,15 @@ impl Game<'_> {
         tool: Option<&ItemStack>,
         drops: &mut Vec<ItemStack>,
     ) {
+        if !table.is_empty() {
+            let seed = self.world.game_time as u64
+                ^ (origin[0].to_bits()).wrapping_mul(0x9E37_79B9)
+                ^ (origin[2].to_bits()).wrapping_mul(0xBF58_476D);
+            let mut rng = horizon_core::random::LegacyRandom::new(seed as i64);
+            crate::game::mod_contracts::run_loot_modifiers(self, table, drops, &mut rng);
+        }
         if !mod_api::__private::listened(mod_api::HookId::LootDrops) {
+            drops.retain(|stack| stack.count > 0 && &*stack.item != "minecraft:air");
             return;
         }
         let Ok(snapshot) = tool.try_into_api() else {

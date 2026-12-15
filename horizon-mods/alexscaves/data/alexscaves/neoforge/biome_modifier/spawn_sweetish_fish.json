@@ -1,0 +1,15 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:cherry_grove",
+    "minecraft:flower_forest",
+    "minecraft:meadow",
+    "minecraft:mushroom_fields"
+  ],
+  "spawners": {
+    "type": "alexscaves:sweetish_fish",
+    "weight": 22,
+    "minCount": 2,
+    "maxCount": 5
+  }
+}

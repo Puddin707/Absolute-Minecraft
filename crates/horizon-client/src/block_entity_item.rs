@@ -68,10 +68,29 @@ fn egg_op_only(id: &str) -> bool {
     )
 }
 
+/// Maps a vanilla or modded spawn egg item id (`<ns>:<mob>_spawn_egg` or `<ns>:spawn_egg_<mob>`)
+/// to the entity type id it spawns.
+pub fn spawn_egg_entity_id(item: &str) -> Option<String> {
+    if item == "alexsmobs:spawn_egg_centipede" {
+        return Some("alexsmobs:centipede_head".to_owned());
+    }
+    if let Some((ns, path)) = item.split_once(':') {
+        if let Some(mob) = path.strip_suffix("_spawn_egg") {
+            return Some(format!("{ns}:{mob}"));
+        }
+        if let Some(mob) = path.strip_prefix("spawn_egg_") {
+            return Some(format!("{ns}:{mob}"));
+        }
+        return None;
+    }
+    item.strip_suffix("_spawn_egg")
+        .map(|mob| format!("minecraft:{mob}"))
+}
+
 /// `SpawnEggItem.shouldPrintOpWarning` for a player with game master
 /// permission: a spawn egg carries data of an op-only entity type.
 pub fn spawn_egg_op_warning(stack: &crate::items::ItemStack) -> bool {
-    stack.item.ends_with("_spawn_egg")
+    spawn_egg_entity_id(&stack.item).is_some()
         && matches!(
             stack
                 .data()
@@ -95,10 +114,14 @@ pub fn spawn_egg_on_spawner(
     };
     let id = match data.and_then(|c| c.get(&JavaString::from("id"))) {
         Some(Tag::String(id)) => id.to_string_lossy(),
-        _ => {
+        _ => spawn_egg_entity_id(&stack.item).unwrap_or_else(|| {
             let kind = stack.item.trim_end_matches("_spawn_egg");
-            format!("minecraft:{}", kind.trim_start_matches("minecraft:"))
-        }
+            if kind.contains(':') {
+                kind.to_owned()
+            } else {
+                format!("minecraft:{kind}")
+            }
+        }),
     };
     (id, data.filter(|_| op).cloned())
 }

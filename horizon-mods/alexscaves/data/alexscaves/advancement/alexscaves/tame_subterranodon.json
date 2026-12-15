@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:subterranodon_egg"
+      "id": "alexscaves:subterranodon_egg"
     },
     "title": {
       "translate": "advancements.alexscaves.tame_subterranodon.title"

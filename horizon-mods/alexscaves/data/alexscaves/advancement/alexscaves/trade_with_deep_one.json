@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/deep_one_1.png\"}"
+      "id": "alexscaves:sea_glass_shards"
     },
     "title": {
       "translate": "advancements.alexscaves.trade_with_deep_one.title"

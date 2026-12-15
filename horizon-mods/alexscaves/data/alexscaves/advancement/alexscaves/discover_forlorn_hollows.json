@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/forlorn_hollows.png\"}"
+      "id": "alexscaves:guanostone"
     },
     "title": {
       "translate": "advancements.alexscaves.discover_forlorn_hollows.title"

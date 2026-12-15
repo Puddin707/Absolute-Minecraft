@@ -433,7 +433,89 @@ fn alexs_mobs_placement_check(
                     || level.block_tag("minecraft:terracotta", below_name))
         }
         "alexsmobs:crow" | "alexsmobs:bald_eagle" => vanilla && raw_brightness > 8,
+        "alexsmobs:catfish"
+        | "alexsmobs:comb_jelly"
+        | "alexsmobs:devils_hole_pupfish"
+        | "alexsmobs:flying_fish"
+        | "alexsmobs:frilled_shark"
+        | "alexsmobs:giant_squid"
+        | "alexsmobs:hammerhead_shark"
+        | "alexsmobs:lobster"
+        | "alexsmobs:mantis_shrimp"
+        | "alexsmobs:mimic_octopus"
+        | "alexsmobs:orca"
+        | "alexsmobs:cachalot_whale"
+        | "alexsmobs:triops" => {
+            facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
+        }
         _ => vanilla,
+    }
+}
+
+fn dawnera_placement_check(
+    level: &Level<'_, &Game<'_>>,
+    entity: &str,
+    at: [i32; 3],
+    vanilla: bool,
+) -> bool {
+    let [x, y, z] = at;
+    let facts = level.facts();
+    match entity {
+        "dawnera:aegirocassis"
+        | "dawnera:alligator_gar"
+        | "dawnera:coelacanth"
+        | "dawnera:dunkleosteus"
+        | "dawnera:mixosaurus"
+        | "dawnera:sabertooth_salmon"
+        | "dawnera:sachicasaurus"
+        | "dawnera:sturgeon" => {
+            facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
+        }
+        _ => vanilla,
+    }
+}
+
+fn alexscaves_placement_check(
+    level: &Level<'_, &Game<'_>>,
+    entity: &str,
+    at: [i32; 3],
+    vanilla: bool,
+) -> bool {
+    let [x, y, z] = at;
+    let facts = level.facts();
+    let below_facts = facts.get(level.state(x, y - 1, z));
+    let can_see_sky = y >= level.world_surface(x, z);
+    match entity {
+        "alexscaves:lanternfish"
+        | "alexscaves:radgill"
+        | "alexscaves:sweetish_fish"
+        | "alexscaves:tripodfish"
+        | "alexscaves:sea_pig"
+        | "alexscaves:gossamer_worm"
+        | "alexscaves:hullbreaker"
+        | "alexscaves:deep_one"
+        | "alexscaves:deep_one_knight"
+        | "alexscaves:deep_one_mage"
+        | "alexscaves:mine_guardian" => {
+            facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
+        }
+        "alexscaves:teletor"
+        | "alexscaves:magnetron"
+        | "alexscaves:boundroid"
+        | "alexscaves:ferrouslime"
+        | "alexscaves:notor"
+        | "alexscaves:nucleeper"
+        | "alexscaves:brainiac"
+        | "alexscaves:gammaroach"
+        | "alexscaves:raycat"
+        | "alexscaves:tremorzilla"
+        | "alexscaves:gloomoth"
+        | "alexscaves:underzealot"
+        | "alexscaves:watcher"
+        | "alexscaves:corrodent"
+        | "alexscaves:vesper"
+        | "alexscaves:forsaken" => !can_see_sky && y < 56 && below_facts.can_occlude,
+        _ => below_facts.can_occlude || vanilla,
     }
 }
 
@@ -484,6 +566,10 @@ impl LevelHost for &Game<'_> {
             alexs_mobs_placement_check(level, entity, at, vanilla)
         } else if entity.starts_with("ec_ad:") {
             ec_ad_placement_check(level, entity, at, vanilla)
+        } else if entity.starts_with("dawnera:") {
+            dawnera_placement_check(level, entity, at, vanilla)
+        } else if entity.starts_with("alexscaves:") {
+            alexscaves_placement_check(level, entity, at, vanilla)
         } else {
             vanilla
         };

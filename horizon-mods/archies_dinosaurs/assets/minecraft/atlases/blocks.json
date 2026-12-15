@@ -4,6 +4,11 @@
       "type": "minecraft:directory",
       "source": "attachable",
       "prefix": "attachable/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "entity",
+      "prefix": "entity/"
     }
   ]
 }

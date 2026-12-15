@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:sharpened_candy_cane"
+      "id": "alexscaves:sharpened_candy_cane"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_caniac.title"

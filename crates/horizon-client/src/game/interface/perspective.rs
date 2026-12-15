@@ -695,7 +695,7 @@ impl Game<'_> {
                 Some((dino_id << 4) | state)
             })
             .unwrap_or(0);
-        let attachable_pose = if let Some((_, ticks, _)) =
+        let attachable_pose = if let Some((_, _, ticks, _)) =
             self.archies_dinosaurs.attachable_action.as_ref()
         {
             100 + i32::from((*ticks).min(99))

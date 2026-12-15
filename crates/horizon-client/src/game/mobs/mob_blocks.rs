@@ -685,6 +685,7 @@ impl Game<'_> {
                     } else {
                         0.0
                     },
+                    action_kind: astemir::AttachableActionKind::None,
                     sliding: mob.extra.ints[7] == 2,
                     sneaking: mob.extra.crouching,
                     head_pitch: st.x_rot,

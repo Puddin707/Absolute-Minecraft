@@ -1,3 +1,23 @@
 {
-  "template": "minecraft:stick"
+  "template": "minecraft:iron_boots",
+  "components": {
+    "minecraft:max_damage": 208,
+    "minecraft:enchantable": {
+      "value": 12
+    },
+    "minecraft:equippable": {
+      "slot": "feet",
+      "asset_id": "alexscaves:hazmat_boots",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:armor.boots",
+        "type": "minecraft:armor",
+        "amount": 2.0,
+        "operation": "add_value",
+        "slot": "feet"
+      }
+    ]
+  }
 }

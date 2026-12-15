@@ -1,4 +1,22 @@
 {
   "template": "minecraft:stone",
-  "properties": {}
+  "properties": {},
+  "state_properties": {
+    "contents": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    "hanging": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "contents": "0",
+    "hanging": "false"
+  }
 }

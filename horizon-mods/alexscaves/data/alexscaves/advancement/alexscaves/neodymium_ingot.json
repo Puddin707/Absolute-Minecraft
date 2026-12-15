@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:azure_neodymium_ingot"
+      "id": "alexscaves:azure_neodymium_ingot"
     },
     "title": {
       "translate": "advancements.alexscaves.neodymium_ingot.title"
@@ -17,9 +17,7 @@
       "conditions": {
         "items": [
           {
-            "items": [
-              "alexscaves:scarlet_neodymium_ingot"
-            ]
+            "items": "alexscaves:scarlet_neodymium_ingot"
           }
         ]
       }
@@ -29,9 +27,7 @@
       "conditions": {
         "items": [
           {
-            "items": [
-              "alexscaves:azure_neodymium_ingot"
-            ]
+            "items": "alexscaves:azure_neodymium_ingot"
           }
         ]
       }

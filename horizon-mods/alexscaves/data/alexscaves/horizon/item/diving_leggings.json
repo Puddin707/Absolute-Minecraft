@@ -1,3 +1,30 @@
 {
-  "template": "minecraft:stick"
+  "template": "minecraft:iron_leggings",
+  "components": {
+    "minecraft:max_damage": 330,
+    "minecraft:enchantable": {
+      "value": 14
+    },
+    "minecraft:equippable": {
+      "slot": "legs",
+      "asset_id": "alexscaves:diving_leggings",
+      "equip_sound": "minecraft:item.armor.equip_iron"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:armor.leggings",
+        "type": "minecraft:armor",
+        "amount": 5.0,
+        "operation": "add_value",
+        "slot": "legs"
+      },
+      {
+        "id": "minecraft:armor.leggings.toughness",
+        "type": "minecraft:armor_toughness",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "legs"
+      }
+    ]
+  }
 }

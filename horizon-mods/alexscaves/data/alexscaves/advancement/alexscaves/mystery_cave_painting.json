@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:limestone_chiseled"
+      "id": "alexscaves:limestone_chiseled"
     },
     "title": {
       "translate": "advancements.alexscaves.mystery_cave_painting.title"

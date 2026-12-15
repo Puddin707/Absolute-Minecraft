@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:rusty_barrel"
+      "id": "alexscaves:rusty_barrel"
     },
     "title": {
       "translate": "advancements.alexscaves.acid_create_rust.title"

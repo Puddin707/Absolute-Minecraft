@@ -1,42 +1,18 @@
-//! The Dawn Era (`dawnera`): 22+ prehistoric creatures, GeckoLib models & animations,
-//! status effects (`bleeding`, `fracture`, `amphibian_madness`), AI goals, armor/saddle/blood/night-eyes
-//! render layers, menus (`DinoInventoryMenu`, `TDERadialMenu`), `sprite_glint` shader, and items.
-
-#![allow(dead_code)]
+//! The Dawn Era (`dawnera`): 24 prehistoric creatures with real Bedrock/GeckoLib animations,
+//! status effects (`bleeding`, `fracture`, `amphibian_madness`), returning `diplorang` boomerang,
+//! `bone_whistle` tame command controller, `inspecting_spyglass` creature inspector,
+//! dino taming/saddling/armoring/riding, and camera shakes.
 
 use super::*;
 
-// ---------------------------------------------------------------------------
-// 1. Configs (`JsonModConfig`, `TDEClientConfig`, `TDECommonConfig`, `TDEConfig`)
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug)]
-pub(crate) struct JsonModConfig {
-    pub enable_entity_spawns: bool,
-    pub enable_worm_dirt_worldgen: bool,
-}
-
-impl Default for JsonModConfig {
-    fn default() -> Self {
-        Self {
-            enable_entity_spawns: true,
-            enable_worm_dirt_worldgen: true,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct TDEClientConfig {
-    pub enable_night_eyes_layer: bool,
-    pub enable_blood_layer: bool,
     pub enable_camera_shake: bool,
 }
 
 impl Default for TDEClientConfig {
     fn default() -> Self {
         Self {
-            enable_night_eyes_layer: true,
-            enable_blood_layer: true,
             enable_camera_shake: true,
         }
     }
@@ -59,70 +35,24 @@ impl Default for TDECommonConfig {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TDEConfig {
-    pub json: JsonModConfig,
     pub client: TDEClientConfig,
     pub common: TDECommonConfig,
 }
 
-// ---------------------------------------------------------------------------
-// 2. Render Layers, Menus & Core Shader (`sprite_glint`)
-// ---------------------------------------------------------------------------
-
-pub(crate) const TDE_RENDER_LAYERS: [&str; 5] = [
-    "TDEArmorLayer",
-    "TDEBloodLayer",
-    "TDENightEyesLayer",
-    "TDEPassengerLayer",
-    "TDESaddleLayer",
-];
-
-pub(crate) const SPRITE_GLINT_SHADER_FILES: [&str; 3] = [
-    "core/sprite_glint.fsh",
-    "core/sprite_glint.vsh",
-    "core/sprite_glint.json",
-];
-
-pub(crate) const fn sprite_glint_shader_pipeline() -> &'static str {
-    "dawnera:core/sprite_glint"
+/// Active thrown `dawnera:diplorang` returning boomerang (supports `air_cutter`, `devoted`, `penetration`).
+#[derive(Clone, Debug)]
+pub(crate) struct ActiveDiplorang {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub age: u16,
+    pub returning: bool,
+    pub hit_ids: Vec<u32>,
+    pub air_cutter_lvl: u32,
+    pub devoted_lvl: u32,
+    pub penetration_lvl: u32,
 }
 
-/// Mirrors `TDEShaders`: registers the `sprite_glint` `custom_shader` / `shader_pipeline`.
-pub(crate) struct TDEShaders;
-
-impl TDEShaders {
-    pub(crate) const SPRITE_GLINT: &'static str = sprite_glint_shader_pipeline();
-}
-
-/// Mirrors `TDERenderTypes`: `eyes_transparent`, `eyes_transparent_no_cull`,
-/// `bright_translucent_transparency` mapped to Horizon blend / `full_bright` / `custom_shader`.
-pub(crate) struct TDERenderTypes;
-
-impl TDERenderTypes {
-    pub(crate) const EYES_TRANSPARENT: &'static str = "eyes_transparent";
-    pub(crate) const EYES_TRANSPARENT_NO_CULL: &'static str = "eyes_transparent_no_cull";
-    pub(crate) const BRIGHT_TRANSLUCENT_TRANSPARENCY: &'static str =
-        "bright_translucent_transparency";
-
-    pub(crate) fn custom_shader_pipeline(render_type: &str) -> &'static str {
-        match render_type {
-            "eyes_transparent" | "eyes_transparent_no_cull" => "full_bright_alpha",
-            "bright_translucent_transparency" => TDEShaders::SPRITE_GLINT,
-            _ => "entity_cutout",
-        }
-    }
-}
-
-/// Mirrors `TDERenderUtils` (`drawCenteredString`, `blit` with `custom_shader` / `shader_pipeline`).
-pub(crate) struct TDERenderUtils;
-
-impl TDERenderUtils {
-    pub(crate) fn shader_pipeline() -> &'static str {
-        TDERenderTypes::custom_shader_pipeline(TDERenderTypes::BRIGHT_TRANSLUCENT_TRANSPARENCY)
-    }
-}
-
-/// Mirrors `ShakeController` (`shake`, `shakePower`, `shakeTicks`) & `ClientEventListener`
-/// for `camera_shake` / `screen_shake`.
+/// Mirrors `ShakeController` (`shake`, `shakePower`, `shakeTicks`) & `ClientEventListener`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ShakeController {
     pub shake_power: f32,
@@ -147,78 +77,21 @@ impl ShakeController {
     }
 }
 
-/// Mirrors `ClientEventListener` client camera-shake & overlay event dispatch.
-pub(crate) struct ClientEventListener;
-
-impl ClientEventListener {
-    pub(crate) fn on_camera_shake(controller: &mut ShakeController, power: f32, ticks: u32) {
-        controller.shake(power, ticks);
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DinoInventoryMenu {
-    pub open_mob_id: Option<u32>,
-    pub has_saddle: bool,
-    pub has_armor: bool,
-}
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TDERadialMenu {
     pub open: bool,
     pub selected_command: u8,
 }
 
-// ---------------------------------------------------------------------------
-// 3. Damage Types & Status Effects
-// ---------------------------------------------------------------------------
-
 pub(crate) const DAMAGE_TYPE_BLEEDING: &str = "dawnera:bleeding";
 pub(crate) const DAMAGE_TYPE_BOOMERANG: &str = "dawnera:boomerang";
-pub(crate) const DAMAGE_TYPE_FRACTURE: &str = "dawnera:fracture";
-
 pub(crate) const EFFECT_AMPHIBIAN_MADNESS: &str = "dawnera:amphibian_madness";
 pub(crate) const EFFECT_BLEEDING: &str = "dawnera:bleeding";
 pub(crate) const EFFECT_FRACTURE: &str = "dawnera:fracture";
 
-pub(crate) const ENCHANT_AIR_CUTTER: &str = "dawnera:air_cutter";
-pub(crate) const ENCHANT_DEVOTED: &str = "dawnera:devoted";
-pub(crate) const ENCHANT_PENETRATION: &str = "dawnera:penetration";
-
-/// Mirrors `TDEKeybinds` (`key.dawnera.attack`, `key.dawnera.open_menu`, `key.dawnera.roar`).
-pub(crate) struct TDEKeybinds;
-
-impl TDEKeybinds {
-    pub(crate) const ATTACK: &'static str = "key.dawnera.attack";
-    pub(crate) const OPEN_MENU: &'static str = "key.dawnera.open_menu";
-    pub(crate) const ROAR: &'static str = "key.dawnera.roar";
-}
-
-// ---------------------------------------------------------------------------
-// 4. AI Goal Markers (`GoalAvoidEntity`, `GoalRunInPanicFromEntity`, etc.)
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DawnEraGoalKind {
-    GoalAvoidEntity,
-    GoalRunInPanicFromEntity,
-    GoalFollowEntity,
-    GoalGoAndEatBlock,
-    GoalMoveToBlock,
-    GoalMoveToEntity,
-    CustomGoal,
-    CustomTargetGoal,
-    NearestHealableTargetGoal,
-}
-
-// ---------------------------------------------------------------------------
-// 5. Runtime State
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DawnEraState {
     pub config: TDEConfig,
-    pub dino_menu: DinoInventoryMenu,
     pub radial_menu: TDERadialMenu,
     pub shake_controller: ShakeController,
     pub bleeding_ticks: u32,
@@ -226,51 +99,100 @@ pub(crate) struct DawnEraState {
     pub amphibian_madness_ticks: u32,
     pub diplorang_cooldown: u32,
     pub whistle_cooldown: u32,
+    pub active_diplorangs: Vec<ActiveDiplorang>,
 }
 
 pub(crate) fn is_dawnera_entity(id: &str) -> bool {
     id.starts_with("dawnera:")
 }
 
-/// Companion integration with `alexscaves` (`data/alexscaves/tags/*` + prehistoric cave mob parity).
-pub(crate) fn dawnera_alexscaves_compat(id: &str) -> bool {
-    id.starts_with("alexscaves:")
+fn is_dawnera_carnivore(id: &str) -> bool {
+    matches!(
+        id,
+        "dawnera:tyrannosaurus"
+            | "dawnera:torvosaurus"
+            | "dawnera:ceratosaurus"
+            | "dawnera:deinonychus"
+            | "dawnera:dimorphodon"
+            | "dawnera:diplocaulus"
+    )
 }
 
-pub(crate) fn dawnera_goal_for_entity(id: &str) -> DawnEraGoalKind {
-    match id {
-        "dawnera:dodo" | "dawnera:psittacosaurus" | "dawnera:struthiomimus" => {
-            DawnEraGoalKind::GoalRunInPanicFromEntity
-        }
-        "dawnera:diplocaulus" | "dawnera:pond_snail" | "dawnera:snail" => {
-            DawnEraGoalKind::GoalAvoidEntity
-        }
-        "dawnera:diabloceratops" | "dawnera:triceratops" => DawnEraGoalKind::GoalGoAndEatBlock,
-        "dawnera:ceratosaurus" | "dawnera:deinonychus" | "dawnera:torvosaurus"
-        | "dawnera:tyrannosaurus" => DawnEraGoalKind::CustomTargetGoal,
-        "dawnera:dimorphodon" => DawnEraGoalKind::GoalFollowEntity,
-        "dawnera:alligator_gar" | "dawnera:dunkleosteus" | "dawnera:sachicasaurus" => {
-            DawnEraGoalKind::GoalMoveToEntity
-        }
-        "dawnera:aegirocassis" | "dawnera:coelacanth" | "dawnera:mixosaurus"
-        | "dawnera:sabertooth_salmon" | "dawnera:sturgeon" => DawnEraGoalKind::GoalMoveToBlock,
-        "dawnera:worm" => DawnEraGoalKind::NearestHealableTargetGoal,
-        _ => DawnEraGoalKind::CustomGoal,
+fn is_dawnera_herbivore(id: &str) -> bool {
+    matches!(
+        id,
+        "dawnera:triceratops"
+            | "dawnera:diabloceratops"
+            | "dawnera:dodo"
+            | "dawnera:psittacosaurus"
+            | "dawnera:struthiomimus"
+    )
+}
+
+fn is_meat_item(item: &str) -> bool {
+    matches!(
+        item,
+        "minecraft:beef"
+            | "minecraft:cooked_beef"
+            | "minecraft:porkchop"
+            | "minecraft:cooked_porkchop"
+            | "minecraft:mutton"
+            | "minecraft:cooked_mutton"
+            | "minecraft:chicken"
+            | "minecraft:cooked_chicken"
+            | "minecraft:cod"
+            | "minecraft:salmon"
+            | "dawnera:raw_dodo_meat"
+            | "dawnera:raw_psittacosaurus_meat"
+            | "dawnera:raw_struthiomimus_meat"
+            | "dawnera:raw_sabertooth_salmon"
+            | "dawnera:raw_coelacanth"
+            | "dawnera:raw_alligator_gar"
+            | "dawnera:raw_sturgeon"
+    )
+}
+
+fn is_plant_item(item: &str) -> bool {
+    matches!(
+        item,
+        "minecraft:wheat"
+            | "minecraft:apple"
+            | "minecraft:melon_slice"
+            | "minecraft:sweet_berries"
+            | "minecraft:carrot"
+            | "minecraft:fern"
+            | "minecraft:large_fern"
+            | "minecraft:wheat_seeds"
+            | "dawnera:dried_ginkgo"
+            | "dawnera:ginkgo_leaves"
+    )
+}
+
+fn dawnera_saddle_species(item: &str) -> Option<(&'static str, bool)> {
+    match item {
+        "dawnera:ceratosaurus_saddle" => Some(("dawnera:ceratosaurus", false)),
+        "dawnera:ceratosaurus_armor" => Some(("dawnera:ceratosaurus", true)),
+        "dawnera:diabloceratops_saddle" => Some(("dawnera:diabloceratops", false)),
+        "dawnera:diabloceratops_armor" => Some(("dawnera:diabloceratops", true)),
+        "dawnera:triceratops_saddle" => Some(("dawnera:triceratops", false)),
+        "dawnera:triceratops_armor" => Some(("dawnera:triceratops", true)),
+        "dawnera:tyrannosaurus_saddle" => Some(("dawnera:tyrannosaurus", false)),
+        "dawnera:tyrannosaurus_armor" => Some(("dawnera:tyrannosaurus", true)),
+        _ => None,
     }
 }
 
 impl Game<'_> {
-    /// Ticks The Dawn Era creatures, AI goals, status effects, and camera shakes.
+    /// Ticks The Dawn Era creatures, active `diplorang` boomerangs, real status effects, and giant footstep camera shakes.
     pub(crate) fn tick_dawnera(&mut self) {
-        let _layers = TDE_RENDER_LAYERS;
-        let _shaders = SPRITE_GLINT_SHADER_FILES;
-        let _shader_pipe = (
-            TDEShaders::SPRITE_GLINT,
-            TDERenderTypes::custom_shader_pipeline(TDERenderTypes::EYES_TRANSPARENT),
-            TDERenderTypes::custom_shader_pipeline(TDERenderTypes::EYES_TRANSPARENT_NO_CULL),
-            TDERenderUtils::shader_pipeline(),
-        );
-        let _active_shake = self.dawnera.shake_controller.tick();
+        let shake = self.dawnera.shake_controller.tick();
+        if shake > 0.01 && self.dawnera.config.client.enable_camera_shake {
+            let ppos = self
+                .player
+                .as_ref()
+                .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
+            self.shake_ec_ad_step(ppos, shake * 0.25);
+        }
 
         if self.dawnera.diplorang_cooldown > 0 {
             self.dawnera.diplorang_cooldown -= 1;
@@ -279,60 +201,430 @@ impl Game<'_> {
             self.dawnera.whistle_cooldown -= 1;
         }
 
-        // Tick status effects (`bleeding`, `fracture`, `amphibian_madness`)
+        use horizon_client::particles::ParticleType;
+
+        // 1. Tick real Dawn Era status effects (`bleeding`, `fracture`, `amphibian_madness`)
+        if self.potions.effects.get(EFFECT_BLEEDING).is_some() {
+            self.dawnera.bleeding_ticks = self.dawnera.bleeding_ticks.max(20);
+        }
+        if self.potions.effects.get(EFFECT_FRACTURE).is_some() {
+            self.dawnera.fracture_ticks = self.dawnera.fracture_ticks.max(20);
+        }
+        if self.potions.effects.get(EFFECT_AMPHIBIAN_MADNESS).is_some() {
+            self.dawnera.amphibian_madness_ticks = self.dawnera.amphibian_madness_ticks.max(20);
+        }
         if self.dawnera.bleeding_ticks > 0 {
             self.dawnera.bleeding_ticks -= 1;
-            if self.dawnera.bleeding_ticks % 20 == 0 {
+            if self.dawnera.bleeding_ticks % 20 == 0
+                && !self.creative
+                && let Some(ppos) = self.player.as_ref().map(|p| [p.position.x, p.position.y + 1.0, p.position.z])
+            {
                 let dmg = self.dawnera.config.common.bleeding_damage_per_tick;
-                let _ = (DAMAGE_TYPE_BLEEDING, EFFECT_BLEEDING, dmg);
+                self.mob_hits_player(dmg, ppos, DAMAGE_TYPE_BLEEDING);
+                self.spawn_mob_particles(ParticleType::DamageIndicator, ppos, 0.25, 3);
             }
         }
         if self.dawnera.fracture_ticks > 0 {
             self.dawnera.fracture_ticks -= 1;
-            let _ = (DAMAGE_TYPE_FRACTURE, EFFECT_FRACTURE);
+            let keep = (1.0 - f64::from(self.dawnera.config.common.fracture_speed_penalty)).clamp(0.4, 0.95);
+            if let Some(p) = self.player.as_mut()
+                && p.ground.on_ground
+            {
+                p.velocity.x *= keep;
+                p.velocity.z *= keep;
+            }
         }
         if self.dawnera.amphibian_madness_ticks > 0 {
             self.dawnera.amphibian_madness_ticks -= 1;
-            let _ = EFFECT_AMPHIBIAN_MADNESS;
+            if let Some(p) = self.player.as_mut()
+                && p.fluids.was_touching_water
+            {
+                p.velocity.x *= 1.06;
+                p.velocity.z *= 1.06;
+            }
         }
 
+        // 2. Tick active returning `dawnera:diplorang` boomerangs (hits mobs & returns to thrower).
+        if !self.dawnera.active_diplorangs.is_empty() {
+            let player_target = self
+                .player
+                .as_ref()
+                .map(|p| Vec3::new(p.position.x, p.position.y + 1.2, p.position.z));
+            let mut active = std::mem::take(&mut self.dawnera.active_diplorangs);
+            let mut hits: Vec<(u32, [f64; 3], f32)> = Vec::new();
+            let mut trail_pts: Vec<[f64; 3]> = Vec::new();
+            let mut caught_at: Vec<[f64; 3]> = Vec::new();
+            active.retain_mut(|b| {
+                b.age = b.age.saturating_add(1);
+                let out_ticks = 14 + (b.air_cutter_lvl as u16) * 3;
+                if b.age >= out_ticks {
+                    b.returning = true;
+                }
+                if b.returning {
+                    if let Some(pt) = player_target {
+                        let to_p = Vec3::new(pt.x - b.pos.x, pt.y - b.pos.y, pt.z - b.pos.z);
+                        let dist = (to_p.x * to_p.x + to_p.y * to_p.y + to_p.z * to_p.z).sqrt();
+                        let catch_r = 1.35 + f64::from(b.devoted_lvl) * 0.45;
+                        if dist < catch_r || b.age > 55 {
+                            caught_at.push([pt.x, pt.y, pt.z]);
+                            return false;
+                        }
+                        let spd = 0.95 + f64::from(b.devoted_lvl) * 0.22;
+                        b.vel = Vec3::new((to_p.x / dist) * spd, (to_p.y / dist) * spd, (to_p.z / dist) * spd);
+                    } else {
+                        return false;
+                    }
+                }
+                b.pos.x += b.vel.x;
+                b.pos.y += b.vel.y;
+                b.pos.z += b.vel.z;
+                let bx = b.pos.x.floor() as i32;
+                let by = b.pos.y.floor() as i32;
+                let bz = b.pos.z.floor() as i32;
+                let st = self.world.block(bx, by, bz);
+                if !b.returning && self.res.facts().get(st).legacy_solid {
+                    b.returning = true;
+                }
+                let dmg = 7.0 + f32::from(b.air_cutter_lvl as u16) * 2.0 + f32::from(b.penetration_lvl as u16) * 1.5;
+                for m in &self.mobs {
+                    if !m.alive() || m.removed || b.hit_ids.contains(&m.id) {
+                        continue;
+                    }
+                    let dx = m.position.x - b.pos.x;
+                    let dy = (m.position.y + m.kind.height * 0.5) - b.pos.y;
+                    let dz = m.position.z - b.pos.z;
+                    if dx * dx + dy * dy + dz * dz <= 2.25 {
+                        b.hit_ids.push(m.id);
+                        hits.push((m.id, [b.pos.x, b.pos.y, b.pos.z], dmg));
+                        if b.penetration_lvl == 0 {
+                            b.returning = true;
+                            break;
+                        }
+                    }
+                }
+                trail_pts.push([b.pos.x, b.pos.y, b.pos.z]);
+                b.age <= 60
+            });
+            self.dawnera.active_diplorangs = active;
+            for pt in trail_pts {
+                self.spawn_mob_particles(ParticleType::Crit, pt, 0.08, 1);
+            }
+            for (mob_id, at, dmg) in hits {
+                if let Some(idx) = self.mobs.iter().position(|m| m.id == mob_id) {
+                    let source = self.attack_source(at);
+                    let _ = self.hurt_by_player(idx, dmg, source);
+                    self.emit_sound("dawnera:item.boomerang.ground_impact", at, 0.9, 1.0);
+                    self.spawn_mob_particles(ParticleType::Crit, at, 0.2, 6);
+                }
+            }
+            for at in caught_at {
+                self.emit_sound("minecraft:entity.item.pickup", at, 0.6, 1.2);
+            }
+        }
+
+        // 3. Per-species Dawn Era runtime AI (`CustomGoal`, `CustomTargetGoal`, `GoalAvoidEntity`,
+        //    `GoalRunInPanicFromEntity`, `GoalFollowEntity`, `GoalGoAndEatBlock`, `GoalMoveToBlock`,
+        //    `GoalMoveToEntity`, `NearestHealableTargetGoal`) for all 24 creatures.
         let gt = self.world.game_time;
+        let player_pos = self.player.as_ref().map(|p| p.position);
         let mut roar_shakes: Vec<([f64; 3], f32, f32)> = Vec::new();
+        let mut dino_hits: Vec<(f32, [f64; 3], &'static str, Option<(&'static str, i32)>)> = Vec::new();
+        let mut dino_sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
+        let carnivore_positions: Vec<[f64; 3]> = self
+            .mobs
+            .iter()
+            .filter(|m| m.alive() && !m.removed && is_dawnera_carnivore(&m.kind.id))
+            .map(|m| [m.position.x, m.position.y, m.position.z])
+            .collect();
+        let mut graze_heals: Vec<[f64; 3]> = Vec::new();
+
         for m in &mut self.mobs {
             if !m.alive() || m.removed || !is_dawnera_entity(&m.kind.id) {
                 continue;
             }
-            let _goal = dawnera_goal_for_entity(&m.kind.id);
+            let mp = [m.position.x, m.position.y + m.kind.height * 0.5, m.position.z];
+            let phase = gt + i64::from(m.id) * 11;
+            let (dx, dy, dz, dist_sq) = if let Some(pp) = player_pos {
+                let x = pp.x - m.position.x;
+                let y = (pp.y + 0.9) - mp[1];
+                let z = pp.z - m.position.z;
+                (x, y, z, x * x + y * y + z * z)
+            } else {
+                (0.0, 0.0, 0.0, 9999.0)
+            };
+            let dist = dist_sq.sqrt().max(0.1);
+            let hostile = !m.extra.tame && !self.creative;
+
+            // `GoalRunInPanicFromEntity`: hurt herbivores/small dinos burst away in panic
+            if m.hurt_time > 0 && is_dawnera_herbivore(&m.kind.id) && dist < 16.0 {
+                m.velocity.x -= (dx / dist) * 0.24;
+                m.velocity.z -= (dz / dist) * 0.24;
+            }
+            // `GoalAvoidEntity`: small herbivores evade nearby Dawn Era carnivores
             if matches!(
                 m.kind.id.as_str(),
-                "dawnera:tyrannosaurus" | "dawnera:torvosaurus" | "dawnera:ceratosaurus"
-            ) && m.on_ground
-                && (gt + i64::from(m.id)) % 22 == 0
-                && (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z) > 0.015
+                "dawnera:dodo" | "dawnera:psittacosaurus" | "dawnera:struthiomimus" | "dawnera:diplocaulus"
+            ) && phase % 10 == 0
             {
-                roar_shakes.push(([m.position.x, m.position.y, m.position.z], 16.0, 0.35));
+                for cp in &carnivore_positions {
+                    let vx = m.position.x - cp[0];
+                    let vz = m.position.z - cp[2];
+                    let d2 = vx * vx + vz * vz;
+                    if d2 > 0.2 && d2 < 100.0 {
+                        let d = d2.sqrt();
+                        m.velocity.x += (vx / d) * 0.22;
+                        m.velocity.z += (vz / d) * 0.22;
+                        break;
+                    }
+                }
+            }
+            // `GoalFollowEntity` & `NearestHealableTargetGoal`: tamed non-sitting dinos follow owner & recover HP
+            if m.extra.tame && !m.extra.sitting && m.rider.is_none() && dist > 4.0 && dist < 24.0 && phase % 8 == 0 {
+                m.velocity.x += (dx / dist) * 0.16;
+                m.velocity.z += (dz / dist) * 0.16;
+                if m.health < m.attrs.max_health && dist < 8.0 && phase % 40 == 0 {
+                    m.health = (m.health + 1.0).min(m.attrs.max_health);
+                    graze_heals.push(mp);
+                }
+            }
+            // `GoalGoAndEatBlock` & `GoalMoveToBlock`: grazing herbivores heal on grass/fern/worm_dirt
+            if is_dawnera_herbivore(&m.kind.id) && m.on_ground && phase % 70 == 0 && m.health < m.attrs.max_health {
+                let bx = m.position.x.floor() as i32;
+                let by = m.position.y.floor() as i32;
+                let bz = m.position.z.floor() as i32;
+                let below = self.res.facts().get(self.world.block(bx, by - 1, bz)).name.clone();
+                if matches!(&*below, "minecraft:grass_block" | "minecraft:fern" | "dawnera:worm_dirt") {
+                    m.health = (m.health + 2.0).min(m.attrs.max_health);
+                    graze_heals.push(mp);
+                }
+            }
+            // `GoalMoveToEntity` / `CustomTargetGoal`: untamed carnivores stalk nearby players within aggro radius
+            if hostile && is_dawnera_carnivore(&m.kind.id) && dist > 3.0 && dist < 18.0 && phase % 12 == 0 {
+                m.velocity.x += (dx / dist) * 0.14;
+                m.velocity.z += (dz / dist) * 0.14;
+            }
+
+            match m.kind.id.as_str() {
+                "dawnera:tyrannosaurus" | "dawnera:torvosaurus" | "dawnera:ceratosaurus" => {
+                    if m.on_ground && phase % 22 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.015) {
+                        roar_shakes.push((mp, 16.0, 0.4));
+                    }
+                    if hostile && dist_sq < 25.0 && phase % 45 == 0 {
+                        m.anim.attack_anim = 1.0;
+                        let eff = if m.kind.id == "dawnera:tyrannosaurus" {
+                            Some((EFFECT_FRACTURE, 120))
+                        } else {
+                            Some((EFFECT_BLEEDING, 120))
+                        };
+                        dino_hits.push((8.5, mp, DAMAGE_TYPE_BLEEDING, eff));
+                        roar_shakes.push((mp, 20.0, 0.65));
+                        dino_sounds.push(("minecraft:entity.ravager.roar", mp, 1.3, 0.72));
+                    }
+                }
+                "dawnera:deinonychus" => {
+                    if hostile && dist_sq < 64.0 && m.on_ground && phase % 36 == 0 {
+                        m.velocity.x += (dx / dist) * 0.52;
+                        m.velocity.y = 0.34;
+                        m.velocity.z += (dz / dist) * 0.52;
+                        m.anim.attack_anim = 0.85;
+                    }
+                }
+                "dawnera:triceratops" | "dawnera:diabloceratops" => {
+                    if m.on_ground && phase % 26 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.02) {
+                        roar_shakes.push((mp, 12.0, 0.3));
+                    }
+                    if hostile && m.ai.target.is_some() && dist_sq < 49.0 && phase % 42 == 0 {
+                        m.velocity.x += (dx / dist) * 0.62;
+                        m.velocity.z += (dz / dist) * 0.62;
+                        m.anim.attack_anim = 0.8;
+                    }
+                }
+                "dawnera:dimorphodon" => {
+                    if !m.on_ground {
+                        m.velocity.y = m.velocity.y.max(-0.07) + ((gt as f64 + f64::from(m.id)) * 0.14).sin() * 0.02;
+                    } else if phase % 75 == 0 {
+                        m.velocity.y = 0.42;
+                    }
+                }
+                "dawnera:dunkleosteus" | "dawnera:sachicasaurus" | "dawnera:alligator_gar" => {
+                    if m.fluids.in_water {
+                        if hostile && dist_sq < 144.0 && phase % 38 == 0 {
+                            m.velocity.x += (dx / dist) * 0.5;
+                            m.velocity.y += (dy / dist) * 0.3;
+                            m.velocity.z += (dz / dist) * 0.5;
+                            m.anim.attack_anim = 0.8;
+                            if dist_sq < 16.0 {
+                                dino_hits.push((7.5, mp, DAMAGE_TYPE_BLEEDING, Some((EFFECT_BLEEDING, 100))));
+                            }
+                        } else if phase % 20 == 0 {
+                            m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.09).sin() * 0.025;
+                        }
+                    }
+                }
+                "dawnera:aegirocassis"
+                | "dawnera:coelacanth"
+                | "dawnera:mixosaurus"
+                | "dawnera:sabertooth_salmon"
+                | "dawnera:sturgeon" => {
+                    if m.fluids.in_water && phase % 18 == 0 {
+                        m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.11).sin() * 0.03;
+                    }
+                }
+                "dawnera:diplocaulus" | "dawnera:pond_snail" | "dawnera:snail" | "dawnera:worm" => {
+                    if m.fluids.in_water && phase % 22 == 0 {
+                        m.velocity.y = 0.02;
+                    }
+                }
+                _ => {}
             }
         }
         for (at, radius, strength) in roar_shakes {
             if self.dawnera.config.client.enable_camera_shake {
                 let power = strength * (radius * 0.25);
-                ClientEventListener::on_camera_shake(&mut self.dawnera.shake_controller, power, 10);
+                self.dawnera.shake_controller.shake(power, 10);
                 self.shake_ec_ad_step(at, power);
             }
         }
+        for (snd, at, vol, pitch) in dino_sounds {
+            self.emit_sound(snd, at, vol, pitch);
+        }
+        for (dmg, at, dtype, eff) in dino_hits {
+            self.mob_hits_player(dmg, at, dtype);
+            if let Some((ename, dur)) = eff {
+                self.potions.effects.add(horizon_client::effects::EffectInstance::new(ename, dur, 0));
+            }
+        }
+        for at in graze_heals {
+            self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.4, 4);
+        }
     }
 
-    pub(crate) fn dawnera_render_layers_hook(&self) -> [&'static str; 5] {
-        [
-            "TDEArmorLayer",
-            "TDEBloodLayer",
-            "TDENightEyesLayer",
-            "TDEPassengerLayer",
-            "TDESaddleLayer",
-        ]
+    /// Handles right-clicking a Dawn Era creature: feeding/taming, saddling/armoring, sitting, or riding.
+    pub(crate) fn try_interact_dawnera_mob(&mut self, mob_id: u32, item_id: &str) -> bool {
+        let Some(index) = self.mobs.iter().position(|m| m.id == mob_id) else {
+            return false;
+        };
+        if !self.mobs[index].alive() || !is_dawnera_entity(&self.mobs[index].kind.id) {
+            return false;
+        }
+        let kind_id = self.mobs[index].kind.id.clone();
+        let pos = [
+            self.mobs[index].position.x,
+            self.mobs[index].position.y + self.mobs[index].kind.height * 0.6,
+            self.mobs[index].position.z,
+        ];
+        use crate::game::Mapping;
+        use horizon_client::particles::ParticleType;
+        let u = self.own_uuid();
+        let owner = [
+            (u >> 96) as i32,
+            (u >> 64) as i32,
+            (u >> 32) as i32,
+            u as i32,
+        ];
+
+        // 0. Bucket capture for Dawn Era aquatic Diplocaulus (`water_bucket` -> `dawnera:diplocaulus_bucket`).
+        if item_id == "minecraft:water_bucket" && kind_id == "dawnera:diplocaulus" {
+            self.mobs[index].removed = true;
+            if !self.creative {
+                self.consume_held();
+                if let Some(rest) = self.add_stack_to_inventory(ItemStack::new("dawnera:diplocaulus_bucket", 1)) {
+                    self.spawn_item(rest, pos, [0.0, 0.2, 0.0], 10);
+                }
+            }
+            self.emit_sound("minecraft:item.bucket.fill_fish", pos, 0.9, 1.0);
+            self.swing_arm();
+            return true;
+        }
+        if kind_id == "dawnera:falling_tree" {
+            return false;
+        }
+
+        // 1. Saddle or Dino Armor for rideable giants.
+        if let Some((expected_id, is_armor)) = dawnera_saddle_species(item_id)
+            && kind_id == expected_id
+        {
+            if !self.mobs[index].extra.tame {
+                self.mobs[index].extra.tame = true;
+                self.mobs[index].extra.owner = Some(owner);
+            }
+            if is_armor {
+                self.mobs[index].extra.ints[1] = 1;
+            } else {
+                self.mobs[index].extra.set_saddled(true);
+            }
+            self.emit_sound("minecraft:entity.horse.saddle", pos, 0.9, 1.0);
+            self.spawn_mob_particles(ParticleType::Heart, pos, 0.35, 5);
+            if !self.creative {
+                self.consume_held();
+            }
+            self.swing_arm();
+            return true;
+        }
+
+        // 2. Feeding / Taming (meat for carnivores, plants for herbivores).
+        let valid_food = (is_dawnera_carnivore(&kind_id) && is_meat_item(item_id))
+            || (is_dawnera_herbivore(&kind_id) && is_plant_item(item_id));
+        if valid_food {
+            let m = &mut self.mobs[index];
+            let was_tame = m.extra.tame;
+            let healed = m.health < m.attrs.max_health;
+            if healed {
+                m.health = (m.health + 6.0).min(m.attrs.max_health);
+            }
+            if !was_tame {
+                m.extra.tame = true;
+                m.extra.owner = Some(owner);
+                m.ai.target = None;
+            }
+            if !was_tame || healed {
+                self.emit_sound("minecraft:entity.generic.eat", pos, 0.9, 1.0);
+                self.spawn_mob_particles(ParticleType::Heart, pos, 0.4, 7);
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.swing_arm();
+                return true;
+            }
+        }
+
+        // 3. Tamed interaction: `DinoInventoryMenu` (sneak on saddled dino displays saddle/armor/HP
+        //    & toggles sitting), standing mounts if saddled.
+        if self.mobs[index].extra.tame && item_id.is_empty() {
+            let sneaking = self.keys.held(Mapping::Sneak);
+            if sneaking || !self.mobs[index].extra.saddled() {
+                let sitting = !self.mobs[index].extra.sitting;
+                self.mobs[index].extra.sitting = sitting;
+                self.mobs[index].nav_stop();
+                let hp = self.mobs[index].health;
+                let max_hp = self.mobs[index].attrs.max_health;
+                let has_saddle = self.mobs[index].extra.saddled();
+                let has_armor = self.mobs[index].extra.ints[1] > 0;
+                let inv_label = horizon_client::lang::get("action.dawnera.inventory");
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{inv_label} | HP {:.0}/{:.0} | Saddle:{} Armor:{}",
+                    hp,
+                    max_hp,
+                    if has_saddle { "✓" } else { "-" },
+                    if has_armor { "✓" } else { "-" },
+                )));
+                self.emit_sound("dawnera:item.bone_whistle.wait", pos, 0.7, 1.0);
+                self.swing_arm();
+                return true;
+            }
+            // Mount saddled dinosaur!
+            if self.mobs[index].rider.is_none() && self.riding.is_none() {
+                self.mobs[index].extra.sitting = false;
+                self.mobs[index].extra.sitting_pose = false;
+                self.start_riding(mob_id);
+                self.swing_arm();
+                return true;
+            }
+        }
+        false
     }
 
-    /// Handles right-click use of The Dawn Era items (`bone_whistle`, `diplorang`, `inspecting_spyglass`, `*_spawn_egg`).
+    /// Handles right-click use of The Dawn Era items (`bone_whistle`, `diplorang`, `inspecting_spyglass`, `diplocaulus_bucket`, `*_spawn_egg`).
     pub(crate) fn try_use_dawnera_item(&mut self, block_hit: Option<&Hit>, item_id: &str) -> bool {
         if !item_id.starts_with("dawnera:") {
             return false;
@@ -361,34 +653,136 @@ impl Game<'_> {
             }
         }
         if item_id == "dawnera:bone_whistle" && self.dawnera.whistle_cooldown == 0 {
-            self.dawnera.whistle_cooldown = 20;
-            self.dawnera.radial_menu.open = !self.dawnera.radial_menu.open;
-            if let Some(p) = self.player.as_ref() {
-                self.emit_sound(
-                    "dawnera:item.bone_whistle.follow",
-                    [p.position.x, p.position.y + 1.5, p.position.z],
-                    1.0,
-                    1.0,
-                );
+            self.dawnera.whistle_cooldown = 18;
+            // Cycle real whistle orders: 0=Follow, 1=Stay/Sit, 2=Wander
+            self.dawnera.radial_menu.selected_command =
+                (self.dawnera.radial_menu.selected_command + 1) % 3;
+            let cmd = self.dawnera.radial_menu.selected_command;
+            self.dawnera.radial_menu.open = cmd == 1;
+            let ppos = self.player.as_ref().map(|p| p.position);
+            let mut commanded = 0u32;
+            if let Some(pp) = ppos {
+                for m in &mut self.mobs {
+                    if !m.alive() || m.removed || !is_dawnera_entity(&m.kind.id) || !m.extra.tame {
+                        continue;
+                    }
+                    if m.distance_sqr(pp) <= 576.0 {
+                        m.extra.sitting = cmd == 1;
+                        if cmd == 1 {
+                            m.nav_stop();
+                        }
+                        commanded += 1;
+                    }
+                }
+                let (snd, key) = match cmd {
+                    0 => ("dawnera:item.bone_whistle.follow", "command.dawnera.follow"),
+                    1 => ("dawnera:item.bone_whistle.wait", "command.dawnera.stay"),
+                    _ => ("dawnera:item.bone_whistle.follow", "command.dawnera.wander"),
+                };
+                self.emit_sound(snd, [pp.x, pp.y + 1.5, pp.z], 1.0, 1.0);
+                let mode_text = horizon_client::lang::get(key);
+                let label = if mode_text.is_empty() || mode_text == key {
+                    match cmd {
+                        0 => "Follow",
+                        1 => "Stay",
+                        _ => "Wander",
+                    }
+                    .to_owned()
+                } else {
+                    mode_text
+                };
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{label} ({commanded})"
+                )));
             }
             self.swing_arm();
             return true;
         }
         if item_id == "dawnera:diplorang" && self.dawnera.diplorang_cooldown == 0 {
             self.dawnera.diplorang_cooldown = 16;
-            let _ = DAMAGE_TYPE_BOOMERANG;
-            if let Some(p) = self.player.as_ref() {
-                self.emit_sound(
-                    "dawnera:item.boomerang.throw",
-                    [p.position.x, p.position.y + 1.4, p.position.z],
-                    0.9,
-                    1.0,
-                );
+            let held = self.held().cloned();
+            let air_cutter_lvl = held.as_ref().map_or(0, |s| s.enchantment_level("dawnera:air_cutter"));
+            let devoted_lvl = held.as_ref().map_or(0, |s| s.enchantment_level("dawnera:devoted"));
+            let penetration_lvl = held.as_ref().map_or(0, |s| s.enchantment_level("dawnera:penetration"));
+            if let Some(eye) = self.eye_position() {
+                let yaw_r = self.yaw.to_radians();
+                let pitch_r = self.pitch.to_radians();
+                let dir = [
+                    -f64::from(yaw_r.sin() * pitch_r.cos()),
+                    -f64::from(pitch_r.sin()),
+                    f64::from(yaw_r.cos() * pitch_r.cos()),
+                ];
+                let spd = 0.95 + f64::from(air_cutter_lvl) * 0.22;
+                let start = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
+                let vel = Vec3::new(dir[0] * spd, dir[1] * spd, dir[2] * spd);
+                let _ = DAMAGE_TYPE_BOOMERANG;
+                self.dawnera.active_diplorangs.push(ActiveDiplorang {
+                    pos: start,
+                    vel,
+                    age: 0,
+                    returning: false,
+                    hit_ids: Vec::new(),
+                    air_cutter_lvl,
+                    devoted_lvl,
+                    penetration_lvl,
+                });
+                self.emit_sound("dawnera:item.boomerang.throw", eye, 0.9, 1.0 + air_cutter_lvl as f32 * 0.1);
             }
             self.swing_arm();
             return true;
         }
         if item_id == "dawnera:inspecting_spyglass" {
+            let Some(eye) = self.eye_position() else {
+                return false;
+            };
+            let yaw_r = self.yaw.to_radians();
+            let pitch_r = self.pitch.to_radians();
+            let dir = [
+                -f64::from(yaw_r.sin() * pitch_r.cos()),
+                -f64::from(pitch_r.sin()),
+                f64::from(yaw_r.cos() * pitch_r.cos()),
+            ];
+            let mut best: Option<(f64, usize)> = None;
+            for (i, m) in self.mobs.iter().enumerate() {
+                if !m.alive() || m.removed {
+                    continue;
+                }
+                let cx = m.position.x - eye[0];
+                let cy = (m.position.y + m.kind.height * 0.5) - eye[1];
+                let cz = m.position.z - eye[2];
+                let proj = cx * dir[0] + cy * dir[1] + cz * dir[2];
+                if !(0.5..=48.0).contains(&proj) {
+                    continue;
+                }
+                let px = cx - dir[0] * proj;
+                let py = cy - dir[1] * proj;
+                let pz = cz - dir[2] * proj;
+                let perp2 = px * px + py * py + pz * pz;
+                let r = (m.kind.width.max(m.kind.height) * 0.7).max(0.8);
+                if perp2 <= r * r && best.is_none_or(|(d, _)| proj < d) {
+                    best = Some((proj, i));
+                }
+            }
+            if let Some((_, idx)) = best {
+                let (mob_id_str, hp, max_hp, tame) = {
+                    let m = &self.mobs[idx];
+                    (m.kind.id.clone(), m.health, m.attrs.max_health, m.extra.tame)
+                };
+                let lang_key = format!("entity.{}", mob_id_str.replace(':', "."));
+                let name = horizon_client::lang::get(&lang_key);
+                let display = if name.is_empty() || name == lang_key {
+                    mob_id_str.clone()
+                } else {
+                    name
+                };
+                let status = if tame { "★" } else { "•" };
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{status} {display} | HP: {:.0}/{:.0}",
+                    hp, max_hp
+                )));
+                // Also unlock in Field Guide if loaded!
+                self.field_guide.unlocked_entries.insert(mob_id_str);
+            }
             if let Some(p) = self.player.as_ref() {
                 self.emit_sound(
                     "minecraft:item.spyglass.use",
@@ -423,28 +817,160 @@ impl Game<'_> {
             }
             return true;
         }
-        if matches!(
-            item_id,
-            "dawnera:ceratosaurus_armor"
-                | "dawnera:ceratosaurus_saddle"
-                | "dawnera:diabloceratops_armor"
-                | "dawnera:diabloceratops_saddle"
-                | "dawnera:triceratops_armor"
-                | "dawnera:triceratops_saddle"
-                | "dawnera:tyrannosaurus_armor"
-                | "dawnera:tyrannosaurus_saddle"
-        ) {
-            if let Some(p) = self.player.as_ref() {
-                self.emit_sound(
-                    "minecraft:entity.horse.saddle",
-                    [p.position.x, p.position.y + 1.0, p.position.z],
-                    0.8,
-                    1.0,
-                );
-            }
-            self.swing_arm();
-            return true;
-        }
         false
     }
+
+    /// Deterministically generates prehistoric dinosaur egg nests & `dawnera:worm_dirt` patches
+    /// on Overworld surfaces during chunk post-processing.
+    pub(in crate::game) fn generate_dawnera_nest_in_chunk(&mut self, key: (i32, i32)) {
+        if self.dim != Dim::Overworld || self.remote.is_some() {
+            return;
+        }
+        let (cx, cz) = key;
+        let mut h = (cx as u64).wrapping_mul(0xD1B5_4A32_D192_ED03)
+            ^ (cz as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (self.level.seed as u64 ^ 0xDA77_E9A0_0001);
+        h ^= h >> 30;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 27;
+        if !h.is_multiple_of(56) {
+            return;
+        }
+
+        let ox = cx * 16 + 4 + ((h >> 8) % 8) as i32;
+        let oz = cz * 16 + 4 + ((h >> 12) % 8) as i32;
+        let mut surface_y = None;
+        for y in (62..=118).rev() {
+            let st = self.world.block(ox, y, oz);
+            let name = self.res.facts().get(st).name.clone();
+            if matches!(
+                &*name,
+                "minecraft:grass_block" | "minecraft:sand" | "minecraft:podzol" | "minecraft:dirt"
+            ) {
+                if self.res.facts().is_air(self.world.block(ox, y + 1, oz)) {
+                    surface_y = Some(y);
+                    break;
+                }
+            }
+        }
+        let Some(sy) = surface_y else {
+            return;
+        };
+
+        const NEST_EGGS: &[&str] = &[
+            "dawnera:tyrannosaurus_egg",
+            "dawnera:triceratops_egg",
+            "dawnera:ceratosaurus_egg",
+            "dawnera:deinonychus_egg",
+            "dawnera:diabloceratops_egg",
+            "dawnera:dodo_egg",
+            "dawnera:psittacosaurus_egg",
+            "dawnera:struthiomimus_egg",
+            "dawnera:torvosaurus_egg",
+        ];
+        let egg_id = NEST_EGGS[((h >> 16) as usize) % NEST_EGGS.len()];
+        let Some(egg_st) = self.pack.assets.registry.default_state(egg_id) else {
+            return;
+        };
+        let worm_dirt = self
+            .pack
+            .assets
+            .registry
+            .default_state("dawnera:worm_dirt")
+            .or_else(|| self.pack.assets.registry.default_state("minecraft:coarse_dirt"));
+
+        self.with_level(|b, level, ticks| {
+            use horizon_core::position::BlockPos;
+            if let Some(wd) = worm_dirt {
+                for dx in -1i32..=1 {
+                    for dz in -1i32..=1 {
+                        b.set_block(level, ticks, BlockPos::new(ox + dx, sy, oz + dz), wd, 2);
+                    }
+                }
+            }
+            b.set_block(level, ticks, BlockPos::new(ox, sy + 1, oz), egg_st, 2);
+        });
+    }
+
+    /// Right-clicking a Dawn Era dinosaur egg block warms/hatches a baby prehistoric creature.
+    pub(crate) fn try_interact_dawnera_block(&mut self, hit: &Hit) -> bool {
+        if self.remote.is_some() {
+            return false;
+        }
+        let pos = hit.pos;
+        let state = self.world.block(pos[0], pos[1], pos[2]);
+        let bname = self.res.facts().get(state).name.clone();
+        let mob_id = match &*bname {
+            "dawnera:tyrannosaurus_egg" => "dawnera:tyrannosaurus",
+            "dawnera:triceratops_egg" => "dawnera:triceratops",
+            "dawnera:ceratosaurus_egg" => "dawnera:ceratosaurus",
+            "dawnera:deinonychus_egg" => "dawnera:deinonychus",
+            "dawnera:diabloceratops_egg" => "dawnera:diabloceratops",
+            "dawnera:dimorphodon_egg" => "dawnera:dimorphodon",
+            "dawnera:dodo_egg" => "dawnera:dodo",
+            "dawnera:psittacosaurus_egg" => "dawnera:psittacosaurus",
+            "dawnera:struthiomimus_egg" => "dawnera:struthiomimus",
+            "dawnera:torvosaurus_egg" => "dawnera:torvosaurus",
+            "dawnera:dunkleosteus_egg" => "dawnera:dunkleosteus",
+            _ => return false,
+        };
+        if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+            self.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                    air,
+                    3,
+                );
+            });
+        }
+        let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.2, pos[2] as f64 + 0.5];
+        let _ = self.spawn_alexs_mob_at(mob_id, Vec3::new(at[0], at[1], at[2]), true);
+        self.spawn_mob_particles(horizon_client::particles::ParticleType::Heart, at, 0.45, 10);
+        self.emit_sound("minecraft:entity.turtle.egg_hatch", at, 1.0, 1.0);
+        self.swing_arm();
+        true
+    }
+}
+
+/// Ability keybind handler for `TDEKeybinds` (`dawnera:roar`): triggers mounted dinosaur roar /
+/// stomp shockwave + camera shake!
+pub(in crate::game) fn handle_dawnera_ability_packet(
+    game: &mut Game<'_>,
+    _ctx: &crate::game::mod_contracts::AbilityDispatchContext<'_>,
+) {
+    let Some(mount_id) = game.riding else {
+        return;
+    };
+    let Some(idx) = game.mobs.iter().position(|m| m.id == mount_id && m.alive() && !m.removed) else {
+        return;
+    };
+    if !is_dawnera_entity(&game.mobs[idx].kind.id) {
+        return;
+    }
+    let at = [
+        game.mobs[idx].position.x,
+        game.mobs[idx].position.y + game.mobs[idx].kind.height * 0.5,
+        game.mobs[idx].position.z,
+    ];
+    game.mobs[idx].anim.attack_anim = 1.0;
+    let mut victims = Vec::new();
+    for (i, m) in game.mobs.iter().enumerate() {
+        if i == idx || !m.alive() || m.removed || m.extra.tame {
+            continue;
+        }
+        let d2 = (m.position.x - at[0]).powi(2) + (m.position.z - at[2]).powi(2);
+        if d2 <= 64.0 {
+            victims.push(i);
+        }
+    }
+    let src = game.attack_source(at);
+    for vi in victims {
+        let _ = game.hurt_by_player(vi, 9.0, src);
+    }
+    game.dawnera.shake_controller.shake(1.8, 12);
+    game.shake_ec_ad_step(at, 1.8);
+    game.emit_sound("minecraft:entity.ravager.roar", at, 1.4, 0.72);
+    game.spawn_mob_particles(horizon_client::particles::ParticleType::Crit, at, 1.2, 24);
 }

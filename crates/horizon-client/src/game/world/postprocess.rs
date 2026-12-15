@@ -42,6 +42,18 @@ fn default_hooks() -> Vec<HookEntry> {
             id: "artifacts:campsite".to_owned(),
             hook: Arc::new(|game, key| game.generate_campsite_in_chunk(key)),
         },
+        HookEntry {
+            id: "alexscaves:cave_biomes".to_owned(),
+            hook: Arc::new(|game, key| game.generate_alexscaves_biome_in_chunk(key)),
+        },
+        HookEntry {
+            id: "alexsmobs:leafcutter_anthill".to_owned(),
+            hook: Arc::new(|game, key| game.generate_leafcutter_anthill_in_chunk(key)),
+        },
+        HookEntry {
+            id: "dawnera:prehistoric_nests".to_owned(),
+            hook: Arc::new(|game, key| game.generate_dawnera_nest_in_chunk(key)),
+        },
     ]
 }
 

@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/magnetic_caves.png\"}"
+      "id": "alexscaves:galena"
     },
     "title": {
       "translate": "advancements.alexscaves.discover_magnetic_caves.title"

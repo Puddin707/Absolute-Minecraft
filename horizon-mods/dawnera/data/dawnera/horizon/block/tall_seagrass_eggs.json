@@ -5,5 +5,17 @@
     "explosion_resistance": 0.2,
     "occludes": false,
     "sounds": "minecraft:frogspawn"
+  },
+  "state_properties": {
+    "half": {
+      "type": "enum",
+      "values": [
+        "lower",
+        "upper"
+      ]
+    }
+  },
+  "default_state": {
+    "half": "lower"
   }
 }

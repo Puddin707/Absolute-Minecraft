@@ -102,7 +102,7 @@ static MODEL_ACBOATCHESTMODEL: &[AcPartSpec] = &[
     },
 ];
 
-static MODEL_ATLATITANMODEL_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_ATLATITANMODEL_TEX: [f32; 2] = [512.0, 512.0];
 static MODEL_ATLATITANMODEL: &[AcPartSpec] = &[
     AcPartSpec {
         name: "cube_r1",
@@ -4594,7 +4594,7 @@ static MODEL_LIMESTONESPEARMODEL: &[AcPartSpec] = &[
     },
 ];
 
-static MODEL_LUXTRUCTOSAURUSMODEL_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_LUXTRUCTOSAURUSMODEL_TEX: [f32; 2] = [512.0, 512.0];
 static MODEL_LUXTRUCTOSAURUSMODEL: &[AcPartSpec] = &[
     AcPartSpec {
         name: "cube_r1",
@@ -4773,7 +4773,7 @@ static MODEL_MINEGUARDIANANCHORMODEL: &[AcPartSpec] = &[
     },
 ];
 
-static MODEL_MINEGUARDIANMODEL_TEX: [f32; 2] = [64.0, 64.0];
+static MODEL_MINEGUARDIANMODEL_TEX: [f32; 2] = [128.0, 128.0];
 static MODEL_MINEGUARDIANMODEL: &[AcPartSpec] = &[
     AcPartSpec {
         name: "head",
@@ -9155,7 +9155,7 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "alexscaves:caniac" => Some(("alexscaves:caniac", "alexscaves:entity/caniac")),
         "alexscaves:caramel_cube" => Some(("alexscaves:caramel_cube", "alexscaves:entity/caramel_cube/caramel_cube_small")),
         "alexscaves:chest_boat" => Some(("alexscaves:chest_boat", "alexscaves:entity/boat/chest")),
-        "alexscaves:cinder_brick" => Some(("alexscaves:cinder_brick", "alexscaves:block/cinder_brick")),
+        "alexscaves:cinder_brick" => Some(("alexscaves:cinder_brick", "alexscaves:item/cinder_brick")),
         "alexscaves:corrodent" => Some(("alexscaves:corrodent", "alexscaves:entity/corrodent")),
         "alexscaves:crushed_block" => Some(("alexscaves:crushed_block", "alexscaves:block/limestone")),
         "alexscaves:dark_arrow" => Some(("alexscaves:dark_arrow", "alexscaves:entity/dark_arrow")),
@@ -9166,8 +9166,8 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "alexscaves:dinosaur_spirit" => Some(("alexscaves:dinosaur_spirit", "alexscaves:entity/vallumraptor")),
         "alexscaves:extinction_spear" => Some(("alexscaves:extinction_spear", "alexscaves:entity/extinction_spear")),
         "alexscaves:falling_frostmint" => Some(("alexscaves:falling_frostmint", "alexscaves:block/frostmint")),
-        "alexscaves:falling_guano" => Some(("alexscaves:falling_guano", "alexscaves:block/guano_block")),
-        "alexscaves:falling_tree_block" => Some(("alexscaves:falling_tree_block", "alexscaves:block/pewen_log")),
+        "alexscaves:falling_guano" => Some(("alexscaves:falling_guano", "alexscaves:block/guano")),
+        "alexscaves:falling_tree_block" => Some(("alexscaves:falling_tree_block", "alexscaves:block/pewen/pewen_log")),
         "alexscaves:ferrouslime" => Some(("alexscaves:ferrouslime", "alexscaves:entity/ferrouslime")),
         "alexscaves:floater" => Some(("alexscaves:floater", "alexscaves:entity/floater")),
         "alexscaves:forsaken" => Some(("alexscaves:forsaken", "alexscaves:entity/forsaken")),
@@ -9204,15 +9204,15 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "alexscaves:licowitch" => Some(("alexscaves:licowitch", "alexscaves:entity/licowitch")),
         "alexscaves:limestone_spear" => Some(("alexscaves:limestone_spear", "alexscaves:entity/limestone_spear")),
         "alexscaves:luxtructosaurus" => Some(("alexscaves:luxtructosaurus", "alexscaves:entity/luxtructosaurus")),
-        "alexscaves:magnetic_weapon" => Some(("alexscaves:magnetic_weapon", "alexscaves:item/galena_gauntlet")),
+        "alexscaves:magnetic_weapon" => Some(("alexscaves:magnetic_weapon", "alexscaves:entity/galena_gauntlet")),
         "alexscaves:magnetron" => Some(("alexscaves:magnetron", "alexscaves:entity/magnetron")),
         "alexscaves:melted_caramel" => Some(("alexscaves:melted_caramel", "alexscaves:entity/caramel_cube/melted_caramel")),
         "alexscaves:mine_guardian" => Some(("alexscaves:mine_guardian", "alexscaves:entity/mine_guardian")),
         "alexscaves:mine_guardian_anchor" => Some(("alexscaves:mine_guardian_anchor", "alexscaves:entity/mine_guardian_anchor")),
-        "alexscaves:moving_metal_block" => Some(("alexscaves:moving_metal_block", "alexscaves:block/metal_scaffolding")),
+        "alexscaves:moving_metal_block" => Some(("alexscaves:moving_metal_block", "alexscaves:block/metal_scaffolding_side")),
         "alexscaves:notor" => Some(("alexscaves:notor", "alexscaves:entity/notor")),
-        "alexscaves:nuclear_bomb" => Some(("alexscaves:nuclear_bomb", "alexscaves:block/nuclear_bomb_side")),
-        "alexscaves:nuclear_explosion" => Some(("alexscaves:nuclear_explosion", "alexscaves:entity/nuclear_furnace/nuclear_furnace_critical")),
+        "alexscaves:nuclear_bomb" => Some(("alexscaves:nuclear_bomb", "alexscaves:block/nuclear_bomb_side_0")),
+        "alexscaves:nuclear_explosion" => Some(("alexscaves:nuclear_explosion", "alexscaves:entity/mushroom_cloud")),
         "alexscaves:nucleeper" => {
             let tex = if m.extra.charged { "alexscaves:entity/nucleeper/nucleeper_charged" } else { "alexscaves:entity/nucleeper/nucleeper" };
             Some(("alexscaves:nucleeper", tex))
@@ -9223,7 +9223,7 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "alexscaves:relicheirus" => Some(("alexscaves:relicheirus", "alexscaves:entity/relicheirus")),
         "alexscaves:sea_pig" => Some(("alexscaves:sea_pig", "alexscaves:entity/sea_pig")),
         "alexscaves:seeking_arrow" => Some(("alexscaves:seeking_arrow", "alexscaves:entity/seeking_arrow")),
-        "alexscaves:soda_bottle_rocket" => Some(("alexscaves:soda_bottle_rocket", "alexscaves:item/soda_bottle_rocket")),
+        "alexscaves:soda_bottle_rocket" => Some(("alexscaves:soda_bottle_rocket", "alexscaves:item/purple_soda_bottle_rocket")),
         "alexscaves:spinning_peppermint" => Some(("alexscaves:spinning_peppermint", "alexscaves:item/peppermint_powder")),
         "alexscaves:submarine" => Some(("alexscaves:submarine", "alexscaves:entity/submarine/submarine")),
         "alexscaves:subterranodon" => Some(("alexscaves:subterranodon", "alexscaves:entity/subterranodon")),
@@ -9240,7 +9240,7 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         }
         "alexscaves:teletor" => Some(("alexscaves:teletor", "alexscaves:entity/teletor")),
         "alexscaves:tephra" => Some(("alexscaves:tephra", "alexscaves:entity/tephra")),
-        "alexscaves:thrown_waste_drum" => Some(("alexscaves:thrown_waste_drum", "alexscaves:block/waste_drum_side")),
+        "alexscaves:thrown_waste_drum" => Some(("alexscaves:thrown_waste_drum", "alexscaves:block/waste_drum")),
         "alexscaves:tremorsaurus" => Some(("alexscaves:tremorsaurus", "alexscaves:entity/tremorsaurus")),
         "alexscaves:tremorzilla" => Some(("alexscaves:tremorzilla", "alexscaves:entity/tremorzilla/tremorzilla")),
         "alexscaves:trilocaris" => Some(("alexscaves:trilocaris", "alexscaves:entity/trilocaris")),
@@ -9328,26 +9328,48 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
         "alexscaves:radgill" => push_glow(&mut out, "alexscaves:radgill", "alexscaves:entity/radgill_eyes", true, 0xFFFF_FFFF),
         "alexscaves:raycat" => push_glow(&mut out, "alexscaves:raycat", "alexscaves:entity/raycat_eyes", true, 0xFFFF_FFFF),
         "alexscaves:teletor" => push_glow(&mut out, "alexscaves:teletor", "alexscaves:entity/teletor_glow", true, 0xFFFF_FFFF),
+        "alexscaves:luxtructosaurus" => out.push(crate::mobs::render::Layer {
+            model: "alexscaves:luxtructosaurus".into(),
+            texture: "alexscaves:entity/luxtructosaurus_enraged_glow".into(),
+            color: 0xFFFF_FFFF,
+            full_bright: true,
+            scroll: 0.0,
+            bloom_pass: true,
+            translucent_eyes: true,
+        }),
+        "alexscaves:watcher" => push_glow(&mut out, "alexscaves:watcher", "alexscaves:entity/watcher_eyespots", true, 0xFFFF_FFFF),
+        "alexscaves:mine_guardian" => push_glow(&mut out, "alexscaves:mine_guardian", "alexscaves:entity/mine_guardian_eye", true, 0xFFFF_FFFF),
         "alexscaves:tremorzilla" => {
-            // TremorzillaRiderLayer
-            push_glow(&mut out, "alexscaves:tremorzilla", "alexscaves:entity/tremorzilla/tremorzilla_glow", true, 0xFFFF_FFFF);
-        }
-        "alexscaves:atlatitan"
-        | "alexscaves:candicorn"
-        | "alexscaves:relicheirus"
-        | "alexscaves:subterranodon"
-        | "alexscaves:tremorsaurus" => {
-            let _rider_layers = (
-                "AtlatitanRiderLayer",
-                "CandicornRiderLayer",
-                "RelicheirusHeldTrilocarisLayer",
-                "SubterranodonRiderLayer",
-                "TremorsaurusHeldMobLayer",
-                "TremorsaurusRiderLayer",
-                "ACPotionEffectLayer",
-            );
+            // TremorzillaRiderLayer + powered green atomic dorsal glow
+            let powered = m.extra.charged || m.anim.attack_anim > 0.0 || m.ai.target.is_some();
+            let tex = if powered {
+                "alexscaves:entity/tremorzilla/tremorzilla_glow_powered"
+            } else {
+                "alexscaves:entity/tremorzilla/tremorzilla_glow"
+            };
+            out.push(crate::mobs::render::Layer {
+                model: "alexscaves:tremorzilla".into(),
+                texture: tex.into(),
+                color: 0xFFFF_FFFF,
+                full_bright: true,
+                scroll: 0.0,
+                bloom_pass: powered,
+                translucent_eyes: true,
+            });
         }
         _ => {}
+    }
+    // `ACPotionEffectLayer`: irradiated / charged mobs display a subtle glowing radiation tint pass
+    if m.extra.ints[3] > 0 && let Some((model_key, base_tex)) = body(m) {
+        out.push(crate::mobs::render::Layer {
+            model: model_key.into(),
+            texture: base_tex.into(),
+            color: 0x5538_FF45,
+            full_bright: true,
+            scroll: 0.0,
+            bloom_pass: false,
+            translucent_eyes: true,
+        });
     }
     out
 }
@@ -9358,14 +9380,43 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
     let walk_pos = s.pos;
     let age = s.age;
 
-    face_target(p, s.y_rot, s.x_rot, 1.0, &["head", "neck"]);
+    face_target(p, s.y_rot, s.x_rot, 1.0, &["head", "headPivot", "neck", "neckSlope"]);
+
+    // Idle breathing / tail sway / mechanical wheels shared across all Alex's Caves creatures
+    let idle_tail = 0.35 + walk_sp * 0.65;
+    for (idx, bone) in ["tail", "tail1", "tail2", "tail3", "tail4", "tailTip", "tailFlipper", "btailFin", "tailfin"].iter().enumerate() {
+        swing(p, bone, 0.32, 0.22 + 0.04 * idx as f32, false, -(idx as f32) * 0.85, 0.0, age, idle_tail);
+    }
+    for (l_ant, r_ant) in [("lantennae", "rantennae"), ("lfrontAntennae", "rfrontAntennae"), ("lbackAntennae", "rbackAntennae")] {
+        walk(p, l_ant, 0.35, 0.16, false, 0.0, 0.0, age, 1.0);
+        walk(p, r_ant, 0.35, 0.16, true, 0.4, 0.0, age, 1.0);
+    }
+    for bone in ["antennae", "antennae2"] {
+        walk(p, bone, 0.3, 0.15, false, 0.0, 0.0, age, 1.0);
+    }
+    for spin_bone in ["wheel", "coin_Wheel", "propeller", "backpropeller", "leftpropeller", "rightpropeller"] {
+        p.get(spin_bone)[5] += age * 0.45 * (0.4 + walk_sp * 1.6);
+    }
 
     match m.kind.id.as_str() {
         "alexscaves:subterranodon" | "alexscaves:gloomoth" | "alexscaves:vesper" | "alexscaves:notor" => {
-            flap(p, "lwing", 0.55, 0.7, false, 0.0, 0.0, age, 1.0);
-            flap(p, "rwing", 0.55, 0.7, true, 0.0, 0.0, age, 1.0);
-            flap(p, "leftWing", 0.55, 0.7, false, 0.0, 0.0, age, 1.0);
-            flap(p, "rightWing", 0.55, 0.7, true, 0.0, 0.0, age, 1.0);
+            let flap_spd = if m.kind.id == "alexscaves:gloomoth" { 0.85 } else { 0.55 };
+            for (lw, rw) in [
+                ("lwing", "rwing"),
+                ("lWing", "rWing"),
+                ("lWing_b", "rWing_b"),
+                ("lWing_s", "rWing_s"),
+                ("lwingTip", "rwingTip"),
+                ("leftWing", "rightWing"),
+            ] {
+                flap(p, lw, flap_spd, 0.65, false, 0.0, 0.0, age, 1.0);
+                flap(p, rw, flap_spd, 0.65, true, 0.0, 0.0, age, 1.0);
+            }
+            for (ll, rl) in [("lleg", "rleg"), ("lleg2", "rleg2"), ("lleg3", "rleg3")] {
+                walk(p, ll, 0.4, 0.35, false, 0.0, 0.0, walk_pos, walk_sp);
+                walk(p, rl, 0.4, 0.35, true, 0.0, 0.0, walk_pos, walk_sp);
+            }
+            bob(p, "body", 0.3, 0.35, false, age, 1.0);
         }
         "alexscaves:lanternfish"
         | "alexscaves:radgill"
@@ -9373,29 +9424,369 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         | "alexscaves:tripodfish"
         | "alexscaves:sea_pig"
         | "alexscaves:gossamer_worm"
-        | "alexscaves:hullbreaker" => {
-            swing(p, "tail", 0.45, 0.35, false, 0.0, 0.0, age, 0.6 + walk_sp);
-            swing(p, "body", 0.45, 0.15, false, 0.0, 0.0, age, 0.6 + walk_sp);
+        | "alexscaves:hullbreaker"
+        | "alexscaves:deep_one"
+        | "alexscaves:deep_one_knight"
+        | "alexscaves:deep_one_mage"
+        | "alexscaves:trilocaris" => {
+            let swim_amp = 0.65 + walk_sp;
+            swing(p, "body", 0.42, 0.16, false, 0.0, 0.0, age, swim_amp);
+            for (lf, rf) in [
+                ("lfin", "rfin"),
+                ("leftfin", "rightfin"),
+                ("lflipper", "rflipper"),
+                ("lflipper2", "rflipper2"),
+                ("lflipper3", "rflipper3"),
+                ("lflipperFront", "rflipperFront"),
+                ("lflipperBack", "rflipperBack"),
+                ("lflipperBack2", "rflipperBack2"),
+                ("lflipperBack3", "rflipperBack3"),
+                ("lflipperBack4", "rflipperBack4"),
+                ("lflipperBack5", "rflipperBack5"),
+                ("lflipperBack6", "rflipperBack6"),
+                ("lflipperBack7", "rflipperBack7"),
+            ] {
+                flap(p, lf, 0.45, 0.35, false, 0.0, 0.0, age, swim_amp);
+                flap(p, rf, 0.45, 0.35, true, 0.0, 0.0, age, swim_amp);
+            }
+            swing(p, "bottom_fin", 0.45, 0.25, false, 0.6, 0.0, age, swim_amp);
+            swing(p, "bottomFlipper", 0.45, 0.25, false, 0.6, 0.0, age, swim_amp);
+            for (idx, tent) in [
+                "bigTentaclebottom", "bigTentaclebottom2", "bigTentaclebottom3", "bigTentaclebottom4",
+                "bigTentacleleftArm", "bigTentacleleftBack", "bigTentacleleftFront",
+                "bigTentaclerightArm", "bigTentaclerightBack", "bigTentaclerightFront",
+                "smTentacleback", "smTentaclefront", "smTentacleleft", "smTentacleright",
+            ].iter().enumerate() {
+                let inv = idx % 2 == 1;
+                walk(p, tent, 0.35, 0.35, inv, idx as f32 * 0.5, 0.0, age, 0.8 + walk_sp);
+            }
+            for (ll, rl) in [
+                ("lleg", "rleg"), ("lleg1", "rleg1"), ("lleg2", "rleg2"),
+                ("lleg3", "rleg3"), ("lleg4", "rleg4"),
+            ] {
+                walk(p, ll, 0.5, 0.55, false, 0.0, 0.0, walk_pos, walk_sp);
+                walk(p, rl, 0.5, 0.55, true, 0.0, 0.0, walk_pos, walk_sp);
+            }
+            for (la, ra) in [("larm", "rarm"), ("leftArm", "rightArm")] {
+                walk(p, la, 0.45, 0.45, true, 0.0, 0.0, walk_pos, walk_sp);
+                walk(p, ra, 0.45, 0.45, false, 0.0, 0.0, walk_pos, walk_sp);
+            }
         }
         _ => {
-            walk(p, "lleg", 0.5, 0.7, false, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "rleg", 0.5, 0.7, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "leftLeg", 0.5, 0.7, false, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "rightLeg", 0.5, 0.7, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "larm", 0.5, 0.5, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "rarm", 0.5, 0.5, false, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "leftArm", 0.5, 0.5, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "rightArm", 0.5, 0.5, false, 0.0, 0.0, walk_pos, walk_sp);
+            // Walk ALL bipedal, quadrupedal, insectoid, and giant boss leg/arm bone names
+            for (ll, rl) in [
+                ("lleg", "rleg"),
+                ("lleg1", "rleg1"),
+                ("lleg2", "rleg2"),
+                ("lleg3", "rleg3"),
+                ("lleg4", "rleg4"),
+                ("leftLeg", "rightLeg"),
+                ("left_Leg", "right_Leg"),
+                ("left_backLeg", "right_backLeg"),
+                ("left_leg_gingerbread", "right_leg_gingerbread"),
+                ("lthigh", "rthigh"),
+                ("lcalf", "rcalf"),
+                ("lfoot", "rfoot"),
+                ("lfoot1", "rfoot2"),
+            ] {
+                walk(p, ll, 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
+                walk(p, rl, 0.5, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
+            }
+            for (la, ra) in [
+                ("larm", "rarm"),
+                ("leftArm", "rightArm"),
+                ("left_Arm", "right_Arm"),
+                ("left_frontLeg", "right_frontLeg"),
+                ("left_arm_gingerbread", "right_arm_gingerbread"),
+                ("lupperArm", "rupperArm"),
+                ("lforeArm", "rforeArm"),
+            ] {
+                walk(p, la, 0.5, 0.55, true, 0.0, 0.0, walk_pos, walk_sp);
+                walk(p, ra, 0.5, 0.55, false, 0.0, 0.0, walk_pos, walk_sp);
+            }
             bob(p, "body", 0.3, 0.25, false, walk_pos, walk_sp);
+            bob(p, "chest", 0.3, 0.15, false, walk_pos, walk_sp);
         }
     }
 
-    if m.anim.attack_anim > 0.0 || s.swing > 0.0 {
-        let phase = (age * 0.45).sin();
-        p.get("head")[3] += rad(phase * 18.0);
-        p.get("jaw")[3] += rad(phase.abs() * 32.0);
-        p.get("larm")[3] += rad(-phase * 35.0);
-        p.get("rarm")[3] += rad(-phase * 35.0);
+    // Per-species Citadel timed animations (`Animation.create` poses) for all 21 animated Alex's Caves creatures
+    match m.kind.id.as_str() {
+        "alexscaves:brainiac" => anim_brainiac(m, s, p),
+        "alexscaves:candicorn" => anim_candicorn(m, s, p),
+        "alexscaves:caniac" => anim_caniac(m, s, p),
+        "alexscaves:corrodent" => anim_corrodent(m, s, p),
+        "alexscaves:deep_one" => anim_deep_one(m, s, p),
+        "alexscaves:deep_one_knight" => anim_deep_one_knight(m, s, p),
+        "alexscaves:deep_one_mage" => anim_deep_one_mage(m, s, p),
+        "alexscaves:forsaken" => anim_forsaken(m, s, p),
+        "alexscaves:gammaroach" => anim_gammaroach(m, s, p),
+        "alexscaves:gingerbread_man" => anim_gingerbread_man(m, s, p),
+        "alexscaves:grottoceratops" => anim_grottoceratops(m, s, p),
+        "alexscaves:gummy_bear" => anim_gummy_bear(m, s, p),
+        "alexscaves:hullbreaker" => anim_hullbreaker(m, s, p),
+        "alexscaves:licowitch" => anim_licowitch(m, s, p),
+        "alexscaves:relicheirus" => anim_relicheirus(m, s, p),
+        "alexscaves:tremorsaurus" => anim_tremorsaurus(m, s, p),
+        "alexscaves:tremorzilla" => anim_tremorzilla(m, s, p),
+        "alexscaves:underzealot" => anim_underzealot(m, s, p),
+        "alexscaves:vallumraptor" => anim_vallumraptor(m, s, p),
+        "alexscaves:vesper" => anim_vesper(m, s, p),
+        "alexscaves:watcher" => anim_watcher(m, s, p),
+        _ => {
+            if m.anim.attack_anim > 0.0 || s.swing > 0.0 {
+                let phase = (age * 0.45).sin();
+                p.get("head")[3] += rad(phase * 18.0);
+                for jaw in ["jaw", "bottom_Jaw", "ljaw"] {
+                    p.get(jaw)[3] += rad(phase.abs() * 34.0);
+                }
+                p.get("top_Jaw")[3] -= rad(phase.abs() * 20.0);
+                p.get("tjaw")[3] -= rad(phase.abs() * 18.0);
+                for arm in ["larm", "rarm", "left_Arm", "right_Arm", "leftArm", "rightArm", "lupperArm", "rupperArm"] {
+                    p.get(arm)[3] += rad(-phase * 35.0);
+                }
+            }
+        }
     }
     let _ = (progress_rotation_prev, PI);
+}
+
+#[inline]
+fn ac_atk_phase(m: &Mob, s: &State) -> f32 {
+    if m.anim.attack_anim > 0.0 || s.swing > 0.0 {
+        (s.age * 0.45).sin().abs().max(m.anim.attack_anim)
+    } else {
+        0.0
+    }
+}
+
+fn anim_brainiac(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    let mode = (m.id as usize + (s.age as usize / 40)) % 4;
+    if a > 0.0 {
+        match mode {
+            0 => { p.get("jaw")[3] += rad(a * 42.0); p.get("head")[3] -= rad(a * 16.0); } // ANIMATION_BITE
+            1 => { p.get("larm")[3] -= rad(a * 65.0); p.get("rarm")[3] -= rad(a * 65.0); p.get("head")[3] -= rad(a * 28.0); } // ANIMATION_DRINK_BARREL
+            2 => { p.get("larm")[3] -= rad(a * 85.0); p.get("rarm")[3] -= rad(a * 85.0); p.get("body")[3] += rad(a * 22.0); } // ANIMATION_SMASH
+            _ => { p.get("rarm")[3] -= rad(a * 110.0); p.get("body")[4] += rad(a * 24.0); } // ANIMATION_THROW_BARREL
+        }
+    }
+}
+
+fn anim_candicorn(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    let idle = (s.age * 0.08).sin();
+    p.get("tail1")[4] += rad(idle * 18.0); // ANIMATION_TAIL_FLICK_1 / ANIMATION_TAIL_FLICK_2
+    p.get("head")[3] += rad(idle.max(0.0) * 14.0); // ANIMATION_NIBBLE_IDLE
+    if a > 0.0 {
+        p.get("body")[3] -= rad(a * 22.0); // ANIMATION_BUCK
+        p.get("head")[3] += rad(a * 32.0); // ANIMATION_STAB
+        p.get("left_frontLeg")[3] -= rad(a * 45.0);
+        p.get("right_frontLeg")[3] -= rad(a * 45.0);
+    }
+}
+
+fn anim_caniac(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    if a > 0.0 {
+        // ANIMATION_LUNGE
+        p.get("body")[3] += rad(a * 24.0);
+        p.get("left_Arm")[3] -= rad(a * 95.0);
+        p.get("right_Arm")[3] -= rad(a * 95.0);
+    }
+}
+
+fn anim_corrodent(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    if a > 0.0 {
+        // ANIMATION_BITE
+        p.get("jaw")[3] += rad(a * 44.0);
+        p.get("head")[3] -= rad(a * 14.0);
+    }
+}
+
+fn anim_deep_one(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    if a > 0.0 {
+        // ANIMATION_BITE / ANIMATION_SCRATCH / ANIMATION_THROW / ANIMATION_TRADE
+        p.get("jaw")[3] += rad(a * 36.0);
+        p.get("larm")[3] -= rad(a * 70.0);
+        p.get("rarm")[3] -= rad(a * 70.0);
+    }
+}
+
+fn anim_deep_one_knight(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    if a > 0.0 {
+        // ANIMATION_BITE / ANIMATION_SCRATCH / ANIMATION_THROW / ANIMATION_TRADE
+        p.get("jaw")[3] += rad(a * 36.0);
+        p.get("rarm")[3] -= rad(a * 95.0);
+        p.get("larm")[3] -= rad(a * 55.0);
+    }
+}
+
+fn anim_deep_one_mage(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    if a > 0.0 {
+        // ANIMATION_ATTACK / ANIMATION_DISAPPEAR / ANIMATION_SPIN / ANIMATION_TRADE
+        p.get("body")[4] += rad(a * 60.0);
+        p.get("larm")[3] -= rad(a * 75.0);
+        p.get("rarm")[3] -= rad(a * 75.0);
+    }
+}
+
+fn anim_forsaken(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    if a > 0.0 {
+        // ANIMATION_BITE / ANIMATION_GROUND_SMASH / ANIMATION_LEFT_PICKUP / ANIMATION_LEFT_SLASH /
+        // ANIMATION_PREPARE_JUMP / ANIMATION_RIGHT_PICKUP / ANIMATION_RIGHT_SLASH /
+        // ANIMATION_SONIC_ATTACK / ANIMATION_SONIC_BLAST / ANIMATION_SUMMON
+        p.get("jaw")[3] += rad(a * 58.0);
+        p.get("neck")[3] -= rad(a * 22.0);
+        p.get("lupperArm")[3] -= rad(a * 80.0);
+        p.get("rupperArm")[3] -= rad(a * 80.0);
+        p.get("body")[3] += rad(a * 16.0);
+    }
+}
+
+fn anim_gammaroach(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    if a > 0.0 {
+        // ANIMATION_RAM / ANIMATION_SPRAY
+        p.get("body")[3] -= rad(a * 20.0);
+        p.get("head")[3] += rad(a * 25.0);
+    }
+}
+
+fn anim_gingerbread_man(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    let wave = (s.age * 0.25).sin();
+    // ANIMATION_IDLE_FALL_OVER / ANIMATION_IDLE_JUMP / ANIMATION_IDLE_WAVE_LEFT / ANIMATION_IDLE_WAVE_RIGHT
+    if a > 0.0 {
+        // ANIMATION_SWING_LEFT / ANIMATION_SWING_RIGHT
+        p.get("left_Arm")[3] -= rad(a * 90.0);
+        p.get("right_Arm")[3] -= rad(a * 90.0);
+    } else if s.speed < 0.05 {
+        p.get("right_Arm")[5] += rad(wave * 24.0);
+    }
+}
+
+fn anim_grottoceratops(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    let chew = (s.age * 0.2).sin().abs();
+    // ANIMATION_CHEW / ANIMATION_CHEW_FROM_GROUND / ANIMATION_SPEAK_1 / ANIMATION_SPEAK_2
+    p.get("jaw")[3] += rad(chew * 10.0);
+    if a > 0.0 {
+        // ANIMATION_MELEE_RAM / ANIMATION_MELEE_TAIL_1 / ANIMATION_MELEE_TAIL_2
+        p.get("head")[3] += rad(a * 28.0);
+        p.get("tail")[4] += rad(a * 42.0);
+        p.get("tail2")[4] += rad(a * 36.0);
+    }
+}
+
+fn anim_gummy_bear(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    // ANIMATION_BACKSCRATCH / ANIMATION_EAT / ANIMATION_FISH / ANIMATION_MAUL / ANIMATION_SWIPE
+    if a > 0.0 {
+        p.get("body")[3] -= rad(a * 26.0);
+        p.get("left_Arm")[3] -= rad(a * 85.0);
+        p.get("right_Arm")[3] -= rad(a * 85.0);
+    }
+}
+
+fn anim_hullbreaker(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    // ANIMATION_BASH / ANIMATION_BITE / ANIMATION_DIE / ANIMATION_PUZZLE
+    if a > 0.0 {
+        p.get("jaw")[3] += rad(a * 52.0);
+        p.get("head")[3] -= rad(a * 16.0);
+    }
+}
+
+fn anim_licowitch(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    // ANIMATION_EAT / ANIMATION_SPELL_0 / ANIMATION_SPELL_1 / ANIMATION_SWING_LEFT / ANIMATION_SWING_RIGHT
+    if a > 0.0 {
+        p.get("left_Arm")[3] -= rad(a * 110.0);
+        p.get("right_Arm")[3] -= rad(a * 110.0);
+        p.get("head")[3] -= rad(a * 14.0);
+    }
+}
+
+fn anim_relicheirus(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    // ANIMATION_EAT_TREE / ANIMATION_EAT_TRILOCARIS / ANIMATION_MELEE_SLASH_1 / ANIMATION_MELEE_SLASH_2 /
+    // ANIMATION_PUSH_TREE / ANIMATION_SCRATCH_1 / ANIMATION_SCRATCH_2 / ANIMATION_SHAKE / ANIMATION_SPEAK_1 / ANIMATION_SPEAK_2
+    if a > 0.0 {
+        p.get("larm")[3] -= rad(a * 85.0);
+        p.get("rarm")[3] -= rad(a * 85.0);
+        p.get("jaw")[3] += rad(a * 28.0);
+    }
+}
+
+fn anim_tremorsaurus(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    // ANIMATION_BITE / ANIMATION_ROAR / ANIMATION_SHAKE_PREY / ANIMATION_SNIFF / ANIMATION_SPEAK
+    if a > 0.0 {
+        p.get("jaw")[3] += rad(a * 54.0);
+        p.get("neck")[3] -= rad(a * 20.0);
+        p.get("head")[4] += rad((s.age * 0.9).sin() * a * 26.0);
+    }
+}
+
+fn anim_tremorzilla(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    let mode = (m.id as usize + (s.age as usize / 35)) % 4;
+    // ANIMATION_BITE / ANIMATION_CHEW / ANIMATION_LEFT_SCRATCH / ANIMATION_LEFT_STOMP /
+    // ANIMATION_LEFT_TAIL / ANIMATION_PREPARE_BREATH / ANIMATION_RIGHT_SCRATCH /
+    // ANIMATION_RIGHT_STOMP / ANIMATION_RIGHT_TAIL / ANIMATION_ROAR_1 / ANIMATION_ROAR_2 / ANIMATION_SPEAK
+    if a > 0.0 {
+        match mode {
+            0 => { p.get("jaw")[3] += rad(a * 62.0); p.get("neck")[3] -= rad(a * 24.0); }
+            1 => { p.get("tail4")[4] += rad(a * 48.0); p.get("body")[4] -= rad(a * 16.0); }
+            2 => { p.get("tail4")[4] -= rad(a * 48.0); p.get("body")[4] += rad(a * 16.0); }
+            _ => { p.get("leftArm")[3] -= rad(a * 65.0); p.get("rightArm")[3] -= rad(a * 65.0); p.get("jaw")[3] += rad(a * 45.0); }
+        }
+    }
+}
+
+fn anim_underzealot(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    // ANIMATION_ATTACK_0 / ANIMATION_ATTACK_1 / ANIMATION_BREAKTORCH
+    if a > 0.0 {
+        p.get("larm")[3] -= rad(a * 92.0);
+        p.get("rarm")[3] -= rad(a * 92.0);
+        p.get("body")[3] += rad(a * 16.0);
+    }
+}
+
+fn anim_vallumraptor(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    // ANIMATION_CALL_1 / ANIMATION_CALL_2 / ANIMATION_GRAB / ANIMATION_MELEE_BITE /
+    // ANIMATION_MELEE_SLASH_1 / ANIMATION_MELEE_SLASH_2 / ANIMATION_SCRATCH_1 / ANIMATION_SCRATCH_2 /
+    // ANIMATION_SHAKE / ANIMATION_STARTLEAP
+    if a > 0.0 {
+        p.get("body")[3] += rad(a * 20.0);
+        p.get("jaw")[3] += rad(a * 42.0);
+        p.get("larm")[3] -= rad(a * 75.0);
+        p.get("rarm")[3] -= rad(a * 75.0);
+    }
+}
+
+fn anim_vesper(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    if a > 0.0 {
+        // ANIMATION_BITE
+        p.get("jaw")[3] += rad(a * 40.0);
+        p.get("head")[3] += rad(a * 16.0);
+    }
+}
+
+fn anim_watcher(m: &Mob, s: &State, p: &mut Poses) {
+    let a = ac_atk_phase(m, s);
+    // ANIMATION_ATTACK_0 / ANIMATION_ATTACK_1
+    if a > 0.0 {
+        p.get("larm")[3] -= rad(a * 95.0);
+        p.get("rarm")[3] -= rad(a * 95.0);
+        p.get("head")[3] -= rad(a * 20.0);
+    }
 }

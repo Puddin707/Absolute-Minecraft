@@ -40,6 +40,8 @@ pub(crate) struct BookPage {
     pub entity_renders: Vec<EntityRenderData>,
     #[serde(default)]
     pub images: Vec<ImageData>,
+    #[serde(default)]
+    pub widgets: Vec<serde_json::Value>,
 }
 
 #[allow(dead_code)]
@@ -229,6 +231,31 @@ impl CitadelBookState {
             page: 0,
             preserved_page: 0,
             binding_rgb: 0x606B26,
+            loaded_key: String::new(),
+            page_data: None,
+            active_entity_links: Vec::new(),
+            lines: Vec::new(),
+            max_pages: 0,
+            preview_mobs: HashMap::new(),
+            page_curl_start: None,
+            page_curl_forward: true,
+        }
+    }
+
+    pub(crate) fn cave_compendium(entry: &str) -> Self {
+        let json = if entry.ends_with(".json") {
+            entry.to_owned()
+        } else {
+            format!("{entry}.json")
+        };
+        Self {
+            namespace: "alexscaves".to_owned(),
+            book_dir: "books/".to_owned(),
+            root_page: "root.json".to_owned(),
+            current_json: json,
+            page: 0,
+            preserved_page: 0,
+            binding_rgb: 0x3E4A6B,
             loaded_key: String::new(),
             page_data: None,
             active_entity_links: Vec::new(),
@@ -510,12 +537,23 @@ impl Game<'_> {
         state.active_entity_links.clear();
         state.max_pages = 0;
 
+        let read_pack_text = |rel: &str| -> Option<String> {
+            let asset_path = format!("assets/{}/{}{}", state.namespace, state.book_dir, rel);
+            self.pack
+                .source
+                .read(&asset_path)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+        };
         let book_root = self
             .citadel_asset_root(&state.namespace)
             .map(|r| r.join(&state.book_dir));
-        let raw_json = book_root
-            .as_ref()
-            .and_then(|br| std::fs::read_to_string(br.join(&state.current_json)).ok())
+        let raw_json = read_pack_text(&state.current_json)
+            .or_else(|| {
+                book_root
+                    .as_ref()
+                    .and_then(|br| std::fs::read_to_string(br.join(&state.current_json)).ok())
+            })
             .or_else(|| {
                 (state.namespace == "ec_ad")
                     .then(|| embedded_ec_ad_book_file(&state.current_json).map(str::to_owned))
@@ -526,7 +564,95 @@ impl Game<'_> {
             state.page_data = Some(BookPage::default());
             return;
         }
-        let page: BookPage = serde_json::from_str(&raw_json).unwrap_or_default();
+        let mut page: BookPage = serde_json::from_str(&raw_json).unwrap_or_default();
+
+        // Translate Alex's Caves `widgets` (`item`, `crafting_recipe`, `image`) into standard Citadel slots.
+        for w in &page.widgets {
+            let wtype = w.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            let disp_page = w.get("display_page").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let spread = disp_page / 2;
+            let x_off = if disp_page % 2 == 1 { 215.0 } else { 20.0 };
+            let x = x_off + w.get("x").and_then(|v| v.as_f64()).unwrap_or(40.0) as f32;
+            let y = w.get("y").and_then(|v| v.as_f64()).unwrap_or(30.0) as f32;
+            let scale = w.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+            match wtype {
+                "item" => {
+                    if let Some(item) = w.get("item").and_then(|v| v.as_str()) {
+                        page.item_renders.push(ItemRenderData {
+                            item: item.to_owned(),
+                            x,
+                            y,
+                            scale: scale.min(2.0),
+                            page: spread,
+                        });
+                    }
+                }
+                "crafting_recipe" => {
+                    if let Some(rec) = w.get("recipe_id").and_then(|v| v.as_str()) {
+                        page.recipes.push(RecipeData {
+                            recipe: rec.to_owned(),
+                            shapeless: false,
+                            x,
+                            y,
+                            scale,
+                            page: spread,
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Populate clickable Cave Compendium chapter navigation on Alex's Caves root/chapter pages.
+        if state.namespace == "alexscaves" {
+            if state.current_json == "root.json" && page.linked_page_buttons.is_empty() {
+                let chapters = [
+                    ("magnetic_caves/chapter.json", "book.alexscaves.magnetic_caves"),
+                    ("primordial_caves/chapter.json", "book.alexscaves.primordial_caves"),
+                    ("toxic_caves/chapter.json", "book.alexscaves.toxic_caves"),
+                    ("abyssal_chasm/chapter.json", "book.alexscaves.abyssal_chasm"),
+                    ("forlorn_hollows/chapter.json", "book.alexscaves.forlorn_hollows"),
+                    ("candy_cavity/chapter.json", "book.alexscaves.candy_cavity"),
+                ];
+                for (i, (linked, title_key)) in chapters.iter().enumerate() {
+                    page.linked_page_buttons.push(LinkData {
+                        linked_page: (*linked).to_owned(),
+                        text: (*title_key).to_owned(),
+                        x: 222.0,
+                        y: 18.0 + (i as f32) * 26.0,
+                        page: 0,
+                        item: String::new(),
+                    });
+                }
+            } else if let Some(biome) = state.current_json.strip_suffix("/chapter.json")
+                && page.entity_buttons.is_empty()
+            {
+                let mobs: &[&str] = match biome {
+                    "magnetic_caves" => &["teletor", "magnetron", "boundroid", "ferrouslime", "notor"],
+                    "primordial_caves" => &["subterranodon", "vallumraptor", "grottoceratops", "trilocaris", "tremorsaurus", "relicheirus", "atlatitan", "luxtructosaurus"],
+                    "toxic_caves" => &["nucleeper", "radgill", "brainiac", "gammaroach", "raycat", "tremorzilla"],
+                    "abyssal_chasm" => &["lanternfish", "sea_pig", "hullbreaker", "gossamer_worm", "tripodfish", "deep_one", "deep_one_knight", "deep_one_mage", "mine_guardian"],
+                    "forlorn_hollows" => &["gloomoth", "underzealot", "watcher", "corrodent", "vesper", "forsaken"],
+                    "candy_cavity" => &["sweetish_fish", "caniac", "gumbeeper", "candicorn", "gum_worm", "caramel_cube", "gummy_bear", "licowitch", "gingerbread_man"],
+                    _ => &[],
+                };
+                for (i, mob) in mobs.iter().enumerate() {
+                    let col = i % 3;
+                    let row = i / 3;
+                    page.entity_buttons.push(EntityLinkData {
+                        entity: format!("alexscaves:{mob}"),
+                        x: 226.0 + (col as f32) * 44.0,
+                        y: 22.0 + (row as f32) * 42.0,
+                        scale: 1.2,
+                        entity_scale: 0.9,
+                        offset_x: 0.0,
+                        offset_y: -4.0,
+                        page: 0,
+                        linked_page: format!("{biome}/{mob}.json"),
+                        hover_text: format!("entity.alexscaves.{mob}"),
+                    });
+                }
+            }
+        }
 
         // Filter `entity_buttons` to creatures currently registered in the game.
         // If only a subset of the mod's creatures is loaded (e.g. Phase 0), compact them
@@ -635,12 +761,14 @@ impl Game<'_> {
         if !page.text.is_empty() {
             let loc_rel = format!("{lang}/{}", page.text);
             let en_rel = format!("en_us/{}", page.text);
-            let raw_txt = book_root
-                .as_ref()
-                .and_then(|br| {
-                    std::fs::read_to_string(br.join(&lang).join(&page.text))
-                        .or_else(|_| std::fs::read_to_string(br.join("en_us").join(&page.text)))
-                        .ok()
+            let raw_txt = read_pack_text(&loc_rel)
+                .or_else(|| read_pack_text(&en_rel))
+                .or_else(|| {
+                    book_root.as_ref().and_then(|br| {
+                        std::fs::read_to_string(br.join(&lang).join(&page.text))
+                            .or_else(|_| std::fs::read_to_string(br.join("en_us").join(&page.text)))
+                            .ok()
+                    })
                 })
                 .or_else(|| {
                     (state.namespace == "ec_ad")

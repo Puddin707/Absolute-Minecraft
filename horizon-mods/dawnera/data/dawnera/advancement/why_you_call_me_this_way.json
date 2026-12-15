@@ -5,7 +5,7 @@
       "conditions": {
         "customName": [
           "Die-non-ih-kuss",
-          "\u0414\u0430\u043d\u0443\u043d\u0430\u0445"
+          "Данунах"
         ]
       },
       "trigger": "dawnera:name_mob"
@@ -19,7 +19,7 @@
     "frame": "task",
     "hidden": false,
     "icon": {
-      "item": "minecraft:name_tag"
+      "id": "minecraft:name_tag"
     },
     "show_toast": true,
     "title": {

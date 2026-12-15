@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:beholder"
+      "id": "alexscaves:beholder"
     },
     "title": {
       "translate": "advancements.alexscaves.beholder_far_away.title"

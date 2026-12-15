@@ -1,3 +1,23 @@
 {
-  "template": "minecraft:stick"
+  "template": "minecraft:iron_leggings",
+  "components": {
+    "minecraft:max_damage": 240,
+    "minecraft:enchantable": {
+      "value": 12
+    },
+    "minecraft:equippable": {
+      "slot": "legs",
+      "asset_id": "alexscaves:hazmat_leggings",
+      "equip_sound": "minecraft:item.armor.equip_leather"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:armor.leggings",
+        "type": "minecraft:armor",
+        "amount": 4.0,
+        "operation": "add_value",
+        "slot": "legs"
+      }
+    ]
+  }
 }

@@ -1,26 +1,26 @@
 {
-    "display": {
-        "icon": {
-            "item": "alexscaves:caramel"
-        },
-        "title": {
-            "translate": "advancements.alexscaves.caramel.title"
-        },
-        "description": {
-            "translate": "advancements.alexscaves.caramel.desc"
-        }
+  "display": {
+    "icon": {
+      "id": "alexscaves:caramel"
     },
-    "parent": "alexscaves:alexscaves/gelatin",
-    "criteria": {
-        "mussel": {
-            "trigger": "minecraft:inventory_changed",
-            "conditions": {
-                "items": [
-                    {
-                        "items": ["alexscaves:caramel"]
-                    }
-                ]
-            }
-        }
+    "title": {
+      "translate": "advancements.alexscaves.caramel.title"
+    },
+    "description": {
+      "translate": "advancements.alexscaves.caramel.desc"
     }
+  },
+  "parent": "alexscaves:alexscaves/gelatin",
+  "criteria": {
+    "mussel": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "alexscaves:caramel"
+          }
+        ]
+      }
+    }
+  }
 }

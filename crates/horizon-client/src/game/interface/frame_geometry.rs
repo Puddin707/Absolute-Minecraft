@@ -535,7 +535,7 @@ impl Game<'_> {
                         .player
                         .as_ref()
                         .is_some_and(|p| p.pose == horizon_client::pose::Pose::Crouching);
-                    let (action_timer_sec, sliding) =
+                    let (action_timer_sec, action_kind, sliding) =
                         self.ec_ad_attachable_state(&stack.item, a);
                     let ctx = astemir::AttachableCtx {
                         item_id: &stack.item,
@@ -549,6 +549,7 @@ impl Game<'_> {
                         ticks_used: if using { ticks_used } else { 0.0 },
                         use_duration: owner.use_duration as f32,
                         action_timer_sec,
+                        action_kind,
                         sliding,
                         sneaking,
                         head_pitch,
@@ -560,43 +561,26 @@ impl Game<'_> {
                         && (attack > 0.0 || using || action_timer_sec > 0.0);
                     let eff_height = if suppress { 0.0 } else { inverse_height };
                     let eff_attack = if suppress { 0.0 } else { attack };
+                    // Astemir first-person attachables are authored in Mojang ModelPart space
+                    // rotated +90° around Y (no upside-down scale(-1, -1, 1) flip!): right-hand
+                    // models stand upright (+Y up) and aim straight forward (-Z).
                     let m_hand = match spec.mode {
-                        astemir::AttachableMode::DualHand { .. } if hand == Hand::Off => {
-                            let main_invert = if self.settings.main_hand_left {
-                                -1.0
-                            } else {
-                                1.0
-                            };
+                        astemir::AttachableMode::DualHand { .. } => {
+                            // `TheriClawsAttachable`: `disableMirroring()` in Java — the model's
+                            // `hold_first_person` already places right & left claws symmetrically.
                             to_world
                                 * glam::Mat4::from_translation(glam::Vec3::new(
-                                    main_invert * 0.56,
-                                    -0.52 - eff_height * 0.6,
-                                    -0.72,
+                                    0.56 + spec.fp_offset[0],
+                                    -0.52 - eff_height * 0.6 + spec.fp_offset[1],
+                                    -0.72 + spec.fp_offset[2],
                                 ))
-                                * glam::Mat4::from_translation(glam::Vec3::new(
-                                    main_invert * spec.fp_offset[0],
-                                    spec.fp_offset[1],
-                                    spec.fp_offset[2],
-                                ))
-                                * glam::Mat4::from_rotation_y(
-                                    (main_invert * spec.fp_rotation[1]).to_radians(),
-                                )
+                                * glam::Mat4::from_rotation_y(spec.fp_rotation[1].to_radians())
                                 * glam::Mat4::from_rotation_x(spec.fp_rotation[0].to_radians())
-                                * glam::Mat4::from_rotation_z(
-                                    (main_invert * spec.fp_rotation[2]).to_radians(),
-                                )
-                                * glam::Mat4::from_scale(glam::Vec3::new(-main_invert, -1.0, 1.0))
+                                * glam::Mat4::from_rotation_z(spec.fp_rotation[2].to_radians())
+                                * glam::Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
                         }
-                        _ => {
-                            let mirror_sign = match spec.mode {
-                                astemir::AttachableMode::SingleHand { mirror_left }
-                                    if left && !mirror_left =>
-                                {
-                                    1.0
-                                }
-                                _ if left => -1.0,
-                                _ => 1.0,
-                            };
+                        astemir::AttachableMode::SingleHand { mirror_left } => {
+                            let mirror_x = if left && mirror_left { -1.0 } else { 1.0 };
                             to_world
                                 * horizon_client::first_person::item_pose(
                                     left,
@@ -605,18 +589,19 @@ impl Game<'_> {
                                     horizon_client::first_person::ItemPose::Swing,
                                 )
                                 * glam::Mat4::from_translation(glam::Vec3::new(
-                                    mirror_sign * spec.fp_offset[0],
+                                    mirror_x * spec.fp_offset[0],
                                     spec.fp_offset[1],
                                     spec.fp_offset[2],
                                 ))
                                 * glam::Mat4::from_rotation_y(
-                                    (mirror_sign * spec.fp_rotation[1]).to_radians(),
+                                    (mirror_x * spec.fp_rotation[1]).to_radians(),
                                 )
                                 * glam::Mat4::from_rotation_x(spec.fp_rotation[0].to_radians())
                                 * glam::Mat4::from_rotation_z(
-                                    (mirror_sign * spec.fp_rotation[2]).to_radians(),
+                                    (mirror_x * spec.fp_rotation[2]).to_radians(),
                                 )
-                                * glam::Mat4::from_scale(glam::Vec3::new(-mirror_sign, -1.0, 1.0))
+                                * glam::Mat4::from_scale(glam::Vec3::new(mirror_x, 1.0, 1.0))
+                                * glam::Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
                         }
                     };
                     runs.push((out.len() as u32, item_id));

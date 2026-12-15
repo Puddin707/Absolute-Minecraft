@@ -2085,6 +2085,23 @@ impl Game<'_> {
                 .effects
                 .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
         }
+        if self.has_curio("relics:arrow_quiver") {
+            // Arrow Quiver: grants swift agility while holding a bow/crossbow and periodic quiver arrow supply.
+            let holding_bow = self.held().is_some_and(|s| {
+                matches!(&*s.item, "minecraft:bow" | "minecraft:crossbow" | "ec_ad:rib_bow" | "ec_ad:sculk_bow" | "alexscaves:dreadbow")
+            });
+            if holding_bow {
+                self.potions
+                    .effects
+                    .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
+                if gt % 200 == 0 && !self.creative {
+                    let has_arrows = self.inventory.iter().flatten().any(|s| &*s.item == "minecraft:arrow");
+                    if !has_arrows {
+                        let _ = self.add_stack_to_inventory(ItemStack::new("minecraft:arrow", 1));
+                    }
+                }
+            }
+        }
 
         // --- ramcompat relics (LivingEntityMixin#canFreeze, EntityTendonSegmentMixin#getBaseDamage, EntityIceShardMixin#onEntityHit, EntityFartMixin#onEntityHit) ---
         if self.has_curio("ramcompat:frost_robe")
@@ -3459,7 +3476,7 @@ pub(crate) fn ensure_relics_wearables_registered() {
         register_curio_wearable("relics:hunting_belt", CurioWearableDef {
             slot: CurioSlot::Belt,
             hide_when_invisible: true,
-            passes: vec![CurioPass { attach: CurioAttach::Body, part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "main", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: vec![CurioBox { origin: [-4.5, 8.5, -2.5], dims: [9.0, 3.0, 5.0], uv: [0.0, 0.0], inflate: [0.0, 0.0, 0.0], mirror: false }], children: Vec::new() })), texture: Cow::Borrowed("relics:item/model/hunter_belt"), flawless_texture: None, color: u32::MAX, full_bright: false, translucent: false, cull_back: false, anim: CurioAnim::None, condition: CurioCondition::default() }],
+            passes: vec![CurioPass { attach: CurioAttach::Body, part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "main", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: vec![CurioBox { origin: [-4.5, 8.5, -2.5], dims: [9.0, 3.0, 5.0], uv: [0.0, 0.0], inflate: [0.0, 0.0, 0.0], mirror: false }], children: Vec::new() })), texture: Cow::Borrowed("relics:item/model/hunter_belt"), flawless_texture: None, color: u32::MAX, full_bright: false, translucent: false, cull_back: false, anim: CurioAnim::None, condition: CurioCondition::default() }],
         });
         // `relics:experience_disperser` has no 3D wearable model texture in Java.
     });

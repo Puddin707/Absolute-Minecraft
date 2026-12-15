@@ -1211,7 +1211,132 @@ fn empty_part() -> Part {
     }
 }
 
+fn parse_bedrock_expr3(v: &serde_json::Value) -> Option<[AstemirExpr; 3]> {
+    if let Some(arr) = v.as_array() {
+        let x = arr.first().map(AstemirExpr::from_json).unwrap_or_default();
+        let y = arr.get(1).map(AstemirExpr::from_json).unwrap_or_default();
+        let z = arr.get(2).map(AstemirExpr::from_json).unwrap_or_default();
+        return Some([x, y, z]);
+    }
+    if let Some(n) = v.as_f64() {
+        let c = n as f32;
+        return Some([
+            AstemirExpr::Const(c),
+            AstemirExpr::Const(c),
+            AstemirExpr::Const(c),
+        ]);
+    }
+    None
+}
+
+fn parse_bedrock_channel(val: Option<&serde_json::Value>) -> Vec<AstemirKeyframe> {
+    let Some(v) = val else {
+        return Vec::new();
+    };
+    if let Some(arr3) = parse_bedrock_expr3(v) {
+        return vec![AstemirKeyframe {
+            time: 0.0,
+            value: Some(arr3),
+            pre: None,
+            post: None,
+            interpolation: InterpolationKind::Linear,
+            easing: None,
+        }];
+    }
+    let Some(obj) = v.as_object() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(obj.len());
+    for (k, entry) in obj {
+        let Ok(time) = k.parse::<f32>() else {
+            continue;
+        };
+        if let Some(arr3) = parse_bedrock_expr3(entry) {
+            out.push(AstemirKeyframe {
+                time,
+                value: Some(arr3),
+                pre: None,
+                post: None,
+                interpolation: InterpolationKind::Linear,
+                easing: None,
+            });
+        } else if let Some(ko) = entry.as_object() {
+            let post = ko
+                .get("post")
+                .or_else(|| ko.get("vector"))
+                .and_then(parse_bedrock_expr3);
+            let pre = ko.get("pre").and_then(parse_bedrock_expr3);
+            let value = ko.get("value").and_then(parse_bedrock_expr3);
+            let interpolation = match ko.get("lerp_mode").and_then(|m| m.as_str()) {
+                Some("catmullrom" | "catmull_rom") => InterpolationKind::CatmullRom,
+                Some("step") => InterpolationKind::Step,
+                _ => InterpolationKind::Linear,
+            };
+            out.push(AstemirKeyframe {
+                time,
+                value,
+                pre,
+                post,
+                interpolation,
+                easing: None,
+            });
+        }
+    }
+    out
+}
+
+fn try_compile_bedrock_anims(
+    root: &serde_json::Value,
+) -> Option<HashMap<String, AstemirAnim>> {
+    let anims_obj = root.get("animations")?.as_object()?;
+    let mut map = HashMap::with_capacity(anims_obj.len());
+    for (name, def) in anims_obj {
+        let Some(def_obj) = def.as_object() else {
+            continue;
+        };
+        let length = def_obj
+            .get("animation_length")
+            .or_else(|| def_obj.get("length"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0) as f32;
+        let r#loop = def_obj.get("loop").cloned();
+        let mut bones = HashMap::new();
+        if let Some(bones_obj) = def_obj.get("bones").and_then(|v| v.as_object()) {
+            for (bname, bval) in bones_obj {
+                let Some(bo) = bval.as_object() else {
+                    continue;
+                };
+                bones.insert(
+                    bname.clone(),
+                    AstemirBoneAnim {
+                        rotation: parse_bedrock_channel(bo.get("rotation")),
+                        position: parse_bedrock_channel(bo.get("position")),
+                        scale: parse_bedrock_channel(bo.get("scale")),
+                        showing: Vec::new(),
+                        rotation_global: false,
+                    },
+                );
+            }
+        }
+        let mut anim = AstemirAnim {
+            length,
+            r#loop,
+            bones,
+            effects: None,
+        };
+        anim.normalize();
+        map.insert(name.clone(), anim);
+    }
+    Some(map)
+}
+
 fn try_compile_player_anims(json_src: &str) -> Result<HashMap<String, AstemirAnim>, String> {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(json_src)
+        && val.get("animations").and_then(|v| v.as_object()).is_some()
+        && let Some(map) = try_compile_bedrock_anims(&val)
+    {
+        return Ok(map);
+    }
     let parsed: AstemirAnims =
         serde_json::from_str(json_src).map_err(|e| format!("Astemir anim parse error: {e}"))?;
     let mut map = match parsed {
@@ -1235,6 +1360,98 @@ fn try_compile_player_anims(json_src: &str) -> Result<HashMap<String, AstemirAni
         anim.normalize();
     }
     Ok(map)
+}
+
+/// Evaluates real Bedrock/GeckoLib `animation.json` keyframes for any `dawnera:*` creature.
+pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
+    let Some(raw_mob) = m.kind.id.strip_prefix("dawnera:") else {
+        return;
+    };
+    let folder = match raw_mob {
+        "pond_snail" => "snail",
+        "falling_tree" | "diplorang" => return,
+        other => other,
+    };
+    let rel = format!("entity/{folder}/animation");
+    let Some(anims) = load_player_anims("dawnera", &rel, None) else {
+        return;
+    };
+    let age_sec = s.age / 20.0;
+    let ctx = MolangContext {
+        anim_time: age_sec,
+        life_time: age_sec,
+        target_x_rotation: s.x_rot,
+        target_y_rotation: s.y_rot,
+        is_sneaking: 0.0,
+        lerp_yaw: 0.0,
+    };
+    let pick = |candidates: &[&str]| -> Option<&AstemirAnim> {
+        candidates.iter().find_map(|c| anims.get(*c))
+    };
+
+    let moving = s.speed > 0.04;
+    let running = s.speed > 0.55 || m.ai.target.is_some();
+    let in_water = m.fluids.in_water;
+
+    // 1. Base locomotion / idle clip from the creature's real Bedrock animation file.
+    if m.extra.sitting {
+        if let Some(a) = pick(&["animation.model.rest", "animation.model.sleep", "animation.model.idle"]) {
+            apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
+        }
+    } else if in_water {
+        if let Some(a) = pick(&["animation.model.swim", "animation.model.walk", "animation.model.idle"]) {
+            apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
+        }
+    } else if raw_mob == "dimorphodon" && !m.on_ground {
+        if let Some(a) = pick(&["animation.model.plans", "animation.model.run", "animation.model.walk"]) {
+            apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
+        }
+    } else if anims.contains_key("animation.model.land") && !anims.contains_key("animation.model.idle") {
+        // Strictly aquatic creature flopping on land.
+        if let Some(a) = pick(&["animation.model.land", "animation.model.swim"]) {
+            apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
+        }
+    } else {
+        let move_w = (s.speed * 2.2).clamp(0.0, 1.0);
+        if let Some(idle) = pick(&["animation.model.idle", "animation.model.swim"]) {
+            apply_astemir_anim(idle, age_sec, 1.0 - move_w * 0.75, &ctx, p);
+        }
+        if moving {
+            let loco = if running {
+                pick(&["animation.model.run", "animation.model.walk", "animation.model.swim"])
+            } else {
+                pick(&["animation.model.walk", "animation.model.run", "animation.model.swim"])
+            };
+            if let Some(a) = loco {
+                let loco_t = age_sec * (0.85 + s.speed * 0.9);
+                apply_astemir_anim(a, loco_t, move_w, &ctx, p);
+            }
+        }
+    }
+
+    // 2. Attack / roar overlay when swinging or attacking.
+    if m.anim.attack_anim > 0.01
+        && let Some(atk) = pick(&[
+            "animation.model.attack",
+            "animation.model.attack1",
+            "animation.model.roar",
+            "animation.model.roar1",
+        ])
+    {
+        let dur = if atk.length > 0.01 { atk.length } else { 0.6 };
+        let atk_t = (1.0 - m.anim.attack_anim.clamp(0.0, 1.0)) * dur;
+        apply_astemir_anim(atk, atk_t, 0.9, &ctx, p);
+    }
+
+    // 3. Subtle natural head tracking toward player/target.
+    let hy = s.y_rot.clamp(-45.0, 45.0).to_radians();
+    let hx = s.x_rot.clamp(-30.0, 30.0).to_radians();
+    let head = p.get("head");
+    head[3] += hx * 0.55;
+    head[4] += hy * 0.55;
+    let neck = p.get("neck");
+    neck[3] += hx * 0.25;
+    neck[4] += hy * 0.25;
 }
 
 fn load_compiled_model_from_source_opt(
@@ -1886,6 +2103,16 @@ pub struct AttachableAnims {
     pub player_slide: Option<&'static str>,
 }
 
+/// Active timed action kind for an attachable clip (`ActionState` in AstemirLib).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AttachableActionKind {
+    #[default]
+    None,
+    Attack,
+    Spin,
+    Release,
+}
+
 /// Dynamic context passed when resolving attachable animation state and visibility.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AttachableCtx<'a> {
@@ -1900,6 +2127,7 @@ pub struct AttachableCtx<'a> {
     pub ticks_used: f32,
     pub use_duration: f32,
     pub action_timer_sec: f32,
+    pub action_kind: AttachableActionKind,
     pub sliding: bool,
     pub sneaking: bool,
     pub head_pitch: f32,
@@ -2010,7 +2238,7 @@ pub fn ensure_default_attachables() {
             player_spin: None,
             player_slide: Some("theri_claws.slide_third_person"),
         },
-        fp_offset: [0.0, -1.15, -0.15],
+        fp_offset: [0.15, 0.25, -0.35],
         fp_rotation: [0.0, 0.0, 0.0],
         tp_offset: [0.0, 0.55, 0.0],
         tp_rotation: [0.0, 0.0, 0.0],
@@ -2045,7 +2273,7 @@ pub fn ensure_default_attachables() {
                 player_spin: Some("chorus_scythe.spin"),
                 player_slide: None,
             },
-            fp_offset: [0.0, -1.20, -0.45],
+            fp_offset: [0.05, 0.05, -0.45],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2076,9 +2304,9 @@ pub fn ensure_default_attachables() {
                 player_spin: Some("lushsaur_mace.spin"),
                 player_slide: None,
             },
-            fp_offset: [0.0, 0.35, 0.0],
+            fp_offset: [0.05, -1.15, -0.35],
             fp_rotation: [0.0, 0.0, 0.0],
-            tp_offset: [0.0, 0.5, 0.0],
+            tp_offset: [0.0, -0.45, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
             suppress_fp_vanilla_motion: true,
             hides_other_hand_on_use: false,
@@ -2107,7 +2335,7 @@ pub fn ensure_default_attachables() {
                 player_spin: None,
                 player_slide: None,
             },
-            fp_offset: [0.0, -0.45, 0.0],
+            fp_offset: [0.0, 0.25, -0.35],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2138,7 +2366,7 @@ pub fn ensure_default_attachables() {
                 player_spin: None,
                 player_slide: None,
             },
-            fp_offset: [0.0, -1.10, -0.25],
+            fp_offset: [0.10, 0.15, -0.35],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2169,7 +2397,7 @@ pub fn ensure_default_attachables() {
                 player_spin: None,
                 player_slide: None,
             },
-            fp_offset: [0.0, -0.45, 0.0],
+            fp_offset: [0.0, 0.35, -0.35],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2282,37 +2510,46 @@ pub fn pose_attachable_first_person(
     apply_attachable_default_visibility(&compiled, poses);
     let mctx = molang_ctx_from_attachable(ctx);
 
+    // `ItemUseEvaluator.of` in AstemirLib advances in real seconds (`ticks_used / 20.0`), clamped
+    // to clip length via `anim_eval_time` (bows have `use_duration = 72000`, never divide by it!).
     let clip_and_time: Option<(&str, f32)> = if ctx.action_timer_sec > 0.0
+        && matches!(
+            ctx.action_kind,
+            AttachableActionKind::Spin | AttachableActionKind::None
+        )
         && let Some(spin) = spec.anims.fp_spin
         && compiled.anims.contains_key(spin)
     {
         Some((spin, ctx.action_timer_sec))
+    } else if ctx.action_timer_sec > 0.0
+        && ctx.action_kind == AttachableActionKind::Attack
+        && !spec.anims.fp_attack.is_empty()
+    {
+        let clip = spec.anims.fp_attack[(ctx.swing_variant as usize) % spec.anims.fp_attack.len()];
+        compiled
+            .anims
+            .contains_key(clip)
+            .then_some((clip, ctx.action_timer_sec))
+    } else if ctx.using
+        && let Some(use_clip) = spec.anims.fp_use
+        && compiled.anims.contains_key(use_clip)
+    {
+        Some((use_clip, (ctx.ticks_used / 20.0).max(0.0)))
+    } else if ctx.action_timer_sec > 0.0
+        && matches!(
+            ctx.action_kind,
+            AttachableActionKind::Release | AttachableActionKind::None
+        )
+        && let Some(rel) = spec.anims.fp_release
+        && compiled.anims.contains_key(rel)
+    {
+        Some((rel, ctx.action_timer_sec))
     } else if ctx.swing > 0.0 && !spec.anims.fp_attack.is_empty() {
         let clip = spec.anims.fp_attack[(ctx.swing_variant as usize) % spec.anims.fp_attack.len()];
         compiled
             .anims
             .get(clip)
             .map(|a| (clip, ctx.swing * a.length))
-    } else if ctx.using
-        && let Some(use_clip) = spec.anims.fp_use
-        && let Some(a) = compiled.anims.get(use_clip)
-    {
-        let frac = if ctx.use_duration > 0.0 {
-            (ctx.ticks_used / ctx.use_duration).clamp(0.0, 1.0)
-        } else {
-            (ctx.ticks_used / 20.0).clamp(0.0, 1.0)
-        };
-        let t = if a.length > 0.0 {
-            frac * a.length
-        } else {
-            ctx.ticks_used / 20.0
-        };
-        Some((use_clip, t))
-    } else if ctx.action_timer_sec > 0.0
-        && let Some(rel) = spec.anims.fp_release
-        && compiled.anims.contains_key(rel)
-    {
-        Some((rel, ctx.action_timer_sec))
     } else {
         None
     };
@@ -2363,20 +2600,14 @@ pub fn pose_attachable_third_person(
 
     let clip_and_time: Option<(&str, f32)> = if ctx.using
         && let Some(use_clip) = spec.anims.tp_use
-        && let Some(a) = compiled.anims.get(use_clip)
+        && compiled.anims.contains_key(use_clip)
     {
-        let frac = if ctx.use_duration > 0.0 {
-            (ctx.ticks_used / ctx.use_duration).clamp(0.0, 1.0)
-        } else {
-            (ctx.ticks_used / 20.0).clamp(0.0, 1.0)
-        };
-        let t = if a.length > 0.0 {
-            frac * a.length
-        } else {
-            ctx.ticks_used / 20.0
-        };
-        Some((use_clip, t))
+        Some((use_clip, (ctx.ticks_used / 20.0).max(0.0)))
     } else if ctx.action_timer_sec > 0.0
+        && matches!(
+            ctx.action_kind,
+            AttachableActionKind::Release | AttachableActionKind::None
+        )
         && let Some(rel) = spec.anims.tp_release
         && compiled.anims.contains_key(rel)
     {
@@ -2515,13 +2746,7 @@ pub fn anim_player_attachables(m: &Mob, s: &State, p: &mut Poses) {
             && let Some(use_clip) = spec.anims.player_use
             && let Some(anim) = anims.get(use_clip)
         {
-            let dur = m.extra.ints[5].max(1) as f32;
-            let frac = (m.extra.using_item as f32 / dur).clamp(0.0, 1.0);
-            let time = if anim.length > 0.0 {
-                frac * anim.length
-            } else {
-                m.extra.using_item as f32 / 20.0
-            };
+            let time = (m.extra.using_item as f32 / 20.0).max(0.0);
             apply_player_astemir_anim(anim, time, 1.0, mirror, true, &mctx, p);
         } else if action_timer_sec > 0.0
             && let Some(rel_clip) = spec.anims.player_release
@@ -4449,7 +4674,7 @@ mod tests {
             &ctx,
             &mut pposes,
         ));
-        assert!((pposes.pose_of("right_arm").unwrap()[3] - 30.0_f32.to_radians()).abs() < 1e-4);
+        assert!((pposes.pose_of("right_arm").unwrap()[3] - (-30.0_f32.to_radians())).abs() < 1e-4);
     }
 
     #[test]
@@ -4589,7 +4814,8 @@ mod tests {
         assert!(!tp_off.is_hidden_named("off_hand_theri_claws"));
 
         // Custom SingleHand registration & offhand mirroring in anim_player_attachables.
-        let custom_anim = r#"[{"name":"custom.charge","length":1.0,"bones":{"rightArm":{"rotation":[{"time":0,"value":[-90,10,0]}]},"leftLeg":{"rotation":[{"time":0,"value":[45,0,0]}]}}}]"#;
+        // AstemirLib Blockbench rotation (+90 X = raise arm forward -> -90 deg in Mojang ModelPart space).
+        let custom_anim = r#"[{"name":"custom.charge","length":1.0,"bones":{"rightArm":{"rotation":[{"time":0,"value":[90,10,0]}]},"leftLeg":{"rotation":[{"time":0,"value":[45,0,0]}]}}}]"#;
         let _guard = GLOBAL_SYNC_LOCK.lock().unwrap();
         let src = ResourceSource::indexed(BTreeMap::from([(
             "assets/testatt/animations/player/attachable/bow.astemiranim".to_owned(),

@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/tremorzilla_beam.png\"}"
+      "id": "alexscaves:tectonic_shard"
     },
     "title": {
       "translate": "advancements.alexscaves.tremorzilla_kill_beam.title"

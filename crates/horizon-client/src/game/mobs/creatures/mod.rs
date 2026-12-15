@@ -7057,6 +7057,15 @@ impl Game<'_> {
                 return Ok(true);
             }
         }
+        if self.try_interact_dawnera_mob(mob_id, &item) {
+            return Ok(true);
+        }
+        if self.try_interact_alexscaves_mob(mob_id, &item) {
+            return Ok(true);
+        }
+        if crate::game::builtin_alexs_mobs::systems::try_interact_pack2_to_4_mob(self, mob_id, &item) {
+            return Ok(true);
+        }
         let Some(index) = self.mobs.iter().position(|m| m.id == mob_id) else {
             return Ok(false);
         };
@@ -7990,7 +7999,9 @@ impl Game<'_> {
                 }
                 return Ok(thrown);
             }
-            _ if item.ends_with("_spawn_egg") => return self.use_spawn_egg(stack),
+            _ if horizon_client::block_entity_item::spawn_egg_entity_id(item).is_some() => {
+                return self.use_spawn_egg(stack);
+            }
             _ => match horizon_client::projectiles::thrown_by_item(item) {
                 Some(t) => ProjectileKind::Thrown(t),
                 None => return Ok(false),
@@ -8130,12 +8141,13 @@ impl Game<'_> {
     }
     /// Shared peaceful-mode eligibility for spawn eggs.
     pub(super) fn spawn_egg_allowed(&self, item: &str) -> bool {
-        let kind = item.trim_end_matches("_spawn_egg");
+        let kind = horizon_client::block_entity_item::spawn_egg_entity_id(item)
+            .unwrap_or_else(|| item.trim_end_matches("_spawn_egg").to_owned());
         self.ui.difficulty != 0
             || self
                 .res
                 .mob_types()
-                .get(kind)
+                .get(kind.as_str())
                 .is_none_or(|t| horizon_client::mobs::spawn_rules::allowed_in_peaceful(t.species))
     }
     /// `SpawnEggItem.useOn` for a block, or `use` for a fluid source.
@@ -8148,7 +8160,8 @@ impl Game<'_> {
         }) else {
             return Ok(false);
         };
-        let kind = stack.item.trim_end_matches("_spawn_egg").to_owned();
+        let kind = horizon_client::block_entity_item::spawn_egg_entity_id(&stack.item)
+            .unwrap_or_else(|| stack.item.trim_end_matches("_spawn_egg").to_owned());
         // ItemStack.useOn in adventure mode: an egg used on a block without a
         // matching `can_place_on` passes to `use`, whose fluid ray finds none.
         if !fluid && !self.may_use_on(hit.pos) {

@@ -1,26 +1,26 @@
 {
-    "display": {
-        "icon": {
-            "item": "alexscaves:quarry"
-        },
-        "title": {
-            "translate": "advancements.alexscaves.quarry.title"
-        },
-        "description": {
-            "translate": "advancements.alexscaves.quarry.desc"
-        }
+  "display": {
+    "icon": {
+      "id": "alexscaves:quarry"
     },
-    "parent": "alexscaves:alexscaves/defeat_magnetron",
-    "criteria": {
-        "quarry": {
-            "trigger": "minecraft:inventory_changed",
-            "conditions": {
-                "items": [
-                    {
-                        "items": ["alexscaves:quarry"]
-                    }
-                ]
-            }
-        }
+    "title": {
+      "translate": "advancements.alexscaves.quarry.title"
+    },
+    "description": {
+      "translate": "advancements.alexscaves.quarry.desc"
     }
+  },
+  "parent": "alexscaves:alexscaves/defeat_magnetron",
+  "criteria": {
+    "quarry": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "alexscaves:quarry"
+          }
+        ]
+      }
+    }
+  }
 }

@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/discover_underzealot.png\"}"
+      "id": "alexscaves:occult_gem"
     },
     "title": {
       "translate": "advancements.alexscaves.discover_underzealot.title"

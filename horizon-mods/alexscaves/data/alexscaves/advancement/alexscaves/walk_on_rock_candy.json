@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:rock_candy_yellow"
+      "id": "alexscaves:rock_candy_yellow"
     },
     "title": {
       "translate": "advancements.alexscaves.walk_on_rock_candy.title"
@@ -21,7 +21,7 @@
           "predicate": {
             "stepping_on": {
               "block": {
-                "tag": "alexscaves:rock_candies"
+                "items": "#alexscaves:rock_candies"
               }
             }
           }

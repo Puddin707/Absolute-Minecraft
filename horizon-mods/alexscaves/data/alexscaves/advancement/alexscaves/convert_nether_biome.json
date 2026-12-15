@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/convert_nether_biome.png\"}"
+      "id": "alexscaves:conversion_crucible"
     },
     "title": {
       "translate": "advancements.alexscaves.convert_nether_biome.title"

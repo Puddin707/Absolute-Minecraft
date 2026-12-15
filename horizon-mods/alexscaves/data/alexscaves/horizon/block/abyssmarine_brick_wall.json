@@ -1,3 +1,11 @@
 {
-  "template": "minecraft:stone_brick_wall"
+  "template": "minecraft:stone_brick_wall",
+  "state_properties": {
+    "active": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "active": "false"
+  }
 }

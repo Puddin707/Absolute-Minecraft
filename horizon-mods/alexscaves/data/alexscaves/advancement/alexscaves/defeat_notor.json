@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:notor_gizmo"
+      "id": "alexscaves:notor_gizmo"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_notor.title"

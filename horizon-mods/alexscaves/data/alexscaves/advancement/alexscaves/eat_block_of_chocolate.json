@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:block_of_chocolate"
+      "id": "alexscaves:block_of_chocolate"
     },
     "title": {
       "translate": "advancements.alexscaves.eat_block_of_chocolate.title"
@@ -16,9 +16,7 @@
       "trigger": "minecraft:consume_item",
       "conditions": {
         "item": {
-          "items": [
-            "alexscaves:block_of_chocolate"
-          ]
+          "items": "alexscaves:block_of_chocolate"
         }
       }
     }

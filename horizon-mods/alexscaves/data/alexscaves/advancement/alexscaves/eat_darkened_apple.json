@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:darkened_apple"
+      "id": "alexscaves:darkened_apple"
     },
     "title": {
       "translate": "advancements.alexscaves.eat_darkened_apple.title"

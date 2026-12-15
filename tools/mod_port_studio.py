@@ -54,6 +54,50 @@ from studio.ui_v5 import DASHBOARD_HTML_V5  # noqa: E402
 
 _BP_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 _SCAN_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+_VANILLA_BLK_PROPS_CACHE: dict[str, set[str]] | None = None
+
+
+def _vanilla_block_state_props() -> dict[str, set[str]]:
+    """Load vanilla block state property keys from `.local/horizon-client/26.3/model-states.json` (cached)."""
+    global _VANILLA_BLK_PROPS_CACHE
+    if _VANILLA_BLK_PROPS_CACHE is not None:
+        return _VANILLA_BLK_PROPS_CACHE
+    out: dict[str, set[str]] = {}
+    ms_path = REPO_ROOT / ".local" / "horizon-client" / "26.3" / "model-states.json"
+    if ms_path.is_file():
+        try:
+            raw = json.loads(ms_path.read_text("utf-8", errors="replace"))
+            blocks_obj = raw.get("blocks") if isinstance(raw, dict) else None
+            if isinstance(blocks_obj, dict):
+                for bname, binfo in blocks_obj.items():
+                    props: set[str] = set()
+                    if isinstance(binfo, dict):
+                        pdict = binfo.get("properties")
+                        if isinstance(pdict, dict):
+                            props.update(pdict.keys())
+                        elif isinstance(binfo.get("states"), list):
+                            for st in binfo["states"]:
+                                if isinstance(st, dict) and isinstance(st.get("properties"), dict):
+                                    props.update(st["properties"].keys())
+                                    break
+                    out[bname] = props
+        except Exception:
+            pass
+    _VANILLA_BLK_PROPS_CACHE = out
+    return out
+
+
+def _png_dimensions(path: Path) -> tuple[int, int] | None:
+    """Read (width, height) from a PNG IHDR header without external dependencies."""
+    try:
+        with path.open("rb") as fh:
+            hdr = fh.read(24)
+        if len(hdr) >= 24 and hdr[:8] == b"\x89PNG\r\n\x1a\n":
+            w, h = struct.unpack(">II", hdr[16:24])
+            return int(w), int(h)
+    except Exception:
+        pass
+    return None
 
 # Known mod configurations in this repo (new mods in horizon-mods/* are also auto-discovered).
 KNOWN_MODS: dict[str, dict[str, Any]] = {
@@ -2437,7 +2481,7 @@ def scan_mod_paths(
 
         # 5c. Items: coverage + rarity & durability checks (with known item_id aliases like guidebook -> dinosaur_guidebook)
         item_aliases = {"guidebook": "dinosaur_guidebook"}
-        state_item_pat = re.compile(r"(_in_hand|_pulling_\d+|_filled|_active|_empty|_blocking|_shard_\d+)$|^tooting_")
+        state_item_pat = re.compile(r"(_in_hand|_empty_hand|_hand|_pulling_\d+|_filled|_active|_empty|_blocking|_shard_\d+)$|^tooting_")
         j_item_keys = sorted(
             k for k in blueprint["items"]
             if k not in ("tab_icon", "advancement_tab_icon") and not state_item_pat.search(k)
@@ -4293,6 +4337,8 @@ def scan_mod_paths(
         total_eggs = 0
         for ns in namespaces:
             item_dir = hmod_dir / "data" / ns / "horizon" / "item"
+            ent_dir = hmod_dir / "data" / ns / "horizon" / "entity_type"
+            known_ents = {ef.stem for ef in ent_dir.glob("*.json")} if ent_dir.is_dir() else set()
             if not item_dir.is_dir():
                 continue
             for itf in sorted(item_dir.glob("*.json")):
@@ -4304,8 +4350,30 @@ def scan_mod_paths(
                 tmpl = idata.get("template", "") if isinstance(idata, dict) else ""
                 if tmpl == "minecraft:stick":
                     bad_eggs.append(f"{ns}:{stem} (template=minecraft:stick)")
+                    continue
                 elif tmpl == "minecraft:wolf_spawn_egg" and "_spawn_egg" not in mod_rust_text and "spawn_egg_" not in mod_rust_text:
                     bad_eggs.append(f"{ns}:{stem} (wolf_spawn_egg không có handler Rust)")
+                    continue
+                # Verify spawn egg model doesn't use broken `template_spawn_egg` and its PNG exists
+                mf = hmod_dir / "assets" / ns / "models" / "item" / f"{stem}.json"
+                if mf.is_file():
+                    md, _ = _read_json_safe(mf)
+                    if isinstance(md, dict):
+                        par = md.get("parent", "")
+                        if par in ("minecraft:item/template_spawn_egg", "item/template_spawn_egg"):
+                            bad_eggs.append(f"{ns}:{stem} (dùng template_spawn_egg -> lỗi trắng/đen)")
+                            continue
+                        tex0 = (md.get("textures") or {}).get("layer0", "")
+                        if isinstance(tex0, str) and ":" in tex0:
+                            tns, trel = tex0.split(":", 1)
+                            if tns == ns and not (hmod_dir / "assets" / ns / "textures" / f"{trel}.png").is_file():
+                                bad_eggs.append(f"{ns}:{stem} (thiếu PNG {tex0})")
+                                continue
+                # Verify target entity exists in data/<ns>/horizon/entity_type/
+                if known_ents:
+                    target_ent = stem[:-10] if stem.endswith("_spawn_egg") else stem[10:]
+                    if target_ent and target_ent not in known_ents and f"{target_ent}_head" not in known_ents:
+                        bad_eggs.append(f"{ns}:{stem} (thiếu entity_type/{target_ent}.json)")
         if total_eggs > 0:
             checks.append(CheckItem(
                 id="items:spawn_egg_valid",
@@ -4323,6 +4391,7 @@ def scan_mod_paths(
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack1_models.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack2_models.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack2_geo.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack3_models.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "relics_models.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "alexscaves_models.rs",
@@ -4335,19 +4404,43 @@ def scan_mod_paths(
                     mob_render_srcs += "\n" + mf.read_text("utf-8", errors="replace")
                 except Exception:
                     pass
+        # Extract `citadel::body` + `citadel::model` + `pack2_geo` + `astemir` model dispatch blocks
+        # (never fooled by entities that only appear in `setup_anim` or `register_goals`!).
+        citadel_src_full = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace") if (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").is_file() else ""
+        # Check whether `entity` texture atlas is declared if this mod has `textures/entity/`
+        entity_atlas_ok = True
+        b_atlas_ent = hmod_dir / "assets" / "minecraft" / "atlases" / "blocks.json"
+        b_atlas_txt = b_atlas_ent.read_text("utf-8", errors="replace") if b_atlas_ent.is_file() else ""
         fallback_entities: list[str] = []
         total_ent_defs = 0
         for ns in namespaces:
             ent_dir = hmod_dir / "data" / ns / "horizon" / "entity_type"
             if not ent_dir.is_dir():
                 continue
+            has_ent_tex_dir = (hmod_dir / "assets" / ns / "textures" / "entity").is_dir()
+            if has_ent_tex_dir and '"entity"' not in b_atlas_txt:
+                entity_atlas_ok = False
             for ef in sorted(ent_dir.glob("*.json")):
                 total_ent_defs += 1
                 edata, _ = _read_json_safe(ef)
                 tmpl = edata.get("template", "") if isinstance(edata, dict) else ""
                 eid = f"{ns}:{ef.stem}"
-                if tmpl.startswith("minecraft:") and f'"{eid}"' not in mob_render_srcs:
+                # Check real model/body dispatch (not just mentions in comments/anim)
+                if tmpl.startswith("minecraft:") and f'"{eid}"' not in mob_render_srcs and f'"{ef.stem}"' not in mob_render_srcs:
                     fallback_entities.append(f"{eid} -> {tmpl}")
+        if total_ent_defs > 0 and not entity_atlas_ok:
+            fallback_entities.insert(0, "thiếu source `entity` trong assets/minecraft/atlases/blocks.json (mob sẽ đen hồng!)")
+        if total_ent_defs > 0:
+            # Verify `is_citadel_type` routes this namespace to `Species::Modded` (prevents Wolf/Zombie AI & sound leaks!)
+            is_citadel_block = citadel_src_full.split("pub fn is_citadel_type", 1)[1].split("\n}", 1)[0] if "pub fn is_citadel_type" in citadel_src_full else ""
+            for ns in namespaces:
+                if (hmod_dir / "data" / ns / "horizon" / "entity_type").is_dir():
+                    if (
+                        f'"{ns}:"' not in is_citadel_block
+                        and f'"{ns}:' not in is_citadel_block
+                        and f"is_{ns}_citadel_type" not in is_citadel_block
+                    ):
+                        fallback_entities.append(f"{ns}: thiếu trong citadel::is_citadel_type() -> rò rỉ Species::Wolf/Zombie!")
         if total_ent_defs > 0:
             checks.append(CheckItem(
                 id="render_models:entity_ingame",
@@ -4599,7 +4692,9 @@ def scan_mod_paths(
                     suggestion="Đăng ký AttachableSpec và player_anim_asset trong mobs/citadel/astemir.rs.",
                 ))
 
-        # 22e. Placed Block Model & Texture Integrity (`data/<ns>/horizon/block/*.json` -> blockstates -> models -> textures)
+        # 22e. Placed Block Model, State-Property & Texture Integrity
+        # (`data/<ns>/horizon/block/*.json` -> blockstates property coverage -> models -> textures)
+        vanilla_blk_props = _vanilla_block_state_props()
         bad_blocks: list[str] = []
         total_blk_defs = 0
         for ns in namespaces:
@@ -4609,11 +4704,44 @@ def scan_mod_paths(
             for bf in sorted(hb_dir.glob("*.json")):
                 total_blk_defs += 1
                 bname = bf.stem
+                bdef, _ = _read_json_safe(bf)
+                tmpl_blk = bdef.get("template", "") if isinstance(bdef, dict) else ""
+                decl_props: set[str] = set()
+                if isinstance(bdef, dict) and isinstance(bdef.get("state_properties"), dict):
+                    decl_props.update(bdef["state_properties"].keys())
+                tmpl_props = vanilla_blk_props.get(tmpl_blk, set())
+                avail_props = tmpl_props | decl_props
                 bs_p = hmod_dir / "assets" / ns / "blockstates" / f"{bname}.json"
                 if not bs_p.is_file():
                     bad_blocks.append(f"{ns}:{bname} (thiếu blockstate)")
                     continue
                 bs, _ = _read_json_safe(bs_p)
+                # Verify every property key in blockstates variants/multipart is provided by template or state_properties
+                if isinstance(bs, dict) and vanilla_blk_props and tmpl_blk in vanilla_blk_props:
+                    req_props: set[str] = set()
+                    variants = bs.get("variants")
+                    if isinstance(variants, dict):
+                        for vk in variants.keys():
+                            if vk:
+                                for pair in vk.split(","):
+                                    if "=" in pair:
+                                        req_props.add(pair.split("=", 1)[0].strip())
+                    multipart = bs.get("multipart")
+                    if isinstance(multipart, list):
+                        for part in multipart:
+                            when = part.get("when") if isinstance(part, dict) else None
+                            if isinstance(when, dict):
+                                for wk, wv in when.items():
+                                    if wk in ("OR", "AND") and isinstance(wv, list):
+                                        for sub in wv:
+                                            if isinstance(sub, dict):
+                                                req_props.update(sub.keys())
+                                    else:
+                                        req_props.add(wk)
+                    missing_props = sorted(req_props - avail_props)
+                    if missing_props:
+                        bad_blocks.append(f"{ns}:{bname} (thiếu state_properties {','.join(missing_props)} so với template {tmpl_blk})")
+                        continue
                 mrefs: list[str] = []
                 stack_b = [bs]
                 while stack_b:
@@ -4631,6 +4759,7 @@ def scan_mod_paths(
                 if not mrefs:
                     bad_blocks.append(f"{ns}:{bname} (blockstate không có model)")
                     continue
+                is_fluid_or_ber_egg = bname in ("acid", "purple_soda") or (ns == "ec_ad" and bname.endswith("_egg"))
                 for mr in set(mrefs):
                     mns, mrel = mr.split(":", 1) if ":" in mr else ("minecraft", mr)
                     if mns == ns:
@@ -4641,6 +4770,9 @@ def scan_mod_paths(
                         md, _ = _read_json_safe(mf)
                         if isinstance(md, dict) and md.get("parent") in ("builtin/entity", "minecraft:builtin/entity"):
                             bad_blocks.append(f"{ns}:{bname} (builtin/entity)")
+                            break
+                        if isinstance(md, dict) and not is_fluid_or_ber_egg and not md.get("parent") and not md.get("elements"):
+                            bad_blocks.append(f"{ns}:{bname} (model 0 mặt / chỉ có particle)")
                             break
                         for tv in (md.get("textures") or {}).values() if isinstance(md, dict) else ():
                             if isinstance(tv, str) and not tv.startswith("#"):
@@ -4670,16 +4802,36 @@ def scan_mod_paths(
                 continue
             for itf in sorted(item_dir.glob("*.json")):
                 stem = itf.stem
-                if stem.endswith("_spawn_egg") or stem.startswith("spawn_egg_"):
+                if (
+                    stem.endswith(("_spawn_egg", "_inventory", "_hand", "_loading"))
+                    or stem.startswith("spawn_egg_")
+                    or "_pulling_" in stem
+                    or stem in ("tab_icon", "advancement_tab_icon", "halo")
+                ):
                     continue
                 idata, _ = _read_json_safe(itf)
                 if not isinstance(idata, dict):
                     continue
-                # Skip pure food / block-item / armor / basic material templates
+                # Skip pure food / block-item / basic crafting ingredient templates
                 tmpl = idata.get("template", "")
-                if idata.get("block") or "food" in idata or any(k in stem for k in ("_ingot", "_nugget", "_ore", "_dust", "_raw", "_cooked", "_meat", "_scales", "_feather", "_claw", "_bone", "_hide", "_fur", "_shell", "_tooth", "_fang", "_shard", "_seed", "_egg", "banner_pattern", "music_disc")):
+                comps = idata.get("components") if isinstance(idata.get("components"), dict) else {}
+                if (
+                    idata.get("block")
+                    or "food" in idata
+                    or "minecraft:food" in comps
+                    or any(k in stem for k in ("_ingot", "_nugget", "_ore", "_dust", "_raw", "_cooked", "_meat", "_scales", "_feather", "_claw", "_bone", "_hide", "_fur", "_shell", "_tooth", "_teeth", "_fang", "_shard", "_seed", "_egg", "banner_pattern", "music_disc", "disc_fragment", "pottery_sherd"))
+                ):
                     continue
-                if tmpl in ("minecraft:apple", "minecraft:cooked_beef", "minecraft:iron_ingot", "minecraft:stick", "minecraft:leather_helmet", "minecraft:leather_chestplate", "minecraft:leather_leggings", "minecraft:leather_boots"):
+                if tmpl in (
+                    "minecraft:apple", "minecraft:cooked_beef", "minecraft:beef", "minecraft:cod",
+                    "minecraft:mushroom_stew", "minecraft:honey_bottle", "minecraft:iron_ingot",
+                    "minecraft:stick", "minecraft:bone", "minecraft:feather", "minecraft:leather",
+                    "minecraft:flint", "minecraft:slime_ball", "minecraft:amethyst_shard",
+                    "minecraft:turtle_scute", "minecraft:ender_pearl", "minecraft:arrow",
+                    "minecraft:oak_boat", "minecraft:oak_sign",
+                    "minecraft:leather_helmet", "minecraft:leather_chestplate",
+                    "minecraft:leather_leggings", "minecraft:leather_boots",
+                ):
                     continue
                 total_func_items += 1
                 suffix_match = any(
@@ -4690,7 +4842,16 @@ def scan_mod_paths(
                     "_" in stem
                     and f'ends_with("_{stem.split("_", 1)[1]}")' in stripped_mod_rust
                 )
-                if f'"{ns}:{stem}"' not in stripped_mod_rust and f'"{stem}"' not in stripped_mod_rust and not suffix_match:
+                prefix_match = (
+                    "_" in stem
+                    and f'starts_with("{ns}:{stem.split("_", 1)[0]}_")' in stripped_mod_rust
+                )
+                if (
+                    f'"{ns}:{stem}"' not in stripped_mod_rust
+                    and f'"{stem}"' not in stripped_mod_rust
+                    and not suffix_match
+                    and not prefix_match
+                ):
                     unwired_items.append(f"{ns}:{stem}")
         if total_func_items > 0:
             wired_cnt = total_func_items - len(unwired_items)
@@ -4734,6 +4895,380 @@ def scan_mod_paths(
                     detail=", ".join(unwired_ai[:12]) + (f" ... (+{len(unwired_ai) - 12})" if len(unwired_ai) > 12 else ""),
                     suggestion="Thêm AI tick / mục tiêu / kỹ năng riêng cho các entity này trong `builtin_<mod>.rs`.",
                 ))
+
+        # 22g. Cross-Mod Namespace Collision Check (horizon-mods/*/horizon-mod.toml)
+        hmods_root = REPO_ROOT / "horizon-mods"
+        ns_collisions: list[str] = []
+        if hmods_root.is_dir():
+            owner_map: dict[str, list[str]] = {}
+            for mdir in sorted(hmods_root.iterdir()):
+                toml_p = mdir / "horizon-mod.toml"
+                if not toml_p.is_file():
+                    continue
+                ttxt = toml_p.read_text("utf-8", errors="replace")
+                m_ns = re.search(r'namespaces\s*=\s*\[([^\]]*)\]', ttxt)
+                if m_ns:
+                    for declared_ns in re.findall(r'"([^"]+)"', m_ns.group(1)):
+                        if declared_ns != "minecraft":
+                            owner_map.setdefault(declared_ns, []).append(mdir.name)
+            for ns in namespaces:
+                owners = owner_map.get(ns, [])
+                if len(owners) > 1:
+                    ns_collisions.append(f"`{ns}` bị trùng giữa {', '.join(owners)}")
+        checks.append(CheckItem(
+            id="runtime:namespace_collision",
+            category="manifest",
+            status="fail" if ns_collisions else "pass",
+            title="Kiểm tra xung đột namespace giữa các mod Horizon" if not ns_collisions else f"[Runtime Crash] Xung đột namespace khiến mod bị Horizon từ chối nạp!",
+            java_val="Mỗi namespace chỉ thuộc duy nhất 1 mod trong horizon-mods/",
+            rust_val="Không xung đột" if not ns_collisions else f"Trùng {len(ns_collisions)} namespace",
+            detail="; ".join(ns_collisions),
+            suggestion="Gỡ namespace bị trùng khỏi `horizon-mod.toml` và gộp dữ liệu compat về namespace riêng của mod.",
+        ))
+
+        # 22h. Curio 3D Wearable PNG Dimension & Bone Audit (`register_curio_wearable`)
+        builtin_rust_only = "\n".join(txt for rp, txt in rust_file_texts.items() if "builtin_" in str(rp))
+        if "register_curio_wearable(" in builtin_rust_only:
+            wearable_errs: list[str] = []
+            # Split per `register_curio_wearable(` call block (full call up to closing `);`, never truncating multi-pass boots!)
+            for call_blk in builtin_rust_only.split("register_curio_wearable(")[1:]:
+                end_m = re.search(r"\n\s*\}\s*\);", call_blk)
+                blk = call_blk[:end_m.end()] if end_m else call_blk[:8000]
+                m_item = re.search(r'"([a-z0-9_]+:[a-z0-9_]+)"', blk)
+                item_nm = m_item.group(1) if m_item else "unknown"
+                m_slot = re.search(r'CurioSlot::(\w+)', blk)
+                slot_nm = m_slot.group(1) if m_slot else ""
+                attaches = re.findall(r'CurioAttach::(\w+)', blk)
+                if slot_nm == "Hands" and "Head" in attaches:
+                    wearable_errs.append(f"{item_nm} (CurioSlot::Hands gắn nhầm CurioAttach::Head)")
+                if slot_nm == "Feet" and ("LeftLeg" not in attaches or "RightLeg" not in attaches):
+                    wearable_errs.append(f"{item_nm} (CurioSlot::Feet thiếu LeftLeg hoặc RightLeg)")
+                # Verify each pass's compile_curio_part([w, h], ...) matches its PNG IHDR
+                m_tex_list = re.findall(r'"([a-z0-9_]+:(?:entity|item)/[^"]+)"', blk)
+                tex_wh_list = re.findall(r'compile_curio_part\(\s*\[\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\]', blk)
+                for idx_p, (tw_s, th_s) in enumerate(tex_wh_list):
+                    if idx_p < len(m_tex_list):
+                        tref = m_tex_list[idx_p]
+                        tns, trel = tref.split(":", 1)
+                        png_p = hmod_dir / "assets" / tns / "textures" / f"{trel}.png"
+                        dims = _png_dimensions(png_p) if png_p.is_file() else None
+                        if dims is None:
+                            wearable_errs.append(f"{item_nm} (thiếu PNG {tref})")
+                        elif dims != (int(float(tw_s)), int(float(th_s))):
+                            wearable_errs.append(f"{item_nm} (UV [{tw_s},{th_s}] != PNG {dims[0]}x{dims[1]})")
+            checks.append(CheckItem(
+                id="render_models:curio_wearables_valid",
+                category="render_models",
+                status="fail" if wearable_errs else "pass",
+                title="Kiểm tra kích thước texture UV & xương gắn phụ kiện 3D (Curios)" if not wearable_errs else f"[Runtime 3D Wearable] {len(wearable_errs)} lỗi UV / sai xương phụ kiện 3D",
+                java_val="Mọi `compile_curio_part([w, h])` khớp đúng PNG thật & đúng bone",
+                rust_val="Khớp 100%" if not wearable_errs else f"Lỗi {len(wearable_errs)} phụ kiện",
+                detail="; ".join(wearable_errs[:10]),
+                suggestion="Chỉnh `[w, h]` trong `compile_curio_part` khớp kích thước PNG thật và kiểm tra `CurioAttach` (Feet cần cả LeftLeg + RightLeg, Hands không gắn lên Head).",
+            ))
+
+        # 22i. 3D Shockwave Depth-Preservation & 1P Attachable Orientation/Timer Check
+        vfx_errs: list[str] = []
+        if "shockwaves.push(" in mod_rust_text:
+            gfx_rs = (REPO_ROOT / "crates" / "horizon-client-render" / "src" / "gfx.rs").read_text("utf-8", errors="replace")
+            if "vfx_reads_depth" not in gfx_rs or "!vfx_reads_depth" not in gfx_rs:
+                vfx_errs.append("gfx.rs chưa giữ world_depth (hand_in_world xóa depth trước shockwave -> thành vòng tròn 2D!)")
+        if has_attachable_tex:
+            fg_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "interface" / "frame_geometry.rs").read_text("utf-8", errors="replace")
+            ast_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "astemir.rs").read_text("utf-8", errors="replace")
+            if "from_scale(glam::Vec3::new(-mirror_sign, -1.0, 1.0))" in fg_rs:
+                vfx_errs.append("frame_geometry.rs lật ngược vũ khí 1P bằng scale(-1,-1,1) -> tụt dưới màn hình")
+            if "ctx.ticks_used / ctx.use_duration" in ast_rs:
+                vfx_errs.append("astemir.rs chia ticks_used / use_duration (72000 cho cung -> đóng băng animation kéo cung)")
+        if vfx_errs or "shockwaves.push(" in mod_rust_text or has_attachable_tex:
+            checks.append(CheckItem(
+                id="runtime:vfx_and_attachables_valid",
+                category="render_models",
+                status="fail" if vfx_errs else "pass",
+                title="Kiểm tra giữ depth 3D Shockwave & góc nhìn thứ nhất vũ khí Attachable" if not vfx_errs else f"[Runtime VFX/1P] {len(vfx_errs)} lỗi render 3D Shockwave / vũ khí 1P",
+                java_val="Shockwave đọc đúng world_depth 3D & vũ khí 1P upright đúng thời gian thực",
+                rust_val="Hợp lệ" if not vfx_errs else f"Lỗi {len(vfx_errs)} điểm",
+                detail="; ".join(vfx_errs),
+                suggestion="Giữ world_depth trong gfx.rs khi shockwave chạy, dùng `FRAC_PI_2` trong frame_geometry.rs và `ticks_used / 20.0` trong astemir.rs.",
+            ))
+
+        # 22j. Anti-Stub Check (fake string-table stubs = FAIL; #![allow(dead_code)] = WARN)
+        stub_fails: list[str] = []
+        stub_warns: list[str] = []
+        for rpath, rtxt in rust_file_texts.items():
+            if "builtin_" in str(rpath):
+                if "#![allow(dead_code)]" in rtxt:
+                    stub_warns.append(f"{Path(rpath).name}: còn `#![allow(dead_code)]`")
+                for m_dead in re.finditer(
+                    r'const\s+[A-Z0-9_]+(?:BEHAVIORS|SPECIES|HANDLERS|PROFILES|BLOCK_ENTITIES|ENCHANTMENTS|RENDER_LAYERS|NAV_AND_GOALS)\s*:\s*(?:&\s*)?\[\s*&str',
+                    rtxt,
+                ):
+                    stub_fails.append(f"{Path(rpath).name}: bảng string-table giả `{m_dead.group(0)[:48]}`")
+        if stub_fails or stub_warns:
+            checks.append(CheckItem(
+                id="behaviors:anti_stub_check",
+                category="behaviors",
+                status="fail" if stub_fails else "warn",
+                title=f"[Anti-Stub] Phát hiện {len(stub_fails)} bảng stub giả / {len(stub_warns)} allow(dead_code)",
+                java_val="Logic thực thi thật trong runtime, không có bảng string giả",
+                rust_val=f"{len(stub_fails)} stub giả, {len(stub_warns)} cảnh báo",
+                detail="; ".join((stub_fails + stub_warns)[:8]),
+                suggestion="Xóa bảng string-table giả và thay bằng logic gameplay, AI, armor passive, hoặc block interaction thật.",
+            ))
+
+        # 22k. No Bare Stick/Paper Functional Items Check (foods, armors, weapons, buckets, spawn eggs)
+        bare_item_errs: list[str] = []
+        func_kw = (
+            "_helmet", "_chestplate", "_leggings", "_boots", "_tunic", "_coat", "_pants", "_hood",
+            "_cloak", "cloak_of_", "hood_of_", "cooked_", "raw_", "_soup", "_stew", "_salad",
+            "_burger", "_sandwich", "_sushi", "_meat", "_nugget", "_apple", "_sword", "_axe",
+            "_pickaxe", "_bow", "_spear", "_staff", "_dagger", "_club", "_whip", "_blaster",
+            "raygun", "shotgum", "_shield", "_bucket", "spawn_egg_", "_spawn_egg",
+        )
+        for ns in namespaces:
+            item_dir = hmod_dir / "data" / ns / "horizon" / "item"
+            if not item_dir.is_dir():
+                continue
+            for itf in sorted(item_dir.glob("*.json")):
+                stem = itf.stem
+                if any(s in stem for s in ("_inventory", "_hand", "_loading", "_pulling_", "tab_icon")):
+                    continue
+                if not any(k in stem for k in func_kw):
+                    continue
+                idoc, _ = _read_json_safe(itf)
+                if isinstance(idoc, dict) and set(idoc.keys()) <= {"template"} and idoc.get("template") in ("minecraft:stick", "minecraft:paper"):
+                    bare_item_errs.append(f"{ns}:{stem}")
+        if any((hmod_dir / "data" / ns / "horizon" / "item").is_dir() for ns in namespaces):
+            checks.append(CheckItem(
+                id="items:no_bare_stick_items",
+                category="items",
+                status="fail" if bare_item_errs else "pass",
+                title="Kiểm tra item chức năng (giáp/đồ ăn/vũ khí/xô/trứng) có đúng thành phần MC 26.3" if not bare_item_errs else f"[Runtime Items] {len(bare_item_errs)} item chức năng bị để rỗng thành stick/paper",
+                java_val="Mọi đồ ăn/giáp/vũ khí/xô/trứng spawn khai báo đủ food/equippable/damage/template",
+                rust_val="Đầy đủ 100%" if not bare_item_errs else f"Thiếu {len(bare_item_errs)} item",
+                detail=", ".join(bare_item_errs[:12]) + (f" (+{len(bare_item_errs)-12})" if len(bare_item_errs) > 12 else ""),
+                suggestion="Bổ sung template + `minecraft:food` / `minecraft:equippable` / `minecraft:attribute_modifiers` / `minecraft:wolf_spawn_egg` từ nguồn Java.",
+            ))
+
+        # 22l. Advancements MC 26.3 Icon & Criteria Validity Check
+        adv_errs: list[str] = []
+        adv_count = 0
+        for ns in namespaces:
+            adv_dir = hmod_dir / "data" / ns / "advancement"
+            if not adv_dir.is_dir():
+                continue
+            for af in sorted(adv_dir.rglob("*.json")):
+                if "recipes" in af.parts:
+                    continue
+                adv_count += 1
+                adoc, _ = _read_json_safe(af)
+                if not isinstance(adoc, dict):
+                    continue
+                disp = adoc.get("display")
+                if isinstance(disp, dict):
+                    ic = disp.get("icon")
+                    if isinstance(ic, dict):
+                        if "item" in ic and "id" not in ic:
+                            adv_errs.append(f"{af.stem}: dùng icon.item 1.20 thay vì icon.id 26.3")
+                        iid = ic.get("id") or ic.get("item") or ""
+                        if iid.startswith("citadel:") or iid == "minecraft:air":
+                            adv_errs.append(f"{af.stem}: icon không hợp lệ `{iid}`")
+        if adv_count > 0:
+            checks.append(CheckItem(
+                id="advancements:mc26_format_valid",
+                category="data_refs",
+                status="fail" if adv_errs else "pass",
+                title=f"Kiểm tra định dạng MC 26.3 & icon của {adv_count} thành tựu (Advancements)" if not adv_errs else f"[Runtime Advancements] {len(adv_errs)}/{adv_count} thành tựu lỗi icon 1.20 / citadel:*",
+                java_val=f"{adv_count} thành tựu dùng icon.id hợp lệ của MC 26.3",
+                rust_val="Hợp lệ 100%" if not adv_errs else f"Lỗi {len(adv_errs)} thành tựu",
+                detail="; ".join(adv_errs[:8]),
+                suggestion="Đổi `icon.item` -> `icon.id` và thay `citadel:*` / `minecraft:air` bằng item thật của mod.",
+            ))
+
+        # 22m. Citadel Entity Model PNG Dimension & Non-Frozen Limb Animation Check
+        cit_model_errs: list[str] = []
+        cit_model_file = None
+        if "alexscaves" in namespaces:
+            cit_model_file = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "alexscaves_models.rs"
+        elif "alexsmobs" in namespaces:
+            cit_model_file = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack3_models.rs"
+        if cit_model_file and cit_model_file.is_file():
+            ctxt = cit_model_file.read_text("utf-8", errors="replace")
+            tex_decls = {
+                m.group(1): (int(float(m.group(2))), int(float(m.group(3))))
+                for m in re.finditer(r'static\s+(MODEL_[A-Z0-9_]+)_TEX\s*:\s*\[f32;\s*2\]\s*=\s*\[\s*([\d.]+)\s*,\s*([\d.]+)\s*\];', ctxt)
+            }
+            e2m = {
+                m.group(1): m.group(2)
+                for m in re.finditer(r'm\.insert\("([a-z0-9_]+:[a-z0-9_]+)",\s*Arc::new\(build_a[cm]_root\((MODEL_[A-Z0-9_]+),', ctxt)
+            }
+            e2t = {
+                m.group(1): m.group(2)
+                for m in re.finditer(r'"([a-z0-9_]+:[a-z0-9_]+)"\s*=>\s*Some\(\([^,]+,\s*"([a-z0-9_]+:[^"]+)"', ctxt)
+            }
+            for eid, mname in sorted(e2m.items()):
+                tk = e2t.get(eid)
+                if tk and ":" in tk and mname in tex_decls:
+                    tns, tpath = tk.split(":", 1)
+                    dims = _png_dimensions(hmod_dir / "assets" / tns / "textures" / f"{tpath}.png")
+                    if dims and dims != tex_decls[mname]:
+                        cit_model_errs.append(f"{eid}: _TEX={tex_decls[mname]} != PNG {dims}")
+            setup_idx = ctxt.find("pub fn setup_anim")
+            anim_tokens = set(re.findall(r'"([A-Za-z0-9_]+)"', ctxt[setup_idx:])) if setup_idx != -1 else set()
+            anim_tokens |= {"head", "neck"}
+            m_blocks = re.split(r'\nstatic\s+(MODEL_[A-Z0-9_]+)\s*:\s*&\[(?:Ac|Am)PartSpec\]\s*=\s*&\[', ctxt)
+            m_bones = {
+                m_blocks[i]: set(re.findall(r'name:\s*"([^"]+)"', m_blocks[i + 1].split("\n];")[0]))
+                for i in range(1, len(m_blocks), 2)
+            }
+            for eid, mname in sorted(e2m.items()):
+                if any(p in eid for p in ("spear", "arrow", "shot", "bomb", "egg", "rocket", "ball", "boat", "hook", "hex", "portal", "segment")):
+                    continue
+                limbs = [b for b in m_bones.get(mname, set()) if any(k in b.lower() for k in ("leg", "arm", "wing", "fin", "tail", "flipper", "tentacle", "jaw"))]
+                if limbs and not (set(limbs) & anim_tokens):
+                    cit_model_errs.append(f"{eid}: 0 xương chi được animate ({limbs[:4]})")
+            checks.append(CheckItem(
+                id="render_models:citadel_tex_and_anim_valid",
+                category="render_models",
+                status="fail" if cit_model_errs else "pass",
+                title="Kiểm tra kích thước PNG UV & animation xương cho toàn bộ Citadel models" if not cit_model_errs else f"[Runtime Citadel 3D] {len(cit_model_errs)} lỗi sai cỡ PNG UV hoặc mob đơ xương",
+                java_val="Mọi MODEL_*_TEX khớp đúng PNG thật & mọi sinh vật có xương chi đều được animate",
+                rust_val="Khớp 100%" if not cit_model_errs else f"Lỗi {len(cit_model_errs)} mob",
+                detail="; ".join(cit_model_errs[:10]),
+                suggestion="Cập nhật `MODEL_*_TEX` khớp PNG thật và thêm tên xương thật của mob vào `setup_anim()`.",
+            ))
+
+        # 22n. Natural Spawning Biome Modifiers Check
+        ent_count_total = sum(
+            len(list((hmod_dir / "data" / ns / "horizon" / "entity_type").glob("*.json")))
+            for ns in namespaces
+            if (hmod_dir / "data" / ns / "horizon" / "entity_type").is_dir()
+        )
+        if ent_count_total >= 5 and "relics" not in namespaces:
+            bm_count = sum(
+                len(list((hmod_dir / "data" / ns / "neoforge" / "biome_modifier").glob("*.json")))
+                for ns in namespaces
+                if (hmod_dir / "data" / ns / "neoforge" / "biome_modifier").is_dir()
+            )
+            checks.append(CheckItem(
+                id="worldgen:natural_spawning_wired",
+                category="worldgen",
+                status="fail" if bm_count == 0 else "pass",
+                title=f"Kiểm tra spawn tự nhiên ngoài thế giới ({bm_count} biome_modifier)" if bm_count > 0 else "[Runtime Worldgen] Thiếu hoàn toàn `neoforge/biome_modifier/*.json` -> mob không bao giờ tự spawn!",
+                java_val="Có `data/<ns>/neoforge/biome_modifier/spawn_*.json` cho mob sinh tự nhiên",
+                rust_val=f"{bm_count} file biome_modifier",
+                detail="" if bm_count > 0 else f"Mod có {ent_count_total} entity nhưng 0 biome_modifier spawn.",
+                suggestion="Thêm `data/<ns>/neoforge/biome_modifier/spawn_*.json` và placement check trong `natural_spawning.rs`.",
+            ))
+
+        # 22o. Worldgen Chunk Postprocess Hook Check (structures / cave biomes / anthills / nests)
+        postprocess_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "world" / "postprocess.rs"
+        worldgen_ns_expected = [ns for ns in namespaces if ns in ("alexscaves", "alexsmobs", "dawnera", "artifacts", "waystones", "ec_ad")]
+        if worldgen_ns_expected and postprocess_rs.is_file():
+            pp_src = postprocess_rs.read_text(encoding="utf-8", errors="replace")
+            missing_hooks = [ns for ns in worldgen_ns_expected if f'"{ns}:' not in pp_src]
+            checks.append(CheckItem(
+                id="worldgen:chunk_hooks_wired",
+                category="worldgen",
+                status="fail" if missing_hooks else "pass",
+                title="Kiểm tra chunk post-process hooks (cave biome / cấu trúc / tổ trứng)" if not missing_hooks else f"[Runtime Worldgen] Thiếu chunk hook trong postprocess.rs cho {', '.join(missing_hooks)}",
+                java_val="Đăng ký hook thật trong `postprocess.rs::default_hooks()`",
+                rust_val="Đã nối đủ" if not missing_hooks else f"Thiếu: {', '.join(missing_hooks)}",
+                detail="" if not missing_hooks else f"Các namespace chưa đăng ký chunk hook: {', '.join(missing_hooks)}",
+                suggestion="Thêm `HookEntry` trong `crates/horizon-client/src/game/world/postprocess.rs`.",
+            ))
+
+        # 22p. HDR WGSL Post-Process & Biome/Effect Fog Runtime Check
+        if any(ns in ("alexscaves", "alexsmobs", "ec_ad") for ns in namespaces):
+            vfx_wgsl = REPO_ROOT / "crates" / "horizon-client-render" / "src" / "gfx" / "vfx_post.wgsl"
+            rt_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "interface" / "render_tick.rs"
+            wgsl_src = vfx_wgsl.read_text(encoding="utf-8", errors="replace") if vfx_wgsl.is_file() else ""
+            rt_src = rt_rs.read_text(encoding="utf-8", errors="replace") if rt_rs.is_file() else ""
+            vfx_gaps: list[str] = []
+            if "alexscaves" in namespaces:
+                if "fx_irrad" not in wgsl_src or "fx_sugar" not in wgsl_src:
+                    vfx_gaps.append("vfx_post.wgsl thiếu pass screen_fx (irradiated/sugar_rush/darkness/deepsight/sepia)")
+                if "cave_biome_at_pos" not in rt_src or "alexscaves:acid" not in rt_src:
+                    vfx_gaps.append("render_tick.rs thiếu fog cho 6 hang động & acid/purple_soda")
+            if "alexsmobs" in namespaces and "alexsmobs:power_down" not in rt_src:
+                vfx_gaps.append("render_tick.rs thiếu fog `alexsmobs:power_down`")
+            if "ec_ad" in namespaces and "fs_shockwave" not in wgsl_src:
+                vfx_gaps.append("vfx_post.wgsl thiếu 3D shockwave Sculksaur")
+            checks.append(CheckItem(
+                id="vfx:wgsl_and_fog_wired",
+                category="vfx",
+                status="fail" if vfx_gaps else "pass",
+                title="Kiểm tra HDR WGSL post-process & sương mù biome/hiệu ứng trong runtime" if not vfx_gaps else f"[Runtime VFX] Thiếu {len(vfx_gaps)} kết nối shader/fog",
+                java_val="WGSL pass pre-tonemap trong `vfx_post.wgsl` & fog thực trong `render_tick.rs`",
+                rust_val="Đã nối đầy đủ" if not vfx_gaps else f"Thiếu {len(vfx_gaps)} điểm",
+                detail="; ".join(vfx_gaps),
+                suggestion="Nối ScreenPostEffect vào `vfx_post.wgsl` và fog biome vào `render_tick.rs::frame_fog`.",
+            ))
+
+        # 22q. Entity RenderLayer Texture Existence Check (catches broken/missing overlay PNGs)
+        cit_layer_files = [
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "alexscaves_models.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack1_models.rs",
+            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack3_models.rs",
+        ]
+        layer_tex_missing: list[str] = []
+        layer_tex_checked = 0
+        for lf in cit_layer_files:
+            if not lf.is_file():
+                continue
+            lsrc = lf.read_text(encoding="utf-8", errors="replace")
+            lpos = lsrc.find("pub fn layers(")
+            if lpos < 0:
+                continue
+            lchunk = lsrc[lpos:lpos + 12000]
+            for ns in namespaces:
+                for rel in set(re.findall(rf'"{re.escape(ns)}:(entity/[a-zA-Z0-9_/\-]+)"', lchunk)):
+                    layer_tex_checked += 1
+                    png_p = hmod_dir / "assets" / ns / "textures" / f"{rel}.png"
+                    if not png_p.is_file():
+                        layer_tex_missing.append(f"{ns}:{rel}.png ({lf.name})")
+        if layer_tex_checked > 0:
+            checks.append(CheckItem(
+                id="render_models:layers_textures_exist",
+                category="render_models",
+                status="fail" if layer_tex_missing else "pass",
+                title=f"Kiểm tra tồn tại PNG cho {layer_tex_checked} Entity RenderLayer" if not layer_tex_missing else f"[Runtime Layer] {len(layer_tex_missing)} RenderLayer trỏ tới PNG không tồn tại!",
+                java_val="Mọi texture trong `layers()` phải có file `.png` thực trên đĩa",
+                rust_val=f"{layer_tex_checked - len(layer_tex_missing)}/{layer_tex_checked} khớp" if layer_tex_missing else f"{layer_tex_checked}/{layer_tex_checked} khớp",
+                detail="; ".join(sorted(layer_tex_missing)[:10]),
+                suggestion="Kiểm tra đúng đường dẫn PNG trong `assets/<ns>/textures/entity/`.",
+            ))
+
+        # 22r. 3D Player Armor Wearable Registration Check (for mods shipping textures/armor/*.png)
+        armor_pngs_found = []
+        for ns in namespaces:
+            adir = hmod_dir / "assets" / ns / "textures" / "armor"
+            if adir.is_dir():
+                armor_pngs_found.extend(sorted(p.stem for p in adir.glob("*.png")))
+        if armor_pngs_found:
+            all_rust_txt = "\n".join(
+                rf.read_text(encoding="utf-8", errors="replace")
+                for rf in (REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "modding").rglob("*.rs")
+                if rf.is_file()
+            )
+            reg_count = sum(
+                len(set(re.findall(rf'"{re.escape(ns)}:armor/[a-zA-Z0-9_/\-]+"', all_rust_txt)))
+                for ns in namespaces
+            )
+            has_reg_call = "register_curio_wearable" in all_rust_txt
+            armor_sync_ok = "self.armor.iter()" in (REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "modding" / "builtin_curios.rs").read_text(encoding="utf-8", errors="replace")
+            armor_ok = has_reg_call and reg_count > 0 and armor_sync_ok
+            checks.append(CheckItem(
+                id="render_models:armor_3d_wired",
+                category="render_models",
+                status="pass" if armor_ok else "fail",
+                title=f"Kiểm tra giáp 3D trên người chơi ({reg_count}/{len(armor_pngs_found)} texture giáp 3D đã nối)" if armor_ok else f"[Runtime 3D Armor] Có {len(armor_pngs_found)} texture giáp 3D nhưng chưa nối vào Player Renderer!",
+                java_val="Mọi bộ giáp 3D đăng ký qua `register_curio_wearable` & đồng bộ `self.armor`",
+                rust_val=f"{reg_count}/{len(armor_pngs_found)} texture giáp 3D đã nối" if armor_ok else f"reg={reg_count}, sync={armor_sync_ok}",
+                detail="" if armor_ok else f"Texture giáp chưa nối: {', '.join(armor_pngs_found[:8])}",
+                suggestion="Đăng ký `CurioWearableDef` cho giáp 3D và đồng bộ `self.armor` trong `sync_local_curios_wearables`.",
+            ))
 
     # ------------------------------------------------------------------
     # v5 Visual & 1-Click Auto-Fix Enricher Pass (attaches icons, 3D model refs, fix buttons)

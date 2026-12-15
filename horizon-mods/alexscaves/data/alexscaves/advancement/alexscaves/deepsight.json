@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "citadel:effect_item",
-      "nbt": "{DisplayEffect:\"alexscaves:deepsight\"}"
+      "id": "alexscaves:lanternfish"
     },
     "title": {
       "translate": "advancements.alexscaves.deepsight.title"

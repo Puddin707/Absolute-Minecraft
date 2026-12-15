@@ -14,7 +14,7 @@
     "frame": "task",
     "hidden": false,
     "icon": {
-      "item": "minecraft:air"
+      "id": "dawnera:dodo_feather"
     },
     "show_toast": true,
     "title": {

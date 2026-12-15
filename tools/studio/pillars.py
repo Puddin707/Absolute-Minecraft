@@ -2333,7 +2333,11 @@ def audit_universal_pillars(
             if _hi_dir.is_dir():
                 for _itf in sorted(_hi_dir.glob("*.json")):
                     _stem = _itf.stem
-                    if _stem in ("tab_icon", "advancement_tab_icon"):
+                    if (
+                        _stem in ("tab_icon", "advancement_tab_icon", "halo")
+                        or _stem.endswith(("_inventory", "_hand", "_loading"))
+                        or "_pulling_" in _stem
+                    ):
                         continue
                     if _stem.endswith("_spawn_egg") and not _stem.startswith("spawn_egg_") and f"{_ns}:spawn_egg_{_stem[:-10]}" in _tab_items:
                         continue

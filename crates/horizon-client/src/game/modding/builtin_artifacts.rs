@@ -2,7 +2,6 @@
 //! Faithful 1:1 port of Java `artifacts.*`: all 48 Artifacts via `artifacts_config` &
 //! `artifacts_abilities`, Curios integration, vanilla gameplay hooks, Mimic spawning &
 //! `AbstractCampsiteFeature` / `CampsiteFeature` / `MinimalistCampsiteFeature` worldgen.
-#![allow(dead_code)]
 
 use super::artifacts_abilities::{
     ConditionContext, CureEffects, CuriosRenderingHandler, DamageAbsorption, DamageImmunity,
@@ -23,6 +22,7 @@ use std::collections::HashSet;
 #[derive(Default)]
 pub(crate) struct ArtifactsState {
     pub config: ConfigManager,
+    #[allow(dead_code)]
     pub config_screen: ArtifactsConfigScreen,
     pub swim_data: SwimData,
     pub disabled_toggles: HashSet<ToggleIdentifier>,
@@ -465,6 +465,7 @@ impl Game<'_> {
     }
 
     /// Mirror of Java `PlayerMixin#hasCorrectToolForDrops` (`ToolTierUpgrade` — Digging Claws).
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_can_harvest_block(&self, block_name: &str) -> bool {
         if !self.has_curio("artifacts:digging_claws") {
             return false;
@@ -650,6 +651,7 @@ impl Game<'_> {
 
     /// Mirror of Java `AbstractVillagerMixin#notifyTrade` & `VillagerMixin#updateSpecialPrices`
     /// (`ModAttributes.VILLAGER_REPUTATION` from Villager Hat).
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_villager_reputation_bonus(&self) -> i32 {
         if self.has_curio("artifacts:villager_hat") {
             self.artifacts
@@ -707,6 +709,7 @@ impl Game<'_> {
     }
 
     /// Mirror of Java `LivingEntityMixin#tickEffects` (`HIDES_EFFECT_PARTICLES` — Scarf of Invisibility).
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_hides_effect_particles(&self) -> bool {
         self.artifacts
             .config
@@ -719,6 +722,7 @@ impl Game<'_> {
     /// `LivingEntityMixin#travelInWater` / `jumpInLiquid` (`SWIM_SPEED`),
     /// `PlayerMixin#getDestroySpeed` (`SINKING`), `LivingEntityMixin#handleEquipmentChanges` /
     /// `causeFallDamage` / `jumpFromGround` / `createLivingAttributes` / `PlayerMixin#createAttributes`.
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_slip_resistance(&self) -> f32 {
         if self.has_curio("artifacts:steadfast_spikes") {
             self.artifacts
@@ -730,6 +734,7 @@ impl Game<'_> {
         }
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_swim_speed_bonus(&self) -> f32 {
         if self.has_curio("artifacts:flippers") {
             self.artifacts.config.items.flippers_swim_speed_bonus as f32
@@ -745,6 +750,7 @@ impl Game<'_> {
 
     /// Mirror of Java `GuiMixin#extractPlayerHealth` / `extractHotbarAndDecorations` / `GuiAccessor`:
     /// exposes Helium Flamingo charge meter `[0.0, 1.0]` when air-swimming or recharging.
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_flamingo_hud_charge(&self) -> Option<f32> {
         if !self.has_curio("artifacts:helium_flamingo") {
             return None;
@@ -767,6 +773,7 @@ impl Game<'_> {
 
     /// Mirror of Java `NaturalSpawnerMixin#spawnCategoryForPosition` (`entityEquipmentChance`):
     /// rolls whether a newly spawned hostile humanoid receives an Artifact from `entity_equipment/*`.
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_roll_natural_spawn_item(&mut self, mob_id: &str) -> Option<&'static str> {
         let pool: &[&str] = match mob_id {
             "minecraft:zombie" | "minecraft:husk" | "minecraft:drowned" => &[
@@ -803,6 +810,7 @@ impl Game<'_> {
     }
 
     /// Mirror of Java `ClientPacketListenerMixin#findTotem`: locates equipped Chorus Totem for animation.
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_find_totem(&self) -> Option<&ItemStack> {
         EquipableTotem::find_totem(
             &self.curios.slots,
@@ -812,6 +820,7 @@ impl Game<'_> {
 
     /// Mirror of Java `LivingEntityRendererMixin#extractRenderState`, `LivingEntityRenderStateMixin`,
     /// `AvatarRendererMixin#renderLeftHand`/`renderRightHand`, `MobAccessor`, `TagLoaderMixin#load`.
+    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_first_person_glove(&self, is_main_hand: bool) -> Option<&str> {
         let _ = LivingEntityRendererAccessor::extract_render_state_allows_layers(
             self.potions.effects.list.iter().any(|e| e.id == "invisibility"),
@@ -2048,7 +2057,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::Head,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-4.0f32, -8.0f32, -4.0f32], dims: [8.0f32, 8.0f32, 8.0f32], uv: [0.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-4.0f32, -6.0f32, -4.95f32], dims: [8.0f32, 4.0f32, 1.0f32], uv: [0.0f32, 21.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [1.5f32, -5.0f32, -7.95f32], dims: [2.0f32, 2.0f32, 3.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.5f32, -5.0f32, -7.95f32], dims: [2.0f32, 2.0f32, 3.0f32], uv: [10.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-4.0f32, -8.0f32, -4.0f32], dims: [8.0f32, 8.0f32, 8.0f32], uv: [0.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-4.0f32, -6.0f32, -4.95f32], dims: [8.0f32, 4.0f32, 1.0f32], uv: [0.0f32, 21.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [1.5f32, -5.0f32, -7.95f32], dims: [2.0f32, 2.0f32, 3.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.5f32, -5.0f32, -7.95f32], dims: [2.0f32, 2.0f32, 3.0f32], uv: [10.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/night_vision_goggles/night_vision_goggles"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2522,7 +2531,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-1.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/fire_gauntlet/fire_gauntlet_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2534,7 +2543,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/fire_gauntlet/fire_gauntlet_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2552,7 +2561,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-1.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.5f32, 2.0f32, -0.5f32], dims: [5.0f32, 5.0f32, 1.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-0.5f32, 0.0f32, -0.5f32], dims: [1.0f32, 2.0f32, 1.0f32], uv: [32.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }, CurioBox { origin: [-2.5f32, 2.0f32, -0.5f32], dims: [5.0f32, 5.0f32, 1.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-0.5f32, 0.0f32, -0.5f32], dims: [1.0f32, 2.0f32, 1.0f32], uv: [32.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/golden_hook/golden_hook_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2564,7 +2573,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [-1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.5f32, 2.0f32, -0.5f32], dims: [5.0f32, 5.0f32, 1.0f32], uv: [48.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-0.5f32, 0.0f32, -0.5f32], dims: [1.0f32, 2.0f32, 1.0f32], uv: [48.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }, CurioBox { origin: [-2.5f32, 2.0f32, -0.5f32], dims: [5.0f32, 5.0f32, 1.0f32], uv: [48.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-0.5f32, 0.0f32, -0.5f32], dims: [1.0f32, 2.0f32, 1.0f32], uv: [48.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/golden_hook/golden_hook_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2582,7 +2591,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -3.0f32, -3.0f32], dims: [6.0f32, 2.0f32, 1.0f32], uv: [0.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, -3.0f32, 2.0f32], dims: [6.0f32, 2.0f32, 1.0f32], uv: [0.0f32, 3.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [2.0f32, -3.0f32, -2.0f32], dims: [1.0f32, 2.0f32, 4.0f32], uv: [0.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, -3.0f32, -2.0f32], dims: [1.0f32, 2.0f32, 4.0f32], uv: [0.0f32, 12.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -3.0f32, -3.0f32], dims: [6.0f32, 2.0f32, 1.0f32], uv: [0.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, -3.0f32, 2.0f32], dims: [6.0f32, 2.0f32, 1.0f32], uv: [0.0f32, 3.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [2.0f32, -3.0f32, -2.0f32], dims: [1.0f32, 2.0f32, 4.0f32], uv: [0.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, -3.0f32, -2.0f32], dims: [1.0f32, 2.0f32, 4.0f32], uv: [0.0f32, 12.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/onion_ring/onion_ring_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2594,7 +2603,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -3.0f32, -3.0f32], dims: [6.0f32, 2.0f32, 1.0f32], uv: [16.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, -3.0f32, 2.0f32], dims: [6.0f32, 2.0f32, 1.0f32], uv: [16.0f32, 3.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [2.0f32, -3.0f32, -2.0f32], dims: [1.0f32, 2.0f32, 4.0f32], uv: [16.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, -3.0f32, -2.0f32], dims: [1.0f32, 2.0f32, 4.0f32], uv: [16.0f32, 12.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -3.0f32, -3.0f32], dims: [6.0f32, 2.0f32, 1.0f32], uv: [16.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, -3.0f32, 2.0f32], dims: [6.0f32, 2.0f32, 1.0f32], uv: [16.0f32, 3.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [2.0f32, -3.0f32, -2.0f32], dims: [1.0f32, 2.0f32, 4.0f32], uv: [16.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, -3.0f32, -2.0f32], dims: [1.0f32, 2.0f32, 4.0f32], uv: [16.0f32, 12.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/onion_ring/onion_ring_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2612,7 +2621,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-1.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [2.5f32, -2.6667f32, -1.0f32], dims: [1.0f32, 2.0f32, 2.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }, CurioBox { origin: [2.5f32, -2.6667f32, -1.0f32], dims: [1.0f32, 2.0f32, 2.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0833f32, 0.25f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/pickaxe_heater/pickaxe_heater_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2624,7 +2633,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [-1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.5f32, -2.6667f32, -1.0f32], dims: [1.0f32, 2.0f32, 2.0f32], uv: [48.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }, CurioBox { origin: [-3.5f32, -2.6667f32, -1.0f32], dims: [1.0f32, 2.0f32, 2.0f32], uv: [48.0f32, 0.0f32], inflate: [0.0f32, 0.0833f32, 0.25f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/pickaxe_heater/pickaxe_heater_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2642,7 +2651,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -3.0f32, -2.0f32], dims: [4.0f32, 3.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 16.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -3.0f32, -2.0f32], dims: [4.0f32, 3.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.54f32, 0.405f32, 0.54f32], mirror: false }, CurioBox { origin: [-1.0f32, -1.595f32, -1.0f32], dims: [2.0f32, 2.0f32, 2.0f32], uv: [0.0f32, 12.0f32], inflate: [0.27f32, 0.0f32, 0.27f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.54f32, -2.0f32], dims: [4.0f32, 1.0f32, 4.0f32], uv: [0.0f32, 7.0f32], inflate: [0.54f32, 0.135f32, 0.54f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/pocket_piston/pocket_piston_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2654,19 +2663,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -3.0f32, -2.0f32], dims: [4.0f32, 3.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
-                    texture: Cow::Borrowed("artifacts:entity/wearable/pocket_piston/pocket_piston_wide"),
-                    flawless_texture: None,
-                    color: u32::MAX,
-                    full_bright: false,
-                    translucent: false,
-                    cull_back: false,
-                    anim: CurioAnim::None,
-                    condition: CurioCondition::default(),
-                },
-                CurioPass {
-                    attach: CurioAttach::Head,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [6.0f32, 12.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-1.0f32, -1.595f32, -1.0f32], dims: [2.0f32, 2.0f32, 2.0f32], uv: [0.0f32, 12.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.54f32, -2.0f32], dims: [4.0f32, 1.0f32, 4.0f32], uv: [0.0f32, 7.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [-6.0f32, 12.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-1.0f32, -1.595f32, -1.0f32], dims: [2.0f32, 2.0f32, 2.0f32], uv: [16.0f32, 12.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.54f32, -2.0f32], dims: [4.0f32, 1.0f32, 4.0f32], uv: [16.0f32, 7.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 16.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -3.0f32, -2.0f32], dims: [4.0f32, 3.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.54f32, 0.405f32, 0.54f32], mirror: false }, CurioBox { origin: [-1.0f32, -1.595f32, -1.0f32], dims: [2.0f32, 2.0f32, 2.0f32], uv: [16.0f32, 12.0f32], inflate: [0.27f32, 0.0f32, 0.27f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.54f32, -2.0f32], dims: [4.0f32, 1.0f32, 4.0f32], uv: [16.0f32, 7.0f32], inflate: [0.54f32, 0.135f32, 0.54f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/pocket_piston/pocket_piston_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2684,7 +2681,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-1.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/power_glove/power_glove_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2696,7 +2693,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/power_glove/power_glove_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2714,7 +2711,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-1.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/vampiric_glove/vampiric_glove_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2726,7 +2723,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightArm,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.0f32, -2.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [-1.0f32, 10.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, -12.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/vampiric_glove/vampiric_glove_wide"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2739,12 +2736,12 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             ],
         });
         register_curio_wearable("artifacts:warp_drive", CurioWearableDef {
-            slot: CurioSlot::Hands,
+            slot: CurioSlot::Belt,
             hide_when_invisible: true,
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::Body,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-4.0f32, 0.0f32, -2.0f32], dims: [8.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [3.5f32, 9.0f32, -3.0f32, 0.0f32, -0.3f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.5f32, 0.0f32, -2.0f32], dims: [5.0f32, 4.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, 1.0f32, -1.0f32], dims: [1.0f32, 2.0f32, 2.0f32], uv: [0.0f32, 24.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [2.0f32, 1.0f32, -1.0f32], dims: [1.0f32, 2.0f32, 2.0f32], uv: [6.0f32, 24.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.5f32, 1.0f32, 0.0f32], dims: [5.0f32, 2.0f32, 0.0f32], uv: [0.0f32, 28.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.5f32, 2.0f32, -1.0f32], dims: [5.0f32, 0.0f32, 2.0f32], uv: [0.0f32, 30.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-4.0f32, 0.0f32, -2.0f32], dims: [8.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [3.5f32, 9.0f32, -3.0f32, 0.0f32, -0.3f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.5f32, 0.0f32, -2.0f32], dims: [5.0f32, 4.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-3.0f32, 1.0f32, -1.0f32], dims: [1.0f32, 2.0f32, 2.0f32], uv: [0.0f32, 24.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [2.0f32, 1.0f32, -1.0f32], dims: [1.0f32, 2.0f32, 2.0f32], uv: [6.0f32, 24.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.5f32, 1.0f32, 0.0f32], dims: [5.0f32, 2.0f32, 0.0f32], uv: [0.0f32, 28.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.5f32, 2.0f32, -1.0f32], dims: [5.0f32, 0.0f32, 2.0f32], uv: [0.0f32, 30.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/warp_drive/warp_drive"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2762,7 +2759,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftLeg,
-                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, 9.375f32, -3.625f32], dims: [4.0f32, 3.0f32, 1.0f32], uv: [0.0f32, 16.0f32], inflate: [0.5f32, 0.125f32, 0.125f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, 9.375f32, -3.625f32], dims: [4.0f32, 3.0f32, 1.0f32], uv: [0.0f32, 16.0f32], inflate: [0.5f32, 0.125f32, 0.125f32], mirror: false }, CurioBox { origin: [2.5f32, 0.0f32, 1.75f32], dims: [0.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/aqua_dashers"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2774,7 +2771,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightLeg,
-                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, 9.375f32, -3.625f32], dims: [4.0f32, 3.0f32, 1.0f32], uv: [16.0f32, 16.0f32], inflate: [0.5f32, 0.125f32, 0.125f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([32.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, 9.375f32, -3.625f32], dims: [4.0f32, 3.0f32, 1.0f32], uv: [16.0f32, 16.0f32], inflate: [0.5f32, 0.125f32, 0.125f32], mirror: false }, CurioBox { origin: [-2.5f32, 0.0f32, 1.75f32], dims: [0.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.0f32, 0.5f32, 0.5f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/aqua_dashers"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2792,7 +2789,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }, CurioBox { origin: [-2.5f32, 8.51f32, -7.01f32], dims: [5.0f32, 4.0f32, 5.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-0.5f32, 10.0f32, -7.5f32], dims: [1.0f32, 1.0f32, 1.0f32], uv: [32.0f32, 9.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-1.0f32, 9.0f32, 2.0f32], dims: [2.0f32, 2.0f32, 2.0f32], uv: [52.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [0.0f32, 0.0f32, 0.0f32, 0.0f32, -0.2618f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.15f32, 3.51f32, -3.01f32], dims: [2.0f32, 5.0f32, 1.0f32], uv: [52.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b2", pose: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.2618f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [1.15f32, 3.51f32, -3.01f32], dims: [2.0f32, 5.0f32, 1.0f32], uv: [58.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.76f32, 0.76f32, 0.76f32], mirror: false }, CurioBox { origin: [-2.5f32, 8.51f32, -7.01f32], dims: [5.0f32, 4.0f32, 5.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-0.5f32, 10.0f32, -7.5f32], dims: [1.0f32, 1.0f32, 1.0f32], uv: [32.0f32, 9.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-1.0f32, 9.0f32, 2.0f32], dims: [2.0f32, 2.0f32, 2.0f32], uv: [52.0f32, 6.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [0.0f32, 0.0f32, 0.0f32, 0.0f32, -0.2618f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.15f32, 3.51f32, -3.01f32], dims: [2.0f32, 5.0f32, 1.0f32], uv: [52.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b2", pose: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.2618f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [1.15f32, 3.51f32, -3.01f32], dims: [2.0f32, 5.0f32, 1.0f32], uv: [58.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/bunny_hoppers"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2804,7 +2801,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }, CurioBox { origin: [-2.5f32, 8.51f32, -7.0f32], dims: [5.0f32, 4.0f32, 5.0f32], uv: [32.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-0.5f32, 10.0f32, -7.5f32], dims: [1.0f32, 1.0f32, 1.0f32], uv: [32.0f32, 25.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-1.0f32, 9.0f32, 2.0f32], dims: [2.0f32, 2.0f32, 2.0f32], uv: [52.0f32, 22.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [0.0f32, 0.0f32, 0.0f32, 0.0f32, -0.2618f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.15f32, 3.51f32, -3.0f32], dims: [2.0f32, 5.0f32, 1.0f32], uv: [52.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b2", pose: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.2618f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [1.15f32, 3.51f32, -3.0f32], dims: [2.0f32, 5.0f32, 1.0f32], uv: [58.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.76f32, 0.76f32, 0.76f32], mirror: false }, CurioBox { origin: [-2.5f32, 8.51f32, -7.0f32], dims: [5.0f32, 4.0f32, 5.0f32], uv: [32.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-0.5f32, 10.0f32, -7.5f32], dims: [1.0f32, 1.0f32, 1.0f32], uv: [32.0f32, 25.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-1.0f32, 9.0f32, 2.0f32], dims: [2.0f32, 2.0f32, 2.0f32], uv: [52.0f32, 22.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b1", pose: [0.0f32, 0.0f32, 0.0f32, 0.0f32, -0.2618f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-3.15f32, 3.51f32, -3.0f32], dims: [2.0f32, 5.0f32, 1.0f32], uv: [52.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }, CurioPartSpec { name: "b2", pose: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.2618f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [1.15f32, 3.51f32, -3.0f32], dims: [2.0f32, 5.0f32, 1.0f32], uv: [58.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/bunny_hoppers"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2822,7 +2819,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 11.5f32, -16.0f32], dims: [9.0f32, 0.0f32, 20.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, 11.5f32, -16.0f32], dims: [9.0f32, 0.0f32, 20.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/flippers"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2834,7 +2831,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-7.0f32, 11.5f32, -16.0f32], dims: [9.0f32, 0.0f32, 20.0f32], uv: [0.0f32, 36.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-7.0f32, 11.5f32, -16.0f32], dims: [9.0f32, 0.0f32, 20.0f32], uv: [0.0f32, 36.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/flippers"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2852,7 +2849,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }, CurioBox { origin: [-2.5f32, 8.51f32, -7.01f32], dims: [5.0f32, 4.0f32, 5.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.0f32, 7.51f32, -4.0f32], dims: [1.0f32, 1.0f32, 2.0f32], uv: [32.0f32, 9.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [1.0f32, 7.51f32, -4.0f32], dims: [1.0f32, 1.0f32, 2.0f32], uv: [38.0f32, 9.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-1.5f32, 10.51f32, -8.0f32], dims: [3.0f32, 2.0f32, 1.0f32], uv: [44.0f32, 9.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.76f32, 0.76f32, 0.76f32], mirror: false }, CurioBox { origin: [-2.5f32, 8.51f32, -7.01f32], dims: [5.0f32, 4.0f32, 5.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.0f32, 7.51f32, -4.0f32], dims: [1.0f32, 1.0f32, 2.0f32], uv: [32.0f32, 9.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [1.0f32, 7.51f32, -4.0f32], dims: [1.0f32, 1.0f32, 2.0f32], uv: [38.0f32, 9.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-1.5f32, 10.51f32, -8.0f32], dims: [3.0f32, 2.0f32, 1.0f32], uv: [44.0f32, 9.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/kitty_slippers"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2864,7 +2861,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }, CurioBox { origin: [-2.5f32, 8.51f32, -7.0f32], dims: [5.0f32, 4.0f32, 5.0f32], uv: [32.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.0f32, 7.51f32, -4.0f32], dims: [1.0f32, 1.0f32, 2.0f32], uv: [32.0f32, 25.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [1.0f32, 7.51f32, -4.0f32], dims: [1.0f32, 1.0f32, 2.0f32], uv: [38.0f32, 25.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-1.5f32, 10.51f32, -8.0f32], dims: [3.0f32, 2.0f32, 1.0f32], uv: [44.0f32, 25.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.51f32, 0.51f32, 0.51f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.76f32, 0.76f32, 0.76f32], mirror: false }, CurioBox { origin: [-2.5f32, 8.51f32, -7.0f32], dims: [5.0f32, 4.0f32, 5.0f32], uv: [32.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-2.0f32, 7.51f32, -4.0f32], dims: [1.0f32, 1.0f32, 2.0f32], uv: [32.0f32, 25.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [1.0f32, 7.51f32, -4.0f32], dims: [1.0f32, 1.0f32, 2.0f32], uv: [38.0f32, 25.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [-1.5f32, 10.51f32, -8.0f32], dims: [3.0f32, 2.0f32, 1.0f32], uv: [44.0f32, 25.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/kitty_slippers"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2942,7 +2939,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.5f32, 11.5f32, -10.0f32], dims: [10.0f32, 0.0f32, 22.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.5f32, 11.5f32, -10.0f32], dims: [10.0f32, 0.0f32, 22.0f32], uv: [0.0f32, 16.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/snowshoes"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2954,7 +2951,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-7.5f32, 11.5f32, -10.0f32], dims: [10.0f32, 0.0f32, 22.0f32], uv: [0.0f32, 38.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 64.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-7.5f32, 11.5f32, -10.0f32], dims: [10.0f32, 0.0f32, 22.0f32], uv: [0.0f32, 38.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/snowshoes"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2972,7 +2969,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             passes: vec![
                 CurioPass {
                     attach: CurioAttach::LeftLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-1.5f32, 9.0f32, -7.0f32], dims: [1.0f32, 3.0f32, 5.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [0.5f32, 9.0f32, -7.0f32], dims: [1.0f32, 3.0f32, 5.0f32], uv: [32.0f32, 8.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }, CurioBox { origin: [-1.5f32, 9.0f32, -7.0f32], dims: [1.0f32, 3.0f32, 5.0f32], uv: [32.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [0.5f32, 9.0f32, -7.0f32], dims: [1.0f32, 3.0f32, 5.0f32], uv: [32.0f32, 8.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/steadfast_spikes"),
                     flawless_texture: None,
                     color: u32::MAX,
@@ -2984,7 +2981,7 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
                 },
                 CurioPass {
                     attach: CurioAttach::RightLeg,
-                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [0.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-1.5f32, 9.0f32, -7.0f32], dims: [1.0f32, 3.0f32, 5.0f32], uv: [43.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [0.5f32, 9.0f32, -7.0f32], dims: [1.0f32, 3.0f32, 5.0f32], uv: [43.0f32, 8.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
+                    part: Arc::new(compile_curio_part([64.0f32, 32.0f32], &CurioPartSpec { name: "root", pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], boxes: Vec::new(), children: vec![CurioPartSpec { name: "b0", pose: [0.0f32, 0.0f32, 0.0f32, -0.0f32, -0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], boxes: vec![CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 0.0f32], inflate: [0.5f32, 0.5f32, 0.5f32], mirror: false }, CurioBox { origin: [-2.0f32, 0.0f32, -2.0f32], dims: [4.0f32, 12.0f32, 4.0f32], uv: [16.0f32, 16.0f32], inflate: [0.75f32, 0.75f32, 0.75f32], mirror: false }, CurioBox { origin: [-1.5f32, 9.0f32, -7.0f32], dims: [1.0f32, 3.0f32, 5.0f32], uv: [43.0f32, 0.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }, CurioBox { origin: [0.5f32, 9.0f32, -7.0f32], dims: [1.0f32, 3.0f32, 5.0f32], uv: [43.0f32, 8.0f32], inflate: [0.0f32, 0.0f32, 0.0f32], mirror: false }], children: Vec::new() }] })),
                     texture: Cow::Borrowed("artifacts:entity/wearable/steadfast_spikes"),
                     flawless_texture: None,
                     color: u32::MAX,

@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/toxic_caves.png\"}"
+      "id": "alexscaves:radrock"
     },
     "title": {
       "translate": "advancements.alexscaves.discover_toxic_caves.title"

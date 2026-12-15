@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:advancement_tab_icon"
+      "id": "alexscaves:cave_book"
     },
     "title": {
       "translate": "advancements.alexscaves.root.title"

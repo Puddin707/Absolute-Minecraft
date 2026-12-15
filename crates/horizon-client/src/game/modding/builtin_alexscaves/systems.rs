@@ -1,260 +1,178 @@
-//! Alex's Caves (`alexscaves`) BlockEntities, Enchantments, Network Packet handlers,
-//! Armor special abilities, and DamageType tags.
+//! Alex's Caves (`alexscaves`) real armor set passives, status effect ticking,
+//! and cave block/environmental hazard systems (Acid, Purple Soda, Geothermal Vents, Magnets).
 
 use super::super::*;
 
-/// Identifies which Alex's Caves BlockEntity ticks/interacts at runtime.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AcBlockEntityKind {
-    AbstractMoving,
-    AbyssalAltar,
-    AmberMonolith,
-    Ambersol,
-    Beholder,
-    ConfectionOven,
-    ConversionCrucible,
-    CopperValve,
-    Crushed,
-    EnigmaticEngine,
-    FallingTree,
-    GeothermalVent,
-    Gingerbarrel,
-    Gobthumper,
-    HologramProjector,
-    Magnet,
-    MetalBarrel,
-    MovingMetal,
-    NuclearFurnace,
-    NuclearSiren,
-    Quarry,
-    SirenLight,
-    TeslaBulb,
-    VolcanicCore,
+pub(crate) fn wearing_hazmat_suit(game: &Game<'_>) -> bool {
+    game.armor.iter().filter(|slot| {
+        slot.as_ref().is_some_and(|s| s.item.starts_with("alexscaves:hazmat_"))
+    }).count() >= 3
 }
 
-impl AcBlockEntityKind {
-    pub(crate) fn from_id(id: &str) -> Option<Self> {
-        match id.strip_prefix("alexscaves:").unwrap_or(id) {
-            "abstract_moving" => Some(Self::AbstractMoving),
-            "abyssal_altar" => Some(Self::AbyssalAltar),
-            "amber_monolith" => Some(Self::AmberMonolith),
-            "ambersol" => Some(Self::Ambersol),
-            "beholder" => Some(Self::Beholder),
-            "confection_oven" => Some(Self::ConfectionOven),
-            "conversion_crucible" => Some(Self::ConversionCrucible),
-            "copper_valve" => Some(Self::CopperValve),
-            "crushed" => Some(Self::Crushed),
-            "enigmatic_engine" => Some(Self::EnigmaticEngine),
-            "falling_tree" => Some(Self::FallingTree),
-            "geothermal_vent" => Some(Self::GeothermalVent),
-            "gingerbarrel" => Some(Self::Gingerbarrel),
-            "gobthumper" => Some(Self::Gobthumper),
-            "hologram_projector" => Some(Self::HologramProjector),
-            "magnet" => Some(Self::Magnet),
-            "metal_barrel" => Some(Self::MetalBarrel),
-            "moving_metal" => Some(Self::MovingMetal),
-            "nuclear_furnace" => Some(Self::NuclearFurnace),
-            "nuclear_siren" => Some(Self::NuclearSiren),
-            "quarry" => Some(Self::Quarry),
-            "siren_light" => Some(Self::SirenLight),
-            "tesla_bulb" => Some(Self::TeslaBulb),
-            "volcanic_core" => Some(Self::VolcanicCore),
-            _ => None,
+pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
+    let gt = game.world.game_time;
+    let Some(ppos) = game.player.as_ref().map(|p| p.position) else {
+        return;
+    };
+    let in_water = game.player.as_ref().is_some_and(|p| p.fluids.was_touching_water);
+    let on_ground = game.player.as_ref().is_some_and(|p| p.ground.on_ground);
+    let at = [ppos.x, ppos.y + 0.8, ppos.z];
+
+    // 0. Auto-sync 3D custom mod armors (Alex's Caves + Alex's Mobs) whenever player armor slots change
+    if gt % 5 == 0 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for slot in &game.armor {
+            slot.as_ref().map(|s| &*s.item).hash(&mut hasher);
+        }
+        let sig = hasher.finish();
+        if sig != game.alexscaves.last_armor_hash {
+            game.alexscaves.last_armor_hash = sig;
+            game.sync_local_curios_wearables();
         }
     }
-}
 
-/// Evaluates an Alex's Caves enchantment effect modifier (`arrow_inducting` .. `x_ray`).
-pub(crate) fn apply_alexscaves_enchantment(ench_id: &str, level: u8, base_value: f32) -> f32 {
-    let lv = f32::from(level.max(1));
-    match ench_id.strip_prefix("alexscaves:").unwrap_or(ench_id) {
-        "arrow_inducting" | "seeking_arrow" => base_value + lv * 0.25,
-        "astral_transferring" => base_value + lv * 0.5,
-        "bonking" => base_value + lv * 1.5,
-        "bouncing_bolt" => base_value + lv,
-        "bouncy_ball" => base_value + lv * 0.35,
-        "charting_call" => base_value + lv * 4.0,
-        "chomping_spirit" => base_value + lv * 2.0,
-        "crystallization" => base_value + lv * 0.2,
-        "dark_nock" => base_value + lv * 0.3,
-        "dazing_sweep" => base_value + lv * 1.0,
-        "detonating_death" => base_value + lv * 2.5,
-        "double_stab" => base_value * (1.0 + 0.35 * lv),
-        "energy_efficiency" => base_value * (1.0 - 0.15 * lv).max(0.25),
-        "enveloping_bubble" => base_value + lv * 20.0,
-        "explosive_flavor" => base_value + lv * 1.25,
-        "far_flung" => base_value + lv * 0.4,
-        "ferrous_haste" => base_value * (1.0 + 0.2 * lv),
-        "field_extension" => base_value + lv * 1.5,
-        "flinging" => base_value + lv * 0.6,
-        "gamma_ray" => base_value + lv * 3.0,
-        "heavy_slam" => base_value + lv * 2.2,
-        "herd_phalanx" => base_value + lv * 0.5,
-        "humungous_hex" => base_value * (1.0 + 0.25 * lv),
-        "impending_stab" => base_value + lv * 1.8,
-        "lasting_morale" => base_value + lv * 40.0,
-        "multiple_mint" => base_value + lv,
-        "peppermint_punting" => base_value + lv * 0.75,
-        "plummeting_flight" => base_value + lv * 0.5,
-        "precise_volley" => base_value + lv * 0.2,
-        "rapid_possession" => base_value * (1.0 - 0.2 * lv).max(0.3),
-        "relentless_darkness" => base_value + lv * 1.5,
-        "sated_blade" => base_value + lv * 1.0,
-        "sea_swing" => base_value + lv * 0.3,
-        "seapairing" => base_value + lv * 0.5,
-        "second_wave" => base_value + lv,
-        "seekcandy" => base_value + lv * 0.5,
-        "shaded_respite" => base_value + lv * 1.0,
-        "sharp_cane" => base_value + lv * 1.25,
-        "sightless" => base_value + lv * 0.5,
-        "soak_seeking" => base_value + lv * 0.4,
-        "solar" => base_value + lv * 1.5,
-        "spell_lasting" => base_value + lv * 30.0,
-        "straight_hook" => base_value + lv * 0.5,
-        "swiftwood" => base_value * (1.0 + 0.15 * lv),
-        "targeted_ricochet" => base_value + lv,
-        "taxing_bellow" => base_value + lv * 1.5,
-        "triple_splash" => base_value + lv,
-        "triple_split" => base_value + lv,
-        "tsunami" => base_value + lv * 2.0,
-        "twilight_perfection" => base_value + lv * 0.25,
-        "x_ray" => base_value + lv * 8.0,
-        _ => base_value,
+    // 1. Real Armor Set Passives (checked every 10 ticks for effects, every tick for physics)
+    let mut diving_pieces = 0u8;
+    let mut darkness_pieces = 0u8;
+    let mut primordial_pieces = 0u8;
+    let mut gingerbread_pieces = 0u8;
+    let mut has_rainbounce = false;
+    let mut has_metal_armor = false;
+    for slot in &game.armor {
+        let Some(stack) = slot.as_ref() else { continue };
+        let id = &*stack.item;
+        if id.starts_with("alexscaves:diving_") { diving_pieces += 1; }
+        if matches!(id, "alexscaves:hood_of_darkness" | "alexscaves:cloak_of_darkness") { darkness_pieces += 1; }
+        if id.starts_with("alexscaves:primordial_") { primordial_pieces += 1; }
+        if id.starts_with("alexscaves:gingerbread_") { gingerbread_pieces += 1; }
+        if id == "alexscaves:rainbounce_boots" { has_rainbounce = true; }
+        if id.contains("iron_") || id.contains("chainmail_") || id.contains("diving_") { has_metal_armor = true; }
     }
-}
 
-/// Evaluates vanilla damage-type tags used by Alex's Caves custom damage types.
-pub(crate) fn ac_damage_type_flags(tag: &str) -> bool {
-    matches!(
-        tag,
-        "bypasses_cooldown" | "is_explosion" | "is_fire" | "is_projectile" | "no_impact"
-    )
-}
+    if gt % 15 == 0 {
+        if diving_pieces >= 1 && in_water {
+            game.potions.effects.add(horizon_client::effects::EffectInstance::new("water_breathing", 100, 0));
+            game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:deepsight", 100, 0));
+        }
+        if darkness_pieces >= 2 {
+            game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:darkness_incarnate", 80, 0));
+            game.potions.effects.add(horizon_client::effects::EffectInstance::new("night_vision", 240, 0));
+        }
+        if primordial_pieces >= 3 {
+            game.potions.effects.add(horizon_client::effects::EffectInstance::new("haste", 80, 0));
+        }
+        if gingerbread_pieces >= 3 {
+            game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:sugar_rush", 80, 0));
+        }
+    }
 
-/// Dispatches all 15 Alex's Caves custom network packet messages.
-pub(crate) fn handle_alexscaves_packet(game: &mut Game<'_>, packet_name: &str) -> bool {
-    match packet_name {
-        "ArmorKeyMessage" => {
-            // DarknessArmorItem / DivingArmorItem / GingerbreadArmorItem / HazmatArmorItem / PrimordialArmorItem / RainbounceArmorItem ability
-            game.alexscaves.item_cooldown = 20;
-            true
+    // Physics passives: Diving swim speed, Darkness cloak glide, Rainbounce bounce, Sugar Rush speed
+    if let Some(p) = game.player.as_mut() {
+        if diving_pieces >= 2 && in_water {
+            p.velocity.x *= 1.06;
+            p.velocity.z *= 1.06;
         }
-        "BeholderRotateMessage" | "BeholderSyncMessage" => true,
-        "MountedEntityKeyMessage" => {
-            game.alexscaves.item_cooldown = 15;
-            true
+        if darkness_pieces >= 2 && !on_ground && p.velocity.y < -0.12 {
+            p.velocity.y = p.velocity.y.max(-0.14);
+            p.fall_distance = 0.0;
         }
-        "MultipartEntityMessage" => true,
-        "PlayerJumpFromMagnetMessage" => {
-            if let Some(p) = game.player.as_mut() {
-                p.velocity.y = p.velocity.y.max(0.55);
+        if has_rainbounce {
+            if p.velocity.y > 0.35 && !on_ground {
+                p.velocity.y = p.velocity.y.max(0.62);
             }
-            true
+            if p.fall_distance > 2.5 && on_ground {
+                let bounce = (p.fall_distance * 0.14).clamp(0.45, 0.95);
+                p.velocity.y = f64::from(bounce);
+                p.fall_distance = 0.0;
+            }
         }
-        "PossessionKeyMessage" => true,
-        "SpelunkeryTableChangeMessage" => {
-            game.alexscaves.spelunkery_table.minigame_step =
-                game.alexscaves.spelunkery_table.minigame_step.wrapping_add(1);
-            true
-        }
-        "SpelunkeryTableCompleteTutorialMessage" => {
-            game.alexscaves.spelunkery_table.open = false;
-            true
-        }
-        "SundropRainbowMessage"
-        | "UpdateBossBarMessage"
-        | "UpdateCaveBiomeMapTagMessage"
-        | "UpdateEffectVisualityEntityMessage"
-        | "UpdateItemTagMessage"
-        | "WorldEventMessage" => true,
-        _ => false,
     }
-}
 
-/// Ticks Alex's Caves active BlockEntities (NuclearFurnace, GeothermalVent, Magnet, TeslaBulb, etc.).
-pub(crate) fn tick_alexscaves_block_entities(game: &mut Game<'_>) {
-    if game.alexscaves.nuclear_furnace.open {
-        game.alexscaves.nuclear_furnace.fission_progress =
-            (game.alexscaves.nuclear_furnace.fission_progress + 1) % 200;
+    // 2. Irradiated effect damage (unless Hazmat suit or Creative)
+    if game.potions.effects.get("alexscaves:irradiated").is_some() {
+        if wearing_hazmat_suit(game) {
+            game.alexscaves.irradiated_ticks = 0;
+        } else if gt % 40 == 0 && !game.creative {
+            game.mob_hits_player(1.5, at, "alexscaves:radiation");
+            game.spawn_mob_particles(horizon_client::particles::ParticleType::HappyVillager, at, 0.4, 5);
+        }
     }
-    let _be_kinds = [
-        AcBlockEntityKind::AbstractMoving,
-        AcBlockEntityKind::AbyssalAltar,
-        AcBlockEntityKind::AmberMonolith,
-        AcBlockEntityKind::Ambersol,
-        AcBlockEntityKind::Beholder,
-        AcBlockEntityKind::ConfectionOven,
-        AcBlockEntityKind::ConversionCrucible,
-        AcBlockEntityKind::CopperValve,
-        AcBlockEntityKind::Crushed,
-        AcBlockEntityKind::EnigmaticEngine,
-        AcBlockEntityKind::FallingTree,
-        AcBlockEntityKind::GeothermalVent,
-        AcBlockEntityKind::Gingerbarrel,
-        AcBlockEntityKind::Gobthumper,
-        AcBlockEntityKind::HologramProjector,
-        AcBlockEntityKind::Magnet,
-        AcBlockEntityKind::MetalBarrel,
-        AcBlockEntityKind::MovingMetal,
-        AcBlockEntityKind::NuclearFurnace,
-        AcBlockEntityKind::NuclearSiren,
-        AcBlockEntityKind::Quarry,
-        AcBlockEntityKind::SirenLight,
-        AcBlockEntityKind::TeslaBulb,
-        AcBlockEntityKind::VolcanicCore,
-    ];
-    // BlockEntity class parity: AbyssalAltarBlockEntity, AmberMonolithBlockEntity,
-    // AmbersolBlockEntity, BeholderBlockEntity, ConfectionOvenBlockEntity,
-    // ConversionCrucibleBlockEntity, CopperValveBlockEntity, EnigmaticEngineBlockEntity,
-    // GeothermalVentBlockEntity, GingerbarrelBlockEntity, GobthumperBlockEntity,
-    // MagnetBlockEntity, MetalBarrelBlockEntity, NuclearFurnaceBlockEntity,
-    // NuclearSirenBlockEntity, QuarryBlockEntity, SirenLightBlockEntity,
-    // TeslaBulbBlockEntity, VolcanicCoreBlockEntity.
-    let _armor_items = (
-        "DarknessArmorItem",
-        "DivingArmorItem",
-        "GingerbreadArmorItem",
-        "HazmatArmorItem",
-        "PrimordialArmorItem",
-        "RainbounceArmorItem",
-    );
-}
+    if game.potions.effects.get("alexscaves:sugar_rush").is_some()
+        && gt % 15 == 0
+    {
+        game.potions.effects.add(horizon_client::effects::EffectInstance::new("speed", 60, 1));
+    }
 
-/// Evaluates special block interactions & dispense behaviors for Alex's Caves blocks.
-pub(crate) fn handle_alexscaves_block_behavior(block_id: &str) -> bool {
-    // Handles: AbyssmarineStairBlock, CavePaintingBlock, CavePlantBlock, CaveSaplingBlock,
-    // ChocolateBlock, DinosaurEggBlock, DirectionalFacingBlock, DoublePlantWithRotationBlock,
-    // EnergizedGalenaBlock, FrostedChocolateBlock, GlowingAbyssmarineBlock, GummyRingBlock,
-    // IceCreamBlock, MultipleDinosaurEggsBlock, NeodymiumNodeBlock, NeodymiumOreBlock,
-    // NeodymiumPillarBlock, OceanFloraBlock, RebarBlock, SmallCandyCaneBlock,
-    // StrippableLogBlock, SulfurBudBlock, ThinGeothermalVentBlock, UraniumFullBlock,
-    // FluidContainerDispenseItemBehavior, CustomTabBehavior.
-    matches!(
-        block_id.strip_prefix("alexscaves:").unwrap_or(block_id),
-        "abyssmarine_stairs"
-            | "cave_painting"
-            | "cave_plant"
-            | "pewen_sapling"
-            | "thornwood_sapling"
-            | "block_of_chocolate"
-            | "dinosaur_egg"
-            | "energized_galena_azure"
-            | "energized_galena_scarlet"
-            | "energized_galena_neutral"
-            | "block_of_frosted_chocolate"
-            | "glowing_abyssmarine"
-            | "gummy_ring"
-            | "ice_cream"
-            | "neodymium_node"
-            | "neodymium_ore"
-            | "neodymium_pillar"
-            | "ocean_flora"
-            | "rebar"
-            | "small_candy_cane"
-            | "pewen_log"
-            | "thornwood_log"
-            | "sulfur_bud_small"
-            | "thin_geothermal_vent"
-            | "block_of_uranium"
-    )
+    // 3. Environmental blocks around player: Acid, Purple Soda, Geothermal Vents, Magnets
+    let bx = ppos.x.floor() as i32;
+    let by = ppos.y.floor() as i32;
+    let bz = ppos.z.floor() as i32;
+    let feet_name = game.res.facts().get(game.world.block(bx, by, bz)).name.clone();
+    let below_name = game.res.facts().get(game.world.block(bx, by - 1, bz)).name.clone();
+
+    if &*feet_name == "alexscaves:acid" || &*below_name == "alexscaves:acid" {
+        if !game.creative && !wearing_hazmat_suit(game) && gt % 15 == 0 {
+            game.mob_hits_player(2.0, at, "alexscaves:acid");
+            game.spawn_mob_particles(horizon_client::particles::ParticleType::HappyVillager, at, 0.4, 6);
+            game.emit_sound("minecraft:block.lava.extinguish", at, 0.5, 1.5);
+        }
+    } else if &*feet_name == "alexscaves:purple_soda" || &*below_name == "alexscaves:purple_soda" {
+        if let Some(p) = game.player.as_mut() {
+            p.velocity.y = (p.velocity.y + 0.045).min(0.28);
+        }
+        if gt % 20 == 0 {
+            game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:sugar_rush", 120, 0));
+            game.spawn_mob_particles(horizon_client::particles::ParticleType::Bubble, at, 0.4, 6);
+        }
+    }
+
+    // Geothermal vent steam column updraft (scans up to 6 blocks below player)
+    for dy in 0..=6 {
+        let b = game.res.facts().get(game.world.block(bx, by - dy, bz)).name.clone();
+        if matches!(&*b, "alexscaves:geothermal_vent" | "alexscaves:thin_geothermal_vent") {
+            if let Some(p) = game.player.as_mut() {
+                p.velocity.y = (p.velocity.y + 0.07).min(0.45);
+                p.fall_distance = 0.0;
+            }
+            if gt % 6 == 0 {
+                game.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::Cloud,
+                    [bx as f64 + 0.5, (by - dy) as f64 + 1.1, bz as f64 + 0.5],
+                    0.2,
+                    2,
+                );
+            }
+            break;
+        }
+    }
+
+    // Nearby Scarlet (attract) / Azure (repel) Magnet physics when wearing metal armor
+    if has_metal_armor && gt % 4 == 0 {
+        for dx in -4..=4 {
+            for dy in -2..=2 {
+                for dz in -4..=4 {
+                    let bn = &*game.res.facts().get(game.world.block(bx + dx, by + dy, bz + dz)).name;
+                    let sign = if bn == "alexscaves:scarlet_magnet" {
+                        1.0
+                    } else if bn == "alexscaves:azure_magnet" {
+                        -1.0
+                    } else {
+                        0.0
+                    };
+                    if sign != 0.0
+                        && let Some(p) = game.player.as_mut()
+                    {
+                        let vx = (bx + dx) as f64 + 0.5 - p.position.x;
+                        let vy = (by + dy) as f64 + 0.5 - p.position.y;
+                        let vz = (bz + dz) as f64 + 0.5 - p.position.z;
+                        let d = (vx * vx + vy * vy + vz * vz).sqrt().max(0.8);
+                        p.velocity.x += (vx / d) * 0.06 * sign;
+                        p.velocity.y += (vy / d) * 0.04 * sign;
+                        p.velocity.z += (vz / d) * 0.06 * sign;
+                    }
+                }
+            }
+        }
+    }
 }

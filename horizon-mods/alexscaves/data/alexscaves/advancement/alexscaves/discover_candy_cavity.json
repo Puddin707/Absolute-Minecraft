@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/candy_cavity.png\"}"
+      "id": "alexscaves:gingerbread_block"
     },
     "title": {
       "translate": "advancements.alexscaves.discover_candy_cavity.title"

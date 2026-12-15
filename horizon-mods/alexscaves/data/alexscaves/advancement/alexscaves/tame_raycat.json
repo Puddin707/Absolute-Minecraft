@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:radgill"
+      "id": "alexscaves:radgill"
     },
     "title": {
       "translate": "advancements.alexscaves.tame_raycat.title"

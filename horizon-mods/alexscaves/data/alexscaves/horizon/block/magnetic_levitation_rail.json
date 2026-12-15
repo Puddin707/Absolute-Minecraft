@@ -1,3 +1,19 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "state_properties": {
+    "shape": {
+      "type": "enum",
+      "values": [
+        "ascending_east",
+        "ascending_north",
+        "ascending_south",
+        "ascending_west",
+        "east_west",
+        "north_south"
+      ]
+    }
+  },
+  "default_state": {
+    "shape": "ascending_east"
+  }
 }

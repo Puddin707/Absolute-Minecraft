@@ -1,3 +1,4 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "item": false
 }

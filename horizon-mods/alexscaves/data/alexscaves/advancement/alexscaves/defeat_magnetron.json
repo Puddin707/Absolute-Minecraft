@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:heart_of_iron"
+      "id": "alexscaves:heart_of_iron"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_magnetron.title"

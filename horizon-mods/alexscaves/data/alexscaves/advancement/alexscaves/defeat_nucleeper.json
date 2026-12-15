@@ -1,8 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "citadel:icon_item",
-      "nbt": "{IconLocation:\"alexscaves:textures/misc/advancement/icon/defeat_nucleeper.png\"}"
+      "id": "alexscaves:nuclear_bomb"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_nucleeper.title"

@@ -1,7 +1,41 @@
 {
   "parent": "minecraft:block/block",
-  "render_type": "cutout",
   "textures": {
-    "particle": "alexsmobs:item/void_worm_beak"
-  }
+    "particle": "alexsmobs:item/void_worm_beak",
+    "tex": "alexsmobs:item/void_worm_beak"
+  },
+  "elements": [
+    {
+      "from": [
+        2,
+        0,
+        2
+      ],
+      "to": [
+        14,
+        12,
+        14
+      ],
+      "faces": {
+        "north": {
+          "texture": "#tex"
+        },
+        "south": {
+          "texture": "#tex"
+        },
+        "east": {
+          "texture": "#tex"
+        },
+        "west": {
+          "texture": "#tex"
+        },
+        "up": {
+          "texture": "#tex"
+        },
+        "down": {
+          "texture": "#tex"
+        }
+      }
+    }
+  ]
 }

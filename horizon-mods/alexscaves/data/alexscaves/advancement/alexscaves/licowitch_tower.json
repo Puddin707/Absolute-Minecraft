@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:licoroot_sprout"
+      "id": "alexscaves:licoroot_sprout"
     },
     "title": {
       "translate": "advancements.alexscaves.licowitch_tower.title"

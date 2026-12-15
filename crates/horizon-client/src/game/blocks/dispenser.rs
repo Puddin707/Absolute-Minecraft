@@ -742,7 +742,7 @@ impl Game<'_> {
             return Ok((self.default_execute(pos, facing, stack), CLICK));
         }
         // DispenserBlock.getDefaultDispenseMethod: an egg without ENTITY_DATA drops as an item.
-        if stack.item.ends_with("_spawn_egg")
+        if horizon_client::block_entity_item::spawn_egg_entity_id(&stack.item).is_some()
             && stack
                 .data()
                 .is_none_or(|data| data.other("!minecraft:entity_data").is_none())

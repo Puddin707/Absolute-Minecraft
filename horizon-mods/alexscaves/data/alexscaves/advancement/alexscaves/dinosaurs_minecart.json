@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:dinosaur_train"
+      "id": "alexscaves:dinosaur_train"
     },
     "title": {
       "translate": "advancements.alexscaves.dinosaurs_minecart.title"

@@ -455,6 +455,9 @@ impl MobTypes {
                 if let Some(def) = species::BUILTIN.iter().find(|d| d.name == id) {
                     return Some((id.clone(), def));
                 }
+                if !id.starts_with("minecraft:") && citadel::is_citadel_type(id) {
+                    return Some((id.clone(), &species::MODDED_DEF));
+                }
                 let template = row["template"].as_str()?.strip_prefix("minecraft:")?;
                 let def = species::ALL.iter().find(|d| d.name == template)?;
                 Some((id.clone(), def))
@@ -467,12 +470,13 @@ impl MobTypes {
             if t.is_null() {
                 continue;
             }
+            let is_citadel = citadel::is_citadel_type(&id);
             let citadel_part = citadel::model(&id);
             let model_key = format!("minecraft:{}", def.model);
             let model = models
                 .as_ref()
                 .and_then(|models| models.value().get(&model_key));
-            if models_needed && model.is_none() && citadel_part.is_none() {
+            if models_needed && model.is_none() && citadel_part.is_none() && !is_citadel {
                 continue;
             }
             let defaults = exact.get(&id).cloned().unwrap_or_default();
@@ -480,6 +484,9 @@ impl MobTypes {
             let mut layers = crate::fast_hash::FxHashMap::default();
             if let Some(all) = models.as_ref().and_then(|m| m.value().as_object()) {
                 for prefix in def.layer_prefixes() {
+                    if prefix.is_empty() {
+                        continue;
+                    }
                     let start = format!("minecraft:{prefix}#");
                     for (k, v) in all.iter().filter(|(k, _)| k.starts_with(&start)) {
                         let mut part = Part::parse("root", v);
@@ -498,6 +505,11 @@ impl MobTypes {
             flags.powder_snow_walkable = entity_type_tags
                 .get("minecraft:powder_snow_walkable_mobs")
                 .is_some_and(|members| members.contains(&id));
+            let mut sounds = def.sounds;
+            let mut water_slowdown = def.water_slowdown();
+            if def.species == Species::Modded {
+                citadel::apply_species_facts(&id, &mut flags, &mut sounds, &mut water_slowdown);
+            }
             let passenger_attachments =
                 riders::parse_passenger_attachments(&t["passenger_attachments"]);
             let (width, height, eye_height) = citadel::override_dimensions(
@@ -532,7 +544,7 @@ impl MobTypes {
                     safe_fall_distance: fields.safe_fall_distance,
                     fall_damage_multiplier: fields.fall_damage_multiplier,
                     water_efficiency: fields.water_efficiency,
-                    water_slowdown: def.water_slowdown(),
+                    water_slowdown,
                     air_speed: def.air_speed(),
                     baby_scale: def.baby_scale(),
                     head_rot_speed: def.head_rot_speed(),
@@ -556,7 +568,7 @@ impl MobTypes {
                     texture: def.texture.to_owned(),
                     brain: def.brain(),
                     anim: def.anim,
-                    sounds: def.sounds,
+                    sounds,
                     sound_overrides: entity_sounds::Sounds::load(&id, t)?,
                     food: def.food_tag().map_or_else(|| Arc::from(Vec::new()), tag),
                     tempt: def

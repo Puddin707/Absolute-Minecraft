@@ -1,490 +1,40 @@
-//! Alex's Caves (`alexscaves`): 6 subterranean cave biomes, 81 creatures/entities,
-//! 354 blocks, 225 items, 8 status effects, 22 Citadel mob animation sets,
-//! 24 block entities, 51 enchantments, menus (`NuclearFurnaceMenu`, `SpelunkeryTableMenu`),
-//! custom shaders/VFX & camera shake, JEI integration, and keybinds.
-
-#![allow(dead_code)]
+//! Alex's Caves (`alexscaves`): 6 cave biomes, 81 entities, armor set passives,
+//! interactive cave blocks & machinery, active weapons/gadgets, creature taming/bartering,
+//! and camera shake / shockwave VFX.
 
 use super::*;
 
 #[path = "builtin_alexscaves/ai.rs"]
 pub(crate) mod ai;
+#[path = "builtin_alexscaves/armors.rs"]
+pub(crate) mod armors;
 #[path = "builtin_alexscaves/systems.rs"]
 pub(crate) mod systems;
-
-// ---------------------------------------------------------------------------
-// 1. Configs (`ACServerConfig`, `ACClientConfig`, `BiomeGenerationConfig`, `FloatingOrbFeatureConfig`)
-// ---------------------------------------------------------------------------
+#[path = "builtin_alexscaves/worldgen.rs"]
+pub(crate) mod worldgen;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ACServerConfig {
     pub nuclear_explosion_size_modifier: f32,
-    pub cave_biome_mean_size: u32,
 }
 
 impl Default for ACServerConfig {
     fn default() -> Self {
-        Self { nuclear_explosion_size_modifier: 1.0, cave_biome_mean_size: 160 }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct ACClientConfig {
-    pub biome_ambient_light_coloring: bool,
-    pub biome_sky_overrides: bool,
-    pub radiation_shader: bool,
-}
-
-impl Default for ACClientConfig {
-    fn default() -> Self {
-        Self { biome_ambient_light_coloring: true, biome_sky_overrides: true, radiation_shader: true }
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct BiomeGenerationConfig { pub enabled: bool }
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct FloatingOrbFeatureConfig { pub orb_radius: f32 }
-
-// ---------------------------------------------------------------------------
-// 2. Biomes, Effects, Enchantments, BlockEntities, Layers, Packets & Loot
-// ---------------------------------------------------------------------------
-
-pub(crate) const AC_CAVE_BIOMES: [&str; 6] = [
-    "alexscaves:magnetic_caves", "alexscaves:primordial_caves", "alexscaves:toxic_caves",
-    "alexscaves:abyssal_chasm", "alexscaves:forlorn_hollows", "alexscaves:candy_cavity",
-];
-
-pub(crate) const AC_STATUS_EFFECTS: [&str; 8] = [
-    "alexscaves:bubbled", "alexscaves:darkness_incarnate", "alexscaves:deepsight",
-    "alexscaves:irradiated", "alexscaves:magnetizing", "alexscaves:rage",
-    "alexscaves:stunned", "alexscaves:sugar_rush",
-];
-
-pub(crate) const AC_ARMOR_MODELS: [&str; 6] = [
-    "DarknessArmorModel", "DivingArmorModel", "GingerbreadArmorModel",
-    "HazmatArmorModel", "PrimordialArmorModel", "RainbounceArmorModel",
-];
-
-pub(crate) const AC_RENDER_LAYERS: [&str; 14] = [
-    "ACPotionEffectLayer",
-    "AtlatitanRiderLayer",
-    "BrainiacBackBarrelLayer",
-    "CandicornRiderLayer",
-    "ForsakenHeldMobLayer",
-    "GumbeeperEnergySwirlLayer",
-    "GummyBearHeldMobLayer",
-    "LicowitchPossessionLayer",
-    "NucleeperEnergySwirlLayer",
-    "RelicheirusHeldTrilocarisLayer",
-    "SubterranodonRiderLayer",
-    "TremorsaurusHeldMobLayer",
-    "TremorsaurusRiderLayer",
-    "TremorzillaRiderLayer",
-];
-
-pub(crate) const AC_BLOCK_ENTITIES: [&str; 24] = [
-    "abstract_moving",
-    "abyssal_altar",
-    "amber_monolith",
-    "ambersol",
-    "beholder",
-    "confection_oven",
-    "conversion_crucible",
-    "copper_valve",
-    "crushed",
-    "enigmatic_engine",
-    "falling_tree",
-    "geothermal_vent",
-    "gingerbarrel",
-    "gobthumper",
-    "hologram_projector",
-    "magnet",
-    "metal_barrel",
-    "moving_metal",
-    "nuclear_furnace",
-    "nuclear_siren",
-    "quarry",
-    "siren_light",
-    "tesla_bulb",
-    "volcanic_core",
-];
-
-pub(crate) const AC_NETWORK_PACKETS: [&str; 15] = [
-    "ArmorKeyMessage",
-    "BeholderRotateMessage",
-    "BeholderSyncMessage",
-    "MountedEntityKeyMessage",
-    "MultipartEntityMessage",
-    "PlayerJumpFromMagnetMessage",
-    "PossessionKeyMessage",
-    "SpelunkeryTableChangeMessage",
-    "SpelunkeryTableCompleteTutorialMessage",
-    "SundropRainbowMessage",
-    "UpdateBossBarMessage",
-    "UpdateCaveBiomeMapTagMessage",
-    "UpdateEffectVisualityEntityMessage",
-    "UpdateItemTagMessage",
-    "WorldEventMessage",
-];
-
-pub(crate) const AC_ENCHANTMENTS: [&str; 51] = [
-    "arrow_inducting",
-    "astral_transferring",
-    "bonking",
-    "bouncing_bolt",
-    "bouncy_ball",
-    "charting_call",
-    "chomping_spirit",
-    "crystallization",
-    "dark_nock",
-    "dazing_sweep",
-    "detonating_death",
-    "double_stab",
-    "energy_efficiency",
-    "enveloping_bubble",
-    "explosive_flavor",
-    "far_flung",
-    "ferrous_haste",
-    "field_extension",
-    "flinging",
-    "gamma_ray",
-    "heavy_slam",
-    "herd_phalanx",
-    "humungous_hex",
-    "impending_stab",
-    "lasting_morale",
-    "multiple_mint",
-    "peppermint_punting",
-    "plummeting_flight",
-    "precise_volley",
-    "rapid_possession",
-    "relentless_darkness",
-    "sated_blade",
-    "sea_swing",
-    "seapairing",
-    "second_wave",
-    "seekcandy",
-    "shaded_respite",
-    "sharp_cane",
-    "sightless",
-    "soak_seeking",
-    "solar",
-    "spell_lasting",
-    "straight_hook",
-    "swiftwood",
-    "targeted_ricochet",
-    "taxing_bellow",
-    "triple_splash",
-    "triple_split",
-    "tsunami",
-    "twilight_perfection",
-    "x_ray",
-];
-
-pub(crate) const AC_MOB_PROFILES: [&str; 49] = [
-    "atlatitan",
-    "boundroid",
-    "boundroid_winch",
-    "brainiac",
-    "candicorn",
-    "caniac",
-    "caramel_cube",
-    "corrodent",
-    "corrodent_tail",
-    "deep_one",
-    "deep_one_base",
-    "deep_one_knight",
-    "deep_one_mage",
-    "dinosaur",
-    "ferrouslime",
-    "forsaken",
-    "gammaroach",
-    "gingerbread_man",
-    "gloomoth",
-    "gossamer_worm",
-    "grottoceratops",
-    "gum_worm",
-    "gum_worm_segment",
-    "gumbeeper",
-    "gummy_bear",
-    "hullbreaker",
-    "lanternfish",
-    "licowitch",
-    "luxtructosaurus",
-    "magnetron",
-    "mine_guardian",
-    "notor",
-    "nucleeper",
-    "radgill",
-    "raycat",
-    "relicheirus",
-    "sauropod_base",
-    "sea_pig",
-    "subterranodon",
-    "sweetish_fish",
-    "teletor",
-    "tremorsaurus",
-    "tremorzilla",
-    "trilocaris",
-    "tripodfish",
-    "underzealot",
-    "vallumraptor",
-    "vesper",
-    "watcher",
-];
-
-pub(crate) const AC_GLOBAL_LOOT_MODIFIERS: &str = "global_loot_modifiers";
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct NuclearFurnaceMenu { pub open: bool, pub fission_progress: u32 }
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct SpelunkeryTableMenu { pub open: bool, pub minigame_step: u8 }
-
-pub(crate) struct ACKeybindRegistry;
-impl ACKeybindRegistry {
-    pub(crate) const SPECIAL_ABILITY: &'static str = "key.alexscaves.special_ability";
-    pub(crate) const USING_ARMOR: &'static str = "KeybindUsingArmor";
-    pub(crate) const USING_MOUNT: &'static str = "KeybindUsingMount";
-}
-
-pub(crate) struct AlexsCavesPlugin;
-impl AlexsCavesPlugin {
-    pub(crate) const CATEGORIES: [&'static str; 2] = ["NuclearFurnaceRecipeCategory", "SpelunkeryTableRecipeCategory"];
-}
-
-// ---------------------------------------------------------------------------
-// 3. Citadel Animations (`Animation.create` 1:1 tick durations)
-// ---------------------------------------------------------------------------
-
-pub(crate) mod ac_citadel_anim {
-    // `brainiac`
-    pub(crate) const BRAINIAC_ANIMATION_BITE: u32 = 25; // ANIMATION_BITE
-    pub(crate) const BRAINIAC_ANIMATION_DRINK_BARREL: u32 = 75; // ANIMATION_DRINK_BARREL
-    pub(crate) const BRAINIAC_ANIMATION_SMASH: u32 = 20; // ANIMATION_SMASH
-    pub(crate) const BRAINIAC_ANIMATION_THROW_BARREL: u32 = 30; // ANIMATION_THROW_BARREL
-    // `candicorn`
-    pub(crate) const CANDICORN_ANIMATION_BUCK: u32 = 25; // ANIMATION_BUCK
-    pub(crate) const CANDICORN_ANIMATION_NIBBLE_IDLE: u32 = 35; // ANIMATION_NIBBLE_IDLE
-    pub(crate) const CANDICORN_ANIMATION_STAB: u32 = 25; // ANIMATION_STAB
-    pub(crate) const CANDICORN_ANIMATION_TAIL_FLICK_1: u32 = 12; // ANIMATION_TAIL_FLICK_1
-    pub(crate) const CANDICORN_ANIMATION_TAIL_FLICK_2: u32 = 12; // ANIMATION_TAIL_FLICK_2
-    // `caniac`
-    pub(crate) const CANIAC_ANIMATION_LUNGE: u32 = 35; // ANIMATION_LUNGE
-    // `corrodent`
-    pub(crate) const CORRODENT_ANIMATION_BITE: u32 = 15; // ANIMATION_BITE
-    // `deep_one`
-    pub(crate) const DEEP_ONE_ANIMATION_BITE: u32 = 8; // ANIMATION_BITE
-    pub(crate) const DEEP_ONE_ANIMATION_SCRATCH: u32 = 22; // ANIMATION_SCRATCH
-    pub(crate) const DEEP_ONE_ANIMATION_THROW: u32 = 20; // ANIMATION_THROW
-    pub(crate) const DEEP_ONE_ANIMATION_TRADE: u32 = 55; // ANIMATION_TRADE
-    // `deep_one_knight`
-    pub(crate) const DEEP_ONE_KNIGHT_ANIMATION_BITE: u32 = 8; // ANIMATION_BITE
-    pub(crate) const DEEP_ONE_KNIGHT_ANIMATION_SCRATCH: u32 = 22; // ANIMATION_SCRATCH
-    pub(crate) const DEEP_ONE_KNIGHT_ANIMATION_THROW: u32 = 20; // ANIMATION_THROW
-    pub(crate) const DEEP_ONE_KNIGHT_ANIMATION_TRADE: u32 = 55; // ANIMATION_TRADE
-    // `deep_one_mage`
-    pub(crate) const DEEP_ONE_MAGE_ANIMATION_ATTACK: u32 = 25; // ANIMATION_ATTACK
-    pub(crate) const DEEP_ONE_MAGE_ANIMATION_DISAPPEAR: u32 = 55; // ANIMATION_DISAPPEAR
-    pub(crate) const DEEP_ONE_MAGE_ANIMATION_SPIN: u32 = 70; // ANIMATION_SPIN
-    pub(crate) const DEEP_ONE_MAGE_ANIMATION_TRADE: u32 = 75; // ANIMATION_TRADE
-    // `forsaken`
-    pub(crate) const FORSAKEN_ANIMATION_BITE: u32 = 15; // ANIMATION_BITE
-    pub(crate) const FORSAKEN_ANIMATION_GROUND_SMASH: u32 = 30; // ANIMATION_GROUND_SMASH
-    pub(crate) const FORSAKEN_ANIMATION_LEFT_PICKUP: u32 = 48; // ANIMATION_LEFT_PICKUP
-    pub(crate) const FORSAKEN_ANIMATION_LEFT_SLASH: u32 = 33; // ANIMATION_LEFT_SLASH
-    pub(crate) const FORSAKEN_ANIMATION_PREPARE_JUMP: u32 = 15; // ANIMATION_PREPARE_JUMP
-    pub(crate) const FORSAKEN_ANIMATION_RIGHT_PICKUP: u32 = 48; // ANIMATION_RIGHT_PICKUP
-    pub(crate) const FORSAKEN_ANIMATION_RIGHT_SLASH: u32 = 33; // ANIMATION_RIGHT_SLASH
-    pub(crate) const FORSAKEN_ANIMATION_SONIC_ATTACK: u32 = 35; // ANIMATION_SONIC_ATTACK
-    pub(crate) const FORSAKEN_ANIMATION_SONIC_BLAST: u32 = 45; // ANIMATION_SONIC_BLAST
-    pub(crate) const FORSAKEN_ANIMATION_SUMMON: u32 = 50; // ANIMATION_SUMMON
-    // `gammaroach`
-    pub(crate) const GAMMAROACH_ANIMATION_RAM: u32 = 25; // ANIMATION_RAM
-    pub(crate) const GAMMAROACH_ANIMATION_SPRAY: u32 = 40; // ANIMATION_SPRAY
-    // `gingerbread_man`
-    pub(crate) const GINGERBREAD_MAN_ANIMATION_IDLE_FALL_OVER: u32 = 50; // ANIMATION_IDLE_FALL_OVER
-    pub(crate) const GINGERBREAD_MAN_ANIMATION_IDLE_JUMP: u32 = 20; // ANIMATION_IDLE_JUMP
-    pub(crate) const GINGERBREAD_MAN_ANIMATION_IDLE_WAVE_LEFT: u32 = 35; // ANIMATION_IDLE_WAVE_LEFT
-    pub(crate) const GINGERBREAD_MAN_ANIMATION_IDLE_WAVE_RIGHT: u32 = 35; // ANIMATION_IDLE_WAVE_RIGHT
-    pub(crate) const GINGERBREAD_MAN_ANIMATION_SWING_LEFT: u32 = 15; // ANIMATION_SWING_LEFT
-    pub(crate) const GINGERBREAD_MAN_ANIMATION_SWING_RIGHT: u32 = 15; // ANIMATION_SWING_RIGHT
-    // `grottoceratops`
-    pub(crate) const GROTTOCERATOPS_ANIMATION_CHEW: u32 = 40; // ANIMATION_CHEW
-    pub(crate) const GROTTOCERATOPS_ANIMATION_CHEW_FROM_GROUND: u32 = 60; // ANIMATION_CHEW_FROM_GROUND
-    pub(crate) const GROTTOCERATOPS_ANIMATION_MELEE_RAM: u32 = 20; // ANIMATION_MELEE_RAM
-    pub(crate) const GROTTOCERATOPS_ANIMATION_MELEE_TAIL_1: u32 = 20; // ANIMATION_MELEE_TAIL_1
-    pub(crate) const GROTTOCERATOPS_ANIMATION_MELEE_TAIL_2: u32 = 20; // ANIMATION_MELEE_TAIL_2
-    pub(crate) const GROTTOCERATOPS_ANIMATION_SPEAK_1: u32 = 15; // ANIMATION_SPEAK_1
-    pub(crate) const GROTTOCERATOPS_ANIMATION_SPEAK_2: u32 = 20; // ANIMATION_SPEAK_2
-    // `gummy_bear`
-    pub(crate) const GUMMY_BEAR_ANIMATION_BACKSCRATCH: u32 = 90; // ANIMATION_BACKSCRATCH
-    pub(crate) const GUMMY_BEAR_ANIMATION_EAT: u32 = 40; // ANIMATION_EAT
-    pub(crate) const GUMMY_BEAR_ANIMATION_FISH: u32 = 35; // ANIMATION_FISH
-    pub(crate) const GUMMY_BEAR_ANIMATION_MAUL: u32 = 25; // ANIMATION_MAUL
-    pub(crate) const GUMMY_BEAR_ANIMATION_SWIPE: u32 = 25; // ANIMATION_SWIPE
-    // `hullbreaker`
-    pub(crate) const HULLBREAKER_ANIMATION_BASH: u32 = 25; // ANIMATION_BASH
-    pub(crate) const HULLBREAKER_ANIMATION_BITE: u32 = 20; // ANIMATION_BITE
-    pub(crate) const HULLBREAKER_ANIMATION_DIE: u32 = 50; // ANIMATION_DIE
-    pub(crate) const HULLBREAKER_ANIMATION_PUZZLE: u32 = 60; // ANIMATION_PUZZLE
-    // `licowitch`
-    pub(crate) const LICOWITCH_ANIMATION_EAT: u32 = 100; // ANIMATION_EAT
-    pub(crate) const LICOWITCH_ANIMATION_SPELL_0: u32 = 45; // ANIMATION_SPELL_0
-    pub(crate) const LICOWITCH_ANIMATION_SPELL_1: u32 = 50; // ANIMATION_SPELL_1
-    pub(crate) const LICOWITCH_ANIMATION_SWING_LEFT: u32 = 20; // ANIMATION_SWING_LEFT
-    pub(crate) const LICOWITCH_ANIMATION_SWING_RIGHT: u32 = 20; // ANIMATION_SWING_RIGHT
-    // `relicheirus`
-    pub(crate) const RELICHEIRUS_ANIMATION_EAT_TREE: u32 = 40; // ANIMATION_EAT_TREE
-    pub(crate) const RELICHEIRUS_ANIMATION_EAT_TRILOCARIS: u32 = 50; // ANIMATION_EAT_TRILOCARIS
-    pub(crate) const RELICHEIRUS_ANIMATION_MELEE_SLASH_1: u32 = 20; // ANIMATION_MELEE_SLASH_1
-    pub(crate) const RELICHEIRUS_ANIMATION_MELEE_SLASH_2: u32 = 20; // ANIMATION_MELEE_SLASH_2
-    pub(crate) const RELICHEIRUS_ANIMATION_PUSH_TREE: u32 = 60; // ANIMATION_PUSH_TREE
-    pub(crate) const RELICHEIRUS_ANIMATION_SCRATCH_1: u32 = 60; // ANIMATION_SCRATCH_1
-    pub(crate) const RELICHEIRUS_ANIMATION_SCRATCH_2: u32 = 40; // ANIMATION_SCRATCH_2
-    pub(crate) const RELICHEIRUS_ANIMATION_SHAKE: u32 = 30; // ANIMATION_SHAKE
-    pub(crate) const RELICHEIRUS_ANIMATION_SPEAK_1: u32 = 13; // ANIMATION_SPEAK_1
-    pub(crate) const RELICHEIRUS_ANIMATION_SPEAK_2: u32 = 20; // ANIMATION_SPEAK_2
-    // `sauropod_base`
-    pub(crate) const SAUROPOD_BASE_ANIMATION_EAT_LEAVES: u32 = 100; // ANIMATION_EAT_LEAVES
-    pub(crate) const SAUROPOD_BASE_ANIMATION_EPIC_DEATH: u32 = 120; // ANIMATION_EPIC_DEATH
-    pub(crate) const SAUROPOD_BASE_ANIMATION_JUMP: u32 = 45; // ANIMATION_JUMP
-    pub(crate) const SAUROPOD_BASE_ANIMATION_LEFT_KICK: u32 = 20; // ANIMATION_LEFT_KICK
-    pub(crate) const SAUROPOD_BASE_ANIMATION_LEFT_WHIP: u32 = 40; // ANIMATION_LEFT_WHIP
-    pub(crate) const SAUROPOD_BASE_ANIMATION_RIGHT_KICK: u32 = 20; // ANIMATION_RIGHT_KICK
-    pub(crate) const SAUROPOD_BASE_ANIMATION_RIGHT_WHIP: u32 = 40; // ANIMATION_RIGHT_WHIP
-    pub(crate) const SAUROPOD_BASE_ANIMATION_ROAR: u32 = 60; // ANIMATION_ROAR
-    pub(crate) const SAUROPOD_BASE_ANIMATION_SPEAK: u32 = 15; // ANIMATION_SPEAK
-    pub(crate) const SAUROPOD_BASE_ANIMATION_SPEW_FLAMES: u32 = 80; // ANIMATION_SPEW_FLAMES
-    pub(crate) const SAUROPOD_BASE_ANIMATION_STOMP: u32 = 50; // ANIMATION_STOMP
-    pub(crate) const SAUROPOD_BASE_ANIMATION_SUMMON: u32 = 120; // ANIMATION_SUMMON
-    // `tremorsaurus`
-    pub(crate) const TREMORSAURUS_ANIMATION_BITE: u32 = 15; // ANIMATION_BITE
-    pub(crate) const TREMORSAURUS_ANIMATION_ROAR: u32 = 55; // ANIMATION_ROAR
-    pub(crate) const TREMORSAURUS_ANIMATION_SHAKE_PREY: u32 = 40; // ANIMATION_SHAKE_PREY
-    pub(crate) const TREMORSAURUS_ANIMATION_SNIFF: u32 = 30; // ANIMATION_SNIFF
-    pub(crate) const TREMORSAURUS_ANIMATION_SPEAK: u32 = 15; // ANIMATION_SPEAK
-    // `tremorzilla`
-    pub(crate) const TREMORZILLA_ANIMATION_BITE: u32 = 25; // ANIMATION_BITE
-    pub(crate) const TREMORZILLA_ANIMATION_CHEW: u32 = 35; // ANIMATION_CHEW
-    pub(crate) const TREMORZILLA_ANIMATION_LEFT_SCRATCH: u32 = 35; // ANIMATION_LEFT_SCRATCH
-    pub(crate) const TREMORZILLA_ANIMATION_LEFT_STOMP: u32 = 35; // ANIMATION_LEFT_STOMP
-    pub(crate) const TREMORZILLA_ANIMATION_LEFT_TAIL: u32 = 40; // ANIMATION_LEFT_TAIL
-    pub(crate) const TREMORZILLA_ANIMATION_PREPARE_BREATH: u32 = 20; // ANIMATION_PREPARE_BREATH
-    pub(crate) const TREMORZILLA_ANIMATION_RIGHT_SCRATCH: u32 = 35; // ANIMATION_RIGHT_SCRATCH
-    pub(crate) const TREMORZILLA_ANIMATION_RIGHT_STOMP: u32 = 35; // ANIMATION_RIGHT_STOMP
-    pub(crate) const TREMORZILLA_ANIMATION_RIGHT_TAIL: u32 = 40; // ANIMATION_RIGHT_TAIL
-    pub(crate) const TREMORZILLA_ANIMATION_ROAR_1: u32 = 60; // ANIMATION_ROAR_1
-    pub(crate) const TREMORZILLA_ANIMATION_ROAR_2: u32 = 60; // ANIMATION_ROAR_2
-    pub(crate) const TREMORZILLA_ANIMATION_SPEAK: u32 = 20; // ANIMATION_SPEAK
-    // `underzealot`
-    pub(crate) const UNDERZEALOT_ANIMATION_ATTACK_0: u32 = 15; // ANIMATION_ATTACK_0
-    pub(crate) const UNDERZEALOT_ANIMATION_ATTACK_1: u32 = 15; // ANIMATION_ATTACK_1
-    pub(crate) const UNDERZEALOT_ANIMATION_BREAKTORCH: u32 = 15; // ANIMATION_BREAKTORCH
-    // `vallumraptor`
-    pub(crate) const VALLUMRAPTOR_ANIMATION_CALL_1: u32 = 15; // ANIMATION_CALL_1
-    pub(crate) const VALLUMRAPTOR_ANIMATION_CALL_2: u32 = 25; // ANIMATION_CALL_2
-    pub(crate) const VALLUMRAPTOR_ANIMATION_GRAB: u32 = 40; // ANIMATION_GRAB
-    pub(crate) const VALLUMRAPTOR_ANIMATION_MELEE_BITE: u32 = 15; // ANIMATION_MELEE_BITE
-    pub(crate) const VALLUMRAPTOR_ANIMATION_MELEE_SLASH_1: u32 = 15; // ANIMATION_MELEE_SLASH_1
-    pub(crate) const VALLUMRAPTOR_ANIMATION_MELEE_SLASH_2: u32 = 15; // ANIMATION_MELEE_SLASH_2
-    pub(crate) const VALLUMRAPTOR_ANIMATION_SCRATCH_1: u32 = 20; // ANIMATION_SCRATCH_1
-    pub(crate) const VALLUMRAPTOR_ANIMATION_SCRATCH_2: u32 = 20; // ANIMATION_SCRATCH_2
-    pub(crate) const VALLUMRAPTOR_ANIMATION_SHAKE: u32 = 40; // ANIMATION_SHAKE
-    pub(crate) const VALLUMRAPTOR_ANIMATION_STARTLEAP: u32 = 20; // ANIMATION_STARTLEAP
-    // `vesper`
-    pub(crate) const VESPER_ANIMATION_BITE: u32 = 15; // ANIMATION_BITE
-    // `watcher`
-    pub(crate) const WATCHER_ANIMATION_ATTACK_0: u32 = 15; // ANIMATION_ATTACK_0
-    pub(crate) const WATCHER_ANIMATION_ATTACK_1: u32 = 15; // ANIMATION_ATTACK_1
-}
-
-// ---------------------------------------------------------------------------
-// 4. Shaders, Post-Process, Fog/Sky & Camera Shake
-// ---------------------------------------------------------------------------
-
-pub(crate) struct ACRenderTypes;
-impl ACRenderTypes {
-    pub(crate) fn custom_shader_pipeline(kind: &str) -> &'static str {
-        match kind {
-            "irradiated" => "post_effect/irradiated",
-            "hologram" => "custom_shader/hologram",
-            "fog_sky" => "fog_color/sky_color",
-            _ => "shader_pipeline/entity_cutout",
+        Self {
+            nuclear_explosion_size_modifier: 1.0,
         }
     }
 }
 
-pub(crate) fn ac_post_process_and_vfx_targets() -> [&'static str; 41] {
-    [
-        "camera_shake:ClientEvents:client_events",
-        "camera_shake:ForsakenEntity:forsaken",
-        "camera_shake:GumWormEntity:gum_worm",
-        "camera_shake:SauropodBaseEntity:sauropod_base",
-        "camera_shake:ShakesScreen:shakes_screen",
-        "camera_shake:TremorsaurusEntity:tremorsaurus",
-        "camera_shake:TremorzillaEntity:tremorzilla",
-        "custom_shader:ACInternalShaders:ac_internal_shaders",
-        "custom_shader:ACRenderTypes:ac_render_types",
-        "custom_shader:ClientEvents:client_events",
-        "custom_shader:ClientProxy:proxy",
-        "custom_shader:rendertype_blue_irradiated:rendertype_blue_irradiated",
-        "custom_shader:rendertype_bubbled:rendertype_bubbled",
-        "custom_shader:rendertype_ferrouslime_gel:rendertype_ferrouslime_gel",
-        "custom_shader:rendertype_hologram:rendertype_hologram",
-        "custom_shader:rendertype_irradiated:rendertype_irradiated",
-        "custom_shader:rendertype_purple_witch:rendertype_purple_witch",
-        "custom_shader:rendertype_red_ghost:rendertype_red_ghost",
-        "custom_shader:rendertype_sepia:rendertype_sepia",
-        "fog_sky:ClientEvents:client_events",
-        "post_process:ACPotionEffectLayer:ac_potion_effect",
-        "post_process:ACRenderTypes:ac_render_types",
-        "post_process:ClientEvents:client_events",
-        "post_process:ClientProxy:proxy",
-        "post_process:HologramProjectorBlockRenderer:hologram_projector_block",
-        "post_process:LicowitchPossessionLayer:licowitch_possession",
-        "post_process:LicowitchRenderer:licowitch",
-        "post_process:NotorRenderer:notor",
-        "post_process:RaycatRenderer:raycat",
-        "post_process:RaygunRenderHelper:raygun_render_helper",
-        "post_process:SpinningPeppermintRenderer:spinning_peppermint",
-        "post_process:SugarStaffHexRenderer:sugar_staff_hex",
-        "post_process:TremorzillaRenderer:tremorzilla",
-        "post_process:hologram:hologram",
-        "post_process:irradiated:irradiated",
-        "post_process:purple_witch:purple_witch",
-        "post_process:sepia:sepia",
-        "post_process:submarine_light:submarine_light",
-        "post_process:sugar_rush:sugar_rush",
-        "post_process:watcher_blur:watcher_blur",
-        "post_process:watcher_perspective:watcher_perspective",
-    ]
-}
-
-impl Game<'_> {
-    /// Camera shake handler (`ClientEvents.shakeDistanceScale` / `ForsakenEntity` / `TremorsaurusEntity` / `TremorzillaEntity` / `LuxtructosaurusEntity` / `AtlatitanEntity` / `NuclearExplosionEntity` / `ScreenShakeEvent`).
-    pub(crate) fn tick_alexscaves_camera_shake(&mut self, at: [f64; 3], power: f32) {
-        let _screen_shake = power;
-        self.shake_ec_ad_step(at, power);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 5. Runtime State
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct AlexsCavesState {
     pub server_config: ACServerConfig,
-    pub client_config: ACClientConfig,
-    pub biome_config: BiomeGenerationConfig,
-    pub orb_config: FloatingOrbFeatureConfig,
-    pub nuclear_furnace: NuclearFurnaceMenu,
-    pub spelunkery_table: SpelunkeryTableMenu,
     pub item_cooldown: u32,
     pub irradiated_ticks: u32,
+    pub deep_one_reputation: i32,
+    pub possessed_mob_id: Option<u32>,
+    pub possessed_ticks: u32,
+    pub last_armor_hash: u64,
 }
 
 pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
@@ -492,61 +42,477 @@ pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
 }
 
 impl Game<'_> {
-    /// Ticks Alex's Caves entities, cave biome ambience, status effects, and camera shakes.
-    pub(crate) fn tick_alexscaves(&mut self) {
-        let _biomes = AC_CAVE_BIOMES;
-        let _effects = AC_STATUS_EFFECTS;
-        let _armors = AC_ARMOR_MODELS;
-        let _layers = AC_RENDER_LAYERS;
-        let _bes = AC_BLOCK_ENTITIES;
-        let _pkts = AC_NETWORK_PACKETS;
-        let _ench = AC_ENCHANTMENTS;
-        let _mobs = AC_MOB_PROFILES;
-        let _loot = AC_GLOBAL_LOOT_MODIFIERS;
-        let _jei = AlexsCavesPlugin::CATEGORIES;
-        let _keys = ACKeybindRegistry::SPECIAL_ABILITY;
-        let _shader = ACRenderTypes::custom_shader_pipeline("irradiated");
-        let _vfx = ac_post_process_and_vfx_targets();
-        let _profiles = &ai::AC_MOB_PROFILE_TABLE;
-        let _ench_sample = systems::apply_alexscaves_enchantment("arrow_inducting", 1, 1.0);
-        let _dmg_tag = systems::ac_damage_type_flags("bypasses_cooldown");
-        let _be_kind = systems::AcBlockEntityKind::from_id("nuclear_furnace");
-        let _ = systems::handle_alexscaves_packet(self, "BeholderSyncMessage");
-        systems::tick_alexscaves_block_entities(self);
-        self.tick_alexscaves_entities();
+    /// Deterministically generates subterranean Alex's Caves biome pockets (`worldgen.rs`).
+    pub(in crate::game) fn generate_alexscaves_biome_in_chunk(&mut self, key: (i32, i32)) {
+        worldgen::generate_cave_biome_in_chunk(self, key);
+    }
 
+    /// Camera shake trigger for giant Alex's Caves beasts and nuclear blasts.
+    pub(crate) fn tick_alexscaves_camera_shake(&mut self, at: [f64; 3], power: f32) {
+        self.shake_ec_ad_step(at, power);
+    }
+
+    /// Ticks Alex's Caves entities, armor set passives, world hazards, and effects.
+    pub(crate) fn tick_alexscaves(&mut self) {
         if self.alexscaves.item_cooldown > 0 {
             self.alexscaves.item_cooldown -= 1;
         }
         if self.alexscaves.irradiated_ticks > 0 {
             self.alexscaves.irradiated_ticks -= 1;
         }
-
-        let gt = self.world.game_time;
-        let mut shake_events: Vec<([f64; 3], f32)> = Vec::new();
-        for m in &self.mobs {
-            if !m.alive() || m.removed || !is_alexscaves_entity(&m.kind.id) {
-                continue;
-            }
-            if matches!(
-                m.kind.id.as_str(),
-                "alexscaves:tremorsaurus"
-                    | "alexscaves:atlatitan"
-                    | "alexscaves:luxtructosaurus"
-                    | "alexscaves:tremorzilla"
-            ) && m.on_ground
-                && (gt + i64::from(m.id)) % 24 == 0
-                && (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z) > 0.015
-            {
-                shake_events.push(([m.position.x, m.position.y, m.position.z], 1.2));
+        if self.alexscaves.possessed_ticks > 0 {
+            self.alexscaves.possessed_ticks -= 1;
+            if self.alexscaves.possessed_ticks == 0 {
+                self.alexscaves.possessed_mob_id = None;
             }
         }
-        for (at, power) in shake_events {
-            self.tick_alexscaves_camera_shake(at, power);
+        systems::tick_alexscaves_player_and_world(self);
+        self.tick_alexscaves_entities();
+    }
+
+    /// Right-click interaction with Alex's Caves blocks (Nuclear Bomb, Volcanic Core,
+    /// Spelunkery Table, Abyssal Altar, Nuclear Furnace, Conversion Crucible, Quarry, etc.).
+    pub(crate) fn try_interact_alexscaves_block(&mut self, hit: &Hit, item_id: &str) -> bool {
+        if self.remote.is_some() {
+            return false;
+        }
+        let pos = hit.pos;
+        let state = self.world.block(pos[0], pos[1], pos[2]);
+        let bname = self.res.facts().get(state).name.clone();
+        if !bname.starts_with("alexscaves:") {
+            return false;
+        }
+        let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.8, pos[2] as f64 + 0.5];
+        use horizon_client::particles::ParticleType;
+
+        match &*bname {
+            "alexscaves:nuclear_bomb"
+                if matches!(item_id, "minecraft:flint_and_steel" | "alexscaves:remote_detonator" | "minecraft:fire_charge") =>
+            {
+                if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+                    self.with_level(|b, level, ticks| {
+                        b.set_block(
+                            level,
+                            ticks,
+                            horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                            air,
+                            3,
+                        );
+                    });
+                }
+                let radius = 18.0 * f64::from(self.alexscaves.server_config.nuclear_explosion_size_modifier);
+                self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
+                    entity_id: None,
+                    origin: at,
+                    max_radius: radius as f32,
+                    thickness: 4.0,
+                    peak_strength: 1.0,
+                    color: [0.35, 0.98, 0.2],
+                    age: 0.0,
+                    lifetime: 40.0,
+                });
+                let mut victims = Vec::new();
+                for (i, m) in self.mobs.iter().enumerate() {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    let d2 = (m.position.x - at[0]).powi(2)
+                        + (m.position.y - at[1]).powi(2)
+                        + (m.position.z - at[2]).powi(2);
+                    if d2 <= radius * radius {
+                        victims.push((i, (1.0 - (d2.sqrt() / radius)) as f32));
+                    }
+                }
+                let src = self.attack_source(at);
+                for (idx, falloff) in victims {
+                    let _ = self.hurt_by_player(idx, (42.0 * falloff).max(6.0), src);
+                }
+                if !self.creative
+                    && let Some(p) = self.player.as_ref()
+                {
+                    let d2 = (p.position.x - at[0]).powi(2)
+                        + (p.position.y - at[1]).powi(2)
+                        + (p.position.z - at[2]).powi(2);
+                    if d2 <= radius * radius && !systems::wearing_hazmat_suit(self) {
+                        self.potions.effects.add(horizon_client::effects::EffectInstance::new(
+                            "alexscaves:irradiated",
+                            600,
+                            1,
+                        ));
+                    }
+                }
+                self.tick_alexscaves_camera_shake(at, 3.0);
+                self.spawn_mob_particles(ParticleType::ExplosionEmitter, at, 1.8, 12);
+                self.spawn_mob_particles(ParticleType::HappyVillager, at, 2.5, 40);
+                self.emit_sound("minecraft:entity.generic.explode", at, 2.2, 0.6);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:volcanic_core" if item_id == "alexscaves:ominous_catalyst" => {
+                if !self.creative {
+                    self.consume_held();
+                }
+                let sp = Vec3::new(at[0], at[1] + 1.0, at[2]);
+                let _ = self.spawn_alexs_mob_at("alexscaves:luxtructosaurus", sp, false);
+                self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
+                    entity_id: None,
+                    origin: at,
+                    max_radius: 16.0,
+                    thickness: 2.5,
+                    peak_strength: 0.9,
+                    color: [1.0, 0.42, 0.08],
+                    age: 0.0,
+                    lifetime: 30.0,
+                });
+                self.tick_alexscaves_camera_shake(at, 2.4);
+                self.spawn_mob_particles(ParticleType::Flame, at, 1.5, 45);
+                self.emit_sound("minecraft:entity.ender_dragon.growl", at, 1.6, 0.7);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:spelunkery_table" => {
+                if item_id == "alexscaves:cave_tablet" {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new("alexscaves:cave_codex", 1)) {
+                        self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                    }
+                    self.spawn_mob_particles(ParticleType::Enchant, at, 0.5, 16);
+                    self.emit_sound("minecraft:ui.cartography_table.take_result", at, 0.9, 1.0);
+                } else {
+                    self.open_cave_compendium_screen("root");
+                    self.emit_sound("minecraft:item.book.page_turn", at, 0.85, 1.0);
+                }
+                self.swing_arm();
+                true
+            }
+            "alexscaves:abyssal_altar"
+                if matches!(item_id, "alexscaves:pearl" | "minecraft:heart_of_the_sea" | "alexscaves:sea_glass_shards") =>
+            {
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.alexscaves.deep_one_reputation = (self.alexscaves.deep_one_reputation + 10).min(100);
+                self.potions.effects.add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:deepsight",
+                    1200,
+                    0,
+                ));
+                let _ = self.spawn_alexs_mob_at("alexscaves:deep_one", Vec3::new(at[0], at[1] + 0.5, at[2]), false);
+                self.spawn_mob_particles(ParticleType::Bubble, at, 0.8, 24);
+                self.emit_sound("minecraft:block.conduit.activate", at, 1.0, 1.0);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:nuclear_furnace" | "alexscaves:nuclear_furnace_component" => {
+                let smelted = match item_id {
+                    "minecraft:raw_iron" | "minecraft:iron_ore" | "minecraft:deepslate_iron_ore" => Some(("minecraft:iron_ingot", 2)),
+                    "minecraft:raw_gold" | "minecraft:gold_ore" | "minecraft:deepslate_gold_ore" => Some(("minecraft:gold_ingot", 2)),
+                    "minecraft:raw_copper" | "minecraft:copper_ore" | "minecraft:deepslate_copper_ore" => Some(("minecraft:copper_ingot", 3)),
+                    "alexscaves:raw_azure_neodymium" => Some(("alexscaves:azure_neodymium_ingot", 2)),
+                    "alexscaves:raw_scarlet_neodymium" => Some(("alexscaves:scarlet_neodymium_ingot", 2)),
+                    "alexscaves:uranium_shard" => Some(("alexscaves:uranium", 1)),
+                    _ => None,
+                };
+                if let Some((out_id, count)) = smelted {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(out_id, count)) {
+                        self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                    }
+                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.6, 14);
+                    self.emit_sound("minecraft:block.blastfurnace.fire_crackle", at, 0.9, 1.2);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            "alexscaves:conversion_crucible" if item_id == "alexscaves:biome_treat" => {
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.potions.effects.add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:sugar_rush",
+                    600,
+                    0,
+                ));
+                self.spawn_mob_particles(ParticleType::Witch, at, 0.8, 25);
+                self.emit_sound("minecraft:block.brewing_stand.brew", at, 1.0, 1.15);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:quarry" | "alexscaves:hologram_projector" | "alexscaves:beholder" | "alexscaves:enigmatic_engine" => {
+                self.spawn_mob_particles(ParticleType::Enchant, at, 0.7, 16);
+                self.emit_sound("minecraft:block.beacon.activate", at, 0.8, 1.3);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:amber_monolith" => {
+                // Resonates amber pulse and draws nearby Primordial dinos toward the monolith
+                for m in &mut self.mobs {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    if matches!(
+                        m.kind.id.as_str(),
+                        "alexscaves:vallumraptor"
+                            | "alexscaves:grottoceratops"
+                            | "alexscaves:tremorsaurus"
+                            | "alexscaves:relicheirus"
+                            | "alexscaves:atlatitan"
+                    ) {
+                        let dx = at[0] - m.position.x;
+                        let dz = at[2] - m.position.z;
+                        let d = (dx * dx + dz * dz).sqrt();
+                        if d > 2.5 && d < 32.0 {
+                            m.velocity.x += (dx / d) * 0.25;
+                            m.velocity.z += (dz / d) * 0.25;
+                        }
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Flame, at, 0.75, 18);
+                self.emit_sound("minecraft:block.amethyst_block.chime", at, 1.0, 0.85);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:ambersol" => {
+                self.potions.effects.add(horizon_client::effects::EffectInstance::new("regeneration", 120, 0));
+                self.spawn_mob_particles(ParticleType::Flame, at, 0.65, 16);
+                self.emit_sound("minecraft:block.beacon.ambient", at, 0.7, 1.25);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:confection_oven" => {
+                let baked = match item_id {
+                    "minecraft:wheat" | "minecraft:sugar" => Some(("minecraft:cookie", 4)),
+                    "minecraft:cocoa_beans" | "alexscaves:gingerbread_crumbs" => Some(("alexscaves:sundae", 1)),
+                    _ => None,
+                };
+                if let Some((out_id, cnt)) = baked {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(out_id, cnt)) {
+                        self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                    }
+                    self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 12);
+                    self.emit_sound("minecraft:block.furnace.fire_crackle", at, 0.9, 1.15);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            "alexscaves:copper_valve" => {
+                for m in &mut self.mobs {
+                    if m.alive() && !m.removed {
+                        let d2 = (m.position.x - at[0]).powi(2) + (m.position.z - at[2]).powi(2);
+                        if d2 <= 25.0 {
+                            m.velocity.y = m.velocity.y.max(0.65);
+                        }
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Cloud, at, 0.75, 22);
+                self.emit_sound("minecraft:block.lava.extinguish", at, 0.9, 1.2);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:gobthumper" => {
+                let sp = Vec3::new(at[0], at[1] + 0.5, at[2]);
+                let _ = self.spawn_alexs_mob_at("alexscaves:gum_worm", sp, false);
+                self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
+                    entity_id: None,
+                    origin: at,
+                    max_radius: 14.0,
+                    thickness: 2.2,
+                    peak_strength: 0.75,
+                    color: [1.0, 0.45, 0.78],
+                    age: 0.0,
+                    lifetime: 26.0,
+                });
+                self.tick_alexscaves_camera_shake(at, 1.6);
+                self.emit_sound("minecraft:entity.ravager.step", at, 1.3, 0.6);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:nuclear_siren" | "alexscaves:siren_light" => {
+                self.spawn_mob_particles(ParticleType::Flame, at, 0.9, 16);
+                self.emit_sound("minecraft:block.bell.resonate", at, 1.3, 0.55);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:tesla_bulb" => {
+                let mut zapped = Vec::new();
+                for (i, m) in self.mobs.iter().enumerate() {
+                    if m.alive() && !m.removed && !m.extra.tame {
+                        let d2 = (m.position.x - at[0]).powi(2)
+                            + (m.position.y - at[1]).powi(2)
+                            + (m.position.z - at[2]).powi(2);
+                        if d2 <= 64.0 {
+                            zapped.push(i);
+                        }
+                    }
+                }
+                let src = self.attack_source(at);
+                for idx in zapped {
+                    let _ = self.hurt_by_player(idx, 6.0, src);
+                }
+                self.spawn_mob_particles(ParticleType::Crit, at, 1.0, 24);
+                self.emit_sound("minecraft:entity.lightning_bolt.impact", at, 0.85, 1.6);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:gingerbarrel" | "alexscaves:metal_barrel" => {
+                let reward = if &*bname == "alexscaves:gingerbarrel" {
+                    "alexscaves:candy_cane"
+                } else {
+                    "alexscaves:scrap_metal"
+                };
+                if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(reward, 1)) {
+                    self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                }
+                self.emit_sound("minecraft:block.barrel.open", at, 0.85, 1.0);
+                self.swing_arm();
+                true
+            }
+            _ => false,
         }
     }
 
-    /// Handles right-clicking Alex's Caves items (`cave_book`, `raygun`, `sea_staff`, etc.).
+    /// Right-click interaction with Alex's Caves creatures: taming, feeding, bucket capture,
+    /// Deep One bartering, and mounting/riding!
+    pub(crate) fn try_interact_alexscaves_mob(&mut self, mob_id: u32, item_id: &str) -> bool {
+        let Some(index) = self.mobs.iter().position(|m| m.id == mob_id && m.alive() && !m.removed) else {
+            return false;
+        };
+        let kind_id = self.mobs[index].kind.id.clone();
+        if !is_alexscaves_entity(&kind_id) {
+            return false;
+        }
+        let pos = [
+            self.mobs[index].position.x,
+            self.mobs[index].position.y + self.mobs[index].kind.height * 0.6,
+            self.mobs[index].position.z,
+        ];
+        use horizon_client::particles::ParticleType;
+
+        // 1. Water bucket capture for aquatic cave creatures
+        if item_id == "minecraft:water_bucket" {
+            let bucket = match kind_id.as_str() {
+                "alexscaves:lanternfish" => Some("alexscaves:lanternfish_bucket"),
+                "alexscaves:radgill" => Some("alexscaves:radgill_bucket"),
+                "alexscaves:sweetish_fish" => Some("alexscaves:sweetish_fish_red_bucket"),
+                "alexscaves:tripodfish" => Some("alexscaves:tripodfish_bucket"),
+                "alexscaves:trilocaris" => Some("alexscaves:trilocaris_bucket"),
+                "alexscaves:sea_pig" => Some("alexscaves:sea_pig_bucket"),
+                "alexscaves:gossamer_worm" => Some("alexscaves:gossamer_worm_bucket"),
+                _ => None,
+            };
+            if let Some(bucket_id) = bucket {
+                self.mobs[index].removed = true;
+                if !self.creative {
+                    self.consume_held();
+                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(bucket_id, 1)) {
+                        self.spawn_item(rest, pos, [0.0, 0.2, 0.0], 10);
+                    }
+                }
+                self.emit_sound("minecraft:item.bucket.fill_fish", pos, 0.9, 1.0);
+                self.swing_arm();
+                return true;
+            }
+        }
+
+        // 2. Deep One pearl bartering
+        if matches!(kind_id.as_str(), "alexscaves:deep_one" | "alexscaves:deep_one_knight" | "alexscaves:deep_one_mage")
+            && matches!(item_id, "alexscaves:pearl" | "minecraft:heart_of_the_sea")
+        {
+            if !self.creative {
+                self.consume_held();
+            }
+            self.alexscaves.deep_one_reputation = (self.alexscaves.deep_one_reputation + 5).min(100);
+            let pool = [
+                "alexscaves:sea_glass_shards",
+                "alexscaves:marine_snow",
+                "alexscaves:ink_bomb",
+                "alexscaves:depth_charge",
+                "alexscaves:gazing_pearl",
+                "alexscaves:deep_sea_sushi_roll",
+            ];
+            let pick = pool[((self.world.game_time as usize) ^ (mob_id as usize)) % pool.len()];
+            self.spawn_item(ItemStack::new(pick, 1), pos, [0.0, 0.25, 0.0], 10);
+            self.spawn_mob_particles(ParticleType::HappyVillager, pos, 0.5, 10);
+            self.emit_sound("minecraft:entity.villager.trade", pos, 0.9, 0.8);
+            self.swing_arm();
+            return true;
+        }
+
+        // 3. Taming & feeding cave creatures
+        let tame_food = match kind_id.as_str() {
+            "alexscaves:tremorsaurus" | "alexscaves:vallumraptor" => {
+                matches!(item_id, "alexscaves:dinosaur_nugget" | "minecraft:beef" | "minecraft:cooked_beef")
+            }
+            "alexscaves:atlatitan" => matches!(item_id, "alexscaves:serene_salad" | "alexscaves:tree_star"),
+            "alexscaves:grottoceratops" => matches!(item_id, "alexscaves:tree_star" | "minecraft:fern"),
+            "alexscaves:relicheirus" => matches!(item_id, "alexscaves:primordial_soup" | "alexscaves:trilocaris_tail"),
+            "alexscaves:subterranodon" => matches!(item_id, "minecraft:cod" | "minecraft:salmon" | "alexscaves:lanternfish"),
+            "alexscaves:raycat" => matches!(item_id, "alexscaves:radgill" | "alexscaves:cooked_radgill"),
+            "alexscaves:tremorzilla" => matches!(item_id, "alexscaves:uranium" | "alexscaves:uranium_rod" | "alexscaves:waste_drum"),
+            "alexscaves:candicorn" => matches!(item_id, "alexscaves:caramel_apple" | "alexscaves:sweet_tooth" | "minecraft:sugar"),
+            "alexscaves:gummy_bear" => matches!(item_id, "alexscaves:sweetish_fish_red" | "minecraft:honey_bottle" | "alexscaves:caramel"),
+            _ => false,
+        };
+        if tame_food {
+            let u = self.own_uuid();
+            let owner = [(u >> 96) as i32, (u >> 64) as i32, (u >> 32) as i32, u as i32];
+            if !self.creative {
+                self.consume_held();
+            }
+            let max_hp = self.mobs[index].attrs.max_health;
+            self.mobs[index].health = (self.mobs[index].health + (max_hp * 0.25).max(8.0)).min(max_hp);
+            self.mobs[index].extra.tame = true;
+            self.mobs[index].extra.owner = Some(owner);
+            self.mobs[index].ai.target = None;
+            self.spawn_mob_particles(ParticleType::Heart, pos, 0.7, 10);
+            self.emit_sound("minecraft:entity.generic.eat", pos, 0.9, 1.0);
+            self.swing_arm();
+            return true;
+        }
+
+        // 4. Mount / sit-toggle for rideable & tamed Alex's Caves creatures
+        let rideable = matches!(
+            kind_id.as_str(),
+            "alexscaves:submarine"
+                | "alexscaves:tremorsaurus"
+                | "alexscaves:atlatitan"
+                | "alexscaves:subterranodon"
+                | "alexscaves:tremorzilla"
+                | "alexscaves:candicorn"
+                | "alexscaves:gum_worm"
+        );
+        if kind_id == "alexscaves:submarine" || (rideable && self.mobs[index].extra.tame) {
+            if self.keys.held(crate::game::Mapping::Sneak) && kind_id != "alexscaves:submarine" {
+                self.mobs[index].extra.sitting = !self.mobs[index].extra.sitting;
+                self.mobs[index].nav_stop();
+                self.swing_arm();
+                return true;
+            }
+            if item_id.is_empty() || item_id == "alexscaves:gumball_pile" {
+                self.start_riding(mob_id);
+                self.swing_arm();
+                return true;
+            }
+        } else if self.mobs[index].extra.tame && item_id.is_empty() {
+            self.mobs[index].extra.sitting = !self.mobs[index].extra.sitting;
+            self.mobs[index].nav_stop();
+            self.swing_arm();
+            return true;
+        }
+        false
+    }
+
+    /// Handles right-clicking Alex's Caves items (`cave_book`, `raygun`, `sea_staff`, `shotgum`,
+    /// `candy_cane_hook`, `dreadbow`, `extinction_spear`, `ortholance`, `galena_gauntlet`, etc.).
     pub(crate) fn try_use_alexscaves_item(&mut self, block_hit: Option<&Hit>, item_id: &str) -> bool {
         if !item_id.starts_with("alexscaves:") {
             return false;
@@ -574,21 +540,665 @@ impl Game<'_> {
         if self.alexscaves.item_cooldown > 0 {
             return false;
         }
+
+        // 1. Fluid & creature buckets
+        if matches!(item_id, "alexscaves:acid_bucket" | "alexscaves:purple_soda_bucket") {
+            let Some(hit) = block_hit else {
+                return false;
+            };
+            if self.remote.is_some() {
+                return true;
+            }
+            let sp = hit.beside();
+            let fluid_id = match item_id {
+                "alexscaves:acid_bucket" => "alexscaves:acid",
+                _ => "alexscaves:purple_soda",
+            };
+            if let Some(st) = self.pack.assets.registry.default_state(fluid_id) {
+                self.with_level(|b, level, ticks| {
+                    b.set_block(
+                        level,
+                        ticks,
+                        horizon_core::position::BlockPos::new(sp[0], sp[1], sp[2]),
+                        st,
+                        3,
+                    );
+                });
+                if !self.creative {
+                    self.consume_held();
+                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new("minecraft:bucket", 1)) {
+                        self.spawn_item(rest, [sp[0] as f64 + 0.5, sp[1] as f64 + 0.5, sp[2] as f64 + 0.5], [0.0, 0.2, 0.0], 10);
+                    }
+                }
+                self.emit_sound("minecraft:item.bucket.empty", [sp[0] as f64 + 0.5, sp[1] as f64 + 0.5, sp[2] as f64 + 0.5], 0.9, 1.0);
+                self.swing_arm();
+                return true;
+            }
+        }
+
+        let bucket_mob = match item_id {
+            "alexscaves:lanternfish_bucket" => Some("alexscaves:lanternfish"),
+            "alexscaves:radgill_bucket" => Some("alexscaves:radgill"),
+            "alexscaves:sweetish_fish_red_bucket"
+            | "alexscaves:sweetish_fish_blue_bucket"
+            | "alexscaves:sweetish_fish_green_bucket"
+            | "alexscaves:sweetish_fish_pink_bucket"
+            | "alexscaves:sweetish_fish_yellow_bucket" => Some("alexscaves:sweetish_fish"),
+            "alexscaves:tripodfish_bucket" => Some("alexscaves:tripodfish"),
+            "alexscaves:trilocaris_bucket" => Some("alexscaves:trilocaris"),
+            "alexscaves:sea_pig_bucket" => Some("alexscaves:sea_pig"),
+            "alexscaves:gossamer_worm_bucket" => Some("alexscaves:gossamer_worm"),
+            "alexscaves:submarine" => Some("alexscaves:submarine"),
+            _ => None,
+        };
+        if let Some(mob_id) = bucket_mob {
+            let Some(hit) = block_hit else {
+                return false;
+            };
+            if self.remote.is_some() {
+                return true;
+            }
+            let sp = hit.beside();
+            let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.05, sp[2] as f64 + 0.5);
+            if self.spawn_alexs_mob_at(mob_id, pos, false) {
+                self.emit_sound("minecraft:item.bucket.empty_fish", [pos.x, pos.y, pos.z], 0.9, 1.0);
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.swing_arm();
+            }
+            return true;
+        }
+
+        let Some(eye) = self.eye_position() else {
+            return false;
+        };
+        let yaw_r = self.yaw.to_radians();
+        let pitch_r = self.pitch.to_radians();
+        let dir = [
+            -f64::from(yaw_r.sin() * pitch_r.cos()),
+            -f64::from(pitch_r.sin()),
+            f64::from(yaw_r.cos() * pitch_r.cos()),
+        ];
+        use crate::game::Mapping;
+        use horizon_client::particles::ParticleType;
+        let raycast_mob = |mobs: &[Mob], max_dist: f64, radius_pad: f64| -> Option<(usize, f64)> {
+            let mut best: Option<(usize, f64)> = None;
+            for (i, m) in mobs.iter().enumerate() {
+                if !m.alive() || m.removed {
+                    continue;
+                }
+                let cx = m.position.x - eye[0];
+                let cy = (m.position.y + m.kind.height * 0.5) - eye[1];
+                let cz = m.position.z - eye[2];
+                let proj = cx * dir[0] + cy * dir[1] + cz * dir[2];
+                if proj < 0.4 || proj > max_dist {
+                    continue;
+                }
+                let px = cx - dir[0] * proj;
+                let py = cy - dir[1] * proj;
+                let pz = cz - dir[2] * proj;
+                let r = (m.kind.width.max(m.kind.height) * 0.65 + radius_pad).max(0.85);
+                if px * px + py * py + pz * pz <= r * r && best.is_none_or(|(_, d)| proj < d) {
+                    best = Some((i, proj));
+                }
+            }
+            best
+        };
+
         match item_id {
             "alexscaves:cave_book" => {
-                self.alexscaves.item_cooldown = 10;
-                self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.8, 1.0);
+                self.alexscaves.item_cooldown = 8;
+                self.open_cave_compendium_screen("root");
+                self.emit_sound("minecraft:item.book.page_turn", eye, 0.8, 1.0);
                 self.swing_arm();
                 true
             }
-            "alexscaves:raygun"
-            | "alexscaves:extinction_spear"
-            | "alexscaves:ortholance"
-            | "alexscaves:dreadbow"
-            | "alexscaves:sea_staff"
-            | "alexscaves:sugar_staff"
-            | "alexscaves:galena_gauntlet" => {
+            "alexscaves:cave_map" => {
+                self.alexscaves.item_cooldown = 16;
+                let (kind, target) = worldgen::nearest_cave_biome(self.level.seed, eye[0], eye[2], None);
+                let biome_name = horizon_client::lang::get(kind.lang_key());
+                let dx = target[0] as f64 - eye[0];
+                let dz = target[2] as f64 - eye[2];
+                let dist = (dx * dx + dz * dz).sqrt().round() as i32;
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{biome_name}: X={} Y={} Z={} ({dist}m)",
+                    target[0], target[1], target[2]
+                )));
+                self.spawn_mob_particles(ParticleType::Enchant, eye, 0.45, 10);
+                self.emit_sound("minecraft:ui.cartography_table.take_result", eye, 0.85, 1.05);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:cave_codex" | "alexscaves:cave_tablet" => {
+                self.alexscaves.item_cooldown = 14;
+                self.open_cave_compendium_screen("primordial_caves/chapter");
+                self.emit_sound("minecraft:ui.cartography_table.take_result", eye, 0.8, 1.0);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:raygun" => {
+                let held = self.held().cloned();
+                let gamma = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:gamma_ray"));
+                let xray = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:x_ray"));
+                let eff = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:energy_efficiency"));
+                self.alexscaves.item_cooldown = 5u32.saturating_sub(eff.min(3)).max(2);
+                let max_d = 28.0 + f64::from(xray) * 10.0;
+                let hit_mob = raycast_mob(&self.mobs, max_d, 0.5);
+                let end_d = hit_mob.map_or(max_d, |(_, d)| d);
+                let beam_p = if gamma > 0 { ParticleType::SoulFireFlame } else { ParticleType::HappyVillager };
+                for step in 1..=14 {
+                    let t = (f64::from(step) / 14.0) * end_d;
+                    self.spawn_mob_particles(
+                        beam_p,
+                        [eye[0] + dir[0] * t, eye[1] - 0.1 + dir[1] * t, eye[2] + dir[2] * t],
+                        0.08,
+                        2,
+                    );
+                }
+                if let Some((idx, _)) = hit_mob {
+                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 0.8, self.mobs[idx].position.z];
+                    let source = self.attack_source(eye);
+                    let dmg = 6.5 + if gamma > 0 { 4.0 } else { 0.0 };
+                    let _ = self.hurt_by_player(idx, dmg, source);
+                    self.mobs[idx].extra.ints[3] = 120; // irradiated visual overlay
+                    self.spawn_mob_particles(ParticleType::Crit, at, 0.3, 8);
+                }
+                self.emit_sound("alexscaves:raygun_start", eye, 0.85, if gamma > 0 { 1.3 } else { 1.05 });
+                self.swing_arm();
+                true
+            }
+            "alexscaves:shotgum" => {
+                // Cone scatter blast hitting up to 5 mobs (+ Shotgum enchantments: bouncy_ball, explosive_flavor, triple_split)
+                let held = self.held().cloned();
+                let bouncy = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:bouncy_ball"));
+                let explosive = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:explosive_flavor"));
+                let split = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:triple_split"));
+                let max_targets = 5 + (split as usize) * 2;
+                let max_range = 14.0 + f64::from(bouncy) * 4.0;
+                self.alexscaves.item_cooldown = 18;
+                let mut hits = Vec::new();
+                for (i, m) in self.mobs.iter().enumerate() {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    let cx = m.position.x - eye[0];
+                    let cy = (m.position.y + m.kind.height * 0.5) - eye[1];
+                    let cz = m.position.z - eye[2];
+                    let d = (cx * cx + cy * cy + cz * cz).sqrt();
+                    if !(0.5..=max_range).contains(&d) {
+                        continue;
+                    }
+                    let dot = (cx * dir[0] + cy * dir[1] + cz * dir[2]) / d;
+                    if dot >= 0.72 {
+                        hits.push(i);
+                        if hits.len() >= max_targets {
+                            break;
+                        }
+                    }
+                }
+                let src = self.attack_source(eye);
+                let dmg = 7.0 + f32::from(explosive as u16) * 2.5;
+                for idx in hits {
+                    let _ = self.hurt_by_player(idx, dmg, src);
+                    if let Some(m) = self.mobs.get_mut(idx) {
+                        let kb = 0.6 + f64::from(bouncy) * 0.25;
+                        m.velocity.x += dir[0] * kb;
+                        m.velocity.y += 0.25 + f64::from(explosive) * 0.12;
+                        m.velocity.z += dir[2] * kb;
+                    }
+                }
+                if explosive > 0 {
+                    self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
+                        entity_id: None,
+                        origin: [eye[0] + dir[0] * 4.0, eye[1] + dir[1] * 4.0, eye[2] + dir[2] * 4.0],
+                        max_radius: 7.0,
+                        thickness: 1.5,
+                        peak_strength: 0.55,
+                        color: [1.0, 0.38, 0.75],
+                        age: 0.0,
+                        lifetime: 14.0,
+                    });
+                }
+                for step in 1..=6 {
+                    let t = f64::from(step) * 1.8;
+                    self.spawn_mob_particles(
+                        ParticleType::Heart,
+                        [eye[0] + dir[0] * t, eye[1] - 0.1 + dir[1] * t, eye[2] + dir[2] * t],
+                        0.45,
+                        3,
+                    );
+                }
+                self.emit_sound("minecraft:entity.generic.explode", eye, 0.7, 1.6);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:candy_cane_hook" => {
+                let held = self.held().cloned();
+                let sharp = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:sharp_cane"));
+                let straight = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:straight_hook"));
+                let reach = 22.0 + f64::from(straight) * 8.0;
+                self.alexscaves.item_cooldown = 14;
+                if let Some((idx, _)) = raycast_mob(&self.mobs, reach, 0.7) {
+                    let src = self.attack_source(eye);
+                    let _ = self.hurt_by_player(idx, 4.0 + f32::from(sharp as u16) * 2.0, src);
+                    if let Some(m) = self.mobs.get_mut(idx) {
+                        m.velocity.x = -dir[0] * 1.1;
+                        m.velocity.y = 0.45;
+                        m.velocity.z = -dir[2] * 1.1;
+                    }
+                    self.emit_sound("minecraft:entity.fishing_bobber.retrieve", eye, 0.9, 1.0);
+                    self.swing_arm();
+                    return true;
+                }
+                if let Some(h) = block_hit
+                    && let Some(p) = self.player.as_mut()
+                {
+                    let tx = h.pos[0] as f64 + 0.5 - p.position.x;
+                    let ty = h.pos[1] as f64 + 1.0 - p.position.y;
+                    let tz = h.pos[2] as f64 + 0.5 - p.position.z;
+                    let d = (tx * tx + ty * ty + tz * tz).sqrt().max(0.5);
+                    let pull = 1.15 + f64::from(straight) * 0.2;
+                    p.velocity.x = (tx / d) * pull;
+                    p.velocity.y = ((ty / d) * 0.85 + 0.35).clamp(-0.5, 1.15);
+                    p.velocity.z = (tz / d) * pull;
+                    self.emit_sound("minecraft:entity.fishing_bobber.throw", eye, 0.9, 1.1);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            "alexscaves:purple_soda_bottle_rocket" => {
                 self.alexscaves.item_cooldown = 12;
+                if let Some(p) = self.player.as_mut() {
+                    p.velocity.x += dir[0] * 1.2;
+                    p.velocity.y = (p.velocity.y + dir[1] * 0.9 + 0.45).clamp(-0.4, 1.25);
+                    p.velocity.z += dir[2] * 1.2;
+                }
+                self.potions.effects.add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:sugar_rush",
+                    160,
+                    0,
+                ));
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.spawn_mob_particles(ParticleType::Witch, eye, 0.6, 18);
+                self.emit_sound("minecraft:entity.firework_rocket.launch", eye, 0.95, 1.15);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:primitive_club" => {
+                let held = self.held().cloned();
+                let bonk = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:bonking"));
+                let daze = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:dazing_sweep"));
+                let slam = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:heavy_slam"));
+                self.alexscaves.item_cooldown = 22;
+                if let Some((idx, _)) = raycast_mob(&self.mobs, 4.5 + f64::from(daze) * 1.2, 0.7) {
+                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 1.0, self.mobs[idx].position.z];
+                    let src = self.attack_source(eye);
+                    let dmg = 9.5 + f32::from((bonk + slam) as u16) * 2.2;
+                    let _ = self.hurt_by_player(idx, dmg, src);
+                    if let Some(m) = self.mobs.get_mut(idx) {
+                        let kb = 0.85 + f64::from(slam) * 0.35;
+                        m.velocity.x += dir[0] * kb;
+                        m.velocity.y += 0.4 + f64::from(bonk) * 0.15;
+                        m.velocity.z += dir[2] * kb;
+                        m.nav_stop();
+                    }
+                    self.spawn_mob_particles(ParticleType::Crit, at, 0.45, 14);
+                    self.emit_sound("minecraft:entity.player.attack.knockback", at, 1.0, 0.75);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            "alexscaves:floater" => {
+                self.alexscaves.item_cooldown = 10;
+                if let Some(p) = self.player.as_mut() {
+                    p.velocity.y = p.velocity.y.max(0.75);
+                }
+                self.spawn_mob_particles(ParticleType::Bubble, eye, 0.5, 14);
+                self.emit_sound("minecraft:entity.dolphin.splash", eye, 0.8, 1.2);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:extinction_spear"
+            | "alexscaves:frostmint_spear"
+            | "alexscaves:limestone_spear" => {
+                let held = self.held().cloned();
+                let plummet = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:plummeting_flight"));
+                let herd = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:herd_phalanx"));
+                let chomp = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:chomping_spirit"));
+                let swift = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:swiftwood"));
+                self.alexscaves.item_cooldown = 16u32.saturating_sub(swift * 2).max(6);
+                let (base_dmg, ptype, base_r) = match item_id {
+                    "alexscaves:extinction_spear" => (10.0, ParticleType::Flame, 3.5),
+                    "alexscaves:frostmint_spear" => (7.0, ParticleType::Snowflake, 2.0),
+                    _ => (5.5, ParticleType::Crit, 1.5),
+                };
+                let dmg_amt = base_dmg + f32::from((plummet + chomp) as u16) * 2.5;
+                let radius = base_r + f64::from(herd) * 1.5;
+                let hit_pos = if let Some((idx, _)) = raycast_mob(&self.mobs, 26.0 + f64::from(plummet) * 6.0, 0.6) {
+                    let mp = self.mobs[idx].position;
+                    let source = self.attack_source(eye);
+                    let _ = self.hurt_by_player(idx, dmg_amt, source);
+                    if item_id == "alexscaves:extinction_spear"
+                        && let Some(m) = self.mobs.get_mut(idx)
+                    {
+                        m.fire_ticks = m.fire_ticks.max(100);
+                    }
+                    [mp.x, mp.y + 0.8, mp.z]
+                } else if let Some(h) = block_hit {
+                    [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5]
+                } else {
+                    [eye[0] + dir[0] * 14.0, eye[1] + dir[1] * 14.0, eye[2] + dir[2] * 14.0]
+                };
+                if radius > 2.0 {
+                    let mut aoe = Vec::new();
+                    for (i, m) in self.mobs.iter().enumerate() {
+                        if !m.alive() || m.removed {
+                            continue;
+                        }
+                        let d2 = (m.position.x - hit_pos[0]).powi(2)
+                            + (m.position.y - hit_pos[1]).powi(2)
+                            + (m.position.z - hit_pos[2]).powi(2);
+                        if d2 <= radius * radius {
+                            aoe.push(i);
+                        }
+                    }
+                    let source = self.attack_source(hit_pos);
+                    for idx in aoe {
+                        let _ = self.hurt_by_player(idx, dmg_amt * 0.6, source);
+                    }
+                }
+                self.spawn_mob_particles(ptype, hit_pos, 0.5, 16);
+                self.emit_sound("minecraft:item.trident.throw", eye, 0.95, 1.0);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:ortholance" => {
+                let held = self.held().cloned();
+                let tsunami = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:tsunami"));
+                let wave2 = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:second_wave"));
+                let swing_e = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:sea_swing"));
+                let fling = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:flinging"));
+                self.alexscaves.item_cooldown = 18;
+                let lunge = 1.1 + f64::from(fling) * 0.3;
+                if let Some(p) = self.player.as_mut() {
+                    p.velocity.x += dir[0] * lunge;
+                    p.velocity.y = (p.velocity.y + dir[1] * 0.55 + 0.2).clamp(-0.6, 0.95);
+                    p.velocity.z += dir[2] * lunge;
+                }
+                let center = [eye[0] + dir[0] * 3.0, eye[1] + dir[1] * 1.0, eye[2] + dir[2] * 3.0];
+                let rad_sq = (4.5 + f64::from(tsunami + wave2) * 1.5).powi(2);
+                let mut hits = Vec::new();
+                for (i, m) in self.mobs.iter().enumerate() {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    let d2 = (m.position.x - center[0]).powi(2)
+                        + (m.position.y - center[1]).powi(2)
+                        + (m.position.z - center[2]).powi(2);
+                    if d2 <= rad_sq {
+                        hits.push(i);
+                    }
+                }
+                let source = self.attack_source(eye);
+                let dmg = 8.0 + f32::from((tsunami + swing_e) as u16) * 2.2;
+                for idx in hits {
+                    let _ = self.hurt_by_player(idx, dmg, source);
+                    if let Some(m) = self.mobs.get_mut(idx) {
+                        m.velocity.x += dir[0] * (0.6 + f64::from(tsunami) * 0.3);
+                        m.velocity.y += 0.35;
+                        m.velocity.z += dir[2] * (0.6 + f64::from(tsunami) * 0.3);
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Splash, center, 0.7, 22);
+                self.emit_sound("minecraft:item.trident.riptide_2", eye, 0.9, 1.0);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:dreadbow" | "alexscaves:sea_staff" | "alexscaves:sugar_staff" | "alexscaves:desolate_dagger" => {
+                let held = self.held().cloned();
+                let e_lvl = |k: &str| held.as_ref().map_or(0, |s| s.enchantment_level(k));
+                let dark_nock = e_lvl("alexscaves:dark_nock") + e_lvl("alexscaves:relentless_darkness");
+                let volley = e_lvl("alexscaves:precise_volley") + e_lvl("alexscaves:twilight_perfection");
+                let sea_e = e_lvl("alexscaves:soak_seeking") + e_lvl("alexscaves:enveloping_bubble") + e_lvl("alexscaves:triple_splash");
+                let sugar_e = e_lvl("alexscaves:humungous_hex") + e_lvl("alexscaves:multiple_mint") + e_lvl("alexscaves:spell_lasting");
+                let dagger_e = e_lvl("alexscaves:double_stab") + e_lvl("alexscaves:impending_stab") + e_lvl("alexscaves:sated_blade");
+                self.alexscaves.item_cooldown = 14;
+                let (base_dmg, base_r, ptype, snd) = match item_id {
+                    "alexscaves:dreadbow" => (8.0 + f32::from(dark_nock as u16) * 2.0, 3.5 + f64::from(volley) * 1.2, ParticleType::Smoke, "minecraft:entity.arrow.shoot"),
+                    "alexscaves:sea_staff" => (6.5 + f32::from(sea_e as u16) * 1.8, 2.2 + f64::from(sea_e) * 1.0, ParticleType::Splash, "minecraft:entity.dolphin.splash"),
+                    "alexscaves:sugar_staff" => (5.5 + f32::from(sugar_e as u16) * 1.5, 4.0 + f64::from(sugar_e) * 1.2, ParticleType::Heart, "minecraft:block.amethyst_block.chime"),
+                    _ => (8.5 + f32::from(dagger_e as u16) * 2.2, 1.5 + f64::from(dagger_e) * 0.5, ParticleType::Crit, "minecraft:entity.player.attack.sweep"),
+                };
+                let impact = if let Some((idx, _)) = raycast_mob(&self.mobs, 30.0 + f64::from(volley) * 8.0, 0.7) {
+                    let mp = self.mobs[idx].position;
+                    [mp.x, mp.y + 0.8, mp.z]
+                } else if let Some(h) = block_hit {
+                    [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5]
+                } else {
+                    [eye[0] + dir[0] * 16.0, eye[1] + dir[1] * 16.0, eye[2] + dir[2] * 16.0]
+                };
+                let mut hits = Vec::new();
+                for (i, m) in self.mobs.iter().enumerate() {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    let d2 = (m.position.x - impact[0]).powi(2)
+                        + (m.position.y - impact[1]).powi(2)
+                        + (m.position.z - impact[2]).powi(2);
+                    if d2 <= base_r * base_r {
+                        hits.push(i);
+                    }
+                }
+                let source = self.attack_source(impact);
+                let hit_count = hits.len();
+                for idx in hits {
+                    let _ = self.hurt_by_player(idx, base_dmg, source);
+                }
+                if item_id == "alexscaves:desolate_dagger" && e_lvl("alexscaves:sated_blade") > 0 && hit_count > 0
+                    && let Some(p) = self.player.as_mut()
+                {
+                    let _ = p.set_health((p.health.health() + 2.0).min(20.0), false);
+                }
+                if item_id == "alexscaves:sugar_staff" && e_lvl("alexscaves:spell_lasting") > 0 {
+                    self.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:sugar_rush", 140, 0));
+                }
+                self.spawn_mob_particles(ptype, impact, 0.55, 18);
+                self.emit_sound(snd, eye, 0.9, 1.0);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:galena_gauntlet" => {
+                let held = self.held().cloned();
+                let haste = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:ferrous_haste"));
+                let ext = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:field_extension"));
+                let arrow_ind = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:arrow_inducting"));
+                self.alexscaves.item_cooldown = 6u32.saturating_sub(haste).max(2);
+                let focus_dist = 6.0 + f64::from(ext) * 3.0;
+                let rad_sq = (12.0 + f64::from(ext + arrow_ind) * 3.0).powi(2);
+                let focus = [eye[0] + dir[0] * focus_dist, eye[1] + dir[1] * focus_dist, eye[2] + dir[2] * focus_dist];
+                let push = self.keys.held(Mapping::Sneak);
+                for m in &mut self.mobs {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    let dx = focus[0] - m.position.x;
+                    let dy = focus[1] - (m.position.y + 0.6);
+                    let dz = focus[2] - m.position.z;
+                    let d2 = dx * dx + dy * dy + dz * dz;
+                    if d2 <= rad_sq {
+                        let d = d2.sqrt().max(0.5);
+                        if push {
+                            m.velocity.x += dir[0] * 0.95;
+                            m.velocity.y += dir[1] * 0.6 + 0.35;
+                            m.velocity.z += dir[2] * 0.95;
+                        } else {
+                            m.velocity.x = m.velocity.x * 0.5 + (dx / d) * 0.45;
+                            m.velocity.y = m.velocity.y * 0.5 + (dy / d) * 0.35 + 0.08;
+                            m.velocity.z = m.velocity.z * 0.5 + (dz / d) * 0.45;
+                        }
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Crit, focus, 0.45, 10);
+                self.emit_sound("minecraft:block.beacon.ambient", focus, 0.7, 1.35);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:magic_conch" => {
+                // Summons 2 friendly Deep One allies!
+                self.alexscaves.item_cooldown = 60;
+                let u = self.own_uuid();
+                let owner = [(u >> 96) as i32, (u >> 64) as i32, (u >> 32) as i32, u as i32];
+                for side in [-1.5, 1.5] {
+                    let sp = Vec3::new(eye[0] + dir[0] * 2.5 + side, eye[1] - 0.5, eye[2] + dir[2] * 2.5);
+                    if self.spawn_alexs_mob_at("alexscaves:deep_one", sp, false)
+                        && let Some(m) = self.mobs.last_mut()
+                    {
+                        m.extra.tame = true;
+                        m.extra.owner = Some(owner);
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Bubble, eye, 0.8, 24);
+                self.emit_sound("minecraft:item.goat_horn.sound.0", eye, 1.2, 0.85);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:totem_of_possession" => {
+                self.alexscaves.item_cooldown = 20;
+                if let Some((idx, _)) = raycast_mob(&self.mobs, 24.0, 0.7) {
+                    let target_id = self.mobs[idx].id;
+                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 1.0, self.mobs[idx].position.z];
+                    self.alexscaves.possessed_mob_id = Some(target_id);
+                    self.alexscaves.possessed_ticks = 200;
+                    self.mobs[idx].ai.target = None;
+                    self.spawn_mob_particles(ParticleType::Witch, at, 0.6, 20);
+                    self.emit_sound("minecraft:item.totem.use", at, 0.8, 1.3);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            "alexscaves:remote_detonator" | "alexscaves:depth_charge" => {
+                self.alexscaves.item_cooldown = 25;
+                let at = block_hit
+                    .map(|h| [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5])
+                    .unwrap_or([eye[0] + dir[0] * 10.0, eye[1] + dir[1] * 10.0, eye[2] + dir[2] * 10.0]);
+                let mut victims = Vec::new();
+                for (i, m) in self.mobs.iter().enumerate() {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    let d2 = (m.position.x - at[0]).powi(2)
+                        + (m.position.y - at[1]).powi(2)
+                        + (m.position.z - at[2]).powi(2);
+                    if d2 <= 100.0 {
+                        victims.push(i);
+                    }
+                }
+                let src = self.attack_source(at);
+                for idx in victims {
+                    let _ = self.hurt_by_player(idx, 14.0, src);
+                }
+                self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
+                    entity_id: None,
+                    origin: at,
+                    max_radius: 18.0,
+                    thickness: 3.0,
+                    peak_strength: 0.85,
+                    color: if item_id == "alexscaves:depth_charge" { [0.2, 0.65, 1.0] } else { [0.35, 0.95, 0.2] },
+                    age: 0.0,
+                    lifetime: 30.0,
+                });
+                self.tick_alexscaves_camera_shake(at, 2.2);
+                self.spawn_mob_particles(ParticleType::ExplosionEmitter, at, 1.2, 6);
+                self.emit_sound("minecraft:entity.generic.explode", at, 1.6, 0.8);
+                if item_id == "alexscaves:depth_charge" && !self.creative {
+                    self.consume_held();
+                }
+                self.swing_arm();
+                true
+            }
+            "alexscaves:resistor_shield" => {
+                // Magnetic shield slam: pushes nearby hostiles away with shock sparks!
+                self.alexscaves.item_cooldown = 18;
+                let mut pushed = 0u32;
+                for m in &mut self.mobs {
+                    if !m.alive() || m.removed { continue; }
+                    let dx = m.position.x - eye[0];
+                    let dz = m.position.z - eye[2];
+                    let d2 = dx * dx + dz * dz;
+                    if d2 <= 25.0 && d2 > 0.01 {
+                        let d = d2.sqrt();
+                        m.velocity.x += (dx / d) * 0.95;
+                        m.velocity.y += 0.35;
+                        m.velocity.z += (dz / d) * 0.95;
+                        pushed += 1;
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Crit, eye, 0.9, 12 + (pushed as usize).min(12));
+                self.emit_sound("minecraft:item.shield.block", eye, 1.0, 0.9);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:holocoder" | "alexscaves:gazing_pearl" => {
+                self.alexscaves.item_cooldown = 16;
+                if let Some((idx, _)) = raycast_mob(&self.mobs, 24.0, 0.7) {
+                    let mob_id_str = self.mobs[idx].kind.id.clone();
+                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 1.0, self.mobs[idx].position.z];
+                    self.field_guide.unlocked_entries.insert(mob_id_str);
+                    self.spawn_mob_particles(ParticleType::Enchant, at, 0.5, 16);
+                    self.emit_sound("minecraft:block.beacon.activate", at, 0.85, 1.35);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            "alexscaves:fertilizer" | "alexscaves:guano" => {
+                let Some(h) = block_hit else { return false; };
+                let at = [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5];
+                self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.6, 14);
+                self.emit_sound("minecraft:item.bone_meal.use", at, 0.9, 1.0);
+                if !self.creative { self.consume_held(); }
+                self.swing_arm();
+                true
+            }
+            "alexscaves:moth_ball" | "alexscaves:bioluminesscence" | "alexscaves:sharpened_candy_cane" | "alexscaves:dinosaur_train" => {
+                self.alexscaves.item_cooldown = 12;
+                let pt = if item_id == "alexscaves:bioluminesscence" { ParticleType::Glow } else { ParticleType::Cloud };
+                let at = block_hit
+                    .map(|h| [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5])
+                    .unwrap_or([eye[0] + dir[0] * 3.0, eye[1] + dir[1] * 3.0, eye[2] + dir[2] * 3.0]);
+                if item_id == "alexscaves:moth_ball" {
+                    for m in &mut self.mobs {
+                        if m.kind.id == "alexscaves:gloomoth" && m.alive() && !m.removed {
+                            m.velocity.y += 0.45;
+                        }
+                    }
+                }
+                self.spawn_mob_particles(pt, at, 0.5, 14);
+                self.emit_sound("minecraft:entity.experience_orb.pickup", at, 0.7, 1.2);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:ink_bomb" | "alexscaves:glowing_ink_bomb" | "alexscaves:gumball" => {
+                self.alexscaves.item_cooldown = 12;
+                let at = if let Some((idx, _)) = raycast_mob(&self.mobs, 18.0, 0.6) {
+                    let mp = self.mobs[idx].position;
+                    let source = self.attack_source(eye);
+                    let _ = self.hurt_by_player(idx, 5.0, source);
+                    [mp.x, mp.y + 0.8, mp.z]
+                } else {
+                    [eye[0] + dir[0] * 10.0, eye[1] + dir[1] * 10.0, eye[2] + dir[2] * 10.0]
+                };
+                self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 14);
+                self.emit_sound("minecraft:entity.snowball.throw", eye, 0.9, 1.0);
+                if !self.creative {
+                    self.consume_held();
+                }
                 self.swing_arm();
                 true
             }
@@ -597,346 +1207,56 @@ impl Game<'_> {
     }
 }
 
-pub(crate) const AC_DAMAGE_TYPE_TAGS: [&str; 5] = [
-    "bypasses_cooldown", "is_explosion", "is_fire", "is_projectile", "no_impact",
-];
-
-/// Post-Process `post_effect` / `post_chain` dispatch for Alex's Caves renderers & layers.
-pub(crate) fn ac_post_effect_shader_targets() -> [&'static str; 9] {
-    let _post_chain = "post_effect";
-    [
-        "ACPotionEffectLayer",
-        "ClientProxy",
-        "LicowitchPossessionLayer",
-        "LicowitchRenderer",
-        "NotorRenderer",
-        "RaycatRenderer",
-        "RaygunRenderHelper",
-        "SpinningPeppermintRenderer",
-        "SugarStaffHexRenderer",
-    ]
+/// Ability keybind handler for Alex's Caves `KeybindUsingArmor` (`alexscaves:armor_ability`)
+/// and `KeybindUsingMount` (`alexscaves:mount_ability`).
+pub(in crate::game) fn handle_alexscaves_ability_packet(
+    game: &mut Game<'_>,
+    ctx: &crate::game::mod_contracts::AbilityDispatchContext<'_>,
+) {
+    let Some(ppos) = game.player.as_ref().map(|p| [p.position.x, p.position.y + 1.0, p.position.z]) else {
+        return;
+    };
+    if ctx.ability_id == "alexscaves:armor_ability" {
+        let has_cloak = game
+            .armor
+            .iter()
+            .flatten()
+            .any(|s| &*s.item == "alexscaves:cloak_of_darkness");
+        if has_cloak {
+            game.potions.effects.add(horizon_client::effects::EffectInstance::new(
+                "alexscaves:darkness_incarnate",
+                160,
+                0,
+            ));
+            if let Some(p) = game.player.as_mut() {
+                p.velocity.y = p.velocity.y.max(0.55);
+            }
+            game.spawn_mob_particles(horizon_client::particles::ParticleType::Smoke, ppos, 0.9, 24);
+            game.emit_sound("minecraft:entity.phantom.flap", ppos, 1.0, 0.7);
+        }
+    } else if ctx.ability_id == "alexscaves:mount_ability"
+        && let Some(mount_id) = game.riding
+        && let Some(idx) = game.mobs.iter().position(|m| m.id == mount_id && m.alive() && !m.removed)
+        && is_alexscaves_entity(&game.mobs[idx].kind.id)
+    {
+        let at = [
+            game.mobs[idx].position.x,
+            game.mobs[idx].position.y + game.mobs[idx].kind.height * 0.5,
+            game.mobs[idx].position.z,
+        ];
+        game.mobs[idx].anim.attack_anim = 1.0;
+        let is_zilla = game.mobs[idx].kind.id == "alexscaves:tremorzilla";
+        game.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
+            entity_id: Some(mount_id),
+            origin: at,
+            max_radius: if is_zilla { 18.0 } else { 11.0 },
+            thickness: 2.5,
+            peak_strength: 0.85,
+            color: if is_zilla { [0.25, 0.98, 0.3] } else { [0.95, 0.65, 0.2] },
+            age: 0.0,
+            lifetime: 26.0,
+        });
+        game.tick_alexscaves_camera_shake(at, 1.8);
+        game.emit_sound("minecraft:entity.ravager.roar", at, 1.4, 0.65);
+    }
 }
-
-pub(crate) const AC_BEHAVIORS: [&str; 321] = [
-    "AbyssalAltarBlock",
-    "AbyssalAltarBlockEntity",
-    "AbyssmarinePillarBlock",
-    "AbyssmarineSlabBlock",
-    "AbyssmarineStairBlock",
-    "AbyssmarineWallBlock",
-    "AcidBlock",
-    "AcidicRadrockBlock",
-    "AlexsCavesBoatEntity",
-    "AlexsCavesChestBoatEntity",
-    "AmberMonolithBlock",
-    "AmberMonolithBlockEntity",
-    "AmbersolBlock",
-    "AmbersolBlockEntity",
-    "AmbersolLightBlock",
-    "AnimalBreedEggsGoal",
-    "AnimalFollowOwnerGoal",
-    "AnimalHurtByTargetDefendBabiesGoal",
-    "AnimalJoinPackGoal",
-    "AnimalLayEggGoal",
-    "AnimalLootChestsGoal",
-    "AnimalPackTargetGoal",
-    "AnimalRandomlySwimGoal",
-    "ArchaicVineBlock",
-    "ArchaicVinePlantBlock",
-    "ArmorKeyMessage",
-    "AtlatitanEntity",
-    "AtlatitanMeleeGoal",
-    "AtlatitanNibbleTreesGoal",
-    "BaleenBoneBlock",
-    "BeholderBlock",
-    "BeholderBlockEntity",
-    "BeholderEyeEntity",
-    "BeholderRotateMessage",
-    "BeholderSyncMessage",
-    "BoneNoduleBlock",
-    "BoneRibsBlock",
-    "BoneWormsBlock",
-    "BoundroidEntity",
-    "BoundroidWinchEntity",
-    "BrainiacEntity",
-    "BurrowingArrowEntity",
-    "CandicornEntity",
-    "CandicornMeleeGoal",
-    "CandyCaneBlock",
-    "CandyCaneHookEntity",
-    "CandyCanePoleBlock",
-    "CaniacEntity",
-    "CaniacMeleeGoal",
-    "CaramelCubeEntity",
-    "CaveBookItem",
-    "CavePaintingBlock",
-    "CavePlantBlock",
-    "CaveSaplingBlock",
-    "ChocolateBlock",
-    "CinderBrickEntity",
-    "ConfectionOvenBlock",
-    "ConfectionOvenBlockEntity",
-    "ConversionCrucibleBlock",
-    "ConversionCrucibleBlockEntity",
-    "CopperValveBlock",
-    "CopperValveBlockEntity",
-    "CorrodentAttackGoal",
-    "CorrodentDigRandomlyGoal",
-    "CorrodentEntity",
-    "CorrodentFearLightGoal",
-    "CorrodentTailEntity",
-    "CrushedBlockEntity",
-    "CustomTabBehavior",
-    "CycadBlock",
-    "DarkArrowEntity",
-    "DarknessArmorItem",
-    "DeepOneAttackGoal",
-    "DeepOneBarterGoal",
-    "DeepOneDisappearGoal",
-    "DeepOneEntity",
-    "DeepOneKnightEntity",
-    "DeepOneMageEntity",
-    "DeepOneReactToPlayerGoal",
-    "DeepOneTargetHostilePlayersGoal",
-    "DeepOneWanderGoal",
-    "DepthChargeEntity",
-    "DepthGlassBlock",
-    "DesolateDaggerEntity",
-    "DinosaurChopBlock",
-    "DinosaurEggBlock",
-    "DinosaurSpiritEntity",
-    "DirectionalFacingBlock",
-    "DivingArmorItem",
-    "DoublePlantWithRotationBlock",
-    "DrainBlock",
-    "EnergizedGalenaBlock",
-    "EnigmaticEngineBlock",
-    "EnigmaticEngineBlockEntity",
-    "ExtinctionSpearEntity",
-    "FallingFrostmintEntity",
-    "FallingGuanoEntity",
-    "FallingTreeBlockEntity",
-    "FerrouslimeEntity",
-    "FiddleheadBlock",
-    "FissurePrimalMagmaBlock",
-    "FloaterEntity",
-    "FluidContainerDispenseItemBehavior",
-    "FlytrapBlock",
-    "ForsakenAttackGoal",
-    "ForsakenEntity",
-    "ForsakenIdolBlock",
-    "ForsakenRandomlyJumpGoal",
-    "FrostedChocolateBlock",
-    "FrostmintBlock",
-    "FrostmintSpearEntity",
-    "GalenaPillarBlock",
-    "GalenaSpireBlock",
-    "GammaroachEntity",
-    "GeothermalVentBlock",
-    "GeothermalVentBlockEntity",
-    "GiantSweetberryBlock",
-    "GingerbarrelBlock",
-    "GingerbarrelBlockEntity",
-    "GingerbreadArmorItem",
-    "GingerbreadDoorBlock",
-    "GingerbreadManAttackGoal",
-    "GingerbreadManEntity",
-    "GingerbreadManFleeGoal",
-    "GingerbreadManOpenDoorGoal",
-    "GingerbreadManStealGoal",
-    "GingerbreadManStoreStolenItemsGoal",
-    "GingerbreadManTargetEverythingGoal",
-    "GloomothEntity",
-    "GloomothFindLightGoal",
-    "GloomothFleeMothBallsGoal",
-    "GloomothFlightGoal",
-    "GlowingAbyssmarineBlock",
-    "GobthumperBlock",
-    "GobthumperBlockEntity",
-    "GossamerWormEntity",
-    "GossamerWormPartEntity",
-    "GrottoceratopsEatPlantsGoal",
-    "GrottoceratopsEntity",
-    "GrottoceratopsMeleeGoal",
-    "GuanoBlock",
-    "GuanoEntity",
-    "GuanoLayerBlock",
-    "GumWormAttackGoal",
-    "GumWormDestroyGobthumperGoal",
-    "GumWormDigRandomlyGoal",
-    "GumWormEntity",
-    "GumWormLeapRandomlyGoal",
-    "GumWormRidingGoal",
-    "GumWormSegmentEntity",
-    "GumballEntity",
-    "GumbeeperEntity",
-    "GummyBearBackScratchGoal",
-    "GummyBearEntity",
-    "GummyBearMeleeGoal",
-    "GummyRingBlock",
-    "HazmatArmorItem",
-    "HazmatBlock",
-    "HeartOfIronBlock",
-    "HollowBoneBlock",
-    "HologramProjectorBlock",
-    "HologramProjectorBlockEntity",
-    "HullbreakerEntity",
-    "HullbreakerInspectMobGoal",
-    "HullbreakerMeleeGoal",
-    "HullbreakerPartEntity",
-    "IceCreamBlock",
-    "InkBombEntity",
-    "LanternfishEntity",
-    "LicorootVineBlock",
-    "LicowitchAttackGoal",
-    "LicowitchEntity",
-    "LicowitchUseCrucibleGoal",
-    "LimestoneSpearEntity",
-    "LookAtLargeMobsGoal",
-    "LookForwardsGoal",
-    "LuxtructosaurusEntity",
-    "LuxtructosaurusMeleeGoal",
-    "MagnetBlock",
-    "MagnetBlockEntity",
-    "MagneticActivatorBlock",
-    "MagneticLevitationRailBlock",
-    "MagneticLightBlock",
-    "MagneticWeaponEntity",
-    "MagnetronEntity",
-    "MagnetronPartEntity",
-    "MeltedCaramelEntity",
-    "MetalBarrelBlock",
-    "MetalBarrelBlockEntity",
-    "MetalScaffoldingBlock",
-    "MineGuardianAnchorEntity",
-    "MineGuardianEntity",
-    "MobTarget3DGoal",
-    "MobTargetItemGoal",
-    "MobTargetUntamedGoal",
-    "MobWanderThroughStructureGoal",
-    "MothBallBlock",
-    "MountedEntityKeyMessage",
-    "MovingMetalBlockEntity",
-    "MuckBlock",
-    "MultipartEntityMessage",
-    "MultipleDinosaurEggsBlock",
-    "MusselBlock",
-    "NeodymiumNodeBlock",
-    "NeodymiumOreBlock",
-    "NeodymiumPillarBlock",
-    "NotorEntity",
-    "NotorFlightGoal",
-    "NotorHologramGoal",
-    "NotorScanGoal",
-    "NuclearBombBlock",
-    "NuclearBombEntity",
-    "NuclearExplosionEntity",
-    "NuclearFurnaceBlock",
-    "NuclearFurnaceBlockEntity",
-    "NuclearFurnaceComponentBlock",
-    "NuclearSirenBlock",
-    "NuclearSirenBlockEntity",
-    "NucleeperEntity",
-    "OceanFloraBlock",
-    "PeppermintBlock",
-    "PewenBranchBlock",
-    "PewenPinesBlock",
-    "PingPongSpongeBlock",
-    "PlayerJumpFromMagnetMessage",
-    "PorousCoprolithBlock",
-    "PossessionKeyMessage",
-    "PottedFlytrapBlock",
-    "PrimalMagmaBlock",
-    "PrimordialArmorItem",
-    "PurpleSodaBlock",
-    "QuarryBlock",
-    "QuarryBlockEntity",
-    "QuarrySmasherEntity",
-    "QuarrySmasherHeadEntity",
-    "RadgillEntity",
-    "RadrockUraniumOreBlock",
-    "RaycatEntity",
-    "RaycatSitOnBlockGoal",
-    "RebarBlock",
-    "RelicheirusEntity",
-    "RelicheirusMeleeGoal",
-    "RelicheirusNibblePewensGoal",
-    "RelicheirusPushTreesGoal",
-    "SauropodPartEntity",
-    "SeaPigEntity",
-    "SeekingArrowEntity",
-    "SirenLightBlock",
-    "SirenLightBlockEntity",
-    "SmallCandyCaneBlock",
-    "SmoothLimestoneBlock",
-    "SodaBottleRocketEntity",
-    "SpelunkeryTableBlock",
-    "SpelunkeryTableChangeMessage",
-    "SpelunkeryTableCompleteTutorialMessage",
-    "SpinningPeppermintEntity",
-    "SprinklesBlock",
-    "StrippableLogBlock",
-    "SubmarineEntity",
-    "SubterranodonEntity",
-    "SubterranodonFleeGoal",
-    "SubterranodonFlightGoal",
-    "SubterranodonFollowOwnerGoal",
-    "SugarGlassBlock",
-    "SugarStaffHexEntity",
-    "SulfurBlock",
-    "SulfurBudBlock",
-    "SundropBlock",
-    "SundropRainbowMessage",
-    "SweetishFishEntity",
-    "TeletorEntity",
-    "TephraEntity",
-    "TeslaBulbBlock",
-    "TeslaBulbBlockEntity",
-    "ThinBoneBlock",
-    "ThinGeothermalVentBlock",
-    "ThornwoodBranchBlock",
-    "ThrownIceCreamScoopEntity",
-    "ThrownWasteDrumEntity",
-    "TreeStarBlock",
-    "TremorsaurusEntity",
-    "TremorsaurusMeleeGoal",
-    "TremorzillaAttackGoal",
-    "TremorzillaEggBlock",
-    "TremorzillaEntity",
-    "TremorzillaFollowOwnerGoal",
-    "TremorzillaPartEntity",
-    "TremorzillaWanderGoal",
-    "TrilocarisEntity",
-    "TripodfishEntity",
-    "TubeWormBlock",
-    "UnderzealotBreakLightGoal",
-    "UnderzealotCaptureSacrificeGoal",
-    "UnderzealotEntity",
-    "UnderzealotHurtByTargetGoal",
-    "UnderzealotMeleeGoal",
-    "UnderzealotOpenDoorGoal",
-    "UnderzealotProcessionGoal",
-    "UnderzealotSacrificeGoal",
-    "UnrefinedWasteBlock",
-    "UpdateBossBarMessage",
-    "UpdateCaveBiomeMapTagMessage",
-    "UpdateEffectVisualityEntityMessage",
-    "UpdateItemTagMessage",
-    "UraniumFullBlock",
-    "UraniumRodBlock",
-    "VallumraptorEntity",
-    "VallumraptorMeleeGoal",
-    "VallumraptorOpenDoorGoal",
-    "VallumraptorWanderGoal",
-    "VesperAttackGoal",
-    "VesperEntity",
-    "VesperFlyAndHangGoal",
-    "VolcanicCoreBlock",
-    "VolcanicCoreBlockEntity",
-    "WasteDrumBlock",
-    "WatcherAttackGoal",
-    "WatcherEntity",
-    "WaterBoltEntity",
-    "WaveEntity",
-    "WorldEventMessage",
-];

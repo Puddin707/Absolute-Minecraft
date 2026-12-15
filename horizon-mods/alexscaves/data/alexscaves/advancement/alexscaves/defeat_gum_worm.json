@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:sweet_tooth"
+      "id": "alexscaves:sweet_tooth"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_gum_worm.title"

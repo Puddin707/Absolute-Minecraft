@@ -128,6 +128,9 @@ pub enum Species {
     ZombieNautilus,
     SulfurCube,
     Mannequin,
+    /// First-class custom modded entity (Citadel / GeckoLib / Astemir / Artifacts / Relics)
+    /// that does not borrow vanilla template behavior, sounds, or undead/wolf/parrot traits.
+    Modded,
 }
 /// Baby bounding boxes (each class's BABY_DIMENSIONS).
 #[derive(Clone, Copy, Debug)]
@@ -1354,7 +1357,21 @@ pub const ALL: &[Def] = &[
         Baby::None
     ),
 ];
+pub const MODDED_DEF: Def = def!(
+    Modded,
+    "modded",
+    "",
+    "",
+    A::Quadruped,
+    ["", "", ""],
+    None,
+    Baby::Scale(0.5, None)
+);
+
 pub fn def(s: Species) -> &'static Def {
+    if s == Species::Modded {
+        return &MODDED_DEF;
+    }
     ALL.iter()
         .chain(BUILTIN.iter())
         .find(|d| d.species == s)
@@ -1433,6 +1450,7 @@ pub fn can_be_a_baby(s: Species) -> bool {
             | S::ZombieHorse
             | S::ZombieVillager
             | S::ZombifiedPiglin
+            | S::Modded
     )
 }
 /// First-class built-in Horizon mod species (`alexsmobs:*`) that register their own `Species` variant,
@@ -1919,7 +1937,7 @@ impl Def {
             // takes LivingEntity.baseTick's air like a land mob.
             needs_water: (aquatic && !matches!(s, S::Dolphin | S::Coralosaur)) || s == S::Nautilus,
             water_sensitive: matches!(s, S::Enderman | S::Blaze | S::SnowGolem | S::Strider),
-            animal: !matches!(s, S::Bat | S::SulfurCube | S::Mannequin)
+            animal: !matches!(s, S::Bat | S::SulfurCube | S::Mannequin | S::Modded)
                 && !self.hostile_class()
                 && !aquatic
                 && !matches!(

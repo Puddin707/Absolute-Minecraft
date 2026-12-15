@@ -5,7 +5,7 @@
       "conditions": {
         "items": [
           {
-            "tag": "dawnera:prehistoric_egg"
+            "items": "#dawnera:prehistoric_egg"
           }
         ]
       },
@@ -20,7 +20,7 @@
     "frame": "goal",
     "hidden": false,
     "icon": {
-      "item": "dawnera:triceratops_egg"
+      "id": "dawnera:triceratops_egg"
     },
     "show_toast": true,
     "title": {

@@ -1,3 +1,16 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "state_properties": {
+    "type": {
+      "type": "enum",
+      "values": [
+        "bottom",
+        "double",
+        "top"
+      ]
+    }
+  },
+  "default_state": {
+    "type": "bottom"
+  }
 }

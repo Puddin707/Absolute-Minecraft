@@ -4,9 +4,7 @@
     "spyglass_at_psittacosaurus": {
       "conditions": {
         "item": {
-          "items": [
-            "minecraft:spyglass"
-          ]
+          "items": "minecraft:spyglass"
         }
       },
       "trigger": "minecraft:using_item"
@@ -20,7 +18,7 @@
     "frame": "task",
     "hidden": false,
     "icon": {
-      "item": "minecraft:spyglass"
+      "id": "minecraft:spyglass"
     },
     "show_toast": true,
     "title": {

@@ -1,3 +1,23 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "down",
+        "east",
+        "north",
+        "south",
+        "up",
+        "west"
+      ]
+    },
+    "top": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "top": "false"
+  }
 }

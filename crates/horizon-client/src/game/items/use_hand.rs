@@ -25,6 +25,16 @@ impl Game<'_> {
             self.swing_arm();
             return Ok(true);
         }
+        // Native Alex's Caves / Alex's Mobs / Dawn Era interactive mod blocks
+        if let Some(hit) = block_hit {
+            let held_id = self.held().map(|s| s.item.to_string()).unwrap_or_default();
+            if self.try_interact_alexscaves_block(hit, &held_id)
+                || self.try_interact_alexsmobs_block(hit, &held_id)
+                || self.try_interact_dawnera_block(hit)
+            {
+                return Ok(true);
+            }
+        }
 
         // Archie's Dinosaurs two-handed weapons (Lushsaur Mace, Chorus Scythe, Theri Claws) lock offhand usage.
         if self.hand == Hand::Off
@@ -542,7 +552,7 @@ impl Game<'_> {
         }
         // A guest's UseItemOn stops at ItemStack.useOn: what Item.use does
         // (throw, drink, eat, raise, equip) waits for its UseItem.
-        let spawn_egg = stack.item.ends_with("_spawn_egg");
+        let spawn_egg = horizon_client::block_entity_item::spawn_egg_entity_id(&stack.item).is_some();
         use horizon_client::first_person::UseResult;
         let swings = self.swings_started;
         match self.use_tool(&stack, block_hit.is_some())? {

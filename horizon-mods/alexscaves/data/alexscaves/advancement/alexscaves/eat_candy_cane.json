@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item" : "alexscaves:candy_cane"
+      "id": "alexscaves:candy_cane"
     },
     "title": {
       "translate": "advancements.alexscaves.eat_candy_cane.title"
@@ -16,9 +16,7 @@
       "trigger": "minecraft:consume_item",
       "conditions": {
         "item": {
-          "items": [
-            "alexscaves:candy_cane"
-          ]
+          "items": "alexscaves:candy_cane"
         }
       }
     }

@@ -1,3 +1,11 @@
 {
-  "template": "minecraft:stone_slab"
+  "template": "minecraft:stone_slab",
+  "state_properties": {
+    "active": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "active": "false"
+  }
 }

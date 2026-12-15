@@ -1,3 +1,30 @@
 {
-  "template": "minecraft:stick"
+  "template": "minecraft:iron_helmet",
+  "components": {
+    "minecraft:max_damage": 209,
+    "minecraft:enchantable": {
+      "value": 21
+    },
+    "minecraft:equippable": {
+      "slot": "head",
+      "asset_id": "alexsmobs:moose_headgear",
+      "equip_sound": "minecraft:item.armor.equip_turtle"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:armor.helmet",
+        "type": "minecraft:armor",
+        "amount": 3.0,
+        "operation": "add_value",
+        "slot": "head"
+      },
+      {
+        "id": "minecraft:armor.helmet.toughness",
+        "type": "minecraft:armor_toughness",
+        "amount": 0.5,
+        "operation": "add_value",
+        "slot": "head"
+      }
+    ]
+  }
 }

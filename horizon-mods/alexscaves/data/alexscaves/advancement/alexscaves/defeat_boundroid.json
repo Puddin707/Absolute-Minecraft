@@ -1,7 +1,7 @@
 {
   "display": {
     "icon": {
-      "item": "alexscaves:heavyweight"
+      "id": "alexscaves:heavyweight"
     },
     "title": {
       "translate": "advancements.alexscaves.defeat_boundroid.title"

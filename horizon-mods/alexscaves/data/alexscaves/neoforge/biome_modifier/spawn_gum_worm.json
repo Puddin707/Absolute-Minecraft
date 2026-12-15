@@ -1,0 +1,15 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:cherry_grove",
+    "minecraft:flower_forest",
+    "minecraft:meadow",
+    "minecraft:mushroom_fields"
+  ],
+  "spawners": {
+    "type": "alexscaves:gum_worm",
+    "weight": 3,
+    "minCount": 1,
+    "maxCount": 1
+  }
+}

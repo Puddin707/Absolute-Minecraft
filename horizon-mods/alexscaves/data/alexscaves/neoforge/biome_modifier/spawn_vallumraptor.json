@@ -1,0 +1,14 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": [
+    "minecraft:lush_caves",
+    "minecraft:jungle",
+    "minecraft:bamboo_jungle"
+  ],
+  "spawners": {
+    "type": "alexscaves:vallumraptor",
+    "weight": 18,
+    "minCount": 2,
+    "maxCount": 4
+  }
+}

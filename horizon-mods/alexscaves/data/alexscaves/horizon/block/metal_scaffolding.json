@@ -1,3 +1,11 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "state_properties": {
+    "bottom": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "bottom": "true"
+  }
 }

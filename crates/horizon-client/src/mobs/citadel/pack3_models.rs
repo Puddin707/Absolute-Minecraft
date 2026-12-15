@@ -6107,21 +6107,21 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "alexsmobs:skunk" => Some(("alexsmobs:skunk", "alexsmobs:entity/skunk")),
         "alexsmobs:soul_vulture" => Some(("alexsmobs:soul_vulture", "alexsmobs:entity/soul_vulture/soul_vulture")),
         "alexsmobs:spectre" => Some(("alexsmobs:spectre", "alexsmobs:entity/spectre")),
-        "alexsmobs:squid_grapple" => Some(("alexsmobs:squid_grapple", "alexsmobs:entity/squid_grapple")),
+        "alexsmobs:squid_grapple" => Some(("alexsmobs:squid_grapple", "alexsmobs:entity/giant_squid")),
         "alexsmobs:straddleboard" => Some(("alexsmobs:straddleboard", "alexsmobs:entity/straddleboard")),
         "alexsmobs:stradpole" => Some(("alexsmobs:stradpole", "alexsmobs:entity/stradpole")),
         "alexsmobs:sugar_glider" => Some(("alexsmobs:sugar_glider", "alexsmobs:entity/sugar_glider")),
         "alexsmobs:sunbird" => Some(("alexsmobs:sunbird", "alexsmobs:entity/sunbird")),
         "alexsmobs:tarantula_hawk" => Some(("alexsmobs:tarantula_hawk", "alexsmobs:entity/tarantula_hawk")),
-        "alexsmobs:tendon_segment" => Some(("alexsmobs:tendon_segment", "alexsmobs:entity/tendon_whip")),
+        "alexsmobs:tendon_segment" => Some(("alexsmobs:tendon_segment", "alexsmobs:entity/tendon_whip_claw")),
         "alexsmobs:terrapin" => Some(("alexsmobs:terrapin", "alexsmobs:entity/terrapin/terrapin_black")),
         "alexsmobs:tossed_item" => Some(("alexsmobs:tossed_item", "alexsmobs:item/pocket_sand")),
         "alexsmobs:toucan" => Some(("alexsmobs:toucan", "alexsmobs:entity/toucan/toucan_0")),
         "alexsmobs:triops" => Some(("alexsmobs:triops", "alexsmobs:entity/triops")),
-        "alexsmobs:underminer" => Some(("alexsmobs:underminer", "alexsmobs:entity/underminer_0")),
+        "alexsmobs:underminer" => Some(("alexsmobs:underminer", "alexsmobs:entity/underminer_dwarf")),
         "alexsmobs:vine_lasso" => Some(("alexsmobs:vine_lasso", "alexsmobs:entity/vine_lasso")),
-        "alexsmobs:void_portal" => Some(("alexsmobs:void_portal", "alexsmobs:entity/void_portal/void_portal_0")),
-        "alexsmobs:void_worm" => Some(("alexsmobs:void_worm", "alexsmobs:entity/void_worm/void_worm_beak")),
+        "alexsmobs:void_portal" => Some(("alexsmobs:void_portal", "alexsmobs:entity/void_worm/void_worm_shot_portal")),
+        "alexsmobs:void_worm" => Some(("alexsmobs:void_worm", "alexsmobs:entity/void_worm/void_worm_head")),
         "alexsmobs:void_worm_shot" => Some(("alexsmobs:void_worm_shot", "alexsmobs:entity/void_worm/void_worm_shot")),
         _ => None,
     }
@@ -6134,7 +6134,17 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
     let walk_sp = s.speed;
     let walk_pos = s.pos;
     let age = s.age;
-    face_target(p, s.y_rot, s.x_rot, 1.0, &["head", "neck"]);
+    face_target(p, s.y_rot, s.x_rot, 1.0, &["head", "head_pivot", "neck", "neck2"]);
+
+    // Continuous tail wave & antennae across all Pack 3 species
+    let tail_amp = 0.4 + walk_sp * 0.6;
+    for (idx, bone) in ["tail", "tail1", "tail2", "tail3", "tailFin", "tail_fin", "tail_tip", "leftTail", "rightTail", "leftTailEnd", "rightTailEnd"].iter().enumerate() {
+        swing(p, bone, 0.36, 0.24 + 0.03 * (idx % 4) as f32, false, -(idx as f32) * 0.75, 0.0, age, tail_amp);
+    }
+    for (la, ra) in [("leftAntenna", "rightAntenna"), ("antenna_left", "antenna_right")] {
+        walk(p, la, 0.35, 0.18, false, 0.0, 0.0, age, 1.0);
+        walk(p, ra, 0.35, 0.18, true, 0.4, 0.0, age, 1.0);
+    }
 
     match m.kind.id.as_str() {
         "alexsmobs:hummingbird"
@@ -6142,11 +6152,28 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
         | "alexsmobs:toucan"
         | "alexsmobs:sunbird"
         | "alexsmobs:tarantula_hawk"
-        | "alexsmobs:sugar_glider" => {
-            flap(p, "left_wing", 0.55, 0.75, false, 0.0, 0.0, age, 1.0);
-            flap(p, "right_wing", 0.55, 0.75, true, 0.0, 0.0, age, 1.0);
-            flap(p, "leftWing", 0.55, 0.75, false, 0.0, 0.0, age, 1.0);
-            flap(p, "rightWing", 0.55, 0.75, true, 0.0, 0.0, age, 1.0);
+        | "alexsmobs:sugar_glider"
+        | "alexsmobs:soul_vulture"
+        | "alexsmobs:spectre"
+        | "alexsmobs:cosmaw" => {
+            let spd = if m.kind.id == "alexsmobs:hummingbird" { 1.4 } else { 0.55 };
+            for (lw, rw) in [
+                ("left_wing", "right_wing"),
+                ("leftWing", "rightWing"),
+                ("wing_left", "wing_right"),
+                ("wingL", "wingR"),
+                ("left_wing1", "right_wing1"),
+                ("left_wing2", "right_wing2"),
+                ("left_wingtip", "right_wingtip"),
+            ] {
+                flap(p, lw, spd, 0.72, false, 0.0, 0.0, age, 1.0);
+                flap(p, rw, spd, 0.72, true, 0.0, 0.0, age, 1.0);
+            }
+            for (ll, rl) in [("left_leg", "right_leg"), ("leftLeg", "rightLeg"), ("legL", "legR"), ("leftFoot", "rightFoot")] {
+                walk(p, ll, 0.45, 0.45, false, 0.0, 0.0, walk_pos, walk_sp);
+                walk(p, rl, 0.45, 0.45, true, 0.0, 0.0, walk_pos, walk_sp);
+            }
+            bob(p, "body", 0.35, 0.3, false, age, 1.0);
         }
         "alexsmobs:catfish"
         | "alexsmobs:comb_jelly"
@@ -6156,25 +6183,194 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
         | "alexsmobs:giant_squid"
         | "alexsmobs:hammerhead_shark"
         | "alexsmobs:mimic_octopus"
+        | "alexsmobs:mudskipper"
         | "alexsmobs:stradpole"
-        | "alexsmobs:triops" => {
-            swing(p, "tail", 0.45, 0.35, false, 0.0, 0.0, age, 0.6 + walk_sp);
-            swing(p, "body", 0.45, 0.15, false, 0.0, 0.0, age, 0.6 + walk_sp);
+        | "alexsmobs:triops"
+        | "alexsmobs:void_worm"
+        | "alexsmobs:bone_serpent" => {
+            let swim_amp = 0.65 + walk_sp;
+            swing(p, "body", 0.42, 0.16, false, 0.0, 0.0, age, swim_amp);
+            for (lf, rf) in [
+                ("left_fin", "right_fin"),
+                ("leftFin", "rightFin"),
+                ("finL", "finR"),
+                ("left_pectoralFin", "right_pectoralFin"),
+                ("left_pelvicFin", "right_pelvicFin"),
+                ("leftTailFlipper", "rightTailFlipper"),
+            ] {
+                flap(p, lf, 0.48, 0.38, false, 0.0, 0.0, age, swim_amp);
+                flap(p, rf, 0.48, 0.38, true, 0.0, 0.0, age, swim_amp);
+            }
+            for (idx, tent) in [
+                "left_FrontTentacle", "right_FrontTentacle",
+                "left_FrontMidTentacle", "right_FrontMidTentacle",
+                "left_BackMidTentacle", "right_BackMidTentacle",
+                "left_BackTentacle", "right_BackTentacle",
+                "left_FrontTentacleEnd", "right_FrontTentacleEnd",
+                "left_BackTentacleEnd", "right_BackTentacleEnd",
+                "leftFrontArm1", "rightFrontArm1", "leftBackArm1", "rightBackArm1",
+                "leftFrontArm2", "rightFrontArm2", "leftBackArm2", "rightBackArm2",
+                "left_arm", "right_arm", "left_arm2", "right_arm2", "tentacle",
+            ].iter().enumerate() {
+                walk(p, tent, 0.38, 0.38, idx % 2 == 1, idx as f32 * 0.45, 0.0, age, 0.8 + walk_sp);
+            }
+            walk(p, "leftLegs", 0.55, 0.4, false, 0.0, 0.0, age, swim_amp);
+            walk(p, "rightLegs", 0.55, 0.4, true, 0.0, 0.0, age, swim_amp);
         }
         _ => {
-            walk(p, "left_leg", 0.5, 0.7, false, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "right_leg", 0.5, 0.7, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "leg_left", 0.5, 0.7, false, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "leg_right", 0.5, 0.7, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "arm_left", 0.5, 0.5, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "arm_right", 0.5, 0.5, false, 0.0, 0.0, walk_pos, walk_sp);
+            // Walk ALL quadruped, biped, insect, crustacean, and centipede bone naming patterns
+            for (ll, rl) in [
+                ("left_leg", "right_leg"),
+                ("leg_left", "leg_right"),
+                ("leftLeg", "rightLeg"),
+                ("legL", "legR"),
+                ("leftFoot", "rightFoot"),
+                ("left_foot", "right_foot"),
+                ("legs_left", "legs_right"),
+                ("leftLegs", "rightLegs"),
+                ("legfrontL", "legfrontR"),
+                ("legmidL", "legmidR"),
+                ("legbackL", "legbackR"),
+                ("legfront_left", "legfront_right"),
+                ("legmid_left", "legmid_right"),
+                ("legback_left", "legback_right"),
+                ("leftLegBodyF", "rightLegBodyF"),
+                ("leftLegBodyB", "rightLegBodyB"),
+                ("leftLeg2BodyF", "rightLegBodyF2"),
+                ("leftLeg2BodyB", "rightLegBodyB2"),
+                ("leftLegTailF", "rightLegTailF"),
+                ("leftLegTailB", "rightLegTailB"),
+            ] {
+                walk(p, ll, 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
+                walk(p, rl, 0.5, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
+            }
+            for (la, ra) in [
+                ("arm_left", "arm_right"),
+                ("left_arm", "right_arm"),
+                ("leftArm", "rightArm"),
+                ("legs_front", "legs_back"),
+                ("claws_left", "claws_right"),
+            ] {
+                walk(p, la, 0.5, 0.55, true, 0.0, 0.0, walk_pos, walk_sp);
+                walk(p, ra, 0.5, 0.55, false, 0.0, 0.0, walk_pos, walk_sp);
+            }
+            walk(p, "arms", 0.45, 0.4, false, 0.0, 0.0, walk_pos, walk_sp);
             bob(p, "body", 0.3, 0.25, false, walk_pos, walk_sp);
         }
     }
     if m.anim.attack_anim > 0.0 || s.swing > 0.0 {
         let phase = (age * 0.45).sin();
         p.get("head")[3] += rad(phase * 18.0);
-        p.get("jaw")[3] += rad(phase.abs() * 32.0);
+        for jaw in ["jaw", "bottomJaw", "bottom_jaw", "bottomjaw", "lowerJaw"] {
+            p.get(jaw)[3] += rad(phase.abs() * 34.0);
+        }
+        for upper in ["topJaw", "top_jaw", "topjaw", "upperJaw"] {
+            p.get(upper)[3] -= rad(phase.abs() * 18.0);
+        }
+        for arm in ["arm_left", "arm_right", "left_arm", "right_arm", "leftArm", "rightArm"] {
+            p.get(arm)[3] += rad(-phase * 35.0);
+        }
     }
     true
+}
+
+/// Real overlay RenderLayers for Alex's Mobs Pack 2–4 entities (`LayerBasicGlow`, `LayerTigerEyes`,
+/// `LayerCentipedeHeadEyes`, `LayerElephantOverlays`, `LayerEndergradeSaddle`, `LayerCrimsonMosquitoBlood`,
+/// `LayerLeafcutterAntLeaf`, `LayerTusklinGear`, `LayerVoidWormGlow`, etc.).
+/// Every texture path is verified against `horizon-mods/alexsmobs/assets/alexsmobs/textures/entity/`.
+pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
+    let mut out = Vec::new();
+    let push = |out: &mut Vec<crate::mobs::render::Layer>,
+                model: &'static str,
+                tex: &'static str,
+                full_bright: bool,
+                bloom_pass: bool,
+                translucent_eyes: bool,
+                color: u32| {
+        out.push(crate::mobs::render::Layer {
+            model: model.into(),
+            texture: tex.into(),
+            color,
+            full_bright,
+            scroll: 0.0,
+            bloom_pass,
+            translucent_eyes,
+        });
+    };
+    match m.kind.id.as_str() {
+        "alexsmobs:void_worm" => push(&mut out, "alexsmobs:void_worm#main", "alexsmobs:entity/void_worm/void_worm_head_glow", true, true, true, 0xFFFF_FFFF),
+        "alexsmobs:void_worm_part" => {
+            let tex = if m.extra.flag { "alexsmobs:entity/void_worm/void_worm_tail_glow" } else { "alexsmobs:entity/void_worm/void_worm_body_glow" };
+            push(&mut out, "alexsmobs:void_worm_part#main", tex, true, true, true, 0xFFFF_FFFF);
+        }
+        "alexsmobs:soul_vulture" => push(&mut out, "alexsmobs:soul_vulture#main", "alexsmobs:entity/soul_vulture/soul_vulture_glow", true, true, true, 0xFFFF_FFFF),
+        "alexsmobs:warped_mosco" => push(&mut out, "alexsmobs:warped_mosco#main", "alexsmobs:entity/warped_mosco_glow", true, true, true, 0xFFFF_FFFF),
+        "alexsmobs:sunbird" => push(&mut out, "alexsmobs:sunbird#main", "alexsmobs:entity/sunbird_glow", true, true, true, 0xFFFF_FFFF),
+        "alexsmobs:spectre" => push(&mut out, "alexsmobs:spectre#main", "alexsmobs:entity/spectre_glow", true, false, true, 0xCCFF_FFFF),
+        "alexsmobs:skreecher" => push(&mut out, "alexsmobs:skreecher#main", "alexsmobs:entity/skreecher_glow", true, false, true, 0xFFFF_FFFF),
+        "alexsmobs:cosmaw" => push(&mut out, "alexsmobs:cosmaw#main", "alexsmobs:entity/cosmaw_glow", true, false, true, 0xFFFF_FFFF),
+        "alexsmobs:laviathan" => push(&mut out, "alexsmobs:laviathan#main", "alexsmobs:entity/laviathan_glow", true, true, true, 0xFFFF_FFFF),
+        "alexsmobs:enderiophage" => {
+            let tex = match m.extra.variant {
+                1 => "alexsmobs:entity/enderiophage_nether_glow",
+                2 => "alexsmobs:entity/enderiophage_overworld_glow",
+                _ => "alexsmobs:entity/enderiophage_glow",
+            };
+            push(&mut out, "alexsmobs:enderiophage#main", tex, true, false, true, 0xFFFF_FFFF);
+        }
+        "alexsmobs:farseer" => push(&mut out, "alexsmobs:farseer#main", "alexsmobs:entity/farseer/farseer_eye", true, false, true, 0xFFFF_FFFF),
+        "alexsmobs:tiger" => {
+            let tex = if m.extra.variant == 1 {
+                "alexsmobs:entity/tiger/tiger_white_eyes"
+            } else if m.ai.target.is_some() {
+                "alexsmobs:entity/tiger/tiger_angry_eyes"
+            } else {
+                "alexsmobs:entity/tiger/tiger_eyes"
+            };
+            push(&mut out, "alexsmobs:tiger#main", tex, true, false, true, 0xFFFF_FFFF);
+        }
+        "alexsmobs:centipede_head" => push(&mut out, "alexsmobs:centipede_head#main", "alexsmobs:entity/cave_centipede_eyes", true, false, true, 0xFFFF_FFFF),
+        "alexsmobs:dropbear" => push(&mut out, "alexsmobs:dropbear#main", "alexsmobs:entity/dropbear_eyes", true, false, true, 0xFFFF_FFFF),
+        "alexsmobs:cosmic_cod" => push(&mut out, "alexsmobs:cosmic_cod#main", "alexsmobs:entity/cosmic_cod_eyes", true, false, true, 0xFFFF_FFFF),
+        "alexsmobs:flutter" => push(&mut out, "alexsmobs:flutter#main", "alexsmobs:entity/flutter_eyes", true, false, true, 0xFFFF_FFFF),
+        "alexsmobs:guster" => {
+            let tex = if m.extra.variant == 2 { "alexsmobs:entity/guster_eye_soul" } else { "alexsmobs:entity/guster_eye" };
+            push(&mut out, "alexsmobs:guster#main", tex, true, false, true, 0xFFFF_FFFF);
+        }
+        "alexsmobs:mimic_octopus" => {
+            push(&mut out, "alexsmobs:mimic_octopus#main", "alexsmobs:entity/mimic_octopus_eyes", true, false, true, 0xFFFF_FFFF);
+            push(&mut out, "alexsmobs:mimic_octopus#main", "alexsmobs:entity/mimic_octopus_overlay", false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:comb_jelly" => push(&mut out, "alexsmobs:comb_jelly#main", "alexsmobs:entity/comb_jelly_overlay", true, false, true, 0xB8FF_FFFF),
+        "alexsmobs:endergrade" if m.extra.saddled() => {
+            push(&mut out, "alexsmobs:endergrade#main", "alexsmobs:entity/endergrade_saddle", false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:komodo_dragon" if m.extra.saddled() => {
+            push(&mut out, "alexsmobs:komodo_dragon#main", "alexsmobs:entity/komodo_dragon_saddle", false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:tusklin" if m.extra.saddled() => {
+            push(&mut out, "alexsmobs:tusklin#main", "alexsmobs:entity/tusklin_saddle", false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:elephant" if m.extra.saddled() => {
+            push(&mut out, "alexsmobs:elephant#main", "alexsmobs:entity/elephant/elephant_chest", false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:leafcutter_ant" if m.extra.flag => {
+            push(&mut out, "alexsmobs:leafcutter_ant#main", "alexsmobs:entity/leafcutter_ant_leaf_0", false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:bison" if m.extra.variant == 1 => {
+            let tex = if m.is_baby() { "alexsmobs:entity/bison_baby_snowy" } else { "alexsmobs:entity/bison_snowy" };
+            push(&mut out, "alexsmobs:bison#main", tex, false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:moose" if m.extra.variant == 1 => {
+            push(&mut out, "alexsmobs:moose#main", "alexsmobs:entity/moose_snowy", false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:crocodile" if m.extra.tame => {
+            push(&mut out, "alexsmobs:crocodile#main", "alexsmobs:entity/crocodile_crown", false, false, false, 0xFFFF_FFFF);
+        }
+        "alexsmobs:straddleboard" => {
+            push(&mut out, "alexsmobs:straddleboard#main", "alexsmobs:entity/straddleboard_overlay", false, false, false, 0xFFFF_FFFF);
+        }
+        _ => {}
+    }
+    out
 }

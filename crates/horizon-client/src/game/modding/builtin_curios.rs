@@ -542,15 +542,39 @@ impl Game<'_> {
         }
     }
 
-    /// Synchronizes the local player's equipped Curios to the 3D player wearable layer.
+    /// Synchronizes the local player's equipped Curios AND 3D custom mod armor sets
+    /// (Alex's Caves, Alex's Mobs) to the 3D player wearable layer.
     pub(crate) fn sync_local_curios_wearables(&self) {
         if self.lan_acting.is_some() {
             return;
         }
         super::builtin_artifacts::ensure_artifacts_wearables_registered();
         super::builtin_relics::ensure_relics_wearables_registered();
-        let wearables =
+        super::builtin_alexscaves::armors::ensure_alexscaves_armors_registered();
+        super::builtin_alexs_mobs::armors::ensure_alexsmobs_armors_registered();
+        let mut wearables =
             build_render_curios(&self.curios.slots, Some(&self.curios.hidden_cosmetics));
+        for (slot_idx, cell) in self.armor.iter().enumerate() {
+            let Some(stack) = cell.as_ref().filter(|s| s.count > 0) else {
+                continue;
+            };
+            let Some(def) = horizon_client::mobs::render::curio_wearable(&stack.item) else {
+                continue;
+            };
+            wearables.push(EquippedCurio {
+                item_id: Arc::clone(&stack.item),
+                slot: def.slot,
+                slot_index: CURIOS_SLOT_COUNT + slot_idx,
+                enchanted: stack
+                    .extra
+                    .as_ref()
+                    .is_some_and(|e| !e.enchantments.is_empty()),
+                flawless: false,
+                active: true,
+                variant: 0,
+                color: stack.extra.as_ref().and_then(|e| e.dyed_color).map(|d| d as u32),
+            });
+        }
         horizon_client::mobs::render::set_equipped_curios(0, wearables);
     }
 
@@ -772,11 +796,21 @@ impl Game<'_> {
     }
 
     pub(crate) fn curios_wants_touch_at(&self, batch: &HudBatch, x: f32, y: f32) -> bool {
-        if self.relics.ui.open_item.is_some() {
+        if self.relics.ui.open_item.is_some() || self.field_guide.book_ui.is_some() {
             return true;
         }
         if let Some(btn) = self.curios_button_rect(batch)
             && point_in_rect(x, y, btn)
+        {
+            return true;
+        }
+        if let Some(rbtn) = self.relic_research_button_rect(batch)
+            && point_in_rect(x, y, rbtn)
+        {
+            return true;
+        }
+        if let Some(fbtn) = self.field_guide_button_rect(batch)
+            && point_in_rect(x, y, fbtn)
         {
             return true;
         }
@@ -926,8 +960,34 @@ impl Game<'_> {
             batch.fill(atlas, btn[0] + 5.0, btn[1] + 5.0, 4.0, 4.0, bg_col);
         }
 
+        // Always render Relics Research [*] and Field Guide [G] buttons in the inventory bar
+        // even when the Curios drawer itself is closed!
+        if let Some(rbtn) = self.relic_research_button_rect(batch) {
+            let hov_r = point_in_rect(self.cursor.0, self.cursor.1, rbtn);
+            draw_mini_button(batch, &self.gui.atlas, rbtn, self.relics.ui.open_item.is_some(), hov_r);
+            batch.text(&self.gui.atlas, "*", rbtn[0] + 4.0, rbtn[1] + 3.0, rgba(220, 150, 24, 255), false);
+            if hov_r && self.relics.ui.open_item.is_none() && self.field_guide.book_ui.is_none() {
+                let label = horizon_client::lang::get("tooltip.relics.research.title");
+                let text = if label.is_empty() || label == "tooltip.relics.research.title" {
+                    "Relics Research".to_owned()
+                } else {
+                    label
+                };
+                self.draw_tooltip_lines(batch, &[(Text::literal(text), 0xFFFF_D455)], self.cursor.0, self.cursor.1);
+            }
+        }
+        if let Some(fbtn) = self.field_guide_button_rect(batch) {
+            let hov_f = point_in_rect(self.cursor.0, self.cursor.1, fbtn);
+            draw_mini_button(batch, &self.gui.atlas, fbtn, self.field_guide.book_ui.is_some(), hov_f);
+            batch.text(&self.gui.atlas, "G", fbtn[0] + 4.0, fbtn[1] + 3.0, rgba(74, 140, 74, 255), false);
+            if hov_f && self.relics.ui.open_item.is_none() && self.field_guide.book_ui.is_none() {
+                let label = horizon_client::lang::get("item.fieldguide.field_guide");
+                self.draw_tooltip_lines(batch, &[(Text::literal(label), 0xFF90_EE90)], self.cursor.0, self.cursor.1);
+            }
+        }
+
         let Some(layout) = self.curios_drawer_layout(batch) else {
-            if hovered_btn {
+            if hovered_btn && self.relics.ui.open_item.is_none() && self.field_guide.book_ui.is_none() {
                 let label = tr_curios("curios.toggle", "Curios");
                 self.draw_tooltip_lines(
                     batch,
@@ -936,6 +996,8 @@ impl Game<'_> {
                     self.cursor.1,
                 );
             }
+            self.draw_relic_ui(batch);
+            self.draw_field_guide_ui(batch);
             return;
         };
 
@@ -1104,7 +1166,19 @@ impl Game<'_> {
 
                 let kind = curio_slot_kind(idx);
                 if self.curios.slots[idx].is_none() {
-                    if let Some(r) = atlas.sprites.get(kind.sprite_key()).copied() {
+                    let key = kind.sprite_key();
+                    let short = key.strip_prefix("curios:gui/sprites/slot/").unwrap_or("");
+                    let sprite = atlas
+                        .sprites
+                        .get(key)
+                        .or_else(|| {
+                            atlas
+                                .sprites
+                                .get(format!("curios:gui/container/sprites/{short}").as_str())
+                        })
+                        .or_else(|| atlas.sprites.get(format!("curios:slot/{short}").as_str()))
+                        .copied();
+                    if let Some(r) = sprite {
                         batch.rect_uv(sx + 1.0, sy + 1.0, 16.0, 16.0, r, u32::MAX);
                     } else {
                         batch.text(
@@ -1313,30 +1387,6 @@ impl Game<'_> {
             }
         }
 
-        if let Some(rbtn) = self.relic_research_button_rect(batch) {
-            let hov_r = point_in_rect(self.cursor.0, self.cursor.1, rbtn);
-            draw_mini_button(batch, &self.gui.atlas, rbtn, self.relics.ui.open_item.is_some(), hov_r);
-            batch.text(&self.gui.atlas, "*", rbtn[0] + 4.0, rbtn[1] + 3.0, rgba(220, 150, 24, 255), false);
-            if hov_r {
-                let label = horizon_client::lang::get("tooltip.relics.research.title");
-                let text = if label.is_empty() || label == "tooltip.relics.research.title" {
-                    "Relics Research".to_owned()
-                } else {
-                    label
-                };
-                self.draw_tooltip_lines(batch, &[(Text::literal(text), 0xFFFF_D455)], self.cursor.0, self.cursor.1);
-            }
-        }
-        if let Some(fbtn) = self.field_guide_button_rect(batch) {
-            let hov_f = point_in_rect(self.cursor.0, self.cursor.1, fbtn);
-            draw_mini_button(batch, &self.gui.atlas, fbtn, self.field_guide.book_ui.is_some(), hov_f);
-            batch.text(&self.gui.atlas, "G", fbtn[0] + 4.0, fbtn[1] + 3.0, rgba(74, 140, 74, 255), false);
-            if hov_f {
-                let label = horizon_client::lang::get("item.fieldguide.field_guide");
-                self.draw_tooltip_lines(batch, &[(Text::literal(label), 0xFF90_EE90)], self.cursor.0, self.cursor.1);
-            }
-        }
-
         self.draw_relic_ui(batch);
         self.draw_field_guide_ui(batch);
     }
@@ -1453,7 +1503,7 @@ impl Game<'_> {
         }
         if point_in_rect(self.cursor.0, self.cursor.1, layout.track) {
             self.set_curios_scroll_from_y(&layout, self.cursor.1);
-            self.curios.dragging_scrollbar = !right_click;
+            self.curios.dragging_scrollbar = !right_click && self.carried.is_none();
             return true;
         }
 
@@ -1493,7 +1543,9 @@ impl Game<'_> {
             return true;
         }
 
-        let shift = self.has_shift_down() || (self.has_touch() && self.carried.is_none());
+        // Keep Curios slots behaving identically to standard vanilla inventory slots
+        // (tap/click picks up, places, or swaps smoothly; only Shift quick-moves).
+        let shift = self.has_shift_down();
         let remote = self.remote.is_some();
         let creative_screen = self.screen == Screen::Creative;
 
