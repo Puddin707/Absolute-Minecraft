@@ -329,6 +329,9 @@ impl Game<'_> {
         if matches!(self.book, Some(crate::game::books::BookScreen::AnimalDictionary(_))) {
             fx.sepia = 0.42;
         }
+        if self.field_guide.scan_ticks > 0 {
+            fx.fieldguide_scan = (self.field_guide.scan_ticks as f32 / 30.0).clamp(0.15, 1.0);
+        }
         fx
     }
     fn native_fog_color_now(

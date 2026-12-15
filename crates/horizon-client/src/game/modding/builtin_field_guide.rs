@@ -1,11 +1,42 @@
 //! Native in-engine implementation of Field Guide (`evanbones/Field-Guide`).
-//! Implements item/entity/block scanning (`FieldGuideScanner`), entry discovery,
-//! journal pages (`PageItem` + DataComponents), lectern interaction, and mod integrations
-//! including `alexsmobs` companion entries.
+//! Implements item/entity/block scanning (`FieldGuideScanner`, `ModRenderTypes`),
+//! persistent entry discovery journal (`FieldGuideEntryRecord`), journal pages (`PageItem`
+//! + DataComponents), lectern interaction (`LecternBlockMixin`), `/fieldguide` commands,
+//! and mod integrations (`alexsmobs`, `dawnera`, etc.).
 
-use crate::game::Game;
+use crate::game::{Game, Hit};
 use horizon_client::hud::{HudAtlas, HudBatch, rgba};
-use std::collections::HashSet;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+/// Per-entry persistent metadata mirroring Field Guide's `DataComponents`
+/// (`entry_name`, `discovery_time`, `discovery_game_time`, `author`, `custom_name`,
+/// `custom_description`, `photograph`, `variants`, `custom_variant_names`,
+/// `custom_variant_descriptions`, `drop_chance`, `min_drop`, `max_drop`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct FieldGuideEntryRecord {
+    pub entry_name: String,
+    pub discovery_time: u64,
+    pub discovery_game_time: i64,
+    pub author: String,
+    pub custom_name: Option<String>,
+    pub custom_description: Option<String>,
+    pub photograph: Option<String>,
+    pub variants: Vec<String>,
+    pub custom_variant_names: HashMap<String, String>,
+    pub custom_variant_descriptions: HashMap<String, String>,
+    pub drop_chance: f32,
+    pub min_drop: u32,
+    pub max_drop: u32,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct SavedFieldGuideJournal {
+    unlocked_entries: Vec<String>,
+    seen_entries: Vec<String>,
+    records: HashMap<String, FieldGuideEntryRecord>,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct FieldGuideBookUi {
@@ -26,14 +57,18 @@ impl Default for FieldGuideBookUi {
 pub(crate) struct FieldGuideState {
     pub unlocked_entries: HashSet<String>,
     pub seen_entries: HashSet<String>,
+    pub records: HashMap<String, FieldGuideEntryRecord>,
     pub scanning_target: Option<String>,
     pub scan_ticks: u32,
+    pub scan_key_ticks: u32,
+    pub loaded: bool,
     pub book_ui: Option<FieldGuideBookUi>,
 }
 
-/// Live client-side state updates mirroring Field Guide's packet actions
+/// Live client-side state updates mirroring Field Guide's `CustomPacketPayload` actions
 /// (`ScanUnlockPacket`, `OpenGuidePacket`, `CopyPagePacket`, `MarkSeenPacket`,
-/// `SyncCategoriesPacket`, `ProgressUpdatePacket`).
+/// `SyncCategoriesPacket`, `ProgressUpdatePacket`, `UpdateEntryDataPacket`,
+/// `SyncConfigPacket`, `RequestLootPacket`, `SyncLootPacket`, `ExportContentPacket`).
 enum FieldGuideAction {
     ScanUnlockPacket { entry_id: String, at: [f64; 3] },
     OpenGuidePacket { category: &'static str },
@@ -41,15 +76,26 @@ enum FieldGuideAction {
     MarkSeenPacket { entry_id: String },
     SyncCategoriesPacket { category: &'static str },
     ProgressUpdatePacket { boost: u32 },
+    UpdateEntryDataPacket { entry_id: String },
+    SyncLootPacket { entry_id: String },
+    ExportContentPacket,
     UpdateJournalPacket,
 }
 
+/// Mirrors Java `ModRenderTypes` (`fieldguide_scan_block`, `fieldguide_scan_entity`) &
+/// `FieldGuideNeoForgeClient` scan highlight shader colors.
 pub(crate) struct ModRenderTypes;
 
 impl ModRenderTypes {
-    pub(crate) fn scan_highlight_color(progress: f32) -> u32 {
+    pub(crate) fn scan_highlight_color(progress: f32, is_block: bool) -> u32 {
         let a = ((progress.clamp(0.0, 1.0) * 180.0) as u8).max(40);
-        rgba(96, 220, 168, a)
+        if is_block {
+            // `fieldguide_scan_block` emerald-teal tint
+            rgba(86, 224, 178, a)
+        } else {
+            // `fieldguide_scan_entity` warm cyan-gold scan tint
+            rgba(116, 232, 210, a)
+        }
     }
 }
 
@@ -161,12 +207,62 @@ fn field_guide_localized_name(entry_id: &str) -> String {
 // ---------------------------------------------------------------------------
 
 impl Game<'_> {
+    fn field_guide_journal_path(&self) -> Option<PathBuf> {
+        let root = self.world_save_root();
+        (!root.as_os_str().is_empty()).then(|| root.join("fieldguide_journal.json"))
+    }
+
+    fn ensure_field_guide_loaded(&mut self) {
+        if self.field_guide.loaded || self.remote.is_some() {
+            return;
+        }
+        self.field_guide.loaded = true;
+        let Some(path) = self.field_guide_journal_path() else {
+            return;
+        };
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return;
+        };
+        if let Ok(saved) = serde_json::from_str::<SavedFieldGuideJournal>(&raw) {
+            self.field_guide.unlocked_entries.extend(saved.unlocked_entries);
+            self.field_guide.seen_entries.extend(saved.seen_entries);
+            self.field_guide.records.extend(saved.records);
+        }
+    }
+
+    fn save_field_guide_journal(&self) {
+        if self.remote.is_some() {
+            return;
+        }
+        let Some(path) = self.field_guide_journal_path() else {
+            return;
+        };
+        let mut unlocked_entries: Vec<String> = self.field_guide.unlocked_entries.iter().cloned().collect();
+        unlocked_entries.sort();
+        let mut seen_entries: Vec<String> = self.field_guide.seen_entries.iter().cloned().collect();
+        seen_entries.sort();
+        let payload = SavedFieldGuideJournal {
+            unlocked_entries,
+            seen_entries,
+            records: self.field_guide.records.clone(),
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&payload) {
+            let _ = std::fs::write(path, json);
+        }
+    }
+
     /// Per-tick Field Guide scanning progress (`FieldGuideScanner`):
-    /// detects the mob or block under the player's crosshair while holding a Field Guide / Lens / Spyglass.
+    /// detects the mob or block under the player's crosshair while holding a Field Guide / Lens / Spyglass
+    /// or after triggering `key.fieldguide.scan`.
     pub(crate) fn tick_field_guide(&mut self) {
-        let holding_scanner = self.held().is_some_and(|s| {
-            matches!(&*s.item, "fieldguide:field_guide" | "fieldguide:lens" | "minecraft:spyglass")
-        });
+        self.ensure_field_guide_loaded();
+        if self.field_guide.scan_key_ticks > 0 {
+            self.field_guide.scan_key_ticks -= 1;
+        }
+        let holding_scanner = self.field_guide.scan_key_ticks > 0
+            || self.held().is_some_and(|s| {
+                matches!(&*s.item, "fieldguide:field_guide" | "fieldguide:lens" | "minecraft:spyglass")
+            });
         if !holding_scanner || self.screen != crate::game::Screen::Playing {
             self.field_guide.scanning_target = None;
             self.field_guide.scan_ticks = 0;
@@ -254,12 +350,35 @@ impl Game<'_> {
         match action {
             FieldGuideAction::ScanUnlockPacket { entry_id, at } => {
                 if self.field_guide.unlocked_entries.insert(entry_id.clone()) {
+                    let now_secs = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let is_boss = classify_field_guide_entry(&entry_id) == "fieldguide:bosses";
+                    self.field_guide.records.entry(entry_id.clone()).or_insert_with(|| {
+                        FieldGuideEntryRecord {
+                            entry_name: field_guide_localized_name(&entry_id),
+                            discovery_time: now_secs,
+                            discovery_game_time: self.world.day_time,
+                            author: self.options.player_name().to_owned(),
+                            custom_name: None,
+                            custom_description: None,
+                            photograph: None,
+                            variants: vec!["default".to_owned()],
+                            custom_variant_names: HashMap::new(),
+                            custom_variant_descriptions: HashMap::new(),
+                            drop_chance: if is_boss { 1.0 } else { 0.5 },
+                            min_drop: 1,
+                            max_drop: if is_boss { 3 } else { 2 },
+                        }
+                    });
+                    self.save_field_guide_journal();
                     let label = field_guide_localized_name(&entry_id);
                     self.send_overlay_message(horizon_client::text::Text::literal(format!("+ {label}")));
                     self.emit_sound("minecraft:ui.toast.challenge_complete", at, 0.6, 1.15);
                 }
             }
             FieldGuideAction::OpenGuidePacket { category } => {
+                self.ensure_field_guide_loaded();
                 self.field_guide.book_ui = Some(FieldGuideBookUi {
                     selected_category: category.to_owned(),
                     selected_entry: None,
@@ -271,10 +390,13 @@ impl Game<'_> {
             }
             FieldGuideAction::CopyPagePacket { entry_id } => {
                 self.field_guide.unlocked_entries.insert(entry_id.to_owned());
+                self.save_field_guide_journal();
                 self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.7, 1.15);
             }
             FieldGuideAction::MarkSeenPacket { entry_id } => {
-                self.field_guide.seen_entries.insert(entry_id);
+                if self.field_guide.seen_entries.insert(entry_id) {
+                    self.save_field_guide_journal();
+                }
             }
             FieldGuideAction::SyncCategoriesPacket { category } => {
                 if let Some(ui_state) = self.field_guide.book_ui.as_mut() {
@@ -295,10 +417,40 @@ impl Game<'_> {
             }
             FieldGuideAction::ProgressUpdatePacket { boost } => {
                 self.field_guide.scan_ticks = self.field_guide.scan_ticks.saturating_add(boost);
+                self.field_guide.scan_key_ticks = self.field_guide.scan_key_ticks.max(45);
                 self.emit_sound("minecraft:item.spyglass.use", [0.0, 0.0, 0.0], 0.6, 1.1);
+            }
+            FieldGuideAction::UpdateEntryDataPacket { entry_id } => {
+                let name = field_guide_localized_name(&entry_id);
+                let rec = self.field_guide.records.entry(entry_id).or_default();
+                if rec.entry_name.is_empty() {
+                    rec.entry_name = name;
+                }
+                self.save_field_guide_journal();
+            }
+            FieldGuideAction::SyncLootPacket { entry_id } => {
+                if let Some(rec) = self.field_guide.records.get_mut(&entry_id)
+                    && rec.max_drop == 0
+                {
+                    rec.drop_chance = 0.5;
+                    rec.min_drop = 1;
+                    rec.max_drop = 2;
+                }
+            }
+            FieldGuideAction::ExportContentPacket => {
+                let root = self.world_save_root();
+                if !root.as_os_str().is_empty() {
+                    let export_path = root.join("fieldguide_export.json");
+                    let mut list: Vec<String> = self.field_guide.unlocked_entries.iter().cloned().collect();
+                    list.sort();
+                    if let Ok(body) = serde_json::to_string_pretty(&list) {
+                        let _ = std::fs::write(export_path, body);
+                    }
+                }
             }
             FieldGuideAction::UpdateJournalPacket => {
                 self.field_guide.book_ui = None;
+                self.save_field_guide_journal();
                 self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
             }
         }
@@ -327,7 +479,87 @@ impl Game<'_> {
         }
     }
 
-    /// Draws scan progress HUD overlay when scanning with Field Guide / Lens.
+    /// Handles right-clicking `minecraft:lectern` while holding a Field Guide or Page (`LecternBlockMixin`).
+    pub(crate) fn try_interact_field_guide_block(&mut self, hit: &Hit, held_item: &str) -> bool {
+        if !matches!(held_item, "fieldguide:field_guide" | "fieldguide:page") {
+            return false;
+        }
+        let st = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        if &*self.res.facts().get(st).name != "minecraft:lectern" {
+            return false;
+        }
+        self.apply_field_guide_action(FieldGuideAction::OpenGuidePacket {
+            category: "fieldguide:intro",
+        });
+        self.swing_arm();
+        true
+    }
+
+    /// Handles `/fieldguide grant|revoke|export|descriptions` chat commands.
+    pub(crate) fn try_run_field_guide_command(&mut self, command: &str) -> bool {
+        let mut parts = command.split_whitespace();
+        let Some(root) = parts.next() else {
+            return false;
+        };
+        if !root.eq_ignore_ascii_case("fieldguide") {
+            return false;
+        }
+        self.ensure_field_guide_loaded();
+        let sub = parts.next().unwrap_or("");
+        let arg = parts.next().unwrap_or("all");
+        match sub {
+            "grant" => {
+                if arg == "all" || arg == "everything" {
+                    let all_mobs: Vec<String> = self.res.mob_types().keys().map(|k| k.to_string()).collect();
+                    let count = all_mobs.len();
+                    for id in all_mobs {
+                        self.field_guide.unlocked_entries.insert(id.clone());
+                        self.apply_field_guide_action(FieldGuideAction::UpdateEntryDataPacket { entry_id: id });
+                    }
+                    self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                        "{} ({count})",
+                        fg_tr("title.fieldguide.field_guide")
+                    )));
+                } else {
+                    self.field_guide.unlocked_entries.insert(arg.to_owned());
+                    self.apply_field_guide_action(FieldGuideAction::UpdateEntryDataPacket {
+                        entry_id: arg.to_owned(),
+                    });
+                }
+                true
+            }
+            "revoke" => {
+                if arg == "all" || arg == "everything" {
+                    self.field_guide.unlocked_entries.clear();
+                    self.field_guide.seen_entries.clear();
+                    self.field_guide.records.clear();
+                } else {
+                    self.field_guide.unlocked_entries.remove(arg);
+                    self.field_guide.records.remove(arg);
+                }
+                self.save_field_guide_journal();
+                true
+            }
+            "export" => {
+                self.apply_field_guide_action(FieldGuideAction::ExportContentPacket);
+                true
+            }
+            "descriptions" => {
+                self.apply_field_guide_action(FieldGuideAction::OpenGuidePacket {
+                    category: "fieldguide:intro",
+                });
+                true
+            }
+            _ => {
+                self.apply_field_guide_action(FieldGuideAction::OpenGuidePacket {
+                    category: "fieldguide:intro",
+                });
+                true
+            }
+        }
+    }
+
+    /// Draws scan progress HUD overlay when scanning with Field Guide / Lens (`ModRenderTypes`).
     pub(crate) fn draw_field_guide_hud(&self, batch: &mut HudBatch, atlas: &HudAtlas) {
         let Some(target) = self.field_guide.scanning_target.as_deref() else {
             return;
@@ -342,7 +574,7 @@ impl Game<'_> {
         let tw = HudBatch::text_width(atlas, &label);
         batch.text(atlas, &label, ((batch.width - tw) * 0.5).floor(), cy - 11.0, rgba(170, 245, 210, 255), true);
         batch.fill(atlas, cx, cy, 72.0, 5.0, rgba(20, 24, 28, 210));
-        batch.fill(atlas, cx + 1.0, cy + 1.0, 70.0 * frac, 3.0, ModRenderTypes::scan_highlight_color(frac));
+        batch.fill(atlas, cx + 1.0, cy + 1.0, 70.0 * frac, 3.0, ModRenderTypes::scan_highlight_color(frac, target.starts_with("block:")));
     }
 
     fn field_guide_ui_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
@@ -408,14 +640,28 @@ impl Game<'_> {
 
         if let Some(ref sel_id) = ui_state.selected_entry {
             // Interactive Entry Detail View
-            let name = field_guide_localized_name(sel_id);
+            let rec = self.field_guide.records.get(sel_id);
+            let name = rec
+                .and_then(|r| r.custom_name.clone())
+                .unwrap_or_else(|| field_guide_localized_name(sel_id));
             batch.text(atlas, &name, rect[0] + 112.0, rect[1] + 28.0, rgba(38, 24, 12, 255), false);
             let align = fg_tr(field_guide_alignment_key(sel_id));
-            batch.text(atlas, &align, rect[0] + 112.0, rect[1] + 41.0, rgba(108, 76, 44, 255), false);
+            let day_badge = rec
+                .map(|r| format!("{align} · D{}", (r.discovery_game_time / 24_000).max(0) + 1))
+                .unwrap_or(align);
+            batch.text(atlas, &day_badge, rect[0] + 112.0, rect[1] + 41.0, rgba(108, 76, 44, 255), false);
             batch.fill(atlas, rect[0] + 112.0, rect[1] + 53.0, rect[2] - 122.0, 1.0, rgba(190, 168, 134, 255));
-            let desc = field_guide_entry_description(sel_id);
-            for (li, line) in wrap_field_guide_text(&desc, 26).iter().enumerate() {
+            let desc = rec
+                .and_then(|r| r.custom_description.clone())
+                .unwrap_or_else(|| field_guide_entry_description(sel_id));
+            for (li, line) in wrap_field_guide_text(&desc, 26).iter().take(5).enumerate() {
                 batch.text(atlas, line, rect[0] + 112.0, rect[1] + 58.0 + li as f32 * 11.0, rgba(54, 40, 26, 255), false);
+            }
+            if let Some(r) = rec
+                && r.max_drop > 0
+            {
+                let drop_info = format!("{}-{} ({:.0}%)", r.min_drop, r.max_drop, r.drop_chance * 100.0);
+                batch.text(atlas, &drop_info, rect[0] + 112.0, rect[1] + rect[3] - 37.0, rgba(92, 68, 42, 255), false);
             }
             let back_rect = [rect[0] + 112.0, rect[1] + rect[3] - 24.0, 58.0, 16.0];
             let back_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, back_rect);
@@ -516,6 +762,7 @@ impl Game<'_> {
             let row_rect = [rect[0] + 110.0, rect[1] + 26.0 + idx as f32 * 15.0, rect[2] - 118.0, 13.0];
             if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row_rect) {
                 self.apply_field_guide_action(FieldGuideAction::MarkSeenPacket { entry_id: eid.clone() });
+                self.apply_field_guide_action(FieldGuideAction::SyncLootPacket { entry_id: eid.clone() });
                 if let Some(ui) = self.field_guide.book_ui.as_mut() {
                     ui.selected_entry = Some(eid);
                 }
@@ -527,11 +774,15 @@ impl Game<'_> {
     }
 }
 
-/// Ability keybind handler for `key.fieldguide.open` (`B`): toggles the interactive Field Guide book UI.
+/// Ability keybind handler for `key.fieldguide.open` (`B`) and `key.fieldguide.scan` (`X`).
 pub(in crate::game) fn handle_field_guide_ability_packet(
     game: &mut Game<'_>,
-    _ctx: &crate::game::mod_contracts::AbilityDispatchContext<'_>,
+    ctx: &crate::game::mod_contracts::AbilityDispatchContext<'_>,
 ) {
+    if ctx.ability_id == "fieldguide:scan" {
+        game.apply_field_guide_action(FieldGuideAction::ProgressUpdatePacket { boost: 12 });
+        return;
+    }
     if game.field_guide.book_ui.is_some() {
         game.apply_field_guide_action(FieldGuideAction::UpdateJournalPacket);
     } else {

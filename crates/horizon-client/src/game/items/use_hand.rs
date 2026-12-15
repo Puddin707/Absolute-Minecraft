@@ -31,6 +31,7 @@ impl Game<'_> {
             if self.try_interact_alexscaves_block(hit, &held_id)
                 || self.try_interact_alexsmobs_block(hit, &held_id)
                 || self.try_interact_dawnera_block(hit)
+                || self.try_interact_field_guide_block(hit, &held_id)
             {
                 return Ok(true);
             }

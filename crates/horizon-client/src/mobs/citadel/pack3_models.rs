@@ -6370,6 +6370,31 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
         "alexsmobs:straddleboard" => {
             push(&mut out, "alexsmobs:straddleboard#main", "alexsmobs:entity/straddleboard_overlay", false, false, false, 0xFFFF_FFFF);
         }
+        // `LayerMimicubeTexture` / `LayerMimicubeHeldItem` / `LayerMimicubeHelmet`:
+        // translucent outer slime membrane + combat highlight when actively mimicking equipment
+        "alexsmobs:mimicube" => {
+            push(&mut out, "alexsmobs:mimicube#main", "alexsmobs:entity/mimicube_outer", false, false, true, 0xA8FF_FFFF);
+            if m.ai.target.is_some() {
+                push(&mut out, "alexsmobs:mimicube#main", "alexsmobs:entity/mimicube", true, false, true, 0x44CC_88FF);
+            }
+        }
+        // `LayerCockroachMaracas`: dancing maraca cockroach shimmer tint when holding maracas
+        "alexsmobs:cockroach" if (m.extra.variant & 1) != 0 => {
+            push(&mut out, "alexsmobs:cockroach#main", "alexsmobs:entity/cockroach", true, false, true, 0x55FF_DD66);
+        }
+        // `LayerKangarooArmor` / `LayerKangarooBaby`: armored combat kangaroo & joey pouch tint
+        "alexsmobs:kangaroo" if m.extra.tame && (m.extra.ints[1] > 0 || m.extra.flag) => {
+            let tint = if m.extra.ints[1] > 0 { 0x66A0_C8FF } else { 0x44FF_E2A8 };
+            push(&mut out, "alexsmobs:kangaroo#main", "alexsmobs:entity/kangaroo", false, false, true, tint);
+        }
+        // `LayerAnteaterBaby` / `LayerAnteaterTongueItem`: peter variant / feeding highlight
+        "alexsmobs:anteater" if m.extra.variant == 1 => {
+            push(&mut out, "alexsmobs:anteater#main", "alexsmobs:entity/anteater_peter", false, false, false, 0xFFFF_FFFF);
+        }
+        // `LayerCachalotWhaleCapturedSquid`: albino / hunting overlay
+        "alexsmobs:cachalot_whale" if m.extra.variant == 1 => {
+            push(&mut out, "alexsmobs:cachalot_whale#main", "alexsmobs:entity/cachalot/cachalot_whale_albino", false, false, false, 0xFFFF_FFFF);
+        }
         _ => {}
     }
     out

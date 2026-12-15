@@ -149,6 +149,7 @@ pub(crate) struct AlexsMobsState {
     frontier_cap_speed_active: bool,
     fleet_footed_coyote: i32,
     fleet_footed_speed_active: bool,
+    pub(crate) transmutation_table_pos: Option<[i32; 3]>,
 }
 
 #[derive(Clone)]

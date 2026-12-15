@@ -9326,7 +9326,18 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             push_glow(&mut out, "alexscaves:nucleeper", "alexscaves:entity/nucleeper/nucleeper_glow", true, col);
         }
         "alexscaves:radgill" => push_glow(&mut out, "alexscaves:radgill", "alexscaves:entity/radgill_eyes", true, 0xFFFF_FFFF),
-        "alexscaves:raycat" => push_glow(&mut out, "alexscaves:raycat", "alexscaves:entity/raycat_eyes", true, 0xFFFF_FFFF),
+        "alexscaves:raycat" => {
+            // `ACRenderTypes` `eye_alpha` + `radiation_glow`
+            out.push(crate::mobs::render::Layer {
+                model: "alexscaves:raycat".into(),
+                texture: "alexscaves:entity/raycat_eyes".into(),
+                color: 0xFFFF_FFFF,
+                full_bright: true,
+                scroll: 0.0,
+                bloom_pass: true,
+                translucent_eyes: true,
+            });
+        }
         "alexscaves:teletor" => push_glow(&mut out, "alexscaves:teletor", "alexscaves:entity/teletor_glow", true, 0xFFFF_FFFF),
         "alexscaves:luxtructosaurus" => out.push(crate::mobs::render::Layer {
             model: "alexscaves:luxtructosaurus".into(),
@@ -9340,17 +9351,18 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
         "alexscaves:watcher" => push_glow(&mut out, "alexscaves:watcher", "alexscaves:entity/watcher_eyespots", true, 0xFFFF_FFFF),
         "alexscaves:mine_guardian" => push_glow(&mut out, "alexscaves:mine_guardian", "alexscaves:entity/mine_guardian_eye", true, 0xFFFF_FFFF),
         "alexscaves:tremorzilla" => {
-            // TremorzillaRiderLayer + powered green atomic dorsal glow
+            // TremorzillaRiderLayer + `ACRenderTypes` `radiation_glow` / `blue_radiation_glow`
             let powered = m.extra.charged || m.anim.attack_anim > 0.0 || m.ai.target.is_some();
             let tex = if powered {
                 "alexscaves:entity/tremorzilla/tremorzilla_glow_powered"
             } else {
                 "alexscaves:entity/tremorzilla/tremorzilla_glow"
             };
+            let blue_radiation_glow = m.extra.variant == 1;
             out.push(crate::mobs::render::Layer {
                 model: "alexscaves:tremorzilla".into(),
                 texture: tex.into(),
-                color: 0xFFFF_FFFF,
+                color: if blue_radiation_glow { 0xFFFF_B866 } else { 0xFFFF_FFFF },
                 full_bright: true,
                 scroll: 0.0,
                 bloom_pass: powered,
@@ -9509,8 +9521,9 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         }
     }
 
-    // Per-species Citadel timed animations (`Animation.create` poses) for all 21 animated Alex's Caves creatures
+    // Per-species Citadel timed animations & 1:1 `showModel` bone visibility for Alex's Caves creatures
     match m.kind.id.as_str() {
+        "alexscaves:boundroid" => anim_boundroid(m, s, p),
         "alexscaves:brainiac" => anim_brainiac(m, s, p),
         "alexscaves:candicorn" => anim_candicorn(m, s, p),
         "alexscaves:caniac" => anim_caniac(m, s, p),
@@ -9522,10 +9535,15 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "alexscaves:gammaroach" => anim_gammaroach(m, s, p),
         "alexscaves:gingerbread_man" => anim_gingerbread_man(m, s, p),
         "alexscaves:grottoceratops" => anim_grottoceratops(m, s, p),
+        "alexscaves:gum_worm_segment" => anim_gum_worm_segment(m, s, p),
         "alexscaves:gummy_bear" => anim_gummy_bear(m, s, p),
         "alexscaves:hullbreaker" => anim_hullbreaker(m, s, p),
         "alexscaves:licowitch" => anim_licowitch(m, s, p),
+        "alexscaves:magnetron" => anim_magnetron(m, s, p),
+        "alexscaves:mushroom_cloud" => anim_mushroom_cloud(m, s, p),
         "alexscaves:relicheirus" => anim_relicheirus(m, s, p),
+        "alexscaves:submarine" => anim_submarine(m, s, p),
+        "alexscaves:teletor" => anim_teletor(m, s, p),
         "alexscaves:tremorsaurus" => anim_tremorsaurus(m, s, p),
         "alexscaves:tremorzilla" => anim_tremorzilla(m, s, p),
         "alexscaves:underzealot" => anim_underzealot(m, s, p),
@@ -9559,9 +9577,20 @@ fn ac_atk_phase(m: &Mob, s: &State) -> f32 {
     }
 }
 
+fn anim_boundroid(m: &Mob, s: &State, p: &mut Poses) {
+    // `BoundroidModel.showChains`: toggle chain/bump attachments when suspended vs slammed
+    let grounded = m.on_ground && !m.extra.flag;
+    p.visible("bump1", !grounded);
+    p.visible("bump2", !grounded);
+    let hover = (s.age * 0.16).sin();
+    p.get("head")[1] += hover * 0.5;
+}
+
 fn anim_brainiac(m: &Mob, s: &State, p: &mut Poses) {
     let a = ac_atk_phase(m, s);
     let mode = (m.id as usize + (s.age as usize / 40)) % 4;
+    // `BrainiacModel`: tongue only extends during tongue-launch attack (`getShootTongueAmount > 0`)
+    p.visible("tongue", a > 0.05 && mode == 0);
     if a > 0.0 {
         match mode {
             0 => { p.get("jaw")[3] += rad(a * 42.0); p.get("head")[3] -= rad(a * 16.0); } // ANIMATION_BITE
@@ -9573,6 +9602,9 @@ fn anim_brainiac(m: &Mob, s: &State, p: &mut Poses) {
 }
 
 fn anim_candicorn(m: &Mob, s: &State, p: &mut Poses) {
+    // `CandicornModel`: saddle only shown when saddled; flowing mane1 hidden on foals
+    p.visible("saddle", m.extra.saddled());
+    p.visible("mane1", !m.is_baby());
     let a = ac_atk_phase(m, s);
     let idle = (s.age * 0.08).sin();
     p.get("tail1")[4] += rad(idle * 18.0); // ANIMATION_TAIL_FLICK_1 / ANIMATION_TAIL_FLICK_2
@@ -9673,6 +9705,10 @@ fn anim_gingerbread_man(m: &Mob, s: &State, p: &mut Poses) {
 fn anim_grottoceratops(m: &Mob, s: &State, p: &mut Poses) {
     let a = ac_atk_phase(m, s);
     let chew = (s.age * 0.2).sin().abs();
+    // `GrottoceratopsModel.showGrass`: grass bunches in jaws only visible while grazing/chewing
+    let chewing = m.extra.flag || (a <= 0.01 && s.speed < 0.04 && ((s.age as i32 / 100) % 4 == 0));
+    p.visible("grassBunch", chewing);
+    p.visible("grassBunch2", chewing);
     // ANIMATION_CHEW / ANIMATION_CHEW_FROM_GROUND / ANIMATION_SPEAK_1 / ANIMATION_SPEAK_2
     p.get("jaw")[3] += rad(chew * 10.0);
     if a > 0.0 {
@@ -9681,6 +9717,13 @@ fn anim_grottoceratops(m: &Mob, s: &State, p: &mut Poses) {
         p.get("tail")[4] += rad(a * 42.0);
         p.get("tail2")[4] += rad(a * 36.0);
     }
+}
+
+fn anim_gum_worm_segment(m: &Mob, s: &State, p: &mut Poses) {
+    // `GumWormSegmentModel.setGumVisible`: front/back chewing-gum caps toggle by segment flags
+    p.visible("gum_front", !m.extra.flag);
+    p.visible("gum_back", m.extra.flag2 || !m.extra.flag);
+    p.get("body")[5] += rad((s.age * 0.14).sin() * 14.0);
 }
 
 fn anim_gummy_bear(m: &Mob, s: &State, p: &mut Poses) {
@@ -9704,12 +9747,34 @@ fn anim_hullbreaker(m: &Mob, s: &State, p: &mut Poses) {
 
 fn anim_licowitch(m: &Mob, s: &State, p: &mut Poses) {
     let a = ac_atk_phase(m, s);
+    // `LicowitchModel.areArmsVisuallyCrossed`: crossed arms visible when calm, uncrossed when casting/attacking
+    let crossed = a <= 0.01 && m.ai.target.is_none();
+    p.visible("armsCrossed", crossed);
     // ANIMATION_EAT / ANIMATION_SPELL_0 / ANIMATION_SPELL_1 / ANIMATION_SWING_LEFT / ANIMATION_SWING_RIGHT
     if a > 0.0 {
         p.get("left_Arm")[3] -= rad(a * 110.0);
         p.get("right_Arm")[3] -= rad(a * 110.0);
         p.get("head")[3] -= rad(a * 14.0);
     }
+}
+
+fn anim_magnetron(m: &Mob, s: &State, p: &mut Poses) {
+    // `MagnetronModel`: wheel core visible when rolling/unformed (`!isFormed`), hidden when assembled golem
+    let rolling = m.extra.flag || s.speed > 0.28;
+    p.visible("wheel", rolling);
+    if rolling {
+        p.get("wheel")[3] += s.age * 0.45;
+    }
+}
+
+fn anim_mushroom_cloud(_m: &Mob, s: &State, p: &mut Poses) {
+    // `MushroomCloudModel`: progressive blast reveal (`lowerCloud`, `plume`, `upperCloud`)
+    p.visible("lowerCloud", s.age >= 1.0);
+    p.visible("plume", s.age >= 5.0);
+    p.visible("upperCloud", s.age >= 10.0);
+    let rise = (s.age * 0.08).min(2.5);
+    p.get("plume")[1] -= rise * 2.0;
+    p.get("upperCloud")[1] -= rise * 3.5;
 }
 
 fn anim_relicheirus(m: &Mob, s: &State, p: &mut Poses) {
@@ -9721,6 +9786,22 @@ fn anim_relicheirus(m: &Mob, s: &State, p: &mut Poses) {
         p.get("rarm")[3] -= rad(a * 85.0);
         p.get("jaw")[3] += rad(a * 28.0);
     }
+}
+
+fn anim_submarine(m: &Mob, s: &State, p: &mut Poses) {
+    // `SubmarineModel`: cockpit pilot right-arm lever only shown when piloted
+    p.visible("rarm", m.rider.is_some());
+    p.get("propeller")[5] += s.age * (if m.rider.is_some() { 0.7 } else { 0.12 });
+}
+
+fn anim_teletor(m: &Mob, s: &State, p: &mut Poses) {
+    // `TeletorModel.areLegsCrossed`: mutually exclusive hovering crossed legs vs standing legs
+    let crossed = !m.on_ground || s.speed < 0.05;
+    p.visible("lleg", !crossed);
+    p.visible("rleg", !crossed);
+    p.visible("llegcrossed", crossed);
+    p.visible("rlegcrossed", crossed);
+    p.get("body")[1] += (s.age * 0.14).sin() * 0.8;
 }
 
 fn anim_tremorsaurus(m: &Mob, s: &State, p: &mut Poses) {
@@ -9736,6 +9817,24 @@ fn anim_tremorsaurus(m: &Mob, s: &State, p: &mut Poses) {
 fn anim_tremorzilla(m: &Mob, s: &State, p: &mut Poses) {
     let a = ac_atk_phase(m, s);
     let mode = (m.id as usize + (s.age as usize / 35)) % 4;
+    // `TremorzillaModel.showAllSpikes` / `showSpikesBasedOnProgress`: toggle body & atomic dorsal spike layers
+    let show_body = !m.removed;
+    let powered_spikes = m.extra.charged || a > 0.0 || m.ai.target.is_some() || !m.extra.sitting;
+    p.visible("chest", show_body);
+    p.visible("neck", show_body);
+    p.visible("torso", show_body);
+    p.visible("tail1", show_body);
+    p.visible("tail2", show_body);
+    p.visible("tail3", show_body);
+    p.visible("torsoSpikes", powered_spikes);
+    p.visible("torsoSpike1", powered_spikes);
+    p.visible("torsoSpike2", powered_spikes);
+    p.visible("torsoSpike3", powered_spikes);
+    p.visible("tail1Spikes", powered_spikes);
+    p.visible("tail1Spike1", powered_spikes);
+    p.visible("tail1Spike2", powered_spikes);
+    p.visible("tail2Spikes", powered_spikes);
+    p.visible("tail3Spikes", powered_spikes);
     // ANIMATION_BITE / ANIMATION_CHEW / ANIMATION_LEFT_SCRATCH / ANIMATION_LEFT_STOMP /
     // ANIMATION_LEFT_TAIL / ANIMATION_PREPARE_BREATH / ANIMATION_RIGHT_SCRATCH /
     // ANIMATION_RIGHT_STOMP / ANIMATION_RIGHT_TAIL / ANIMATION_ROAR_1 / ANIMATION_ROAR_2 / ANIMATION_SPEAK

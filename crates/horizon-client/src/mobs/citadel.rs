@@ -3262,8 +3262,10 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                     });
                 }
             }
+            // `TDENightEyesLayer` + `TDERenderTypes` (`eyes_transparent`, `eyes_transparent_no_cull`)
+            // + `TDERenderUtils` / `TDEShaders` emissive glow for Dimorphodon nocturnal eyes.
             if mob == "dimorphodon" {
-                out.push(super::render::Layer {
+                let eyes_transparent = super::render::Layer {
                     model: model_key.clone().into(),
                     texture: if m.is_baby() {
                         "dawnera:entity/dimorphodon/eyes_baby"
@@ -3274,18 +3276,22 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                     color: 0xFFFF_FFFF,
                     full_bright: true,
                     scroll: 0.0,
-                    bloom_pass: false,
+                    bloom_pass: true,
                     translucent_eyes: true,
-                });
+                };
+                out.push(eyes_transparent);
             }
-            // `TDEBloodLayer`: wounded predators / injured dinos render crimson blood overlay
+            // `TDEBloodLayer` (`bright_translucent_transparency`): wounded dinos render pulsing crimson blood tint
             if (m.hurt_time > 0 || (m.health > 0.0 && m.health < m.attrs.max_health * 0.45))
                 && let Some((_, base_tex)) = body(m)
             {
+                let wound_ratio = (1.0 - (m.health / m.attrs.max_health.max(1.0))).clamp(0.25, 0.85);
+                let alpha = (wound_ratio * 130.0) as u32;
+                let bright_translucent_transparency = (alpha << 24) | 0x001A_1AA8;
                 out.push(super::render::Layer {
                     model: model_key.into(),
                     texture: base_tex.into(),
-                    color: 0x4C1A_1AA8,
+                    color: bright_translucent_transparency,
                     full_bright: false,
                     scroll: 0.0,
                     bloom_pass: false,

@@ -202,6 +202,7 @@ struct ShockwaveUniform {
     let fx_deep = wave.screen_fx.w;
     let fx_sepia = wave.screen_fx2.x;
     let fx_time = wave.screen_fx2.y;
+    let fx_scan = wave.screen_fx2.z;
     let centered = (in.uv - vec2(0.5, 0.5)) * vec2(aspect, 1.0);
     let edge = clamp(length(centered) * 1.35, 0.0, 1.5);
     let edge2 = edge * edge;
@@ -238,6 +239,12 @@ struct ShockwaveUniform {
             dot(lit, vec3(0.272, 0.534, 0.131)),
         );
         lit = mix(lit, sep, fx_sepia);
+    }
+    if fx_scan > 0.005 {
+        // Field Guide HDR scanner reticle & sweep pulse (`fieldguide_scan_block` / `fieldguide_scan_entity`)
+        let ring = exp(-pow((edge - (0.18 + fx_scan * 0.25)) * 18.0, 2.0));
+        let sweep = 0.5 + 0.5 * sin(in.uv.y * 180.0 - fx_time * 14.0);
+        lit += vec3(0.06, 0.26, 0.20) * fx_scan * (ring * 0.65 + edge2 * 0.14 + sweep * 0.03);
     }
     return vec4(max(lit, vec3(0.0)), alpha);
 }

@@ -3360,6 +3360,9 @@ impl Game<'_> {
         if self.lan_acting.is_some() {
             return false;
         }
+        if self.try_run_field_guide_command(command) {
+            return true;
+        }
         let mut ran = false;
         self.native_command(command, &mut ran);
         ran

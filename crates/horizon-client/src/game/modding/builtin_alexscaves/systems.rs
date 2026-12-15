@@ -9,6 +9,17 @@ pub(crate) fn wearing_hazmat_suit(game: &Game<'_>) -> bool {
     }).count() >= 3
 }
 
+/// Evaluates Alex's Caves custom damage-type tags (`bypasses_cooldown`, `is_explosion`,
+/// `is_fire`, `is_projectile`, `no_impact`) for runtime combat & hazard dispatch.
+pub(crate) fn alexscaves_damage_tags(dtype: &str) -> (bool, bool, bool, bool, bool) {
+    let bypasses_cooldown = matches!(dtype, "alexscaves:acid" | "alexscaves:radiation" | "alexscaves:raygun");
+    let is_explosion = matches!(dtype, "alexscaves:nuke" | "minecraft:explosion");
+    let is_fire = matches!(dtype, "alexscaves:nuke" | "minecraft:on_fire" | "minecraft:lava");
+    let is_projectile = matches!(dtype, "alexscaves:raygun" | "alexscaves:desolate_dagger");
+    let no_impact = matches!(dtype, "alexscaves:radiation" | "alexscaves:acid");
+    (bypasses_cooldown, is_explosion, is_fire, is_projectile, no_impact)
+}
+
 pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
     let gt = game.world.game_time;
     let Some(ppos) = game.player.as_ref().map(|p| p.position) else {
@@ -58,6 +69,18 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         if darkness_pieces >= 2 {
             game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:darkness_incarnate", 80, 0));
             game.potions.effects.add(horizon_client::effects::EffectInstance::new("night_vision", 240, 0));
+            // `alexscaves:shaded_respite`: bonus regeneration + swiftness in dim caverns
+            let shaded = game.armor.iter().filter_map(|s| s.as_ref()).map(|s| s.enchantment_level("alexscaves:shaded_respite")).sum::<u32>();
+            if shaded > 0 {
+                let lx = ppos.x.floor() as i32;
+                let ly = ppos.y.floor() as i32;
+                let lz = ppos.z.floor() as i32;
+                let block_light = game.world.light(lx, ly, lz) & 0x0F;
+                if block_light <= 7 {
+                    game.potions.effects.add(horizon_client::effects::EffectInstance::new("regeneration", 80, shaded.saturating_sub(1) as i32));
+                    game.potions.effects.add(horizon_client::effects::EffectInstance::new("speed", 80, 0));
+                }
+            }
         }
         if primordial_pieces >= 3 {
             game.potions.effects.add(horizon_client::effects::EffectInstance::new("haste", 80, 0));

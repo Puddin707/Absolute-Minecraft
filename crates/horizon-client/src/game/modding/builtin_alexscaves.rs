@@ -48,9 +48,20 @@ impl Game<'_> {
         worldgen::generate_cave_biome_in_chunk(self, key);
     }
 
-    /// Camera shake trigger for giant Alex's Caves beasts and nuclear blasts.
+    /// Camera shake trigger mirroring Java `ClientEvents` (`shakeDistanceScale`, `shakesScreen`)
+    /// for all `ShakesScreen` titans (`ForsakenEntity`, `GumWormEntity`, `SauropodBaseEntity`,
+    /// `TremorsaurusEntity`, `TremorzillaEntity`) and nuclear blasts.
     pub(crate) fn tick_alexscaves_camera_shake(&mut self, at: [f64; 3], power: f32) {
-        self.shake_ec_ad_step(at, power);
+        let shake_distance_scale = self.player.as_ref().map_or(1.0_f32, |p| {
+            let d = ((p.position.x - at[0]).powi(2)
+                + (p.position.y - at[1]).powi(2)
+                + (p.position.z - at[2]).powi(2))
+            .sqrt() as f32;
+            (1.0 - (d / 42.0)).clamp(0.0, 1.0)
+        });
+        if shake_distance_scale > 0.01 {
+            self.shake_ec_ad_step(at, power * shake_distance_scale);
+        }
     }
 
     /// Ticks Alex's Caves entities, armor set passives, world hazards, and effects.
@@ -415,6 +426,53 @@ impl Game<'_> {
             "alexscaves:nuclear_siren" | "alexscaves:siren_light" => {
                 self.spawn_mob_particles(ParticleType::Flame, at, 0.9, 16);
                 self.emit_sound("alexscaves:nuclear_siren", at, 1.4, 1.0);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:scarlet_magnet" | "alexscaves:azure_magnet" => {
+                // Real magnetic block movement (`abstract_moving`): scarlet pulls metal blocks toward magnet, azure pushes away
+                let pull = &*bname == "alexscaves:scarlet_magnet";
+                let mut moved = false;
+                let mut candidate: Option<([i32; 3], [i32; 3], horizon_world::registry::BlockStateId)> = None;
+                let facts = self.res.facts();
+                'scan: for dist in 2i32..=5 {
+                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let sx = pos[0] + dx * dist;
+                        let sy = pos[1];
+                        let sz = pos[2] + dz * dist;
+                        let st = self.world.block(sx, sy, sz);
+                        let nm = &*facts.get(st).name;
+                        if matches!(
+                            nm,
+                            "minecraft:iron_block"
+                                | "minecraft:raw_iron_block"
+                                | "minecraft:copper_block"
+                                | "alexscaves:block_of_scarlet_neodymium"
+                                | "alexscaves:block_of_azure_neodymium"
+                                | "alexscaves:scrap_metal"
+                        ) {
+                            let step = if pull { -1 } else { 1 };
+                            let tx = sx + dx * step;
+                            let tz = sz + dz * step;
+                            if facts.is_air(self.world.block(tx, sy, tz)) {
+                                candidate = Some(([sx, sy, sz], [tx, sy, tz], st));
+                                break 'scan;
+                            }
+                        }
+                    }
+                }
+                if let Some((src_p, dst_p, st)) = candidate
+                    && let Some(air) = self.pack.assets.registry.default_state("minecraft:air")
+                {
+                    self.with_level(|b, level, ticks| {
+                        use horizon_core::position::BlockPos;
+                        b.set_block(level, ticks, BlockPos::new(src_p[0], src_p[1], src_p[2]), air, 3);
+                        b.set_block(level, ticks, BlockPos::new(dst_p[0], dst_p[1], dst_p[2]), st, 3);
+                    });
+                    moved = true;
+                }
+                self.spawn_mob_particles(ParticleType::Crit, at, 0.7, if moved { 18 } else { 8 });
+                self.emit_sound("alexscaves:magnetron_roll", at, 0.9, if pull { 0.85 } else { 1.25 });
                 self.swing_arm();
                 true
             }
@@ -1039,9 +1097,10 @@ impl Game<'_> {
                 let held = self.held().cloned();
                 let e_lvl = |k: &str| held.as_ref().map_or(0, |s| s.enchantment_level(k));
                 let dark_nock = e_lvl("alexscaves:dark_nock") + e_lvl("alexscaves:relentless_darkness");
-                let volley = e_lvl("alexscaves:precise_volley") + e_lvl("alexscaves:twilight_perfection");
+                let volley = e_lvl("alexscaves:precise_volley") + e_lvl("alexscaves:twilight_perfection") + e_lvl("alexscaves:targeted_ricochet");
                 let sea_e = e_lvl("alexscaves:soak_seeking") + e_lvl("alexscaves:enveloping_bubble") + e_lvl("alexscaves:triple_splash") + e_lvl("alexscaves:bouncing_bolt") + e_lvl("alexscaves:seapairing");
-                let sugar_e = e_lvl("alexscaves:humungous_hex") + e_lvl("alexscaves:multiple_mint") + e_lvl("alexscaves:spell_lasting") + e_lvl("alexscaves:peppermint_punting") + e_lvl("alexscaves:crystallization");
+                let sugar_e = e_lvl("alexscaves:humungous_hex") + e_lvl("alexscaves:multiple_mint") + e_lvl("alexscaves:spell_lasting") + e_lvl("alexscaves:peppermint_punting") + e_lvl("alexscaves:crystallization") + e_lvl("alexscaves:seekcandy");
+                let ricochet = e_lvl("alexscaves:targeted_ricochet");
                 let dagger_e = e_lvl("alexscaves:double_stab") + e_lvl("alexscaves:impending_stab") + e_lvl("alexscaves:sated_blade") + e_lvl("alexscaves:detonating_death");
                 self.alexscaves.item_cooldown = 14;
                 let (base_dmg, base_r, ptype, snd) = match item_id {
@@ -1072,8 +1131,24 @@ impl Game<'_> {
                 }
                 let source = self.attack_source(impact);
                 let hit_count = hits.len();
-                for idx in hits {
+                for &idx in &hits {
                     let _ = self.hurt_by_player(idx, base_dmg, source);
+                }
+                // `alexscaves:targeted_ricochet`: chains a secondary bolt to a nearby hostile within 8 blocks
+                if ricochet > 0 && let Some(&first_idx) = hits.first() {
+                    let first_pos = self.mobs[first_idx].position;
+                    let bounce = self.mobs.iter().enumerate().find_map(|(i, m)| {
+                        if hits.contains(&i) || !m.alive() || m.removed || m.extra.tame {
+                            return None;
+                        }
+                        let d2 = (m.position.x - first_pos.x).powi(2) + (m.position.z - first_pos.z).powi(2);
+                        (d2 <= 64.0).then_some(i)
+                    });
+                    if let Some(bidx) = bounce {
+                        let bp = [self.mobs[bidx].position.x, self.mobs[bidx].position.y + 0.8, self.mobs[bidx].position.z];
+                        let _ = self.hurt_by_player(bidx, base_dmg * (0.65 + 0.15 * ricochet as f32), source);
+                        self.spawn_mob_particles(ptype, bp, 0.35, 10);
+                    }
                 }
                 if item_id == "alexscaves:desolate_dagger" && e_lvl("alexscaves:sated_blade") > 0 && hit_count > 0
                     && let Some(p) = self.player.as_mut()

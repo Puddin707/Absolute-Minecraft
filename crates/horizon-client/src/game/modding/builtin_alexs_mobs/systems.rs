@@ -19,7 +19,9 @@ use horizon_client::effects::EffectInstance;
 /// Applies per-tick gameplay behavior for Alex's Mobs potion effects AND Pack 2–4 armor passives.
 pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
     let gt = game.world.game_time;
-    if game.potions.effects.get("alexsmobs:poison_resistance").is_some() {
+    if game.potions.effects.get("alexsmobs:poison_resistance").is_some()
+        || game.potions.effects.get("alexsmobs:long_poison_resistance").is_some()
+    {
         game.potions.effects.list.retain(|e| e.id != "minecraft:poison" && e.id != "poison");
     }
 
@@ -40,9 +42,108 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
     let (head, chest, legs, feet) = (head.as_str(), chest.as_str(), legs.as_str(), feet.as_str());
 
     let has_clinging = game.potions.effects.get("alexsmobs:clinging").is_some()
+        || game.potions.effects.get("alexsmobs:long_clinging").is_some()
         || legs == "alexsmobs:centipede_leggings";
-    let has_lava_vision = game.potions.effects.get("alexsmobs:lava_vision").is_some();
+    let has_lava_vision = game.potions.effects.get("alexsmobs:lava_vision").is_some()
+        || game.potions.effects.get("alexsmobs:long_lava_vision").is_some();
     let has_fleet = game.potions.effects.get("alexsmobs:fleet_footed").is_some();
+    let has_bug_pheromones = game.potions.effects.get("alexsmobs:bug_pheromones").is_some()
+        || game.potions.effects.get("alexsmobs:long_bug_pheromones").is_some();
+    let has_kb_res = game.potions.effects.get("alexsmobs:knockback_resistance").is_some()
+        || game.potions.effects.get("alexsmobs:long_knockback_resistance").is_some()
+        || game.potions.effects.get("alexsmobs:strong_knockback_resistance").is_some();
+    let has_soulsteal = game.potions.effects.get("alexsmobs:soulsteal").is_some()
+        || game.potions.effects.get("alexsmobs:long_soulsteal").is_some()
+        || game.potions.effects.get("alexsmobs:strong_soulsteal").is_some();
+    let has_speed_iii = game.potions.effects.get("alexsmobs:speed_iii").is_some();
+
+    // `bug_pheromones`: pacifies nearby arthropods (`spider`, `cave_spider`, `silverfish`, `centipede_head`, `crimson_mosquito`, `tarantula_hawk`)
+    if has_bug_pheromones && gt % 12 == 0 {
+        for m in &mut game.mobs {
+            if !m.alive() || m.removed {
+                continue;
+            }
+            if matches!(
+                m.kind.id.as_str(),
+                "minecraft:spider"
+                    | "minecraft:cave_spider"
+                    | "minecraft:silverfish"
+                    | "minecraft:endermite"
+                    | "alexsmobs:crimson_mosquito"
+                    | "alexsmobs:centipede_head"
+                    | "alexsmobs:tarantula_hawk"
+                    | "alexsmobs:leafcutter_ant"
+            ) && m.ai.target == Some(horizon_client::mobs::Who::Player)
+            {
+                m.ai.target = None;
+            }
+        }
+    }
+    // `knockback_resistance`: damps involuntary horizontal knockback impulses while hurt
+    if has_kb_res && let Some(p) = game.player.as_mut() && p.health.hurt.hurt_time > 0 {
+        let damp = if game.potions.effects.get("alexsmobs:strong_knockback_resistance").is_some() { 0.35 } else { 0.6 };
+        p.velocity.x *= damp;
+        p.velocity.z *= damp;
+    }
+    // `soulsteal`: siphons soul vitality from nearby hostile mobs within 5 blocks
+    if has_soulsteal && gt % 25 == 0 {
+        let strong = game.potions.effects.get("alexsmobs:strong_soulsteal").is_some();
+        let steal_dmg = if strong { 3.5 } else { 2.0 };
+        let mut drained: Option<(usize, [f64; 3])> = None;
+        for (i, m) in game.mobs.iter().enumerate() {
+            if m.alive() && !m.removed && !m.extra.tame && m.kind.category == "monster" {
+                let d2 = (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2);
+                if d2 <= 25.0 {
+                    drained = Some((i, [m.position.x, m.position.y + 0.8, m.position.z]));
+                    break;
+                }
+            }
+        }
+        if let Some((idx, at)) = drained {
+            let src = game.attack_source([ppos.x, ppos.y + 1.0, ppos.z]);
+            let _ = game.hurt_by_player(idx, steal_dmg, src);
+            if let Some(p) = game.player.as_mut() {
+                let _ = p.set_health((p.health.health() + steal_dmg * 0.5).min(20.0), false);
+            }
+            game.spawn_mob_particles(ParticleType::Soul, at, 0.35, 6);
+        }
+    }
+    if has_speed_iii && gt % 15 == 0 {
+        game.potions.effects.add(EffectInstance::new("speed", 60, 2));
+    }
+
+    // Periodic ambient world ticks for nearby Alex's Mobs block entities (`capsid_te`,
+    // `leafcutter_anthill_te`, `terrapin_egg_te`, `void_worm_beak_te`)
+    if gt % 40 == 0 {
+        let bx = ppos.x.floor() as i32;
+        let by = ppos.y.floor() as i32;
+        let bz = ppos.z.floor() as i32;
+        let mut te_fx: Vec<(ParticleType, [f64; 3], usize)> = Vec::new();
+        {
+            let facts = game.res.facts();
+            for dx in -5i32..=5 {
+                for dy in -2i32..=2 {
+                    for dz in -5i32..=5 {
+                        let b = game.world.block(bx + dx, by + dy, bz + dz);
+                        if facts.is_air(b) {
+                            continue;
+                        }
+                        let pt = [(bx + dx) as f64 + 0.5, (by + dy) as f64 + 0.7, (bz + dz) as f64 + 0.5];
+                        match &*facts.get(b).name {
+                            "alexsmobs:capsid" => te_fx.push((ParticleType::Portal, pt, 3)),
+                            "alexsmobs:leafcutter_anthill" => te_fx.push((ParticleType::HappyVillager, pt, 2)),
+                            "alexsmobs:terrapin_egg" => te_fx.push((ParticleType::Splash, pt, 2)),
+                            "alexsmobs:void_worm_beak" => te_fx.push((ParticleType::Portal, pt, 4)),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        for (ptype, pt, cnt) in te_fx.into_iter().take(6) {
+            game.spawn_mob_particles(ptype, pt, 0.35, cnt);
+        }
+    }
 
     // Real Straddleboard enchantments (`lavawax`, `serpentfriend`, `board_return`) when holding/riding
     let held_stack = game.inventory[game.selected].as_ref();
@@ -766,28 +867,42 @@ impl Game<'_> {
                 true
             }
             "alexsmobs:transmutation_table" => {
-                if !item_id.is_empty() {
-                    const TRANSMUTES: &[&str] = &[
-                        "alexsmobs:mimicream",
-                        "alexsmobs:ambergris",
-                        "alexsmobs:straddlite",
-                        "alexsmobs:soul_heart",
-                        "alexsmobs:echolocator",
-                        "alexsmobs:void_worm_eye",
-                    ];
-                    let pick = TRANSMUTES[(self.world.game_time.unsigned_abs() as usize) % TRANSMUTES.len()];
-                    if !self.creative {
-                        self.consume_held();
-                    }
-                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(pick, 1)) {
-                        self.spawn_item(rest, at, [0.0, 0.25, 0.0], 10);
-                    }
-                    self.spawn_mob_particles(ParticleType::Enchant, at, 0.8, 28);
-                    self.emit_sound("alexsmobs:transmute_item", at, 1.0, 1.0);
-                    self.swing_arm();
-                    return true;
+                // Opens the real interactive `MenuTransmutationTable` 3-choice transmutation screen!
+                self.alexs_mobs.transmutation_table_pos = Some(pos);
+                if self.screen == crate::game::Screen::Playing {
+                    self.set_screen(crate::game::Screen::Inventory);
                 }
-                false
+                self.emit_sound("alexsmobs:transmute_item", at, 0.85, 1.05);
+                self.swing_arm();
+                true
+            }
+            "minecraft:end_portal_frame" if item_id == "alexsmobs:mysterious_worm" => {
+                // `end_portal_frame` POI: casting a Mysterious Worm into an End Portal Frame summons Void Worm!
+                if !self.creative {
+                    self.consume_held();
+                }
+                let _ = self.spawn_alexs_mob_at(
+                    "alexsmobs:void_worm",
+                    Vec3::new(at[0], at[1] + 2.5, at[2]),
+                    false,
+                );
+                self.spawn_mob_particles(ParticleType::Portal, at, 1.4, 36);
+                self.emit_sound("alexsmobs:void_portal_open", at, 1.4, 0.85);
+                self.swing_arm();
+                true
+            }
+            "minecraft:beacon" if item_id == "alexsmobs:void_worm_eye" => {
+                // `am_beacon` POI: channeling Void Worm Eye at a Beacon grants apex predator blessings
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.potions.effects.add(EffectInstance::new("alexsmobs:orcas_might", 1800, 0));
+                self.potions.effects.add(EffectInstance::new("alexsmobs:tigers_blessing", 1800, 0));
+                self.potions.effects.add(EffectInstance::new("alexsmobs:sunbird_blessing", 1800, 0));
+                self.spawn_mob_particles(ParticleType::Enchant, at, 1.1, 32);
+                self.emit_sound("alexsmobs:transmute_item", at, 1.1, 1.1);
+                self.swing_arm();
+                true
             }
             "alexsmobs:sculk_boomer" => {
                 self.archies_dinosaurs.shockwaves.push(crate::game::builtin_archies_dinosaurs::EcAdShockwave {
@@ -862,5 +977,117 @@ impl Game<'_> {
             }
             _ => false,
         }
+    }
+
+    fn transmutation_offers(seed: usize) -> [&'static str; 3] {
+        const POOL: &[&str] = &[
+            "alexsmobs:mimicream",
+            "alexsmobs:ambergris",
+            "alexsmobs:straddlite",
+            "alexsmobs:soul_heart",
+            "alexsmobs:echolocator",
+            "alexsmobs:void_worm_eye",
+            "alexsmobs:elastic_tendon",
+            "alexsmobs:tarantula_hawk_wing_fragment",
+            "alexsmobs:bone_serpent_tooth",
+        ];
+        [
+            POOL[seed % POOL.len()],
+            POOL[(seed + 3) % POOL.len()],
+            POOL[(seed + 6) % POOL.len()],
+        ]
+    }
+
+    fn transmutation_ui_rect(&self, batch: &horizon_client::hud::HudBatch) -> Option<[f32; 4]> {
+        self.alexs_mobs.transmutation_table_pos?;
+        let w = 232.0_f32.min(batch.width - 16.0);
+        let h = 128.0_f32.min(batch.height - 16.0);
+        let x = ((batch.width - w) * 0.5).floor();
+        let y = ((batch.height - h) * 0.5).floor();
+        Some([x, y, w, h])
+    }
+
+    /// Renders the interactive `MenuTransmutationTable` 3-choice transmutation overlay.
+    pub(crate) fn draw_alexsmobs_transmutation_ui(&mut self, batch: &mut horizon_client::hud::HudBatch) {
+        let Some(pos) = self.alexs_mobs.transmutation_table_pos else {
+            return;
+        };
+        let Some(rect) = self.transmutation_ui_rect(batch) else {
+            return;
+        };
+        use horizon_client::hud::rgba;
+        let atlas = &self.gui.atlas;
+        let seed = ((pos[0].wrapping_mul(31) ^ pos[2].wrapping_mul(17)) as usize)
+            .wrapping_add((self.world.game_time.unsigned_abs() / 600) as usize);
+        let offers = Self::transmutation_offers(seed);
+        let held_name = self.held().map(|s| {
+            let k = format!("item.{}", s.item.replace(':', "."));
+            let tr = horizon_client::lang::get(&k);
+            if tr.is_empty() || tr == k { s.item.to_string() } else { tr }
+        });
+
+        batch.fill(atlas, 0.0, 0.0, batch.width, batch.height, rgba(0, 0, 0, 120));
+        batch.fill(atlas, rect[0] - 2.0, rect[1] - 2.0, rect[2] + 4.0, rect[3] + 4.0, rgba(72, 46, 98, 255));
+        batch.fill(atlas, rect[0], rect[1], rect[2], rect[3], rgba(34, 24, 48, 245));
+
+        let title = horizon_client::lang::get("block.alexsmobs.transmutation_table");
+        batch.text(atlas, &title, rect[0] + 10.0, rect[1] + 8.0, rgba(226, 206, 255, 255), true);
+
+        let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
+        let close_hov = super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect);
+        batch.fill(atlas, close_rect[0], close_rect[1], close_rect[2], close_rect[3], if close_hov { rgba(190, 60, 60, 255) } else { rgba(130, 48, 56, 255) });
+        batch.text(atlas, "X", close_rect[0] + 3.5, close_rect[1] + 2.5, rgba(255, 255, 255, 255), false);
+
+        if let Some(hn) = held_name {
+            batch.text(atlas, &format!("→ {hn}"), rect[0] + 10.0, rect[1] + 24.0, rgba(178, 232, 204, 255), false);
+        }
+        for (i, offer_id) in offers.iter().enumerate() {
+            let row = [rect[0] + 10.0, rect[1] + 42.0 + i as f32 * 26.0, rect[2] - 20.0, 22.0];
+            let hov = super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row);
+            batch.fill(atlas, row[0], row[1], row[2], row[3], if hov { rgba(98, 66, 138, 255) } else { rgba(60, 42, 86, 255) });
+            let k = format!("item.{}", offer_id.replace(':', "."));
+            let tr = horizon_client::lang::get(&k);
+            let label = if tr.is_empty() || tr == k { (*offer_id).to_owned() } else { tr };
+            batch.text(atlas, &label, row[0] + 8.0, row[1] + 7.0, rgba(242, 236, 255, 255), false);
+        }
+    }
+
+    /// Handles mouse clicks in `MenuTransmutationTable`: transmutes held item into the selected offer.
+    pub(crate) fn try_click_alexsmobs_transmutation_ui(&mut self, batch: &horizon_client::hud::HudBatch) -> bool {
+        let Some(pos) = self.alexs_mobs.transmutation_table_pos else {
+            return false;
+        };
+        let Some(rect) = self.transmutation_ui_rect(batch) else {
+            return false;
+        };
+        let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
+        if super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect)
+            || !super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, rect)
+        {
+            self.alexs_mobs.transmutation_table_pos = None;
+            return true;
+        }
+        let seed = ((pos[0].wrapping_mul(31) ^ pos[2].wrapping_mul(17)) as usize)
+            .wrapping_add((self.world.game_time.unsigned_abs() / 600) as usize);
+        let offers = Self::transmutation_offers(seed);
+        let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.8, pos[2] as f64 + 0.5];
+        for (i, offer_id) in offers.iter().enumerate() {
+            let row = [rect[0] + 10.0, rect[1] + 42.0 + i as f32 * 26.0, rect[2] - 20.0, 22.0];
+            if super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row) {
+                if self.held().is_some() || self.creative {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(offer_id, 1)) {
+                        self.spawn_item(rest, at, [0.0, 0.25, 0.0], 10);
+                    }
+                    self.spawn_mob_particles(ParticleType::Enchant, at, 0.85, 28);
+                    self.emit_sound("alexsmobs:transmute_item", at, 1.0, 1.0);
+                    self.alexs_mobs.transmutation_table_pos = None;
+                }
+                return true;
+            }
+        }
+        true
     }
 }

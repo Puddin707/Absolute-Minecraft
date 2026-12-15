@@ -589,10 +589,10 @@ def _verify_shader_vfx_in_rust(
         elif kind == "post_process":
             stem = Path(item.get("params") or tgt).stem.lower()
             has_asset = any(("post_effect/" in a or "shaders/post/" in a or "shaders/program/" in a) and (stem in a or tgt in a) for a in h_assets_set)
-            has_rust = _has_api_near_target(r"\b(?:post_chain|post_effect|polytone_post|pack_post)\b", toks, radius=750)
+            has_rust = _has_api_near_target(r"\b(?:post_chain|post_effect|polytone_post|pack_post|vfx_post|screenposteffect)\b", toks, radius=750)
             if has_asset or has_rust:
                 status = "pass"
-                note = "Đã có post-effect / shader chain tương ứng."
+                note = "Đã có post-effect / WGSL shader pass tương ứng."
             else:
                 status = "missing"
                 note = "Chưa port Post-Process shader (`post_effect/*.json` hoặc WGSL pass)."

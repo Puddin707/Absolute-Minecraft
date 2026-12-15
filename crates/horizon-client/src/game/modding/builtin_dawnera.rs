@@ -4,21 +4,27 @@
 //! dino taming/saddling/armoring/riding, and camera shakes.
 
 use super::*;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct TDEClientConfig {
     pub enable_camera_shake: bool,
+    pub camera_shake_scale: f32,
 }
 
 impl Default for TDEClientConfig {
     fn default() -> Self {
         Self {
             enable_camera_shake: true,
+            camera_shake_scale: 1.0,
         }
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct TDECommonConfig {
     pub bleeding_damage_per_tick: f32,
     pub fracture_speed_penalty: f32,
@@ -33,10 +39,22 @@ impl Default for TDECommonConfig {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+/// JSON-backed Dawn Era configuration mirroring Java `JsonModConfig` (`config/dawnera.json`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct TDEConfig {
     pub client: TDEClientConfig,
     pub common: TDECommonConfig,
+}
+
+impl TDEConfig {
+    pub(crate) fn load_json_mod_config(game_dir: &Path) -> Self {
+        let path = game_dir.join("config").join("dawnera.json");
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
 }
 
 /// Active thrown `dawnera:diplorang` returning boomerang (supports `air_cutter`, `devoted`, `penetration`).
@@ -92,6 +110,7 @@ pub(crate) const EFFECT_FRACTURE: &str = "dawnera:fracture";
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DawnEraState {
     pub config: TDEConfig,
+    pub config_loaded: bool,
     pub radial_menu: TDERadialMenu,
     pub shake_controller: ShakeController,
     pub bleeding_ticks: u32,
@@ -199,8 +218,31 @@ fn dawnera_tr(key: &str) -> String {
 }
 
 impl Game<'_> {
+    /// Mirrors Java `ClientEventListener` camera shake handler: applies distance-attenuated
+    /// `ShakeController` impulses scaled by `TDEClientConfig.camera_shake_scale`.
+    pub(in crate::game) fn trigger_dawnera_camera_shake(
+        &mut self,
+        at: [f64; 3],
+        power: f32,
+        ticks: u32,
+    ) {
+        if !self.dawnera.config.client.enable_camera_shake || power <= 0.01 {
+            return;
+        }
+        let scaled = power * self.dawnera.config.client.camera_shake_scale.clamp(0.0, 2.5);
+        self.dawnera.shake_controller.shake(scaled, ticks);
+        self.shake_ec_ad_step(at, scaled);
+    }
+
     /// Ticks The Dawn Era creatures, active `diplorang` boomerangs, real status effects, and giant footstep camera shakes.
     pub(crate) fn tick_dawnera(&mut self) {
+        if !self.dawnera.config_loaded {
+            self.dawnera.config_loaded = true;
+            let root = self.world_save_root();
+            if !root.as_os_str().is_empty() {
+                self.dawnera.config = TDEConfig::load_json_mod_config(&root);
+            }
+        }
         let shake = self.dawnera.shake_controller.tick();
         if shake > 0.01 && self.dawnera.config.client.enable_camera_shake {
             let ppos = self
@@ -602,11 +644,8 @@ impl Game<'_> {
             }
         }
         for (at, radius, strength) in roar_shakes {
-            if self.dawnera.config.client.enable_camera_shake {
-                let power = strength * (radius * 0.25);
-                self.dawnera.shake_controller.shake(power, 10);
-                self.shake_ec_ad_step(at, power);
-            }
+            let power = strength * (radius * 0.25);
+            self.trigger_dawnera_camera_shake(at, power, 10);
         }
         for (snd, at, vol, pitch) in dino_sounds {
             self.emit_sound(snd, at, vol, pitch);
@@ -1266,8 +1305,7 @@ pub(in crate::game) fn handle_dawnera_ability_packet(
     for vi in victims {
         let _ = game.hurt_by_player(vi, 9.0, src);
     }
-    game.dawnera.shake_controller.shake(1.8, 12);
-    game.shake_ec_ad_step(at, 1.8);
+    game.trigger_dawnera_camera_shake(at, 1.8, 12);
     game.emit_sound(roar_snd, at, 1.4, 0.95);
     game.spawn_mob_particles(horizon_client::particles::ParticleType::Crit, at, 1.2, 24);
 }

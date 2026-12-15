@@ -25,6 +25,7 @@ pub struct ScreenPostEffect {
     pub darkness_incarnate: f32,
     pub deepsight: f32,
     pub sepia: f32,
+    pub fieldguide_scan: f32,
     pub time_sec: f32,
 }
 
@@ -36,6 +37,7 @@ impl ScreenPostEffect {
             || self.darkness_incarnate > 0.005
             || self.deepsight > 0.005
             || self.sepia > 0.005
+            || self.fieldguide_scan > 0.005
     }
 }
 
@@ -627,7 +629,7 @@ impl VfxPost {
                 screen_fx2: [
                     screen_fx.sepia.clamp(0.0, 1.0),
                     screen_fx.time_sec,
-                    0.0,
+                    screen_fx.fieldguide_scan.clamp(0.0, 1.0),
                     0.0,
                 ],
             };

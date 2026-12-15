@@ -513,6 +513,17 @@ impl Game<'_> {
             self.emit_sound(snd, at, vol, pitch);
         }
         for (dmg, at, dtype, eff) in player_hits {
+            let (bypasses_cooldown, is_explosion, is_fire, _is_projectile, _no_impact) =
+                super::builtin_alexscaves::systems::alexscaves_damage_tags(dtype);
+            if bypasses_cooldown && let Some(p) = self.player.as_mut() {
+                p.health.hurt.hurt_time = p.health.hurt.hurt_time.min(2);
+            }
+            if is_fire && !self.creative && let Some(p) = self.player.as_mut() {
+                p.fire_ticks = p.fire_ticks.max(60);
+            }
+            if is_explosion {
+                self.tick_alexscaves_camera_shake(at, 1.2);
+            }
             self.mob_hits_player(dmg, at, dtype);
             if let Some((ename, dur)) = eff {
                 self.potions.effects.add(horizon_client::effects::EffectInstance::new(ename, dur, 0));

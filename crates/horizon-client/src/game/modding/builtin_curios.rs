@@ -1000,6 +1000,7 @@ impl Game<'_> {
                 && self.relics.ui.open_item.is_none()
                 && self.field_guide.book_ui.is_none()
                 && self.dawnera.dino_inv_mob_id.is_none()
+                && self.alexs_mobs.transmutation_table_pos.is_none()
             {
                 let label = tr_curios("curios.toggle", "Curios");
                 self.draw_tooltip_lines(
@@ -1012,6 +1013,7 @@ impl Game<'_> {
             self.draw_relic_ui(batch);
             self.draw_field_guide_ui(batch);
             self.draw_dawnera_dino_inventory(batch);
+            self.draw_alexsmobs_transmutation_ui(batch);
             return;
         };
 
@@ -1404,9 +1406,13 @@ impl Game<'_> {
         self.draw_relic_ui(batch);
         self.draw_field_guide_ui(batch);
         self.draw_dawnera_dino_inventory(batch);
+        self.draw_alexsmobs_transmutation_ui(batch);
     }
 
     pub(crate) fn try_click_curios(&mut self, batch: &HudBatch, right_click: bool) -> bool {
+        if self.try_click_alexsmobs_transmutation_ui(batch) {
+            return true;
+        }
         if self.try_click_dawnera_dino_inventory(batch) {
             return true;
         }
