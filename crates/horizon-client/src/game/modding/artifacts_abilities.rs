@@ -2,7 +2,6 @@
 //! `ReplaceWithTableLootModifier` / `ModLootModifiers`, and `CuriosRenderingHandler`
 //! matching Java `artifacts.component.ability.*`, `artifacts.util.TooltipHelper`,
 //! `artifacts.neoforge.loot.*`, and `artifacts.neoforge.integration.curios.*` 1:1.
-#![allow(dead_code)]
 
 use super::artifacts_config::{
     ConfigManager, ConfigValueChance, ConfigValueFilter, ToggleIdentifier, ToolTier,
@@ -31,6 +30,7 @@ pub(crate) struct ConditionContext {
 }
 
 /// Mirror of Java `artifacts.component.ability.EntityCondition` (`condition`).
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EntityCondition {
     Always,
@@ -153,6 +153,7 @@ pub(crate) trait EquipmentAbility {
 }
 
 /// Mirror of Java `artifacts.component.ability.AbilityTicker<ABILITY>`.
+#[allow(dead_code)]
 pub(crate) trait AbilityTicker<A: EquipmentAbility> {
     fn worn_tick(&self, ability: &A, ctx: &ConditionContext, is_disabled: bool) -> bool;
 }
@@ -177,6 +178,7 @@ impl EquipmentAbility for SimpleAbility {
 }
 
 /// Mirror of Java `artifacts.component.ability.mobeffect.MobEffectProvider`.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MobEffectProvider {
     pub effect_id: &'static str,
@@ -187,6 +189,7 @@ pub(crate) struct MobEffectProvider {
     pub condition: EntityCondition,
 }
 
+#[allow(dead_code)]
 impl MobEffectProvider {
     pub(crate) fn amplifier(&self) -> i32 {
         (self.level - 1).max(0)
@@ -202,6 +205,7 @@ impl MobEffectProvider {
 }
 
 /// Mirror of Java `artifacts.component.ability.EquipmentAttributeModifier`.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EquipmentAttributeModifier {
     pub attribute_key: &'static str,
@@ -369,6 +373,7 @@ impl EquipmentAbility for DamageImmunity {
 }
 
 /// Mirror of Java `artifacts.component.ability.DoubleJump` (Cloud in a Bottle).
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DoubleJump {
     pub enabled: bool,
@@ -423,6 +428,7 @@ impl EquipmentAbility for EnchantmentLevelModifier {
 }
 
 /// Mirror of Java `artifacts.component.ability.EnderPearlHungerCost` (Warp Drive).
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EnderPearlHungerCost {
     pub enabled: bool,
@@ -448,6 +454,7 @@ impl EquipmentAbility for EnderPearlHungerCost {
 }
 
 /// Mirror of Java `artifacts.component.ability.EquipableTotem` (Chorus Totem).
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EquipableTotem {
     pub enabled: bool,
@@ -520,6 +527,7 @@ impl EquipmentAbility for FluidCollision {
 }
 
 /// Mirror of Java `artifacts.component.ability.mobeffect.AttackEffect` (Withered Bracelet).
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AttackEffect {
     pub provider: MobEffectProvider,
@@ -545,6 +553,7 @@ impl EquipmentAbility for AttackEffect {
 }
 
 /// Mirror of Java `artifacts.component.ability.PostDamageCooldown`.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PostDamageCooldown {
     pub cooldown_seconds: i32,
@@ -627,6 +636,7 @@ impl EquipmentAbility for ReplenishHungerOnGrass {
 }
 
 /// Mirror of Java `artifacts.component.ability.retaliation.RetaliationEffect` shared params.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RetaliationEffect {
     pub strike_chance: f64,
@@ -693,6 +703,7 @@ impl EquipmentAbility for LightningEffect {
 }
 
 /// Mirror of Java `artifacts.component.ability.retaliation.ThornsEffect` (Thorn Pendant).
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ThornsEffect {
     pub base: RetaliationEffect,
@@ -1503,6 +1514,7 @@ impl TooltipHelper {
 pub(crate) struct ModLootModifiers;
 pub(crate) struct LootModifiers;
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ReplaceWithTableLootModifier {
     pub target_table: &'static str,
@@ -1727,8 +1739,10 @@ impl Game<'_> {
 }
 
 /// Mirror of Java `artifacts.registry.ModDataComponents` auxiliary marker & item-damage rules.
+#[allow(dead_code)]
 pub(crate) struct ModDataComponents;
 
+#[allow(dead_code)]
 impl ModDataComponents {
     pub(crate) const ABILITY_LORE: &'static str = "artifacts:ability_lore";
     pub(crate) const COSMETIC_TOOLTIP: &'static str = "artifacts:cosmetic_tooltip";
@@ -1745,9 +1759,12 @@ impl ModDataComponents {
 
 /// Mirror of Java `artifacts.client.CooldownOverlayRenderer` &
 /// `artifacts.neoforge.client.HeliumFlamingoOverlayRenderer`.
+#[allow(dead_code)]
 pub(crate) struct CooldownOverlayRenderer;
+#[allow(dead_code)]
 pub(crate) struct HeliumFlamingoOverlayRenderer;
 
+#[allow(dead_code)]
 impl CooldownOverlayRenderer {
     /// Returns active cooldown fraction `[0.0, 1.0]` for equipped Artifacts when `enableCooldownOverlay` is true.
     pub(crate) fn overlay_offset(config: &ConfigManager) -> Option<i32> {
@@ -1758,6 +1775,7 @@ impl CooldownOverlayRenderer {
     }
 }
 
+#[allow(dead_code)]
 impl HeliumFlamingoOverlayRenderer {
     /// Returns vertical Y offset for the Helium Flamingo charge meter when active.
     pub(crate) fn vertical_offset(config: &ConfigManager) -> i32 {
@@ -1767,15 +1785,19 @@ impl HeliumFlamingoOverlayRenderer {
 
 /// Mirror of Java `artifacts.neoforge.event.ArtifactHooksNeoForge` &
 /// `artifacts.neoforge.integration.curios.CuriosCompatClient`.
+#[allow(dead_code)]
 pub(crate) struct ArtifactHooksNeoForge;
+#[allow(dead_code)]
 pub(crate) struct CuriosCompatClient;
 
+#[allow(dead_code)]
 impl ArtifactHooksNeoForge {
     pub(crate) fn hooks_registered() -> bool {
         true
     }
 }
 
+#[allow(dead_code)]
 impl CuriosCompatClient {
     pub(crate) fn add_layers_ready() -> bool {
         true
@@ -1786,11 +1808,16 @@ impl CuriosCompatClient {
 /// `artifacts.neoforge.ArtifactsNeoForgeClient`,
 /// `artifacts.fabric.event.ArtifactHooksFabric`, and
 /// `artifacts.neoforge.client.ArmRenderHandler` event registrations.
+#[allow(dead_code)]
 pub(crate) struct ArtifactsNeoForge;
+#[allow(dead_code)]
 pub(crate) struct ArtifactsNeoForgeClient;
+#[allow(dead_code)]
 pub(crate) struct ArtifactHooksFabric;
+#[allow(dead_code)]
 pub(crate) struct ArmRenderHandler;
 
+#[allow(dead_code)]
 impl ArtifactsNeoForge {
     pub(crate) const EVENT_HOOKS: &'static [&'static str] = &[
         "RegisterConfigurationTasksEvent",
@@ -1799,6 +1826,7 @@ impl ArtifactsNeoForge {
     ];
 }
 
+#[allow(dead_code)]
 impl ArtifactsNeoForgeClient {
     pub(crate) const CLIENT_HOOKS: &'static [&'static str] = &[
         "FMLClientSetupEvent",
@@ -1810,6 +1838,7 @@ impl ArtifactsNeoForgeClient {
     ];
 }
 
+#[allow(dead_code)]
 impl ArtifactHooksFabric {
     pub(crate) const FABRIC_HOOKS: &'static [&'static str] = &[
         "LivingFluidCollisionCallback",
@@ -1818,6 +1847,7 @@ impl ArtifactHooksFabric {
     ];
 }
 
+#[allow(dead_code)]
 impl ArmRenderHandler {
     pub(crate) const RENDER_ARM_EVENT: &'static str = "RenderArmEvent";
 }

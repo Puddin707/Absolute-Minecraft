@@ -1,5 +1,6 @@
-//! Subterranean cave biome worldgen, deterministic biome locator (for `alexscaves:cave_map`),
-//! and subterranean biome fog/atmosphere sampling for all 6 Alex's Caves biomes:
+//! Multi-chunk (`3×3` chunks = `48×48` blocks wide × `22` blocks tall) subterranean cave biome
+//! worldgen, deterministic biome locator (for `alexscaves:cave_map`), and smooth subterranean fog
+//! sampling for all 6 Alex's Caves biomes:
 //! - Magnetic Caves (`alexscaves:magnetic_caves`)
 //! - Primordial Caves (`alexscaves:primordial_caves`)
 //! - Toxic Caves (`alexscaves:toxic_caves`)
@@ -10,8 +11,10 @@
 use super::*;
 use horizon_core::position::BlockPos;
 
-/// Size of one cave-biome region in chunks (`16x16` chunks = `256x256` blocks).
+/// Size of one cave-biome region in chunks (`16×16` chunks = `256×256` blocks).
 const REGION_CHUNKS: i32 = 16;
+/// Half-span of each multi-chunk cave biome cavern in chunks (`-1..=1` -> `3×3` chunks = `48×48` blocks).
+const CAVERN_CHUNK_RADIUS: i32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CaveBiomeKind {
@@ -66,7 +69,7 @@ fn splitmix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// Deterministic pocket `(kind, (chunk_x, chunk_z), center_y)` for region `(rx, rz)`.
+/// Deterministic center `(kind, (chunk_x, chunk_z), center_y)` for region `(rx, rz)`.
 pub(crate) fn region_cave_pocket(seed: i64, rx: i32, rz: i32) -> (CaveBiomeKind, (i32, i32), i32) {
     let h = splitmix64(
         (rx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -79,17 +82,17 @@ pub(crate) fn region_cave_pocket(seed: i64, rx: i32, rz: i32) -> (CaveBiomeKind,
     let cx = rx * REGION_CHUNKS + ox;
     let cz = rz * REGION_CHUNKS + oz;
     let cy = match kind {
-        CaveBiomeKind::MagneticCaves => -28 + (((h >> 24) % 18) as i32),
-        CaveBiomeKind::PrimordialCaves => -22 + (((h >> 24) % 22) as i32),
-        CaveBiomeKind::ToxicCaves => -38 + (((h >> 24) % 20) as i32),
-        CaveBiomeKind::AbyssalChasm => -34 + (((h >> 24) % 18) as i32),
-        CaveBiomeKind::ForlornHollows => -36 + (((h >> 24) % 20) as i32),
-        CaveBiomeKind::CandyCavity => -20 + (((h >> 24) % 22) as i32),
+        CaveBiomeKind::MagneticCaves => -26 + (((h >> 24) % 16) as i32),
+        CaveBiomeKind::PrimordialCaves => -20 + (((h >> 24) % 18) as i32),
+        CaveBiomeKind::ToxicCaves => -34 + (((h >> 24) % 16) as i32),
+        CaveBiomeKind::AbyssalChasm => -32 + (((h >> 24) % 16) as i32),
+        CaveBiomeKind::ForlornHollows => -32 + (((h >> 24) % 16) as i32),
+        CaveBiomeKind::CandyCavity => -18 + (((h >> 24) % 18) as i32),
     };
     (kind, (cx, cz), cy)
 }
 
-/// Finds the nearest deterministic Alex's Caves cave pocket to world coordinates `(x, z)`.
+/// Finds the nearest deterministic Alex's Caves cave biome center to `(x, z)`.
 pub(crate) fn nearest_cave_biome(
     seed: i64,
     x: f64,
@@ -119,42 +122,58 @@ pub(crate) fn nearest_cave_biome(
             }
         }
     }
-    best.map(|(_, k, pos)| (k, pos))
-        .unwrap_or_else(|| {
-            let (k, (pcx, pcz), cy) = region_cave_pocket(seed, base_rx, base_rz);
-            (k, [pcx * 16 + 8, cy, pcz * 16 + 8])
-        })
+    best.map(|(_, k, pos)| (k, pos)).unwrap_or_else(|| {
+        let (k, (pcx, pcz), cy) = region_cave_pocket(seed, base_rx, base_rz);
+        (k, [pcx * 16 + 8, cy, pcz * 16 + 8])
+    })
 }
 
 /// Samples subterranean cave biome fog influence (`(kind, blend_0_to_1)`) at `pos`.
 pub(crate) fn cave_biome_at_pos(seed: i64, pos: [f64; 3]) -> Option<(CaveBiomeKind, f32)> {
-    if pos[1] > 28.0 {
+    if pos[1] > 32.0 {
         return None;
     }
     let (kind, center) = nearest_cave_biome(seed, pos[0], pos[2], None);
     let dx = pos[0] - center[0] as f64;
-    let dy = (pos[1] - center[1] as f64) * 1.4;
+    let dy = (pos[1] - center[1] as f64) * 1.45;
     let dz = pos[2] - center[2] as f64;
     let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-    if dist >= 34.0 {
+    if dist >= 46.0 {
         return None;
     }
-    let blend = ((34.0 - dist) / 22.0).clamp(0.0, 1.0) as f32;
+    let blend = ((46.0 - dist) / 26.0).clamp(0.0, 1.0) as f32;
     Some((kind, blend))
 }
 
-/// Generates a rich subterranean Alex's Caves cavern pocket when `key` matches its region's pocket chunk.
+/// Returns the active multi-chunk cave biome overlapping chunk `key`, if within `3×3` chunks of a
+/// region pocket center (`48×48` blocks horizontal span, `22` blocks vertical span).
+fn overlapping_cave_biome(seed: i64, key: (i32, i32)) -> Option<(CaveBiomeKind, [i32; 3], (i32, i32))> {
+    let (cx, cz) = key;
+    let base_rx = cx.div_euclid(REGION_CHUNKS);
+    let base_rz = cz.div_euclid(REGION_CHUNKS);
+    for drx in -1..=1 {
+        for drz in -1..=1 {
+            let (kind, (pcx, pcz), cy) = region_cave_pocket(seed, base_rx + drx, base_rz + drz);
+            let dcx = cx - pcx;
+            let dcz = cz - pcz;
+            if dcx.abs() <= CAVERN_CHUNK_RADIUS && dcz.abs() <= CAVERN_CHUNK_RADIUS {
+                return Some((kind, [pcx * 16 + 8, cy, pcz * 16 + 8], (dcx, dcz)));
+            }
+        }
+    }
+    None
+}
+
+/// Carves this chunk's slice of a seamless multi-chunk (`3×3` chunks = `48×48` blocks) Alex's Caves
+/// subterranean biome cavern complete with stalactites/stalagmites, biome trees, fluid lakes,
+/// ore veins, landmark structures, and diverse resident packs.
 pub(crate) fn generate_cave_biome_in_chunk(game: &mut Game<'_>, key: (i32, i32)) {
     if game.dim != Dim::Overworld || game.remote.is_some() {
         return;
     }
-    let (cx, cz) = key;
-    let rx = cx.div_euclid(REGION_CHUNKS);
-    let rz = cz.div_euclid(REGION_CHUNKS);
-    let (kind, pocket_chunk, cy) = region_cave_pocket(game.level.seed, rx, rz);
-    if pocket_chunk != key {
+    let Some((kind, center, (dcx, dcz))) = overlapping_cave_biome(game.level.seed, key) else {
         return;
-    }
+    };
 
     let Some(air) = game.pack.assets.registry.default_state("minecraft:air") else {
         return;
@@ -162,10 +181,12 @@ pub(crate) fn generate_cave_biome_in_chunk(game: &mut Game<'_>, key: (i32, i32))
     let water = game.pack.assets.registry.default_state("minecraft:water");
     let block_of = |name: &str| game.pack.assets.registry.default_state(name);
 
-    let (wall_id, floor_id, accent_id, pool_id, prop_id, light_id, mobs): (
+    let (wall_id, floor_id, accent_id, ore_id, pool_id, prop_id, light_id, pillar_id, mobs): (
         &str,
         &str,
         &str,
+        &str,
+        Option<&str>,
         Option<&str>,
         Option<&str>,
         Option<&str>,
@@ -175,67 +196,110 @@ pub(crate) fn generate_cave_biome_in_chunk(game: &mut Game<'_>, key: (i32, i32))
             "alexscaves:galena",
             "alexscaves:energized_galena_neutral",
             "alexscaves:azure_neodymium_node",
+            "alexscaves:galena_iron_ore",
             None,
             Some("alexscaves:scarlet_neodymium_node"),
             Some("alexscaves:tesla_bulb"),
-            &["alexscaves:teletor", "alexscaves:ferrouslime", "alexscaves:notor"],
+            Some("alexscaves:azure_neodymium_pillar"),
+            &[
+                "alexscaves:teletor",
+                "alexscaves:ferrouslime",
+                "alexscaves:notor",
+                "alexscaves:magnetron",
+                "alexscaves:boundroid",
+            ],
         ),
         CaveBiomeKind::PrimordialCaves => (
             "alexscaves:limestone",
             "alexscaves:smooth_limestone",
             "alexscaves:amber_monolith",
+            "alexscaves:amber",
             None,
             Some("alexscaves:curly_fern"),
             Some("alexscaves:ambersol"),
+            Some("alexscaves:limestone_pillar"),
             &[
                 "alexscaves:vallumraptor",
                 "alexscaves:grottoceratops",
                 "alexscaves:subterranodon",
+                "alexscaves:tremorsaurus",
+                "alexscaves:relicheirus",
+                "alexscaves:atlatitan",
             ],
         ),
         CaveBiomeKind::ToxicCaves => (
             "alexscaves:radrock",
             "alexscaves:acidic_radrock",
+            "alexscaves:sulfur",
             "alexscaves:radrock_uranium_ore",
             Some("alexscaves:acid"),
             Some("alexscaves:waste_drum"),
             Some("alexscaves:sulfur_cluster"),
-            &["alexscaves:gammaroach", "alexscaves:nucleeper", "alexscaves:raycat"],
+            Some("alexscaves:cinder_block"),
+            &[
+                "alexscaves:gammaroach",
+                "alexscaves:nucleeper",
+                "alexscaves:raycat",
+                "alexscaves:brainiac",
+                "alexscaves:radgill",
+                "alexscaves:tremorzilla",
+            ],
         ),
         CaveBiomeKind::AbyssalChasm => (
             "alexscaves:abyssmarine",
             "alexscaves:muck",
             "alexscaves:abyssmarine_bricks",
+            "alexscaves:abyssmarine_tiles",
             Some("minecraft:water"),
             Some("alexscaves:tube_worm"),
             Some("alexscaves:ping_pong_sponge"),
-            &["alexscaves:deep_one", "alexscaves:lanternfish", "alexscaves:sea_pig"],
+            Some("alexscaves:abyssmarine_pillar"),
+            &[
+                "alexscaves:deep_one",
+                "alexscaves:deep_one_knight",
+                "alexscaves:deep_one_mage",
+                "alexscaves:lanternfish",
+                "alexscaves:sea_pig",
+                "alexscaves:gossamer_worm",
+                "alexscaves:hullbreaker",
+                "alexscaves:mine_guardian",
+            ],
         ),
         CaveBiomeKind::ForlornHollows => (
             "alexscaves:guanostone",
             "alexscaves:coprolith",
             "alexscaves:peering_coprolith",
+            "alexscaves:guanostone_redstone_ore",
             None,
-            Some("alexscaves:thornwood_log"),
             Some("alexscaves:thornwood_branch"),
+            Some("alexscaves:thornwood_log"),
+            Some("alexscaves:smooth_coprolith"),
             &[
                 "alexscaves:underzealot",
                 "alexscaves:corrodent",
                 "alexscaves:gloomoth",
                 "alexscaves:vesper",
+                "alexscaves:watcher",
+                "alexscaves:forsaken",
             ],
         ),
         CaveBiomeKind::CandyCavity => (
             "alexscaves:block_of_chocolate",
             "alexscaves:block_of_frosted_chocolate",
             "alexscaves:gingerbread_bricks",
+            "alexscaves:rock_candy_pink",
             Some("alexscaves:purple_soda"),
             Some("alexscaves:candy_cane_block"),
             Some("alexscaves:large_peppermint"),
+            Some("alexscaves:candy_cane_pole"),
             &[
                 "alexscaves:gingerbread_man",
                 "alexscaves:caramel_cube",
                 "alexscaves:gummy_bear",
+                "alexscaves:caniac",
+                "alexscaves:candicorn",
+                "alexscaves:gumbeeper",
+                "alexscaves:sweetish_fish",
             ],
         ),
     };
@@ -245,105 +309,229 @@ pub(crate) fn generate_cave_biome_in_chunk(game: &mut Game<'_>, key: (i32, i32))
     };
     let floor_st = block_of(floor_id).unwrap_or(wall_st);
     let accent_st = block_of(accent_id).unwrap_or(wall_st);
+    let ore_st = block_of(ore_id).unwrap_or(accent_st);
     let pool_st = pool_id.and_then(&block_of);
     let prop_st = prop_id.and_then(&block_of);
     let light_st = light_id.and_then(&block_of);
+    let pillar_st = pillar_id.and_then(&block_of).unwrap_or(accent_st);
+    let pewen_log = block_of("alexscaves:pewen_log");
+    let pewen_pines = block_of("alexscaves:pewen_pines");
+    let thorn_log = block_of("alexscaves:thornwood_log");
+    let thorn_branch = block_of("alexscaves:thornwood_branch");
+    let scarlet_pillar = block_of("alexscaves:scarlet_neodymium_pillar");
+    let wafer_st = block_of("alexscaves:wafer_cookie_block");
     let altar_st = block_of("alexscaves:abyssal_altar");
     let vent_st = block_of("alexscaves:geothermal_vent");
     let egg_st = block_of("alexscaves:vallumraptor_egg");
+    let t_egg_st = block_of("alexscaves:tremorsaurus_egg");
     let interior_st = if kind == CaveBiomeKind::AbyssalChasm {
         water.unwrap_or(air)
     } else {
         air
     };
 
-    let ox = cx * 16 + 8;
-    let oz = cz * 16 + 8;
+    let (cx, cz) = key;
+    let base_x = cx * 16;
+    let base_z = cz * 16;
     let min_y = game.level_min_y() + 4;
-    let center_y = cy.max(min_y + 6);
+    let center_y = center[1].max(min_y + 11);
+    let is_center_chunk = dcx == 0 && dcz == 0;
+    let mut floor_spots: Vec<[i32; 3]> = Vec::new();
 
     game.with_level(|b, level, ticks| {
-        for dx in -6i32..=6 {
-            for dz in -6i32..=6 {
-                for dy in -4i32..=6 {
-                    let nx = dx as f32 / 6.2;
-                    let ny = dy as f32 / 5.2;
-                    let nz = dz as f32 / 6.2;
-                    let r2 = nx * nx + ny * ny + nz * nz;
-                    if r2 > 1.08 {
+        for lx in 0..16i32 {
+            for lz in 0..16i32 {
+                let wx = base_x + lx;
+                let wz = base_z + lz;
+                let dx = (wx - center[0]) as f32;
+                let dz = (wz - center[2]) as f32;
+                // Multi-lobe organic cavern radius modulation (~21-24 blocks horizontally across 3×3 chunks)
+                let angle = dz.atan2(dx);
+                let lobe = 1.0 + 0.14 * (angle * 3.0).sin() + 0.08 * (angle * 5.0).cos();
+                let rad_xz = 21.5 * lobe;
+                let h_r2 = (dx * dx + dz * dz) / (rad_xz * rad_xz);
+                if h_r2 > 1.18 {
+                    continue;
+                }
+                let col_hash = splitmix64(
+                    (wx as u64).wrapping_mul(0x9E37_79B9) ^ (wz as u64).wrapping_mul(0xBF58_476D),
+                );
+                let floor_undul = ((wx as f32 * 0.18).sin() + (wz as f32 * 0.18).cos()) * 1.4;
+                let mut carved_floor_y: Option<i32> = None;
+
+                for dy in -10i32..=11 {
+                    let wy = center_y + dy;
+                    if wy < min_y {
                         continue;
                     }
-                    let bp = BlockPos::new(ox + dx, center_y + dy, oz + dz);
-                    let hash = splitmix64(
-                        ((ox + dx) as u64).wrapping_mul(31)
-                            ^ ((center_y + dy) as u64).wrapping_mul(131)
-                            ^ ((oz + dz) as u64),
+                    let ny = (dy as f32 - floor_undul * 0.35) / 10.2;
+                    let r2 = h_r2 + ny * ny;
+                    if r2 > 1.12 {
+                        continue;
+                    }
+                    let bp = BlockPos::new(wx, wy, wz);
+                    let bh = splitmix64(
+                        (wx as u64).wrapping_mul(31)
+                            ^ (wy as u64).wrapping_mul(131)
+                            ^ (wz as u64),
                     );
-                    if r2 > 0.72 {
-                        let st = if dy <= -2 {
+                    if r2 > 0.78 {
+                        let st = if dy <= -5 {
                             floor_st
-                        } else if hash.is_multiple_of(5) {
+                        } else if bh.is_multiple_of(11) {
+                            ore_st
+                        } else if bh.is_multiple_of(6) {
                             accent_st
                         } else {
                             wall_st
                         };
                         b.set_block(level, ticks, bp, st, 2);
-                    } else if dy == -3 {
-                        let st = if let Some(pool) = pool_st
-                            && dx.abs() <= 2
-                            && dz.abs() <= 2
-                        {
+                    } else if dy <= -7 {
+                        // Expansive floor / biome acid or purple soda lakes
+                        let st = if let Some(pool) = pool_st && h_r2 < 0.42 && dy <= -8 {
                             pool
-                        } else if hash.is_multiple_of(7) {
+                        } else if bh.is_multiple_of(9) {
                             accent_st
                         } else {
                             floor_st
                         };
                         b.set_block(level, ticks, bp, st, 2);
+                        if carved_floor_y.is_none() && dy == -7 {
+                            carved_floor_y = Some(wy);
+                        }
                     } else {
                         b.set_block(level, ticks, bp, interior_st, 2);
+                        if carved_floor_y.is_none() {
+                            carved_floor_y = Some(wy - 1);
+                        }
+                    }
+                }
+
+                // Biome-specific stalagmites, pillars, Pewen/Thornwood trees, Candy arches, vents & lights
+                if let Some(fy) = carved_floor_y && h_r2 < 0.58 {
+                    if lx == 8 && lz == 8 {
+                        floor_spots.push([wx, fy + 1, wz]);
+                    }
+                    if col_hash.is_multiple_of(23) && lx >= 2 && lx <= 13 && lz >= 2 && lz <= 13 {
+                        match kind {
+                            CaveBiomeKind::PrimordialCaves => {
+                                // Pewen tree trunk + leafy canopy
+                                if let (Some(log), Some(leaves)) = (pewen_log, pewen_pines) {
+                                    let h_tree = 5 + ((col_hash >> 8) % 3) as i32;
+                                    for ty in 1..=h_tree {
+                                        b.set_block(level, ticks, BlockPos::new(wx, fy + ty, wz), log, 2);
+                                    }
+                                    for ox in -2i32..=2 {
+                                        for oz in -2i32..=2 {
+                                            if ox.abs() + oz.abs() <= 3 {
+                                                b.set_block(level, ticks, BlockPos::new(wx + ox, fy + h_tree, wz + oz), leaves, 2);
+                                            }
+                                            if ox.abs() <= 1 && oz.abs() <= 1 {
+                                                b.set_block(level, ticks, BlockPos::new(wx + ox, fy + h_tree + 1, wz + oz), leaves, 2);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            CaveBiomeKind::MagneticCaves => {
+                                // Tall Azure or Scarlet Neodymium magnetic pillar
+                                let p_st = if (col_hash >> 5).is_multiple_of(2) {
+                                    scarlet_pillar.unwrap_or(pillar_st)
+                                } else {
+                                    pillar_st
+                                };
+                                for ty in 1..=5 {
+                                    b.set_block(level, ticks, BlockPos::new(wx, fy + ty, wz), p_st, 2);
+                                }
+                                if let Some(lt) = light_st {
+                                    b.set_block(level, ticks, BlockPos::new(wx, fy + 6, wz), lt, 2);
+                                }
+                            }
+                            CaveBiomeKind::ForlornHollows => {
+                                // Twisted Thornwood trunk + branches
+                                if let Some(log) = thorn_log {
+                                    for ty in 1..=5 {
+                                        b.set_block(level, ticks, BlockPos::new(wx, fy + ty, wz), log, 2);
+                                    }
+                                    if let Some(br) = thorn_branch {
+                                        b.set_block(level, ticks, BlockPos::new(wx + 1, fy + 4, wz), br, 2);
+                                        b.set_block(level, ticks, BlockPos::new(wx - 1, fy + 5, wz), br, 2);
+                                    }
+                                }
+                            }
+                            CaveBiomeKind::CandyCavity => {
+                                // Candy cane spire / wafer platform
+                                for ty in 1..=4 {
+                                    b.set_block(level, ticks, BlockPos::new(wx, fy + ty, wz), pillar_st, 2);
+                                }
+                                if let Some(wf) = wafer_st {
+                                    b.set_block(level, ticks, BlockPos::new(wx + 1, fy + 4, wz), wf, 2);
+                                }
+                            }
+                            _ => {
+                                // Toxic bunker / Abyssal cathedral pillar
+                                for ty in 1..=4 {
+                                    b.set_block(level, ticks, BlockPos::new(wx, fy + ty, wz), pillar_st, 2);
+                                }
+                            }
+                        }
+                    } else if col_hash.is_multiple_of(13) {
+                        if let Some(pr) = prop_st {
+                            b.set_block(level, ticks, BlockPos::new(wx, fy + 1, wz), pr, 2);
+                        }
+                    } else if col_hash.is_multiple_of(19) {
+                        if let Some(lt) = light_st {
+                            b.set_block(level, ticks, BlockPos::new(wx, center_y + 7, wz), lt, 2);
+                        }
                     }
                 }
             }
         }
 
-        // Signature props, ceiling light & centerpiece inside the cavern
-        if let Some(lt) = light_st {
-            b.set_block(level, ticks, BlockPos::new(ox, center_y + 3, oz), lt, 2);
-            b.set_block(level, ticks, BlockPos::new(ox + 2, center_y + 2, oz - 2), lt, 2);
-        }
-        if let Some(pr) = prop_st {
-            b.set_block(level, ticks, BlockPos::new(ox + 3, center_y - 2, oz + 2), pr, 2);
-            b.set_block(level, ticks, BlockPos::new(ox - 3, center_y - 2, oz - 2), pr, 2);
-        }
-        match kind {
-            CaveBiomeKind::AbyssalChasm => {
-                if let Some(altar) = altar_st {
-                    b.set_block(level, ticks, BlockPos::new(ox, center_y - 2, oz), altar, 2);
+        // Signature centerpiece landmarks inside the center chunk of each 3×3 biome
+        if is_center_chunk {
+            let ox = center[0];
+            let oz = center[2];
+            match kind {
+                CaveBiomeKind::AbyssalChasm => {
+                    if let Some(altar) = altar_st {
+                        b.set_block(level, ticks, BlockPos::new(ox, center_y - 6, oz), altar, 2);
+                    }
+                    if let Some(vent) = vent_st {
+                        b.set_block(level, ticks, BlockPos::new(ox - 3, center_y - 6, oz + 3), vent, 2);
+                        b.set_block(level, ticks, BlockPos::new(ox + 3, center_y - 6, oz - 3), vent, 2);
+                    }
                 }
-                if let Some(vent) = vent_st {
-                    b.set_block(level, ticks, BlockPos::new(ox - 2, center_y - 2, oz + 3), vent, 2);
+                CaveBiomeKind::ToxicCaves => {
+                    if let Some(vent) = vent_st {
+                        b.set_block(level, ticks, BlockPos::new(ox + 3, center_y - 6, oz - 2), vent, 2);
+                    }
                 }
+                CaveBiomeKind::PrimordialCaves => {
+                    if let Some(egg) = egg_st {
+                        b.set_block(level, ticks, BlockPos::new(ox - 2, center_y - 6, oz + 2), egg, 2);
+                    }
+                    if let Some(tegg) = t_egg_st {
+                        b.set_block(level, ticks, BlockPos::new(ox + 2, center_y - 6, oz - 2), tegg, 2);
+                    }
+                }
+                _ => {}
             }
-            CaveBiomeKind::ToxicCaves => {
-                if let Some(vent) = vent_st {
-                    b.set_block(level, ticks, BlockPos::new(ox + 3, center_y - 2, oz - 1), vent, 2);
-                }
-            }
-            CaveBiomeKind::PrimordialCaves => {
-                if let Some(egg) = egg_st {
-                    b.set_block(level, ticks, BlockPos::new(ox - 2, center_y - 2, oz + 2), egg, 2);
-                }
-            }
-            _ => {}
         }
     });
 
-    // Spawn 2-3 signature biome residents inside the newly carved cavern
-    for (idx, mob_id) in mobs.iter().take(3).enumerate() {
-        let sx = ox as f64 + (idx as f64 - 1.0) * 2.2;
-        let sy = (center_y - 1) as f64;
-        let sz = oz as f64 + if idx % 2 == 0 { 1.5 } else { -1.5 };
+    // Spawn 2-3 varied biome residents per chunk of the 3×3 cavern (deterministic species rotation)
+    let chunk_idx = ((dcx + 1) * 3 + (dcz + 1)) as usize;
+    let spawn_base = floor_spots
+        .first()
+        .copied()
+        .unwrap_or([base_x + 8, center_y - 5, base_z + 8]);
+    let count = if is_center_chunk { 3 } else { 2 };
+    for i in 0..count {
+        let mob_id = mobs[(chunk_idx * 2 + i) % mobs.len()];
+        let sx = spawn_base[0] as f64 + (i as f64 - 0.5) * 3.0;
+        let sy = (spawn_base[1] + 1) as f64;
+        let sz = spawn_base[2] as f64 + if i % 2 == 0 { 2.0 } else { -2.0 };
         let _ = game.spawn_alexs_mob_at(mob_id, Vec3::new(sx, sy, sz), false);
     }
 }

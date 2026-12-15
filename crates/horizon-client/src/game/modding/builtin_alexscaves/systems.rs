@@ -115,7 +115,7 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         if !game.creative && !wearing_hazmat_suit(game) && gt % 15 == 0 {
             game.mob_hits_player(2.0, at, "alexscaves:acid");
             game.spawn_mob_particles(horizon_client::particles::ParticleType::HappyVillager, at, 0.4, 6);
-            game.emit_sound("minecraft:block.lava.extinguish", at, 0.5, 1.5);
+            game.emit_sound("alexscaves:acid_swim", at, 0.6, 1.1);
         }
     } else if &*feet_name == "alexscaves:purple_soda" || &*below_name == "alexscaves:purple_soda" {
         if let Some(p) = game.player.as_mut() {
@@ -124,6 +124,7 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         if gt % 20 == 0 {
             game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:sugar_rush", 120, 0));
             game.spawn_mob_particles(horizon_client::particles::ParticleType::Bubble, at, 0.4, 6);
+            game.emit_sound("alexscaves:purple_soda_swim", at, 0.55, 1.0);
         }
     }
 

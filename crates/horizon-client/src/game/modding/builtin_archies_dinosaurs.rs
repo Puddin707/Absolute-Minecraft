@@ -4620,7 +4620,12 @@ impl Game<'_> {
                             let gpos = self
                                 .find_ec_ad_water_spawn_pos(ppos, 8)
                                 .unwrap_or_else(|| Vec3::new(ppos.x, ppos.y + 0.5, ppos.z));
-                            if self.spawn_alexs_mob_at("minecraft:guardian", gpos, false)
+                            let minion_id = if self.res.mob_types().contains_key("ec_ad:guardian_minion") {
+                                "ec_ad:guardian_minion"
+                            } else {
+                                "minecraft:guardian"
+                            };
+                            if self.spawn_alexs_mob_at(minion_id, gpos, false)
                                 && let Some(g) = self.mobs.last_mut()
                             {
                                 g.extra.tame = true;
@@ -8971,47 +8976,67 @@ impl Game<'_> {
     }
 
     /// Exact `GuardianMinion` AI parity (`isAlly`, `isValidTarget`, `FollowOwnerGoal`):
-    /// keeps summoned Coralosaur Guardian minions loyal to their owner, clears any ally target,
-    /// acquires hostile / owner-threatening targets beyond 3 blocks (`d2 > 9.0`), and follows
-    /// the owner underwater (`d2 >= 64.0` start, `d2 > 16.0` continue).
+    /// keeps summoned Coralosaur `ec_ad:guardian_minion`s (and legacy owned guardians) loyal to
+    /// their owner, drives aquatic/hover movement so spawn-egged minions never behave like wolves,
+    /// acquires hostile / owner-threatening targets beyond 3 blocks (`d2 > 9.0`), fires guardian
+    /// laser beam bursts, and follows the owner underwater (`d2 >= 64.0` start, `d2 > 16.0` continue).
     fn tick_ec_ad_guardian_minions(&mut self) {
         if self.remote.is_some() {
             return;
         }
+        let gt = self.world.game_time;
         let local_uuid = self.ec_ad_acting_player_uuid();
         let local_pos = self.player.as_ref().map(|p| p.position);
         let local_in_water = self
             .player
             .as_ref()
             .is_some_and(|p| p.fluids.was_touching_water || p.fluids.was_eye_in_water);
-        let minion_indices: Vec<(usize, u32, [i32; 4], Vec3, Option<Who>, bool)> = self
+        let minion_indices: Vec<(usize, u32, bool, Option<[i32; 4]>, Vec3, Option<Who>, bool)> = self
             .mobs
             .iter()
             .enumerate()
             .filter_map(|(i, m)| {
-                (m.kind.id == "minecraft:guardian"
-                    && m.alive()
-                    && !m.removed
-                    && m.extra.tame)
-                    .then(|| m.extra.owner.map(|owner| (i, m.id, owner, m.position, m.ai.target, m.fluids.in_water)))
-                    .flatten()
+                let is_minion = m.kind.id == "ec_ad:guardian_minion"
+                    || (m.kind.id == "minecraft:guardian" && m.extra.tame);
+                (is_minion && m.alive() && !m.removed).then(|| {
+                    (
+                        i,
+                        m.id,
+                        m.kind.id == "ec_ad:guardian_minion",
+                        m.extra.owner,
+                        m.position,
+                        m.ai.target,
+                        m.fluids.in_water,
+                    )
+                })
             })
             .collect();
         if minion_indices.is_empty() {
             return;
         }
         let mut teleports: Vec<(usize, Vec3)> = Vec::new();
-        for (idx, mid, owner, mpos, cur_target, _in_water) in minion_indices {
-            let owner_is_local = local_uuid == Some(owner);
+        let mut beam_fx: Vec<([f64; 3], [f64; 3], Option<usize>, f32)> = Vec::new();
+        for (idx, mid, is_custom_minion, owner_opt, mpos, cur_target, in_water) in minion_indices {
+            // Custom `ec_ad:guardian_minion` aquatic hover/swim motion (never falls/acts like a wolf).
+            if is_custom_minion {
+                let bob = ((gt as f64 + f64::from(mid) * 7.0) * 0.14).sin() * 0.035;
+                if in_water {
+                    self.mobs[idx].velocity.y = (self.mobs[idx].velocity.y * 0.85 + bob).clamp(-0.22, 0.22);
+                } else {
+                    self.mobs[idx].velocity.y = (self.mobs[idx].velocity.y + 0.055 + bob).clamp(-0.18, 0.24);
+                }
+            }
+            let owner_is_local = owner_opt.is_some() && local_uuid == owner_opt;
             let owner_pos = if owner_is_local { local_pos } else { None };
             // 1. Validate current target: never attack owner or any owned ally.
             let target_invalid = match cur_target {
-                Some(Who::Player) => owner_is_local,
+                Some(Who::Player) => owner_is_local || self.creative,
                 Some(Who::Mob(tid)) => self.mobs.iter().find(|o| o.id == tid).is_none_or(|o| {
                     !o.alive()
                         || o.removed
-                        || (o.extra.tame && o.extra.owner == Some(owner))
-                        || o.position.distance_squared(mpos) <= 9.0
+                        || (owner_opt.is_some() && o.extra.tame && o.extra.owner == owner_opt)
+                        || o.position.distance_squared(mpos) <= 4.0
+                        || o.position.distance_squared(mpos) > 576.0
                 }),
                 None => false,
             };
@@ -9029,7 +9054,10 @@ impl Game<'_> {
                         if o.id == mid || !o.alive() || o.removed {
                             return false;
                         }
-                        if o.extra.tame && o.extra.owner == Some(owner) {
+                        if owner_opt.is_some() && o.extra.tame && o.extra.owner == owner_opt {
+                            return false;
+                        }
+                        if o.kind.id == "ec_ad:guardian_minion" {
                             return false;
                         }
                         let d2 = o.position.distance_squared(mpos);
@@ -9038,10 +9066,11 @@ impl Game<'_> {
                         }
                         let targeting_owner =
                             owner_is_local && o.ai.target == Some(Who::Player);
-                        let targeting_ally = matches!(o.ai.target, Some(Who::Mob(tid)) if self
-                            .mobs
-                            .iter()
-                            .any(|a| a.id == tid && a.extra.tame && a.extra.owner == Some(owner)));
+                        let targeting_ally = owner_opt.is_some()
+                            && matches!(o.ai.target, Some(Who::Mob(tid)) if self
+                                .mobs
+                                .iter()
+                                .any(|a| a.id == tid && a.extra.tame && a.extra.owner == owner_opt));
                         o.kind.category == "monster" || targeting_owner || targeting_ally
                     })
                     .min_by(|a, b| {
@@ -9054,15 +9083,66 @@ impl Game<'_> {
                     self.mobs[idx].ai.target = Some(Who::Mob(tid));
                 }
             }
-            // 3. Long-distance safety warp for `GuardianMinion`s if stranded >= 32m away while
-            //    the owner is in water (`GuardianMinionFollowOwner` in `guardian.rs` handles
-            //    normal swimming at `d2 >= 64.0` -> `d2 > 16.0`, speed `1.25`).
+            // 2b. `ec_ad:guardian_minion` ranged Guardian Beam attack + orbit movement.
+            if is_custom_minion && let Some(Who::Mob(tid)) = self.mobs[idx].ai.target {
+                if let Some(tidx) = self.mobs.iter().position(|o| o.id == tid && o.alive() && !o.removed) {
+                    let tpos = self.mobs[tidx].position;
+                    let dx = tpos.x - mpos.x;
+                    let dy = (tpos.y + self.mobs[tidx].kind.height * 0.5) - (mpos.y + 0.4);
+                    let dz = tpos.z - mpos.z;
+                    let dist = (dx * dx + dy * dy + dz * dz).sqrt().max(0.1);
+                    let face_yaw = ((-dx).atan2(dz)).to_degrees() as f32;
+                    self.mobs[idx].yaw = face_yaw;
+                    self.mobs[idx].head_yaw = face_yaw;
+                    self.mobs[idx].body_yaw = face_yaw;
+                    if dist > 8.0 && (gt + i64::from(mid)) % 6 == 0 {
+                        self.mobs[idx].velocity.x += (dx / dist) * 0.14;
+                        self.mobs[idx].velocity.y += (dy / dist) * 0.08;
+                        self.mobs[idx].velocity.z += (dz / dist) * 0.14;
+                    }
+                    if dist <= 16.0 && (gt + i64::from(mid) * 5) % 40 == 0 {
+                        self.mobs[idx].anim.attack_anim = 1.0;
+                        beam_fx.push((
+                            [mpos.x, mpos.y + 0.45, mpos.z],
+                            [tpos.x, tpos.y + self.mobs[tidx].kind.height * 0.5, tpos.z],
+                            Some(tidx),
+                            6.0,
+                        ));
+                    }
+                }
+            }
+            // 3. Follow owner swimming/hovering & long-distance safety warp.
             if self.mobs[idx].ai.target.is_none()
                 && let Some(op) = owner_pos
-                && mpos.distance_squared(op) >= 1024.0
-                && local_in_water
             {
-                teleports.push((idx, op));
+                let d2 = mpos.distance_squared(op);
+                if d2 >= 1024.0 && local_in_water {
+                    teleports.push((idx, op));
+                } else if is_custom_minion && d2 > 20.0 && (gt + i64::from(mid)) % 6 == 0 {
+                    let dist = d2.sqrt().max(0.1);
+                    self.mobs[idx].velocity.x += ((op.x - mpos.x) / dist) * 0.18;
+                    self.mobs[idx].velocity.y += ((op.y + 1.1 - mpos.y) / dist) * 0.10;
+                    self.mobs[idx].velocity.z += ((op.z - mpos.z) / dist) * 0.18;
+                }
+            }
+        }
+        for (start, end, target_idx, dmg) in beam_fx {
+            for step in 1..=6 {
+                let t = f64::from(step) / 6.0;
+                let pt = [
+                    start[0] + (end[0] - start[0]) * t,
+                    start[1] + (end[1] - start[1]) * t,
+                    start[2] + (end[2] - start[2]) * t,
+                ];
+                self.spawn_mob_particles(horizon_client::particles::ParticleType::Bubble, pt, 0.08, 2);
+            }
+            self.emit_sound("ec_ad:mob.coralosaur.bite", start, 0.75, 1.35);
+            if let Some(tidx) = target_idx
+                && tidx < self.mobs.len()
+                && self.mobs[tidx].alive()
+            {
+                let src = self.attack_source(start);
+                let _ = self.hurt_by_player(tidx, dmg, src);
             }
         }
         for (idx, op) in teleports {

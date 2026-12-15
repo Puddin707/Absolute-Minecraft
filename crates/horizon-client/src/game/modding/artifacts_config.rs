@@ -2,7 +2,6 @@
 //! and custom-payload networking (`DoubleJumpPacket`, `PlaySoundAtPlayerPacket`,
 //! `ToggleKeyPressedPacket`, `UpdateConfigValuePacket`, `UpdateSwimFlyingPacket`)
 //! matching Java `artifacts.config.*` and `artifacts.network.*` 1:1.
-#![allow(dead_code)]
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -46,6 +45,7 @@ impl ToolTier {
 }
 
 /// Mirror of Java `artifacts.config.value.type.ValueType`.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum ValueType {
     Boolean,
@@ -62,6 +62,7 @@ pub(crate) enum ValueType {
 }
 
 /// Mirror of Java `artifacts.config.value.ConfigValue<T>`.
+#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ConfigValue<T> {
     pub key: String,
@@ -72,6 +73,7 @@ pub(crate) struct ConfigValue<T> {
     pub requires_restart: bool,
 }
 
+#[allow(dead_code)]
 impl<T: Clone> ConfigValue<T> {
     pub(crate) fn new(
         key: impl Into<String>,
@@ -212,6 +214,7 @@ impl Default for GeneralConfig {
 }
 
 /// Shared item durability knobs mirroring Java `ItemConfigs.ItemSubCategory.DurabilityCategory`.
+#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct ItemDurabilityConfig {
@@ -221,6 +224,7 @@ pub(crate) struct ItemDurabilityConfig {
     pub max_damage: i32,
 }
 
+#[allow(dead_code)]
 impl ItemDurabilityConfig {
     pub(crate) fn with_max_damage(max_damage: i32) -> Self {
         Self {
@@ -496,6 +500,7 @@ pub(crate) struct ConfigManager {
 }
 
 /// Named alias mirroring Java `artifacts.config.ConfigEntries`.
+#[allow(dead_code)]
 pub(crate) type ConfigEntries = ConfigManager;
 
 /// Mirror of Java `artifacts.loot.ConfigValueChance`: evaluates loot drop probabilities
@@ -562,6 +567,7 @@ impl ConfigValueFilter {
 }
 
 /// Mirror of Java `artifacts.config.screen.ArtifactsConfigScreen` runtime tab/dirty state.
+#[allow(dead_code)]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ArtifactsConfigScreen {
     pub open: bool,
@@ -569,6 +575,7 @@ pub(crate) struct ArtifactsConfigScreen {
     pub dirty: bool,
 }
 
+#[allow(dead_code)]
 impl ConfigManager {
     pub(crate) fn config_path(game_dir: &Path) -> PathBuf {
         game_dir.join("config").join("artifacts.json")
@@ -689,6 +696,7 @@ impl ToggleIdentifier {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn key_translation(self) -> &'static str {
         match self {
             Self::NightVisionGoggles => "artifacts.key.night_vision_goggles.toggle",
@@ -735,12 +743,17 @@ pub(crate) struct UpdateSwimFlyingPacket {
 /// Unified network facade mirroring Java `NetworkHandler`, `ConfigurationNetworkHandler`,
 /// `FabricNetworkHandler`, `FabricClientNetworkHandler`, and `NeoForgeNetworkHandler`.
 pub(crate) struct NetworkHandler;
+#[allow(dead_code)]
 pub(crate) struct ConfigurationNetworkHandler;
+#[allow(dead_code)]
 pub(crate) struct FabricNetworkHandler;
+#[allow(dead_code)]
 pub(crate) struct FabricClientNetworkHandler;
+#[allow(dead_code)]
 pub(crate) struct NeoForgeNetworkHandler;
 
 impl NetworkHandler {
+    #[allow(dead_code)]
     pub(crate) fn encode_payload<T: Serialize>(payload: &T) -> Option<Vec<u8>> {
         serde_json::to_vec(payload)
             .ok()
@@ -755,6 +768,7 @@ impl NetworkHandler {
     }
 }
 
+#[allow(dead_code)]
 impl ConfigurationNetworkHandler {
     pub(crate) fn encode_config_sync(config: &ConfigManager) -> Vec<UpdateConfigValuePacket> {
         vec![

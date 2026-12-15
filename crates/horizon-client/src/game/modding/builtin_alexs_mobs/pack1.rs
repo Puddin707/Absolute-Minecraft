@@ -454,7 +454,7 @@ impl Game<'_> {
                     self.mobs[idx].extra.in_love = 600;
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.35, 7);
-                    self.emit_sound("minecraft:entity.generic.eat", at, 0.8, 1.2);
+                    self.emit_sound("alexsmobs:rattlesnake_loop", at, 0.8, 1.2);
                     self.swing_arm();
                 }
                 Ok(true)
@@ -527,7 +527,7 @@ impl Game<'_> {
                             (self.mobs[idx].health + 10.0).min(self.mobs[idx].kind.max_health);
                         self.consume_held();
                         self.spawn_mob_particles(ParticleType::Heart, at, 0.35, 5);
-                        self.emit_sound("minecraft:entity.generic.eat", at, 0.8, 1.1);
+                        self.emit_sound("alexsmobs:raccoon_idle", at, 0.85, 1.15);
                         self.swing_arm();
                         return Ok(true);
                     } else if !self.mobs[idx].is_baby()
@@ -597,7 +597,7 @@ impl Game<'_> {
                     } else {
                         self.spawn_mob_particles(ParticleType::Smoke, at, 0.35, 5);
                     }
-                    self.emit_sound("minecraft:entity.generic.drink", at, 0.9, 1.1);
+                    self.emit_sound("alexsmobs:bald_eagle_idle", at, 0.9, 1.1);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -608,7 +608,7 @@ impl Game<'_> {
                         (self.mobs[idx].health + 10.0).min(self.mobs[idx].kind.max_health);
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.35, 5);
-                    self.emit_sound("minecraft:entity.generic.eat", at, 0.8, 1.1);
+                    self.emit_sound("alexsmobs:bald_eagle_idle", at, 0.8, 1.2);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -710,7 +710,7 @@ impl Game<'_> {
                     self.mobs[idx].extra.ints[1] = 1; // befriended
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
-                    self.emit_sound("minecraft:entity.generic.eat", at, 0.7, 1.5);
+                    self.emit_sound("alexsmobs:jerboa_idle", at, 0.75, 1.3);
                     if self.world.random.next_float() < 0.3
                         && let Some(def) = horizon_client::brewing::effect("alexsmobs:fleet_footed")
                     {
@@ -795,7 +795,7 @@ impl Game<'_> {
                     self.mobs[idx].extra.ints[0] = 300;
                     self.mobs[idx].extra.owner = Some(self.acting_owner_uuid());
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
-                    self.emit_sound("minecraft:entity.generic.eat", at, 0.8, 1.4);
+                    self.emit_sound("alexsmobs:blue_jay_idle", at, 0.85, 1.2);
                     self.swing_arm();
                     return Ok(true);
                 }

@@ -5270,6 +5270,172 @@ def scan_mod_paths(
                 suggestion="Đăng ký `CurioWearableDef` cho giáp 3D và đồng bộ `self.armor` trong `sync_local_curios_wearables`.",
             ))
 
+        # 22s. [Anti-Shallow] Per-Species Living AI Depth Audit
+        # Ensures every living mob species has an explicit gameplay AI dispatch branch (not just spawn egg / interact!)
+        non_living_tokens = (
+            "arrow", "spit", "bomb", "rocket", "boat", "projectile", "_part", "segment", "echo",
+            "wave", "beam", "cloud", "explosion", "hook", "totem", "marker", "falling_tree",
+            "bolt", "shot", "ball", "orb", "hex", "portal", "cone", "shard", "laser", "flame",
+            "slash", "spore", "vine", "dart", "fissure", "quake", "mine", "crystal", "trident",
+            "spear", "boomerang", "egg", "grapple", "anchor", "ring", "tornado", "gust", "fart",
+            "hemolymph", "tossed_item", "ink", "diplorang", "sand", "fire", "breath", "aura",
+            "nova", "strike", "pulse", "pillar", "shield", "clone", "debris", "meteor", "rock",
+            "ember", "bubble", "ice_spike", "tooth", "fang", "web", "acid_drop", "soda_bottle",
+            "nuclear_explosion", "submarine", "straddleboard", "falling_block", "magnetic_weapon",
+            "desolate_dagger", "limestone_spear", "extinction_spear", "frostmint_spear", "sea_staff",
+            "water_bolt", "melted_caramel", "peppermint", "spin", "crushed_block", "moving_metal",
+            "quake_wave", "tephra", "lava_bomb", "dark_arrow", "burrowing_arrow", "seeking_arrow",
+            "thrown_", "falling_", "summoned_", "spirit_", "shadow_", "solid_shadow",
+            "beholder_eye", "cinder_brick", "dinosaur_spirit",
+        )
+        living_entities: list[str] = []
+        for ns in namespaces:
+            edir = hmod_dir / "data" / ns / "horizon" / "entity_type"
+            if not edir.is_dir():
+                continue
+            for p in sorted(edir.glob("*.json")):
+                stem = p.stem
+                if any(tok in stem for tok in non_living_tokens):
+                    continue
+                if stem in ("centipede_body", "centipede_tail", "void_worm_part", "murmur_head", "cachalot_echo", "gummy_ring", "boundroid_winch", "quarry_smasher", "dino_spirit", "frostmint_spear", "sugar_flake", "candy_cane_hook"):
+                    continue
+                living_entities.append(f"{ns}:{stem}")
+        if len(living_entities) >= 3 and "relics" not in namespaces:
+            ai_code_only = ""
+            for rpath, txt in rust_file_texts.items():
+                p_obj = Path(rpath)
+                if ("builtin_" in p_obj.name or p_obj.parent.name.startswith("builtin_")) and p_obj.name not in ("armors.rs", "worldgen.rs"):
+                    for line in txt.splitlines():
+                        ls = line.strip()
+                        if ls.startswith("//") or "_spawn_egg" in ls or "_bucket" in ls:
+                            continue
+                        ai_code_only += line + "\n"
+            missing_ai: list[str] = []
+            for eid in living_entities:
+                stem = eid.split(":", 1)[1]
+                if (f'"{eid}"' not in ai_code_only) and (f'"{stem}"' not in ai_code_only):
+                    missing_ai.append(eid)
+            covered_ai = len(living_entities) - len(missing_ai)
+            pct_ai = covered_ai / max(len(living_entities), 1)
+            checks.append(CheckItem(
+                id="ai:per_species_depth",
+                category="behaviors",
+                status="pass" if not missing_ai else ("fail" if pct_ai < 0.85 else "warn"),
+                title=f"[Anti-Shallow AI] Độ sâu AI riêng từng loài: {covered_ai}/{len(living_entities)} ({pct_ai*100:.1f}%)",
+                java_val=f"{len(living_entities)} loài sinh vật sống cần có nhánh AI riêng trong gameplay",
+                rust_val=f"{covered_ai}/{len(living_entities)} loài có AI đặc thù" if not missing_ai else f"Còn {len(missing_ai)} loài chưa có nhánh AI riêng!",
+                detail="" if not missing_ai else "Thiếu AI riêng: " + ", ".join(missing_ai[:16]) + (f" (+{len(missing_ai)-16})" if len(missing_ai) > 16 else ""),
+                suggestion="Bổ sung nhánh hành vi đặc thù 1:1 (tấn công/bay/bơi/săn mồi/tương tác) cho từng loài trong `ai.rs` / `pack*.rs` / `builtin_*.rs`.",
+            ))
+
+        # 22t. [Anti-Shallow] Native Mod Sounds Usage Audit (checks `<ns>:*` sounds vs vanilla fallbacks)
+        mod_sound_events: set[str] = set()
+        for ns in namespaces:
+            sj = hmod_dir / "assets" / ns / "sounds.json"
+            if sj.is_file():
+                try:
+                    sd = json.loads(sj.read_text(encoding="utf-8", errors="replace"))
+                    if isinstance(sd, dict):
+                        mod_sound_events.update(f"{ns}:{k}" for k in sd.keys())
+                except Exception:
+                    pass
+        if len(mod_sound_events) >= 10:
+            runtime_txt = "\n".join(
+                txt for rpath, txt in rust_file_texts.items()
+                if "builtin_" in Path(rpath).name or Path(rpath).parent.name.startswith("builtin_")
+            )
+            used_mod_sounds: set[str] = set()
+            for ns in namespaces:
+                for sk in re.findall(rf'"{re.escape(ns)}:([a-z0-9_.\-/]+)"', runtime_txt):
+                    full_sk = f"{ns}:{sk}"
+                    if full_sk in mod_sound_events:
+                        used_mod_sounds.add(full_sk)
+            vanilla_sound_calls = len(re.findall(r'(?:emit_sound|play_block_use_sound|audio\.play)\(\s*"minecraft:', runtime_txt))
+            mod_sound_calls = sum(
+                len(re.findall(rf'(?:emit_sound|play_block_use_sound|audio\.play)\(\s*"{re.escape(ns)}:', runtime_txt))
+                for ns in namespaces
+            )
+            min_required = min(12, max(4, len(mod_sound_events) // 10))
+            total_calls = mod_sound_calls + vanilla_sound_calls
+            mod_ratio = (mod_sound_calls / total_calls) if total_calls > 0 else 0.0
+            sound_ok = len(used_mod_sounds) >= min_required and (total_calls == 0 or mod_ratio >= 0.40)
+            sound_status = "pass" if sound_ok else "fail"
+            checks.append(CheckItem(
+                id="audio:mod_sounds_wired",
+                category="audio",
+                status=sound_status,
+                title=f"[Anti-Shallow Audio] Dùng âm thanh riêng của mod: {len(used_mod_sounds)}/{len(mod_sound_events)} key (calls: {mod_sound_calls} mod vs {vanilla_sound_calls} vanilla, {mod_ratio*100:.0f}%)",
+                java_val=f"{len(mod_sound_events)} sound events trong sounds.json (>= {min_required} key thật & >= 40% lượt phát dùng <ns>:*)",
+                rust_val=f"Đang dùng {len(used_mod_sounds)} key âm thanh riêng ({mod_sound_calls} mod / {vanilla_sound_calls} vanilla)",
+                detail="" if sound_status == "pass" else f"Mod có {len(mod_sound_events)} âm thanh riêng nhưng Rust mới dùng {len(used_mod_sounds)} key ({mod_ratio*100:.0f}% lời gọi) — cần thay âm thanh vanilla bằng `<ns>:*` thật!",
+                suggestion="Thay các lời gọi `emit_sound(\"minecraft:...\")` bằng key `<ns>:*` thật từ `sounds.json` của mod.",
+            ))
+
+        # 22u. [Anti-Shallow] Worldgen Biome Scale Audit (multi-chunk cave biomes vs tiny 1-chunk rooms)
+        if "alexscaves" in namespaces:
+            ac_wg = REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "modding" / "builtin_alexscaves" / "worldgen.rs"
+            wg_txt = ac_wg.read_text(encoding="utf-8", errors="replace") if ac_wg.is_file() else ""
+            is_single_chunk = "if pocket_chunk != key" in wg_txt
+            checks.append(CheckItem(
+                id="worldgen:biome_scale_depth",
+                category="worldgen",
+                status="fail" if is_single_chunk else "pass",
+                title="[Anti-Shallow Worldgen] Quy mô quần xã hang động Alex's Caves" + (" (MỚI ĐỤC 1 CHUNK QUÁ NHỎ!)" if is_single_chunk else " (Quần xã đa-chunk thật)"),
+                java_val="Quần xã hang động rộng liên thông nhiều chunk (>= 3×3 chunk, cao >= 16 block, có nhũ đá/cây/hồ rộng)",
+                rust_val="Mới đục 1 chunk nhỏ (~12×12 block)" if is_single_chunk else "Hang động đa-chunk liên thông thực thụ",
+                detail="worldgen.rs đang trả về sớm khi `pocket_chunk != key`, khiến cả quần xã bị co gọn trong đúng 1 chunk 16×16!" if is_single_chunk else "",
+                suggestion="Mở rộng `generate_cave_biome_in_chunk` khắc hang xuyên suốt cụm đa-chunk quanh tâm pocket (`(dx_chunk, dz_chunk) in -1..=1` hoặc `-2..=2`).",
+            ))
+
+        # 22v. [Anti-Shallow] Orphaned Tick / UI / Click Hooks Audit (catches functions written but never called!)
+        mod_builtin_items = [
+            (Path(rpath), txt)
+            for rpath, txt in rust_file_texts.items()
+            if "builtin_" in Path(rpath).name or Path(rpath).parent.name.startswith("builtin_")
+        ]
+        if mod_builtin_items:
+            game_root = REPO_ROOT / "crates" / "horizon-client" / "src" / "game"
+            game_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "game.rs"
+            all_game_src = (game_rs.read_text(encoding="utf-8", errors="replace") if game_rs.is_file() else "") + "\n" + "\n".join(
+                gf.read_text(encoding="utf-8", errors="replace")
+                for gf in game_root.rglob("*.rs")
+                if gf.is_file()
+            )
+            orphaned_hooks: list[str] = []
+            for p_obj, btxt in mod_builtin_items:
+                for fn_name in re.findall(r'pub(?:\([^)]*\))?\s+fn\s+((?:tick_|draw_|try_click_|try_interact_|try_use_)[a-zA-Z0-9_]+)\s*\(', btxt):
+                    uses = len(re.findall(rf'\b{re.escape(fn_name)}\b', all_game_src))
+                    if uses < 2:
+                        orphaned_hooks.append(f"{p_obj.name}::{fn_name}")
+            checks.append(CheckItem(
+                id="ui:interactive_screens_wired",
+                category="behaviors",
+                status="fail" if orphaned_hooks else "pass",
+                title="[Anti-Shallow Wiring] Kiểm tra mọi hàm tick_/draw_/try_click_/try_interact_ đã được gọi thật" if not orphaned_hooks else f"[Anti-Shallow Wiring] Phát hiện {len(orphaned_hooks)} hàm tick/UI/tương tác viết ra nhưng BỊ QUÊN GỌI!",
+                java_val="Mọi hook tick/UI/click/interact đều phải được nối vào game loop thực tế",
+                rust_val="100% đã nối sống" if not orphaned_hooks else f"Bỏ quên {len(orphaned_hooks)} hàm",
+                detail="; ".join(orphaned_hooks[:10]),
+                suggestion="Gọi các hàm bị quên trong `game.rs`, `use_hand.rs`, hoặc `creatures/mod.rs`.",
+            ))
+
+        # 22w. [Anti-Shallow] Global `#![allow(dead_code)]` Audit across all mod helper files
+        dead_attr_files = sorted(
+            Path(rpath).name
+            for rpath, txt in rust_file_texts.items()
+            if "#![allow(dead_code)]" in txt
+        )
+        if dead_attr_files:
+            checks.append(CheckItem(
+                id="behaviors:global_dead_code_audit",
+                category="behaviors",
+                status="warn",
+                title=f"[Anti-Shallow Code] Còn {len(dead_attr_files)} file bật `#![allow(dead_code)]` toàn file",
+                java_val="Không ẩn code chết bằng `#![allow(dead_code)]` toàn file",
+                rust_val=", ".join(dead_attr_files),
+                detail="Các file còn `#![allow(dead_code)]`: " + ", ".join(dead_attr_files),
+                suggestion="Gỡ `#![allow(dead_code)]` để trình biên dịch phát hiện code chưa được gọi thật.",
+            ))
+
     # ------------------------------------------------------------------
     # v5 Visual & 1-Click Auto-Fix Enricher Pass (attaches icons, 3D model refs, fix buttons)
     # ------------------------------------------------------------------

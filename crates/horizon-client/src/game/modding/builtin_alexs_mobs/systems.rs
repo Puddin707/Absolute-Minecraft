@@ -244,17 +244,15 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
 
         match m.kind.id.as_str() {
             "alexsmobs:void_worm" => {
-                // End boss: aerial serpent glide + void crystal shots
                 m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.09).sin() * 0.06;
                 if hostile && dist_sq < 625.0 && phase % 70 == 0 {
                     m.anim.attack_anim = 1.0;
                     particles.push((ParticleType::Portal, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.7, 18));
-                    sounds.push(("minecraft:entity.ender_dragon.shoot", mp, 1.3, 0.75));
+                    sounds.push(("alexsmobs:void_worm_idle", mp, 1.3, 0.9));
                     hits.push((8.5, mp, "minecraft:magic", None));
                 }
             }
             "alexsmobs:warped_mosco" => {
-                // Nether mini-boss: heavy smash lunge + poison
                 if hostile && dist_sq < 144.0 && phase % 55 == 0 {
                     m.velocity.x += (dx / dist) * 0.6;
                     m.velocity.y = 0.42;
@@ -262,45 +260,42 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     m.anim.attack_anim = 1.0;
                     if dist_sq < 25.0 {
                         hits.push((9.0, mp, "minecraft:mob_attack", Some(("poison", 100))));
-                        sounds.push(("minecraft:entity.ravager.attack", mp, 1.2, 0.8));
+                        sounds.push(("alexsmobs:warped_mosco_idle", mp, 1.2, 0.9));
                     }
                 }
             }
             "alexsmobs:farseer" => {
-                // Psychic hovering anomaly: darkness + laser damage
                 m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.12).sin() * 0.04;
                 if hostile && dist_sq < 256.0 && phase % 65 == 0 {
                     m.anim.attack_anim = 0.9;
                     particles.push((ParticleType::Portal, mp, 0.5, 14));
-                    sounds.push(("minecraft:entity.enderman.stare", mp, 1.0, 0.65));
+                    sounds.push(("alexsmobs:farseer_beam", mp, 1.05, 0.95));
                     hits.push((6.0, mp, "minecraft:magic", Some(("darkness", 100))));
                 }
             }
             "alexsmobs:guster" | "alexsmobs:gust" => {
-                // Desert tornado launches nearby players & shoots sand
                 if hostile && dist_sq < 36.0 && phase % 25 == 0 {
                     player_launch_y = Some(0.65);
                     particles.push((ParticleType::Cloud, mp, 0.8, 12));
-                    sounds.push(("minecraft:entity.phantom.flap", mp, 1.0, 0.7));
+                    sounds.push(("alexsmobs:guster_idle", mp, 1.0, 0.95));
                     hits.push((3.5, mp, "minecraft:mob_attack", None));
                 }
             }
             "alexsmobs:rocky_roller" => {
-                // Rolling cave boulder charge
                 if hostile && dist_sq < 144.0 && m.on_ground && phase % 40 == 0 {
                     m.velocity.x += (dx / dist) * 0.72;
                     m.velocity.z += (dz / dist) * 0.72;
-                    if dist_sq < 12.25 {
+                    if dist_sq < 16.0 {
+                        sounds.push(("alexsmobs:rocky_roller_earthquake", mp, 1.0, 1.0));
                         hits.push((7.0, mp, "minecraft:mob_attack", None));
                     }
                 }
             }
             "alexsmobs:froststalker" => {
-                // Fires ice shard & applies slowness
                 if hostile && dist_sq < 196.0 && phase % 60 == 0 {
                     m.anim.attack_anim = 0.8;
                     particles.push((ParticleType::Snowflake, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.5, 12));
-                    sounds.push(("minecraft:block.glass.break", mp, 0.8, 1.3));
+                    sounds.push(("alexsmobs:froststalker_idle", mp, 0.9, 1.1));
                     hits.push((5.0, mp, "minecraft:freeze", Some(("slowness", 100))));
                 }
             }
@@ -310,6 +305,7 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     m.velocity.y = 0.35;
                     m.velocity.z += (dz / dist) * 0.45;
                     if dist_sq < 9.0 {
+                        sounds.push(("alexsmobs:enderiophage_hurt", mp, 0.9, 1.1));
                         hits.push((4.5, mp, "minecraft:mob_attack", Some(("alexsmobs:ender_flu", 300))));
                     }
                 }
@@ -317,7 +313,7 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             "alexsmobs:skunk" => {
                 if hostile && dist_sq < 25.0 && phase % 80 == 0 {
                     particles.push((ParticleType::Smoke, mp, 1.2, 24));
-                    sounds.push(("minecraft:entity.llama.spit", mp, 0.9, 0.75));
+                    sounds.push(("alexsmobs:skunk_spray", mp, 1.0, 1.0));
                     hits.push((1.5, mp, "minecraft:magic", Some(("nausea", 140))));
                 }
             }
@@ -325,20 +321,138 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                 if hostile && dist_sq < 16.0 && phase % 45 == 0 {
                     m.anim.attack_anim = 1.0;
                     particles.push((ParticleType::Explosion, [player_pos.x, player_pos.y + 0.8, player_pos.z], 0.3, 4));
-                    sounds.push(("minecraft:entity.generic.explode", mp, 0.7, 1.4));
+                    sounds.push(("alexsmobs:mantis_shrimp_snap", mp, 1.0, 1.0));
                     hits.push((7.5, mp, "minecraft:mob_attack", None));
                 }
             }
+            "alexsmobs:crocodile" | "alexsmobs:caiman" => {
+                if hostile && dist_sq < 49.0 && phase % 48 == 0 {
+                    m.velocity.x += (dx / dist) * 0.52;
+                    m.velocity.z += (dz / dist) * 0.52;
+                    m.anim.attack_anim = 0.95;
+                    if dist_sq < 12.25 {
+                        sounds.push(("alexsmobs:crocodile_bite", mp, 1.0, 0.95));
+                        hits.push((6.5, mp, "minecraft:mob_attack", None));
+                    }
+                }
+            }
+            "alexsmobs:anaconda" => {
+                if hostile && dist_sq < 36.0 && phase % 50 == 0 {
+                    m.velocity.x += (dx / dist) * 0.42;
+                    m.velocity.z += (dz / dist) * 0.42;
+                    m.anim.attack_anim = 0.9;
+                    if dist_sq < 9.0 {
+                        sounds.push(("alexsmobs:anaconda_attack", mp, 0.95, 1.0));
+                        hits.push((5.5, mp, "minecraft:mob_attack", Some(("slowness", 80))));
+                    }
+                }
+            }
+            "alexsmobs:bunfungus" => {
+                if m.on_ground && dist_sq < 100.0 && phase % 55 == 0 {
+                    m.velocity.y = 0.72;
+                    if hostile {
+                        m.velocity.x += (dx / dist) * 0.45;
+                        m.velocity.z += (dz / dist) * 0.45;
+                    }
+                    sounds.push(("alexsmobs:bunfungus_attack", mp, 0.95, 1.0));
+                    if hostile && dist_sq < 20.0 {
+                        hits.push((6.0, mp, "minecraft:mob_attack", None));
+                    }
+                }
+            }
+            "alexsmobs:centipede_head" => {
+                if hostile && dist_sq < 25.0 && phase % 45 == 0 {
+                    m.anim.attack_anim = 0.85;
+                    sounds.push(("alexsmobs:centipede_attack", mp, 0.95, 1.0));
+                    hits.push((5.5, mp, "minecraft:mob_attack", Some(("poison", 100))));
+                }
+            }
+            "alexsmobs:komodo_dragon" => {
+                if hostile && dist_sq < 25.0 && phase % 55 == 0 {
+                    m.anim.attack_anim = 0.8;
+                    sounds.push(("alexsmobs:komodo_dragon_idle", mp, 0.9, 0.95));
+                    hits.push((5.0, mp, "minecraft:mob_attack", Some(("poison", 120))));
+                }
+            }
+            "alexsmobs:skreecher" => {
+                if hostile && dist_sq < 144.0 && phase % 75 == 0 {
+                    particles.push((ParticleType::SonicBoom, mp, 0.6, 2));
+                    sounds.push(("alexsmobs:skreecher_call", mp, 1.1, 1.0));
+                    hits.push((3.0, mp, "minecraft:sonic_boom", Some(("darkness", 120))));
+                }
+            }
+            "alexsmobs:tasmanian_devil" => {
+                if dist_sq < 64.0 && phase % 90 == 0 {
+                    sounds.push(("alexsmobs:tasmanian_devil_roar", mp, 0.9, 1.05));
+                    particles.push((ParticleType::Cloud, mp, 0.4, 6));
+                }
+            }
+            "alexsmobs:mudskipper" => {
+                if hostile && dist_sq < 49.0 && phase % 65 == 0 {
+                    sounds.push(("alexsmobs:mudskipper_spit", mp, 0.8, 1.1));
+                    particles.push((ParticleType::Splash, [player_pos.x, player_pos.y + 0.8, player_pos.z], 0.3, 6));
+                }
+            }
+            "alexsmobs:mungus" => {
+                if dist_sq < 81.0 && phase % 110 == 0 {
+                    sounds.push(("alexsmobs:mungus_laser_grow", mp, 0.75, 1.0));
+                    particles.push((ParticleType::Mycelium, mp, 0.8, 14));
+                }
+            }
+            "alexsmobs:cosmic_cod" => {
+                if dist_sq < 100.0 && phase % 70 == 0 {
+                    m.velocity.y = 0.14;
+                    particles.push((ParticleType::Portal, mp, 0.4, 6));
+                }
+            }
+            "alexsmobs:bone_serpent" | "alexsmobs:laviathan" => {
+                if dist_sq < 144.0 && phase % 85 == 0 {
+                    let snd = if m.kind.id == "alexsmobs:bone_serpent" {
+                        "alexsmobs:bone_serpent_idle"
+                    } else {
+                        "alexsmobs:laviathan_idle"
+                    };
+                    sounds.push((snd, mp, 0.95, 0.95));
+                    if hostile && m.kind.id == "alexsmobs:bone_serpent" && dist_sq < 49.0 {
+                        hits.push((6.0, mp, "minecraft:in_fire", None));
+                    }
+                }
+            }
             "alexsmobs:sunbird" => {
-                // Soaring aura: Sunbird's Blessing for nearby peaceful players
                 m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.08).sin() * 0.04;
                 if dist_sq < 256.0 && phase % 60 == 0 {
                     player_buffs.push(("alexsmobs:sunbird_blessing", 200));
+                    if phase % 180 == 0 {
+                        sounds.push(("alexsmobs:sunbird_idle", mp, 0.9, 1.0));
+                    }
                 }
             }
-            "alexsmobs:orca" => {
+            "alexsmobs:orca" | "alexsmobs:cachalot_whale" | "alexsmobs:giant_squid" => {
                 if m.fluids.in_water && dist_sq < 256.0 && phase % 80 == 0 {
-                    player_buffs.push(("alexsmobs:orcas_might", 200));
+                    if m.kind.id == "alexsmobs:orca" {
+                        player_buffs.push(("alexsmobs:orcas_might", 200));
+                        sounds.push(("alexsmobs:orca_idle", mp, 0.95, 1.0));
+                    } else if m.kind.id == "alexsmobs:cachalot_whale" {
+                        sounds.push(("alexsmobs:cachalot_whale_idle", mp, 1.2, 0.9));
+                    }
+                }
+            }
+            "alexsmobs:elephant" | "alexsmobs:gorilla" | "alexsmobs:kangaroo" | "alexsmobs:tusklin" => {
+                if hostile && m.ai.target.is_some() && dist_sq < 36.0 && phase % 55 == 0 {
+                    m.anim.attack_anim = 0.9;
+                    let snd = match m.kind.id.as_str() {
+                        "alexsmobs:elephant" => "alexsmobs:elephant_idle",
+                        "alexsmobs:gorilla" => "alexsmobs:gorilla_idle",
+                        "alexsmobs:kangaroo" => "alexsmobs:kangaroo_idle",
+                        _ => "alexsmobs:tusklin_idle",
+                    };
+                    sounds.push((snd, mp, 1.0, 0.95));
+                    hits.push((6.5, mp, "minecraft:mob_attack", None));
+                }
+            }
+            "alexsmobs:underminer" => {
+                if dist_sq < 144.0 && phase % 90 == 0 {
+                    sounds.push(("alexsmobs:underminer_step", mp, 0.7, 1.0));
                 }
             }
             "alexsmobs:hummingbird"
@@ -352,6 +466,11 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     m.velocity.y = m.velocity.y.max(-0.06) + ((gt as f64 + f64::from(m.id)) * 0.14).sin() * 0.025;
                 } else if phase % 90 == 0 {
                     m.velocity.y = 0.42;
+                    if m.kind.id == "alexsmobs:tarantula_hawk" {
+                        sounds.push(("alexsmobs:tarantula_hawk_wing", mp, 0.8, 1.0));
+                    } else if m.kind.id == "alexsmobs:soul_vulture" {
+                        sounds.push(("alexsmobs:soul_vulture_idle", mp, 0.85, 1.0));
+                    }
                 }
             }
             "alexsmobs:dropbear" | "alexsmobs:murmur" | "alexsmobs:tiger" | "alexsmobs:bison" | "alexsmobs:moose" | "alexsmobs:rhinoceros" => {
@@ -360,6 +479,15 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     m.velocity.y = 0.28;
                     m.velocity.z += (dz / dist) * 0.55;
                     m.anim.attack_anim = 0.8;
+                    let snd = match m.kind.id.as_str() {
+                        "alexsmobs:dropbear" => "alexsmobs:dropbear_idle",
+                        "alexsmobs:murmur" => "alexsmobs:murmur_attack",
+                        "alexsmobs:tiger" => "alexsmobs:tiger_angry",
+                        "alexsmobs:bison" => "alexsmobs:bison_idle",
+                        "alexsmobs:moose" => "alexsmobs:moose_idle",
+                        _ => "alexsmobs:rhinoceros_idle",
+                    };
+                    sounds.push((snd, mp, 1.0, 0.95));
                 }
             }
             _ => {}
@@ -600,7 +728,7 @@ impl Game<'_> {
                         self.spawn_item(rest, at, [0.0, 0.25, 0.0], 10);
                     }
                     self.spawn_mob_particles(ParticleType::Portal, at, 0.55, 22);
-                    self.emit_sound("minecraft:block.end_portal_frame.fill", at, 0.9, 1.15);
+                    self.emit_sound("alexsmobs:mosquito_capsid_convert", at, 0.95, 1.05);
                     self.swing_arm();
                     return true;
                 }
@@ -617,7 +745,7 @@ impl Game<'_> {
                         false,
                     );
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.5, 10);
-                    self.emit_sound("minecraft:item.honey_bottle.drink", at, 0.85, 1.2);
+                    self.emit_sound("alexsmobs:hummingbird_idle", at, 0.9, 1.1);
                     self.swing_arm();
                     return true;
                 }
@@ -633,7 +761,7 @@ impl Game<'_> {
                     false,
                 );
                 self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.45, 8);
-                self.emit_sound("minecraft:block.beehive.shear", at, 0.85, 1.0);
+                self.emit_sound("alexsmobs:leafcutter_ant_hurt", at, 0.85, 1.0);
                 self.swing_arm();
                 true
             }
@@ -655,7 +783,7 @@ impl Game<'_> {
                         self.spawn_item(rest, at, [0.0, 0.25, 0.0], 10);
                     }
                     self.spawn_mob_particles(ParticleType::Enchant, at, 0.8, 28);
-                    self.emit_sound("minecraft:block.enchantment_table.use", at, 1.0, 0.9);
+                    self.emit_sound("alexsmobs:transmute_item", at, 1.0, 1.0);
                     self.swing_arm();
                     return true;
                 }
@@ -672,7 +800,7 @@ impl Game<'_> {
                     age: 0.0,
                     lifetime: 22.0,
                 });
-                self.emit_sound("minecraft:entity.warden.sonic_boom", at, 1.2, 1.1);
+                self.emit_sound("alexsmobs:sculk_boomer", at, 1.2, 1.0);
                 self.swing_arm();
                 true
             }
@@ -691,7 +819,7 @@ impl Game<'_> {
                     let _ = self.hurt_by_player(vi, 6.0, src);
                 }
                 self.spawn_mob_particles(ParticleType::Portal, at, 0.6, 18);
-                self.emit_sound("minecraft:entity.evoker_fangs.attack", at, 1.0, 0.75);
+                self.emit_sound("alexsmobs:void_portal_open", at, 1.0, 0.95);
                 self.swing_arm();
                 true
             }
@@ -718,7 +846,7 @@ impl Game<'_> {
                 }
                 let _ = self.spawn_alexs_mob_at(baby_id, Vec3::new(at[0], at[1], at[2]), true);
                 self.spawn_mob_particles(ParticleType::Heart, at, 0.4, 8);
-                self.emit_sound("minecraft:entity.turtle.egg_hatch", at, 1.0, 1.1);
+                self.emit_sound("alexsmobs:crocodile_baby", at, 1.0, 1.1);
                 self.swing_arm();
                 true
             }
@@ -728,7 +856,7 @@ impl Game<'_> {
             | "alexsmobs:end_pirate_door"
             | "alexsmobs:end_pirate_flag" => {
                 self.spawn_mob_particles(ParticleType::Portal, at, 0.45, 10);
-                self.emit_sound("minecraft:block.wooden_door.open", at, 0.9, 0.85);
+                self.emit_sound("alexsmobs:end_pirate_door", at, 0.95, 0.95);
                 self.swing_arm();
                 true
             }

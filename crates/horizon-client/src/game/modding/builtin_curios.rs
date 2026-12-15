@@ -554,6 +554,15 @@ impl Game<'_> {
         super::builtin_alexs_mobs::armors::ensure_alexsmobs_armors_registered();
         let mut wearables =
             build_render_curios(&self.curios.slots, Some(&self.curios.hidden_cosmetics));
+        let player_invisible = self.potions.effects.get("invisibility").is_some();
+        wearables.retain(|w| {
+            !w.item_id.starts_with("artifacts:")
+                || super::artifacts_abilities::CuriosRenderingHandler::should_render_worn_artifact(
+                    &w.item_id,
+                    player_invisible,
+                    &self.artifacts.config,
+                )
+        });
         for (slot_idx, cell) in self.armor.iter().enumerate() {
             let Some(stack) = cell.as_ref().filter(|s| s.count > 0) else {
                 continue;
@@ -987,7 +996,11 @@ impl Game<'_> {
         }
 
         let Some(layout) = self.curios_drawer_layout(batch) else {
-            if hovered_btn && self.relics.ui.open_item.is_none() && self.field_guide.book_ui.is_none() {
+            if hovered_btn
+                && self.relics.ui.open_item.is_none()
+                && self.field_guide.book_ui.is_none()
+                && self.dawnera.dino_inv_mob_id.is_none()
+            {
                 let label = tr_curios("curios.toggle", "Curios");
                 self.draw_tooltip_lines(
                     batch,
@@ -998,6 +1011,7 @@ impl Game<'_> {
             }
             self.draw_relic_ui(batch);
             self.draw_field_guide_ui(batch);
+            self.draw_dawnera_dino_inventory(batch);
             return;
         };
 
@@ -1389,9 +1403,13 @@ impl Game<'_> {
 
         self.draw_relic_ui(batch);
         self.draw_field_guide_ui(batch);
+        self.draw_dawnera_dino_inventory(batch);
     }
 
     pub(crate) fn try_click_curios(&mut self, batch: &HudBatch, right_click: bool) -> bool {
+        if self.try_click_dawnera_dino_inventory(batch) {
+            return true;
+        }
         if self.try_click_field_guide(batch) {
             return true;
         }

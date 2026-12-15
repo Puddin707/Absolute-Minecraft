@@ -675,6 +675,17 @@ fn default_builtin_ability_keys() -> Vec<BuiltinAbilityKey> {
             context: InGame,
             mode: AbilityTriggerMode::Cast { emit_ticks: false },
         },
+        BuiltinAbilityKey {
+            mod_id: "fieldguide",
+            key_id: "open",
+            ability_id: "fieldguide:open",
+            label_key: "key.fieldguide.open",
+            category_key: "key.category.fieldguide.main",
+            default_key: "key.keyboard.b",
+            default_modifiers: 0,
+            context: InGame,
+            mode: AbilityTriggerMode::Cast { emit_ticks: false },
+        },
     ]
 }
 
@@ -968,6 +979,10 @@ pub(in crate::game) fn ensure_builtin_contracts() {
         guard.ability_handlers.insert(
             ("dawnera".to_owned(), "*".to_owned()),
             crate::game::builtin_dawnera::handle_dawnera_ability_packet,
+        );
+        guard.ability_handlers.insert(
+            ("fieldguide".to_owned(), "*".to_owned()),
+            crate::game::builtin_field_guide::handle_field_guide_ability_packet,
         );
         guard.mining_speed_hooks.push(artifacts_mining_speed_hook);
         guard.knockback_hooks.push(artifacts_knockback_hook);

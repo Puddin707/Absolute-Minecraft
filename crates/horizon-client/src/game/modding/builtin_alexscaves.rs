@@ -35,6 +35,7 @@ pub(crate) struct AlexsCavesState {
     pub possessed_mob_id: Option<u32>,
     pub possessed_ticks: u32,
     pub last_armor_hash: u64,
+    pub nuclear_fuel: u32,
 }
 
 pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
@@ -144,7 +145,7 @@ impl Game<'_> {
                 self.tick_alexscaves_camera_shake(at, 3.0);
                 self.spawn_mob_particles(ParticleType::ExplosionEmitter, at, 1.8, 12);
                 self.spawn_mob_particles(ParticleType::HappyVillager, at, 2.5, 40);
-                self.emit_sound("minecraft:entity.generic.explode", at, 2.2, 0.6);
+                self.emit_sound("alexscaves:large_nuclear_explosion", at, 2.2, 0.95);
                 self.swing_arm();
                 true
             }
@@ -166,7 +167,7 @@ impl Game<'_> {
                 });
                 self.tick_alexscaves_camera_shake(at, 2.4);
                 self.spawn_mob_particles(ParticleType::Flame, at, 1.5, 45);
-                self.emit_sound("minecraft:entity.ender_dragon.growl", at, 1.6, 0.7);
+                self.emit_sound("alexscaves:luxtructosaurus_roar", at, 1.6, 0.95);
                 self.swing_arm();
                 true
             }
@@ -179,10 +180,10 @@ impl Game<'_> {
                         self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
                     }
                     self.spawn_mob_particles(ParticleType::Enchant, at, 0.5, 16);
-                    self.emit_sound("minecraft:ui.cartography_table.take_result", at, 0.9, 1.0);
+                    self.emit_sound("alexscaves:spelunkery_table_success_complete", at, 0.95, 1.0);
                 } else {
                     self.open_cave_compendium_screen("root");
-                    self.emit_sound("minecraft:item.book.page_turn", at, 0.85, 1.0);
+                    self.emit_sound("alexscaves:spelunkery_table_paper_insert", at, 0.85, 1.0);
                 }
                 self.swing_arm();
                 true
@@ -201,11 +202,21 @@ impl Game<'_> {
                 ));
                 let _ = self.spawn_alexs_mob_at("alexscaves:deep_one", Vec3::new(at[0], at[1] + 0.5, at[2]), false);
                 self.spawn_mob_particles(ParticleType::Bubble, at, 0.8, 24);
-                self.emit_sound("minecraft:block.conduit.activate", at, 1.0, 1.0);
+                self.emit_sound("alexscaves:magic_conch_summon", at, 1.0, 1.0);
                 self.swing_arm();
                 true
             }
             "alexscaves:nuclear_furnace" | "alexscaves:nuclear_furnace_component" => {
+                if matches!(item_id, "alexscaves:uranium_rod" | "alexscaves:uranium") {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.alexscaves.nuclear_fuel = self.alexscaves.nuclear_fuel.saturating_add(16);
+                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.7, 18);
+                    self.emit_sound("alexscaves:nuclear_furnace_active_supercritical", at, 0.95, 1.0);
+                    self.swing_arm();
+                    return true;
+                }
                 let smelted = match item_id {
                     "minecraft:raw_iron" | "minecraft:iron_ore" | "minecraft:deepslate_iron_ore" => Some(("minecraft:iron_ingot", 2)),
                     "minecraft:raw_gold" | "minecraft:gold_ore" | "minecraft:deepslate_gold_ore" => Some(("minecraft:gold_ingot", 2)),
@@ -215,15 +226,24 @@ impl Game<'_> {
                     "alexscaves:uranium_shard" => Some(("alexscaves:uranium", 1)),
                     _ => None,
                 };
-                if let Some((out_id, count)) = smelted {
+                if let Some((out_id, base_count)) = smelted {
+                    let bonus = if self.alexscaves.nuclear_fuel > 0 {
+                        self.alexscaves.nuclear_fuel -= 1;
+                        1
+                    } else {
+                        0
+                    };
                     if !self.creative {
                         self.consume_held();
                     }
-                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(out_id, count)) {
+                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(out_id, base_count + bonus)) {
                         self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
                     }
+                    if bonus > 0 && self.world.game_time % 3 == 0 {
+                        let _ = self.add_stack_to_inventory(ItemStack::new("alexscaves:toxic_paste", 1));
+                    }
                     self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.6, 14);
-                    self.emit_sound("minecraft:block.blastfurnace.fire_crackle", at, 0.9, 1.2);
+                    self.emit_sound("alexscaves:nuclear_furnace_active", at, 0.9, 1.1);
                     self.swing_arm();
                     return true;
                 }
@@ -239,13 +259,69 @@ impl Game<'_> {
                     0,
                 ));
                 self.spawn_mob_particles(ParticleType::Witch, at, 0.8, 25);
-                self.emit_sound("minecraft:block.brewing_stand.brew", at, 1.0, 1.15);
+                self.emit_sound("alexscaves:sugar_rush_loop", at, 1.0, 1.05);
                 self.swing_arm();
                 true
             }
-            "alexscaves:quarry" | "alexscaves:hologram_projector" | "alexscaves:beholder" | "alexscaves:enigmatic_engine" => {
+            "alexscaves:quarry" => {
+                // Real magnetic Quarry: excavates a 3×3 horizontal layer beneath the quarry block!
+                let Some(air) = self.pack.assets.registry.default_state("minecraft:air") else {
+                    return false;
+                };
+                let mut mined_items: Vec<String> = Vec::new();
+                let mut target_y = None;
+                for dy in 1..=12i32 {
+                    let wy = pos[1] - dy;
+                    if wy <= self.level_min_y() + 1 {
+                        break;
+                    }
+                    let mut has_solid = false;
+                    for dx in -1..=1i32 {
+                        for dz in -1..=1i32 {
+                            let st = self.world.block(pos[0] + dx, wy, pos[2] + dz);
+                            let bn = &*self.res.facts().get(st).name;
+                            if !self.res.facts().is_air(st) && bn != "minecraft:bedrock" {
+                                has_solid = true;
+                            }
+                        }
+                    }
+                    if has_solid {
+                        target_y = Some(wy);
+                        break;
+                    }
+                }
+                if let Some(wy) = target_y {
+                    for dx in -1..=1i32 {
+                        for dz in -1..=1i32 {
+                            let st = self.world.block(pos[0] + dx, wy, pos[2] + dz);
+                            let bn = self.res.facts().get(st).name.clone();
+                            if !self.res.facts().is_air(st) && &*bn != "minecraft:bedrock" {
+                                mined_items.push(bn.to_string());
+                            }
+                        }
+                    }
+                    self.with_level(|b, level, ticks| {
+                        for dx in -1..=1i32 {
+                            for dz in -1..=1i32 {
+                                let bp = horizon_core::position::BlockPos::new(pos[0] + dx, wy, pos[2] + dz);
+                                b.set_block(level, ticks, bp, air, 3);
+                            }
+                        }
+                    });
+                    for item_name in mined_items {
+                        if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(&item_name, 1)) {
+                            self.spawn_item(rest, at, [0.0, 0.25, 0.0], 10);
+                        }
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Crit, at, 0.9, 20);
+                self.emit_sound("alexscaves:magnetron_roll", at, 0.95, 1.1);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:hologram_projector" | "alexscaves:beholder" | "alexscaves:enigmatic_engine" => {
                 self.spawn_mob_particles(ParticleType::Enchant, at, 0.7, 16);
-                self.emit_sound("minecraft:block.beacon.activate", at, 0.8, 1.3);
+                self.emit_sound("alexscaves:beholder_idle", at, 0.85, 1.1);
                 self.swing_arm();
                 true
             }
@@ -332,13 +408,13 @@ impl Game<'_> {
                     lifetime: 26.0,
                 });
                 self.tick_alexscaves_camera_shake(at, 1.6);
-                self.emit_sound("minecraft:entity.ravager.step", at, 1.3, 0.6);
+                self.emit_sound("alexscaves:gobthumper_thump", at, 1.3, 0.95);
                 self.swing_arm();
                 true
             }
             "alexscaves:nuclear_siren" | "alexscaves:siren_light" => {
                 self.spawn_mob_particles(ParticleType::Flame, at, 0.9, 16);
-                self.emit_sound("minecraft:block.bell.resonate", at, 1.3, 0.55);
+                self.emit_sound("alexscaves:nuclear_siren", at, 1.4, 1.0);
                 self.swing_arm();
                 true
             }
@@ -769,7 +845,7 @@ impl Game<'_> {
                         3,
                     );
                 }
-                self.emit_sound("minecraft:entity.generic.explode", eye, 0.7, 1.6);
+                self.emit_sound("alexscaves:shotgum_shoot", eye, 0.95, 1.05);
                 self.swing_arm();
                 true
             }
@@ -847,7 +923,7 @@ impl Game<'_> {
                         m.nav_stop();
                     }
                     self.spawn_mob_particles(ParticleType::Crit, at, 0.45, 14);
-                    self.emit_sound("minecraft:entity.player.attack.knockback", at, 1.0, 0.75);
+                    self.emit_sound("alexscaves:primitive_club_hit", at, 1.0, 0.95);
                     self.swing_arm();
                     return true;
                 }
@@ -964,15 +1040,15 @@ impl Game<'_> {
                 let e_lvl = |k: &str| held.as_ref().map_or(0, |s| s.enchantment_level(k));
                 let dark_nock = e_lvl("alexscaves:dark_nock") + e_lvl("alexscaves:relentless_darkness");
                 let volley = e_lvl("alexscaves:precise_volley") + e_lvl("alexscaves:twilight_perfection");
-                let sea_e = e_lvl("alexscaves:soak_seeking") + e_lvl("alexscaves:enveloping_bubble") + e_lvl("alexscaves:triple_splash");
-                let sugar_e = e_lvl("alexscaves:humungous_hex") + e_lvl("alexscaves:multiple_mint") + e_lvl("alexscaves:spell_lasting");
-                let dagger_e = e_lvl("alexscaves:double_stab") + e_lvl("alexscaves:impending_stab") + e_lvl("alexscaves:sated_blade");
+                let sea_e = e_lvl("alexscaves:soak_seeking") + e_lvl("alexscaves:enveloping_bubble") + e_lvl("alexscaves:triple_splash") + e_lvl("alexscaves:bouncing_bolt") + e_lvl("alexscaves:seapairing");
+                let sugar_e = e_lvl("alexscaves:humungous_hex") + e_lvl("alexscaves:multiple_mint") + e_lvl("alexscaves:spell_lasting") + e_lvl("alexscaves:peppermint_punting") + e_lvl("alexscaves:crystallization");
+                let dagger_e = e_lvl("alexscaves:double_stab") + e_lvl("alexscaves:impending_stab") + e_lvl("alexscaves:sated_blade") + e_lvl("alexscaves:detonating_death");
                 self.alexscaves.item_cooldown = 14;
                 let (base_dmg, base_r, ptype, snd) = match item_id {
-                    "alexscaves:dreadbow" => (8.0 + f32::from(dark_nock as u16) * 2.0, 3.5 + f64::from(volley) * 1.2, ParticleType::Smoke, "minecraft:entity.arrow.shoot"),
-                    "alexscaves:sea_staff" => (6.5 + f32::from(sea_e as u16) * 1.8, 2.2 + f64::from(sea_e) * 1.0, ParticleType::Splash, "minecraft:entity.dolphin.splash"),
-                    "alexscaves:sugar_staff" => (5.5 + f32::from(sugar_e as u16) * 1.5, 4.0 + f64::from(sugar_e) * 1.2, ParticleType::Heart, "minecraft:block.amethyst_block.chime"),
-                    _ => (8.5 + f32::from(dagger_e as u16) * 2.2, 1.5 + f64::from(dagger_e) * 0.5, ParticleType::Crit, "minecraft:entity.player.attack.sweep"),
+                    "alexscaves:dreadbow" => (8.0 + f32::from(dark_nock as u16) * 2.0, 3.5 + f64::from(volley) * 1.2, ParticleType::Smoke, "alexscaves:seeking_arrow_hit"),
+                    "alexscaves:sea_staff" => (6.5 + f32::from(sea_e as u16) * 1.8, 2.2 + f64::from(sea_e) * 1.0, ParticleType::Splash, "alexscaves:sea_staff_cast"),
+                    "alexscaves:sugar_staff" => (5.5 + f32::from(sugar_e as u16) * 1.5, 4.0 + f64::from(sugar_e) * 1.2, ParticleType::Heart, "alexscaves:sugar_staff_cast_hex"),
+                    _ => (8.5 + f32::from(dagger_e as u16) * 2.2, 1.5 + f64::from(dagger_e) * 0.5, ParticleType::Crit, "alexscaves:forsaken_bite"),
                 };
                 let impact = if let Some((idx, _)) = raycast_mob(&self.mobs, 30.0 + f64::from(volley) * 8.0, 0.7) {
                     let mp = self.mobs[idx].position;
@@ -1044,13 +1120,19 @@ impl Game<'_> {
                     }
                 }
                 self.spawn_mob_particles(ParticleType::Crit, focus, 0.45, 10);
-                self.emit_sound("minecraft:block.beacon.ambient", focus, 0.7, 1.35);
+                self.emit_sound("alexscaves:galena_gauntlet_use_loop", focus, 0.85, 1.05);
                 self.swing_arm();
                 true
             }
             "alexscaves:magic_conch" => {
-                // Summons 2 friendly Deep One allies!
-                self.alexscaves.item_cooldown = 60;
+                // Summons 2 friendly Deep One allies (+ `charting_call`, `taxing_bellow`, `lasting_morale`)!
+                let held = self.held().cloned();
+                let extra = held.as_ref().map_or(0, |s| {
+                    s.enchantment_level("alexscaves:charting_call")
+                        + s.enchantment_level("alexscaves:taxing_bellow")
+                        + s.enchantment_level("alexscaves:lasting_morale")
+                });
+                self.alexscaves.item_cooldown = 60u32.saturating_sub(extra * 8).max(24);
                 let u = self.own_uuid();
                 let owner = [(u >> 96) as i32, (u >> 64) as i32, (u >> 32) as i32, u as i32];
                 for side in [-1.5, 1.5] {
@@ -1063,20 +1145,26 @@ impl Game<'_> {
                     }
                 }
                 self.spawn_mob_particles(ParticleType::Bubble, eye, 0.8, 24);
-                self.emit_sound("minecraft:item.goat_horn.sound.0", eye, 1.2, 0.85);
+                self.emit_sound("alexscaves:magic_conch_cast", eye, 1.2, 1.0);
                 self.swing_arm();
                 true
             }
             "alexscaves:totem_of_possession" => {
-                self.alexscaves.item_cooldown = 20;
-                if let Some((idx, _)) = raycast_mob(&self.mobs, 24.0, 0.7) {
+                let held = self.held().cloned();
+                let astral = held.as_ref().map_or(0, |s| {
+                    s.enchantment_level("alexscaves:astral_transferring")
+                        + s.enchantment_level("alexscaves:sightless")
+                        + s.enchantment_level("alexscaves:rapid_possession")
+                });
+                self.alexscaves.item_cooldown = 20u32.saturating_sub(astral * 3).max(8);
+                if let Some((idx, _)) = raycast_mob(&self.mobs, 24.0 + f64::from(astral) * 8.0, 0.7) {
                     let target_id = self.mobs[idx].id;
                     let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 1.0, self.mobs[idx].position.z];
                     self.alexscaves.possessed_mob_id = Some(target_id);
-                    self.alexscaves.possessed_ticks = 200;
+                    self.alexscaves.possessed_ticks = 200 + astral * 80;
                     self.mobs[idx].ai.target = None;
                     self.spawn_mob_particles(ParticleType::Witch, at, 0.6, 20);
-                    self.emit_sound("minecraft:item.totem.use", at, 0.8, 1.3);
+                    self.emit_sound("alexscaves:totem_of_possession_use", at, 0.9, 1.05);
                     self.swing_arm();
                     return true;
                 }
@@ -1115,7 +1203,7 @@ impl Game<'_> {
                 });
                 self.tick_alexscaves_camera_shake(at, 2.2);
                 self.spawn_mob_particles(ParticleType::ExplosionEmitter, at, 1.2, 6);
-                self.emit_sound("minecraft:entity.generic.explode", at, 1.6, 0.8);
+                self.emit_sound("alexscaves:nuclear_explosion", at, 1.6, 0.95);
                 if item_id == "alexscaves:depth_charge" && !self.creative {
                     self.consume_held();
                 }
@@ -1123,9 +1211,16 @@ impl Game<'_> {
                 true
             }
             "alexscaves:resistor_shield" => {
-                // Magnetic shield slam: pushes nearby hostiles away with shock sparks!
+                // Magnetic shield slam (+ `far_flung`, `heavy_slam`, `solar`): pushes nearby hostiles away!
+                let held = self.held().cloned();
+                let boost = held.as_ref().map_or(0, |s| {
+                    s.enchantment_level("alexscaves:far_flung")
+                        + s.enchantment_level("alexscaves:heavy_slam")
+                        + s.enchantment_level("alexscaves:solar")
+                });
                 self.alexscaves.item_cooldown = 18;
                 let mut pushed = 0u32;
+                let kb = 0.95 + f64::from(boost) * 0.25;
                 for m in &mut self.mobs {
                     if !m.alive() || m.removed { continue; }
                     let dx = m.position.x - eye[0];
@@ -1133,14 +1228,14 @@ impl Game<'_> {
                     let d2 = dx * dx + dz * dz;
                     if d2 <= 25.0 && d2 > 0.01 {
                         let d = d2.sqrt();
-                        m.velocity.x += (dx / d) * 0.95;
+                        m.velocity.x += (dx / d) * kb;
                         m.velocity.y += 0.35;
-                        m.velocity.z += (dz / d) * 0.95;
+                        m.velocity.z += (dz / d) * kb;
                         pushed += 1;
                     }
                 }
                 self.spawn_mob_particles(ParticleType::Crit, eye, 0.9, 12 + (pushed as usize).min(12));
-                self.emit_sound("minecraft:item.shield.block", eye, 1.0, 0.9);
+                self.emit_sound("alexscaves:resistor_shield_slam", eye, 1.0, 1.0);
                 self.swing_arm();
                 true
             }
@@ -1232,7 +1327,7 @@ pub(in crate::game) fn handle_alexscaves_ability_packet(
                 p.velocity.y = p.velocity.y.max(0.55);
             }
             game.spawn_mob_particles(horizon_client::particles::ParticleType::Smoke, ppos, 0.9, 24);
-            game.emit_sound("minecraft:entity.phantom.flap", ppos, 1.0, 0.7);
+            game.emit_sound("alexscaves:darkness_incarnate_idle", ppos, 1.0, 0.95);
         }
     } else if ctx.ability_id == "alexscaves:mount_ability"
         && let Some(mount_id) = game.riding
@@ -1257,6 +1352,7 @@ pub(in crate::game) fn handle_alexscaves_ability_packet(
             lifetime: 26.0,
         });
         game.tick_alexscaves_camera_shake(at, 1.8);
-        game.emit_sound("minecraft:entity.ravager.roar", at, 1.4, 0.65);
+        let snd = if is_zilla { "alexscaves:tremorzilla_roar" } else { "alexscaves:tremorsaurus_roar" };
+        game.emit_sound(snd, at, 1.4, 0.95);
     }
 }
