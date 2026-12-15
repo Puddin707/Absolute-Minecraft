@@ -1,4 +1,8 @@
 {
   "template": "minecraft:stone",
-  "properties": {}
+  "properties": {
+    "occludes": false,
+    "friction": 0.8,
+    "sounds": "minecraft:slime_block"
+  }
 }

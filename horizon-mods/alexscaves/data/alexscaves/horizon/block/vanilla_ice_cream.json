@@ -12,5 +12,17 @@
   },
   "default_state": {
     "type": "0"
+  },
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 3.0,
+    "requires_tool": true,
+    "sounds": "minecraft:slime_block"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 4,
+      "saturation": 1.6
+    }
   }
 }

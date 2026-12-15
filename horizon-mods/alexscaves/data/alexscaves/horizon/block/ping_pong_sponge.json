@@ -7,5 +7,12 @@
   },
   "default_state": {
     "top": "false"
+  },
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "light": 5,
+    "occludes": false,
+    "sounds": "minecraft:tube_coral_block"
   }
 }

@@ -1,3 +1,10 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "light": 15,
+    "occludes": false,
+    "sounds": "minecraft:oak_planks"
+  }
 }

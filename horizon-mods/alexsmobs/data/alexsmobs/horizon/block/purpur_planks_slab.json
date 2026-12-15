@@ -1,3 +1,8 @@
 {
-  "template": "minecraft:stone_slab"
+  "template": "minecraft:stone_slab",
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 1.0,
+    "sounds": "minecraft:oak_planks"
+  }
 }

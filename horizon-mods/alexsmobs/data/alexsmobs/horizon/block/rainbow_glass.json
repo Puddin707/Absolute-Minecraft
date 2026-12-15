@@ -1,6 +1,13 @@
 {
   "template": "minecraft:stone",
-  "properties": {},
+  "properties": {
+    "hardness": 0.2,
+    "explosion_resistance": 0.2,
+    "light": 11,
+    "occludes": false,
+    "friction": 0.97,
+    "sounds": "minecraft:glass"
+  },
   "state_properties": {
     "down": {
       "type": "boolean"

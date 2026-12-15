@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:stone_button"
+  "template": "minecraft:stone_button",
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 0.5,
+    "occludes": false,
+    "sounds": "minecraft:oak_planks"
+  }
 }

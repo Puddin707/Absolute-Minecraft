@@ -1,3 +1,14 @@
 {
-  "template": "minecraft:quartz_pillar"
+  "template": "minecraft:quartz_pillar",
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 3.0,
+    "sounds": "minecraft:amethyst_block"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 2,
+      "saturation": 0.4
+    }
+  }
 }

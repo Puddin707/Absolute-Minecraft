@@ -12,5 +12,10 @@
   },
   "default_state": {
     "hatch": "0"
+  },
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 0.5,
+    "sounds": "minecraft:iron_block"
   }
 }

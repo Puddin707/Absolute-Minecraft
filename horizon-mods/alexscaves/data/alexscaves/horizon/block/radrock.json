@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 4.0,
+    "explosion_resistance": 11.0,
+    "requires_tool": true,
+    "sounds": "minecraft:deepslate"
+  }
 }

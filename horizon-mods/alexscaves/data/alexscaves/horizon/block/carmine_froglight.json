@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:quartz_pillar"
+  "template": "minecraft:quartz_pillar",
+  "properties": {
+    "hardness": 0.3,
+    "explosion_resistance": 0.3,
+    "light": 15,
+    "sounds": "minecraft:mud"
+  }
 }

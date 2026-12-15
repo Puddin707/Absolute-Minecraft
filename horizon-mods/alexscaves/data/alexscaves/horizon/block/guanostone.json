@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.3,
+    "explosion_resistance": 2.0,
+    "requires_tool": true,
+    "sounds": "minecraft:basalt"
+  }
 }

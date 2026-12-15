@@ -15,5 +15,11 @@
   },
   "default_state": {
     "facing": "north"
+  },
+  "properties": {
+    "hardness": 1.2,
+    "explosion_resistance": 4.5,
+    "requires_tool": true,
+    "sounds": "minecraft:calcite"
   }
 }

@@ -3,7 +3,7 @@
   "components": {
     "minecraft:food": {
       "nutrition": 5,
-      "saturation": 0.4
+      "saturation": 4.0
     }
   },
   "max_stack_size": 1

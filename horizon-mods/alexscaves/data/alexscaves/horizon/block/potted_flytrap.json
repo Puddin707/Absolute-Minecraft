@@ -7,5 +7,11 @@
   },
   "default_state": {
     "open": "false"
+  },
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "occludes": false,
+    "push_reaction": "POPPED"
   }
 }

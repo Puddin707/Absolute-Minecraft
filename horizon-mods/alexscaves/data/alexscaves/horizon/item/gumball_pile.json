@@ -1,4 +1,10 @@
 {
   "template": "minecraft:snowball",
-  "max_stack_size": 16
+  "max_stack_size": 16,
+  "components": {
+    "minecraft:food": {
+      "nutrition": 3,
+      "saturation": 1.2
+    }
+  }
 }

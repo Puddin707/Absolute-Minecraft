@@ -1,9 +1,3 @@
 {
-  "template": "minecraft:cooked_beef",
-  "components": {
-    "minecraft:food": {
-      "nutrition": 2,
-      "saturation": 1.2
-    }
-  }
+  "template": "minecraft:cooked_beef"
 }

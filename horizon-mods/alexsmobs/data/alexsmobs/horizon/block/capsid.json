@@ -1,4 +1,11 @@
 {
   "template": "minecraft:stone",
-  "properties": {}
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 1.5,
+    "light": 5,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:glass"
+  }
 }

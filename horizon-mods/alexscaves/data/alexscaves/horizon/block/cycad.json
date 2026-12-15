@@ -7,5 +7,11 @@
   },
   "default_state": {
     "top": "false"
+  },
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 2.0,
+    "occludes": false,
+    "sounds": "minecraft:oak_planks"
   }
 }

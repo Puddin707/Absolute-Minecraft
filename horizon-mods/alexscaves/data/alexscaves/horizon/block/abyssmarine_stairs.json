@@ -1,3 +1,10 @@
 {
-  "template": "minecraft:stone_stairs"
+  "template": "minecraft:stone_stairs",
+  "properties": {
+    "hardness": 2.5,
+    "explosion_resistance": 50.0,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:deepslate"
+  }
 }

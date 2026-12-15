@@ -23,5 +23,18 @@
   "default_state": {
     "amount": "1",
     "facing": "north"
+  },
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "occludes": false,
+    "sounds": "minecraft:amethyst_block",
+    "push_reaction": "POPPED"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 2,
+      "saturation": 0.4
+    }
   }
 }

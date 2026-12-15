@@ -15,5 +15,18 @@
   },
   "default_state": {
     "facing": "north"
+  },
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 5.0,
+    "light": 15,
+    "occludes": false,
+    "sounds": "minecraft:slime_block"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 5,
+      "saturation": 2.0
+    }
   }
 }

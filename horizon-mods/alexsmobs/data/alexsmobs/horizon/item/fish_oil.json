@@ -4,8 +4,7 @@
   "components": {
     "minecraft:food": {
       "nutrition": 0,
-      "saturation": 0.2,
-      "can_always_eat": true
+      "saturation": 0.0
     },
     "minecraft:use_remainder": {
       "id": "minecraft:glass_bottle",

@@ -19,5 +19,17 @@
   "default_state": {
     "end": "false",
     "facing": "north"
+  },
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "occludes": false,
+    "sounds": "minecraft:mangrove_roots"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 1,
+      "saturation": 0.2
+    }
   }
 }

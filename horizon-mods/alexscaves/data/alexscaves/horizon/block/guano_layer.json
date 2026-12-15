@@ -17,5 +17,10 @@
   },
   "default_state": {
     "layers": "1"
+  },
+  "properties": {
+    "hardness": 0.3,
+    "explosion_resistance": 0.3,
+    "sounds": "minecraft:mud_bricks"
   }
 }

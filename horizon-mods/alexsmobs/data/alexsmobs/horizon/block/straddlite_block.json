@@ -3,6 +3,7 @@
   "properties": {
     "hardness": 1.0,
     "explosion_resistance": 1200.0,
-    "requires_tool": true
+    "requires_tool": true,
+    "sounds": "minecraft:ancient_debris"
   }
 }

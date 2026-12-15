@@ -1,3 +1,14 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 1.5,
+    "sounds": "minecraft:stone"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 2,
+      "saturation": 0.4
+    }
+  }
 }

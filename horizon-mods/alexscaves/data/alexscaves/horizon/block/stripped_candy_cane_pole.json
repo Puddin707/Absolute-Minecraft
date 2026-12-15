@@ -19,5 +19,18 @@
     "north": "false",
     "south": "false",
     "west": "false"
+  },
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "occludes": false,
+    "sounds": "minecraft:amethyst_block",
+    "push_reaction": "POPPED"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 1,
+      "saturation": 0.2
+    }
   }
 }

@@ -1,3 +1,10 @@
 {
-  "template": "minecraft:oak_trapdoor"
+  "template": "minecraft:oak_trapdoor",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 3.0,
+    "light": 3,
+    "occludes": false,
+    "sounds": "minecraft:glass"
+  }
 }

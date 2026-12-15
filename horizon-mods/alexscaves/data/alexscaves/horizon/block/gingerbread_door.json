@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:oak_door"
+  "template": "minecraft:oak_door",
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 1.5,
+    "occludes": false,
+    "sounds": "minecraft:stone"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 2,
+      "saturation": 0.4
+    }
+  }
 }

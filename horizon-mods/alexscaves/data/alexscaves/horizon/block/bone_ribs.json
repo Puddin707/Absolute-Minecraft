@@ -17,5 +17,12 @@
   "default_state": {
     "facing": "north",
     "under": "false"
+  },
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 2.0,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:bone_block"
   }
 }

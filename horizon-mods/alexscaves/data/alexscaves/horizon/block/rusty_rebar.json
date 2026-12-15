@@ -15,5 +15,10 @@
     "connect_x": "false",
     "connect_y": "false",
     "connect_z": "false"
+  },
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 2.0,
+    "sounds": "minecraft:iron_block"
   }
 }

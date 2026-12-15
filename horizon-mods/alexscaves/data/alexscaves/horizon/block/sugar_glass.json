@@ -1,3 +1,16 @@
 {
-  "template": "minecraft:glass"
+  "template": "minecraft:glass",
+  "properties": {
+    "hardness": 0.3,
+    "explosion_resistance": 0.0,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:glass"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 1,
+      "saturation": 0.2
+    }
+  }
 }

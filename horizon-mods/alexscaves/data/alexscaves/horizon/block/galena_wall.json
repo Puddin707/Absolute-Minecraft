@@ -1,3 +1,10 @@
 {
-  "template": "minecraft:stone_brick_wall"
+  "template": "minecraft:stone_brick_wall",
+  "properties": {
+    "hardness": 3.5,
+    "explosion_resistance": 10.0,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:deepslate"
+  }
 }

@@ -15,5 +15,13 @@
   },
   "default_state": {
     "facing": "north"
+  },
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 6.0,
+    "light": 3,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:iron_block"
   }
 }

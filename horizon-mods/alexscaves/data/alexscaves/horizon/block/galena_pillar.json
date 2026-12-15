@@ -13,5 +13,11 @@
   },
   "default_state": {
     "shape": "0"
+  },
+  "properties": {
+    "hardness": 3.5,
+    "explosion_resistance": 10.0,
+    "requires_tool": true,
+    "sounds": "minecraft:deepslate"
   }
 }

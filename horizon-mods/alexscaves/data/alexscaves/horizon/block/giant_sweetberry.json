@@ -17,5 +17,16 @@
   },
   "default_state": {
     "rotation": "0"
+  },
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 1.0,
+    "sounds": "minecraft:grass_block"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 5,
+      "saturation": 2.0
+    }
   }
 }

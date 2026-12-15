@@ -1,6 +1,11 @@
 {
   "template": "minecraft:stone",
-  "properties": {},
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "occludes": false,
+    "sounds": "minecraft:frogspawn"
+  },
   "state_properties": {
     "down": {
       "type": "boolean"

@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 1.0,
+    "occludes": false,
+    "sounds": "minecraft:cherry_planks"
+  }
 }

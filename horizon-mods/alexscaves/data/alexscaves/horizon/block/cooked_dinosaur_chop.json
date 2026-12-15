@@ -25,5 +25,11 @@
   "default_state": {
     "bites": "0",
     "facing": "north"
+  },
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 1.0,
+    "occludes": false,
+    "sounds": "minecraft:slime_block"
   }
 }

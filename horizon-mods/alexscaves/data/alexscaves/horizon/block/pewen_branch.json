@@ -21,5 +21,10 @@
   "default_state": {
     "pines": "false",
     "rotation": "0"
+  },
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 1.0,
+    "sounds": "minecraft:cherry_leaves"
   }
 }

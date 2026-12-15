@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:leather"
+  "template": "minecraft:leather",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 3,
+      "saturation": 1.2
+    }
+  }
 }

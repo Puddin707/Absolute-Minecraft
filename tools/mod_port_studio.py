@@ -5926,6 +5926,87 @@ def scan_mod_paths(
                     detail="; ".join(bad_atk),
                     suggestion="Dùng `m.swing_hand(false, 10)` thay cho gán thẳng `m.anim.attack_anim`, và đánh giá animation xuôi theo `s.swing`.",
                 ))
+            # 1:1 BlockBehaviour.Properties (hardness, explosion_resistance, light, occludes, sounds, ...) & FoodProperties
+            try:
+                import java_block_facts as _jbf
+            except Exception:
+                _jbf = None
+            if _jbf is not None:
+                _bf = _jbf.get_block_facts(ns)
+                if _bf:
+                    bdir_p = hmod_dir / "data" / ns / "horizon" / "block"
+                    b_bad = []
+                    for bid, jprops in sorted(_bf.items()):
+                        fp = bdir_p / f"{bid}.json"
+                        if not fp.is_file() or not jprops:
+                            continue
+                        try:
+                            doc = json.loads(fp.read_text("utf-8"))
+                        except Exception:
+                            continue
+                        cp = doc.get("properties") or {}
+                        diffs = []
+                        for k in ("hardness", "explosion_resistance", "light", "requires_tool", "occludes", "friction", "sounds", "push_reaction"):
+                            if k not in jprops:
+                                continue
+                            jv, rv = jprops[k], cp.get(k)
+                            if isinstance(jv, float):
+                                if not isinstance(rv, (int, float)) or abs(float(rv) - jv) > 0.01:
+                                    diffs.append(f"{k}:{rv}->{jv}")
+                            elif rv != jv:
+                                diffs.append(f"{k}:{rv}->{jv}")
+                        if diffs:
+                            b_bad.append(f"{bid}({','.join(diffs[:3])})")
+                    checks.append(CheckItem(
+                        id=f"parity:block_properties:{ns}",
+                        category="blocks",
+                        status="fail" if b_bad else "pass",
+                        title=(f"[1:1 Java] Thuộc tính block (độ cứng/phát sáng/âm thanh/độ mờ) khớp 100% ({len(_bf)} blocks)"
+                               if not b_bad else
+                               f"[1:1 Java] {len(b_bad)}/{len(_bf)} block lệch thuộc tính so với Java (phát sáng/độ cứng/âm thanh)!"),
+                        java_val=f"{len(_bf)} `BlockBehaviour.Properties` từ Java",
+                        rust_val="Khớp 100%" if not b_bad else f"Lệch {len(b_bad)} block",
+                        detail="; ".join(b_bad[:14]),
+                        suggestion=f"Chạy `python tools/studio/java_block_facts.py --apply {ns}` để đồng bộ 1:1 từ Java.",
+                    ))
+                _ff = _jbf.get_food_facts(ns)
+                if _ff:
+                    f_bad = []
+                    bdir_p = hmod_dir / "data" / ns / "horizon" / "block"
+                    idir_p = hmod_dir / "data" / ns / "horizon" / "item"
+                    for droot, is_blk in ((idir_p, False), (bdir_p, True)):
+                        if not droot.is_dir():
+                            continue
+                        for fp in sorted(droot.glob("*.json")):
+                            fid = fp.stem
+                            try:
+                                doc = json.loads(fp.read_text("utf-8"))
+                            except Exception:
+                                continue
+                            if is_blk and doc.get("item", True) is False:
+                                continue
+                            cur_f = (doc.get("components") or {}).get("minecraft:food")
+                            if fid in _ff:
+                                jf = _ff[fid]
+                                if not isinstance(cur_f, dict):
+                                    f_bad.append(f"{fid}(thiếu food)")
+                                else:
+                                    if cur_f.get("nutrition") != jf["nutrition"] or abs(float(cur_f.get("saturation", -1)) - jf["saturation"]) > 0.05 or bool(cur_f.get("can_always_eat")) != bool(jf.get("can_always_eat")):
+                                        f_bad.append(f"{fid}({cur_f}->{jf})")
+                            elif not is_blk and cur_f is not None:
+                                f_bad.append(f"{fid}(không phải thức ăn trong Java)")
+                    checks.append(CheckItem(
+                        id=f"parity:food_properties:{ns}",
+                        category="items",
+                        status="fail" if f_bad else "pass",
+                        title=(f"[1:1 Java] Chỉ số thức ăn (no/bão hoà MC 26.3) khớp 100% ({len(_ff)} món)"
+                               if not f_bad else
+                               f"[1:1 Java] {len(f_bad)} item/block lệch chỉ số thức ăn hoặc gắn nhầm `minecraft:food`!"),
+                        java_val=f"{len(_ff)} `FoodProperties` (`saturation = nutrition * saturationMod * 2`)",
+                        rust_val="Khớp 100%" if not f_bad else f"Lệch {len(f_bad)} mục",
+                        detail="; ".join(f_bad[:14]),
+                        suggestion=f"Chạy `python tools/studio/java_block_facts.py --apply {ns}` để đồng bộ 1:1 từ Java.",
+                    ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

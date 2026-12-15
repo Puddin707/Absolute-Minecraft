@@ -1,6 +1,12 @@
 {
   "template": "minecraft:stone",
-  "properties": {},
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 1.0,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:ancient_debris"
+  },
   "state_properties": {
     "facing": {
       "type": "enum",

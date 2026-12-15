@@ -26,5 +26,11 @@
   "default_state": {
     "facing": "north",
     "mussels": "1"
+  },
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 1.0,
+    "occludes": false,
+    "sounds": "minecraft:basalt"
   }
 }

@@ -14,5 +14,11 @@
   },
   "default_state": {
     "balls": "1"
+  },
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 0.5,
+    "occludes": false,
+    "sounds": "minecraft:white_wool"
   }
 }

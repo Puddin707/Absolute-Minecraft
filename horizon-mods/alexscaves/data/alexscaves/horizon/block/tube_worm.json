@@ -22,5 +22,11 @@
   "default_state": {
     "facing": "north",
     "type": "straight"
+  },
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 2.0,
+    "requires_tool": true,
+    "sounds": "minecraft:tube_coral_block"
   }
 }

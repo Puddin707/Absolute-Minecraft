@@ -7,5 +7,12 @@
   },
   "default_state": {
     "bottom": "true"
+  },
+  "properties": {
+    "hardness": 5.0,
+    "explosion_resistance": 15.0,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:scaffolding"
   }
 }

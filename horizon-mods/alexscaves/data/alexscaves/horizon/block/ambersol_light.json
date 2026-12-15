@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": -1.0,
+    "explosion_resistance": 3600000.8,
+    "light": 15,
+    "occludes": false
+  }
 }

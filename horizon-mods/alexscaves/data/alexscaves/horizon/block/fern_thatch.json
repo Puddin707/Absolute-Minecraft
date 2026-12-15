@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:stone"
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 0.5,
+    "occludes": false,
+    "sounds": "minecraft:grass_block"
+  }
 }

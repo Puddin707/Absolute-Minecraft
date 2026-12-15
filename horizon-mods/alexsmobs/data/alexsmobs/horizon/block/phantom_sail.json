@@ -17,5 +17,13 @@
   "default_state": {
     "eastorwest": "false",
     "sail": "bottom"
+  },
+  "properties": {
+    "hardness": 0.4,
+    "explosion_resistance": 0.4,
+    "light": 5,
+    "requires_tool": true,
+    "occludes": false,
+    "sounds": "minecraft:white_wool"
   }
 }

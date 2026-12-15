@@ -27,5 +27,12 @@
     "south": "false",
     "up": "true",
     "west": "false"
+  },
+  "properties": {
+    "hardness": 0.2,
+    "explosion_resistance": 0.2,
+    "occludes": false,
+    "friction": 0.97,
+    "sounds": "minecraft:glass"
   }
 }

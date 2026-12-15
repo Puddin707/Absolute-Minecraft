@@ -1,6 +1,9 @@
 {
   "template": "minecraft:stone",
-  "properties": {},
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 12.0
+  },
   "state_properties": {
     "open": {
       "type": "boolean"

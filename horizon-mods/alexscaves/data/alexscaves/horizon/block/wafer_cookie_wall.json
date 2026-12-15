@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:stone_brick_wall"
+  "template": "minecraft:stone_brick_wall",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 1.5,
+    "occludes": false,
+    "sounds": "minecraft:stone"
+  },
+  "components": {
+    "minecraft:food": {
+      "nutrition": 1,
+      "saturation": 0.1
+    }
+  }
 }

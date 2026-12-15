@@ -15,5 +15,12 @@
   },
   "default_state": {
     "shape": "ascending_east"
+  },
+  "properties": {
+    "hardness": 0.7,
+    "explosion_resistance": 0.7,
+    "light": 3,
+    "occludes": false,
+    "sounds": "minecraft:iron_block"
   }
 }

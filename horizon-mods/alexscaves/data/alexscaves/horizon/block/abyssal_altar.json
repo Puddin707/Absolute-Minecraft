@@ -7,5 +7,11 @@
   },
   "default_state": {
     "active": "false"
+  },
+  "properties": {
+    "hardness": 2.5,
+    "explosion_resistance": 10.0,
+    "light": 5,
+    "sounds": "minecraft:deepslate"
   }
 }

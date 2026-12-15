@@ -3,7 +3,7 @@
   "components": {
     "minecraft:food": {
       "nutrition": 5,
-      "saturation": 0.5
+      "saturation": 5.0
     }
   }
 }

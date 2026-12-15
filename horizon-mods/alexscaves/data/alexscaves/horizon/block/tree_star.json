@@ -15,5 +15,11 @@
   },
   "default_state": {
     "facing": "north"
+  },
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "occludes": false,
+    "sounds": "minecraft:grass_block"
   }
 }
