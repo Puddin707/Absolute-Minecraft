@@ -3,10 +3,10 @@
 //! Do not hand-edit.
 
 use crate::mobs::goals::{
-    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FlyTowardsTarget, FollowMob,
-    FollowParent, Goal, GrazeBlocks, HurtByTarget, JumpOutOfWater, LayEggBlock, LeapAtTarget,
-    MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, TargetDroppedItems, Tempt,
-    TryFindWater,
+    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, ClimbOnTree, Cx, DigUnderwaterForFood,
+    Float, FlyTowardsTarget, FollowMob, FollowParent, GiveBirth, Goal, GrazeBlocks, HurtByTarget,
+    JumpOutOfWater, LayEggBlock, LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey,
+    RandomLookAround, StealHeldFish, Stroll, TargetDroppedItems, Tempt, TryFindWater,
 };
 use crate::mobs::{Mob, MobWorld, Seen};
 
@@ -684,6 +684,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
+            g.add(0, GiveBirth::new(4));
             g.add(0, Panic::new(1.3));
             g.add(0, AvoidEntity::new(Avoid::Player, 8.0, 1.3, 1.3));
             g.add(1, Breed::new(1.0));
@@ -906,6 +907,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 LayEggBlock::new(1.0, "dawnera:dimorphodon_egg", false, false),
             );
             g.add(1, Breed::new(1.0));
+            g.add(2, ClimbOnTree::new());
             g.add(
                 3,
                 gated(MeleeAttack::new(2.5, true), Some(cond_8), None, false),
@@ -1124,6 +1126,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             let t = &mut m.ai.targets;
             g.add(0, Breed::new(1.0));
+            g.add(0, GiveBirth::new(4));
             g.add(
                 0,
                 gated(
@@ -1173,6 +1176,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                     false,
                 ),
             );
+            g.add(2, StealHeldFish::new(0.9, 10.0, 10.0, 80));
             g.add(
                 3,
                 gated(MeleeAttack::new(1.1, true), Some(cond_11), None, false),
@@ -1586,6 +1590,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                     true,
                 ),
             );
+            g.add(3, DigUnderwaterForFood::new(1.0));
             g.add(
                 4,
                 gated(MeleeAttack::new(1.0, true), Some(cond_0), None, false),
@@ -1849,12 +1854,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
 }
 
 /// Config goals with no Horizon engine equivalent yet (reported by Mod Port Studio).
-pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
-    ("dimorphodon.climb_on_tree", &["dimorphodon"]),
-    ("give_birth", &["coelacanth", "mixosaurus"]),
-    ("mixosaurus.steal_fish", &["mixosaurus"]),
-    ("sturgeon.dig_for_food", &["sturgeon"]),
-];
+pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[];
 
 /// Dawn Era states Horizon doesn't track; their conditions always hold here.
 pub const IDLE_STATE_CONDITIONS: &[&str] = &[

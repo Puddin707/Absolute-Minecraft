@@ -941,7 +941,7 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
         else:
             java_files = sorted(
                 p for p in work_root.rglob("*.java")
-                if not any(part in ("build", "test", "generated", ".gradle", "out") for part in p.parts)
+                if not any(part in ("build", "test", "gameTest", "gametest", "testFixtures", "generated", ".gradle", "out") for part in p.parts)
             )
             if java_files:
                 blueprint["source_mode"] = "source"
@@ -5993,8 +5993,17 @@ def scan_mod_paths(
                                 else:
                                     if cur_f.get("nutrition") != jf["nutrition"] or abs(float(cur_f.get("saturation", -1)) - jf["saturation"]) > 0.05 or bool(cur_f.get("can_always_eat")) != bool(jf.get("can_always_eat")):
                                         f_bad.append(f"{fid}({cur_f}->{jf})")
-                            elif not is_blk and cur_f is not None:
-                                f_bad.append(f"{fid}(không phải thức ăn trong Java)")
+                            elif not is_blk:
+                                if cur_f is not None:
+                                    f_bad.append(f"{fid}(không phải thức ăn trong Java)")
+                                elif doc.get("template") in {
+                                    "minecraft:apple", "minecraft:bread", "minecraft:cooked_beef", "minecraft:beef",
+                                    "minecraft:cooked_porkchop", "minecraft:porkchop", "minecraft:cooked_cod", "minecraft:cod",
+                                    "minecraft:cookie", "minecraft:melon_slice", "minecraft:sweet_berries", "minecraft:carrot",
+                                    "minecraft:potato", "minecraft:golden_apple", "minecraft:honey_bottle", "minecraft:mushroom_stew",
+                                    "minecraft:pumpkin_pie", "minecraft:dried_kelp",
+                                } and "!minecraft:food" not in (doc.get("components") or {}):
+                                    f_bad.append(f"{fid}(template={doc.get('template')} thừa kế đồ ăn)")
                     checks.append(CheckItem(
                         id=f"parity:food_properties:{ns}",
                         category="items",
@@ -6144,6 +6153,26 @@ def scan_mod_paths(
                         detail=", ".join(adv_bad[:12]),
                         suggestion=f"Chạy `python tools/studio/migrate_loot_26_3.py --apply {hmod_dir.name}` để nâng cấp lên chuẩn MC 26.3.",
                     ))
+            # 1:1 Data-driven Registries (enchantment, enchantable, potion, jukebox_song, painting_variant, tag 26.3 IDs)
+            try:
+                import java_registry_facts as _jrf
+            except Exception:
+                _jrf = None
+            if _jrf is not None and ns in ("alexscaves", "alexsmobs", "dawnera"):
+                reg_iss = _jrf.audit_registries(ns, hmod_dir)
+                reg_flat = [f"{k}:{v}" for k, vs in reg_iss.items() for v in vs]
+                checks.append(CheckItem(
+                    id=f"parity:registries_26_3:{ns}",
+                    category="data_refs",
+                    status="fail" if reg_flat else "pass",
+                    title=(f"[1:1 Java] Enchantment / Potion / Jukebox / Painting / Tag 26.3 của `{ns}` khớp 100%"
+                           if not reg_flat else
+                           f"[1:1 Java] Lệch {len(reg_flat)} mục registry 26.3 (enchantment/potion/jukebox/painting/tag)!"),
+                    java_val="1:1 Java Enchantment/Potion/RecordItem/Painting/Tag",
+                    rust_val="Khớp 100%" if not reg_flat else f"Lệch {len(reg_flat)} mục",
+                    detail="; ".join(reg_flat[:10]),
+                    suggestion="Chạy `python tools/studio/java_registry_facts.py --apply` để đồng bộ 1:1 từ Java.",
+                ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

@@ -1,0 +1,8 @@
+{
+  "effects": [
+    {
+      "effect": "alexsmobs:clinging",
+      "duration": 9600
+    }
+  ]
+}

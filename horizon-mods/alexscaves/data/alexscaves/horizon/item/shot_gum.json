@@ -1,4 +1,9 @@
 {
-  "template": "minecraft:cooked_beef",
-  "max_stack_size": 1
+  "template": "minecraft:stick",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:enchantable": {
+      "value": 1
+    }
+  }
 }

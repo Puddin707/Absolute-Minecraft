@@ -1,0 +1,8 @@
+{
+  "effects": [
+    {
+      "effect": "minecraft:glowing",
+      "duration": 9600
+    }
+  ]
+}

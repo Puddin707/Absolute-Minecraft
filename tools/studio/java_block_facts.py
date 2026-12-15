@@ -742,7 +742,14 @@ def apply_to_horizon(ns: str) -> tuple[int, int]:
             fp.write_text(json.dumps(doc, indent=2) + "\n", "utf-8", newline="\n")
             b_changed += 1
 
-    # Sync food components on items (and remove fake `minecraft:food` from non-food items!)
+    # Sync food components on items (and remove fake `minecraft:food` AND food templates from non-food items!)
+    food_templates = {
+        "minecraft:apple", "minecraft:bread", "minecraft:cooked_beef", "minecraft:beef",
+        "minecraft:cooked_porkchop", "minecraft:porkchop", "minecraft:cooked_cod", "minecraft:cod",
+        "minecraft:cookie", "minecraft:melon_slice", "minecraft:sweet_berries", "minecraft:carrot",
+        "minecraft:potato", "minecraft:golden_apple", "minecraft:honey_bottle", "minecraft:mushroom_stew",
+        "minecraft:pumpkin_pie", "minecraft:dried_kelp",
+    }
     if idir.is_dir():
         for fp in sorted(idir.glob("*.json")):
             iid = fp.stem
@@ -754,14 +761,22 @@ def apply_to_horizon(ns: str) -> tuple[int, int]:
                     comps["minecraft:food"] = ffacts[iid]
                     doc["components"] = comps
                     changed = True
-            elif "minecraft:food" in comps:
-                # Item is NOT a food in Java (e.g. `cinder_brick`, `sweetish_fish_pink_bucket`)!
-                del comps["minecraft:food"]
-                if comps:
-                    doc["components"] = comps
-                else:
-                    doc.pop("components", None)
-                changed = True
+            else:
+                if "minecraft:food" in comps:
+                    del comps["minecraft:food"]
+                    if comps:
+                        doc["components"] = comps
+                    else:
+                        doc.pop("components", None)
+                    changed = True
+                if doc.get("template") in food_templates and "!minecraft:food" not in comps:
+                    if iid.endswith("_arrow"):
+                        doc["template"] = "minecraft:arrow"
+                    elif iid.endswith("_bucket"):
+                        doc["template"] = "minecraft:cod_bucket"
+                    else:
+                        doc["template"] = "minecraft:stick"
+                    changed = True
             if changed:
                 fp.write_text(json.dumps(doc, indent=2) + "\n", "utf-8", newline="\n")
                 i_changed += 1

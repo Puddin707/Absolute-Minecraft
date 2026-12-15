@@ -4,7 +4,7 @@
   "components": {
     "minecraft:max_damage": 360,
     "minecraft:enchantable": {
-      "value": 15
+      "value": 10
     },
     "minecraft:attribute_modifiers": [
       {

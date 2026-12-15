@@ -2424,8 +2424,11 @@ impl Goal for Breed {
             );
             m.extra.in_love = 0;
             m.extra.age = 6000;
-            // TurtleBreedGoal.breed / modded egg-layers: the mother carries an egg, not a baby.
-            if m.species() == Species::Turtle || m.ai.goals.has("LayEggBlock") {
+            // TurtleBreedGoal.breed / modded egg-layers & live-birthers: the mother becomes pregnant.
+            if m.species() == Species::Turtle
+                || m.ai.goals.has("LayEggBlock")
+                || m.ai.goals.has("GiveBirth")
+            {
                 m.extra.flag = true;
             }
             // Frog.spawnChildFromBreeding: IS_PREGNANT instead of a baby.
@@ -3838,6 +3841,602 @@ impl Goal for TargetDroppedItems {
             m.ai.mov.set_wanted(pt[0], pt[1], pt[2], self.speed);
         } else {
             m.nav_move_to(cx.w, pt, self.speed);
+        }
+    }
+}
+
+/// 1:1 port of Dawn Era `GoalRandomGiveBirth`: a pregnant mother (`m.extra.flag == true`) waits
+/// `randomInt(0.75 * max_time, 1.25 * max_time)` (with `max_time = delay_secs * 20`, adjusted tick
+/// delay), clears pregnancy, and births a baby of her species at her position.
+#[derive(Clone, Debug)]
+pub struct GiveBirth {
+    max_time: i32,
+    random_time: i32,
+    tick: i32,
+}
+impl GiveBirth {
+    pub fn new(delay_secs: i32) -> Self {
+        Self {
+            max_time: delay_secs.max(1) * 20,
+            random_time: 0,
+            tick: 0,
+        }
+    }
+}
+impl Goal for GiveBirth {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        0
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if !m.extra.flag || m.is_baby() {
+            return false;
+        }
+        let lo = ((self.max_time as f32) * 0.75) as i32;
+        let hi = ((self.max_time as f32) * 1.25) as i32;
+        let span = (hi - lo).max(1);
+        self.random_time = lo + cx.level.random().next_int_bound(span + 1).unwrap_or(0);
+        true
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        m.extra.flag
+    }
+    fn stop(&mut self, _: &mut Mob, _: &mut Cx) {
+        self.tick = 0;
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.tick += 1;
+        if self.tick >= reduced(self.random_time) {
+            m.extra.flag = false;
+            self.tick = 0;
+            cx.events.push(MobEvent::SpawnModMob {
+                kind: Arc::from(m.kind.id.as_str()),
+                at: [m.position.x, m.position.y, m.position.z],
+                baby: true,
+            });
+        }
+    }
+}
+
+/// 1:1 port of Dawn Era `EntityDimorphodon$Goals$ClimbOnTree`: adult on ground moves toward an air
+/// block horizontally adjacent to a log (`#minecraft:logs`) 2.0..4.0 blocks above its current Y
+/// (`speed = 2.5, horiz = 20, vert = 10, interval = 100, acceptable = 0.5`).
+#[derive(Clone, Debug)]
+pub struct ClimbOnTree {
+    state: MoveToBlock,
+    interval: i32,
+}
+impl ClimbOnTree {
+    pub fn new() -> Self {
+        Self {
+            state: MoveToBlock::new(2.5, 20, 10),
+            interval: 100,
+        }
+    }
+    fn valid_perch(w: &MobWorld, mob_y: f64, p: [i32; 3]) -> bool {
+        if !w.facts.is_air(w.world.block(p[0], p[1], p[2])) {
+            return false;
+        }
+        let dy = f64::from(p[1]) - mob_y;
+        if !(2.0..4.0).contains(&dy) {
+            return false;
+        }
+        for [dx, dz] in [[0, 1], [1, 0], [-1, 0], [0, -1]] {
+            let name = w.block_name(p[0] + dx, p[1], p[2] + dz);
+            if name.ends_with("_log")
+                || name.ends_with("_wood")
+                || name.ends_with("_stem")
+                || name.ends_with("_hyphae")
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+impl Default for ClimbOnTree {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Goal for ClimbOnTree {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if m.is_baby() || !m.on_ground {
+            return false;
+        }
+        if let Some(t) = m.target_info(cx.w)
+            && m.distance_sqr(t.position) > 16.0
+        {
+            self.state.next_start = 0;
+        }
+        let my = m.position.y;
+        self.state
+            .can_use(m, cx.w, self.interval, |w, p| Self::valid_perch(w, my, p))
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        let my = m.position.y;
+        self.state
+            .can_continue(cx.w, |w, p| Self::valid_perch(w, my, p))
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.state.start(m, cx.w);
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let b = self.state.block;
+        m.look_at([
+            f64::from(b[0]) + 0.5,
+            f64::from(b[1]) + 0.5,
+            f64::from(b[2]) + 0.5,
+        ]);
+        self.state.tick_within(m, cx.w, 0.5);
+    }
+}
+
+/// 1:1 port of Dawn Era `EntityMixosaurus$Goals$StealFish`: while carrying nothing in main hand,
+/// swims toward a player in water holding a `#minecraft:fishes` item and steals 1 fish on reach.
+#[derive(Clone, Debug)]
+pub struct StealHeldFish {
+    pub speed: f64,
+    pub horiz: f64,
+    pub vert: f64,
+    pub interval: i32,
+    cooldown: i32,
+    recalc: i32,
+}
+impl StealHeldFish {
+    pub fn new(speed: f64, horiz: f64, vert: f64, interval: i32) -> Self {
+        Self {
+            speed,
+            horiz,
+            vert,
+            interval,
+            cooldown: 0,
+            recalc: 0,
+        }
+    }
+    fn is_fish_item(id: &str) -> bool {
+        matches!(
+            id,
+            "minecraft:cod"
+                | "minecraft:cooked_cod"
+                | "minecraft:salmon"
+                | "minecraft:cooked_salmon"
+                | "minecraft:pufferfish"
+                | "minecraft:tropical_fish"
+        ) || id.ends_with("_fish")
+            || id.contains("alligator_gar")
+            || id.contains("coelacanth")
+            || id.contains("sabertooth_salmon")
+            || id.contains("sturgeon")
+    }
+    fn target_player<'a>(
+        &self,
+        m: &Mob,
+        w: &'a MobWorld,
+    ) -> Option<&'a crate::mobs::PlayerView> {
+        if m.extra.main_hand_id().is_some() {
+            return None;
+        }
+        let p = w.player.as_ref()?;
+        if !p.alive || p.spectator {
+            return None;
+        }
+        let in_water = w.fluid(
+            p.position.x.floor() as i32,
+            p.position.y.floor() as i32,
+            p.position.z.floor() as i32,
+        ) == crate::blocks::Fluid::Water;
+        if !in_water {
+            return None;
+        }
+        let dx = p.position.x - m.position.x;
+        let dz = p.position.z - m.position.z;
+        let dy = (p.position.y - m.position.y).abs();
+        if dx * dx + dz * dz > self.horiz * self.horiz || dy > self.vert {
+            return None;
+        }
+        let holds_fish = p.main_hand.as_deref().is_some_and(Self::is_fish_item)
+            || p.off_hand.as_deref().is_some_and(Self::is_fish_item);
+        holds_fish.then_some(p)
+    }
+}
+impl Goal for StealHeldFish {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if self.cooldown > 0 {
+            self.cooldown -= 1;
+            return false;
+        }
+        self.target_player(m, cx.w).is_some()
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        self.target_player(m, cx.w).is_some()
+    }
+    fn start(&mut self, _: &mut Mob, _: &mut Cx) {
+        self.recalc = 0;
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.cooldown = self.interval;
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let Some(p) = self.target_player(m, cx.w) else {
+            return;
+        };
+        let dst = [p.position.x, p.position.y + 1.0, p.position.z];
+        m.look_at(dst);
+        if m.distance_sqr(p.position) <= 4.84 {
+            cx.events.push(MobEvent::StealPlayerFish { mob: m.id });
+            self.cooldown = self.interval;
+            m.nav_stop();
+            return;
+        }
+        self.recalc -= 1;
+        if self.recalc <= 0 {
+            self.recalc = 4;
+            m.nav_move_to(cx.w, dst, self.speed);
+        }
+    }
+}
+
+/// 1:1 port of Dawn Era `EntitySturgeon$Goals$DigForFood`: adult sturgeon with no target and
+/// expired cooldown (1200..2400 ticks) rolls 1% chance to pick an underwater sand/gravel/clay floor
+/// within ±10 blocks, swims there, digs for `reduced(60)` ticks emitting block-break crumbs every 2
+/// ticks, then 90% drops weighted (`80: minecraft:seagrass`, `5: minecraft:clay`,
+/// `1: minecraft:nautilus_shell`) or 10% spawns `dawnera:pond_snail`.
+#[derive(Clone, Debug)]
+pub struct DigUnderwaterForFood {
+    pub speed: f64,
+    cooldown: i32,
+    dig_pos: Option<[i32; 3]>,
+    dig_ticks: i32,
+}
+impl DigUnderwaterForFood {
+    pub fn new(speed: f64) -> Self {
+        Self {
+            speed,
+            cooldown: 0,
+            dig_pos: None,
+            dig_ticks: 0,
+        }
+    }
+    fn find_dig_pos(m: &mut Mob, w: &MobWorld) -> Option<[i32; 3]> {
+        let bx = m.position.x.floor() as i32;
+        let by = m.position.y.floor() as i32;
+        let bz = m.position.z.floor() as i32;
+        for _ in 0..20 {
+            let dx = m.random.next_int_bound(20).unwrap_or(0) as i32 - 10;
+            let dz = m.random.next_int_bound(20).unwrap_or(0) as i32 - 10;
+            let mut y = by;
+            while y > 1 && w.fluid(bx + dx, y, bz + dz) == crate::blocks::Fluid::Water {
+                y -= 1;
+            }
+            let name = w.block_name(bx + dx, y, bz + dz);
+            if matches!(name, "minecraft:sand" | "minecraft:gravel" | "minecraft:clay") {
+                return Some([bx + dx, y + 1, bz + dz]);
+            }
+        }
+        None
+    }
+}
+impl Goal for DigUnderwaterForFood {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if self.cooldown > 0 {
+            self.cooldown -= 1;
+            return false;
+        }
+        if m.is_baby() || m.extra.flag || m.ai.target.is_some() {
+            return false;
+        }
+        if m.random.next_float() * 100.0 >= 1.0 {
+            return false;
+        }
+        if let Some(pos) = Self::find_dig_pos(m, cx.w) {
+            self.dig_pos = Some(pos);
+            true
+        } else {
+            false
+        }
+    }
+    fn start(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.dig_ticks = 0;
+        self.cooldown = 1200 + (m.random.next_int_bound(1201).unwrap_or(0) as i32);
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        self.dig_pos.is_some() && !m.extra.flag
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.dig_ticks = 0;
+        self.dig_pos = None;
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let Some(p) = self.dig_pos else {
+            return;
+        };
+        let center = Vec3::new(
+            f64::from(p[0]) + 0.5,
+            f64::from(p[1]) + 0.5,
+            f64::from(p[2]) + 0.5,
+        );
+        m.look_at([center.x, center.y, center.z]);
+        let reach = (m.kind.width as f64 + 2.0).powi(2);
+        if m.distance_sqr(center) < reach {
+            self.dig_ticks += 1;
+            m.velocity = Vec3::ZERO;
+            if self.dig_ticks % 2 == 0 {
+                cx.events.push(MobEvent::BlockBreakEffect {
+                    pos: p,
+                    block: [p[0], p[1] - 1, p[2]],
+                });
+            }
+            if self.dig_ticks > reduced(60) {
+                let at = [center.x, center.y, center.z];
+                if m.random.next_float() * 100.0 < 90.0 {
+                    // Exact Java WeightedRandom: 80 seagrass, 5 clay, 1 nautilus_shell
+                    let r = m.random.next_float() * 86.0;
+                    let item = if r < 80.0 {
+                        "minecraft:seagrass"
+                    } else if r < 85.0 {
+                        "minecraft:clay"
+                    } else {
+                        "minecraft:nautilus_shell"
+                    };
+                    cx.events.push(MobEvent::DropItem {
+                        mob: m.id,
+                        item: Arc::from(item),
+                        count: 1,
+                        at,
+                    });
+                } else {
+                    cx.events.push(MobEvent::SpawnModMob {
+                        kind: Arc::from("dawnera:pond_snail"),
+                        at,
+                        baby: false,
+                    });
+                }
+                self.dig_pos = None;
+                self.dig_ticks = 0;
+            }
+        } else if m.ai.nav.is_done() {
+            m.nav_move_to(cx.w, [center.x, center.y, center.z], self.speed);
+        }
+    }
+}
+
+/// 1:1 port of AC `GloomothFleeMothBallsGoal`, AM `AIAvoidFire` (froststalker), and AM
+/// `AIAvoidPumpkins` (crow): scans nearby blocks for any block in `blocks`, and moves/flies away
+/// until beyond `flee_dist`.
+#[derive(Clone, Debug)]
+pub struct FleeBlocks {
+    pub speed: f64,
+    pub horiz: i32,
+    pub vert: i32,
+    pub flee_dist: f64,
+    pub interval: i32,
+    pub flying: bool,
+    pub blocks: &'static [&'static str],
+    cooldown: i32,
+    danger: Option<[i32; 3]>,
+}
+impl FleeBlocks {
+    pub fn new(
+        speed: f64,
+        horiz: i32,
+        vert: i32,
+        flee_dist: f64,
+        interval: i32,
+        flying: bool,
+        blocks: &'static [&'static str],
+    ) -> Self {
+        Self {
+            speed,
+            horiz,
+            vert,
+            flee_dist,
+            interval,
+            flying,
+            blocks,
+            cooldown: 0,
+            danger: None,
+        }
+    }
+    fn find_danger(&self, m: &Mob, w: &MobWorld) -> Option<[i32; 3]> {
+        let bx = m.position.x.floor() as i32;
+        let by = m.position.y.floor() as i32;
+        let bz = m.position.z.floor() as i32;
+        let step = if self.horiz > 12 { 2 } else { 1 };
+        let mut best: Option<([i32; 3], f64)> = None;
+        let mut dy = -self.vert;
+        while dy <= self.vert {
+            let mut dx = -self.horiz;
+            while dx <= self.horiz {
+                let mut dz = -self.horiz;
+                while dz <= self.horiz {
+                    let p = [bx + dx, by + dy, bz + dz];
+                    let name = w.block_name(p[0], p[1], p[2]);
+                    if self.blocks.contains(&name) {
+                        let d2 = m.distance_sqr(Vec3::new(
+                            f64::from(p[0]) + 0.5,
+                            f64::from(p[1]) + 0.5,
+                            f64::from(p[2]) + 0.5,
+                        ));
+                        if best.is_none_or(|(_, bd)| d2 < bd) {
+                            best = Some((p, d2));
+                        }
+                    }
+                    dz += step;
+                }
+                dx += step;
+            }
+            dy += 1;
+        }
+        best.map(|(p, _)| p)
+    }
+}
+impl Goal for FleeBlocks {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if m.extra.tame && self.flying {
+            return false;
+        }
+        if self.cooldown > 0 {
+            self.cooldown -= 1;
+            return false;
+        }
+        self.cooldown = self.interval + (m.random.next_int_bound(30).unwrap_or(0) as i32);
+        self.danger = self.find_danger(m, cx.w);
+        self.danger.is_some()
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        let Some(p) = self.danger else {
+            return false;
+        };
+        let name = cx.w.block_name(p[0], p[1], p[2]);
+        if !self.blocks.contains(&name) {
+            return false;
+        }
+        let d2 = m.distance_sqr(Vec3::new(
+            f64::from(p[0]) + 0.5,
+            f64::from(p[1]) + 0.5,
+            f64::from(p[2]) + 0.5,
+        ));
+        d2 < self.flee_dist * self.flee_dist
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let Some(p) = self.danger else {
+            return;
+        };
+        let away = Vec3::new(
+            m.position.x - (f64::from(p[0]) + 0.5),
+            0.0,
+            m.position.z - (f64::from(p[2]) + 0.5),
+        );
+        let len = (away.x * away.x + away.z * away.z).sqrt().max(0.01);
+        let dst = [
+            m.position.x + away.x / len * 12.0,
+            m.position.y + if self.flying { 3.0 } else { 0.0 },
+            m.position.z + away.z / len * 12.0,
+        ];
+        if self.flying {
+            m.ai.mov.set_wanted(dst[0], dst[1], dst[2], self.speed);
+        } else {
+            m.nav_move_to(cx.w, dst, self.speed);
+        }
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.danger = None;
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        if !self.flying && m.ai.nav.is_done() {
+            self.start(m, cx);
+        }
+    }
+}
+
+/// 1:1 port of AM `AnimalAIRideParent` (`anteater`, `gorilla`, `kangaroo`): a baby mob not
+/// already riding seeks the nearest same-species adult within (8, 4, 8) and mounts it when within
+/// 2.0 blocks via `MobEvent::StartRiding`.
+#[derive(Clone, Debug)]
+pub struct RideParent {
+    pub speed: f64,
+    parent: Option<u32>,
+    delay: i32,
+}
+impl RideParent {
+    pub fn new(speed: f64) -> Self {
+        Self {
+            speed,
+            parent: None,
+            delay: 0,
+        }
+    }
+}
+impl Goal for RideParent {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if !m.is_baby() || m.extra.mount.is_some() {
+            return false;
+        }
+        let mut best: Option<(u32, f64)> = None;
+        for s in cx
+            .w
+            .nearby(m.position, 8.0, |s| !s.baby && s.kind.id == m.kind.id && s.id != m.id)
+        {
+            if (s.position.y - m.position.y).abs() > 4.0 {
+                continue;
+            }
+            let d2 = m.distance_sqr(s.position);
+            if d2 >= 2.0 && best.is_none_or(|(_, bd)| d2 < bd) {
+                best = Some((s.id, d2));
+            }
+        }
+        if let Some((pid, _)) = best {
+            self.parent = Some(pid);
+            true
+        } else {
+            false
+        }
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        if !m.is_baby() || m.extra.mount.is_some() {
+            return false;
+        }
+        let Some(pid) = self.parent else {
+            return false;
+        };
+        let Some(p) = cx.w.seen(pid) else {
+            return false;
+        };
+        let d2 = m.distance_sqr(p.position);
+        p.alive && (2.0..=256.0).contains(&d2)
+    }
+    fn start(&mut self, _: &mut Mob, _: &mut Cx) {
+        self.delay = 0;
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+        self.parent = None;
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let Some(pid) = self.parent else {
+            return;
+        };
+        let Some(p) = cx.w.seen(pid) else {
+            return;
+        };
+        self.delay -= 1;
+        if self.delay <= 0 {
+            self.delay = 10;
+            m.nav_move_to(cx.w, [p.position.x, p.position.y, p.position.z], self.speed);
+        }
+        if m.distance_sqr(p.position) < 4.0 {
+            cx.events.push(MobEvent::StartRiding {
+                rider: m.id,
+                vehicle: pid,
+            });
+            self.parent = None;
         }
     }
 }

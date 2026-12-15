@@ -18,6 +18,9 @@
         "operation": "add_value",
         "slot": "mainhand"
       }
-    ]
+    ],
+    "minecraft:enchantable": {
+      "value": 1
+    }
   }
 }

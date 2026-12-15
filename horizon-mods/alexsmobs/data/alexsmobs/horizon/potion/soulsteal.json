@@ -1,0 +1,8 @@
+{
+  "effects": [
+    {
+      "effect": "alexsmobs:soulsteal",
+      "duration": 3600
+    }
+  ]
+}

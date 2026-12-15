@@ -1113,5 +1113,7 @@
   "item.minecraft.tipped_arrow.effect.speed_iii": "Mũi Tên Tốc Độ",
   "item.minecraft.tipped_arrow.effect.strong_knockback_resistance": "Mũi Tên Kháng Bật Lùi",
   "item.minecraft.tipped_arrow.effect.strong_soulsteal": "Mũi Tên Đánh Cắp Linh Hồn Mạnh",
-  "itemGroup.alexsmobs": "Alex's Mobs"
+  "itemGroup.alexsmobs": "Alex's Mobs",
+  "jukebox_song.alexsmobs.daze": "LudoCrypt - Daze",
+  "jukebox_song.alexsmobs.thime": "LudoCrypt - Thime"
 }

@@ -2240,6 +2240,16 @@ pub enum MobEvent {
         table: &'static str,
         at: [f64; 3],
     },
+    /// Spawns a modded mob (Dawn Era `GoalRandomGiveBirth` live baby or `EntitySturgeon.DigForFood`
+    /// pond snail) at `at`.
+    SpawnModMob {
+        kind: Arc<str>,
+        at: [f64; 3],
+        baby: bool,
+    },
+    /// Dawn Era `EntityMixosaurus.StealFish`: steals 1 `#minecraft:fishes` item from the player's
+    /// mainhand or offhand into `mob`'s mainhand.
+    StealPlayerFish { mob: u32 },
     /// A leave-block goal's sampled candidate, before neighbor-shape updates.
     EndermanPlaceBlock {
         mob: u32,

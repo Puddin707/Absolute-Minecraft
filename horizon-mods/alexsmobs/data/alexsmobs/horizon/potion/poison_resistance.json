@@ -1,0 +1,8 @@
+{
+  "effects": [
+    {
+      "effect": "alexsmobs:poison_resistance",
+      "duration": 3600
+    }
+  ]
+}

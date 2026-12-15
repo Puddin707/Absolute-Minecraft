@@ -1,0 +1,13 @@
+{
+  "asset_id": "alexsmobs:dog_poker",
+  "width": 2,
+  "height": 1,
+  "title": {
+    "color": "yellow",
+    "translate": "painting.alexsmobs.dog_poker.title"
+  },
+  "author": {
+    "color": "gray",
+    "translate": "painting.alexsmobs.dog_poker.author"
+  }
+}

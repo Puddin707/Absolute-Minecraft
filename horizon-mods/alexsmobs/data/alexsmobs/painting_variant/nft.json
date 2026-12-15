@@ -1,0 +1,13 @@
+{
+  "asset_id": "alexsmobs:nft",
+  "width": 2,
+  "height": 2,
+  "title": {
+    "color": "yellow",
+    "translate": "painting.alexsmobs.nft.title"
+  },
+  "author": {
+    "color": "gray",
+    "translate": "painting.alexsmobs.nft.author"
+  }
+}

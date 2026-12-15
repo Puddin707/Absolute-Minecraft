@@ -3,9 +3,9 @@
 //! is read 1:1 from Java. Do not hand-edit.
 
 use crate::mobs::goals::{
-    Avoid, AvoidEntity, Breed, FleeLight, Float, FollowMob, FollowParent, HurtByTarget,
-    LayEggBlock, LeapAtTarget, LeapRandomly, LookAtPlayer, LookForwards, MeleeAttack,
-    NearestTarget, Panic, Prey, RandomLookAround, Stroll, Tempt,
+    Avoid, AvoidEntity, Breed, FleeBlocks, FleeLight, Float, FollowMob, FollowParent, GrazeBlocks,
+    HurtByTarget, LayEggBlock, LeapAtTarget, LeapRandomly, LookAtPlayer, LookForwards, MeleeAttack,
+    NearestTarget, Panic, Prey, RandomLookAround, Stroll, TargetDroppedItems, Tempt,
 };
 use crate::mobs::{Mob, MobWorld, Seen, Species};
 
@@ -151,6 +151,41 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                 LayEggBlock::new(100.0, "alexscaves:atlatitan_egg", false, false),
             );
             g.add(4, Tempt::new(1.1, items(&["alexscaves:tree_star"]), false));
+            g.add(
+                5,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    6,
+                    200,
+                    3.5,
+                    true,
+                    &[
+                        "alexscaves:ancient_leaves",
+                        "alexscaves:archaic_vine",
+                        "alexscaves:pewen_branch",
+                        "alexscaves:pewen_pines",
+                        "alexscaves:thornwood_branch",
+                        "alexscaves:tree_star",
+                        "minecraft:acacia_leaves",
+                        "minecraft:azalea_leaves",
+                        "minecraft:birch_leaves",
+                        "minecraft:cherry_leaves",
+                        "minecraft:cocoa",
+                        "minecraft:dark_oak_leaves",
+                        "minecraft:flowering_azalea_leaves",
+                        "minecraft:jungle_leaves",
+                        "minecraft:mangrove_leaves",
+                        "minecraft:mangrove_propagule",
+                        "minecraft:oak_leaves",
+                        "minecraft:orange_poplar_leaves",
+                        "minecraft:pale_oak_leaves",
+                        "minecraft:red_poplar_leaves",
+                        "minecraft:spruce_leaves",
+                        "minecraft:yellow_poplar_leaves",
+                    ],
+                ),
+            );
             g.add(6, Stroll::new(1.0).interval(50));
             g.add(7, LookAtPlayer::new(30.0));
             g.add(8, RandomLookAround::default());
@@ -402,6 +437,61 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.no_gravity = true;
             let g = &mut m.ai.goals;
             g.add(0, Float);
+            g.add(
+                1,
+                FleeBlocks::new(1.2, 16, 15, 32.0, 20, true, &["alexscaves:moth_ball"]),
+            );
+            g.add(
+                2,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    8,
+                    50,
+                    2.5,
+                    false,
+                    &[
+                        "alexscaves:ambersol",
+                        "alexscaves:bioluminescent_torch",
+                        "alexscaves:bioluminescent_wall_torch",
+                        "alexscaves:block_of_uranium",
+                        "alexscaves:radon_lamp_black",
+                        "alexscaves:radon_lamp_blue",
+                        "alexscaves:radon_lamp_brown",
+                        "alexscaves:radon_lamp_cyan",
+                        "alexscaves:radon_lamp_gray",
+                        "alexscaves:radon_lamp_green",
+                        "alexscaves:radon_lamp_light_blue",
+                        "alexscaves:radon_lamp_light_gray",
+                        "alexscaves:radon_lamp_lime",
+                        "alexscaves:radon_lamp_magenta",
+                        "alexscaves:radon_lamp_orange",
+                        "alexscaves:radon_lamp_pink",
+                        "alexscaves:radon_lamp_purple",
+                        "alexscaves:radon_lamp_red",
+                        "alexscaves:radon_lamp_white",
+                        "alexscaves:radon_lamp_yellow",
+                        "alexscaves:uranium_rod",
+                        "minecraft:beacon",
+                        "minecraft:campfire",
+                        "minecraft:end_rod",
+                        "minecraft:glowstone",
+                        "minecraft:jack_o_lantern",
+                        "minecraft:lantern",
+                        "minecraft:ochre_froglight",
+                        "minecraft:pearlescent_froglight",
+                        "minecraft:sea_lantern",
+                        "minecraft:shroomlight",
+                        "minecraft:soul_campfire",
+                        "minecraft:soul_lantern",
+                        "minecraft:soul_torch",
+                        "minecraft:soul_wall_torch",
+                        "minecraft:torch",
+                        "minecraft:verdant_froglight",
+                        "minecraft:wall_torch",
+                    ],
+                ),
+            );
             g.add(3, Stroll::flying(1.0));
             true
         }
@@ -431,6 +521,22 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                 LayEggBlock::new(100.0, "alexscaves:grottoceratops_egg", false, false),
             );
             g.add(4, Tempt::new(1.1, items(&["alexscaves:tree_star"]), false));
+            g.add(
+                5,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    6,
+                    200,
+                    2.5,
+                    true,
+                    &[
+                        "alexscaves:curly_fern",
+                        "alexscaves:pewen_pines",
+                        "alexscaves:tree_star",
+                    ],
+                ),
+            );
             g.add(6, Stroll::new(1.0).interval(45));
             g.add(7, LookAtPlayer::new(8.0));
             g.add(7, RandomLookAround::default());
@@ -442,6 +548,11 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
             g.add(1, MeleeAttack::new(1.0, true));
+            g.add(
+                2,
+                GrazeBlocks::new(1.2, 24, 12, 40, 3.5, true, &["alexscaves:gobthumper"]),
+            );
+            g.add(3, LeapRandomly::new(15, 0.55, 0.45));
             g.add(4, Stroll::avoiding_water(1.0));
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new());
@@ -475,6 +586,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, super::CitadelSit);
             g.add(2, MeleeAttack::new(1.3, true));
             g.add(3, Panic::new(1.0));
+            g.add(
+                4,
+                GrazeBlocks::new(1.0, 12, 4, 160, 2.5, false, &["alexscaves:licoroot"]),
+            );
             g.add(5, Breed::new(1.0));
             g.add(6, FollowParent::new(1.0));
             g.add(7, Stroll::avoiding_water(1.0));
@@ -649,6 +764,39 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(1, super::CitadelSit);
             g.add(2, Tempt::new(1.0, items(&["minecraft:cod"]), false));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.2, 5.0, 2.0));
+            g.add(
+                4,
+                GrazeBlocks::new(
+                    0.8,
+                    8,
+                    4,
+                    120,
+                    1.5,
+                    false,
+                    &[
+                        "alexscaves:metal_barrel",
+                        "alexscaves:nuclear_bomb",
+                        "alexscaves:rusty_barrel",
+                        "alexscaves:waste_drum",
+                        "minecraft:black_bed",
+                        "minecraft:blue_bed",
+                        "minecraft:brown_bed",
+                        "minecraft:cyan_bed",
+                        "minecraft:gray_bed",
+                        "minecraft:green_bed",
+                        "minecraft:light_blue_bed",
+                        "minecraft:light_gray_bed",
+                        "minecraft:lime_bed",
+                        "minecraft:magenta_bed",
+                        "minecraft:orange_bed",
+                        "minecraft:pink_bed",
+                        "minecraft:purple_bed",
+                        "minecraft:red_bed",
+                        "minecraft:white_bed",
+                        "minecraft:yellow_bed",
+                    ],
+                ),
+            );
             g.add(5, LeapAtTarget::new(0.3));
             g.add(6, MeleeAttack::new(1.33, true));
             g.add(7, Breed::new(0.8));
@@ -668,6 +816,41 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                 LayEggBlock::new(100.0, "alexscaves:relicheirus_egg", false, false),
             );
             g.add(4, Tempt::new(1.1, items(&["alexscaves:tree_star"]), false));
+            g.add(
+                6,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    6,
+                    200,
+                    3.5,
+                    true,
+                    &[
+                        "alexscaves:ancient_leaves",
+                        "alexscaves:archaic_vine",
+                        "alexscaves:pewen_branch",
+                        "alexscaves:pewen_pines",
+                        "alexscaves:thornwood_branch",
+                        "alexscaves:tree_star",
+                        "minecraft:acacia_leaves",
+                        "minecraft:azalea_leaves",
+                        "minecraft:birch_leaves",
+                        "minecraft:cherry_leaves",
+                        "minecraft:cocoa",
+                        "minecraft:dark_oak_leaves",
+                        "minecraft:flowering_azalea_leaves",
+                        "minecraft:jungle_leaves",
+                        "minecraft:mangrove_leaves",
+                        "minecraft:mangrove_propagule",
+                        "minecraft:oak_leaves",
+                        "minecraft:orange_poplar_leaves",
+                        "minecraft:pale_oak_leaves",
+                        "minecraft:red_poplar_leaves",
+                        "minecraft:spruce_leaves",
+                        "minecraft:yellow_poplar_leaves",
+                    ],
+                ),
+            );
             g.add(7, Stroll::new(1.0).interval(45));
             g.add(8, LookAtPlayer::new(8.0));
             g.add(9, RandomLookAround::default());
@@ -837,6 +1020,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                 ),
             );
             g.add(6, Stroll::avoiding_water(1.0));
+            g.add(7, LookAtPlayer::new(16.0));
             g.add(8, RandomLookAround::default());
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new());
@@ -885,7 +1069,30 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, Float);
             g.add(1, FollowMob::new(1.0, 4.0, 24.0));
+            g.add(2, crate::mobs::doors::InteractWithDoor::default());
             g.add(4, MeleeAttack::new(1.3, true));
+            g.add(
+                7,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    6,
+                    80,
+                    2.5,
+                    true,
+                    &[
+                        "alexscaves:bioluminescent_torch",
+                        "alexscaves:bioluminescent_wall_torch",
+                        "minecraft:end_rod",
+                        "minecraft:lantern",
+                        "minecraft:soul_lantern",
+                        "minecraft:soul_torch",
+                        "minecraft:soul_wall_torch",
+                        "minecraft:torch",
+                        "minecraft:wall_torch",
+                    ],
+                ),
+            );
             g.add(9, Stroll::new(1.0).interval(100));
             g.add(9, LookAtPlayer::new(15.0));
             g.add(10, RandomLookAround::default());
@@ -913,8 +1120,31 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             );
             g.add(8, MeleeAttack::new(1.0, true));
             g.add(9, Stroll::avoiding_water(1.0));
+            g.add(10, crate::mobs::doors::InteractWithDoor::default());
             g.add(12, LookAtPlayer::new(8.0));
             g.add(13, RandomLookAround::default());
+            g.add(
+                1,
+                TargetDroppedItems::new(
+                    1.1,
+                    false,
+                    true,
+                    &[
+                        "alexscaves:atlatitan_egg",
+                        "alexscaves:cooked_dinosaur_chop",
+                        "alexscaves:dinosaur_chop",
+                        "alexscaves:grottoceratops_egg",
+                        "alexscaves:relicheirus_egg",
+                        "alexscaves:subterranodon_egg",
+                        "alexscaves:tremorsaurus_egg",
+                        "alexscaves:tremorzilla_egg",
+                        "alexscaves:vallumraptor_egg",
+                        "minecraft:blue_egg",
+                        "minecraft:brown_egg",
+                        "minecraft:egg",
+                    ],
+                ),
+            );
             let t = &mut m.ai.targets;
             t.add(2, crate::mobs::tame::OwnerHurtBy::default());
             t.add(3, crate::mobs::tame::OwnerHurt::default());
@@ -1036,7 +1266,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("?field(non-int pri)", &["gingerbread_man"]),
     ("AnimalLootChestsGoal", &["vallumraptor"]),
     ("AnimalPackTargetGoal", &["vallumraptor"]),
-    ("AtlatitanNibbleTreesGoal", &["atlatitan"]),
     ("BoundroidWinchEntity$FindShelterGoal", &["boundroid_winch"]),
     ("CaramelCubeEntity$RandomDirectionGoal", &["caramel_cube"]),
     (
@@ -1055,19 +1284,11 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("GingerbreadManStealGoal", &["gingerbread_man"]),
     ("GingerbreadManStoreStolenItemsGoal", &["gingerbread_man"]),
     ("GingerbreadManTargetEverythingGoal", &["gingerbread_man"]),
-    ("GloomothFindLightGoal", &["gloomoth"]),
-    ("GloomothFleeMothBallsGoal", &["gloomoth"]),
-    ("GrottoceratopsEatPlantsGoal", &["grottoceratops"]),
-    ("GumWormDestroyGobthumperGoal", &["gum_worm"]),
-    ("GumWormLeapRandomlyGoal", &["gum_worm"]),
     ("GumWormRidingGoal", &["gum_worm"]),
-    ("GummyBearBackScratchGoal", &["gummy_bear"]),
     ("HullbreakerInspectMobGoal", &["hullbreaker"]),
     ("LanternfishEntity$JoinSchoolGoal", &["lanternfish"]),
     ("LicowitchEntity$RandomlyTeleportGoal", &["licowitch"]),
     ("LicowitchUseCrucibleGoal", &["licowitch"]),
-    ("LookAtLargeMobsGoal", &["tremorzilla"]),
-    ("MobTargetItemGoal", &["vallumraptor"]),
     ("MobWanderThroughStructureGoal", &["gingerbread_man"]),
     ("MoveToBlockGoal", &["brainiac"]),
     ("NearestAttackableTargetGoal()", &["gummy_bear"]),
@@ -1077,13 +1298,8 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ),
     ("NotorHologramGoal", &["notor"]),
     ("NotorScanGoal", &["notor"]),
-    ("RaycatSitOnBlockGoal", &["raycat"]),
-    ("RelicheirusNibblePewensGoal", &["relicheirus"]),
     ("RelicheirusPushTreesGoal", &["relicheirus"]),
-    ("UnderzealotBreakLightGoal", &["underzealot"]),
     ("UnderzealotCaptureSacrificeGoal", &["underzealot"]),
-    ("UnderzealotOpenDoorGoal", &["underzealot"]),
     ("UnderzealotProcessionGoal", &["underzealot"]),
     ("UnderzealotSacrificeGoal", &["underzealot"]),
-    ("VallumraptorOpenDoorGoal", &["vallumraptor"]),
 ];

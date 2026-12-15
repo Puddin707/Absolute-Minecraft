@@ -1,4 +1,7 @@
 {
   "template": "minecraft:music_disc_13",
-  "max_stack_size": 1
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:jukebox_playable": "alexscaves:fusion"
+  }
 }

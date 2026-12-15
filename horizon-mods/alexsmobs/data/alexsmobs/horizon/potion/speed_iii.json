@@ -1,0 +1,9 @@
+{
+  "effects": [
+    {
+      "effect": "minecraft:speed",
+      "duration": 2200,
+      "amplifier": 2
+    }
+  ]
+}

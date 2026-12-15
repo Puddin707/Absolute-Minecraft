@@ -1,0 +1,9 @@
+{
+  "effects": [
+    {
+      "effect": "minecraft:hunger",
+      "duration": 1800,
+      "amplifier": 4
+    }
+  ]
+}

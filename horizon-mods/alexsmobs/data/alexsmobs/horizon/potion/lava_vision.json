@@ -1,0 +1,8 @@
+{
+  "effects": [
+    {
+      "effect": "alexsmobs:lava_vision",
+      "duration": 3600
+    }
+  ]
+}

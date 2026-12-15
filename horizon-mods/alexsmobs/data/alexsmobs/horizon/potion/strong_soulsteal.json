@@ -1,0 +1,9 @@
+{
+  "effects": [
+    {
+      "effect": "alexsmobs:soulsteal",
+      "duration": 1800,
+      "amplifier": 1
+    }
+  ]
+}

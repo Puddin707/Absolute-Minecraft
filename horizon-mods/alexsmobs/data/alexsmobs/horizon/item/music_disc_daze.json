@@ -1,5 +1,8 @@
 {
-  "template": "minecraft:stick",
+  "template": "minecraft:music_disc_13",
   "rarity": "rare",
-  "max_stack_size": 1
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:jukebox_playable": "alexsmobs:daze"
+  }
 }

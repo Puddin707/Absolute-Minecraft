@@ -1,0 +1,8 @@
+{
+  "effects": [
+    {
+      "effect": "alexscaves:magnetizing",
+      "duration": 9600
+    }
+  ]
+}

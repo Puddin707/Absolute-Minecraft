@@ -3469,6 +3469,46 @@ impl Game<'_> {
                         self.spawn_item_own(stack, at, 10);
                     }
                 }
+                MobEvent::SpawnModMob { kind, at, baby } => {
+                    if let Some(mut child) = self.create_mob_reason(
+                        &kind,
+                        at,
+                        baby,
+                        SpawnSite::Raw,
+                        None,
+                    ) {
+                        if baby {
+                            child.extra.age = -24000;
+                            spawning::bred_offspring(&mut child);
+                        }
+                        self.insert_spawned_mob(child);
+                    }
+                }
+                MobEvent::StealPlayerFish { mob } => {
+                    let items = self.res.items().clone();
+                    let take_from = |slot: &mut Option<ItemStack>| -> Option<ItemStack> {
+                        let s = slot.as_mut()?;
+                        if !items.item_in_tag("minecraft:fishes", &s.item) {
+                            return None;
+                        }
+                        let mut stolen = s.clone();
+                        stolen.count = 1;
+                        if s.count <= 1 {
+                            *slot = None;
+                        } else {
+                            s.count -= 1;
+                        }
+                        Some(stolen)
+                    };
+                    let stolen = take_from(self.held_mut())
+                        .or_else(|| take_from(&mut self.offhand));
+                    if let Some(fish) = stolen
+                        && let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob)
+                    {
+                        m.extra.set_main_hand_stack(Some(fish));
+                        m.swing_hand(false, 6);
+                    }
+                }
                 // `Level.setBlockAndUpdate`: neighbour and shape updates, so a crop
                 // above trampled farmland breaks and drops.
                 MobEvent::SetBlock { pos, state } => self.level_set(pos, state)?,
@@ -4240,9 +4280,12 @@ impl Game<'_> {
             self.lay_sniffer_egg(&p);
             return None;
         }
-        // TurtleBreedGoal.breed / modded LayEggBlock: the goal gave the mother her egg; only the
-        // experience is left, and only with mob loot on.
-        if matches!(p.species(), Species::Turtle | Species::Frog) || p.ai.goals.has("LayEggBlock") {
+        // TurtleBreedGoal.breed / modded LayEggBlock & GiveBirth: the goal made the mother
+        // pregnant; only the experience is left, and only with mob loot on.
+        if matches!(p.species(), Species::Turtle | Species::Frog)
+            || p.ai.goals.has("LayEggBlock")
+            || p.ai.goals.has("GiveBirth")
+        {
             self.finalize_breeding(&p, partner, None, OrbOrder::BeforeChild);
             // One `new ExperienceOrb`, not split as `ExperienceOrb.award` does.
             self.award_breeding_experience(parent, [p.position.x, p.position.y, p.position.z]);

@@ -1,0 +1,9 @@
+{
+  "effects": [
+    {
+      "effect": "alexsmobs:knockback_resistance",
+      "duration": 1800,
+      "amplifier": 1
+    }
+  ]
+}

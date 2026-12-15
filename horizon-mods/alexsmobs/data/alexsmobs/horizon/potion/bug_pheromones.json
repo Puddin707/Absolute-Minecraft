@@ -1,0 +1,8 @@
+{
+  "effects": [
+    {
+      "effect": "alexsmobs:bug_pheromones",
+      "duration": 3600
+    }
+  ]
+}

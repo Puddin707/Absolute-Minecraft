@@ -26,7 +26,7 @@
     "#forge:ores/iron",
     "#forge:ores/netherite_scrap",
     "minecraft:cauldron",
-    "minecraft:chain",
+    "minecraft:iron_chain",
     "minecraft:hopper",
     "minecraft:spawner",
     "minecraft:iron_door",

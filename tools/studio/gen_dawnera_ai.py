@@ -103,9 +103,10 @@ def generate():
         "//! Do not hand-edit.",
         "",
         "use crate::mobs::goals::{",
-        "    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FlyTowardsTarget,",
-        "    FollowMob, FollowParent, Goal, GrazeBlocks, HurtByTarget, JumpOutOfWater, LayEggBlock,",
-        "    LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll,",
+        "    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, ClimbOnTree, Cx,",
+        "    DigUnderwaterForFood, Float, FlyTowardsTarget, FollowMob, FollowParent, GiveBirth,",
+        "    Goal, GrazeBlocks, HurtByTarget, JumpOutOfWater, LayEggBlock, LeapAtTarget,",
+        "    MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, StealHeldFish, Stroll,",
         "    TargetDroppedItems, Tempt, TryFindWater,",
         "};",
         "use crate::mobs::{Mob, MobWorld, Seen};",
@@ -402,6 +403,15 @@ def generate():
                 inner = "crate::mobs::doors::InteractWithDoor::default()"
             elif gid == "dimorphodon.fly_or_attack":
                 inner = "FlyTowardsTarget::new(1.2, 1.5)"
+            elif gid == "dimorphodon.climb_on_tree":
+                inner = "ClimbOnTree::new()"
+            elif gid == "give_birth":
+                inner = f"GiveBirth::new({int(g.get('Delay', 4))})"
+            elif gid == "mixosaurus.steal_fish":
+                inner = (f"StealHeldFish::new({sp!r}, {f(g.get('HorizontalDistance'), 10.0)!r}, "
+                         f"{f(g.get('VerticalDistance'), 10.0)!r}, {int(g.get('Interval', 80))})")
+            elif gid == "sturgeon.dig_for_food":
+                inner = f"DigUnderwaterForFood::new({sp!r})"
             elif gid == "psittacosaurus.collect_crops":
                 inner = (f"GrazeBlocks::new({sp!r}, {int(g.get('HorizontalDistance', 10))}, "
                          f"{int(g.get('VerticalDistance', 10))}, {int(g.get('Interval', 10))}, "
