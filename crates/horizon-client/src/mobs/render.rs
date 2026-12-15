@@ -1289,7 +1289,23 @@ fn species_scale(m: &Mob, alpha: f32) -> glam::Mat4 {
         || m.kind.id.starts_with("relics:")
         || m.kind.id == "artifacts:mimic"
     {
-        return glam::Mat4::IDENTITY;
+        let mut s = super::citadel::java_entity_facts::java_render_scale(&m.kind.id).unwrap_or(1.0);
+        if m.is_baby() {
+            if m.kind.id.starts_with("dawnera:") {
+                // `TDELivingRenderer.setupScale` -> `BaseAnimal.getAgeScale`:
+                // `clamp((24000 + age + partialTick) / 24000.0, 0.5, 1.0)`.
+                let age_scale = (((24000 + m.extra.age) as f32 + alpha) / 24000.0).clamp(0.5, 1.0);
+                s *= age_scale;
+            } else if m.kind.id.starts_with("alexsmobs:") || m.kind.id.starts_with("alexscaves:") {
+                // Citadel `AdvancedEntityModel` baby scale (`0.5` unless overridden).
+                s *= 0.5;
+            }
+        }
+        return if (s - 1.0).abs() > 1e-4 {
+            glam::Mat4::from_scale(glam::Vec3::splat(s))
+        } else {
+            glam::Mat4::IDENTITY
+        };
     }
     if avatar(m) {
         // AvatarRenderer.scale, shared by the inventory and world renderer.

@@ -13,10 +13,14 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 #[path = "citadel/alexscaves_ai.rs"]
 pub mod alexscaves_ai;
+#[path = "citadel/alexscaves_anims.rs"]
+pub mod alexscaves_anims;
 #[path = "citadel/alexscaves_models.rs"]
 pub mod alexscaves_models;
 #[path = "citadel/alexsmobs_ai.rs"]
 pub mod alexsmobs_ai;
+#[path = "citadel/alexsmobs_anims.rs"]
+pub mod alexsmobs_anims;
 #[path = "citadel/astemir.rs"]
 pub mod astemir;
 #[path = "citadel/dawnera_ai.rs"]
@@ -644,7 +648,6 @@ pub fn apply_species_facts(
             | "alexsmobs:terrapin"
             | "alexsmobs:mudskipper"
             | "alexsmobs:banana_slug"
-            | "alexsmobs:cosmic_cod"
             | "alexsmobs:laviathan"
             | "alexsmobs:warped_toad"
             | "alexscaves:lanternfish"
@@ -3080,6 +3083,11 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
 fn dawnera_geo_model(id: &str) -> Option<std::sync::Arc<Part>> {
     static FALLING_TREE: std::sync::OnceLock<std::sync::Arc<Part>> = std::sync::OnceLock::new();
     let mob = id.strip_prefix("dawnera:")?;
+    if let Some(base) = mob.strip_suffix("_baby") {
+        let rel = format!("entity/{base}/geo_baby");
+        return astemir::model_by_key("dawnera", &rel)
+            .or_else(|| astemir::model_by_key("dawnera", &format!("entity/{base}/geo")));
+    }
     let key = match mob {
         "pond_snail" => "entity/snail/geo",
         "falling_tree" => {
@@ -3180,78 +3188,288 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             Some(("ec_ad:pus_tipped_arrow#main", "entity/projectiles/arrow"))
         }
         "artifacts:mimic" => Some(("artifacts:mimic#main", "artifacts:entity/mimic")),
-        "dawnera:aegirocassis" => Some((
-            "dawnera:aegirocassis#main",
-            "dawnera:entity/aegirocassis/green",
-        )),
-        "dawnera:alligator_gar" => Some((
-            "dawnera:alligator_gar#main",
-            "dawnera:entity/alligator_gar/male",
-        )),
-        "dawnera:ceratosaurus" => Some((
-            "dawnera:ceratosaurus#main",
-            "dawnera:entity/ceratosaurus/male",
-        )),
-        "dawnera:coelacanth" => Some(("dawnera:coelacanth#main", "dawnera:entity/coelacanth/male")),
-        "dawnera:deinonychus" => Some((
-            "dawnera:deinonychus#main",
-            "dawnera:entity/deinonychus/male",
-        )),
-        "dawnera:diabloceratops" => Some((
-            "dawnera:diabloceratops#main",
-            "dawnera:entity/diabloceratops/male",
-        )),
-        "dawnera:dimorphodon" => Some((
-            "dawnera:dimorphodon#main",
-            "dawnera:entity/dimorphodon/male_0",
-        )),
-        "dawnera:diplocaulus" => Some((
-            "dawnera:diplocaulus#main",
-            "dawnera:entity/diplocaulus/male",
-        )),
+        "dawnera:aegirocassis" => {
+            let tex = match m.id % 3 {
+                1 => "dawnera:entity/aegirocassis/red",
+                2 => "dawnera:entity/aegirocassis/spotted",
+                _ => "dawnera:entity/aegirocassis/green",
+            };
+            Some(("dawnera:aegirocassis#main", tex))
+        }
+        "dawnera:alligator_gar" => Some(if m.is_baby() {
+            (
+                "dawnera:alligator_gar_baby#main",
+                "dawnera:entity/alligator_gar/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:alligator_gar#main",
+                "dawnera:entity/alligator_gar/female",
+            )
+        } else {
+            (
+                "dawnera:alligator_gar#main",
+                "dawnera:entity/alligator_gar/male",
+            )
+        }),
+        "dawnera:ceratosaurus" => Some(if m.is_baby() {
+            (
+                "dawnera:ceratosaurus_baby#main",
+                "dawnera:entity/ceratosaurus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:ceratosaurus#main",
+                "dawnera:entity/ceratosaurus/female",
+            )
+        } else {
+            (
+                "dawnera:ceratosaurus#main",
+                "dawnera:entity/ceratosaurus/male",
+            )
+        }),
+        "dawnera:coelacanth" => Some(if m.is_baby() {
+            (
+                "dawnera:coelacanth_baby#main",
+                "dawnera:entity/coelacanth/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:coelacanth#main",
+                "dawnera:entity/coelacanth/female",
+            )
+        } else {
+            ("dawnera:coelacanth#main", "dawnera:entity/coelacanth/male")
+        }),
+        "dawnera:deinonychus" => Some(if m.is_baby() {
+            (
+                "dawnera:deinonychus_baby#main",
+                "dawnera:entity/deinonychus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:deinonychus#main",
+                "dawnera:entity/deinonychus/female",
+            )
+        } else {
+            (
+                "dawnera:deinonychus#main",
+                "dawnera:entity/deinonychus/male",
+            )
+        }),
+        "dawnera:diabloceratops" => Some(if m.is_baby() {
+            (
+                "dawnera:diabloceratops_baby#main",
+                "dawnera:entity/diabloceratops/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:diabloceratops#main",
+                "dawnera:entity/diabloceratops/female",
+            )
+        } else {
+            (
+                "dawnera:diabloceratops#main",
+                "dawnera:entity/diabloceratops/male",
+            )
+        }),
+        "dawnera:dimorphodon" => Some(if m.is_baby() {
+            (
+                "dawnera:dimorphodon_baby#main",
+                if m.id & 1 == 1 {
+                    "dawnera:entity/dimorphodon/baby_1"
+                } else {
+                    "dawnera:entity/dimorphodon/baby_0"
+                },
+            )
+        } else {
+            let tex = match m.id & 3 {
+                1 => "dawnera:entity/dimorphodon/male_1",
+                2 => "dawnera:entity/dimorphodon/female_0",
+                3 => "dawnera:entity/dimorphodon/female_1",
+                _ => "dawnera:entity/dimorphodon/male_0",
+            };
+            ("dawnera:dimorphodon#main", tex)
+        }),
+        "dawnera:diplocaulus" => Some(if m.is_baby() {
+            (
+                "dawnera:diplocaulus_baby#main",
+                "dawnera:entity/diplocaulus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:diplocaulus#main",
+                "dawnera:entity/diplocaulus/female",
+            )
+        } else {
+            (
+                "dawnera:diplocaulus#main",
+                "dawnera:entity/diplocaulus/male",
+            )
+        }),
         "dawnera:diplorang" => Some((
             "dawnera:diplorang#main",
             "dawnera:entity/diplorang/diplorang",
         )),
-        "dawnera:dodo" => Some(("dawnera:dodo#main", "dawnera:entity/dodo/male")),
-        "dawnera:dunkleosteus" => Some((
-            "dawnera:dunkleosteus#main",
-            "dawnera:entity/dunkleosteus/male",
-        )),
+        "dawnera:dodo" => Some(if m.is_baby() {
+            ("dawnera:dodo_baby#main", "dawnera:entity/dodo/baby")
+        } else if m.id & 1 == 1 {
+            ("dawnera:dodo#main", "dawnera:entity/dodo/female")
+        } else {
+            ("dawnera:dodo#main", "dawnera:entity/dodo/male")
+        }),
+        "dawnera:dunkleosteus" => Some(if m.is_baby() {
+            (
+                "dawnera:dunkleosteus_baby#main",
+                "dawnera:entity/dunkleosteus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:dunkleosteus#main",
+                "dawnera:entity/dunkleosteus/female",
+            )
+        } else {
+            (
+                "dawnera:dunkleosteus#main",
+                "dawnera:entity/dunkleosteus/male",
+            )
+        }),
         "dawnera:falling_tree" => Some(("dawnera:falling_tree#main", "block/oak_log")),
-        "dawnera:mixosaurus" => Some(("dawnera:mixosaurus#main", "dawnera:entity/mixosaurus/male")),
+        "dawnera:mixosaurus" => Some(if m.is_baby() {
+            (
+                "dawnera:mixosaurus_baby#main",
+                "dawnera:entity/mixosaurus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:mixosaurus#main",
+                "dawnera:entity/mixosaurus/female",
+            )
+        } else {
+            ("dawnera:mixosaurus#main", "dawnera:entity/mixosaurus/male")
+        }),
         "dawnera:pond_snail" | "dawnera:snail" => {
             Some(("dawnera:snail#main", "dawnera:entity/snail/snail"))
         }
-        "dawnera:psittacosaurus" => Some((
-            "dawnera:psittacosaurus#main",
-            "dawnera:entity/psittacosaurus/male",
-        )),
-        "dawnera:sabertooth_salmon" => Some((
-            "dawnera:sabertooth_salmon#main",
-            "dawnera:entity/sabertooth_salmon/male",
-        )),
-        "dawnera:sachicasaurus" => Some((
-            "dawnera:sachicasaurus#main",
-            "dawnera:entity/sachicasaurus/male",
-        )),
-        "dawnera:struthiomimus" => Some((
-            "dawnera:struthiomimus#main",
-            "dawnera:entity/struthiomimus/male",
-        )),
-        "dawnera:sturgeon" => Some(("dawnera:sturgeon#main", "dawnera:entity/sturgeon/male")),
-        "dawnera:torvosaurus" => Some((
-            "dawnera:torvosaurus#main",
-            "dawnera:entity/torvosaurus/male",
-        )),
-        "dawnera:triceratops" => Some((
-            "dawnera:triceratops#main",
-            "dawnera:entity/triceratops/male",
-        )),
-        "dawnera:tyrannosaurus" => Some((
-            "dawnera:tyrannosaurus#main",
-            "dawnera:entity/tyrannosaurus/male",
-        )),
+        "dawnera:psittacosaurus" => Some(if m.is_baby() {
+            (
+                "dawnera:psittacosaurus_baby#main",
+                "dawnera:entity/psittacosaurus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:psittacosaurus#main",
+                "dawnera:entity/psittacosaurus/female",
+            )
+        } else {
+            (
+                "dawnera:psittacosaurus#main",
+                "dawnera:entity/psittacosaurus/male",
+            )
+        }),
+        "dawnera:sabertooth_salmon" => Some(if m.is_baby() {
+            (
+                "dawnera:sabertooth_salmon_baby#main",
+                "dawnera:entity/sabertooth_salmon/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:sabertooth_salmon#main",
+                "dawnera:entity/sabertooth_salmon/female",
+            )
+        } else {
+            (
+                "dawnera:sabertooth_salmon#main",
+                "dawnera:entity/sabertooth_salmon/male",
+            )
+        }),
+        "dawnera:sachicasaurus" => Some(if m.is_baby() {
+            (
+                "dawnera:sachicasaurus_baby#main",
+                "dawnera:entity/sachicasaurus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:sachicasaurus#main",
+                "dawnera:entity/sachicasaurus/female",
+            )
+        } else {
+            (
+                "dawnera:sachicasaurus#main",
+                "dawnera:entity/sachicasaurus/male",
+            )
+        }),
+        "dawnera:struthiomimus" => Some(if m.is_baby() {
+            (
+                "dawnera:struthiomimus_baby#main",
+                "dawnera:entity/struthiomimus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:struthiomimus#main",
+                "dawnera:entity/struthiomimus/female",
+            )
+        } else {
+            (
+                "dawnera:struthiomimus#main",
+                "dawnera:entity/struthiomimus/male",
+            )
+        }),
+        "dawnera:sturgeon" => Some(if m.is_baby() {
+            ("dawnera:sturgeon_baby#main", "dawnera:entity/sturgeon/baby")
+        } else if m.id & 1 == 1 {
+            ("dawnera:sturgeon#main", "dawnera:entity/sturgeon/female")
+        } else {
+            ("dawnera:sturgeon#main", "dawnera:entity/sturgeon/male")
+        }),
+        "dawnera:torvosaurus" => Some(if m.is_baby() {
+            (
+                "dawnera:torvosaurus_baby#main",
+                "dawnera:entity/torvosaurus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:torvosaurus#main",
+                "dawnera:entity/torvosaurus/female",
+            )
+        } else {
+            (
+                "dawnera:torvosaurus#main",
+                "dawnera:entity/torvosaurus/male",
+            )
+        }),
+        "dawnera:triceratops" => Some(if m.is_baby() {
+            (
+                "dawnera:triceratops_baby#main",
+                "dawnera:entity/triceratops/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:triceratops#main",
+                "dawnera:entity/triceratops/female",
+            )
+        } else {
+            (
+                "dawnera:triceratops#main",
+                "dawnera:entity/triceratops/male",
+            )
+        }),
+        "dawnera:tyrannosaurus" => Some(if m.is_baby() {
+            (
+                "dawnera:tyrannosaurus_baby#main",
+                "dawnera:entity/tyrannosaurus/baby",
+            )
+        } else if m.id & 1 == 1 {
+            (
+                "dawnera:tyrannosaurus#main",
+                "dawnera:entity/tyrannosaurus/female",
+            )
+        } else {
+            (
+                "dawnera:tyrannosaurus#main",
+                "dawnera:entity/tyrannosaurus/male",
+            )
+        }),
         "dawnera:worm" => Some(("dawnera:worm#main", "dawnera:entity/worm/worm")),
         _ if m.kind.id.starts_with("alexscaves:") => alexscaves_models::body(m),
         _ if m.kind.id.starts_with("relics:") => relics_models::body(m),
@@ -3603,6 +3821,22 @@ pub fn calculate_rotation(
 ) -> f32 {
     let rotation = (f * speed + offset).cos() * degree * f1 + weight * f1;
     if invert { -rotation } else { rotation }
+}
+
+/// Exact port of Alex's Caves `ACMath.walkValue(limbSwing, limbSwingAmount, speed, offset, degree, invert)`.
+#[inline]
+pub fn walk_value(
+    limb_swing: f32,
+    limb_swing_amount: f32,
+    speed: f32,
+    offset: f32,
+    degree: f32,
+    invert: bool,
+) -> f32 {
+    let v = (f64::from(limb_swing * speed + offset).cos()
+        * f64::from(degree)
+        * f64::from(limb_swing_amount)) as f32;
+    if invert { -v } else { v }
 }
 
 /// `AdvancedEntityModel.walk`: rotates `part` along the X axis (`rotateAngleX`).
@@ -5509,9 +5743,6 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
         || pack2_geo::is_pack2_citadel_type(&m.kind.id)
         || pack3_models::is_pack3_citadel_type(&m.kind.id)
     {
-        if m.anim.attack_anim > 0.0 {
-            m.anim.attack_anim = (m.anim.attack_anim - 0.1).max(0.0);
-        }
         let is_flyer = matches!(
             m.kind.id.as_str(),
             "alexscaves:subterranodon"

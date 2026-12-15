@@ -32,8 +32,7 @@ fn is_solid_support_block(facts: &BlockFacts, b: BlockStateId) -> bool {
 
 /// Vanilla climbable/slideable wall check (`blocksMotion()` and `!state.is(BlockTags.LEAVES)`).
 fn is_climbable_wall_block(facts: &BlockFacts, b: BlockStateId) -> bool {
-    is_solid_support_block(facts, b)
-        && !facts.get(b).classes.iter().any(|c| &**c == "LeavesBlock")
+    is_solid_support_block(facts, b) && !facts.get(b).classes.iter().any(|c| &**c == "LeavesBlock")
 }
 
 /// Exact `ADPetData` record (`uuid`/id, display name, block pos, dimension id) + HP info.
@@ -621,11 +620,12 @@ fn is_therimoss_protected_block(name: &str) -> bool {
 }
 
 fn get_obsidi_lava_charges(m: &horizon_client::mobs::Mob, ai: &mut EcAdMobAi) -> u8 {
-    *ai.lava_charges.get_or_insert_with(|| match m.extra.ints[2] {
-        2 => 0,
-        1 => 7,
-        _ => 15,
-    })
+    *ai.lava_charges
+        .get_or_insert_with(|| match m.extra.ints[2] {
+            2 => 0,
+            1 => 7,
+            _ => 15,
+        })
 }
 
 fn set_obsidi_lava_charges(m: &mut horizon_client::mobs::Mob, ai: &mut EcAdMobAi, charges: u8) {
@@ -996,7 +996,8 @@ impl horizon_world::worldgen::structure::custom_processor::CustomStructureProces
                 } else if matches!(
                     block_name,
                     "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
-                ) && let Some(water) = ctx.resources.registry.default_state("minecraft:water")
+                ) && let Some(water) =
+                    ctx.resources.registry.default_state("minecraft:water")
                 {
                     current.state = water;
                 }
@@ -1035,8 +1036,10 @@ impl horizon_world::worldgen::structure::custom_processor::CustomStructureProces
                 });
                 let below_is_air = ctx.resources.registry.state(below_id).is_some_and(|s| {
                     let n = s.name.as_str();
-                    matches!(n, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
-                        || n.ends_with("_leaves")
+                    matches!(
+                        n,
+                        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                    ) || n.ends_with("_leaves")
                         || n.ends_with("_log")
                         || n.ends_with("_wood")
                 });
@@ -1314,8 +1317,8 @@ impl horizon_world::worldgen::structure::mod_types::ModStructureType
     ) -> std::result::Result<std::sync::Arc<horizon_core::nbt::Tag>, String> {
         use horizon_core::nbt::{Compound, JavaString, Tag};
         use horizon_world::worldgen::structure::custom_template::VerticalPlacement;
-        let parsed: EcAdCustomTemplateConfig =
-            serde_json::from_value(config.clone()).map_err(|e| format!("invalid ec_ad:custom_template: {e}"))?;
+        let parsed: EcAdCustomTemplateConfig = serde_json::from_value(config.clone())
+            .map_err(|e| format!("invalid ec_ad:custom_template: {e}"))?;
         if parsed.setups.is_empty() {
             return Err("ec_ad:custom_template requires at least one setup".to_owned());
         }
@@ -1455,7 +1458,11 @@ impl horizon_world::worldgen::structure::mod_types::ModStructureType
             // Crater templates have 2-3 solid/bowl layers at the bottom and 2-3 air-carve layers
             // on top (`y=0..1` obsidian/amber core, `y=2..5` carved depression): sink `y` below
             // `lo` so the amber meteor sits buried inside an actual ground crater!
-            crater_sink = if template_name.contains("big_crater") { 4 } else { 3 };
+            crater_sink = if template_name.contains("big_crater") {
+                4
+            } else {
+                3
+            };
             lo + setup.depth.unwrap_or(0) - crater_sink
         } else {
             placement.find_suitable_y(context, air_pocket, setup.depth, initial_bb, random)
@@ -1674,7 +1681,10 @@ fn build_archie_merchant_offers(
             by_ordinal.entry(u32::MAX).or_default().push((idx, 0));
         } else {
             for s in &def.sort {
-                by_ordinal.entry(s.ordinal).or_default().push((idx, s.weight));
+                by_ordinal
+                    .entry(s.ordinal)
+                    .or_default()
+                    .push((idx, s.weight));
             }
         }
     }
@@ -1742,8 +1752,8 @@ fn build_archie_merchant_offers(
         }
         if !weighted.is_empty() {
             let total_w: u32 = weighted.iter().map(|&(_, w)| w).sum();
-            let mut roll = (archie_trade_hash(seed, u64::from(ordinal) ^ 0x517C_C1B7) as u32)
-                % total_w.max(1);
+            let mut roll =
+                (archie_trade_hash(seed, u64::from(ordinal) ^ 0x517C_C1B7) as u32) % total_w.max(1);
             let mut chosen = weighted[0].0;
             for (def_idx, w) in weighted {
                 if roll < w {
@@ -2694,10 +2704,9 @@ impl Game<'_> {
         let (entity_id, spawn_sound) = match &*stack.item {
             "ec_ad:lushsaur_spawn_egg" => ("ec_ad:lushsaur", "ec_ad:mob.lushsaur.idle"),
             "ec_ad:therimoss_spawn_egg" => ("ec_ad:therimoss", "ec_ad:mob.therimoss.idle"),
-            "ec_ad:obsidiceratops_spawn_egg" => (
-                "ec_ad:obsidiceratops",
-                "ec_ad:mob.obsidiceratops.idle",
-            ),
+            "ec_ad:obsidiceratops_spawn_egg" => {
+                ("ec_ad:obsidiceratops", "ec_ad:mob.obsidiceratops.idle")
+            }
             "ec_ad:sculkraptor_spawn_egg" => ("ec_ad:sculkraptor", "ec_ad:mob.sculkraptor.idle"),
             "ec_ad:sculksaur_spawn_egg" => ("ec_ad:sculksaur", "ec_ad:mob.sculksaur.spawn"),
             "ec_ad:coralosaur_spawn_egg" => ("ec_ad:coralosaur", "ec_ad:mob.coralosaur.idle"),
@@ -3751,8 +3760,7 @@ impl Game<'_> {
                 }
                 if next_tick > 5 {
                     for _ in 0..8 {
-                        let angle =
-                            self.world.random.next_double() * 2.0 * std::f64::consts::PI;
+                        let angle = self.world.random.next_double() * 2.0 * std::f64::consts::PI;
                         let x = ppos.x + angle.cos() * 2.5;
                         let z = ppos.z + angle.sin() * 2.5;
                         let y = ppos.y + 0.5 + (self.world.random.next_double() - 0.5);
@@ -3812,8 +3820,7 @@ impl Game<'_> {
                             } else {
                                 dir = look_xz;
                             }
-                            let kb_factor =
-                                (1.0 - self.mobs[idx].knockback_resistance()).max(0.25);
+                            let kb_factor = (1.0 - self.mobs[idx].knockback_resistance()).max(0.25);
                             let vel = Vec3::new(
                                 dir.x * 3.2 * kb_factor,
                                 1.35 * kb_factor,
@@ -3895,8 +3902,7 @@ impl Game<'_> {
                             } else {
                                 dir = look_xz;
                             }
-                            let kb_factor =
-                                (1.0 - self.mobs[idx].knockback_resistance()).max(0.2);
+                            let kb_factor = (1.0 - self.mobs[idx].knockback_resistance()).max(0.2);
                             let vel = Vec3::new(
                                 dir.x * 1.6 * kb_factor,
                                 0.45 * kb_factor,
@@ -3964,7 +3970,10 @@ impl Game<'_> {
     ) {
         if self.lan.is_none()
             || self.lan_acting.is_some()
-            || !self.ui.rules.bool_at(horizon_client::gamerules::vanilla::PVP)
+            || !self
+                .ui
+                .rules
+                .bool_at(horizon_client::gamerules::vanilla::PVP)
         {
             return;
         }
@@ -3974,10 +3983,7 @@ impl Game<'_> {
         let mut vfx_hits: Vec<(Vec3, Vec3)> = Vec::new();
         self.each_guest_hit_except(None, |g| {
             if g.spectator()
-                || horizon_client::scoreboard::teams_allied(
-                    attacker_team.as_ref(),
-                    g.player_team(),
-                )
+                || horizon_client::scoreboard::teams_allied(attacker_team.as_ref(), g.player_team())
             {
                 return;
             }
@@ -4055,10 +4061,8 @@ impl Game<'_> {
         let Some(stack) = self.held() else {
             return false;
         };
-        let is_handler = matches!(
-            &*stack.item,
-            "ec_ad:chorus_scythe" | "ec_ad:lush_mace"
-        ) || is_theri_claws(&stack.item);
+        let is_handler = matches!(&*stack.item, "ec_ad:chorus_scythe" | "ec_ad:lush_mace")
+            || is_theri_claws(&stack.item);
         if !is_handler {
             return false;
         }
@@ -4117,7 +4121,10 @@ impl Game<'_> {
         }
         use horizon_core::nbt::Tag;
         let data = Tag::compound([
-            ("archie_spawn_timer", Tag::Int(timer.min(i32::MAX as u32) as i32)),
+            (
+                "archie_spawn_timer",
+                Tag::Int(timer.min(i32::MAX as u32) as i32),
+            ),
             (
                 "sculksaur_spawn_cooldown",
                 Tag::Int(cooldown.min(i32::MAX as u32) as i32),
@@ -4356,7 +4363,9 @@ impl Game<'_> {
             }
             return;
         }
-        if self.holding_ec_ad_two_handed() && let Some(off) = self.offhand.take() {
+        if self.holding_ec_ad_two_handed()
+            && let Some(off) = self.offhand.take()
+        {
             self.hand_stack_replaced(shield::OFFHAND_SLOT);
             self.player_on_equip("offhand", Some(&off), None);
             if let Some(rest) = self.add_stack_to_inventory(off) {
@@ -4620,11 +4629,12 @@ impl Game<'_> {
                             let gpos = self
                                 .find_ec_ad_water_spawn_pos(ppos, 8)
                                 .unwrap_or_else(|| Vec3::new(ppos.x, ppos.y + 0.5, ppos.z));
-                            let minion_id = if self.res.mob_types().contains_key("ec_ad:guardian_minion") {
-                                "ec_ad:guardian_minion"
-                            } else {
-                                "minecraft:guardian"
-                            };
+                            let minion_id =
+                                if self.res.mob_types().contains_key("ec_ad:guardian_minion") {
+                                    "ec_ad:guardian_minion"
+                                } else {
+                                    "minecraft:guardian"
+                                };
                             if self.spawn_alexs_mob_at(minion_id, gpos, false)
                                 && let Some(g) = self.mobs.last_mut()
                             {
@@ -4672,16 +4682,19 @@ impl Game<'_> {
                         eye.y + dir.y * 45.0,
                         eye.z + dir.z * 45.0,
                     );
-                    let clip_context = horizon_world::collision_context::CollisionContext::for_entity(
-                        horizon_world::collision_context::CollisionEntity {
-                            identity: horizon_world::entity_obstruction::EntityIdentity(0),
-                            kind: horizon_world::collision_context::EntityContextKind::Player,
-                            y: origin.y,
-                            descending,
-                            main_hand: Some(horizon_world::collision_context::CollisionItem::EMPTY),
-                        },
-                        false,
-                    );
+                    let clip_context =
+                        horizon_world::collision_context::CollisionContext::for_entity(
+                            horizon_world::collision_context::CollisionEntity {
+                                identity: horizon_world::entity_obstruction::EntityIdentity(0),
+                                kind: horizon_world::collision_context::EntityContextKind::Player,
+                                y: origin.y,
+                                descending,
+                                main_hand: Some(
+                                    horizon_world::collision_context::CollisionItem::EMPTY,
+                                ),
+                            },
+                            false,
+                        );
                     let mut rays = super::explosion::ColliderRays {
                         scene: horizon_client::collisions::SceneCollisions {
                             world: &self.world,
@@ -5184,7 +5197,8 @@ impl Game<'_> {
                             [1.0; 4],
                         );
                         // `TherimossActions.handleAttackBite`: wide 360° beak sweep (range 5, kb 2).
-                        let _ = self.ec_ad_attack_forward(mount_id, mpos, pyaw, 5.0, -1.0, dmg, 2.0);
+                        let _ =
+                            self.ec_ad_attack_forward(mount_id, mpos, pyaw, 5.0, -1.0, dmg, 2.0);
                     } else {
                         self.particles.spawn_astemir_particle(
                             "ec_ad:emitter/claw",
@@ -5203,7 +5217,8 @@ impl Game<'_> {
                             [1.0; 4],
                         );
                         // Directional front claw slash + foliage/leaf clearing.
-                        let _ = self.ec_ad_attack_forward(mount_id, mpos, pyaw, 4.8, 0.25, dmg, 0.8);
+                        let _ =
+                            self.ec_ad_attack_forward(mount_id, mpos, pyaw, 4.8, 0.25, dmg, 0.8);
                         self.ec_ad_break_blocks_forward(
                             mpos,
                             pyaw,
@@ -5406,7 +5421,13 @@ impl Game<'_> {
                         let rad = f64::from(pyaw.to_radians());
                         self.mobs[midx].velocity.x += -rad.sin() * 0.9;
                         self.mobs[midx].velocity.z += rad.cos() * 0.9;
-                        (14.0, 5.2, 0.25, 1.1, "ec_ad:mob.obsidiceratops.charge_attack")
+                        (
+                            14.0,
+                            5.2,
+                            0.25,
+                            1.1,
+                            "ec_ad:mob.obsidiceratops.charge_attack",
+                        )
                     }
                     ("ec_ad:obsidiceratops", true) => {
                         (11.0, 5.5, -0.5, 1.2, "ec_ad:mob.obsidiceratops.charge_agro")
@@ -5459,7 +5480,8 @@ impl Game<'_> {
                     }
                     _ => {}
                 }
-                let struck = self.ec_ad_attack_forward(mount_id, mpos, pyaw, range, min_dot, dmg, kb);
+                let struck =
+                    self.ec_ad_attack_forward(mount_id, mpos, pyaw, range, min_dot, dmg, kb);
                 for tid in struck {
                     if let Some(t) = self.mobs.iter_mut().find(|m| m.id == tid) {
                         if special && mkind == "ec_ad:lushsaur" {
@@ -5499,7 +5521,8 @@ impl Game<'_> {
                 let reduction = ((f64::from(eff.amplifier.max(0)) + 1.0).powf(0.25) / 4.0)
                     .clamp(0.0, 1.0) as f32;
                 if p.health.food.exhaustion > self.archies_dinosaurs.prev_food_exhaustion {
-                    let delta = p.health.food.exhaustion - self.archies_dinosaurs.prev_food_exhaustion;
+                    let delta =
+                        p.health.food.exhaustion - self.archies_dinosaurs.prev_food_exhaustion;
                     p.health.food.exhaustion = (self.archies_dinosaurs.prev_food_exhaustion
                         + delta * (1.0 - reduction))
                         .max(0.0);
@@ -5558,7 +5581,8 @@ impl Game<'_> {
                         m.ai.target = Some(Who::Player);
                     }
                 }
-                let pitch = 0.75 + (self.world.random.next_int_bound(26).unwrap_or(0) as f32) * 0.01;
+                let pitch =
+                    0.75 + (self.world.random.next_int_bound(26).unwrap_or(0) as f32) * 0.01;
                 let at = [ppos.x, ppos.y + 1.0, ppos.z];
                 self.emit_sound("ec_ad:mob.sculkraptor.sculk_tracker", at, 3.0, pitch);
                 self.spawn_ec_ad_bedrock("ec_ad:sculkraptor_projectile_impact", at, 0.0, 1.0);
@@ -5613,13 +5637,17 @@ impl Game<'_> {
                             1.0,
                             1.0,
                         );
-                        self.spawn_ec_ad_bedrock("ec_ad:therimoss_attack_2", slash_at, yaw_deg, 0.5);
+                        self.spawn_ec_ad_bedrock(
+                            "ec_ad:therimoss_attack_2",
+                            slash_at,
+                            yaw_deg,
+                            0.5,
+                        );
                         self.spawn_mob_particles(ParticleType::Crit, at, 0.4, 5);
                     }
                 }
             } else {
-                self.archies_dinosaurs.theri_claw_followup =
-                    Some((target_id, ticks_left - 1, dmg));
+                self.archies_dinosaurs.theri_claw_followup = Some((target_id, ticks_left - 1, dmg));
             }
         }
 
@@ -5761,8 +5789,7 @@ impl Game<'_> {
                 if let Some((wall_state, wall_pos)) = wall_hit {
                     wall_sliding = true;
                     p.velocity.y = -0.15;
-                    slide_wall_block =
-                        Some((wall_state, wall_pos, [px, p.position.y + 0.5, pz]));
+                    slide_wall_block = Some((wall_state, wall_pos, [px, p.position.y + 0.5, pz]));
                 }
             }
             // Exact `LivingEntityMixin.cancelFallDamage`: negate fall damage while against a
@@ -5956,8 +5983,7 @@ impl Game<'_> {
                     self.archies_dinosaurs.last_sneak_tap_tick = 0;
                     if armor_set == Some("sculksaur") {
                         if self.cooldowns.is_on_cooldown("ec_ad:sculksaur_armor") {
-                            let pct = (self.cooldowns.percent("ec_ad:sculksaur_armor", 0.0)
-                                * 100.0)
+                            let pct = (self.cooldowns.percent("ec_ad:sculksaur_armor", 0.0) * 100.0)
                                 .round()
                                 .clamp(1.0, 100.0) as i32;
                             self.send_overlay_message(horizon_client::text::Text::tr(
@@ -6140,10 +6166,7 @@ impl Game<'_> {
             }
         } else if is_ec_ad_mount_species(&mkind) {
             // Sprinting Lushsaur / Obsidiceratops clears foliage/vegetation along its path.
-            if self.world.game_time % 6 == 0
-                && self.keys.held(Mapping::Sprint)
-                && forward
-            {
+            if self.world.game_time % 6 == 0 && self.keys.held(Mapping::Sprint) && forward {
                 if mkind == "ec_ad:lushsaur" {
                     self.ec_ad_break_blocks_forward(
                         mpos,
@@ -6456,7 +6479,8 @@ impl Game<'_> {
                             276,
                         );
                     });
-                    let recorded_owner = self.archies_dinosaurs.sculkraptor_egg_owners.remove(&bpos);
+                    let recorded_owner =
+                        self.archies_dinosaurs.sculkraptor_egg_owners.remove(&bpos);
                     let pos = Vec3::new(
                         bpos[0] as f64 + 0.5,
                         bpos[1] as f64 + 0.05,
@@ -6467,7 +6491,9 @@ impl Game<'_> {
                         && let Some(baby) = self.mobs.last_mut()
                     {
                         // Only `BlockEntitySculkraptorEgg` implements `OwnableBlockEntity` and tames on hatch.
-                        if let Some(owner) = recorded_owner.or(fallback_owner).or(self.level.player_uuid) {
+                        if let Some(owner) =
+                            recorded_owner.or(fallback_owner).or(self.level.player_uuid)
+                        {
                             baby.extra.tame = true;
                             baby.extra.owner = Some(owner);
                         }
@@ -6631,7 +6657,8 @@ impl Game<'_> {
                         m.ai.target = Some(Who::Mob(tid));
                     }
                 }
-                let pitch = 0.75 + (self.world.random.next_int_bound(26).unwrap_or(0) as f32) * 0.01;
+                let pitch =
+                    0.75 + (self.world.random.next_int_bound(26).unwrap_or(0) as f32) * 0.01;
                 let at = [tpos.x, tpos.y + 1.0, tpos.z];
                 self.emit_sound("ec_ad:mob.sculkraptor.sculk_tracker", at, 3.0, pitch);
                 self.spawn_mob_particles(ParticleType::SculkSoul, at, 0.5, 6);
@@ -6676,10 +6703,7 @@ impl Game<'_> {
             .mobs
             .iter()
             .filter(|m| {
-                m.alive()
-                    && !m.removed
-                    && !m.extra.tame
-                    && m.kind.id == "ec_ad:sculkraptor"
+                m.alive() && !m.removed && !m.extra.tame && m.kind.id == "ec_ad:sculkraptor"
             })
             .map(|m| (m.id, m.position))
             .collect();
@@ -6715,7 +6739,8 @@ impl Game<'_> {
                             for dx in -10..=10 {
                                 for dy in -2..=2 {
                                     for dz in -10..=10 {
-                                        let b = facts.get(self.world.block(bx + dx, by + dy, bz + dz));
+                                        let b =
+                                            facts.get(self.world.block(bx + dx, by + dy, bz + dz));
                                         if b.fluid == Fluid::Lava {
                                             let d2 = dx * dx + dy * dy + dz * dz;
                                             if best.is_none_or(|(bd, _)| d2 < bd) {
@@ -6749,8 +6774,9 @@ impl Game<'_> {
                         for dx in -9..=9 {
                             for dy in -2..=3 {
                                 for dz in -9..=9 {
-                                    let name =
-                                        &*facts.get(self.world.block(bx + dx, by + dy, bz + dz)).name;
+                                    let name = &*facts
+                                        .get(self.world.block(bx + dx, by + dy, bz + dz))
+                                        .name;
                                     if matches!(
                                         name,
                                         "minecraft:melon"
@@ -7025,10 +7051,9 @@ impl Game<'_> {
                 }
             }
 
-            let target_info = m
-                .ai
-                .target
-                .and_then(|t| resolve_target_pos(m.position, t).map(|pos| (t, pos)));
+            let target_info =
+                m.ai.target
+                    .and_then(|t| resolve_target_pos(m.position, t).map(|pos| (t, pos)));
             let active_act = ec_ad_anim::active_action_id(m.extra.ints[3]);
             let face_pos = |mob: &mut horizon_client::mobs::Mob, p: Vec3| {
                 let dx = p.x - mob.position.x;
@@ -7076,11 +7101,21 @@ impl Game<'_> {
                     if m.extra.sitting {
                         m.extra.ints[0] = ec_ad_anim::LUSH_SITTING;
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_DOWN, 70);
-                        sounds.push(("ec_ad:mob.lushsaur.down", [m.position.x, m.position.y + 1.0, m.position.z], 1.0, 1.0));
+                        sounds.push((
+                            "ec_ad:mob.lushsaur.down",
+                            [m.position.x, m.position.y + 1.0, m.position.z],
+                            1.0,
+                            1.0,
+                        ));
                     } else {
                         m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_UP, 70);
-                        sounds.push(("ec_ad:mob.lushsaur.up", [m.position.x, m.position.y + 1.0, m.position.z], 1.0, 1.0));
+                        sounds.push((
+                            "ec_ad:mob.lushsaur.up",
+                            [m.position.x, m.position.y + 1.0, m.position.z],
+                            1.0,
+                            1.0,
+                        ));
                     }
                 }
                 if finished_now && finished_act == ec_ad_anim::LUSH_BURY {
@@ -7092,24 +7127,46 @@ impl Game<'_> {
                 if self.remote.is_none() && m.rider.is_none() && !m.extra.sitting {
                     if m.extra.ints[0] == ec_ad_anim::LUSH_BURIED {
                         // Stay buried while threats are nearby; emerge if hurt, tamed, or safe for 60t.
-                        let threat_near = hostile_positions
-                            .iter()
-                            .any(|(hid, hp)| *hid != m.id && hp.distance_squared(m.position) <= 144.0)
-                            || nearest_survival(m.position, 144.0)
-                                .is_some_and(|(_, crouching, _)| !crouching);
+                        let threat_near = hostile_positions.iter().any(|(hid, hp)| {
+                            *hid != m.id && hp.distance_squared(m.position) <= 144.0
+                        }) || nearest_survival(m.position, 144.0)
+                            .is_some_and(|(_, crouching, _)| !crouching);
                         if m.hurt_time > 0 || m.extra.tame || m.ai.target.is_some() {
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_EMERGE, 49);
+                            ec_ad_anim::start_action(
+                                &mut m.extra.ints[3],
+                                ec_ad_anim::LUSH_EMERGE,
+                                49,
+                            );
                             m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                             ai.safe_ticks = 0;
-                            sounds.push(("ec_ad:mob.lushsaur.up", [m.position.x, m.position.y + 0.8, m.position.z], 1.0, 1.0));
-                            particles.push((ParticleType::Composter, [m.position.x, m.position.y + 0.6, m.position.z], 0.8, 10));
+                            sounds.push((
+                                "ec_ad:mob.lushsaur.up",
+                                [m.position.x, m.position.y + 0.8, m.position.z],
+                                1.0,
+                                1.0,
+                            ));
+                            particles.push((
+                                ParticleType::Composter,
+                                [m.position.x, m.position.y + 0.6, m.position.z],
+                                0.8,
+                                10,
+                            ));
                         } else if !threat_near {
                             ai.safe_ticks = ai.safe_ticks.saturating_add(1);
                             if ai.safe_ticks >= 60 {
                                 ai.safe_ticks = 0;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_EMERGE, 49);
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::LUSH_EMERGE,
+                                    49,
+                                );
                                 m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
-                                sounds.push(("ec_ad:mob.lushsaur.up", [m.position.x, m.position.y + 0.8, m.position.z], 1.0, 1.0));
+                                sounds.push((
+                                    "ec_ad:mob.lushsaur.up",
+                                    [m.position.x, m.position.y + 0.8, m.position.z],
+                                    1.0,
+                                    1.0,
+                                ));
                             }
                         } else {
                             ai.safe_ticks = 0;
@@ -7122,9 +7179,23 @@ impl Game<'_> {
                                 ai.special_cd = 180;
                                 m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                                 face_pos(m, tpos);
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_ROAR, 50);
-                                sounds.push(("ec_ad:mob.lushsaur.roar", [m.position.x, m.position.y + 1.5, m.position.z], 1.6, 1.0));
-                                sounds.push(("ec_ad:mob.lushsaur.ear_ringing", [m.position.x, m.position.y + 1.5, m.position.z], 0.8, 1.0));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::LUSH_ROAR,
+                                    50,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.lushsaur.roar",
+                                    [m.position.x, m.position.y + 1.5, m.position.z],
+                                    1.6,
+                                    1.0,
+                                ));
+                                sounds.push((
+                                    "ec_ad:mob.lushsaur.ear_ringing",
+                                    [m.position.x, m.position.y + 1.5, m.position.z],
+                                    0.8,
+                                    1.0,
+                                ));
                                 roar_impulses.push((m.id, m.position));
                             } else if d2 <= 20.25 && ai.melee_cd == 0 {
                                 // 4-move melee combo or run_attack finish!
@@ -7132,24 +7203,69 @@ impl Game<'_> {
                                 if m.extra.ints[0] == ec_ad_anim::LUSH_CHARGING {
                                     m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                                     ai.melee_cd = 32;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_RUN_ATTACK, 14);
-                                    sounds.push(("ec_ad:mob.lushsaur.run_attack", [m.position.x, m.position.y + 1.2, m.position.z], 1.2, 1.0));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::LUSH_RUN_ATTACK,
+                                        14,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.lushsaur.run_attack",
+                                        [m.position.x, m.position.y + 1.2, m.position.z],
+                                        1.2,
+                                        1.0,
+                                    ));
                                     ai.pending_hit = Some((6, target, 10.0, 1.1, 1));
                                 } else {
                                     let seq = ai.attack_seq % 4;
                                     ai.attack_seq = ai.attack_seq.wrapping_add(1);
                                     let (act_id, dur, hit_t, dmg, kb, snd) = match seq {
-                                        0 => (ec_ad_anim::LUSH_ATTACK1, 15, 7, 6.0, 0.5, "ec_ad:mob.lushsaur.attack1"),
-                                        1 => (ec_ad_anim::LUSH_ATTACK2, 16, 7, 6.5, 0.5, "ec_ad:mob.lushsaur.attack2"),
-                                        2 => (ec_ad_anim::LUSH_ATTACK3, 25, 11, 8.0, 0.9, "ec_ad:mob.lushsaur.attack3"),
-                                        _ => (ec_ad_anim::LUSH_ATTACK4, 39, 16, 9.5, 1.0, "ec_ad:mob.lushsaur.attack4"),
+                                        0 => (
+                                            ec_ad_anim::LUSH_ATTACK1,
+                                            15,
+                                            7,
+                                            6.0,
+                                            0.5,
+                                            "ec_ad:mob.lushsaur.attack1",
+                                        ),
+                                        1 => (
+                                            ec_ad_anim::LUSH_ATTACK2,
+                                            16,
+                                            7,
+                                            6.5,
+                                            0.5,
+                                            "ec_ad:mob.lushsaur.attack2",
+                                        ),
+                                        2 => (
+                                            ec_ad_anim::LUSH_ATTACK3,
+                                            25,
+                                            11,
+                                            8.0,
+                                            0.9,
+                                            "ec_ad:mob.lushsaur.attack3",
+                                        ),
+                                        _ => (
+                                            ec_ad_anim::LUSH_ATTACK4,
+                                            39,
+                                            16,
+                                            9.5,
+                                            1.0,
+                                            "ec_ad:mob.lushsaur.attack4",
+                                        ),
                                     };
                                     ai.melee_cd = dur + 8;
                                     ec_ad_anim::start_action(&mut m.extra.ints[3], act_id, dur);
-                                    sounds.push((snd, [m.position.x, m.position.y + 1.2, m.position.z], 1.1, 1.0));
+                                    sounds.push((
+                                        snd,
+                                        [m.position.x, m.position.y + 1.2, m.position.z],
+                                        1.1,
+                                        1.0,
+                                    ));
                                     ai.pending_hit = Some((hit_t, target, dmg, kb, 0));
                                 }
-                            } else if (36.0..=256.0).contains(&d2) && ai.charge_ticks == 0 && ai.melee_cd == 0 {
+                            } else if (36.0..=256.0).contains(&d2)
+                                && ai.charge_ticks == 0
+                                && ai.melee_cd == 0
+                            {
                                 // GoalChargeMeleeAttack sprint!
                                 m.extra.ints[0] = ec_ad_anim::LUSH_CHARGING;
                                 ai.charge_ticks = 60;
@@ -7169,23 +7285,51 @@ impl Game<'_> {
                         if active_act == 0 && !m.is_baby() {
                             // Wild Lushsaur hides/buries when hostile mobs come close!
                             let hostile_near = !m.extra.tame
-                                && hostile_positions
-                                    .iter()
-                                    .any(|(hid, hp)| *hid != m.id && hp.distance_squared(m.position) <= 100.0);
+                                && hostile_positions.iter().any(|(hid, hp)| {
+                                    *hid != m.id && hp.distance_squared(m.position) <= 100.0
+                                });
                             if hostile_near {
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_BURY, 52);
-                                sounds.push(("ec_ad:mob.lushsaur.down", [m.position.x, m.position.y + 0.8, m.position.z], 1.0, 0.9));
-                                particles.push((ParticleType::Composter, [m.position.x, m.position.y + 0.4, m.position.z], 0.8, 10));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::LUSH_BURY,
+                                    52,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.lushsaur.down",
+                                    [m.position.x, m.position.y + 0.8, m.position.z],
+                                    1.0,
+                                    0.9,
+                                ));
+                                particles.push((
+                                    ParticleType::Composter,
+                                    [m.position.x, m.position.y + 0.4, m.position.z],
+                                    0.8,
+                                    10,
+                                ));
                             } else if ai.ambient_cd == 0
                                 && lush_moss_nearby.get(&m.id).copied().unwrap_or(false)
                             {
                                 ai.ambient_cd = 380;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::LUSH_EAT, 95);
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::LUSH_EAT,
+                                    95,
+                                );
                                 m.health = (m.health + 2.0).min(m.kind.max_health);
                                 // Grazing `#ec_ad:lushsaur_edible` / moss regrows sheared moss (`setSheared(false)`).
                                 m.extra.flag = false;
-                                sounds.push(("ec_ad:mob.lushsaur.eat", [m.position.x, m.position.y + 1.0, m.position.z], 0.9, 1.0));
-                                particles.push((ParticleType::Composter, [m.position.x, m.position.y + 0.8, m.position.z], 0.6, 6));
+                                sounds.push((
+                                    "ec_ad:mob.lushsaur.eat",
+                                    [m.position.x, m.position.y + 1.0, m.position.z],
+                                    0.9,
+                                    1.0,
+                                ));
+                                particles.push((
+                                    ParticleType::Composter,
+                                    [m.position.x, m.position.y + 0.8, m.position.z],
+                                    0.6,
+                                    6,
+                                ));
                             }
                         }
                     }
@@ -7214,13 +7358,30 @@ impl Game<'_> {
                         || ai.seek_block.is_some()
                         || m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z > 0.0015);
                 if wants_climb && !ai.prev_climbing {
-                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_CLIMB_START, 23);
-                    sounds.push(("ec_ad:mob.therimoss.climb_up", [m.position.x, m.position.y + 1.2, m.position.z], 0.9, 1.0));
+                    ec_ad_anim::start_action(
+                        &mut m.extra.ints[3],
+                        ec_ad_anim::THERI_CLIMB_START,
+                        23,
+                    );
+                    sounds.push((
+                        "ec_ad:mob.therimoss.climb_up",
+                        [m.position.x, m.position.y + 1.2, m.position.z],
+                        0.9,
+                        1.0,
+                    ));
                 } else if !wants_climb && ai.prev_climbing {
                     if m.on_ground {
-                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_CLIMB_STOP, 27);
+                        ec_ad_anim::start_action(
+                            &mut m.extra.ints[3],
+                            ec_ad_anim::THERI_CLIMB_STOP,
+                            27,
+                        );
                     } else {
-                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_CLIMB_FINISH, 60);
+                        ec_ad_anim::start_action(
+                            &mut m.extra.ints[3],
+                            ec_ad_anim::THERI_CLIMB_FINISH,
+                            60,
+                        );
                     }
                 }
                 ai.prev_climbing = wants_climb;
@@ -7238,16 +7399,29 @@ impl Game<'_> {
                         } else {
                             "ec_ad:mob.therimoss.climb_up"
                         };
-                        sounds.push((snd, [m.position.x, m.position.y + 1.2, m.position.z], 0.7, 1.0));
+                        sounds.push((
+                            snd,
+                            [m.position.x, m.position.y + 1.2, m.position.z],
+                            0.7,
+                            1.0,
+                        ));
                     }
                 } else if !m.extra.sitting {
                     // Jump & Landing detection!
                     if !m.on_ground && m.velocity.y < -0.25 {
                         m.extra.ints[0] = ec_ad_anim::THERI_FALLING;
-                    } else if m.on_ground && !ai.prev_on_ground && m.extra.ints[0] == ec_ad_anim::THERI_FALLING {
+                    } else if m.on_ground
+                        && !ai.prev_on_ground
+                        && m.extra.ints[0] == ec_ad_anim::THERI_FALLING
+                    {
                         m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_LAND, 25);
-                        sounds.push(("ec_ad:mob.therimoss.land", [m.position.x, m.position.y, m.position.z], 1.1, 1.0));
+                        sounds.push((
+                            "ec_ad:mob.therimoss.land",
+                            [m.position.x, m.position.y, m.position.z],
+                            1.1,
+                            1.0,
+                        ));
                     } else if m.on_ground && m.extra.ints[0] != ec_ad_anim::STATE_IDLE {
                         m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                     }
@@ -7267,28 +7441,68 @@ impl Game<'_> {
                                 ai.attack_seq = ai.attack_seq.wrapping_add(1);
                                 if use_beak {
                                     ai.melee_cd = 52;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_ATTACK2, 70);
-                                    sounds.push(("ec_ad:mob.therimoss.beak", [m.position.x, m.position.y + 1.6, m.position.z], 1.1, 1.0));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::THERI_ATTACK2,
+                                        70,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.therimoss.beak",
+                                        [m.position.x, m.position.y + 1.6, m.position.z],
+                                        1.1,
+                                        1.0,
+                                    ));
                                     ai.pending_hit = Some((18, target, 10.0 + claw_bonus, 0.8, 0));
                                 } else {
                                     ai.melee_cd = 34;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_ATTACK1, 22);
-                                    sounds.push(("ec_ad:mob.therimoss.melee", [m.position.x, m.position.y + 1.5, m.position.z], 1.1, 1.0));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::THERI_ATTACK1,
+                                        22,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.therimoss.melee",
+                                        [m.position.x, m.position.y + 1.5, m.position.z],
+                                        1.1,
+                                        1.0,
+                                    ));
                                     ai.pending_hit = Some((12, target, 8.5 + claw_bonus, 0.65, 0));
                                 }
                             } else if (25.0..=256.0).contains(&d2) && ai.special_cd == 0 {
                                 // Ranged Claw/Rock Throw (`attack3`) vs BOTH Players & Mobs!
                                 face_pos(m, tpos);
                                 ai.special_cd = 100;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_ATTACK3, 55);
-                                sounds.push(("ec_ad:mob.therimoss.throw", [m.position.x, m.position.y + 1.5, m.position.z], 1.2, 1.0));
-                                particles.push((ParticleType::SweepAttack, [m.position.x, m.position.y + 1.8, m.position.z], 0.8, 2));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::THERI_ATTACK3,
+                                    55,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.therimoss.throw",
+                                    [m.position.x, m.position.y + 1.5, m.position.z],
+                                    1.2,
+                                    1.0,
+                                ));
+                                particles.push((
+                                    ParticleType::SweepAttack,
+                                    [m.position.x, m.position.y + 1.8, m.position.z],
+                                    0.8,
+                                    2,
+                                ));
                                 ai.pending_hit = Some((34, target, 0.0, 0.0, 6));
-                            } else if m.on_ground && (16.0..=64.0).contains(&d2) && tpos.y > m.position.y + 1.2 && ai.ambient_cd == 0 {
+                            } else if m.on_ground
+                                && (16.0..=64.0).contains(&d2)
+                                && tpos.y > m.position.y + 1.2
+                                && ai.ambient_cd == 0
+                            {
                                 // Agile leap toward elevated target!
                                 ai.ambient_cd = 80;
                                 face_pos(m, tpos);
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_JUMP, 15);
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::THERI_JUMP,
+                                    15,
+                                );
                                 let dx = tpos.x - m.position.x;
                                 let dz = tpos.z - m.position.z;
                                 let d = (dx * dx + dz * dz).sqrt().max(0.1);
@@ -7303,18 +7517,24 @@ impl Game<'_> {
                             ai.seek_block = Some(bp);
                         }
                         if let Some(bp) = ai.seek_block {
-                            let target_v = Vec3::new(bp[0] as f64 + 0.5, bp[1] as f64, bp[2] as f64 + 0.5);
+                            let target_v =
+                                Vec3::new(bp[0] as f64 + 0.5, bp[1] as f64, bp[2] as f64 + 0.5);
                             let d2 = m.position.distance_squared(target_v);
                             if d2 <= 10.5 && active_act == 0 && ai.ambient_cd == 0 {
                                 ai.ambient_cd = 110;
                                 ai.seek_block = None;
                                 face_pos(m, target_v);
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::THERI_EAT, 85);
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::THERI_EAT,
+                                    85,
+                                );
                                 theri_eat_blocks.push((m.id, bp, m.position));
                             } else if d2 > 144.0 {
                                 ai.seek_block = None;
                             } else if active_act == 0 {
-                                m.ai.mov.set_wanted(target_v.x, target_v.y, target_v.z, 0.85);
+                                m.ai.mov
+                                    .set_wanted(target_v.x, target_v.y, target_v.z, 0.85);
                             }
                         }
                     }
@@ -7364,7 +7584,12 @@ impl Game<'_> {
                 if finished_now && finished_act == ec_ad_anim::OBSIDI_AGRO {
                     m.extra.ints[0] = ec_ad_anim::OBSIDI_CHARGING;
                     ai.charge_ticks = 50;
-                    sounds.push(("ec_ad:mob.obsidiceratops.run", [m.position.x, m.position.y + 1.0, m.position.z], 1.2, 1.0));
+                    sounds.push((
+                        "ec_ad:mob.obsidiceratops.run",
+                        [m.position.x, m.position.y + 1.0, m.position.z],
+                        1.2,
+                        1.0,
+                    ));
                 }
 
                 if self.remote.is_none() && m.rider.is_none() && !m.extra.sitting {
@@ -7386,8 +7611,17 @@ impl Game<'_> {
                                         ai.safe_ticks = 0;
                                         m.ai.target = Some(Who::Player);
                                         if active_act == 0 {
-                                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_AGRO, 80);
-                                            sounds.push(("ec_ad:mob.obsidiceratops.charge_agro", [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 1.0));
+                                            ec_ad_anim::start_action(
+                                                &mut m.extra.ints[3],
+                                                ec_ad_anim::OBSIDI_AGRO,
+                                                80,
+                                            );
+                                            sounds.push((
+                                                "ec_ad:mob.obsidiceratops.charge_agro",
+                                                [m.position.x, m.position.y + 1.2, m.position.z],
+                                                1.4,
+                                                1.0,
+                                            ));
                                         }
                                     }
                                 } else {
@@ -7396,14 +7630,24 @@ impl Game<'_> {
                             }
                             _ => {
                                 if gt % 10 == 0
-                                    && let Some((_, crouching, _)) = nearest_survival(m.position, 256.0)
+                                    && let Some((_, crouching, _)) =
+                                        nearest_survival(m.position, 256.0)
                                     && !crouching
                                 {
                                     ai.safe_ticks = 0;
                                     m.ai.target = Some(Who::Player);
                                     if active_act == 0 {
-                                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_AGRO, 80);
-                                        sounds.push(("ec_ad:mob.obsidiceratops.charge_agro", [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 1.0));
+                                        ec_ad_anim::start_action(
+                                            &mut m.extra.ints[3],
+                                            ec_ad_anim::OBSIDI_AGRO,
+                                            80,
+                                        );
+                                        sounds.push((
+                                            "ec_ad:mob.obsidiceratops.charge_agro",
+                                            [m.position.x, m.position.y + 1.2, m.position.z],
+                                            1.4,
+                                            1.0,
+                                        ));
                                     }
                                 }
                             }
@@ -7423,16 +7667,35 @@ impl Game<'_> {
                             m.velocity.x = m.velocity.x * 0.55 + (dx / d) * 0.42;
                             m.velocity.z = m.velocity.z * 0.55 + (dz / d) * 0.42;
                             if gt % 4 == 0 {
-                                particles.push((ParticleType::Flame, [m.position.x, m.position.y + 0.5, m.position.z], 0.5, 4));
+                                particles.push((
+                                    ParticleType::Flame,
+                                    [m.position.x, m.position.y + 0.5, m.position.z],
+                                    0.5,
+                                    4,
+                                ));
                             }
                             if d2 <= 14.5 {
                                 // Horn gore slam!
                                 m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                                 ai.charge_ticks = 0;
                                 ai.melee_cd = 40;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_ATTACK1_MOVE, 53);
-                                sounds.push(("ec_ad:mob.obsidiceratops.charge_attack", [m.position.x, m.position.y + 1.2, m.position.z], 1.5, 1.0));
-                                particles.push((ParticleType::Lava, [tpos.x, tpos.y + 0.8, tpos.z], 0.6, 8));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::OBSIDI_ATTACK1_MOVE,
+                                    53,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.obsidiceratops.charge_attack",
+                                    [m.position.x, m.position.y + 1.2, m.position.z],
+                                    1.5,
+                                    1.0,
+                                ));
+                                particles.push((
+                                    ParticleType::Lava,
+                                    [tpos.x, tpos.y + 0.8, tpos.z],
+                                    0.6,
+                                    8,
+                                ));
                                 hit_events.push((m.id, m.position, target, 14.0, 1.35, 1));
                                 let cur = get_obsidi_lava_charges(m, ai);
                                 if cur > 0 {
@@ -7446,22 +7709,54 @@ impl Game<'_> {
                                 // Stage 1 of Charge: 4.0s pawing-ground Agro windup (`obsidiceratops:agro` = 80t)!
                                 face_pos(m, tpos);
                                 ai.special_cd = 180;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_AGRO, 80);
-                                sounds.push(("ec_ad:mob.obsidiceratops.charge_agro", [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 1.0));
-                                particles.push((ParticleType::Smoke, [m.position.x, m.position.y + 0.5, m.position.z], 0.7, 10));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::OBSIDI_AGRO,
+                                    80,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.obsidiceratops.charge_agro",
+                                    [m.position.x, m.position.y + 1.2, m.position.z],
+                                    1.4,
+                                    1.0,
+                                ));
+                                particles.push((
+                                    ParticleType::Smoke,
+                                    [m.position.x, m.position.y + 0.5, m.position.z],
+                                    0.7,
+                                    10,
+                                ));
                             } else if d2 <= 18.0 && ai.melee_cd == 0 {
                                 face_pos(m, tpos);
                                 let heavy = ai.attack_seq % 2 == 1;
                                 ai.attack_seq = ai.attack_seq.wrapping_add(1);
                                 if heavy {
                                     ai.melee_cd = 60;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_ATTACK2, 66);
-                                    sounds.push(("ec_ad:mob.obsidiceratops.attack", [m.position.x, m.position.y + 1.2, m.position.z], 1.2, 0.9));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::OBSIDI_ATTACK2,
+                                        66,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.obsidiceratops.attack",
+                                        [m.position.x, m.position.y + 1.2, m.position.z],
+                                        1.2,
+                                        0.9,
+                                    ));
                                     ai.pending_hit = Some((20, target, 11.0, 1.1, 1));
                                 } else {
                                     ai.melee_cd = 48;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_ATTACK1, 53);
-                                    sounds.push(("ec_ad:mob.obsidiceratops.attack", [m.position.x, m.position.y + 1.2, m.position.z], 1.1, 1.0));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::OBSIDI_ATTACK1,
+                                        53,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.obsidiceratops.attack",
+                                        [m.position.x, m.position.y + 1.2, m.position.z],
+                                        1.1,
+                                        1.0,
+                                    ));
                                     ai.pending_hit = Some((16, target, 8.5, 0.75, 0));
                                 }
                             }
@@ -7476,7 +7771,8 @@ impl Game<'_> {
                                 ai.seek_block = Some(lp);
                             }
                             if let Some(lp) = ai.seek_block {
-                                let lv = Vec3::new(lp[0] as f64 + 0.5, lp[1] as f64, lp[2] as f64 + 0.5);
+                                let lv =
+                                    Vec3::new(lp[0] as f64 + 0.5, lp[1] as f64, lp[2] as f64 + 0.5);
                                 let d2 = m.position.distance_squared(lv);
                                 if d2 <= 12.25 && active_act == 0 {
                                     face_pos(m, lv);
@@ -7484,14 +7780,28 @@ impl Game<'_> {
                                     let deep = m.extra.ints[2] >= 2;
                                     ec_ad_anim::start_action(
                                         &mut m.extra.ints[3],
-                                        if deep { ec_ad_anim::OBSIDI_DRINK2 } else { ec_ad_anim::OBSIDI_DRINK1 },
+                                        if deep {
+                                            ec_ad_anim::OBSIDI_DRINK2
+                                        } else {
+                                            ec_ad_anim::OBSIDI_DRINK1
+                                        },
                                         if deep { 160 } else { 80 },
                                     );
                                     set_obsidi_lava_charges(m, ai, 15);
                                     ai.lava_cool_ticks = 0;
                                     m.health = (m.health + 10.0).min(m.kind.max_health);
-                                    sounds.push(("ec_ad:mob.obsidiceratops.drink", [m.position.x, m.position.y + 1.0, m.position.z], 1.1, 1.0));
-                                    particles.push((ParticleType::Lava, [lv.x, lv.y + 0.9, lv.z], 0.5, 10));
+                                    sounds.push((
+                                        "ec_ad:mob.obsidiceratops.drink",
+                                        [m.position.x, m.position.y + 1.0, m.position.z],
+                                        1.1,
+                                        1.0,
+                                    ));
+                                    particles.push((
+                                        ParticleType::Lava,
+                                        [lv.x, lv.y + 0.9, lv.z],
+                                        0.5,
+                                        10,
+                                    ));
                                 } else if d2 > 225.0 {
                                     ai.seek_block = None;
                                 } else if active_act == 0 {
@@ -7503,9 +7813,23 @@ impl Game<'_> {
                             && magma_nearby.get(&m.id).copied().unwrap_or(false)
                         {
                             ai.ambient_cd = 420;
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::OBSIDI_EAT, 160);
-                            sounds.push(("ec_ad:mob.obsidiceratops.eat", [m.position.x, m.position.y + 1.0, m.position.z], 1.0, 1.0));
-                            particles.push((ParticleType::Flame, [m.position.x, m.position.y + 0.8, m.position.z], 0.5, 6));
+                            ec_ad_anim::start_action(
+                                &mut m.extra.ints[3],
+                                ec_ad_anim::OBSIDI_EAT,
+                                160,
+                            );
+                            sounds.push((
+                                "ec_ad:mob.obsidiceratops.eat",
+                                [m.position.x, m.position.y + 1.0, m.position.z],
+                                1.0,
+                                1.0,
+                            ));
+                            particles.push((
+                                ParticleType::Flame,
+                                [m.position.x, m.position.y + 0.8, m.position.z],
+                                0.5,
+                                6,
+                            ));
                         }
                     }
                 }
@@ -7537,13 +7861,21 @@ impl Game<'_> {
                 // `CORAL_DRAG_DOWN` -> `CORAL_BURY` is driven by the jaw-grab tick below so
                 // missed grabs never play a ghost drag/bury sequence.
                 if ai.grabbed_victim.is_some() && m.fluids.in_water && !m.extra.sitting {
-                    m.velocity.y = m.velocity.y.min(if m.rider.is_some() { -0.20 } else { -0.35 });
+                    m.velocity.y = m
+                        .velocity
+                        .y
+                        .min(if m.rider.is_some() { -0.20 } else { -0.35 });
                 }
 
                 if self.remote.is_none() && m.rider.is_none() && !m.extra.sitting {
                     if m.extra.ints[0] == ec_ad_anim::CORAL_BURIED {
                         if gt % 18 == 0 && m.fluids.in_water {
-                            particles.push((ParticleType::Bubble, [m.position.x, m.position.y + 1.2, m.position.z], 0.9, 6));
+                            particles.push((
+                                ParticleType::Bubble,
+                                [m.position.x, m.position.y + 1.2, m.position.z],
+                                0.9,
+                                6,
+                            ));
                         }
                         let disturbed = m.hurt_time > 0
                             || m.extra.tame
@@ -7551,9 +7883,23 @@ impl Game<'_> {
                             || nearest_survival(m.position, 25.0).is_some();
                         if disturbed {
                             m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_WAKE, 300);
-                            sounds.push(("ec_ad:mob.coralosaur.wake", [m.position.x, m.position.y + 1.2, m.position.z], 1.3, 1.0));
-                            particles.push((ParticleType::Bubble, [m.position.x, m.position.y + 1.2, m.position.z], 1.4, 18));
+                            ec_ad_anim::start_action(
+                                &mut m.extra.ints[3],
+                                ec_ad_anim::CORAL_WAKE,
+                                300,
+                            );
+                            sounds.push((
+                                "ec_ad:mob.coralosaur.wake",
+                                [m.position.x, m.position.y + 1.2, m.position.z],
+                                1.3,
+                                1.0,
+                            ));
+                            particles.push((
+                                ParticleType::Bubble,
+                                [m.position.x, m.position.y + 1.2, m.position.z],
+                                1.4,
+                                18,
+                            ));
                         }
                     } else if let Some((target, tpos)) = target_info {
                         let d2 = m.position.distance_squared(tpos);
@@ -7563,24 +7909,55 @@ impl Game<'_> {
                         if active_act == 0 && ai.grabbed_victim.is_none() {
                             if d2 <= 22.0 && ai.melee_cd == 0 {
                                 face_pos(m, tpos);
-                                if m.fluids.in_water && ai.special_cd == 0 && ai.attack_seq % 3 == 2 {
+                                if m.fluids.in_water && ai.special_cd == 0 && ai.attack_seq % 3 == 2
+                                {
                                     // Underwater Grab -> Drag Down -> Bury!
                                     ai.special_cd = 170;
                                     ai.melee_cd = 80;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_GRAB, 45);
-                                    sounds.push(("ec_ad:mob.coralosaur.bite", [m.position.x, m.position.y + 1.0, m.position.z], 1.2, 0.9));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::CORAL_GRAB,
+                                        45,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.coralosaur.bite",
+                                        [m.position.x, m.position.y + 1.0, m.position.z],
+                                        1.2,
+                                        0.9,
+                                    ));
                                     ai.pending_hit = Some((15, target, 6.0, 0.0, 5));
-                                } else if m.fluids.in_water && ai.special_cd == 0 && ai.attack_seq % 4 == 3 {
+                                } else if m.fluids.in_water
+                                    && ai.special_cd == 0
+                                    && ai.attack_seq % 4 == 3
+                                {
                                     // Special Water Surge AoE!
                                     ai.special_cd = 150;
                                     ai.melee_cd = 60;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_SPECIAL, 70);
-                                    sounds.push(("ec_ad:mob.coralosaur.wake", [m.position.x, m.position.y + 1.2, m.position.z], 1.2, 1.1));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::CORAL_SPECIAL,
+                                        70,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.coralosaur.wake",
+                                        [m.position.x, m.position.y + 1.2, m.position.z],
+                                        1.2,
+                                        1.1,
+                                    ));
                                     ai.pending_hit = Some((25, target, 9.0, 1.1, 4));
                                 } else {
                                     ai.melee_cd = 48;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_BITE, 60);
-                                    sounds.push(("ec_ad:mob.coralosaur.bite", [m.position.x, m.position.y + 1.0, m.position.z], 1.1, 1.0));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::CORAL_BITE,
+                                        60,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.coralosaur.bite",
+                                        [m.position.x, m.position.y + 1.0, m.position.z],
+                                        1.1,
+                                        1.0,
+                                    ));
                                     ai.pending_hit = Some((18, target, 10.0, 0.7, 0));
                                 }
                                 ai.attack_seq = ai.attack_seq.wrapping_add(1);
@@ -7588,7 +7965,9 @@ impl Game<'_> {
                         }
                     } else if m.fluids.in_water && active_act == 0 {
                         // Tamed underwater owner following (3D swimming!).
-                        if m.extra.tame && let Some(op) = owner_pos_of(m.extra.owner) {
+                        if m.extra.tame
+                            && let Some(op) = owner_pos_of(m.extra.owner)
+                        {
                             let d2 = m.position.distance_squared(op);
                             if d2 > 36.0 && d2 < 900.0 {
                                 m.ai.mov.set_wanted(op.x, op.y, op.z, 1.45);
@@ -7602,11 +7981,29 @@ impl Game<'_> {
                             && nearest_survival(m.position, 64.0).is_none()
                         {
                             ai.ambient_cd = 500;
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_CAMO, 60);
-                            sounds.push(("ec_ad:mob.coralosaur.sleep", [m.position.x, m.position.y + 0.8, m.position.z], 1.0, 1.0));
+                            ec_ad_anim::start_action(
+                                &mut m.extra.ints[3],
+                                ec_ad_anim::CORAL_CAMO,
+                                60,
+                            );
+                            sounds.push((
+                                "ec_ad:mob.coralosaur.sleep",
+                                [m.position.x, m.position.y + 0.8, m.position.z],
+                                1.0,
+                                1.0,
+                            ));
                         } else if gt % 90 == 0 {
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CORAL_BUBBLES, 20);
-                            particles.push((ParticleType::Bubble, [m.position.x, m.position.y + 1.4, m.position.z], 0.6, 5));
+                            ec_ad_anim::start_action(
+                                &mut m.extra.ints[3],
+                                ec_ad_anim::CORAL_BUBBLES,
+                                20,
+                            );
+                            particles.push((
+                                ParticleType::Bubble,
+                                [m.position.x, m.position.y + 1.4, m.position.z],
+                                0.6,
+                                5,
+                            ));
                         }
                     }
                 }
@@ -7629,14 +8026,16 @@ impl Game<'_> {
                     ai.state_ticks = 0;
                     ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_UP, 18);
                     m.velocity.y = 0.45;
-                    sounds.push(("ec_ad:mob.chorusoatl.up", [m.position.x, m.position.y + 1.5, m.position.z], 1.2, 1.0));
+                    sounds.push((
+                        "ec_ad:mob.chorusoatl.up",
+                        [m.position.x, m.position.y + 1.5, m.position.z],
+                        1.2,
+                        1.0,
+                    ));
                 }
 
                 if self.remote.is_none() && m.rider.is_none() && !m.extra.sitting {
-                    let ground_y = chorus_ground_y
-                        .get(&m.id)
-                        .copied()
-                        .unwrap_or(m.position.y);
+                    let ground_y = chorus_ground_y.get(&m.id).copied().unwrap_or(m.position.y);
                     // ChorusoatlTargetGoalWarn: wild grounded Chorusoatl screams & alerts flock!
                     if !m.extra.tame
                         && !m.is_baby()
@@ -7648,8 +8047,17 @@ impl Game<'_> {
                         && !crouching
                     {
                         m.ai.target = Some(Who::Player);
-                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_SCREAM, 111);
-                        sounds.push(("ec_ad:mob.chorusoatl.scream", [m.position.x, m.position.y + 1.8, m.position.z], 1.8, 1.0));
+                        ec_ad_anim::start_action(
+                            &mut m.extra.ints[3],
+                            ec_ad_anim::CHORUS_SCREAM,
+                            111,
+                        );
+                        sounds.push((
+                            "ec_ad:mob.chorusoatl.scream",
+                            [m.position.x, m.position.y + 1.8, m.position.z],
+                            1.8,
+                            1.0,
+                        ));
                         pack_alerts.push((m.position, Who::Player, 0));
                     }
 
@@ -7665,7 +8073,12 @@ impl Game<'_> {
                             } else {
                                 "ec_ad:mob.chorusoatl.flap_down"
                             };
-                            sounds.push((snd, [m.position.x, m.position.y + 1.2, m.position.z], 0.7, 1.0));
+                            sounds.push((
+                                snd,
+                                [m.position.x, m.position.y + 1.2, m.position.z],
+                                0.7,
+                                1.0,
+                            ));
                         }
                         if let Some((target, tpos)) = target_info {
                             let d2 = m.position.distance_squared(tpos);
@@ -7673,17 +8086,43 @@ impl Game<'_> {
                                 // Aerial dive strike + pull-up!
                                 face_pos(m, tpos);
                                 ai.melee_cd = 45;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_FLY_ATTACK, 31);
-                                sounds.push(("ec_ad:mob.chorusoatl.bite", [m.position.x, m.position.y + 1.0, m.position.z], 1.2, 1.0));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::CHORUS_FLY_ATTACK,
+                                    31,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.chorusoatl.bite",
+                                    [m.position.x, m.position.y + 1.0, m.position.z],
+                                    1.2,
+                                    1.0,
+                                ));
                                 ai.pending_hit = Some((10, target, 8.0, 0.9, 0));
                                 ai.flight_target = Some(Vec3::new(tpos.x, tpos.y + 9.0, tpos.z));
-                            } else if (49.0..=324.0).contains(&d2) && ai.special_cd == 0 && active_act == 0 {
+                            } else if (49.0..=324.0).contains(&d2)
+                                && ai.special_cd == 0
+                                && active_act == 0
+                            {
                                 // Aerial chorus spit!
                                 face_pos(m, tpos);
                                 ai.special_cd = 85;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_ATTACK3, 34);
-                                sounds.push(("ec_ad:mob.chorusoatl.spit", [m.position.x, m.position.y + 1.2, m.position.z], 1.2, 1.0));
-                                particles.push((ParticleType::Portal, [tpos.x, tpos.y + 0.8, tpos.z], 0.6, 10));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::CHORUS_ATTACK3,
+                                    34,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.chorusoatl.spit",
+                                    [m.position.x, m.position.y + 1.2, m.position.z],
+                                    1.2,
+                                    1.0,
+                                ));
+                                particles.push((
+                                    ParticleType::Portal,
+                                    [tpos.x, tpos.y + 0.8, tpos.z],
+                                    0.6,
+                                    10,
+                                ));
                                 ai.pending_hit = Some((12, target, 0.0, 0.0, 8));
                             } else if ai.melee_cd == 0 {
                                 // Swoop toward target!
@@ -7691,7 +8130,9 @@ impl Game<'_> {
                             } else if let Some(ft) = ai.flight_target {
                                 m.ai.mov.set_wanted(ft.x, ft.y, ft.z, 1.45);
                             }
-                        } else if m.extra.tame && let Some(op) = owner_pos_of(m.extra.owner) {
+                        } else if m.extra.tame
+                            && let Some(op) = owner_pos_of(m.extra.owner)
+                        {
                             let d2 = m.position.distance_squared(op);
                             if d2 <= 36.0 && (m.position.y - ground_y) <= 4.5 {
                                 // Land beside owner!
@@ -7699,16 +8140,26 @@ impl Game<'_> {
                                 m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                                 ai.flight_target = None;
                                 ai.state_ticks = 0;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_LAND, 14);
-                                sounds.push(("ec_ad:mob.chorusoatl.land", [m.position.x, m.position.y, m.position.z], 1.0, 1.0));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::CHORUS_LAND,
+                                    14,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.chorusoatl.land",
+                                    [m.position.x, m.position.y, m.position.z],
+                                    1.0,
+                                    1.0,
+                                ));
                             } else {
                                 m.ai.mov.set_wanted(op.x, op.y + 3.5, op.z, 1.55);
                             }
                         } else {
                             // Soar / flock patrol around terrain & packmates, then land after ~16s.
-                            let need_wp = ai.flight_target.is_none_or(|ft| {
-                                m.position.distance_squared(ft) < 9.0
-                            }) || gt % 90 == 0;
+                            let need_wp = ai
+                                .flight_target
+                                .is_none_or(|ft| m.position.distance_squared(ft) < 9.0)
+                                || gt % 90 == 0;
                             if need_wp {
                                 let pack_center = chorus_positions
                                     .iter()
@@ -7717,9 +8168,11 @@ impl Game<'_> {
                                     })
                                     .map(|(_, cp)| *cp)
                                     .unwrap_or(m.position);
-                                let ang = ((gt as f64) * 0.07 + f64::from(m.id) * 1.7).sin() * std::f64::consts::PI;
+                                let ang = ((gt as f64) * 0.07 + f64::from(m.id) * 1.7).sin()
+                                    * std::f64::consts::PI;
                                 let rad = 10.0 + f64::from(m.id % 7);
-                                let desired_y = (ground_y + 7.0 + f64::from(m.id % 5)).max(m.position.y - 3.0);
+                                let desired_y =
+                                    (ground_y + 7.0 + f64::from(m.id % 5)).max(m.position.y - 3.0);
                                 ai.flight_target = Some(Vec3::new(
                                     pack_center.x + ang.cos() * rad,
                                     desired_y,
@@ -7731,14 +8184,28 @@ impl Game<'_> {
                             }
                             if ai.state_ticks > 320 && (m.position.y - ground_y) < 12.0 {
                                 // Begin descent & landing!
-                                m.ai.mov.set_wanted(m.position.x, ground_y + 0.5, m.position.z, 1.1);
+                                m.ai.mov.set_wanted(
+                                    m.position.x,
+                                    ground_y + 0.5,
+                                    m.position.z,
+                                    1.1,
+                                );
                                 if m.on_ground || (m.position.y - ground_y) <= 1.8 {
                                     m.extra.flag = false;
                                     m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                                     ai.flight_target = None;
                                     ai.state_ticks = 0;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_LAND, 14);
-                                    sounds.push(("ec_ad:mob.chorusoatl.land", [m.position.x, m.position.y, m.position.z], 1.0, 1.0));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::CHORUS_LAND,
+                                        14,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.chorusoatl.land",
+                                        [m.position.x, m.position.y, m.position.z],
+                                        1.0,
+                                        1.0,
+                                    ));
                                 }
                             }
                         }
@@ -7755,48 +8222,103 @@ impl Game<'_> {
                                     ai.attack_seq = ai.attack_seq.wrapping_add(1);
                                     if heavy {
                                         ai.melee_cd = 50;
-                                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_ATTACK2, 56);
-                                        sounds.push(("ec_ad:mob.chorusoatl.stomp", [m.position.x, m.position.y + 1.0, m.position.z], 1.2, 1.0));
+                                        ec_ad_anim::start_action(
+                                            &mut m.extra.ints[3],
+                                            ec_ad_anim::CHORUS_ATTACK2,
+                                            56,
+                                        );
+                                        sounds.push((
+                                            "ec_ad:mob.chorusoatl.stomp",
+                                            [m.position.x, m.position.y + 1.0, m.position.z],
+                                            1.2,
+                                            1.0,
+                                        ));
                                         ai.pending_hit = Some((18, target, 8.5, 0.9, 0));
                                     } else {
                                         ai.melee_cd = 34;
-                                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_ATTACK1, 30);
-                                        sounds.push(("ec_ad:mob.chorusoatl.bite", [m.position.x, m.position.y + 1.2, m.position.z], 1.1, 1.0));
+                                        ec_ad_anim::start_action(
+                                            &mut m.extra.ints[3],
+                                            ec_ad_anim::CHORUS_ATTACK1,
+                                            30,
+                                        );
+                                        sounds.push((
+                                            "ec_ad:mob.chorusoatl.bite",
+                                            [m.position.x, m.position.y + 1.2, m.position.z],
+                                            1.1,
+                                            1.0,
+                                        ));
                                         ai.pending_hit = Some((10, target, 6.5, 0.5, 0));
                                     }
                                 } else if (25.0..=256.0).contains(&d2) && ai.special_cd == 0 {
                                     face_pos(m, tpos);
                                     ai.special_cd = 85;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_ATTACK3, 34);
-                                    sounds.push(("ec_ad:mob.chorusoatl.spit", [m.position.x, m.position.y + 1.2, m.position.z], 1.2, 1.0));
-                                    particles.push((ParticleType::Portal, [tpos.x, tpos.y + 0.8, tpos.z], 0.6, 12));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::CHORUS_ATTACK3,
+                                        34,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.chorusoatl.spit",
+                                        [m.position.x, m.position.y + 1.2, m.position.z],
+                                        1.2,
+                                        1.0,
+                                    ));
+                                    particles.push((
+                                        ParticleType::Portal,
+                                        [tpos.x, tpos.y + 0.8, tpos.z],
+                                        0.6,
+                                        12,
+                                    ));
                                     ai.pending_hit = Some((12, target, 0.0, 0.0, 8));
                                 } else if d2 > 100.0 && !m.is_baby() {
                                     // Take off to pursue distant target!
                                     m.extra.flag = true;
                                     m.extra.ints[0] = ec_ad_anim::CHORUS_FLYING;
                                     ai.state_ticks = 0;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_UP, 18);
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::CHORUS_UP,
+                                        18,
+                                    );
                                     m.velocity.y = 0.45;
-                                    sounds.push(("ec_ad:mob.chorusoatl.up", [m.position.x, m.position.y + 1.4, m.position.z], 1.2, 1.0));
+                                    sounds.push((
+                                        "ec_ad:mob.chorusoatl.up",
+                                        [m.position.x, m.position.y + 1.4, m.position.z],
+                                        1.2,
+                                        1.0,
+                                    ));
                                 }
                             }
                         } else if active_act == 0 && !m.is_baby() {
                             let owner_far = m.extra.tame
                                 && owner_pos_of(m.extra.owner).is_some_and(|op| {
-                                    m.position.distance_squared(op) > 196.0 || op.y > m.position.y + 4.0
+                                    m.position.distance_squared(op) > 196.0
+                                        || op.y > m.position.y + 4.0
                                 });
                             if owner_far || (!m.extra.tame && ai.state_ticks > 260) {
                                 // Autonomous takeoff!
                                 m.extra.flag = true;
                                 m.extra.ints[0] = ec_ad_anim::CHORUS_FLYING;
                                 ai.state_ticks = 0;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_UP, 18);
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::CHORUS_UP,
+                                    18,
+                                );
                                 m.velocity.y = 0.45;
-                                sounds.push(("ec_ad:mob.chorusoatl.up", [m.position.x, m.position.y + 1.4, m.position.z], 1.2, 1.0));
+                                sounds.push((
+                                    "ec_ad:mob.chorusoatl.up",
+                                    [m.position.x, m.position.y + 1.4, m.position.z],
+                                    1.2,
+                                    1.0,
+                                ));
                             } else if ai.ambient_cd == 0 {
                                 ai.ambient_cd = 280;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_SHAKE, 56);
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::CHORUS_SHAKE,
+                                    56,
+                                );
                             }
                         }
                     }
@@ -7834,14 +8356,25 @@ impl Game<'_> {
                         ai.flee_ticks = 55;
                         m.extra.ints[0] = ec_ad_anim::RAPTOR_FLEEING;
                         if active_act == 0 {
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::RAPTOR_SCREAM, 45);
-                            sounds.push(("ec_ad:mob.sculkraptor.scream", [m.position.x, m.position.y + 1.0, m.position.z], 1.4, 1.1));
+                            ec_ad_anim::start_action(
+                                &mut m.extra.ints[3],
+                                ec_ad_anim::RAPTOR_SCREAM,
+                                45,
+                            );
+                            sounds.push((
+                                "ec_ad:mob.sculkraptor.scream",
+                                [m.position.x, m.position.y + 1.0, m.position.z],
+                                1.4,
+                                1.1,
+                            ));
                             if let Some(tgt) = m.ai.target {
                                 pack_alerts.push((m.position, tgt, 1));
                             }
                         }
                     }
-                    if ai.flee_ticks > 0 && let Some((_, tpos)) = target_info {
+                    if ai.flee_ticks > 0
+                        && let Some((_, tpos)) = target_info
+                    {
                         m.extra.ints[0] = ec_ad_anim::RAPTOR_FLEEING;
                         let dx = m.position.x - tpos.x;
                         let dz = m.position.z - tpos.z;
@@ -7861,24 +8394,61 @@ impl Game<'_> {
                                 face_pos(m, tpos);
                                 ai.special_cd = 140;
                                 ai.attack_seq = 1;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::RAPTOR_SCREAM, 45);
-                                sounds.push(("ec_ad:mob.sculkraptor.scream", [m.position.x, m.position.y + 1.0, m.position.z], 1.4, 1.0));
-                                particles.push((ParticleType::SonicBoom, [m.position.x, m.position.y + 1.0, m.position.z], 0.4, 1));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::RAPTOR_SCREAM,
+                                    45,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.sculkraptor.scream",
+                                    [m.position.x, m.position.y + 1.0, m.position.z],
+                                    1.4,
+                                    1.0,
+                                ));
+                                particles.push((
+                                    ParticleType::SonicBoom,
+                                    [m.position.x, m.position.y + 1.0, m.position.z],
+                                    0.4,
+                                    1,
+                                ));
                                 pack_alerts.push((m.position, target, 1));
                             } else if (20.25..=256.0).contains(&d2) && ai.special_cd == 0 {
                                 // Ranged sculk spit vs BOTH Players & Mobs!
                                 face_pos(m, tpos);
                                 ai.special_cd = 75;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::RAPTOR_RANGED, 43);
-                                sounds.push(("ec_ad:mob.sculkraptor.ranged_attack", [m.position.x, m.position.y + 1.0, m.position.z], 1.2, 1.0));
-                                particles.push((ParticleType::SculkSoul, [m.position.x, m.position.y + 1.0, m.position.z], 0.4, 5));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::RAPTOR_RANGED,
+                                    43,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.sculkraptor.ranged_attack",
+                                    [m.position.x, m.position.y + 1.0, m.position.z],
+                                    1.2,
+                                    1.0,
+                                ));
+                                particles.push((
+                                    ParticleType::SculkSoul,
+                                    [m.position.x, m.position.y + 1.0, m.position.z],
+                                    0.4,
+                                    5,
+                                ));
                                 ai.pending_hit = Some((15, target, 0.0, 0.0, 7));
                             } else if d2 <= 10.5 && ai.melee_cd == 0 {
                                 // Fast lunge bite!
                                 face_pos(m, tpos);
                                 ai.melee_cd = 26;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::RAPTOR_BITE, 25);
-                                sounds.push(("ec_ad:mob.sculkraptor.bite_attack", [m.position.x, m.position.y + 0.9, m.position.z], 1.1, 1.0));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::RAPTOR_BITE,
+                                    25,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.sculkraptor.bite_attack",
+                                    [m.position.x, m.position.y + 0.9, m.position.z],
+                                    1.1,
+                                    1.0,
+                                ));
                                 ai.pending_hit = Some((8, target, 4.5, 0.45, 0));
                             }
                         }
@@ -7890,11 +8460,26 @@ impl Game<'_> {
                                 // Periodic Deep Dark sniffing to detect non-sneaking players!
                                 ai.ambient_cd = 220;
                                 m.extra.ints[0] = ec_ad_anim::RAPTOR_SNIFFING;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::RAPTOR_SNIFF, 95);
-                                sounds.push(("ec_ad:mob.sculkraptor.sniff", [m.position.x, m.position.y + 0.8, m.position.z], 1.0, 1.0));
-                                particles.push((ParticleType::SculkSoul, [m.position.x, m.position.y + 0.9, m.position.z], 0.5, 4));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::RAPTOR_SNIFF,
+                                    95,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.sculkraptor.sniff",
+                                    [m.position.x, m.position.y + 0.8, m.position.z],
+                                    1.0,
+                                    1.0,
+                                ));
+                                particles.push((
+                                    ParticleType::SculkSoul,
+                                    [m.position.x, m.position.y + 0.9, m.position.z],
+                                    0.5,
+                                    4,
+                                ));
                                 if !m.extra.tame
-                                    && let Some((_, crouching, _)) = nearest_survival(m.position, 400.0)
+                                    && let Some((_, crouching, _)) =
+                                        nearest_survival(m.position, 400.0)
                                     && !crouching
                                 {
                                     m.ai.target = Some(Who::Player);
@@ -7913,19 +8498,36 @@ impl Game<'_> {
                     m.extra.flag = true;
                     m.extra.ints[0] = ec_ad_anim::SCULK_EMERGING;
                     ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_SPAWN, 221);
-                    sounds.push(("ec_ad:mob.sculksaur.spawn", [m.position.x, m.position.y + 1.5, m.position.z], 2.2, 1.0));
+                    sounds.push((
+                        "ec_ad:mob.sculksaur.spawn",
+                        [m.position.x, m.position.y + 1.5, m.position.z],
+                        2.2,
+                        1.0,
+                    ));
                 }
                 if m.extra.ints[0] == ec_ad_anim::SCULK_EMERGING {
                     m.nav_stop();
                     m.velocity.x = 0.0;
                     m.velocity.z = 0.0;
                     if gt % 10 == 0 {
-                        particles.push((ParticleType::SculkSoul, [m.position.x, m.position.y + 0.6, m.position.z], 1.2, 6));
+                        particles.push((
+                            ParticleType::SculkSoul,
+                            [m.position.x, m.position.y + 0.6, m.position.z],
+                            1.2,
+                            6,
+                        ));
                     }
-                    if finished_now || ec_ad_anim::active_action_id(m.extra.ints[3]) != ec_ad_anim::SCULK_SPAWN {
+                    if finished_now
+                        || ec_ad_anim::active_action_id(m.extra.ints[3]) != ec_ad_anim::SCULK_SPAWN
+                    {
                         m.extra.ints[0] = ec_ad_anim::STATE_IDLE;
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_ROAR, 114);
-                        sounds.push(("ec_ad:mob.sculksaur.roar", [m.position.x, m.position.y + 2.0, m.position.z], 2.4, 1.0));
+                        sounds.push((
+                            "ec_ad:mob.sculksaur.roar",
+                            [m.position.x, m.position.y + 2.0, m.position.z],
+                            2.4,
+                            1.0,
+                        ));
                         roar_impulses.push((m.id, m.position));
                     }
                 } else if self.remote.is_none() {
@@ -7940,7 +8542,12 @@ impl Game<'_> {
                             ai.special_cd = 140;
                         }
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_ROAR, 114);
-                        sounds.push(("ec_ad:mob.sculksaur.roar", [m.position.x, m.position.y + 2.0, m.position.z], 2.4, 1.05));
+                        sounds.push((
+                            "ec_ad:mob.sculksaur.roar",
+                            [m.position.x, m.position.y + 2.0, m.position.z],
+                            2.4,
+                            1.05,
+                        ));
                         roar_impulses.push((m.id, m.position));
                     }
                     if let Some((target, tpos)) = target_info {
@@ -7962,8 +8569,17 @@ impl Game<'_> {
                                 // Devastating Sonic Boom Explosion beam (Java `SculksaurEntity`: sound `sculksaur.explosion`, fire tick 100/155)!
                                 face_pos(m, tpos);
                                 ai.special_cd = 175;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_EXPLOSION, 155);
-                                sounds.push(("ec_ad:mob.sculksaur.explosion", [m.position.x, m.position.y + 2.0, m.position.z], 2.0, 0.9));
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::SCULK_EXPLOSION,
+                                    155,
+                                );
+                                sounds.push((
+                                    "ec_ad:mob.sculksaur.explosion",
+                                    [m.position.x, m.position.y + 2.0, m.position.z],
+                                    2.0,
+                                    0.9,
+                                ));
                                 ai.pending_hit = Some((100, target, 14.0, 1.5, 2));
                             } else if d2 <= 30.25 && ai.melee_cd == 0 {
                                 face_pos(m, tpos);
@@ -7971,14 +8587,33 @@ impl Game<'_> {
                                 ai.attack_seq = ai.attack_seq.wrapping_add(1);
                                 if tail {
                                     ai.melee_cd = 58;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_TAIL_ATTACK, 40);
-                                    sounds.push(("ec_ad:mob.sculksaur.tail_attack", [m.position.x, m.position.y + 1.5, m.position.z], 1.8, 1.0));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::SCULK_TAIL_ATTACK,
+                                        40,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.sculksaur.tail_attack",
+                                        [m.position.x, m.position.y + 1.5, m.position.z],
+                                        1.8,
+                                        1.0,
+                                    ));
                                     ai.pending_hit = Some((18, target, 10.5, 1.4, 3));
                                 } else {
                                     ai.melee_cd = 36;
-                                    ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_ATTACK, 28);
-                                    sounds.push(("ec_ad:mob.sculksaur.attack", [m.position.x, m.position.y + 1.8, m.position.z], 1.6, 1.0));
-                                    ai.pending_hit = Some((8, target, 12.0 + f32::from(warts as u8), 0.9, 0));
+                                    ec_ad_anim::start_action(
+                                        &mut m.extra.ints[3],
+                                        ec_ad_anim::SCULK_ATTACK,
+                                        28,
+                                    );
+                                    sounds.push((
+                                        "ec_ad:mob.sculksaur.attack",
+                                        [m.position.x, m.position.y + 1.8, m.position.z],
+                                        1.6,
+                                        1.0,
+                                    ));
+                                    ai.pending_hit =
+                                        Some((8, target, 12.0 + f32::from(warts as u8), 0.9, 0));
                                 }
                             }
                         }
@@ -7987,9 +8622,23 @@ impl Game<'_> {
                         if ai.ambient_cd == 0 {
                             ai.ambient_cd = 260;
                             m.extra.ints[0] = ec_ad_anim::SCULK_LISTENING;
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_LISTEN, 134);
-                            sounds.push(("ec_ad:mob.sculksaur.sniff", [m.position.x, m.position.y + 2.0, m.position.z], 1.5, 1.0));
-                            sounds.push(("ec_ad:mob.sculksaur.tendril_clicks", [m.position.x, m.position.y + 2.0, m.position.z], 1.2, 1.0));
+                            ec_ad_anim::start_action(
+                                &mut m.extra.ints[3],
+                                ec_ad_anim::SCULK_LISTEN,
+                                134,
+                            );
+                            sounds.push((
+                                "ec_ad:mob.sculksaur.sniff",
+                                [m.position.x, m.position.y + 2.0, m.position.z],
+                                1.5,
+                                1.0,
+                            ));
+                            sounds.push((
+                                "ec_ad:mob.sculksaur.tendril_clicks",
+                                [m.position.x, m.position.y + 2.0, m.position.z],
+                                1.2,
+                                1.0,
+                            ));
                             if let Some((_, crouching, _)) = nearest_survival(m.position, 784.0)
                                 && !crouching
                             {
@@ -8005,7 +8654,11 @@ impl Game<'_> {
             else if is_archie {
                 if self.remote.is_none() {
                     if m.fluids.in_water && !ai.prev_in_water && active_act == 0 {
-                        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::ARCHIE_SWIM_TRANS, 24);
+                        ec_ad_anim::start_action(
+                            &mut m.extra.ints[3],
+                            ec_ad_anim::ARCHIE_SWIM_TRANS,
+                            24,
+                        );
                     }
                     ai.prev_in_water = m.fluids.in_water;
 
@@ -8071,7 +8724,11 @@ impl Game<'_> {
                             if d2 <= 9.0 && ai.melee_cd == 0 && active_act == 0 {
                                 face_pos(m, tpos);
                                 ai.melee_cd = 28;
-                                ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::ARCHIE_ATTACK, 40);
+                                ec_ad_anim::start_action(
+                                    &mut m.extra.ints[3],
+                                    ec_ad_anim::ARCHIE_ATTACK,
+                                    40,
+                                );
                                 ai.pending_hit = Some((10, target, 4.5, 0.45, 0));
                             }
                         }
@@ -8122,14 +8779,20 @@ impl Game<'_> {
                         if !m.extra.flag && !m.is_baby() {
                             m.extra.flag = true;
                             m.extra.ints[0] = ec_ad_anim::CHORUS_FLYING;
-                            ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::CHORUS_UP, 18);
+                            ec_ad_anim::start_action(
+                                &mut m.extra.ints[3],
+                                ec_ad_anim::CHORUS_UP,
+                                18,
+                            );
                             m.velocity.y = 0.4;
                         }
                     }
                     1 if (m.kind.id == "ec_ad:sculkraptor"
                         && m.position.distance_squared(origin) <= 576.0)
-                        || (matches!(m.kind.id.as_str(), "ec_ad:sculksaur" | "minecraft:warden")
-                            && m.position.distance_squared(origin) <= 1024.0) =>
+                        || (matches!(
+                            m.kind.id.as_str(),
+                            "ec_ad:sculksaur" | "minecraft:warden"
+                        ) && m.position.distance_squared(origin) <= 1024.0) =>
                     {
                         m.ai.target = Some(tgt);
                     }
@@ -8144,19 +8807,23 @@ impl Game<'_> {
                 .mobs
                 .iter()
                 .find(|m| m.id == roarer_id)
-                .map_or((false, false), |m| (m.extra.tame, m.kind.id == "ec_ad:sculksaur"));
+                .map_or((false, false), |m| {
+                    (m.extra.tame, m.kind.id == "ec_ad:sculksaur")
+                });
             if is_sculksaur {
                 let at = [rpos.x, rpos.y + 1.5, rpos.z];
-                self.archies_dinosaurs.colored_lights.push(EcAdColoredLight {
-                    entity_id: Some(roarer_id),
-                    pos: at,
-                    rgb: 0x00D8D8,
-                    radius: 18.0,
-                    intensity: 1.6,
-                    age: 0.0,
-                    lifetime: 36.0,
-                    fade_out: true,
-                });
+                self.archies_dinosaurs
+                    .colored_lights
+                    .push(EcAdColoredLight {
+                        entity_id: Some(roarer_id),
+                        pos: at,
+                        rgb: 0x00D8D8,
+                        radius: 18.0,
+                        intensity: 1.6,
+                        age: 0.0,
+                        lifetime: 36.0,
+                        fade_out: true,
+                    });
                 self.archies_dinosaurs.shockwaves.push(EcAdShockwave {
                     entity_id: Some(roarer_id),
                     origin: at,
@@ -8222,9 +8889,19 @@ impl Game<'_> {
             if kind == 3 || kind == 4 {
                 let rad2 = if kind == 3 { 36.0 } else { 42.25 };
                 if kind == 4 {
-                    particles.push((ParticleType::Bubble, [from.x, from.y + 1.0, from.z], 2.0, 24));
+                    particles.push((
+                        ParticleType::Bubble,
+                        [from.x, from.y + 1.0, from.z],
+                        2.0,
+                        24,
+                    ));
                 } else {
-                    particles.push((ParticleType::SonicBoom, [from.x, from.y + 1.0, from.z], 1.4, 3));
+                    particles.push((
+                        ParticleType::SonicBoom,
+                        [from.x, from.y + 1.0, from.z],
+                        1.4,
+                        3,
+                    ));
                 }
                 let victims: Vec<(u32, bool)> = self
                     .mobs
@@ -8361,7 +9038,12 @@ impl Game<'_> {
                             None => apply_player(self),
                         }
                         if kind == 5 {
-                            particles.push((ParticleType::Bubble, [ppos.x, ppos.y + 0.5, ppos.z], 0.7, 10));
+                            particles.push((
+                                ParticleType::Bubble,
+                                [ppos.x, ppos.y + 0.5, ppos.z],
+                                0.7,
+                                10,
+                            ));
                             // Initiate authentic Coralosaur jaw-grab (`DATA_VICTIM` -> `CORAL_DRAG_DOWN`).
                             if let Some(cm) = self.mobs.iter_mut().find(|m| {
                                 m.id == attacker_id
@@ -8423,7 +9105,12 @@ impl Game<'_> {
                                 t.velocity.x += (from.x - t.position.x) * 0.1;
                                 t.velocity.y = t.velocity.y.min(-0.48);
                                 t.velocity.z += (from.z - t.position.z) * 0.1;
-                                particles.push((ParticleType::Bubble, [t.position.x, t.position.y + 0.5, t.position.z], 0.7, 8));
+                                particles.push((
+                                    ParticleType::Bubble,
+                                    [t.position.x, t.position.y + 0.5, t.position.z],
+                                    0.7,
+                                    8,
+                                ));
                                 if t.alive() && !t.removed && t.kind.width <= 2.5 {
                                     grabbed_mob = true;
                                 }
@@ -8486,7 +9173,7 @@ impl Game<'_> {
                     && !m.extra.sitting
                     && m.fluids.in_water
                     && m.hurt_time < 8)
-                .then_some((m.position, m.yaw, m.velocity, m.on_ground))
+                    .then_some((m.position, m.yaw, m.velocity, m.on_ground))
             });
             let Some((coral_pos, coral_yaw, coral_vel, coral_on_ground)) = coral_snap else {
                 if let Some(ai) = self.archies_dinosaurs.mob_ai.get_mut(&coral_id) {
@@ -8588,7 +9275,9 @@ impl Game<'_> {
                             if let Some(p) = g.player.as_mut() {
                                 p.velocity.y = p.velocity.y.min(-0.5);
                             }
-                            g.potions.effects.add(EffectInstance::new("slowness", 60, 1));
+                            g.potions
+                                .effects
+                                .add(EffectInstance::new("slowness", 60, 1));
                             if g.player.is_some() {
                                 g.send_overlay_message(horizon_client::text::Text::tr(
                                     "message.ec_ad.status.buried",
@@ -8652,7 +9341,11 @@ impl Game<'_> {
                 );
                 self.spawn_mob_particles(
                     ParticleType::HappyVillager,
-                    [bpos[0] as f64 + 0.5, bpos[1] as f64 + 0.5, bpos[2] as f64 + 0.5],
+                    [
+                        bpos[0] as f64 + 0.5,
+                        bpos[1] as f64 + 0.5,
+                        bpos[2] as f64 + 0.5,
+                    ],
                     0.5,
                     5,
                 );
@@ -8661,7 +9354,11 @@ impl Game<'_> {
                     let a = f64::from(i) * 1.047;
                     self.particles.spawn_astemir_particle(
                         "ec_ad:emitter/leaves",
-                        [bpos[0] as f64 + 0.5, bpos[1] as f64 + 0.6, bpos[2] as f64 + 0.5],
+                        [
+                            bpos[0] as f64 + 0.5,
+                            bpos[1] as f64 + 0.6,
+                            bpos[2] as f64 + 0.5,
+                        ],
                         [a.cos() * 0.08, 0.12, a.sin() * 0.08],
                         0.15,
                         32,
@@ -8991,26 +9688,26 @@ impl Game<'_> {
             .player
             .as_ref()
             .is_some_and(|p| p.fluids.was_touching_water || p.fluids.was_eye_in_water);
-        let minion_indices: Vec<(usize, u32, bool, Option<[i32; 4]>, Vec3, Option<Who>, bool)> = self
-            .mobs
-            .iter()
-            .enumerate()
-            .filter_map(|(i, m)| {
-                let is_minion = m.kind.id == "ec_ad:guardian_minion"
-                    || (m.kind.id == "minecraft:guardian" && m.extra.tame);
-                (is_minion && m.alive() && !m.removed).then(|| {
-                    (
-                        i,
-                        m.id,
-                        m.kind.id == "ec_ad:guardian_minion",
-                        m.extra.owner,
-                        m.position,
-                        m.ai.target,
-                        m.fluids.in_water,
-                    )
+        let minion_indices: Vec<(usize, u32, bool, Option<[i32; 4]>, Vec3, Option<Who>, bool)> =
+            self.mobs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| {
+                    let is_minion = m.kind.id == "ec_ad:guardian_minion"
+                        || (m.kind.id == "minecraft:guardian" && m.extra.tame);
+                    (is_minion && m.alive() && !m.removed).then(|| {
+                        (
+                            i,
+                            m.id,
+                            m.kind.id == "ec_ad:guardian_minion",
+                            m.extra.owner,
+                            m.position,
+                            m.ai.target,
+                            m.fluids.in_water,
+                        )
+                    })
                 })
-            })
-            .collect();
+                .collect();
         if minion_indices.is_empty() {
             return;
         }
@@ -9021,9 +9718,11 @@ impl Game<'_> {
             if is_custom_minion {
                 let bob = ((gt as f64 + f64::from(mid) * 7.0) * 0.14).sin() * 0.035;
                 if in_water {
-                    self.mobs[idx].velocity.y = (self.mobs[idx].velocity.y * 0.85 + bob).clamp(-0.22, 0.22);
+                    self.mobs[idx].velocity.y =
+                        (self.mobs[idx].velocity.y * 0.85 + bob).clamp(-0.22, 0.22);
                 } else {
-                    self.mobs[idx].velocity.y = (self.mobs[idx].velocity.y + 0.055 + bob).clamp(-0.18, 0.24);
+                    self.mobs[idx].velocity.y =
+                        (self.mobs[idx].velocity.y + 0.055 + bob).clamp(-0.18, 0.24);
                 }
             }
             let owner_is_local = owner_opt.is_some() && local_uuid == owner_opt;
@@ -9085,7 +9784,11 @@ impl Game<'_> {
             }
             // 2b. `ec_ad:guardian_minion` ranged Guardian Beam attack + orbit movement.
             if is_custom_minion && let Some(Who::Mob(tid)) = self.mobs[idx].ai.target {
-                if let Some(tidx) = self.mobs.iter().position(|o| o.id == tid && o.alive() && !o.removed) {
+                if let Some(tidx) = self
+                    .mobs
+                    .iter()
+                    .position(|o| o.id == tid && o.alive() && !o.removed)
+                {
                     let tpos = self.mobs[tidx].position;
                     let dx = tpos.x - mpos.x;
                     let dy = (tpos.y + self.mobs[tidx].kind.height * 0.5) - (mpos.y + 0.4);
@@ -9101,7 +9804,7 @@ impl Game<'_> {
                         self.mobs[idx].velocity.z += (dz / dist) * 0.14;
                     }
                     if dist <= 16.0 && (gt + i64::from(mid) * 5) % 40 == 0 {
-                        self.mobs[idx].anim.attack_anim = 1.0;
+                        self.mobs[idx].swing_hand(false, 10);
                         beam_fx.push((
                             [mpos.x, mpos.y + 0.45, mpos.z],
                             [tpos.x, tpos.y + self.mobs[tidx].kind.height * 0.5, tpos.z],
@@ -9134,7 +9837,12 @@ impl Game<'_> {
                     start[1] + (end[1] - start[1]) * t,
                     start[2] + (end[2] - start[2]) * t,
                 ];
-                self.spawn_mob_particles(horizon_client::particles::ParticleType::Bubble, pt, 0.08, 2);
+                self.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::Bubble,
+                    pt,
+                    0.08,
+                    2,
+                );
             }
             self.emit_sound("ec_ad:mob.coralosaur.bite", start, 0.75, 1.35);
             if let Some(tidx) = target_idx
@@ -9168,11 +9876,9 @@ impl Game<'_> {
         if self.remote.is_some() {
             return false;
         }
-        let Some(idx) = self
-            .mobs
-            .iter()
-            .position(|m| m.id == mob_id && m.alive() && !m.removed && m.kind.id == "ec_ad:sculksaur")
-        else {
+        let Some(idx) = self.mobs.iter().position(|m| {
+            m.id == mob_id && m.alive() && !m.removed && m.kind.id == "ec_ad:sculksaur"
+        }) else {
             return false;
         };
         let popped_mask = self.mobs[idx].extra.ints[2] & 0x3F;
@@ -9348,7 +10054,9 @@ impl Game<'_> {
                 .find(|m| m.id == id && m.alive())
                 .is_some_and(|m| {
                     let eq = m.equipment_stacks();
-                    eq[2].as_ref().is_some_and(|s| &*s.item == "ec_ad:sculksaur_boots")
+                    eq[2]
+                        .as_ref()
+                        .is_some_and(|s| &*s.item == "ec_ad:sculksaur_boots")
                         && eq[3]
                             .as_ref()
                             .is_some_and(|s| &*s.item == "ec_ad:sculksaur_leggings")
@@ -9432,7 +10140,11 @@ impl Game<'_> {
         if self.remote.is_some() || self.creative || !is_therimoss_protected_block(block_name) {
             return;
         }
-        let bpos = Vec3::new(pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5);
+        let bpos = Vec3::new(
+            pos[0] as f64 + 0.5,
+            pos[1] as f64 + 0.5,
+            pos[2] as f64 + 0.5,
+        );
         let nearest_idx = self
             .mobs
             .iter()
@@ -9511,7 +10223,8 @@ impl Game<'_> {
             } else {
                 (st.sit - 1.0).max(0.0)
             };
-            st.buried = (m.kind.id == "ec_ad:lushsaur" && m.extra.ints[0] == ec_ad_anim::LUSH_BURIED)
+            st.buried = (m.kind.id == "ec_ad:lushsaur"
+                && m.extra.ints[0] == ec_ad_anim::LUSH_BURIED)
                 || (m.kind.id == "ec_ad:coralosaur" && m.extra.ints[0] == ec_ad_anim::CORAL_BURIED);
             citadel::set_anim_progress(m.id, *st);
         }
@@ -9668,13 +10381,13 @@ impl Game<'_> {
                     ("ec_ad:lushsaur", ec_ad_anim::LUSH_ROAR) => {
                         triggers.push((2, at, 26.0, 0.9, 26.0));
                     }
-                    (
-                        "ec_ad:lushsaur",
-                        ec_ad_anim::LUSH_ATTACK4 | ec_ad_anim::LUSH_RUN_ATTACK,
-                    ) => {
+                    ("ec_ad:lushsaur", ec_ad_anim::LUSH_ATTACK4 | ec_ad_anim::LUSH_RUN_ATTACK) => {
                         triggers.push((1, at, 20.0, 1.0, 14.0));
                     }
-                    ("ec_ad:obsidiceratops", ec_ad_anim::OBSIDI_ATTACK1_MOVE | ec_ad_anim::OBSIDI_ATTACK2) => {
+                    (
+                        "ec_ad:obsidiceratops",
+                        ec_ad_anim::OBSIDI_ATTACK1_MOVE | ec_ad_anim::OBSIDI_ATTACK2,
+                    ) => {
                         triggers.push((1, at, 18.0, 0.9, 14.0));
                     }
                     ("ec_ad:therimoss", ec_ad_anim::THERI_ATTACK2 | ec_ad_anim::THERI_ATTACK3) => {
@@ -9841,7 +10554,9 @@ impl Game<'_> {
             let fade = if l.fade_out { 1.0 - t } else { 1.0 };
             let intensity = l.intensity * fade;
             if intensity > 0.01 {
-                out.push(mod_api::ColoredLight::new(l.pos, l.rgb, l.radius, intensity));
+                out.push(mod_api::ColoredLight::new(
+                    l.pos, l.rgb, l.radius, intensity,
+                ));
             }
         }
     }
@@ -9949,15 +10664,21 @@ impl Game<'_> {
         let Some((sprite, tint)) = self.particle_sprite(state, [bx, by, bz]) else {
             return;
         };
-        let options =
-            horizon_client::particles::ParticleOptions::block(ParticleType::DustPillar, sprite, tint);
+        let options = horizon_client::particles::ParticleOptions::block(
+            ParticleType::DustPillar,
+            sprite,
+            tint,
+        );
         let y_top = f64::from(by) + 1.02;
         for _ in 0..count {
             let r = self.particles.random();
             let ox = (r.next_double() - 0.5) * 2.0 * spread;
             let oz = (r.next_double() - 0.5) * 2.0 * spread;
-            self.particles
-                .add(&options, [pos[0] + ox, y_top, pos[2] + oz], [0.0, vy_base, 0.0]);
+            self.particles.add(
+                &options,
+                [pos[0] + ox, y_top, pos[2] + oz],
+                [0.0, vy_base, 0.0],
+            );
         }
     }
 
@@ -10033,10 +10754,7 @@ impl Game<'_> {
                         emitters.push(("ec_ad:lushsaur_attack3", mid_at, yaw, scale));
                         dust_pillars.push((ground_at, 0.3, 14, 1.8));
                     }
-                    (
-                        "ec_ad:lushsaur",
-                        ec_ad_anim::LUSH_ATTACK4 | ec_ad_anim::LUSH_RUN_ATTACK,
-                    ) => {
+                    ("ec_ad:lushsaur", ec_ad_anim::LUSH_ATTACK4 | ec_ad_anim::LUSH_RUN_ATTACK) => {
                         emitters.push(("ec_ad:lushsaur_charge_trail", ground_at, yaw, scale));
                         emitters.push(("ec_ad:lushsaur_charge_trail_2", ground_at, yaw, scale));
                         emitters.push(("ec_ad:lushsaur_charge_trail_3", ground_at, yaw, scale));
@@ -10132,7 +10850,12 @@ impl Game<'_> {
                         }
                     }
                     ("ec_ad:coralosaur", ec_ad_anim::CORAL_BUBBLES) => {
-                        emitters.push(("ec_ad:coralosaurus_breathable_bubbles", head_at, yaw, scale));
+                        emitters.push((
+                            "ec_ad:coralosaurus_breathable_bubbles",
+                            head_at,
+                            yaw,
+                            scale,
+                        ));
                     }
                     ("ec_ad:coralosaur", ec_ad_anim::CORAL_BURY) => {
                         for id in [
@@ -10281,7 +11004,12 @@ impl Game<'_> {
                         }
                     }
                     if in_water && m.extra.tame && phase % 24 == 0 {
-                        emitters.push(("ec_ad:coralosaurus_breathable_bubbles", head_at, yaw, scale));
+                        emitters.push((
+                            "ec_ad:coralosaurus_breathable_bubbles",
+                            head_at,
+                            yaw,
+                            scale,
+                        ));
                     }
                 }
                 "ec_ad:sculksaur" => {
@@ -10597,7 +11325,10 @@ impl Game<'_> {
                 let second = self.world.random.next_int_bound(2).unwrap_or(0) != 0;
                 self.send_ec_ad_archie_speech(
                     archie_species_talk_key(sp, second),
-                    Some((archie_species_voice_key(sp, second), [apos.x, apos.y + 1.4, apos.z])),
+                    Some((
+                        archie_species_voice_key(sp, second),
+                        [apos.x, apos.y + 1.4, apos.z],
+                    )),
                 );
             }
         }
@@ -10664,7 +11395,8 @@ impl Game<'_> {
         let Some(biome) = self.ec_ad_biome_name_at(pos) else {
             return false;
         };
-        is_ec_ad_archie_biome(&biome) || self.res.mob_data().biome_has("ec_ad:spawns_archie", &biome)
+        is_ec_ad_archie_biome(&biome)
+            || self.res.mob_data().biome_has("ec_ad:spawns_archie", &biome)
     }
 
     /// Exact `ArchieSpeechMessage`: delivers `<Archie> <translated line>` to chat (local player
@@ -10672,8 +11404,8 @@ impl Game<'_> {
     fn send_ec_ad_archie_speech(&mut self, text_key: &str, sound: Option<(&str, [f64; 3])>) {
         let title = horizon_client::text::Text::tr("gui.ec_ad.archie.title", &[]).plain();
         let body = horizon_client::text::Text::tr(text_key, &[]).plain();
-        let line = horizon_client::text::Text::literal(format!("§e[{title}§e]§r {body}"))
-            .resolve_legacy();
+        let line =
+            horizon_client::text::Text::literal(format!("§e[{title}§e]§r {body}")).resolve_legacy();
         if self.lan_acting.is_some() {
             self.guest_packets
                 .push(horizon_protocol::packets::play::Clientbound::SystemChat(
@@ -10768,45 +11500,68 @@ impl Game<'_> {
             let mut tamed_species: Vec<&'static str> = Vec::new();
             // Collect ALL owned tamed pets (vanilla + ec_ad) so full-NBT snapshots stay current
             // across dimensions (`ADPetData` + `TeleportPetMessage`).
-            let owned_indices: Vec<(usize, u32, [i32; 4], String, String, [i32; 3], f32, f32, i32, bool, i32)> =
-                self.mobs
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, m)| {
-                        if m.kind.id == "ec_ad:sculkraptor_nest"
-                            || !m.alive()
-                            || m.removed
-                            || !m.extra.tame
-                        {
-                            return None;
-                        }
-                        let pet_owner = m.extra.owner?;
-                        let matches_live = Some(pet_owner) == owner
-                            || live_players.iter().any(|lp| lp.uuid == pet_owner);
-                        if !matches_live {
-                            return None;
-                        }
-                        Some((
-                            i,
-                            m.id,
-                            pet_owner,
-                            m.kind.id.clone(),
-                            ec_ad_pet_display_name(m),
-                            [
-                                m.position.x.floor() as i32,
-                                m.position.y.floor() as i32,
-                                m.position.z.floor() as i32,
-                            ],
-                            m.health,
-                            m.kind.max_health,
-                            m.extra.ints[2],
-                            m.is_baby(),
-                            m.extra.age,
-                        ))
-                    })
-                    .collect();
-            for (i, mid, pet_owner, species, name, pos, health, max_health, claw_tier, is_baby, age) in
-                owned_indices
+            let owned_indices: Vec<(
+                usize,
+                u32,
+                [i32; 4],
+                String,
+                String,
+                [i32; 3],
+                f32,
+                f32,
+                i32,
+                bool,
+                i32,
+            )> = self
+                .mobs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| {
+                    if m.kind.id == "ec_ad:sculkraptor_nest"
+                        || !m.alive()
+                        || m.removed
+                        || !m.extra.tame
+                    {
+                        return None;
+                    }
+                    let pet_owner = m.extra.owner?;
+                    let matches_live = Some(pet_owner) == owner
+                        || live_players.iter().any(|lp| lp.uuid == pet_owner);
+                    if !matches_live {
+                        return None;
+                    }
+                    Some((
+                        i,
+                        m.id,
+                        pet_owner,
+                        m.kind.id.clone(),
+                        ec_ad_pet_display_name(m),
+                        [
+                            m.position.x.floor() as i32,
+                            m.position.y.floor() as i32,
+                            m.position.z.floor() as i32,
+                        ],
+                        m.health,
+                        m.kind.max_health,
+                        m.extra.ints[2],
+                        m.is_baby(),
+                        m.extra.age,
+                    ))
+                })
+                .collect();
+            for (
+                i,
+                mid,
+                pet_owner,
+                species,
+                name,
+                pos,
+                health,
+                max_health,
+                claw_tier,
+                is_baby,
+                age,
+            ) in owned_indices
             {
                 live_ids.insert(mid);
                 if let Some(sp) = ec_ad_species_short(&species) {
@@ -10874,9 +11629,11 @@ impl Game<'_> {
                     st.attack = 8.0;
                     citadel::set_anim_progress(id, *st);
                     m.extra.flag = true;
-                    m.extra.ints[0] = horizon_client::mobs::citadel::astemir::ec_ad_anim::SCULK_EMERGING;
-                    if horizon_client::mobs::citadel::astemir::ec_ad_anim::active_action_id(m.extra.ints[3])
-                        != horizon_client::mobs::citadel::astemir::ec_ad_anim::SCULK_SPAWN
+                    m.extra.ints[0] =
+                        horizon_client::mobs::citadel::astemir::ec_ad_anim::SCULK_EMERGING;
+                    if horizon_client::mobs::citadel::astemir::ec_ad_anim::active_action_id(
+                        m.extra.ints[3],
+                    ) != horizon_client::mobs::citadel::astemir::ec_ad_anim::SCULK_SPAWN
                     {
                         horizon_client::mobs::citadel::astemir::ec_ad_anim::start_action(
                             &mut m.extra.ints[3],
@@ -11038,11 +11795,8 @@ impl Game<'_> {
                     if let Some([cx, cy, cz]) = chosen {
                         self.archies_dinosaurs.sculksaur_spawn_cooldown = cfg_spawn_cd;
                         let surface_y = f64::from(cy);
-                        let spawn_pos = Vec3::new(
-                            f64::from(cx) + 0.5,
-                            surface_y - 3.2,
-                            f64::from(cz) + 0.5,
-                        );
+                        let spawn_pos =
+                            Vec3::new(f64::from(cx) + 0.5, surface_y - 3.2, f64::from(cz) + 0.5);
                         if self.spawn_alexs_mob_at("ec_ad:sculksaur", spawn_pos, false)
                             && let Some(boss) = self.mobs.last_mut()
                         {
@@ -11128,8 +11882,7 @@ impl Game<'_> {
                         for _ in 0..20 {
                             let angle =
                                 f64::from(self.world.random.next_float()) * std::f64::consts::TAU;
-                            let dist =
-                                20.0 + f64::from(self.world.random.next_float()) * 10.0;
+                            let dist = 20.0 + f64::from(self.world.random.next_float()) * 10.0;
                             let sx = (target_pos.x + angle.cos() * dist).floor() as i32;
                             let sz = (target_pos.z + angle.sin() * dist).floor() as i32;
                             let dy0 = self.world.random.next_int_bound(31).unwrap_or(15) - 15;
@@ -11182,7 +11935,10 @@ impl Game<'_> {
                         ai.safe_ticks = 600;
                         self.broadcast_ec_ad_archie_speech(
                             "message.ec_ad.archie.low",
-                            Some(("minecraft:entity.villager.hurt", [apos.x, apos.y + 1.4, apos.z])),
+                            Some((
+                                "minecraft:entity.villager.hurt",
+                                [apos.x, apos.y + 1.4, apos.z],
+                            )),
                         );
                     }
                 }
@@ -12076,7 +12832,11 @@ impl Game<'_> {
         let panel_h = 172.0_f32;
         let left = ((w - panel_w) * 0.5).floor();
         let top = ((h - panel_h) * 0.5).max(4.0).floor();
-        if let Some(mut r) = atlas.sprites.get("ec_ad:gui/sprites/gui/scorching_horn").copied() {
+        if let Some(mut r) = atlas
+            .sprites
+            .get("ec_ad:gui/sprites/gui/scorching_horn")
+            .copied()
+        {
             let (du, dv) = ((r.u1 - r.u0) / r.w as f32, (r.v1 - r.v0) / r.h as f32);
             r.u1 = r.u0 + panel_w * du;
             r.v1 = r.v0 + panel_h * dv;
@@ -12090,7 +12850,14 @@ impl Game<'_> {
                 panel_h + 4.0,
                 rgba(0xE0, 0x6A, 0x24, 240),
             );
-            batch.fill(atlas, left, top, panel_w, panel_h, rgba(0x1D, 0x13, 0x10, 242));
+            batch.fill(
+                atlas,
+                left,
+                top,
+                panel_w,
+                panel_h,
+                rgba(0x1D, 0x13, 0x10, 242),
+            );
         }
 
         // Title centered at top of panel.
@@ -12218,7 +12985,15 @@ impl Game<'_> {
         batch.clip_since(clip_start, lx + 1.0, ly + 1.0, lx + lw - 1.0, ly + lh - 1.0);
 
         if content_h > lh {
-            ui::scrollbar(batch, atlas, lx + 208.0, ly + 1.0, ly + lh - 1.0, content_h, scroll);
+            ui::scrollbar(
+                batch,
+                atlas,
+                lx + 208.0,
+                ly + 1.0,
+                ly + lh - 1.0,
+                content_h,
+                scroll,
+            );
         }
 
         // Exact Java `ScorchingHornScreen.init` buttons:
@@ -12334,10 +13109,7 @@ impl Game<'_> {
 
         // Teleport button (`left + 18, top + 143, 106, 20`).
         if inside(left + 18.0, top + 143.0, 106.0, 20.0) {
-            if let Some(sel) = state
-                .selected
-                .filter(|sel| filtered_ids.contains(sel))
-            {
+            if let Some(sel) = state.selected.filter(|sel| filtered_ids.contains(sel)) {
                 self.audio
                     .play("minecraft:ui.button.click", None, 0.25, 1.0);
                 self.dispatch_scorching_horn_teleport(sel);
@@ -12364,9 +13136,9 @@ impl Game<'_> {
             Some(KeyCode::Escape) => self.close_book(),
             Some(KeyCode::Enter | KeyCode::NumpadEnter) => {
                 let target = match self.book.as_ref() {
-                    Some(super::books::BookScreen::ScorchingHorn(st)) => st.selected.filter(|id| {
-                        st.filtered_pets().iter().any(|p| p.mob_id == *id)
-                    }),
+                    Some(super::books::BookScreen::ScorchingHorn(st)) => st
+                        .selected
+                        .filter(|id| st.filtered_pets().iter().any(|p| p.mob_id == *id)),
                     _ => None,
                 };
                 if let Some(pet_id) = target {
@@ -12382,12 +13154,12 @@ impl Game<'_> {
                     if ids.is_empty() {
                         return;
                     }
-                    let next_idx = match st.selected.and_then(|s| ids.iter().position(|&id| id == s))
-                    {
-                        Some(cur) if down => (cur + 1).min(ids.len() - 1),
-                        Some(cur) => cur.saturating_sub(1),
-                        None => 0,
-                    };
+                    let next_idx =
+                        match st.selected.and_then(|s| ids.iter().position(|&id| id == s)) {
+                            Some(cur) if down => (cur + 1).min(ids.len() - 1),
+                            Some(cur) => cur.saturating_sub(1),
+                            None => 0,
+                        };
                     st.selected = Some(ids[next_idx]);
                     let row_top = next_idx as f32 * 28.0;
                     let row_bot = row_top + 28.0;
@@ -12472,8 +13244,7 @@ fn decode_coralosaur_break_nbt(gz: &[u8]) -> Option<CoralosaurBreakTemplate> {
     for entry in entries {
         if let Some(Tag::List(pos)) = entry.get("pos")
             && pos.len() >= 3
-            && let (Some(x), Some(y), Some(z)) =
-                (as_i32(&pos[0]), as_i32(&pos[1]), as_i32(&pos[2]))
+            && let (Some(x), Some(y), Some(z)) = (as_i32(&pos[0]), as_i32(&pos[1]), as_i32(&pos[2]))
         {
             blocks.push([x, y, z]);
         }
@@ -12507,14 +13278,14 @@ fn coralosaur_break_template(variant: u8) -> Option<&'static CoralosaurBreakTemp
 
 /// Exact 8 saddle-chest bone pivots (`storage1..storage8`) from `coralosaur.json` in blocks (`/ 16.0`).
 const CORALOSAUR_CHEST_SLOTS: [[f64; 3]; 8] = [
-    [2.1875, 1.6875, 0.875],    // storage1
-    [2.1875, 1.6875, -0.6875],  // storage2
-    [2.1875, 2.40625, -0.6875], // storage3
-    [2.1875, 2.40625, 0.875],   // storage4
-    [-2.1875, 1.6875, 0.875],   // storage5
-    [-2.1875, 2.40625, 0.875],  // storage6
-    [-2.1875, 1.6875, -0.6875], // storage7
-    [-2.1875, 2.40625, -0.6875],// storage8
+    [2.1875, 1.6875, 0.875],     // storage1
+    [2.1875, 1.6875, -0.6875],   // storage2
+    [2.1875, 2.40625, -0.6875],  // storage3
+    [2.1875, 2.40625, 0.875],    // storage4
+    [-2.1875, 1.6875, 0.875],    // storage5
+    [-2.1875, 2.40625, 0.875],   // storage6
+    [-2.1875, 1.6875, -0.6875],  // storage7
+    [-2.1875, 2.40625, -0.6875], // storage8
 ];
 
 /// World-space center of Coralosaur saddle chest `slot` (`0..8`) rotated by `mob.body_yaw`.
@@ -12547,9 +13318,21 @@ mod ec_ad_parity_tests {
     fn archie_trades_load_all_39_recipes_and_gate_by_requirement() {
         assert_eq!(archie_trade_defs().len(), 39);
         let base_offers = build_archie_merchant_offers(12345, |_| false);
-        assert!(base_offers.iter().any(|o| &*o.result.item == "ec_ad:dinosaur_guidebook"));
-        assert!(!base_offers.iter().any(|o| &*o.result.item == "ec_ad:lushsaur_egg"));
-        assert!(!base_offers.iter().any(|o| &*o.result.item == "ec_ad:ooze_tipped_arrow"));
+        assert!(
+            base_offers
+                .iter()
+                .any(|o| &*o.result.item == "ec_ad:dinosaur_guidebook")
+        );
+        assert!(
+            !base_offers
+                .iter()
+                .any(|o| &*o.result.item == "ec_ad:lushsaur_egg")
+        );
+        assert!(
+            !base_offers
+                .iter()
+                .any(|o| &*o.result.item == "ec_ad:ooze_tipped_arrow")
+        );
 
         let unlocked = build_archie_merchant_offers(12345, |req| {
             matches!(req, "ec_ad:tame_lushsaur" | "ec_ad:spot_sculksaur")
@@ -12558,7 +13341,10 @@ mod ec_ad_parity_tests {
             .iter()
             .find(|o| &*o.result.item == "ec_ad:lushsaur_egg")
             .expect("tame_lushsaur should unlock lushsaur egg trade");
-        assert!(egg.max_uses > 1_000_000, "egg trade should have unlimited uses");
+        assert!(
+            egg.max_uses > 1_000_000,
+            "egg trade should have unlimited uses"
+        );
         let arrow = unlocked
             .iter()
             .find(|o| &*o.result.item == "ec_ad:ooze_tipped_arrow")

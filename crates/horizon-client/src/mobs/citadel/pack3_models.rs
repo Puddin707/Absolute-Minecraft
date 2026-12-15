@@ -9381,6 +9381,9 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
     if !is_pack3_citadel_type(&m.kind.id) {
         return false;
     }
+    if super::alexsmobs_anims::apply_java_anim(m, s, p) {
+        return true;
+    }
     let walk_sp = s.speed;
     let walk_pos = s.pos;
     let age = s.age;

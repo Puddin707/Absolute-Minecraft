@@ -2380,7 +2380,7 @@ pub(in crate::game) fn handle_alexscaves_ability_packet(
             game.mobs[idx].position.y + game.mobs[idx].kind.height * 0.5,
             game.mobs[idx].position.z,
         ];
-        game.mobs[idx].anim.attack_anim = 1.0;
+        game.mobs[idx].swing_hand(false, 10);
         let is_zilla = game.mobs[idx].kind.id == "alexscaves:tremorzilla";
         game.archies_dinosaurs
             .shockwaves

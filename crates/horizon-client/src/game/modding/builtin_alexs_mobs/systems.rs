@@ -12,49 +12,120 @@
 //! - Pack 2–4 mob taming, bucket capture, and mounting (`try_interact_pack2_to_4_mob`).
 
 use crate::game::{Dim, Game, Mapping, Vec3};
+use horizon_client::effects::EffectInstance;
 use horizon_client::items::ItemStack;
 use horizon_client::particles::ParticleType;
-use horizon_client::effects::EffectInstance;
 
 /// Applies per-tick gameplay behavior for Alex's Mobs potion effects AND Pack 2–4 armor passives.
 pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
     let gt = game.world.game_time;
-    if game.potions.effects.get("alexsmobs:poison_resistance").is_some()
-        || game.potions.effects.get("alexsmobs:long_poison_resistance").is_some()
+    if game
+        .potions
+        .effects
+        .get("alexsmobs:poison_resistance")
+        .is_some()
+        || game
+            .potions
+            .effects
+            .get("alexsmobs:long_poison_resistance")
+            .is_some()
     {
-        game.potions.effects.list.retain(|e| e.id != "minecraft:poison" && e.id != "poison");
+        game.potions
+            .effects
+            .list
+            .retain(|e| e.id != "minecraft:poison" && e.id != "poison");
     }
 
     let Some(ppos) = game.player.as_ref().map(|p| p.position) else {
         return;
     };
-    let in_water = game.player.as_ref().is_some_and(|p| p.fluids.was_touching_water);
-    let in_lava = game.res.facts().get(game.world.block(ppos.x.floor() as i32, ppos.y.floor() as i32, ppos.z.floor() as i32)).fluid == horizon_client::blocks::Fluid::Lava;
+    let in_water = game
+        .player
+        .as_ref()
+        .is_some_and(|p| p.fluids.was_touching_water);
+    let in_lava = game
+        .res
+        .facts()
+        .get(game.world.block(
+            ppos.x.floor() as i32,
+            ppos.y.floor() as i32,
+            ppos.z.floor() as i32,
+        ))
+        .fluid
+        == horizon_client::blocks::Fluid::Lava;
     let on_ground = game.player.as_ref().is_some_and(|p| p.ground.on_ground);
     let sneaking = game.keys.held(Mapping::Sneak);
     let sprinting = game.keys.held(Mapping::Sprint);
 
     // Inspect equipped Alex's Mobs Pack 2–4 armors across all 4 slots (0=head, 1=chest, 2=legs, 3=feet)
-    let head = game.armor[0].as_ref().map(|s| s.item.to_string()).unwrap_or_default();
-    let chest = game.armor[1].as_ref().map(|s| s.item.to_string()).unwrap_or_default();
-    let legs = game.armor[2].as_ref().map(|s| s.item.to_string()).unwrap_or_default();
-    let feet = game.armor[3].as_ref().map(|s| s.item.to_string()).unwrap_or_default();
+    let head = game.armor[0]
+        .as_ref()
+        .map(|s| s.item.to_string())
+        .unwrap_or_default();
+    let chest = game.armor[1]
+        .as_ref()
+        .map(|s| s.item.to_string())
+        .unwrap_or_default();
+    let legs = game.armor[2]
+        .as_ref()
+        .map(|s| s.item.to_string())
+        .unwrap_or_default();
+    let feet = game.armor[3]
+        .as_ref()
+        .map(|s| s.item.to_string())
+        .unwrap_or_default();
     let (head, chest, legs, feet) = (head.as_str(), chest.as_str(), legs.as_str(), feet.as_str());
 
     let has_clinging = game.potions.effects.get("alexsmobs:clinging").is_some()
-        || game.potions.effects.get("alexsmobs:long_clinging").is_some()
+        || game
+            .potions
+            .effects
+            .get("alexsmobs:long_clinging")
+            .is_some()
         || legs == "alexsmobs:centipede_leggings";
     let has_lava_vision = game.potions.effects.get("alexsmobs:lava_vision").is_some()
-        || game.potions.effects.get("alexsmobs:long_lava_vision").is_some();
+        || game
+            .potions
+            .effects
+            .get("alexsmobs:long_lava_vision")
+            .is_some();
     let has_fleet = game.potions.effects.get("alexsmobs:fleet_footed").is_some();
-    let has_bug_pheromones = game.potions.effects.get("alexsmobs:bug_pheromones").is_some()
-        || game.potions.effects.get("alexsmobs:long_bug_pheromones").is_some();
-    let has_kb_res = game.potions.effects.get("alexsmobs:knockback_resistance").is_some()
-        || game.potions.effects.get("alexsmobs:long_knockback_resistance").is_some()
-        || game.potions.effects.get("alexsmobs:strong_knockback_resistance").is_some();
+    let has_bug_pheromones = game
+        .potions
+        .effects
+        .get("alexsmobs:bug_pheromones")
+        .is_some()
+        || game
+            .potions
+            .effects
+            .get("alexsmobs:long_bug_pheromones")
+            .is_some();
+    let has_kb_res = game
+        .potions
+        .effects
+        .get("alexsmobs:knockback_resistance")
+        .is_some()
+        || game
+            .potions
+            .effects
+            .get("alexsmobs:long_knockback_resistance")
+            .is_some()
+        || game
+            .potions
+            .effects
+            .get("alexsmobs:strong_knockback_resistance")
+            .is_some();
     let has_soulsteal = game.potions.effects.get("alexsmobs:soulsteal").is_some()
-        || game.potions.effects.get("alexsmobs:long_soulsteal").is_some()
-        || game.potions.effects.get("alexsmobs:strong_soulsteal").is_some();
+        || game
+            .potions
+            .effects
+            .get("alexsmobs:long_soulsteal")
+            .is_some()
+        || game
+            .potions
+            .effects
+            .get("alexsmobs:strong_soulsteal")
+            .is_some();
     let has_speed_iii = game.potions.effects.get("alexsmobs:speed_iii").is_some();
 
     // `bug_pheromones`: pacifies nearby arthropods (`spider`, `cave_spider`, `silverfish`, `centipede_head`, `crimson_mosquito`, `tarantula_hawk`)
@@ -80,14 +151,30 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         }
     }
     // `knockback_resistance`: damps involuntary horizontal knockback impulses while hurt
-    if has_kb_res && let Some(p) = game.player.as_mut() && p.health.hurt.hurt_time > 0 {
-        let damp = if game.potions.effects.get("alexsmobs:strong_knockback_resistance").is_some() { 0.35 } else { 0.6 };
+    if has_kb_res
+        && let Some(p) = game.player.as_mut()
+        && p.health.hurt.hurt_time > 0
+    {
+        let damp = if game
+            .potions
+            .effects
+            .get("alexsmobs:strong_knockback_resistance")
+            .is_some()
+        {
+            0.35
+        } else {
+            0.6
+        };
         p.velocity.x *= damp;
         p.velocity.z *= damp;
     }
     // `soulsteal`: siphons soul vitality from nearby hostile mobs within 5 blocks
     if has_soulsteal && gt % 25 == 0 {
-        let strong = game.potions.effects.get("alexsmobs:strong_soulsteal").is_some();
+        let strong = game
+            .potions
+            .effects
+            .get("alexsmobs:strong_soulsteal")
+            .is_some();
         let steal_dmg = if strong { 3.5 } else { 2.0 };
         let mut drained: Option<(usize, [f64; 3])> = None;
         for (i, m) in game.mobs.iter().enumerate() {
@@ -109,7 +196,9 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         }
     }
     if has_speed_iii && gt % 15 == 0 {
-        game.potions.effects.add(EffectInstance::new("speed", 60, 2));
+        game.potions
+            .effects
+            .add(EffectInstance::new("speed", 60, 2));
     }
 
     // Periodic ambient world ticks for nearby Alex's Mobs block entities (`capsid_te`,
@@ -128,10 +217,16 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
                         if facts.is_air(b) {
                             continue;
                         }
-                        let pt = [(bx + dx) as f64 + 0.5, (by + dy) as f64 + 0.7, (bz + dz) as f64 + 0.5];
+                        let pt = [
+                            (bx + dx) as f64 + 0.5,
+                            (by + dy) as f64 + 0.7,
+                            (bz + dz) as f64 + 0.5,
+                        ];
                         match &*facts.get(b).name {
                             "alexsmobs:capsid" => te_fx.push((ParticleType::Portal, pt, 3)),
-                            "alexsmobs:leafcutter_anthill" => te_fx.push((ParticleType::HappyVillager, pt, 2)),
+                            "alexsmobs:leafcutter_anthill" => {
+                                te_fx.push((ParticleType::HappyVillager, pt, 2))
+                            }
                             "alexsmobs:terrapin_egg" => te_fx.push((ParticleType::Splash, pt, 2)),
                             "alexsmobs:void_worm_beak" => te_fx.push((ParticleType::Portal, pt, 4)),
                             _ => {}
@@ -152,7 +247,9 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         && gt % 20 == 0
     {
         if st.enchantment_level("alexsmobs:lavawax") > 0 {
-            game.potions.effects.add(EffectInstance::new("fire_resistance", 80, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("fire_resistance", 80, 0));
         }
         if st.enchantment_level("alexsmobs:serpentfriend") > 0 {
             for m in &mut game.mobs {
@@ -167,10 +264,22 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
             }
         }
     }
-    let has_sunbird_bless = game.potions.effects.get("alexsmobs:sunbird_blessing").is_some();
-    let has_sunbird_curse = game.potions.effects.get("alexsmobs:sunbird_curse").is_some();
+    let has_sunbird_bless = game
+        .potions
+        .effects
+        .get("alexsmobs:sunbird_blessing")
+        .is_some();
+    let has_sunbird_curse = game
+        .potions
+        .effects
+        .get("alexsmobs:sunbird_curse")
+        .is_some();
     let has_orcas_might = game.potions.effects.get("alexsmobs:orcas_might").is_some();
-    let has_tigers_bless = game.potions.effects.get("alexsmobs:tigers_blessing").is_some();
+    let has_tigers_bless = game
+        .potions
+        .effects
+        .get("alexsmobs:tigers_blessing")
+        .is_some();
     let has_ender_flu = game.potions.effects.get("alexsmobs:ender_flu").is_some();
 
     // Wall climbing for Clinging potion or Centipede Leggings
@@ -180,7 +289,9 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         let bz = ppos.z.floor() as i32;
         let facts = game.res.facts();
         let next_to_wall = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dz)| {
-            facts.get(game.world.block(bx + dx, by, bz + dz)).legacy_solid
+            facts
+                .get(game.world.block(bx + dx, by, bz + dz))
+                .legacy_solid
         });
         if next_to_wall && let Some(p) = game.player.as_mut() {
             if game.keys.held(Mapping::Forward) || game.keys.held(Mapping::Jump) {
@@ -193,39 +304,65 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
     // Periodic status-effect refreshes from Pack 2–4 armors & potions
     if gt % 15 == 0 {
         if has_lava_vision && in_lava {
-            game.potions.effects.add(EffectInstance::new("night_vision", 240, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("night_vision", 240, 0));
         }
         if has_fleet {
-            game.potions.effects.add(EffectInstance::new("speed", 60, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("speed", 60, 0));
         }
         if has_orcas_might {
-            game.potions.effects.add(EffectInstance::new("haste", 60, 1));
+            game.potions
+                .effects
+                .add(EffectInstance::new("haste", 60, 1));
         }
         if has_tigers_bless {
-            game.potions.effects.add(EffectInstance::new("strength", 60, 0));
-            game.potions.effects.add(EffectInstance::new("regeneration", 60, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("strength", 60, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("regeneration", 60, 0));
         }
         if has_sunbird_bless {
-            game.potions.effects.add(EffectInstance::new("slow_falling", 60, 0));
-            game.potions.effects.add(EffectInstance::new("jump_boost", 60, 1));
+            game.potions
+                .effects
+                .add(EffectInstance::new("slow_falling", 60, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("jump_boost", 60, 1));
         }
         if head == "alexsmobs:spiked_turtle_shell" && in_water {
-            game.potions.effects.add(EffectInstance::new("water_breathing", 100, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("water_breathing", 100, 0));
         }
         if head == "alexsmobs:novelty_hat" && in_water {
-            game.potions.effects.add(EffectInstance::new("dolphins_grace", 80, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("dolphins_grace", 80, 0));
         }
         if head == "alexsmobs:straddle_helmet" && in_lava {
-            game.potions.effects.add(EffectInstance::new("fire_resistance", 80, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("fire_resistance", 80, 0));
         }
         if head == "alexsmobs:sombrero" {
-            game.potions.effects.add(EffectInstance::new("speed", 60, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("speed", 60, 0));
         }
         if head == "alexsmobs:frontier_cap" && sneaking {
-            game.potions.effects.add(EffectInstance::new("speed", 40, 1));
+            game.potions
+                .effects
+                .add(EffectInstance::new("speed", 40, 1));
         }
         if legs == "alexsmobs:emu_leggings" && sprinting {
-            game.potions.effects.add(EffectInstance::new("speed", 40, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("speed", 40, 0));
         }
     }
 
@@ -241,7 +378,12 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         let bx = ppos.x.floor() as i32;
         let by = (ppos.y - 0.5).floor() as i32;
         let bz = ppos.z.floor() as i32;
-        if let Some(ice_st) = game.pack.assets.registry.default_state("minecraft:frosted_ice") {
+        if let Some(ice_st) = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:frosted_ice")
+        {
             let facts = game.res.facts();
             let mut to_freeze = Vec::new();
             for dx in -2..=2 {
@@ -335,7 +477,11 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
         if !m.alive() || m.removed || !m.kind.id.starts_with("alexsmobs:") {
             continue;
         }
-        let mp = [m.position.x, m.position.y + m.kind.height * 0.5, m.position.z];
+        let mp = [
+            m.position.x,
+            m.position.y + m.kind.height * 0.5,
+            m.position.z,
+        ];
         let dx = player_pos.x - m.position.x;
         let dy = (player_pos.y + 0.9) - mp[1];
         let dz = player_pos.z - m.position.z;
@@ -352,8 +498,13 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     sounds.push(("alexsmobs:music_wormboss", mp, 0.85, 1.0));
                 }
                 if hostile && dist_sq < 625.0 && phase % 70 == 0 {
-                    m.anim.attack_anim = 1.0;
-                    particles.push((ParticleType::Portal, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.7, 18));
+                    m.swing_hand(false, 10);
+                    particles.push((
+                        ParticleType::Portal,
+                        [player_pos.x, player_pos.y + 1.0, player_pos.z],
+                        0.7,
+                        18,
+                    ));
                     sounds.push(("alexsmobs:void_worm_idle", mp, 1.3, 0.9));
                     hits.push((8.5, mp, "minecraft:magic", None));
                 }
@@ -363,7 +514,7 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     m.velocity.x += (dx / dist) * 0.6;
                     m.velocity.y = 0.42;
                     m.velocity.z += (dz / dist) * 0.6;
-                    m.anim.attack_anim = 1.0;
+                    m.swing_hand(false, 10);
                     if dist_sq < 25.0 {
                         hits.push((9.0, mp, "minecraft:mob_attack", Some(("poison", 100))));
                         sounds.push(("alexsmobs:warped_mosco_idle", mp, 1.2, 0.9));
@@ -373,7 +524,7 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             "alexsmobs:farseer" => {
                 m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.12).sin() * 0.04;
                 if hostile && dist_sq < 256.0 && phase % 65 == 0 {
-                    m.anim.attack_anim = 0.9;
+                    m.swing_hand(false, 10);
                     particles.push((ParticleType::Portal, mp, 0.5, 14));
                     sounds.push(("alexsmobs:farseer_beam", mp, 1.05, 0.95));
                     hits.push((6.0, mp, "minecraft:magic", Some(("darkness", 100))));
@@ -399,8 +550,13 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             }
             "alexsmobs:froststalker" => {
                 if hostile && dist_sq < 196.0 && phase % 60 == 0 {
-                    m.anim.attack_anim = 0.8;
-                    particles.push((ParticleType::Snowflake, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.5, 12));
+                    m.swing_hand(false, 10);
+                    particles.push((
+                        ParticleType::Snowflake,
+                        [player_pos.x, player_pos.y + 1.0, player_pos.z],
+                        0.5,
+                        12,
+                    ));
                     sounds.push(("alexsmobs:froststalker_idle", mp, 0.9, 1.1));
                     hits.push((5.0, mp, "minecraft:freeze", Some(("slowness", 100))));
                 }
@@ -412,7 +568,12 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     m.velocity.z += (dz / dist) * 0.45;
                     if dist_sq < 9.0 {
                         sounds.push(("alexsmobs:enderiophage_hurt", mp, 0.9, 1.1));
-                        hits.push((4.5, mp, "minecraft:mob_attack", Some(("alexsmobs:ender_flu", 300))));
+                        hits.push((
+                            4.5,
+                            mp,
+                            "minecraft:mob_attack",
+                            Some(("alexsmobs:ender_flu", 300)),
+                        ));
                     }
                 }
             }
@@ -425,8 +586,13 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             }
             "alexsmobs:mantis_shrimp" => {
                 if hostile && dist_sq < 16.0 && phase % 45 == 0 {
-                    m.anim.attack_anim = 1.0;
-                    particles.push((ParticleType::Explosion, [player_pos.x, player_pos.y + 0.8, player_pos.z], 0.3, 4));
+                    m.swing_hand(false, 10);
+                    particles.push((
+                        ParticleType::Explosion,
+                        [player_pos.x, player_pos.y + 0.8, player_pos.z],
+                        0.3,
+                        4,
+                    ));
                     sounds.push(("alexsmobs:mantis_shrimp_snap", mp, 1.0, 1.0));
                     hits.push((7.5, mp, "minecraft:mob_attack", None));
                 }
@@ -435,7 +601,7 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                 if hostile && dist_sq < 49.0 && phase % 48 == 0 {
                     m.velocity.x += (dx / dist) * 0.52;
                     m.velocity.z += (dz / dist) * 0.52;
-                    m.anim.attack_anim = 0.95;
+                    m.swing_hand(false, 10);
                     if dist_sq < 12.25 {
                         sounds.push(("alexsmobs:crocodile_bite", mp, 1.0, 0.95));
                         hits.push((6.5, mp, "minecraft:mob_attack", None));
@@ -446,7 +612,7 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                 if hostile && dist_sq < 36.0 && phase % 50 == 0 {
                     m.velocity.x += (dx / dist) * 0.42;
                     m.velocity.z += (dz / dist) * 0.42;
-                    m.anim.attack_anim = 0.9;
+                    m.swing_hand(false, 10);
                     if dist_sq < 9.0 {
                         sounds.push(("alexsmobs:anaconda_attack", mp, 0.95, 1.0));
                         hits.push((5.5, mp, "minecraft:mob_attack", Some(("slowness", 80))));
@@ -468,14 +634,14 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             }
             "alexsmobs:centipede_head" => {
                 if hostile && dist_sq < 25.0 && phase % 45 == 0 {
-                    m.anim.attack_anim = 0.85;
+                    m.swing_hand(false, 10);
                     sounds.push(("alexsmobs:centipede_attack", mp, 0.95, 1.0));
                     hits.push((5.5, mp, "minecraft:mob_attack", Some(("poison", 100))));
                 }
             }
             "alexsmobs:komodo_dragon" => {
                 if hostile && dist_sq < 25.0 && phase % 55 == 0 {
-                    m.anim.attack_anim = 0.8;
+                    m.swing_hand(false, 10);
                     sounds.push(("alexsmobs:komodo_dragon_idle", mp, 0.9, 0.95));
                     hits.push((5.0, mp, "minecraft:mob_attack", Some(("poison", 120))));
                 }
@@ -496,7 +662,12 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             "alexsmobs:mudskipper" => {
                 if hostile && dist_sq < 49.0 && phase % 65 == 0 {
                     sounds.push(("alexsmobs:mudskipper_spit", mp, 0.8, 1.1));
-                    particles.push((ParticleType::Splash, [player_pos.x, player_pos.y + 0.8, player_pos.z], 0.3, 6));
+                    particles.push((
+                        ParticleType::Splash,
+                        [player_pos.x, player_pos.y + 0.8, player_pos.z],
+                        0.3,
+                        6,
+                    ));
                 }
             }
             "alexsmobs:mungus" => {
@@ -551,9 +722,10 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     }
                 }
             }
-            "alexsmobs:elephant" | "alexsmobs:gorilla" | "alexsmobs:kangaroo" | "alexsmobs:tusklin" => {
+            "alexsmobs:elephant" | "alexsmobs:gorilla" | "alexsmobs:kangaroo"
+            | "alexsmobs:tusklin" => {
                 if hostile && m.ai.target.is_some() && dist_sq < 36.0 && phase % 55 == 0 {
-                    m.anim.attack_anim = 0.9;
+                    m.swing_hand(false, 10);
                     let snd = match m.kind.id.as_str() {
                         "alexsmobs:elephant" => "alexsmobs:elephant_idle",
                         "alexsmobs:gorilla" => "alexsmobs:gorilla_idle",
@@ -577,7 +749,8 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             | "alexsmobs:cosmaw"
             | "alexsmobs:tarantula_hawk" => {
                 if !m.on_ground {
-                    m.velocity.y = m.velocity.y.max(-0.06) + ((gt as f64 + f64::from(m.id)) * 0.14).sin() * 0.025;
+                    m.velocity.y = m.velocity.y.max(-0.06)
+                        + ((gt as f64 + f64::from(m.id)) * 0.14).sin() * 0.025;
                 } else if phase % 90 == 0 {
                     m.velocity.y = 0.42;
                     if m.kind.id == "alexsmobs:tarantula_hawk" {
@@ -608,12 +781,22 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     }
                 }
             }
-            "alexsmobs:dropbear" | "alexsmobs:murmur" | "alexsmobs:tiger" | "alexsmobs:bison" | "alexsmobs:moose" | "alexsmobs:rhinoceros" => {
-                if hostile && dist_sq < 64.0 && m.ai.target.is_some() && m.on_ground && phase % 50 == 0 {
+            "alexsmobs:dropbear"
+            | "alexsmobs:murmur"
+            | "alexsmobs:tiger"
+            | "alexsmobs:bison"
+            | "alexsmobs:moose"
+            | "alexsmobs:rhinoceros" => {
+                if hostile
+                    && dist_sq < 64.0
+                    && m.ai.target.is_some()
+                    && m.on_ground
+                    && phase % 50 == 0
+                {
                     m.velocity.x += (dx / dist) * 0.55;
                     m.velocity.y = 0.28;
                     m.velocity.z += (dz / dist) * 0.55;
-                    m.anim.attack_anim = 0.8;
+                    m.swing_hand(false, 10);
                     let snd = match m.kind.id.as_str() {
                         "alexsmobs:dropbear" => "alexsmobs:dropbear_idle",
                         "alexsmobs:murmur" => "alexsmobs:murmur_attack",
@@ -650,14 +833,21 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
         }
     }
     if !mungus_spread.is_empty()
-        && let Some(myc) = game.pack.assets.registry.default_state("minecraft:mycelium")
+        && let Some(myc) = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:mycelium")
     {
         let mut to_set = Vec::new();
         {
             let facts = game.res.facts();
             for p in mungus_spread {
                 let bn = &*facts.get(game.world.block(p[0], p[1], p[2])).name;
-                if matches!(bn, "minecraft:grass_block" | "minecraft:dirt" | "minecraft:coarse_dirt") {
+                if matches!(
+                    bn,
+                    "minecraft:grass_block" | "minecraft:dirt" | "minecraft:coarse_dirt"
+                ) {
                     to_set.push(p);
                 }
             }
@@ -678,7 +868,11 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
 
 /// Right-click interaction for Pack 2–4 Alex's Mobs: water/lava bucket pickup, taming, feeding, and riding!
 pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id: &str) -> bool {
-    let Some(index) = game.mobs.iter().position(|m| m.id == mob_id && m.alive() && !m.removed) else {
+    let Some(index) = game
+        .mobs
+        .iter()
+        .position(|m| m.id == mob_id && m.alive() && !m.removed)
+    else {
         return false;
     };
     let kind_id = game.mobs[index].kind.id.clone();
@@ -692,7 +886,9 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
     ];
 
     // 1. Water / Lava bucket capture
-    if item_id == "minecraft:water_bucket" || (item_id == "minecraft:lava_bucket" && kind_id == "alexsmobs:stradpole") {
+    if item_id == "minecraft:water_bucket"
+        || (item_id == "minecraft:lava_bucket" && kind_id == "alexsmobs:stradpole")
+    {
         let bucket = match kind_id.as_str() {
             "alexsmobs:lobster" => Some("alexsmobs:lobster_bucket"),
             "alexsmobs:comb_jelly" => Some("alexsmobs:comb_jelly_bucket"),
@@ -728,27 +924,45 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
         "alexsmobs:elephant" => matches!(item_id, "alexsmobs:acacia_blossom" | "minecraft:wheat"),
         "alexsmobs:komodo_dragon" => matches!(item_id, "minecraft:rotten_flesh"),
         "alexsmobs:kangaroo" => matches!(item_id, "minecraft:carrot" | "minecraft:dead_bush"),
-        "alexsmobs:gorilla" | "alexsmobs:capuchin_monkey" => matches!(item_id, "alexsmobs:banana" | "minecraft:melon_slice"),
+        "alexsmobs:gorilla" | "alexsmobs:capuchin_monkey" => {
+            matches!(item_id, "alexsmobs:banana" | "minecraft:melon_slice")
+        }
         "alexsmobs:tarantula_hawk" => matches!(item_id, "minecraft:spider_eye"),
-        "alexsmobs:mantis_shrimp" | "alexsmobs:mimic_octopus" => matches!(item_id, "minecraft:tropical_fish" | "alexsmobs:lobster_tail"),
+        "alexsmobs:mantis_shrimp" | "alexsmobs:mimic_octopus" => matches!(
+            item_id,
+            "minecraft:tropical_fish" | "alexsmobs:lobster_tail"
+        ),
         "alexsmobs:warped_toad" => matches!(item_id, "alexsmobs:mosquito_larva"),
         "alexsmobs:endergrade" | "alexsmobs:cosmaw" => matches!(item_id, "minecraft:chorus_fruit"),
-        "alexsmobs:laviathan" => matches!(item_id, "alexsmobs:mosquito_larva" | "minecraft:magma_cream"),
+        "alexsmobs:laviathan" => matches!(
+            item_id,
+            "alexsmobs:mosquito_larva" | "minecraft:magma_cream"
+        ),
         "alexsmobs:flutter" => matches!(item_id, "minecraft:bone_meal"),
-        "alexsmobs:sugar_glider" => matches!(item_id, "minecraft:honey_bottle" | "minecraft:sweet_berries"),
+        "alexsmobs:sugar_glider" => matches!(
+            item_id,
+            "minecraft:honey_bottle" | "minecraft:sweet_berries"
+        ),
         "alexsmobs:tiger" => matches!(item_id, "minecraft:porkchop" | "minecraft:cooked_porkchop"),
         _ => false,
     };
     if tame_food {
         let u = game.own_uuid();
-        let owner = [(u >> 96) as i32, (u >> 64) as i32, (u >> 32) as i32, u as i32];
+        let owner = [
+            (u >> 96) as i32,
+            (u >> 64) as i32,
+            (u >> 32) as i32,
+            u as i32,
+        ];
         if !game.creative {
             game.consume_held();
         }
         let max_hp = game.mobs[index].attrs.max_health;
         game.mobs[index].health = (game.mobs[index].health + (max_hp * 0.25).max(6.0)).min(max_hp);
         if kind_id == "alexsmobs:tiger" {
-            game.potions.effects.add(EffectInstance::new("alexsmobs:tigers_blessing", 2400, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("alexsmobs:tigers_blessing", 2400, 0));
         } else {
             game.mobs[index].extra.tame = true;
             game.mobs[index].extra.owner = Some(owner);
@@ -768,12 +982,28 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
     // 2b. Tamed Kangaroo combat equipment (`MessageKangarooInventorySync` / `LayerKangarooArmor`)
     if kind_id == "alexsmobs:kangaroo" && game.mobs[index].extra.tame && !item_id.is_empty() {
         let weapon_tier = if item_id.ends_with("_sword") || item_id.ends_with("_axe") {
-            if item_id.contains("netherite") { 4 } else if item_id.contains("diamond") { 3 } else if item_id.contains("iron") { 2 } else { 1 }
+            if item_id.contains("netherite") {
+                4
+            } else if item_id.contains("diamond") {
+                3
+            } else if item_id.contains("iron") {
+                2
+            } else {
+                1
+            }
         } else {
             0
         };
         let armor_tier = if item_id.ends_with("_chestplate") || item_id.ends_with("_helmet") {
-            if item_id.contains("netherite") { 4 } else if item_id.contains("diamond") { 3 } else if item_id.contains("iron") { 2 } else { 1 }
+            if item_id.contains("netherite") {
+                4
+            } else if item_id.contains("diamond") {
+                3
+            } else if item_id.contains("iron") {
+                2
+            } else {
+                1
+            }
         } else {
             0
         };
@@ -797,13 +1027,17 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
     }
 
     // 2c. Tamed Crow / Sugar Glider shoulder perch (`MessageCrowMountPlayer` / `MessageCrowDismount`)
-    if matches!(kind_id.as_str(), "alexsmobs:crow" | "alexsmobs:sugar_glider")
-        && game.mobs[index].extra.tame
+    if matches!(
+        kind_id.as_str(),
+        "alexsmobs:crow" | "alexsmobs:sugar_glider"
+    ) && game.mobs[index].extra.tame
         && item_id.is_empty()
     {
         game.mobs[index].extra.sitting = !game.mobs[index].extra.sitting;
         if !game.mobs[index].extra.sitting {
-            game.potions.effects.add(EffectInstance::new("slow_falling", 200, 0));
+            game.potions
+                .effects
+                .add(EffectInstance::new("slow_falling", 200, 0));
         }
         game.emit_sound("alexsmobs:crow_idle", pos, 0.85, 1.1);
         game.swing_arm();
@@ -868,7 +1102,10 @@ impl Game<'_> {
             let name = self.res.facts().get(st).name.clone();
             if matches!(
                 &*name,
-                "minecraft:grass_block" | "minecraft:podzol" | "minecraft:coarse_dirt" | "minecraft:dirt"
+                "minecraft:grass_block"
+                    | "minecraft:podzol"
+                    | "minecraft:coarse_dirt"
+                    | "minecraft:dirt"
             ) {
                 let above = self.world.block(ox, y + 1, oz);
                 if self.res.facts().is_air(above) {
@@ -880,7 +1117,12 @@ impl Game<'_> {
         let Some(sy) = surface_y else {
             return;
         };
-        let Some(anthill_st) = self.pack.assets.registry.default_state("alexsmobs:leafcutter_anthill") else {
+        let Some(anthill_st) = self
+            .pack
+            .assets
+            .registry
+            .default_state("alexsmobs:leafcutter_anthill")
+        else {
             return;
         };
         let chamber_st = self
@@ -903,9 +1145,21 @@ impl Game<'_> {
                     if dx == 0 && dz == 0 {
                         b.set_block(level, ticks, BlockPos::new(ox, sy + 1, oz), anthill_st, 2);
                     } else if dx.abs() + dz.abs() == 1 {
-                        b.set_block(level, ticks, BlockPos::new(ox + dx, sy + 1, oz + dz), dirt_st, 2);
+                        b.set_block(
+                            level,
+                            ticks,
+                            BlockPos::new(ox + dx, sy + 1, oz + dz),
+                            dirt_st,
+                            2,
+                        );
                     }
-                    b.set_block(level, ticks, BlockPos::new(ox + dx, sy - 1, oz + dz), chamber_st, 2);
+                    b.set_block(
+                        level,
+                        ticks,
+                        BlockPos::new(ox + dx, sy - 1, oz + dz),
+                        chamber_st,
+                        2,
+                    );
                 }
             }
             b.set_block(level, ticks, BlockPos::new(ox, sy - 2, oz), chamber_st, 2);
@@ -930,12 +1184,15 @@ impl Game<'_> {
         let mut doc: serde_json::Value = std::fs::read_to_string(&path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_else(|| serde_json::json!({"pupfish_chunk": [0, 0], "void_worm_summons": 0}));
+            .unwrap_or_else(
+                || serde_json::json!({"pupfish_chunk": [0, 0], "void_worm_summons": 0}),
+            );
         if event == "void_worm" {
             let n = doc["void_worm_summons"].as_u64().unwrap_or(0) + 1;
             doc["void_worm_summons"] = serde_json::json!(n);
         } else if event == "pupfish_chunk" {
-            doc["pupfish_chunk"] = serde_json::json!([pos[0].div_euclid(16), pos[2].div_euclid(16)]);
+            doc["pupfish_chunk"] =
+                serde_json::json!([pos[0].div_euclid(16), pos[2].div_euclid(16)]);
         }
         if let Ok(pretty) = serde_json::to_string_pretty(&doc) {
             let _ = std::fs::write(path, pretty);
@@ -945,7 +1202,11 @@ impl Game<'_> {
     /// Interactive Alex's Mobs BlockEntities (`capsid`, `hummingbird_feeder`, `leafcutter_anthill`,
     /// `transmutation_table`, `void_worm_beak`, `sculk_boomer`, egg blocks, End Pirate ship parts,
     /// `end_portal_frame`, `beacon`, and modded `jukebox` discs).
-    pub(crate) fn try_interact_alexsmobs_block(&mut self, hit: &crate::game::Hit, item_id: &str) -> bool {
+    pub(crate) fn try_interact_alexsmobs_block(
+        &mut self,
+        hit: &crate::game::Hit,
+        item_id: &str,
+    ) -> bool {
         if self.remote.is_some() {
             return false;
         }
@@ -959,7 +1220,11 @@ impl Game<'_> {
         if !bname.starts_with("alexsmobs:") && !is_vanilla_hook {
             return false;
         }
-        let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.8, pos[2] as f64 + 0.5];
+        let at = [
+            pos[0] as f64 + 0.5,
+            pos[1] as f64 + 0.8,
+            pos[2] as f64 + 0.5,
+        ];
         match &*bname {
             "minecraft:jukebox" => {
                 let track = match item_id {
@@ -975,7 +1240,10 @@ impl Game<'_> {
                 for m in &mut self.mobs {
                     if m.alive()
                         && !m.removed
-                        && matches!(m.kind.id.as_str(), "alexsmobs:cockroach" | "alexsmobs:grizzly_bear")
+                        && matches!(
+                            m.kind.id.as_str(),
+                            "alexsmobs:cockroach" | "alexsmobs:grizzly_bear"
+                        )
                         && (m.position.x - at[0]).powi(2) + (m.position.z - at[2]).powi(2) <= 256.0
                     {
                         m.extra.ints[2] = 1;
@@ -991,7 +1259,9 @@ impl Game<'_> {
                 let output = match item_id {
                     "minecraft:ender_eye" => Some(("alexsmobs:enderiophage_rocket", 1)),
                     "minecraft:egg" => Some(("alexsmobs:cockroach_ootheca", 1)),
-                    "minecraft:red_mushroom" | "minecraft:brown_mushroom" => Some(("alexsmobs:mysterious_worm", 1)),
+                    "minecraft:red_mushroom" | "minecraft:brown_mushroom" => {
+                        Some(("alexsmobs:mysterious_worm", 1))
+                    }
                     "minecraft:end_crystal" => Some(("alexsmobs:void_worm_eye", 1)),
                     _ => None,
                 };
@@ -1010,7 +1280,10 @@ impl Game<'_> {
                 false
             }
             "alexsmobs:hummingbird_feeder" => {
-                if matches!(item_id, "minecraft:sugar" | "minecraft:honey_bottle" | "minecraft:sugar_cane") {
+                if matches!(
+                    item_id,
+                    "minecraft:sugar" | "minecraft:honey_bottle" | "minecraft:sugar_cane"
+                ) {
                     if !self.creative {
                         self.consume_held();
                     }
@@ -1027,7 +1300,9 @@ impl Game<'_> {
                 false
             }
             "alexsmobs:leafcutter_anthill" => {
-                if let Some(rest) = self.add_stack_to_inventory(ItemStack::new("alexsmobs:gongylidia", 1)) {
+                if let Some(rest) =
+                    self.add_stack_to_inventory(ItemStack::new("alexsmobs:gongylidia", 1))
+                {
                     self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
                 }
                 let _ = self.spawn_alexs_mob_at(
@@ -1071,25 +1346,35 @@ impl Game<'_> {
                 if !self.creative {
                     self.consume_held();
                 }
-                self.potions.effects.add(EffectInstance::new("alexsmobs:orcas_might", 1800, 0));
-                self.potions.effects.add(EffectInstance::new("alexsmobs:tigers_blessing", 1800, 0));
-                self.potions.effects.add(EffectInstance::new("alexsmobs:sunbird_blessing", 1800, 0));
+                self.potions
+                    .effects
+                    .add(EffectInstance::new("alexsmobs:orcas_might", 1800, 0));
+                self.potions
+                    .effects
+                    .add(EffectInstance::new("alexsmobs:tigers_blessing", 1800, 0));
+                self.potions.effects.add(EffectInstance::new(
+                    "alexsmobs:sunbird_blessing",
+                    1800,
+                    0,
+                ));
                 self.spawn_mob_particles(ParticleType::Enchant, at, 1.1, 32);
                 self.emit_sound("alexsmobs:transmute_item", at, 1.1, 1.1);
                 self.swing_arm();
                 true
             }
             "alexsmobs:sculk_boomer" => {
-                self.archies_dinosaurs.shockwaves.push(crate::game::builtin_archies_dinosaurs::EcAdShockwave {
-                    entity_id: None,
-                    origin: at,
-                    max_radius: 12.0,
-                    thickness: 2.0,
-                    peak_strength: 0.75,
-                    color: [0.05, 0.82, 0.88],
-                    age: 0.0,
-                    lifetime: 22.0,
-                });
+                self.archies_dinosaurs.shockwaves.push(
+                    crate::game::builtin_archies_dinosaurs::EcAdShockwave {
+                        entity_id: None,
+                        origin: at,
+                        max_radius: 12.0,
+                        thickness: 2.0,
+                        peak_strength: 0.75,
+                        color: [0.05, 0.82, 0.88],
+                        age: 0.0,
+                        lifetime: 22.0,
+                    },
+                );
                 self.emit_sound("alexsmobs:sculk_boomer", at, 1.2, 1.0);
                 self.swing_arm();
                 true
@@ -1183,7 +1468,10 @@ impl Game<'_> {
     }
 
     /// Renders the interactive `MenuTransmutationTable` 3-choice transmutation overlay.
-    pub(crate) fn draw_alexsmobs_transmutation_ui(&mut self, batch: &mut horizon_client::hud::HudBatch) {
+    pub(crate) fn draw_alexsmobs_transmutation_ui(
+        &mut self,
+        batch: &mut horizon_client::hud::HudBatch,
+    ) {
         let Some(pos) = self.alexs_mobs.transmutation_table_pos else {
             return;
         };
@@ -1198,37 +1486,126 @@ impl Game<'_> {
         let held_name = self.held().map(|s| {
             let k = format!("item.{}", s.item.replace(':', "."));
             let tr = horizon_client::lang::get(&k);
-            if tr.is_empty() || tr == k { s.item.to_string() } else { tr }
+            if tr.is_empty() || tr == k {
+                s.item.to_string()
+            } else {
+                tr
+            }
         });
 
-        batch.fill(atlas, 0.0, 0.0, batch.width, batch.height, rgba(0, 0, 0, 120));
-        batch.fill(atlas, rect[0] - 2.0, rect[1] - 2.0, rect[2] + 4.0, rect[3] + 4.0, rgba(72, 46, 98, 255));
-        batch.fill(atlas, rect[0], rect[1], rect[2], rect[3], rgba(34, 24, 48, 245));
+        batch.fill(
+            atlas,
+            0.0,
+            0.0,
+            batch.width,
+            batch.height,
+            rgba(0, 0, 0, 120),
+        );
+        batch.fill(
+            atlas,
+            rect[0] - 2.0,
+            rect[1] - 2.0,
+            rect[2] + 4.0,
+            rect[3] + 4.0,
+            rgba(72, 46, 98, 255),
+        );
+        batch.fill(
+            atlas,
+            rect[0],
+            rect[1],
+            rect[2],
+            rect[3],
+            rgba(34, 24, 48, 245),
+        );
 
         let title = horizon_client::lang::get("block.alexsmobs.transmutation_table");
-        batch.text(atlas, &title, rect[0] + 10.0, rect[1] + 8.0, rgba(226, 206, 255, 255), true);
+        batch.text(
+            atlas,
+            &title,
+            rect[0] + 10.0,
+            rect[1] + 8.0,
+            rgba(226, 206, 255, 255),
+            true,
+        );
 
         let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
-        let close_hov = super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect);
-        batch.fill(atlas, close_rect[0], close_rect[1], close_rect[2], close_rect[3], if close_hov { rgba(190, 60, 60, 255) } else { rgba(130, 48, 56, 255) });
-        batch.text(atlas, "X", close_rect[0] + 3.5, close_rect[1] + 2.5, rgba(255, 255, 255, 255), false);
+        let close_hov =
+            super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect);
+        batch.fill(
+            atlas,
+            close_rect[0],
+            close_rect[1],
+            close_rect[2],
+            close_rect[3],
+            if close_hov {
+                rgba(190, 60, 60, 255)
+            } else {
+                rgba(130, 48, 56, 255)
+            },
+        );
+        batch.text(
+            atlas,
+            "X",
+            close_rect[0] + 3.5,
+            close_rect[1] + 2.5,
+            rgba(255, 255, 255, 255),
+            false,
+        );
 
         if let Some(hn) = held_name {
-            batch.text(atlas, &format!("→ {hn}"), rect[0] + 10.0, rect[1] + 24.0, rgba(178, 232, 204, 255), false);
+            batch.text(
+                atlas,
+                &format!("→ {hn}"),
+                rect[0] + 10.0,
+                rect[1] + 24.0,
+                rgba(178, 232, 204, 255),
+                false,
+            );
         }
         for (i, offer_id) in offers.iter().enumerate() {
-            let row = [rect[0] + 10.0, rect[1] + 42.0 + i as f32 * 26.0, rect[2] - 20.0, 22.0];
-            let hov = super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row);
-            batch.fill(atlas, row[0], row[1], row[2], row[3], if hov { rgba(98, 66, 138, 255) } else { rgba(60, 42, 86, 255) });
+            let row = [
+                rect[0] + 10.0,
+                rect[1] + 42.0 + i as f32 * 26.0,
+                rect[2] - 20.0,
+                22.0,
+            ];
+            let hov =
+                super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row);
+            batch.fill(
+                atlas,
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                if hov {
+                    rgba(98, 66, 138, 255)
+                } else {
+                    rgba(60, 42, 86, 255)
+                },
+            );
             let k = format!("item.{}", offer_id.replace(':', "."));
             let tr = horizon_client::lang::get(&k);
-            let label = if tr.is_empty() || tr == k { (*offer_id).to_owned() } else { tr };
-            batch.text(atlas, &label, row[0] + 8.0, row[1] + 7.0, rgba(242, 236, 255, 255), false);
+            let label = if tr.is_empty() || tr == k {
+                (*offer_id).to_owned()
+            } else {
+                tr
+            };
+            batch.text(
+                atlas,
+                &label,
+                row[0] + 8.0,
+                row[1] + 7.0,
+                rgba(242, 236, 255, 255),
+                false,
+            );
         }
     }
 
     /// Handles mouse clicks in `MenuTransmutationTable`: transmutes held item into the selected offer.
-    pub(crate) fn try_click_alexsmobs_transmutation_ui(&mut self, batch: &horizon_client::hud::HudBatch) -> bool {
+    pub(crate) fn try_click_alexsmobs_transmutation_ui(
+        &mut self,
+        batch: &horizon_client::hud::HudBatch,
+    ) -> bool {
         let Some(pos) = self.alexs_mobs.transmutation_table_pos else {
             return false;
         };
@@ -1245,9 +1622,18 @@ impl Game<'_> {
         let seed = ((pos[0].wrapping_mul(31) ^ pos[2].wrapping_mul(17)) as usize)
             .wrapping_add((self.world.game_time.unsigned_abs() / 600) as usize);
         let offers = Self::transmutation_offers(seed);
-        let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.8, pos[2] as f64 + 0.5];
+        let at = [
+            pos[0] as f64 + 0.5,
+            pos[1] as f64 + 0.8,
+            pos[2] as f64 + 0.5,
+        ];
         for (i, offer_id) in offers.iter().enumerate() {
-            let row = [rect[0] + 10.0, rect[1] + 42.0 + i as f32 * 26.0, rect[2] - 20.0, 22.0];
+            let row = [
+                rect[0] + 10.0,
+                rect[1] + 42.0 + i as f32 * 26.0,
+                rect[2] - 20.0,
+                22.0,
+            ];
             if super::super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row) {
                 if self.held().is_some() || self.creative {
                     if !self.creative {

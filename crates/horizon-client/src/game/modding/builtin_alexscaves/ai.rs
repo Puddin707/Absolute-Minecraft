@@ -22,7 +22,7 @@ impl Game<'_> {
             usize,
         )> = Vec::new();
         let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
-        let mut summons: Vec<(&'static str, Vec3)> = Vec::new();
+        let summons: Vec<(&'static str, Vec3)> = Vec::new();
         let mut clear_irradiated = false;
         let mut sub_air_boost = false;
         let mut player_vel_push: Option<[f64; 3]> = None;
@@ -60,7 +60,7 @@ impl Game<'_> {
                 "alexscaves:teletor" => {
                     m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.12).sin() * 0.04;
                     if hostile_to_player && dist_sq < 256.0 && phase % 55 == 0 {
-                        m.anim.attack_anim = 0.8;
+                        m.swing_hand(false, 10);
                         player_hits.push((4.5, mp, "alexscaves:magnet", None));
                         particles.push((
                             ParticleType::Crit,
@@ -139,7 +139,7 @@ impl Game<'_> {
                         && dist_sq < 49.0
                         && phase % 60 == 0
                     {
-                        m.anim.attack_anim = 1.0;
+                        m.swing_hand(false, 10);
                         shockwaves.push((mp, 10.0, [0.85, 0.72, 0.42]));
                         shake_events.push((mp, 1.8));
                         sounds.push(("alexscaves:atlatitan_stomp", mp, 1.4, 0.85));
@@ -157,7 +157,7 @@ impl Game<'_> {
                         }
                     }
                     if hostile_to_player && dist_sq < 25.0 && phase % 35 == 0 {
-                        m.anim.attack_anim = 1.0;
+                        m.swing_hand(false, 10);
                         // `TremorsaurusEntity.shakePreyPos`: violent jaw shake impulse on prey
                         player_vel_push = Some([(dx / dist) * 0.35, 0.28, (dz / dist) * 0.35]);
                         player_hits.push((9.0, mp, "minecraft:mob_attack", None));
@@ -171,7 +171,7 @@ impl Game<'_> {
                         sounds.push(("alexscaves:luxtructosaurus_stomp", mp, 1.15, 0.95));
                     }
                     if hostile_to_player && dist_sq < 324.0 && phase % 90 == 0 {
-                        m.anim.attack_anim = 1.0;
+                        m.swing_hand(false, 10);
                         shockwaves.push((mp, 14.0, [1.0, 0.4, 0.08]));
                         shake_events.push((mp, 2.0));
                         particles.push((ParticleType::Flame, mp, 1.8, 30));
@@ -197,21 +197,21 @@ impl Game<'_> {
                         m.velocity.x += (dx / dist) * 0.48;
                         m.velocity.y = 0.32;
                         m.velocity.z += (dz / dist) * 0.48;
-                        m.anim.attack_anim = 0.8;
+                        m.swing_hand(false, 10);
                         sounds.push(("alexscaves:vallumraptor_attack", mp, 0.85, 1.05));
                     }
                 }
                 "alexscaves:grottoceratops" | "alexscaves:relicheirus" => {
                     if dist_sq < 36.0 && phase % 55 == 0 {
-                        m.anim.attack_anim = 0.7;
+                        let snd = if id == "alexscaves:grottoceratops" {
+                            "alexscaves:grottoceratops_attack"
+                        } else {
+                            "alexscaves:relicheirus_idle"
+                        };
+                        m.swing_hand(false, 10);
                         if hostile_to_player && m.ai.target.is_some() {
                             player_hits.push((7.0, mp, "minecraft:mob_attack", None));
                             shake_events.push((mp, 0.9));
-                            let snd = if id == "alexscaves:grottoceratops" {
-                                "alexscaves:grottoceratops_attack"
-                            } else {
-                                "alexscaves:relicheirus_idle"
-                            };
                             sounds.push((snd, mp, 1.0, 0.95));
                         }
                     }
@@ -251,7 +251,7 @@ impl Game<'_> {
                 }
                 "alexscaves:brainiac" => {
                     if hostile_to_player && dist_sq < 144.0 && phase % 65 == 0 {
-                        m.anim.attack_anim = 0.9;
+                        m.swing_hand(false, 10);
                         particles.push((
                             ParticleType::ItemSlime,
                             [player_pos.x, player_pos.y + 0.8, player_pos.z],
@@ -283,7 +283,7 @@ impl Game<'_> {
                         sounds.push(("alexscaves:tremorzilla_stomp", mp, 1.3, 0.9));
                     }
                     if hostile_to_player && dist_sq < 484.0 && phase % 100 == 0 {
-                        m.anim.attack_anim = 1.0;
+                        m.swing_hand(false, 10);
                         for step in 1..=10 {
                             let f = f64::from(step) / 10.0;
                             particles.push((
@@ -340,7 +340,7 @@ impl Game<'_> {
                         m.velocity.x += (dx / dist) * 0.65;
                         m.velocity.y += (dy / dist) * 0.4;
                         m.velocity.z += (dz / dist) * 0.65;
-                        m.anim.attack_anim = 0.9;
+                        m.swing_hand(false, 10);
                         sounds.push(("alexscaves:hullbreaker_attack", mp, 1.3, 0.95));
                         if dist_sq < 25.0 {
                             player_hits.push((10.0, mp, "minecraft:mob_attack", None));
@@ -358,14 +358,14 @@ impl Game<'_> {
                         && dist_sq < 144.0
                         && phase % 50 == 0
                     {
-                        m.velocity.x += (dx / dist) * 0.4;
-                        m.velocity.z += (dz / dist) * 0.4;
-                        m.anim.attack_anim = 0.8;
                         let snd = if id == "alexscaves:deep_one_knight" {
                             "alexscaves:deep_one_knight_attack"
                         } else {
                             "alexscaves:deep_one_attack"
                         };
+                        m.velocity.x += (dx / dist) * 0.4;
+                        m.velocity.z += (dz / dist) * 0.4;
+                        m.swing_hand(false, 10);
                         sounds.push((snd, mp, 0.95, 1.0));
                         if dist_sq < 20.0 {
                             player_hits.push((6.5, mp, "minecraft:mob_attack", None));
@@ -378,7 +378,7 @@ impl Game<'_> {
                         && dist_sq < 196.0
                         && phase % 65 == 0
                     {
-                        m.anim.attack_anim = 0.8;
+                        m.swing_hand(false, 10);
                         particles.push((
                             ParticleType::Bubble,
                             [player_pos.x, player_pos.y + 1.0, player_pos.z],
@@ -419,7 +419,7 @@ impl Game<'_> {
                         shake_events.push((mp, 1.2));
                     }
                     if hostile_to_player && dist_sq < 225.0 && phase % 80 == 0 {
-                        m.anim.attack_anim = 1.0;
+                        m.swing_hand(false, 10);
                         m.velocity.x += (dx / dist) * 0.55;
                         m.velocity.y = 0.45;
                         m.velocity.z += (dz / dist) * 0.55;
@@ -437,7 +437,7 @@ impl Game<'_> {
                 "alexscaves:underzealot" => {
                     // Forlorn cultist: dark chant particles, melee lunge & periodic Vesper summon
                     if hostile_to_player && dist_sq < 196.0 && phase % 70 == 0 {
-                        m.anim.attack_anim = 0.85;
+                        m.swing_hand(false, 10);
                         particles.push((ParticleType::Smoke, mp, 0.6, 12));
                         sounds.push(("alexscaves:underzealot_attack", mp, 0.95, 0.9));
                         if dist_sq < 16.0 {
@@ -467,7 +467,7 @@ impl Game<'_> {
                 }
                 "alexscaves:watcher" => {
                     if hostile_to_player && dist_sq < 225.0 && phase % 60 == 0 {
-                        m.anim.attack_anim = 0.8;
+                        m.swing_hand(false, 10);
                         player_hits.push((5.0, mp, "minecraft:magic", Some(("darkness", 100))));
                         sounds.push(("alexscaves:watcher_attack", mp, 0.95, 0.9));
                     }
@@ -478,7 +478,7 @@ impl Game<'_> {
                         m.velocity.x += (dx / dist) * 0.45;
                         m.velocity.y = 0.3;
                         m.velocity.z += (dz / dist) * 0.45;
-                        m.anim.attack_anim = 0.6;
+                        m.swing_hand(false, 10);
                         sounds.push(("alexscaves:corrodent_attack", mp, 0.85, 1.0));
                     }
                 }
@@ -490,7 +490,7 @@ impl Game<'_> {
                         m.velocity.x += (dx / dist) * 0.42;
                         m.velocity.y = 0.32;
                         m.velocity.z += (dz / dist) * 0.42;
-                        m.anim.attack_anim = 0.85;
+                        m.swing_hand(false, 10);
                         sounds.push(("alexscaves:gingerbread_man_attack", mp, 0.85, 1.1));
                         if dist_sq < 25.0 {
                             player_hits.push((4.0, mp, "minecraft:mob_attack", None));
@@ -499,7 +499,7 @@ impl Game<'_> {
                 }
                 "alexscaves:gummy_bear" => {
                     if hostile_to_player && dist_sq < 64.0 && phase % 48 == 0 {
-                        m.anim.attack_anim = 0.9;
+                        m.swing_hand(false, 10);
                         m.velocity.x += (dx / dist) * 0.38;
                         m.velocity.z += (dz / dist) * 0.38;
                         sounds.push(("alexscaves:gummy_bear_idle", mp, 0.95, 0.9));
@@ -513,7 +513,7 @@ impl Game<'_> {
                         m.velocity.x += (dx / dist) * 0.55;
                         m.velocity.y = 0.32;
                         m.velocity.z += (dz / dist) * 0.55;
-                        m.anim.attack_anim = 0.85;
+                        m.swing_hand(false, 10);
                         sounds.push(("alexscaves:caniac_swing", mp, 0.95, 1.0));
                     }
                 }
@@ -553,7 +553,7 @@ impl Game<'_> {
                 }
                 "alexscaves:licowitch" => {
                     if hostile_to_player && dist_sq < 196.0 && phase % 60 == 0 {
-                        m.anim.attack_anim = 0.8;
+                        m.swing_hand(false, 10);
                         particles.push((
                             ParticleType::Witch,
                             [player_pos.x, player_pos.y + 1.0, player_pos.z],
@@ -568,7 +568,7 @@ impl Game<'_> {
                     if hostile_to_player && dist_sq < 81.0 && phase % 40 == 0 {
                         m.velocity.x += (dx / dist) * 0.55;
                         m.velocity.z += (dz / dist) * 0.55;
-                        m.anim.attack_anim = 0.7;
+                        m.swing_hand(false, 10);
                         sounds.push(("alexscaves:candicorn_charge_start", mp, 0.95, 1.0));
                     }
                 }

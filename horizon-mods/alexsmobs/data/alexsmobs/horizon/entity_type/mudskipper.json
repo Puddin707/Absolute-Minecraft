@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:mudskipper_hurt",
-    "death": "alexsmobs:mudskipper_hurt"
+    "death": "alexsmobs:mudskipper_hurt",
+    "step": "alexsmobs:mudskipper_walk"
   }
 }

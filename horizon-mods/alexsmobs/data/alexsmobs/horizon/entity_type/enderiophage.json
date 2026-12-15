@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:enderiophage_hurt",
-    "death": "alexsmobs:enderiophage_hurt"
+    "death": "alexsmobs:enderiophage_hurt",
+    "step": "alexsmobs:enderiophage_walk"
   }
 }

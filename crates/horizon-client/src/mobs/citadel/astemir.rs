@@ -1367,8 +1367,14 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
         "falling_tree" | "diplorang" => return,
         other => other,
     };
-    let rel = format!("entity/{folder}/animation");
-    let Some(anims) = load_player_anims("dawnera", &rel, None) else {
+    let rel = if m.is_baby() {
+        format!("entity/{folder}/animation_baby")
+    } else {
+        format!("entity/{folder}/animation")
+    };
+    let Some(anims) = load_player_anims("dawnera", &rel, None)
+        .or_else(|| load_player_anims("dawnera", &format!("entity/{folder}/animation"), None))
+    else {
         return;
     };
     let age_sec = s.age / 20.0;
@@ -1446,8 +1452,9 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
         }
     }
 
-    // 2. Attack / roar overlay when swinging or attacking.
-    if m.anim.attack_anim > 0.01
+    // 2. Attack / roar overlay driven forward (`0.0 -> 1.0`) by `tick_swing` (`s.swing`).
+    let swing = s.swing.max(m.anim.attack_anim);
+    if swing > 0.01
         && let Some(atk) = pick(&[
             "animation.model.attack",
             "animation.model.attack1",
@@ -1456,11 +1463,11 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
         ])
     {
         let dur = if atk.length > 0.01 { atk.length } else { 0.6 };
-        let atk_t = (1.0 - m.anim.attack_anim.clamp(0.0, 1.0)) * dur;
+        let atk_t = swing.clamp(0.0, 1.0) * dur;
         apply_astemir_anim(atk, atk_t, 0.9, &ctx, p);
     }
 
-    // 3. Subtle natural head tracking toward player/target.
+    // 3. Subtle natural head & neck tracking toward player/target (`neck` and `neck1`/`neck2`).
     let hy = s.y_rot.clamp(-45.0, 45.0).to_radians();
     let hx = s.x_rot.clamp(-30.0, 30.0).to_radians();
     let head = p.get("head");
@@ -1469,6 +1476,12 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
     let neck = p.get("neck");
     neck[3] += hx * 0.25;
     neck[4] += hy * 0.25;
+    let neck1 = p.get("neck1");
+    neck1[3] += hx * 0.15;
+    neck1[4] += hy * 0.15;
+    let neck2 = p.get("neck2");
+    neck2[3] += hx * 0.15;
+    neck2[4] += hy * 0.15;
 }
 
 fn load_compiled_model_from_source_opt(

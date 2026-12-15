@@ -11,6 +11,7 @@
   "sounds": {
     "hurt": "alexsmobs:elephant_hurt",
     "ambient": "alexsmobs:elephant_idle",
-    "death": "alexsmobs:elephant_die"
+    "death": "alexsmobs:elephant_die",
+    "step": "alexsmobs:elephant_walk"
   }
 }

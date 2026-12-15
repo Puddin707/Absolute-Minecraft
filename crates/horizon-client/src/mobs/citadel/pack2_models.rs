@@ -5,114 +5,12 @@
 //! Shoebill, Skelewag, Snow Leopard, Straddler, Tasmanian Devil, Tiger,
 //! Tusklin, Warped Mosco).
 
-use super::{ModelAnimator, Poses, State, bob, face_target, rad, walk};
+use super::{ModelAnimator, Poses, State, rad};
 use crate::mobs::Mob;
 
 #[inline]
 fn anim_pair(m: &Mob) -> (i32, i32) {
     (m.extra.ints[0], m.extra.ints[1])
-}
-
-#[inline]
-fn animate_quadruped_limbs(
-    s: &State,
-    p: &mut Poses,
-    speed: f32,
-    degree: f32,
-    head_part: &'static str,
-) {
-    face_target(p, s.y_rot, s.x_rot, 1.0, &[head_part]);
-    walk(
-        p, "leg_left", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
-    );
-    walk(
-        p,
-        "leg_right",
-        speed,
-        degree,
-        true,
-        0.0,
-        0.0,
-        s.pos,
-        s.speed,
-    );
-    walk(p, "arm_left", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
-    walk(
-        p,
-        "arm_right",
-        speed,
-        degree,
-        false,
-        0.0,
-        0.0,
-        s.pos,
-        s.speed,
-    );
-    walk(
-        p, "left_leg", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
-    );
-    walk(
-        p,
-        "right_leg",
-        speed,
-        degree,
-        true,
-        0.0,
-        0.0,
-        s.pos,
-        s.speed,
-    );
-    walk(p, "left_arm", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
-    walk(
-        p,
-        "right_arm",
-        speed,
-        degree,
-        false,
-        0.0,
-        0.0,
-        s.pos,
-        s.speed,
-    );
-    walk(p, "leftLeg", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "rightLeg", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "leftArm", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
-    walk(
-        p, "rightArm", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
-    );
-}
-
-#[inline]
-fn animate_biped_limbs(s: &State, p: &mut Poses, speed: f32, degree: f32, head_part: &'static str) {
-    face_target(p, s.y_rot, s.x_rot, 1.0, &[head_part]);
-    walk(
-        p, "left_leg", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
-    );
-    walk(
-        p,
-        "right_leg",
-        speed,
-        degree,
-        true,
-        0.0,
-        0.0,
-        s.pos,
-        s.speed,
-    );
-    walk(
-        p, "leg_left", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
-    );
-    walk(
-        p,
-        "leg_right",
-        speed,
-        degree,
-        true,
-        0.0,
-        0.0,
-        s.pos,
-        s.speed,
-    );
 }
 
 pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
@@ -148,6 +46,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
         "alexsmobs:warped_mosco" => anim_warped_mosco(m, s, p),
         _ => return false,
     }
+    super::alexsmobs_anims::apply_java_anim(m, s, p);
     true
 }
 
@@ -186,7 +85,6 @@ fn anim_anteater(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.5, 0.6, "head");
 }
 
 fn anim_bison(m: &Mob, s: &State, p: &mut Poses) {
@@ -222,7 +120,6 @@ fn anim_bison(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.45, 0.55, "head");
 }
 
 fn anim_bunfungus(m: &Mob, s: &State, p: &mut Poses) {
@@ -261,7 +158,6 @@ fn anim_bunfungus(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_biped_limbs(s, p, 0.5, 0.65, "head");
 }
 
 fn anim_capuchin_monkey(m: &Mob, s: &State, p: &mut Poses) {
@@ -296,7 +192,6 @@ fn anim_capuchin_monkey(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.65, 0.75, "head");
 }
 
 fn anim_crocodile(m: &Mob, s: &State, p: &mut Poses) {
@@ -326,7 +221,6 @@ fn anim_crocodile(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.5, 0.5, "head");
 }
 
 fn anim_elephant(m: &Mob, s: &State, p: &mut Poses) {
@@ -385,7 +279,6 @@ fn anim_elephant(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.35, 0.45, "head");
 }
 
 fn anim_emu(m: &Mob, s: &State, p: &mut Poses) {
@@ -431,15 +324,11 @@ fn anim_emu(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_biped_limbs(s, p, 0.6, 0.7, "head");
 }
 
-fn anim_enderiophage(m: &Mob, s: &State, p: &mut Poses) {
+fn anim_enderiophage(m: &Mob, _s: &State, p: &mut Poses) {
     // `ModelEnderiophage.java`: `if (entity.isMissingEye()) eye.showModel = false`
     p.visible("eye", !m.extra.flag);
-    bob(p, "body", 0.12, 1.2, false, s.age, 1.0);
-    walk(p, "leg1", 0.5, 0.4, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "leg2", 0.5, 0.4, true, 0.0, 0.0, s.pos, s.speed);
 }
 
 fn anim_farseer(m: &Mob, s: &State, p: &mut Poses) {
@@ -453,8 +342,6 @@ fn anim_farseer(m: &Mob, s: &State, p: &mut Poses) {
         anim.set_static_keyframe(20);
         anim.reset_keyframe(15);
     }
-    bob(p, "body", 0.08, 1.5, false, s.age, 1.0);
-    face_target(p, s.y_rot, s.x_rot, 1.0, &["head"]);
 }
 
 fn anim_frilled_shark(m: &Mob, s: &State, p: &mut Poses) {
@@ -467,8 +354,6 @@ fn anim_frilled_shark(m: &Mob, s: &State, p: &mut Poses) {
         anim.end_keyframe();
         anim.reset_keyframe(11);
     }
-    walk(p, "tail1", 0.5, 0.35, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "tail2", 0.5, 0.45, false, 0.5, 0.0, s.pos, s.speed);
 }
 
 fn anim_froststalker(m: &Mob, s: &State, p: &mut Poses) {
@@ -514,7 +399,6 @@ fn anim_froststalker(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.55, 0.65, "head");
 }
 
 fn anim_gazelle(m: &Mob, s: &State, p: &mut Poses) {
@@ -546,7 +430,6 @@ fn anim_gazelle(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.6, 0.7, "head");
 }
 
 fn anim_gelada_monkey(m: &Mob, s: &State, p: &mut Poses) {
@@ -586,7 +469,6 @@ fn anim_gelada_monkey(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.55, 0.6, "head");
 }
 
 fn anim_gorilla(m: &Mob, s: &State, p: &mut Poses) {
@@ -626,16 +508,14 @@ fn anim_gorilla(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.45, 0.55, "head");
 }
 
-fn anim_guster(m: &Mob, s: &State, p: &mut Poses) {
+fn anim_guster(m: &Mob, _s: &State, p: &mut Poses) {
     // `ModelGuster.java`: `hideEyes()` / `showEyes()`
     let show_eyes = !m.extra.flag;
     p.visible("eyes", show_eyes);
     p.visible("eye_left", show_eyes);
     p.visible("eye_right", show_eyes);
-    p.get("tornadomid")[4] += (s.age * 0.5).sin() * 0.35;
 }
 
 fn anim_kangaroo(m: &Mob, s: &State, p: &mut Poses) {
@@ -674,7 +554,6 @@ fn anim_kangaroo(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_biped_limbs(s, p, 0.55, 0.65, "head");
 }
 
 fn anim_moose(m: &Mob, s: &State, p: &mut Poses) {
@@ -698,7 +577,6 @@ fn anim_moose(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.45, 0.5, "head");
 }
 
 fn anim_orca(m: &Mob, s: &State, p: &mut Poses) {
@@ -721,18 +599,15 @@ fn anim_orca(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    walk(p, "tail1", 0.4, 0.3, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "tail2", 0.4, 0.35, false, 0.4, 0.0, s.pos, s.speed);
 }
 
-fn anim_potoo(m: &Mob, s: &State, p: &mut Poses) {
+fn anim_potoo(m: &Mob, _s: &State, p: &mut Poses) {
     // `ModelPotoo.java`: `if (entity.isSleeping())` hide eyes & pupils
     let awake = !m.extra.flag;
     p.visible("right_eye", awake);
     p.visible("right_pupil", awake);
     p.visible("left_eye", awake);
     p.visible("left_pupil", awake);
-    face_target(p, s.y_rot, s.x_rot, 1.0, &["head"]);
 }
 
 fn anim_rhinoceros(m: &Mob, s: &State, p: &mut Poses) {
@@ -776,7 +651,6 @@ fn anim_rhinoceros(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.4, 0.5, "head");
 }
 
 fn anim_sea_bear(m: &Mob, s: &State, p: &mut Poses) {
@@ -800,7 +674,6 @@ fn anim_sea_bear(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    bob(p, "body", 0.1, 0.8, false, s.age, 1.0);
 }
 
 fn anim_shoebill(m: &Mob, s: &State, p: &mut Poses) {
@@ -834,7 +707,6 @@ fn anim_shoebill(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_biped_limbs(s, p, 0.55, 0.6, "head");
 }
 
 fn anim_skelewag(m: &Mob, s: &State, p: &mut Poses) {
@@ -860,7 +732,6 @@ fn anim_skelewag(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    walk(p, "tail", 0.5, 0.35, false, 0.0, 0.0, s.pos, s.speed);
 }
 
 fn anim_snow_leopard(m: &Mob, s: &State, p: &mut Poses) {
@@ -885,7 +756,6 @@ fn anim_snow_leopard(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.55, 0.65, "head");
 }
 
 fn anim_straddler(m: &Mob, s: &State, p: &mut Poses) {
@@ -901,7 +771,6 @@ fn anim_straddler(m: &Mob, s: &State, p: &mut Poses) {
         anim.end_keyframe();
         anim.reset_keyframe(10);
     }
-    animate_biped_limbs(s, p, 0.45, 0.55, "head");
 }
 
 fn anim_tasmanian_devil(m: &Mob, s: &State, p: &mut Poses) {
@@ -926,7 +795,6 @@ fn anim_tasmanian_devil(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.6, 0.65, "head");
 }
 
 fn anim_tiger(m: &Mob, s: &State, p: &mut Poses) {
@@ -966,7 +834,6 @@ fn anim_tiger(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.55, 0.65, "head");
 }
 
 fn anim_tusklin(m: &Mob, s: &State, p: &mut Poses) {
@@ -1014,7 +881,6 @@ fn anim_tusklin(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_quadruped_limbs(s, p, 0.5, 0.6, "head");
 }
 
 fn anim_warped_mosco(m: &Mob, s: &State, p: &mut Poses) {
@@ -1061,5 +927,4 @@ fn anim_warped_mosco(m: &Mob, s: &State, p: &mut Poses) {
         }
         _ => {}
     }
-    animate_biped_limbs(s, p, 0.45, 0.55, "head");
 }

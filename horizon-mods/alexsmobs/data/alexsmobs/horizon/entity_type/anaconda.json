@@ -8,6 +8,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:anaconda_hurt",
-    "death": "alexsmobs:anaconda_hurt"
+    "death": "alexsmobs:anaconda_hurt",
+    "step": "alexsmobs:anaconda_slither"
   }
 }

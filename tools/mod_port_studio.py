@@ -5563,7 +5563,11 @@ def scan_mod_paths(
             facts_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "java_entity_facts.rs"
             facts_txt = facts_rs.read_text("utf-8", errors="replace") if facts_rs.is_file() else ""
             edir = hmod_dir / "data" / ns / "horizon" / "entity_type"
-            attr_bad, sound_bad, dim_bad, fire_bad = [], [], [], []
+            attr_bad, sound_bad, dim_bad, fire_bad, scale_bad = [], [], [], [], []
+            render_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "render.rs"
+            render_txt = render_rs.read_text("utf-8", errors="replace") if render_rs.is_file() else ""
+            scale_wired = "java_entity_facts::java_render_scale" in render_txt
+            scale_section = facts_txt.split("java_render_scale", 1)[-1] if "java_render_scale" in facts_txt else ""
             for name, fact in sorted(jf.items()):
                 ef = edir / f"{name}.json"
                 if not ef.is_file():
@@ -5577,7 +5581,7 @@ def scan_mod_paths(
                     if k in allowed and abs(float(have.get(k, -9999.0)) - float(v)) > 1e-6:
                         attr_bad.append(f"{name}.{k}: java={v} horizon={have.get(k)}")
                 hs = doc.get("sounds") or {}
-                for slot in ("ambient", "hurt", "death"):
+                for slot in ("ambient", "hurt", "death", "step"):
                     js = (fact.get("sounds") or {}).get(slot)
                     if js and hs.get(slot) != js:
                         sound_bad.append(f"{name}.{slot}: java={js} horizon={hs.get(slot)}")
@@ -5590,11 +5594,16 @@ def scan_mod_paths(
                     dim_bad.append(f"{eid}: java sized({fact['width']}, {fact['height']}, eye={j_eye})")
                 if fact.get("fire_immune") and f'"{eid}"' not in facts_txt.split("java_fire_immune", 1)[-1]:
                     fire_bad.append(eid)
+                if fact.get("render_scale") is not None:
+                    sm = re.search(rf'"{re.escape(eid)}" => ([\d.]+)', scale_section)
+                    if not scale_wired or not sm or abs(float(sm.group(1)) - float(fact["render_scale"])) > 1e-4:
+                        scale_bad.append(f"{eid}: java={fact['render_scale']}")
             for cid, bad, title, java_desc in (
                 ("parity:entity_attributes", attr_bad, "Chỉ số mob (máu/sát thương/tốc độ/giáp)", "`createAttributes()` / config mob trong jar"),
-                ("parity:entity_sounds", sound_bad, "Âm thanh mob (ambient/hurt/death)", "`getAmbientSound/getHurtSound/getDeathSound` trong jar"),
+                ("parity:entity_sounds", sound_bad, "Âm thanh mob (ambient/hurt/death/step)", "`getAmbientSound/getHurtSound/getDeathSound/playStepSound` trong jar"),
                 ("parity:entity_hitbox", dim_bad, "Hitbox & tầm mắt mob (`sized` + `getStandingEyeHeight`)", "`sized(w, h)` & `getStandingEyeHeight()` trong Java"),
                 ("parity:entity_fire_immune", fire_bad, "Miễn nhiễm lửa (`fireImmune()`)", "`.fireImmune()` trong registry Java"),
+                ("parity:entity_render_scale", scale_bad, "Tỷ lệ kích thước render mob (`Renderer.scale`)", "`PoseStack.scale(s, s, s)` trong `*Renderer` Java"),
             ):
                 checks.append(CheckItem(
                     id=f"{cid}:{ns}",
@@ -5685,6 +5694,39 @@ def scan_mod_paths(
                         detail="; ".join(f"{k} ({len(set(v))} mob)" for k, v in sorted(ai_unp.items())[:16]),
                         suggestion="Port goal đặc thù vào Horizon rồi map trong `tools/studio/gen_java_ai.py`; không tự bịa hành vi.",
                     ))
+                # 1:1 Java `setupAnim()` procedural Citadel animations parity
+                try:
+                    from studio import gen_citadel_anims as studio_ca  # noqa: E402
+                    fresh_anim, anim_mobs, anim_calls = studio_ca.generate_cached(ns)
+                except Exception as exc:  # pragma: no cover
+                    fresh_anim, anim_mobs, anim_calls = None, 0, 0
+                    print(f"  [studio] gen_citadel_anims({ns}) lỗi: {exc}")
+                if fresh_anim is not None:
+                    anim_out = studio_ca.OUT_PATHS[ns]
+                    cur_anim = anim_out.read_text("utf-8", errors="replace") if anim_out.is_file() else ""
+                    stale_anim = cur_anim.replace("\r\n", "\n") != fresh_anim.replace("\r\n", "\n")
+                    if ns == "alexscaves":
+                        w_txt = ac_models_rs.read_text("utf-8", errors="replace") if ac_models_rs.is_file() else ""
+                        wired_anim = "alexscaves_anims::apply_java_anim" in w_txt
+                    else:
+                        p2_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack2_models.rs"
+                        p3_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack3_models.rs"
+                        wired_anim = (
+                            p2_rs.is_file() and "alexsmobs_anims::apply_java_anim" in p2_rs.read_text("utf-8", errors="replace")
+                            and p3_rs.is_file() and "alexsmobs_anims::apply_java_anim" in p3_rs.read_text("utf-8", errors="replace")
+                        )
+                    checks.append(CheckItem(
+                        id=f"parity:citadel_anims:{ns}",
+                        category="render_models",
+                        status="fail" if (stale_anim or not wired_anim) else "pass",
+                        title=(f"[1:1 Java] Animation Citadel {ns} khớp `setupAnim()` gốc ({anim_mobs} mob, {anim_calls} lệnh)"
+                               if not (stale_anim or not wired_anim) else
+                               f"[1:1 Java] Animation Citadel {ns} lệch `setupAnim()` Java (file sinh cũ hoặc chưa nối)!"),
+                        java_val=f"{anim_mobs} `*Model.setupAnim` ({anim_calls} walk/swing/flap/bob/chain/progress)",
+                        rust_val=("Khớp" if not stale_anim else f"{anim_out.name} cũ") + ("" if wired_anim else ", chưa gọi apply_java_anim"),
+                        detail="",
+                        suggestion=f"Chạy `python tools/studio/gen_citadel_anims.py {ns}` và gọi `apply_java_anim` trong `setup_anim`.",
+                    ))
             # Spawns added for entities the Java mod never lists in its biome spawners
             if ns == "alexscaves":
                 spawn_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "modding" / "builtin_alexscaves" / "java_spawners.rs"
@@ -5739,6 +5781,57 @@ def scan_mod_paths(
                         detail="; ".join(f"{k} ({len(set(v))} mob)" for k, v in sorted(de_unported.items())),
                         suggestion="Port goal đó vào `crates/horizon-client/src/mobs/goals.rs` rồi map trong gen_dawnera_ai.py; không thay bằng goal khác.",
                     ))
+                # Dawn Era baby models/animations (`geo_baby.json` / `animation_baby.json`) & age scaling parity
+                de_baby_mobs = sorted(
+                    p.parent.name for p in (hmod_dir / "assets" / "dawnera" / "geo" / "entity").glob("*/geo_baby.json")
+                ) if (hmod_dir / "assets" / "dawnera" / "geo" / "entity").is_dir() else []
+                cit_txt = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace")
+                ast_txt = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "astemir.rs").read_text("utf-8", errors="replace")
+                baby_missing = [m for m in de_baby_mobs if f'"dawnera:{m}_baby#main"' not in cit_txt]
+                if "animation_baby" not in ast_txt:
+                    baby_missing.append("astemir.rs:animation_baby")
+                if "geo_baby" not in cit_txt:
+                    baby_missing.append("citadel.rs:geo_baby")
+                checks.append(CheckItem(
+                    id="parity:dawnera_baby_models",
+                    category="render_models",
+                    status="fail" if baby_missing else "pass",
+                    title=(f"[1:1 Java] Model & animation con non Dawn Era khớp 100% ({len(de_baby_mobs)} loài)"
+                           if not baby_missing else
+                           f"[1:1 Java] Thiếu nối model/animation con non cho {len(baby_missing)} loài Dawn Era!"),
+                    java_val=f"{len(de_baby_mobs)} `geo_baby.json` + `animation_baby.json` + `TDELivingRenderer.setupScale`",
+                    rust_val="Khớp 100%" if not baby_missing else ", ".join(baby_missing[:8]),
+                    detail=", ".join(baby_missing),
+                    suggestion="Nối `dawnera:<mob>_baby#main` -> `geo_baby` trong `citadel.rs` và `animation_baby` trong `astemir.rs`.",
+                ))
+            # Check no mod code writes `.anim.attack_anim = <num>` directly (wiped by tick_swing) or plays attack backwards
+            if ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad"):
+                bad_atk = []
+                mod_src_globs = {
+                    "alexscaves": ["crates/horizon-client/src/game/modding/builtin_alexscaves*.rs", "crates/horizon-client/src/game/modding/builtin_alexscaves/*.rs"],
+                    "alexsmobs": ["crates/horizon-client/src/game/modding/builtin_alexs_mobs*.rs", "crates/horizon-client/src/game/modding/builtin_alexs_mobs/*.rs"],
+                    "dawnera": ["crates/horizon-client/src/game/modding/builtin_dawnera*.rs", "crates/horizon-client/src/mobs/citadel/astemir.rs"],
+                    "ec_ad": ["crates/horizon-client/src/game/modding/builtin_archies_dinosaurs*.rs"],
+                }
+                for pat in mod_src_globs.get(ns, []):
+                    for fp in sorted(REPO_ROOT.glob(pat)):
+                        ftxt = fp.read_text("utf-8", errors="replace")
+                        if re.search(r"\.anim\.attack_anim\s*=\s*[0-9.]+\s*;", ftxt):
+                            bad_atk.append(f"{fp.name}: gán thẳng attack_anim (bị tick_swing xoá)")
+                        if re.search(r"1\.0\s*-\s*m\.anim\.attack_anim", ftxt):
+                            bad_atk.append(f"{fp.name}: phát attack_anim ngược (1.0 - attack_anim)")
+                checks.append(CheckItem(
+                    id=f"parity:attack_anim_direction:{ns}",
+                    category="render_models",
+                    status="fail" if bad_atk else "pass",
+                    title=("[1:1 Java] Animation đánh/tấn công chạy xuôi qua `swing_hand()` (không bị tua ngược/xoá)"
+                           if not bad_atk else
+                           f"[1:1 Java] Phát hiện {len(bad_atk)} lỗi animation đánh bị tua ngược hoặc bị tick_swing xoá!"),
+                    java_val="`LivingEntity.swing()` tiến `0.0 -> 1.0`",
+                    rust_val="Khớp" if not bad_atk else f"{len(bad_atk)} file lỗi",
+                    detail="; ".join(bad_atk),
+                    suggestion="Dùng `m.swing_hand(false, 10)` thay cho gán thẳng `m.anim.attack_anim`, và đánh giá animation xuôi theo `s.swing`.",
+                ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

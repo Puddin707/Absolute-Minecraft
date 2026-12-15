@@ -14,6 +14,7 @@
   "sounds": {
     "hurt": "alexsmobs:rhinoceros_hurt",
     "ambient": "alexsmobs:rhinoceros_idle",
-    "death": "alexsmobs:rhinoceros_hurt"
+    "death": "alexsmobs:rhinoceros_hurt",
+    "step": "alexsmobs:elephant_walk"
   }
 }

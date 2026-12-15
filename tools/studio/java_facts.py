@@ -214,11 +214,34 @@ def bytecode_entity_facts(cp: str, cls: str, ns: str, height: float = 1.0):
     return attrs, sounds, eye
 
 
+def _extract_ac_render_scales(cp: str) -> dict[str, float]:
+    """Extract constant uniform `PoseStack.scale(s, s, s)` overrides from AC `*Renderer.class`."""
+    rdir = Path(cp) / "com/github/alexmodguy/alexscaves/client/render/entity"
+    out: dict[str, float] = {}
+    if not rdir.is_dir():
+        return out
+    for p in sorted(rdir.glob("*Renderer.class")):
+        cls = "com.github.alexmodguy.alexscaves.client.render.entity." + p.stem
+        meths = split_methods(javap(cp, cls))
+        for sig, body in meths.items():
+            if not re.search(r"void\s+scale\(", sig) or "m_85841_" not in body:
+                continue
+            fls = [floats_in(l) for l in body.splitlines()]
+            fls = [x for x in fls if x is not None]
+            # Uniform constant scale(s, s, s): first three floats equal and != 1.0
+            if len(fls) >= 3 and abs(fls[0] - fls[1]) < 1e-5 and abs(fls[0] - fls[2]) < 1e-5 and abs(fls[0] - 1.0) > 1e-4:
+                key = re.sub(r"Renderer$", "", p.stem)
+                snake = re.sub(r"(?<!^)(?=[A-Z])", "_", key).lower()
+                out[snake] = round(fls[0], 5)
+    return out
+
+
 def extract_alexscaves():
     cp = str(ROOT / ".local/alexs-caves-java/extracted")
     reg = "com.github.alexmodguy.alexscaves.server.entity.ACEntityRegistry"
     text = javap(cp, reg)
     field_types = class_fields_types(text)
+    rscales = _extract_ac_render_scales(cp)
     out = {}
     for sig, body in split_methods(text).items():
         if "m_20712_" not in body:
@@ -248,6 +271,8 @@ def extract_alexscaves():
             fact["eye_height"] = eye if eye is not None else round(fact["height"] * 0.85, 4)
         else:
             fact["eye_height"] = round(fact["height"] * 0.85, 4)
+        if name in rscales:
+            fact["render_scale"] = rscales[name]
     return out
 
 
@@ -324,7 +349,7 @@ def extract_alexsmobs():
             if am.group(1) in ATTR_NAME:
                 attrs.setdefault(ATTR_NAME[am.group(1)], float(am.group(2)))
         sounds = {}
-        for meth, slot in (("getAmbientSound", "ambient"), ("getHurtSound", "hurt"), ("getDeathSound", "death")):
+        for meth, slot in (("getAmbientSound", "ambient"), ("getHurtSound", "hurt"), ("getDeathSound", "death"), ("playStepSound", "step")):
             mm = re.search(meth + r"\([^)]*\)\s*\{(.*?)\n    \}", t, re.S)
             if mm:
                 cands = ["alexsmobs:" + sound_fields[f] for f in re.findall(r"AMSoundRegistry\.(\w+)\.get\(\)", mm.group(1)) if f in sound_fields]
@@ -355,10 +380,36 @@ def extract_alexsmobs():
                 eye = pe
         return attrs, sounds, eye
 
+    # Extract constant uniform `matrixStackIn.scale(s, s, s)` from `Render*.java::scale()`
+    rscales: dict[str, float] = {}
+    rdir = src / "client/render"
+    if rdir.is_dir():
+        for rp in sorted(rdir.glob("Render*.java")):
+            rt = re.sub(r"//.*", "", re.sub(r"/\*.*?\*/", "", rp.read_text("utf-8", errors="replace"), flags=re.S))
+            sm = re.search(r"void\s+scale\s*\([^)]*\)\s*\{([^}]+)\}", rt)
+            if not sm:
+                continue
+            body = sm.group(1)
+            # Skip conditional scales (`if (isTusked())`, `if (isBaby())`)
+            if "if" in body and "isPassenger" not in body:
+                continue
+            # Match constant uniform `scale(0.9F, 0.9F, 0.9F)` or `scale(0.9F * ..., ...)`
+            cm = re.search(r"\.scale\(\s*([\d.]+)[fF]?\s*(?:\*[^,]+)?,\s*([\d.]+)[fF]?\s*(?:\*[^,]+)?,\s*([\d.]+)[fF]?\s*(?:\*[^)]+)?\)", body)
+            if cm:
+                s0, s1, s2 = float(cm.group(1)), float(cm.group(2)), float(cm.group(3))
+                if abs(s0 - s1) < 1e-5 and abs(s0 - s2) < 1e-5 and abs(s0 - 1.0) > 1e-4:
+                    key = re.sub(r"^Render", "", rp.stem)
+                    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", key).lower()
+                    if snake == "murmur_body":
+                        snake = "murmur"
+                    rscales[snake] = round(s0, 5)
+
     for name, fact in out.items():
         a, s, eye = facts_for(fact["class"], fact["height"])
         fact["attributes"], fact["sounds"] = a, s
         fact["eye_height"] = eye if eye is not None else round(fact["height"] * 0.85, 4)
+        if name in rscales:
+            fact["render_scale"] = rscales[name]
     return out
 
 
@@ -382,19 +433,19 @@ def get_entity_facts(ns: str) -> dict | None:
     if cache.is_file():
         try:
             data = json.loads(cache.read_text("utf-8"))
-            if data.get("_stamp") == stamp and data.get("_v") == 2:
+            if data.get("_stamp") == stamp and data.get("_v") == 3:
                 return data["facts"]
         except Exception:
             pass
     facts = spec[1]()
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"_stamp": stamp, "_v": 2, "facts": facts}), "utf-8")
+    cache.write_text(json.dumps({"_stamp": stamp, "_v": 3, "facts": facts}), "utf-8")
     return facts
 
 
 def write_java_entity_facts_rs(data: dict[str, dict]) -> Path:
-    """Emit `crates/horizon-client/src/mobs/citadel/java_entity_facts.rs` with 1:1 width/height/eye/fire."""
-    dims_rows, fire_rows = [], []
+    """Emit `crates/horizon-client/src/mobs/citadel/java_entity_facts.rs` with 1:1 width/height/eye/fire/scale."""
+    dims_rows, fire_rows, scale_rows = [], [], []
     for ns in ("alexscaves", "alexsmobs", "dawnera"):
         for name, fact in sorted((data.get(ns) or {}).items()):
             eid = f"{ns}:{name}"
@@ -403,9 +454,12 @@ def write_java_entity_facts_rs(data: dict[str, dict]) -> Path:
             dims_rows.append(f'        "{eid}" => ({w!r}, {h!r}, {eye!r}),')
             if fact.get("fire_immune"):
                 fire_rows.append(f'            "{eid}"')
+            if fact.get("render_scale") is not None:
+                sc = float(fact["render_scale"])
+                scale_rows.append(f'        "{eid}" => {sc!r},')
     lines = [
         "//! GENERATED by Mod Port Studio (`tools/studio/java_facts.py`) directly from the original",
-        "//! Java mod jars/sources (`EntityType.Builder.sized`, `getStandingEyeHeight`, `fireImmune`).",
+        "//! Java mod jars/sources (`EntityType.Builder.sized`, `getStandingEyeHeight`, `fireImmune`, `Renderer.scale`).",
         "//! Do not hand-edit.",
         "",
         "/// Adult `(width, height, eye_height)` from the original Java mod registry & overrides.",
@@ -422,6 +476,14 @@ def write_java_entity_facts_rs(data: dict[str, dict]) -> Path:
         "        id,",
         "        " + "\n            | ".join(fire_rows),
         "    )",
+        "}",
+        "",
+        "/// Constant uniform `PoseStack.scale(s, s, s)` from the original Java Renderer's `scale()`.",
+        "pub fn java_render_scale(id: &str) -> Option<f32> {",
+        "    Some(match id {",
+        *scale_rows,
+        "        _ => return None,",
+        "    })",
         "}",
         "",
     ]

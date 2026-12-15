@@ -17723,6 +17723,9 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
 }
 
 pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
+    if super::alexscaves_anims::apply_java_anim(m, s, p) {
+        return;
+    }
     let _st = anim_progress(m);
     let walk_sp = s.speed;
     let walk_pos = s.pos;
