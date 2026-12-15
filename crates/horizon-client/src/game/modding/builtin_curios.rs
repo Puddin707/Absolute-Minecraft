@@ -1014,6 +1014,7 @@ impl Game<'_> {
             self.draw_field_guide_ui(batch);
             self.draw_dawnera_dino_inventory(batch);
             self.draw_alexsmobs_transmutation_ui(batch);
+            self.draw_alexscaves_spelunkery_ui(batch);
             return;
         };
 
@@ -1407,9 +1408,13 @@ impl Game<'_> {
         self.draw_field_guide_ui(batch);
         self.draw_dawnera_dino_inventory(batch);
         self.draw_alexsmobs_transmutation_ui(batch);
+        self.draw_alexscaves_spelunkery_ui(batch);
     }
 
     pub(crate) fn try_click_curios(&mut self, batch: &HudBatch, right_click: bool) -> bool {
+        if self.try_click_alexscaves_spelunkery_ui(batch) {
+            return true;
+        }
         if self.try_click_alexsmobs_transmutation_ui(batch) {
             return true;
         }

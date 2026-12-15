@@ -1637,8 +1637,17 @@ impl Game<'_> {
         }
         if !nested && !lines.is_empty() {
             // Localized `.desc` hover tooltips for Alex's Mobs (`ItemModArmor`, `ItemModFishBucket`,
-            // `AlexMobsJEIPlugin`) and Alex's Caves items/armors/tablets.
+            // `AlexMobsJEIPlugin`, `ServerEvents`, `a_m_itemstack`) and Alex's Caves items/armors/tablets.
             if let Some(rest) = stack.item.strip_prefix("alexsmobs:") {
+                if let Some(species) = rest.strip_suffix("_bucket") {
+                    let mob_key = format!("entity.alexsmobs.{species}");
+                    if let Some(species_name) = translate(&mob_key)
+                        && !species_name.is_empty()
+                        && species_name != mob_key
+                    {
+                        push(&mut lines, species_name, rgba(170, 210, 255, 255));
+                    }
+                }
                 let desc_key = format!("item.alexsmobs.{rest}.desc");
                 if let Some(text) = translate(&desc_key)
                     && !text.is_empty()

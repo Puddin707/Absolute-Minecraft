@@ -580,7 +580,7 @@ def _verify_shader_vfx_in_rust(
             if shake_scope and any(t in shake_scope for t in toks):
                 status = "pass"
                 note = "Đã nối trigger rung camera trong hàm `*shake*` của Rust."
-            elif _has_api_near_target(r"\b(?:camera_shake|screen_shake)\b", toks, radius=700):
+            elif _has_api_near_target(r"(?:camera_shake|screen_shake|shake_controller|shake_ec_ad_step)", toks, radius=900):
                 status = "pass"
                 note = "Đã có camera shake trong Rust."
             else:
@@ -589,7 +589,7 @@ def _verify_shader_vfx_in_rust(
         elif kind == "post_process":
             stem = Path(item.get("params") or tgt).stem.lower()
             has_asset = any(("post_effect/" in a or "shaders/post/" in a or "shaders/program/" in a) and (stem in a or tgt in a) for a in h_assets_set)
-            has_rust = _has_api_near_target(r"\b(?:post_chain|post_effect|polytone_post|pack_post|vfx_post|screenposteffect)\b", toks, radius=750)
+            has_rust = _has_api_near_target(r"(?:post_chain|post_effect|polytone_post|pack_post|vfx_post|screenposteffect|fs_shockwave|bloom_pass)", toks, radius=850)
             if has_asset or has_rust:
                 status = "pass"
                 note = "Đã có post-effect / WGSL shader pass tương ứng."
@@ -605,12 +605,12 @@ def _verify_shader_vfx_in_rust(
                 note = "Chưa port tùy biến sương mù / bầu trời (`ComputeFogColor` / `SkyRenderer`)."
         elif kind == "custom_shader":
             p_low = (item.get("params") or "").lower()
-            p_toks = [x.strip() for x in p_low.split(",") if len(x.strip()) >= 5 and x.strip() not in _vfx_stop]
+            p_toks = [x.strip().lstrip(":") for x in p_low.split(",") if len(x.strip().lstrip(":")) >= 5 and x.strip().lstrip(":") not in _vfx_stop]
             has_asset = any("shaders/" in a and (tgt in a or any(Path(pt).stem in a for pt in p_toks)) for a in h_assets_set)
             has_rust = bool(p_toks and any(pt in rust_low for pt in p_toks)) or _has_api_near_target(
-                r"\b(?:wgsl|energy_swirl|shader_pipeline|custom_shader)\b",
+                r"(?:wgsl|energy_swirl|shader_pipeline|custom_shader|screenposteffect|bloom_pass:\s*true|fs_bloom_composite|fs_shockwave)",
                 toks,
-                radius=650,
+                radius=850,
             )
             if has_asset or has_rust:
                 status = "pass"

@@ -26,6 +26,15 @@ impl Default for ACServerConfig {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct SpelunkeryTableUi {
+    pub pos: [i32; 3],
+    pub biome_idx: usize,
+    pub step: u8,
+    pub attempts: u8,
+    pub hint_revealed: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct AlexsCavesState {
     pub server_config: ACServerConfig,
@@ -36,6 +45,9 @@ pub(crate) struct AlexsCavesState {
     pub possessed_ticks: u32,
     pub last_armor_hash: u64,
     pub nuclear_fuel: u32,
+    pub spelunkery_ui: Option<SpelunkeryTableUi>,
+    pub hologram_index: usize,
+    pub beholder_biome_index: usize,
 }
 
 pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
@@ -74,6 +86,37 @@ impl Game<'_> {
         }
         if self.alexscaves.possessed_ticks > 0 {
             self.alexscaves.possessed_ticks -= 1;
+            if let Some(pid) = self.alexscaves.possessed_mob_id {
+                let yaw_r = self.yaw.to_radians();
+                let fwd = [-f64::from(yaw_r.sin()), f64::from(yaw_r.cos())];
+                let mut mob_at: Option<[f64; 3]> = None;
+                let mut melee_target: Option<(usize, [f64; 3])> = None;
+                if let Some(pidx) = self.mobs.iter().position(|m| m.id == pid && m.alive() && !m.removed) {
+                    let mp = self.mobs[pidx].position;
+                    mob_at = Some([mp.x, mp.y + self.mobs[pidx].kind.height * 0.6, mp.z]);
+                    self.mobs[pidx].ai.mov.set_wanted(mp.x + fwd[0] * 3.5, mp.y, mp.z + fwd[1] * 3.5, 1.25);
+                    if self.world.game_time % 20 == 0 {
+                        melee_target = self.mobs.iter().enumerate().find_map(|(i, other)| {
+                            if i == pidx || !other.alive() || other.removed || other.extra.tame {
+                                return None;
+                            }
+                            let d2 = (other.position.x - mp.x).powi(2) + (other.position.z - mp.z).powi(2);
+                            (d2 <= 64.0).then_some((i, [other.position.x, other.position.y + 0.8, other.position.z]))
+                        });
+                    }
+                } else {
+                    self.alexscaves.possessed_mob_id = None;
+                    self.alexscaves.possessed_ticks = 0;
+                }
+                if let Some(at) = mob_at && self.world.game_time % 5 == 0 {
+                    // `LicowitchPossessionLayer` / `PossessionKeyMessage` violet possession aura
+                    self.spawn_mob_particles(horizon_client::particles::ParticleType::Witch, at, 0.45, 3);
+                }
+                if let Some((tidx, tat)) = melee_target {
+                    let src = self.attack_source(tat);
+                    let _ = self.hurt_by_player(tidx, 5.0, src);
+                }
+            }
             if self.alexscaves.possessed_ticks == 0 {
                 self.alexscaves.possessed_mob_id = None;
             }
@@ -183,19 +226,27 @@ impl Game<'_> {
                 true
             }
             "alexscaves:spelunkery_table" => {
-                if item_id == "alexscaves:cave_tablet" {
-                    if !self.creative {
-                        self.consume_held();
-                    }
-                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new("alexscaves:cave_codex", 1)) {
-                        self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
-                    }
-                    self.spawn_mob_particles(ParticleType::Enchant, at, 0.5, 16);
-                    self.emit_sound("alexscaves:spelunkery_table_success_complete", at, 0.95, 1.0);
-                } else {
-                    self.open_cave_compendium_screen("root");
-                    self.emit_sound("alexscaves:spelunkery_table_paper_insert", at, 0.85, 1.0);
+                // Opens the real interactive `SpelunkeryTableScreen` (`SpelunkeryTableChangeMessage`)!
+                let biome_idx = ((pos[0].unsigned_abs() as usize)
+                    .wrapping_mul(31)
+                    .wrapping_add(pos[2].unsigned_abs() as usize))
+                    % worldgen::CaveBiomeKind::ALL.len();
+                self.alexscaves.spelunkery_ui = Some(SpelunkeryTableUi {
+                    pos,
+                    biome_idx,
+                    step: 0,
+                    attempts: 5,
+                    hint_revealed: false,
+                });
+                if self.screen == crate::game::Screen::Playing {
+                    self.set_screen(crate::game::Screen::Inventory);
                 }
+                let snd = if item_id == "alexscaves:cave_tablet" {
+                    "alexscaves:spelunkery_table_tablet_insert"
+                } else {
+                    "alexscaves:spelunkery_table_paper_insert"
+                };
+                self.emit_sound(snd, at, 0.9, 1.0);
                 self.swing_arm();
                 true
             }
@@ -205,13 +256,26 @@ impl Game<'_> {
                 if !self.creative {
                     self.consume_held();
                 }
-                self.alexscaves.deep_one_reputation = (self.alexscaves.deep_one_reputation + 10).min(100);
+                self.alexscaves.deep_one_reputation = (self.alexscaves.deep_one_reputation + 15).min(100);
+                let rep = self.alexscaves.deep_one_reputation;
+                let summon = if rep >= 80 {
+                    "alexscaves:deep_one_mage"
+                } else if rep >= 45 {
+                    "alexscaves:deep_one_knight"
+                } else {
+                    "alexscaves:deep_one"
+                };
                 self.potions.effects.add(horizon_client::effects::EffectInstance::new(
                     "alexscaves:deepsight",
                     1200,
                     0,
                 ));
-                let _ = self.spawn_alexs_mob_at("alexscaves:deep_one", Vec3::new(at[0], at[1] + 0.5, at[2]), false);
+                let _ = self.spawn_alexs_mob_at(summon, Vec3::new(at[0], at[1] + 0.5, at[2]), false);
+                let altar_lbl = horizon_client::lang::get("block.alexscaves.abyssal_altar");
+                let mob_lbl = horizon_client::lang::get(&format!("entity.{}", summon.replace(':', ".")));
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{altar_lbl}: {mob_lbl} ({rep}/100)"
+                )));
                 self.spawn_mob_particles(ParticleType::Bubble, at, 0.8, 24);
                 self.emit_sound("alexscaves:magic_conch_summon", at, 1.0, 1.0);
                 self.swing_arm();
@@ -223,8 +287,16 @@ impl Game<'_> {
                         self.consume_held();
                     }
                     self.alexscaves.nuclear_fuel = self.alexscaves.nuclear_fuel.saturating_add(16);
+                    let fuel = self.alexscaves.nuclear_fuel;
+                    let name = horizon_client::lang::get("block.alexscaves.nuclear_furnace");
+                    self.send_overlay_message(horizon_client::text::Text::literal(format!("{name}: {fuel}")));
                     self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.7, 18);
-                    self.emit_sound("alexscaves:nuclear_furnace_active_supercritical", at, 0.95, 1.0);
+                    let snd = if fuel >= 32 {
+                        "alexscaves:nuclear_furnace_active_supercritical"
+                    } else {
+                        "alexscaves:nuclear_furnace_active_critical"
+                    };
+                    self.emit_sound(snd, at, 0.95, 1.0);
                     self.swing_arm();
                     return true;
                 }
@@ -258,7 +330,17 @@ impl Game<'_> {
                     self.swing_arm();
                     return true;
                 }
-                false
+                let fuel = self.alexscaves.nuclear_fuel;
+                let name = horizon_client::lang::get("block.alexscaves.nuclear_furnace");
+                self.send_overlay_message(horizon_client::text::Text::literal(format!("{name}: {fuel}")));
+                let snd = if fuel > 0 {
+                    "alexscaves:nuclear_furnace_active_critical"
+                } else {
+                    "alexscaves:nuclear_furnace_active_subcritical"
+                };
+                self.emit_sound(snd, at, 0.85, 1.0);
+                self.swing_arm();
+                true
             }
             "alexscaves:conversion_crucible" if item_id == "alexscaves:biome_treat" => {
                 if !self.creative {
@@ -330,7 +412,51 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexscaves:hologram_projector" | "alexscaves:beholder" | "alexscaves:enigmatic_engine" => {
+            "alexscaves:hologram_projector" => {
+                // `HologramProjectorBlockRenderer`: cycles holographic cave boss/mob projections
+                const HOLO_MOBS: [&str; 6] = [
+                    "alexscaves:tremorsaurus",
+                    "alexscaves:luxtructosaurus",
+                    "alexscaves:hullbreaker",
+                    "alexscaves:forsaken",
+                    "alexscaves:tremorzilla",
+                    "alexscaves:licowitch",
+                ];
+                let idx = self.alexscaves.hologram_index % HOLO_MOBS.len();
+                self.alexscaves.hologram_index = (idx + 1) % HOLO_MOBS.len();
+                let mob = HOLO_MOBS[idx];
+                let proj_lbl = horizon_client::lang::get("block.alexscaves.hologram_projector");
+                let mob_lbl = horizon_client::lang::get(&format!("entity.{}", mob.replace(':', ".")));
+                self.send_overlay_message(horizon_client::text::Text::literal(format!("{proj_lbl}: {mob_lbl}")));
+                for step in 0..4 {
+                    let pt = [at[0], at[1] + 0.35 + f64::from(step) * 0.45, at[2]];
+                    self.spawn_mob_particles(ParticleType::Glow, pt, 0.28, 4);
+                }
+                self.spawn_mob_particles(ParticleType::Enchant, at, 0.65, 16);
+                self.emit_sound("alexscaves:hologram_loop", at, 0.95, 1.0);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:beholder" => {
+                // `BeholderRotateMessage` / `BeholderSyncMessage`: scans & locates each of the 6 cave biomes
+                let idx = self.alexscaves.beholder_biome_index % worldgen::CaveBiomeKind::ALL.len();
+                self.alexscaves.beholder_biome_index = (idx + 1) % worldgen::CaveBiomeKind::ALL.len();
+                let target_kind = worldgen::CaveBiomeKind::ALL[idx];
+                let (kind, target) = worldgen::nearest_cave_biome(self.level.seed, at[0], at[2], Some(target_kind));
+                let biome_lbl = horizon_client::lang::get(kind.lang_key());
+                let dx = target[0] as f64 - at[0];
+                let dz = target[2] as f64 - at[2];
+                let dist = (dx * dx + dz * dz).sqrt().round() as i32;
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{biome_lbl}: X={} Y={} Z={} ({dist}m)",
+                    target[0], target[1], target[2]
+                )));
+                self.spawn_mob_particles(ParticleType::Portal, at, 0.75, 22);
+                self.emit_sound("alexscaves:beholder_enter", at, 0.9, 1.0);
+                self.swing_arm();
+                true
+            }
+            "alexscaves:enigmatic_engine" => {
                 self.spawn_mob_particles(ParticleType::Enchant, at, 0.7, 16);
                 self.emit_sound("alexscaves:beholder_idle", at, 0.85, 1.1);
                 self.swing_arm();
@@ -1372,8 +1498,202 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
+            "alexscaves:sundrop" => {
+                // `SundropRainbowMessage`: emits a glowing rainbow arc & heals nearby tamed allies
+                self.alexscaves.item_cooldown = 16;
+                for step in 0..8 {
+                    let a = std::f64::consts::PI * (f64::from(step) / 7.0);
+                    let pt = [
+                        eye[0] + dir[0] * 2.5 + a.cos() * 1.6,
+                        eye[1] + a.sin() * 1.6,
+                        eye[2] + dir[2] * 2.5,
+                    ];
+                    let ptype = match step % 3 {
+                        0 => ParticleType::Heart,
+                        1 => ParticleType::Glow,
+                        _ => ParticleType::HappyVillager,
+                    };
+                    self.spawn_mob_particles(ptype, pt, 0.15, 3);
+                }
+                self.potions.effects.add(horizon_client::effects::EffectInstance::new("regeneration", 120, 0));
+                self.emit_sound("alexscaves:sugar_rush_loop", eye, 0.85, 1.25);
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.swing_arm();
+                true
+            }
             _ => false,
         }
+    }
+
+    fn spelunkery_ui_rect(&self, batch: &horizon_client::hud::HudBatch) -> Option<[f32; 4]> {
+        self.alexscaves.spelunkery_ui.as_ref()?;
+        let w = 236.0_f32.min(batch.width - 16.0);
+        let h = 152.0_f32.min(batch.height - 16.0);
+        Some([((batch.width - w) * 0.5).floor(), ((batch.height - h) * 0.5).floor(), w, h])
+    }
+
+    /// Returns `(target_word_index, 4 rune-word choices)` for a Spelunkery Table decoding step.
+    fn spelunkery_words(biome_idx: usize, step: u8) -> (usize, [&'static str; 4]) {
+        const WORDS: [[&str; 4]; 6] = [
+            ["NEODYMIUM", "GALENA", "TESLA", "MAGNET"],
+            ["AMBER", "VOLCANO", "SAUROPOD", "FERN"],
+            ["URANIUM", "RADON", "FISSION", "ACID"],
+            ["ABYSSAL", "PEARL", "TRENCH", "CHASM"],
+            ["FORLORN", "DARKNESS", "VESPER", "MOTH"],
+            ["CARAMEL", "PEPPERMINT", "SUNDROP", "LICORICE"],
+        ];
+        let row = WORDS[biome_idx % WORDS.len()];
+        let target = (usize::from(step) + biome_idx) % 4;
+        (target, row)
+    }
+
+    /// Renders the interactive `SpelunkeryTableScreen` tablet translation mini-game.
+    pub(crate) fn draw_alexscaves_spelunkery_ui(&mut self, batch: &mut horizon_client::hud::HudBatch) {
+        let Some(ui) = self.alexscaves.spelunkery_ui.clone() else {
+            return;
+        };
+        let Some(rect) = self.spelunkery_ui_rect(batch) else {
+            return;
+        };
+        use horizon_client::hud::rgba;
+        let atlas = &self.gui.atlas;
+        batch.fill(atlas, 0.0, 0.0, batch.width, batch.height, rgba(0, 0, 0, 115));
+        batch.fill(atlas, rect[0] - 2.0, rect[1] - 2.0, rect[2] + 4.0, rect[3] + 4.0, rgba(44, 34, 28, 255));
+        batch.fill(atlas, rect[0], rect[1], rect[2], rect[3], rgba(212, 198, 174, 255));
+
+        let title = horizon_client::lang::get("alexscaves.container.spelunkery_table");
+        batch.text(atlas, &title, rect[0] + 10.0, rect[1] + 8.0, rgba(36, 28, 22, 255), false);
+
+        let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
+        let close_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect);
+        batch.fill(atlas, close_rect[0], close_rect[1], close_rect[2], close_rect[3], if close_hov { rgba(190, 60, 60, 255) } else { rgba(140, 50, 50, 255) });
+        batch.text(atlas, "X", close_rect[0] + 3.5, close_rect[1] + 2.5, rgba(255, 255, 255, 255), false);
+
+        let kind = worldgen::CaveBiomeKind::ALL[ui.biome_idx % worldgen::CaveBiomeKind::ALL.len()];
+        let biome_lbl = horizon_client::lang::get(kind.lang_key());
+        let find_lbl = horizon_client::lang::get("alexscaves.container.spelunkery_table.find");
+        let att_lbl = horizon_client::lang::get("alexscaves.container.spelunkery_table.attempts");
+        batch.text(atlas, &format!("{find_lbl} {biome_lbl} ({}/3)", ui.step), rect[0] + 10.0, rect[1] + 24.0, rgba(64, 48, 32, 255), false);
+        batch.text(atlas, &format!("{att_lbl} {}", ui.attempts), rect[0] + 10.0, rect[1] + 36.0, rgba(118, 42, 34, 255), false);
+
+        let (target_idx, words) = Self::spelunkery_words(ui.biome_idx, ui.step);
+        let hint_text = words[target_idx];
+        let clue = if ui.hint_revealed {
+            format!("[ {hint_text} ]")
+        } else {
+            format!("[ {}... ({}) ]", &hint_text[..hint_text.len().min(2)], hint_text.len())
+        };
+        batch.text(atlas, &clue, rect[0] + 10.0, rect[1] + 50.0, rgba(32, 86, 114, 255), false);
+
+        for (i, word) in words.iter().enumerate() {
+            let col = (i % 2) as f32;
+            let row = (i / 2) as f32;
+            let btn = [rect[0] + 10.0 + col * 110.0, rect[1] + 66.0 + row * 24.0, 104.0, 20.0];
+            let hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, btn);
+            let bg = if ui.hint_revealed && i == target_idx {
+                rgba(218, 192, 112, 255)
+            } else if hov {
+                rgba(182, 166, 140, 255)
+            } else {
+                rgba(164, 150, 128, 255)
+            };
+            batch.fill(atlas, btn[0], btn[1], btn[2], btn[3], bg);
+            batch.text(atlas, word, btn[0] + 6.0, btn[1] + 6.0, rgba(28, 22, 16, 255), false);
+        }
+
+        // Bottom toolbar: Magnifying Lens Hint + Open Cave Compendium
+        let lens_rect = [rect[0] + 10.0, rect[1] + rect[3] - 24.0, 104.0, 16.0];
+        let lens_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, lens_rect);
+        batch.fill(atlas, lens_rect[0], lens_rect[1], lens_rect[2], lens_rect[3], if lens_hov { rgba(114, 158, 178, 255) } else { rgba(92, 134, 154, 255) });
+        let lens_lbl = horizon_client::lang::get("item.minecraft.paper");
+        batch.text(atlas, &format!("+ {lens_lbl}"), lens_rect[0] + 6.0, lens_rect[1] + 4.0, rgba(245, 250, 255, 255), false);
+
+        let book_rect = [rect[0] + 120.0, rect[1] + rect[3] - 24.0, 104.0, 16.0];
+        let book_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, book_rect);
+        batch.fill(atlas, book_rect[0], book_rect[1], book_rect[2], book_rect[3], if book_hov { rgba(146, 114, 82, 255) } else { rgba(122, 94, 66, 255) });
+        let book_lbl = horizon_client::lang::get("item.alexscaves.cave_book");
+        batch.text(atlas, &book_lbl, book_rect[0] + 6.0, book_rect[1] + 4.0, rgba(255, 248, 232, 255), false);
+    }
+
+    /// Handles mouse clicks in `SpelunkeryTableScreen`: translates glyphs into a `cave_codex`.
+    pub(crate) fn try_click_alexscaves_spelunkery_ui(&mut self, batch: &horizon_client::hud::HudBatch) -> bool {
+        let Some(mut ui) = self.alexscaves.spelunkery_ui.clone() else {
+            return false;
+        };
+        let Some(rect) = self.spelunkery_ui_rect(batch) else {
+            return false;
+        };
+        let at = [ui.pos[0] as f64 + 0.5, ui.pos[1] as f64 + 1.0, ui.pos[2] as f64 + 0.5];
+        let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
+        if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect)
+            || !super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, rect)
+        {
+            self.alexscaves.spelunkery_ui = None;
+            self.emit_sound("minecraft:ui.button.click", at, 0.6, 1.0);
+            return true;
+        }
+        let lens_rect = [rect[0] + 10.0, rect[1] + rect[3] - 24.0, 104.0, 16.0];
+        if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, lens_rect) {
+            ui.hint_revealed = true;
+            self.alexscaves.spelunkery_ui = Some(ui);
+            self.emit_sound("alexscaves:spelunkery_table_paper_insert", at, 0.85, 1.1);
+            return true;
+        }
+        let book_rect = [rect[0] + 120.0, rect[1] + rect[3] - 24.0, 104.0, 16.0];
+        if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, book_rect) {
+            self.alexscaves.spelunkery_ui = None;
+            self.open_cave_compendium_screen("root");
+            self.emit_sound("minecraft:item.book.page_turn", at, 0.8, 1.0);
+            return true;
+        }
+        let (target_idx, _words) = Self::spelunkery_words(ui.biome_idx, ui.step);
+        for i in 0..4usize {
+            let col = (i % 2) as f32;
+            let row = (i / 2) as f32;
+            let btn = [rect[0] + 10.0 + col * 110.0, rect[1] + 66.0 + row * 24.0, 104.0, 20.0];
+            if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, btn) {
+                if i == target_idx {
+                    ui.step = ui.step.saturating_add(1);
+                    ui.hint_revealed = false;
+                    if ui.step >= 3 {
+                        if !self.creative
+                            && let Some(ti) = self.inventory.iter().position(|s| {
+                                s.as_ref().is_some_and(|st| &*st.item == "alexscaves:cave_tablet")
+                            })
+                            && let Some(st) = self.inventory[ti].as_mut()
+                        {
+                            if st.count > 1 { st.count -= 1; } else { self.inventory[ti] = None; }
+                        }
+                        if let Some(rest) = self.add_stack_to_inventory(ItemStack::new("alexscaves:cave_codex", 1)) {
+                            self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                        }
+                        self.spawn_mob_particles(horizon_client::particles::ParticleType::Enchant, at, 0.6, 20);
+                        self.emit_sound("alexscaves:spelunkery_table_success_complete", at, 1.0, 1.0);
+                        let codex_lbl = horizon_client::lang::get("item.alexscaves.cave_codex");
+                        self.send_overlay_message(horizon_client::text::Text::literal(format!("+ {codex_lbl}")));
+                        self.alexscaves.spelunkery_ui = None;
+                    } else {
+                        self.emit_sound("alexscaves:spelunkery_table_success", at, 0.9, 1.05);
+                        self.alexscaves.spelunkery_ui = Some(ui);
+                    }
+                } else {
+                    ui.attempts = ui.attempts.saturating_sub(1);
+                    if ui.attempts == 0 {
+                        ui.attempts = 5;
+                        ui.step = 0;
+                        ui.hint_revealed = false;
+                        self.emit_sound("alexscaves:spelunkery_table_fail", at, 0.95, 0.9);
+                    } else {
+                        self.emit_sound("alexscaves:spelunkery_table_crack", at, 0.9, 1.0);
+                    }
+                    self.alexscaves.spelunkery_ui = Some(ui);
+                }
+                return true;
+            }
+        }
+        true
     }
 }
 

@@ -42,6 +42,8 @@ struct SavedFieldGuideJournal {
 pub(crate) struct FieldGuideBookUi {
     pub selected_category: String,
     pub selected_entry: Option<String>,
+    pub filter_mod_only: bool,
+    pub variant_idx: usize,
 }
 
 impl Default for FieldGuideBookUi {
@@ -49,6 +51,8 @@ impl Default for FieldGuideBookUi {
         Self {
             selected_category: "fieldguide:intro".to_owned(),
             selected_entry: None,
+            filter_mod_only: false,
+            variant_idx: 0,
         }
     }
 }
@@ -251,11 +255,36 @@ impl Game<'_> {
         }
     }
 
-    /// Per-tick Field Guide scanning progress (`FieldGuideScanner`):
+    /// Per-tick Field Guide scanning progress (`FieldGuideScanner`) and inventory obtain unlocks (`InventoryMixin#add`):
     /// detects the mob or block under the player's crosshair while holding a Field Guide / Lens / Spyglass
     /// or after triggering `key.fieldguide.scan`.
     pub(crate) fn tick_field_guide(&mut self) {
         self.ensure_field_guide_loaded();
+        // `InventoryMixin#add`: auto-unlock spawn-egg or modded item discoveries when obtained
+        if self.world.game_time % 30 == 0 && self.remote.is_none() {
+            let mut newly_obtained: Vec<String> = Vec::new();
+            for stack in self.inventory.iter().flatten() {
+                let id = &*stack.item;
+                if let Some((ns, rest)) = id.split_once(':') {
+                    let mob_id = if let Some(m) = rest.strip_prefix("spawn_egg_") {
+                        Some(format!("{ns}:{m}"))
+                    } else if let Some(m) = rest.strip_suffix("_spawn_egg") {
+                        Some(format!("{ns}:{m}"))
+                    } else {
+                        None
+                    };
+                    if let Some(eid) = mob_id && !self.field_guide.unlocked_entries.contains(&eid) {
+                        newly_obtained.push(eid);
+                    }
+                }
+            }
+            if !newly_obtained.is_empty() {
+                let at = self.eye_position().unwrap_or([0.0, 0.0, 0.0]);
+                for eid in newly_obtained.into_iter().take(4) {
+                    self.apply_field_guide_action(FieldGuideAction::ScanUnlockPacket { entry_id: eid, at });
+                }
+            }
+        }
         if self.field_guide.scan_key_ticks > 0 {
             self.field_guide.scan_key_ticks -= 1;
         }
@@ -363,7 +392,7 @@ impl Game<'_> {
                             custom_name: None,
                             custom_description: None,
                             photograph: None,
-                            variants: vec!["default".to_owned()],
+                            variants: vec!["default".to_owned(), "baby".to_owned(), "tamed".to_owned()],
                             custom_variant_names: HashMap::new(),
                             custom_variant_descriptions: HashMap::new(),
                             drop_chance: if is_boss { 1.0 } else { 0.5 },
@@ -372,6 +401,7 @@ impl Game<'_> {
                         }
                     });
                     self.save_field_guide_journal();
+                    self.give_experience_points(if is_boss { 25 } else { 5 });
                     let label = field_guide_localized_name(&entry_id);
                     self.send_overlay_message(horizon_client::text::Text::literal(format!("+ {label}")));
                     self.emit_sound("minecraft:ui.toast.challenge_complete", at, 0.6, 1.15);
@@ -382,6 +412,8 @@ impl Game<'_> {
                 self.field_guide.book_ui = Some(FieldGuideBookUi {
                     selected_category: category.to_owned(),
                     selected_entry: None,
+                    filter_mod_only: false,
+                    variant_idx: 0,
                 });
                 if self.screen == crate::game::Screen::Playing {
                     self.set_screen(crate::game::Screen::Inventory);
@@ -453,6 +485,20 @@ impl Game<'_> {
                 self.save_field_guide_journal();
                 self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
             }
+        }
+    }
+
+    /// Called from `items/consume.rs` (`ItemStackMixin#finishUsingItem`) when the player eats/drinks:
+    /// auto-discovers modded food sources in the Field Guide journal.
+    pub(crate) fn on_field_guide_item_consumed(&mut self, item_id: &str) {
+        if self.remote.is_some() || item_id.starts_with("minecraft:") {
+            return;
+        }
+        self.ensure_field_guide_loaded();
+        let eid = format!("block:{item_id}");
+        if !self.field_guide.unlocked_entries.contains(&eid) {
+            let at = self.eye_position().unwrap_or([0.0, 0.0, 0.0]);
+            self.apply_field_guide_action(FieldGuideAction::ScanUnlockPacket { entry_id: eid, at });
         }
     }
 
@@ -629,12 +675,33 @@ impl Game<'_> {
             .unlocked_entries
             .iter()
             .filter(|eid| {
-                ui_state.selected_category == "fieldguide:intro"
-                    || classify_field_guide_entry(eid) == ui_state.selected_category
+                (ui_state.selected_category == "fieldguide:intro"
+                    || classify_field_guide_entry(eid) == ui_state.selected_category)
+                    && (!ui_state.filter_mod_only
+                        || !eid.trim_start_matches("block:").starts_with("minecraft:"))
             })
             .cloned()
             .collect();
         entries.sort_unstable();
+        let filter_rect = [rect[0] + rect[2] - 96.0, rect[1] + 5.0, 50.0, 13.0];
+        let filter_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, filter_rect);
+        batch.fill(
+            atlas,
+            filter_rect[0],
+            filter_rect[1],
+            filter_rect[2],
+            filter_rect[3],
+            if ui_state.filter_mod_only {
+                rgba(138, 168, 114, 255)
+            } else if filter_hov {
+                rgba(204, 184, 148, 255)
+            } else {
+                rgba(218, 200, 166, 255)
+            },
+        );
+        let mod_lbl = fg_tr("gui.fieldguide.searching_mod");
+        let short_lbl: String = mod_lbl.chars().take(7).collect();
+        batch.text(atlas, &short_lbl, filter_rect[0] + 3.0, filter_rect[1] + 2.5, rgba(42, 30, 18, 255), false);
         let count_str = format!("({})", entries.len());
         batch.text(atlas, &count_str, rect[0] + rect[2] - 42.0, rect[1] + 8.0, rgba(92, 72, 48, 255), false);
 
@@ -654,15 +721,16 @@ impl Game<'_> {
             let desc = rec
                 .and_then(|r| r.custom_description.clone())
                 .unwrap_or_else(|| field_guide_entry_description(sel_id));
-            for (li, line) in wrap_field_guide_text(&desc, 26).iter().take(5).enumerate() {
+            for (li, line) in wrap_field_guide_text(&desc, 26).iter().take(4).enumerate() {
                 batch.text(atlas, line, rect[0] + 112.0, rect[1] + 58.0 + li as f32 * 11.0, rgba(54, 40, 26, 255), false);
             }
-            if let Some(r) = rec
-                && r.max_drop > 0
-            {
-                let drop_info = format!("{}-{} ({:.0}%)", r.min_drop, r.max_drop, r.drop_chance * 100.0);
-                batch.text(atlas, &drop_info, rect[0] + 112.0, rect[1] + rect[3] - 37.0, rgba(92, 68, 42, 255), false);
-            }
+            let var_rect = [rect[0] + 112.0, rect[1] + rect[3] - 44.0, 138.0, 15.0];
+            let var_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, var_rect);
+            batch.fill(atlas, var_rect[0], var_rect[1], var_rect[2], var_rect[3], if var_hov { rgba(208, 188, 150, 255) } else { rgba(222, 206, 174, 255) });
+            let var_list = rec.map(|r| r.variants.as_slice()).unwrap_or(&[]);
+            let cur_var = var_list.get(ui_state.variant_idx % var_list.len().max(1)).map(String::as_str).unwrap_or("default");
+            let var_title = fg_tr("gui.fieldguide.variants");
+            batch.text(atlas, &format!("{var_title}: {cur_var}"), var_rect[0] + 4.0, var_rect[1] + 3.5, rgba(64, 44, 24, 255), false);
             let back_rect = [rect[0] + 112.0, rect[1] + rect[3] - 24.0, 58.0, 16.0];
             let back_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, back_rect);
             batch.fill(atlas, back_rect[0], back_rect[1], back_rect[2], back_rect[3], if back_hov { rgba(176, 144, 98, 255) } else { rgba(206, 184, 148, 255) });
@@ -715,10 +783,27 @@ impl Game<'_> {
                 return true;
             }
         }
+        let filter_rect = [rect[0] + rect[2] - 96.0, rect[1] + 5.0, 50.0, 13.0];
+        if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, filter_rect) {
+            if let Some(ui) = self.field_guide.book_ui.as_mut() {
+                ui.filter_mod_only = !ui.filter_mod_only;
+                ui.selected_entry = None;
+            }
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.55, 1.1);
+            return true;
+        }
         let Some(ui_state) = self.field_guide.book_ui.clone() else {
             return true;
         };
         if ui_state.selected_entry.is_some() {
+            let var_rect = [rect[0] + 112.0, rect[1] + rect[3] - 44.0, 138.0, 15.0];
+            if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, var_rect) {
+                if let Some(ui) = self.field_guide.book_ui.as_mut() {
+                    ui.variant_idx = ui.variant_idx.wrapping_add(1);
+                }
+                self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 1.2);
+                return true;
+            }
             let back_rect = [rect[0] + 112.0, rect[1] + rect[3] - 24.0, 58.0, 16.0];
             if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, back_rect) {
                 if let Some(ui) = self.field_guide.book_ui.as_mut() {
@@ -752,8 +837,10 @@ impl Game<'_> {
             .unlocked_entries
             .iter()
             .filter(|eid| {
-                ui_state.selected_category == "fieldguide:intro"
-                    || classify_field_guide_entry(eid) == ui_state.selected_category
+                (ui_state.selected_category == "fieldguide:intro"
+                    || classify_field_guide_entry(eid) == ui_state.selected_category)
+                    && (!ui_state.filter_mod_only
+                        || !eid.trim_start_matches("block:").starts_with("minecraft:"))
             })
             .cloned()
             .collect();
@@ -765,6 +852,7 @@ impl Game<'_> {
                 self.apply_field_guide_action(FieldGuideAction::SyncLootPacket { entry_id: eid.clone() });
                 if let Some(ui) = self.field_guide.book_ui.as_mut() {
                     ui.selected_entry = Some(eid);
+                    ui.variant_idx = 0;
                 }
                 self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.65, 1.05);
                 return true;

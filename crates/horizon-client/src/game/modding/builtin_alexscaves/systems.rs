@@ -199,4 +199,34 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             }
         }
     }
+
+    // 4. Subterranean Cave Biome Ambience & Atmospheric Particles across all 6 Alex's Caves biomes
+    if game.dim == crate::game::Dim::Overworld
+        && let Some((kind, blend)) = super::worldgen::cave_biome_at_pos(game.level.seed, at)
+        && blend > 0.2
+    {
+        if gt % 180 == 0 {
+            let amb = match kind {
+                super::worldgen::CaveBiomeKind::MagneticCaves => "alexscaves:magnetic_caves_ambience_additions",
+                super::worldgen::CaveBiomeKind::PrimordialCaves => "alexscaves:primordial_caves_ambience_additions",
+                super::worldgen::CaveBiomeKind::ToxicCaves => "alexscaves:toxic_caves_ambience_additions",
+                super::worldgen::CaveBiomeKind::AbyssalChasm => "alexscaves:abyssal_chasm_ambience_additions",
+                super::worldgen::CaveBiomeKind::ForlornHollows => "alexscaves:forlorn_hollows_ambience_additions",
+                super::worldgen::CaveBiomeKind::CandyCavity => "alexscaves:candy_cavity_ambience_additions",
+            };
+            game.emit_sound(amb, at, 0.55 * blend, 1.0);
+        }
+        if gt % 28 == 0 {
+            use horizon_client::particles::ParticleType;
+            let ptype = match kind {
+                super::worldgen::CaveBiomeKind::MagneticCaves => ParticleType::Crit,
+                super::worldgen::CaveBiomeKind::PrimordialCaves => ParticleType::Flame,
+                super::worldgen::CaveBiomeKind::ToxicCaves => ParticleType::HappyVillager,
+                super::worldgen::CaveBiomeKind::AbyssalChasm => ParticleType::Bubble,
+                super::worldgen::CaveBiomeKind::ForlornHollows => ParticleType::Smoke,
+                super::worldgen::CaveBiomeKind::CandyCavity => ParticleType::Heart,
+            };
+            game.spawn_mob_particles(ptype, [at[0], at[1] + 1.2, at[2]], 3.5, 3);
+        }
+    }
 }

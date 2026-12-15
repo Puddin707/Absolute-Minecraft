@@ -329,6 +329,7 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
     let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
     let mut player_buffs: Vec<(&'static str, i32)> = Vec::new();
     let mut player_launch_y: Option<f64> = None;
+    let mut mungus_spread: Vec<[i32; 3]> = Vec::new();
 
     for m in &mut game.mobs {
         if !m.alive() || m.removed || !m.kind.id.starts_with("alexsmobs:") {
@@ -495,9 +496,17 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                 }
             }
             "alexsmobs:mungus" => {
+                // `MessageMungusBiomeChange`: converts grass/dirt underfoot into mushroom mycelium + spore burst
                 if dist_sq < 81.0 && phase % 110 == 0 {
                     sounds.push(("alexsmobs:mungus_laser_grow", mp, 0.75, 1.0));
                     particles.push((ParticleType::Mycelium, mp, 0.8, 14));
+                    if m.on_ground {
+                        mungus_spread.push([
+                            m.position.x.floor() as i32,
+                            (m.position.y - 0.5).floor() as i32,
+                            m.position.z.floor() as i32,
+                        ]);
+                    }
                 }
             }
             "alexsmobs:cosmic_cod" => {
@@ -615,6 +624,31 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             game.potions.effects.add(EffectInstance::new(ename, dur, 0));
         }
     }
+    if !mungus_spread.is_empty()
+        && let Some(myc) = game.pack.assets.registry.default_state("minecraft:mycelium")
+    {
+        let mut to_set = Vec::new();
+        {
+            let facts = game.res.facts();
+            for p in mungus_spread {
+                let bn = &*facts.get(game.world.block(p[0], p[1], p[2])).name;
+                if matches!(bn, "minecraft:grass_block" | "minecraft:dirt" | "minecraft:coarse_dirt") {
+                    to_set.push(p);
+                }
+            }
+        }
+        for p in to_set {
+            game.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    horizon_core::position::BlockPos::new(p[0], p[1], p[2]),
+                    myc,
+                    3,
+                );
+            });
+        }
+    }
 }
 
 /// Right-click interaction for Pack 2–4 Alex's Mobs: water/lava bucket pickup, taming, feeding, and riding!
@@ -694,9 +728,59 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
             game.mobs[index].extra.tame = true;
             game.mobs[index].extra.owner = Some(owner);
             game.mobs[index].ai.target = None;
+            if kind_id == "alexsmobs:kangaroo" {
+                // `MessageKangarooEat`
+                game.mobs[index].extra.ints[0] = 1;
+                game.mobs[index].extra.ints[1] = 0;
+            }
         }
         game.spawn_mob_particles(ParticleType::Heart, pos, 0.6, 8);
         game.emit_sound("minecraft:entity.generic.eat", pos, 0.9, 1.0);
+        game.swing_arm();
+        return true;
+    }
+
+    // 2b. Tamed Kangaroo combat equipment (`MessageKangarooInventorySync` / `LayerKangarooArmor`)
+    if kind_id == "alexsmobs:kangaroo" && game.mobs[index].extra.tame && !item_id.is_empty() {
+        let weapon_tier = if item_id.ends_with("_sword") || item_id.ends_with("_axe") {
+            if item_id.contains("netherite") { 4 } else if item_id.contains("diamond") { 3 } else if item_id.contains("iron") { 2 } else { 1 }
+        } else {
+            0
+        };
+        let armor_tier = if item_id.ends_with("_chestplate") || item_id.ends_with("_helmet") {
+            if item_id.contains("netherite") { 4 } else if item_id.contains("diamond") { 3 } else if item_id.contains("iron") { 2 } else { 1 }
+        } else {
+            0
+        };
+        if weapon_tier > 0 || armor_tier > 0 {
+            if weapon_tier > 0 {
+                game.mobs[index].extra.ints[2] = weapon_tier;
+            }
+            if armor_tier > 0 {
+                game.mobs[index].extra.ints[3] = armor_tier;
+                game.mobs[index].attrs.max_health = 22.0 + f32::from(armor_tier as u16) * 8.0;
+                game.mobs[index].health = game.mobs[index].attrs.max_health;
+            }
+            if !game.creative {
+                game.consume_held();
+            }
+            game.spawn_mob_particles(ParticleType::Crit, pos, 0.5, 8);
+            game.emit_sound("minecraft:item.armor.equip_iron", pos, 0.9, 1.05);
+            game.swing_arm();
+            return true;
+        }
+    }
+
+    // 2c. Tamed Crow / Sugar Glider shoulder perch (`MessageCrowMountPlayer` / `MessageCrowDismount`)
+    if matches!(kind_id.as_str(), "alexsmobs:crow" | "alexsmobs:sugar_glider")
+        && game.mobs[index].extra.tame
+        && item_id.is_empty()
+    {
+        game.mobs[index].extra.sitting = !game.mobs[index].extra.sitting;
+        if !game.mobs[index].extra.sitting {
+            game.potions.effects.add(EffectInstance::new("slow_falling", 200, 0));
+        }
+        game.emit_sound("alexsmobs:crow_idle", pos, 0.85, 1.1);
         game.swing_arm();
         return true;
     }

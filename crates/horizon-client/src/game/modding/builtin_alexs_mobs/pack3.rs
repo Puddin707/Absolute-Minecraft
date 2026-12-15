@@ -322,7 +322,8 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
                         if m.extra.ints[0] == 2 && m.extra.ints[1] == 8 && d2 <= 6.25 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            let bonus = f32::from(m.extra.ints[2].clamp(0, 4) as u16) * 2.5;
+                            melee_hits.push((m.id, tid, 5.0 + bonus, m.position));
                         }
                     } else {
                         wander_step(m, 80, 15, 1.0);

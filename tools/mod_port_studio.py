@@ -239,6 +239,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/mod_contracts.rs",
             "crates/horizon-client/src/game/modding/builtin_curios.rs",
             "crates/horizon-client/src/game/items/use_hand.rs",
+            "crates/horizon-client/src/game/items/consume.rs",
             "crates/horizon-client/src/game/native_hooks/shared.rs",
             "crates/horizon-client/src/game/interface/render_tick.rs",
             "crates/horizon-client-render/src/gfx/vfx_post.rs",
@@ -253,11 +254,14 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "java_path": ".local/dawn-era-java/extracted",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_dawnera.rs",
+            "crates/horizon-client/src/game/modding/builtin_curios.rs",
             "crates/horizon-client/src/game/modding/mod_contracts.rs",
             "crates/horizon-client/src/game/blocks/stations.rs",
             "crates/horizon-client/src/game/world/postprocess.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
             "crates/horizon-client/src/game/interface/render_tick.rs",
+            "crates/horizon-client-render/src/gfx/vfx_post.rs",
+            "crates/horizon-client-render/src/gfx/vfx_post.wgsl",
         ],
     },
     "alexscaves": {
@@ -271,6 +275,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_alexscaves/armors.rs",
             "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs",
             "crates/horizon-client/src/game/modding/builtin_alexscaves/worldgen.rs",
+            "crates/horizon-client/src/game/modding/builtin_curios.rs",
             "crates/horizon-client/src/game/modding/mod_contracts.rs",
             "crates/horizon-client/src/game/blocks/stations.rs",
             "crates/horizon-client/src/game/world/postprocess.rs",
@@ -5396,7 +5401,11 @@ def scan_mod_paths(
         if len(mod_sound_events) >= 10:
             runtime_txt = "\n".join(
                 txt for rpath, txt in rust_file_texts.items()
-                if "builtin_" in Path(rpath).name or Path(rpath).parent.name.startswith("builtin_")
+                if (
+                    "builtin_" in Path(rpath).name
+                    or Path(rpath).parent.name.startswith("builtin_")
+                )
+                and (Path(rpath).name != "builtin_curios.rs" or "curios" in namespaces)
             )
             used_mod_sounds: set[str] = set()
             for ns in namespaces:
@@ -5522,6 +5531,30 @@ def scan_mod_paths(
                 rust_val=", ".join(dead_attr_files),
                 detail="Các file còn `#![allow(dead_code)]`: " + ", ".join(dead_attr_files),
                 suggestion="Gỡ `#![allow(dead_code)]` để trình biên dịch phát hiện code chưa được gọi thật.",
+            ))
+
+        # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
+        bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
+        java_menus = sorted(
+            {
+                (m.get("name") or m.get("class", "")) if isinstance(m, dict) else str(m)
+                for m in bp_menus
+                if m
+            }
+        )
+        if java_menus:
+            combined_rust_ui = "\n".join(rust_file_texts.values())
+            has_draw_ui = bool(re.search(r"pub\s*(?:\([^)]*\))?\s*fn\s+draw_[a-z0-9_]*(?:ui|inventory|book|screen|table|menu|panel|dialog|horn)", combined_rust_ui))
+            has_click_ui = bool(re.search(r"pub\s*(?:\([^)]*\))?\s*fn\s+(?:try_)?click_[a-z0-9_]*", combined_rust_ui))
+            checks.append(CheckItem(
+                id="runtime:interactive_block_guis",
+                category="ui",
+                status="pass" if (has_draw_ui and has_click_ui) else "warn",
+                title="[Anti-Shallow GUI] Kiểm tra màn hình tương tác chuột thật (`draw_*` + `try_click_*`)" if (has_draw_ui and has_click_ui) else "[Anti-Shallow GUI] Mod có Menu/Screen trong Java nhưng thiếu hàm vẽ hoặc bắt click chuột thật",
+                java_val=f"{len(java_menus)} menu/screen ({', '.join(java_menus[:4])})",
+                rust_val="Đã nối đủ `draw_*` + `try_click_*`" if (has_draw_ui and has_click_ui) else f"draw={has_draw_ui}, click={has_click_ui}",
+                detail=", ".join(java_menus[:8]),
+                suggestion="Cài đặt cả hàm vẽ HUD (`draw_*_ui`) lẫn bắt sự kiện click (`try_click_*`) và nối vào `builtin_curios.rs`.",
             ))
 
     # ------------------------------------------------------------------
