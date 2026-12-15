@@ -140,6 +140,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack4.rs",
             "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs",
             "crates/horizon-client/src/game/modding/mod_contracts.rs",
+            "crates/horizon-client/src/game/blocks/stations.rs",
             "crates/horizon-client/src/game/world/postprocess.rs",
             "crates/horizon-client/src/mobs/species.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
@@ -253,6 +254,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_dawnera.rs",
             "crates/horizon-client/src/game/modding/mod_contracts.rs",
+            "crates/horizon-client/src/game/blocks/stations.rs",
             "crates/horizon-client/src/game/world/postprocess.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
             "crates/horizon-client/src/game/interface/render_tick.rs",
@@ -270,6 +272,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs",
             "crates/horizon-client/src/game/modding/builtin_alexscaves/worldgen.rs",
             "crates/horizon-client/src/game/modding/mod_contracts.rs",
+            "crates/horizon-client/src/game/blocks/stations.rs",
             "crates/horizon-client/src/game/world/postprocess.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
             "crates/horizon-client/src/mobs/citadel/alexscaves_models.rs",
@@ -2093,6 +2096,24 @@ def scan_mod_paths(
                             j, err = _read_json_safe(f)
                             if isinstance(j, dict):
                                 target[f.stem] = (j, f)
+                # Horizon native WorldFluid (`data/<ns>/horizon/fluid/<id>.json`) automatically
+                # registers the flowing block `<id>` (`minecraft:water` template) and `<id>_bucket`
+                # item (`minecraft:water_bucket` template) when `world` is present.
+                fdir = dd / "horizon" / "fluid"
+                if fdir.is_dir():
+                    for f in sorted(fdir.glob("*.json")):
+                        j, _ = _read_json_safe(f)
+                        if isinstance(j, dict) and isinstance(j.get("world"), dict):
+                            wcfg = j["world"]
+                            horizon_blocks.setdefault(
+                                f.stem,
+                                ({"template": "minecraft:water", "item": False}, f),
+                            )
+                            if wcfg.get("bucket", True):
+                                horizon_items.setdefault(
+                                    f"{f.stem}_bucket",
+                                    ({"template": "minecraft:water_bucket", "max_stack_size": 1}, f),
+                                )
 
     # Compare Java asset/data files vs Horizon
     coverage_pillars: list[dict[str, Any]] = []
@@ -4640,6 +4661,14 @@ def scan_mod_paths(
                 en_map = {}
             h_item_set = {f.stem for f in (hmod_dir / "data" / ns / "horizon" / "item").glob("*.json")} if (hmod_dir / "data" / ns / "horizon" / "item").is_dir() else set()
             h_block_set = {f.stem for f in (hmod_dir / "data" / ns / "horizon" / "block").glob("*.json")} if (hmod_dir / "data" / ns / "horizon" / "block").is_dir() else set()
+            h_fluid_dir = hmod_dir / "data" / ns / "horizon" / "fluid"
+            if h_fluid_dir.is_dir():
+                for ff in h_fluid_dir.glob("*.json"):
+                    fj, _ = _read_json_safe(ff)
+                    if isinstance(fj, dict) and isinstance(fj.get("world"), dict):
+                        h_block_set.add(ff.stem)
+                        if fj["world"].get("bucket", True):
+                            h_item_set.add(f"{ff.stem}_bucket")
             for adv_sub in ("advancement", "advancements"):
                 adir = hmod_dir / "data" / ns / adv_sub
                 if not adir.is_dir():
@@ -5441,6 +5470,40 @@ def scan_mod_paths(
                 rust_val="100% đã nối sống" if not orphaned_hooks else f"Bỏ quên {len(orphaned_hooks)} hàm",
                 detail="; ".join(orphaned_hooks[:10]),
                 suggestion="Gọi các hàm bị quên trong `game.rs`, `use_hand.rs`, hoặc `creatures/mod.rs`.",
+            ))
+
+        # 22x. [Anti-Shallow] Native WorldFluid Check (catches fluid blocks stuck on `minecraft:stone` with 0 faces!)
+        broken_fluids: list[str] = []
+        for ns in namespaces:
+            hb_dir = hmod_dir / "data" / ns / "horizon" / "block"
+            mb_dir = hmod_dir / "assets" / ns / "models" / "block"
+            if not hb_dir.is_dir() or not mb_dir.is_dir():
+                continue
+            for bf in sorted(hb_dir.glob("*.json")):
+                bj, _ = _read_json_safe(bf)
+                if not isinstance(bj, dict):
+                    continue
+                tpl = str(bj.get("template") or "")
+                if tpl in ("minecraft:water", "minecraft:lava"):
+                    continue
+                mf = mb_dir / f"{bf.stem}.json"
+                if mf.is_file():
+                    mj, _ = _read_json_safe(mf)
+                    if isinstance(mj, dict) and not mj.get("parent") and not mj.get("elements"):
+                        tex = mj.get("textures") or {}
+                        part = str(tex.get("particle") or "")
+                        if "_still" in part or "_flow" in part:
+                            broken_fluids.append(f"{ns}:{bf.stem} (template={tpl}, particle={part})")
+        if broken_fluids or any((hmod_dir / "data" / ns / "horizon" / "fluid").is_dir() for ns in namespaces):
+            checks.append(CheckItem(
+                id="runtime:mod_fluids_native",
+                category="blocks",
+                status="fail" if broken_fluids else "pass",
+                title="[Anti-Shallow Fluid] Kiểm tra chất lỏng mod dùng native `horizon/fluid/*.json`" if not broken_fluids else f"[Anti-Shallow Fluid] {len(broken_fluids)} chất lỏng đang bị đặt nhầm template khối rắn (vô hình & không bơi được)!",
+                java_val="Chất lỏng mod khai báo bằng `data/<ns>/horizon/fluid/<id>.json` (WorldFluid chảy & bơi thật)",
+                rust_val="100% dùng WorldFluid chuẩn" if not broken_fluids else f"Sai {len(broken_fluids)} chất lỏng",
+                detail="; ".join(broken_fluids),
+                suggestion="Chuyển từ `horizon/block/<id>.json` (`minecraft:stone`) sang `data/<ns>/horizon/fluid/<id>.json` với `sprite` và `world`.",
             ))
 
         # 22w. [Anti-Shallow] Global `#![allow(dead_code)]` Audit across all mod helper files

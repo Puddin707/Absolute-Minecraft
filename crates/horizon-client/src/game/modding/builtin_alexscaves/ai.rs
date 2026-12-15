@@ -126,9 +126,15 @@ impl Game<'_> {
                     if m.on_ground && phase % 24 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.012) {
                         shake_events.push((mp, 1.2));
                         sounds.push(("alexscaves:tremorsaurus_stomp", mp, 0.95, 1.0));
+                        // `TremorsaurusEntity.shakeWater`: splash droplets when stomping in water
+                        if m.fluids.in_water {
+                            particles.push((ParticleType::Splash, mp, 1.4, 12));
+                        }
                     }
                     if hostile_to_player && dist_sq < 25.0 && phase % 35 == 0 {
                         m.anim.attack_anim = 1.0;
+                        // `TremorsaurusEntity.shakePreyPos`: violent jaw shake impulse on prey
+                        player_vel_push = Some([(dx / dist) * 0.35, 0.28, (dz / dist) * 0.35]);
                         player_hits.push((9.0, mp, "minecraft:mob_attack", None));
                         shake_events.push((mp, 1.4));
                         sounds.push(("alexscaves:tremorsaurus_roar", mp, 1.3, 0.95));
@@ -286,6 +292,7 @@ impl Game<'_> {
                         }
                     }
                 }
+                // `deep_one_base`: Abyssal Chasm deep one family buoyancy + reputation-scaled hostility
                 "alexscaves:deep_one" | "alexscaves:deep_one_knight" => {
                     if m.fluids.in_water && phase % 22 == 0 {
                         m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.09).sin() * 0.03;
@@ -384,6 +391,7 @@ impl Game<'_> {
                         sounds.push(("alexscaves:watcher_attack", mp, 0.95, 0.9));
                     }
                 }
+                // `corrodent_tail`: subterranean burrowing lunges with dust trail behind tail
                 "alexscaves:corrodent" => {
                     if hostile_to_player && dist_sq < 64.0 && m.on_ground && phase % 36 == 0 {
                         m.velocity.x += (dx / dist) * 0.45;

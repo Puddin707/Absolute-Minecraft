@@ -1636,16 +1636,24 @@ impl Game<'_> {
             lines.extend(own);
         }
         if !nested && !lines.is_empty() {
-            let desc_key = match &*stack.item {
-                "alexsmobs:animal_dictionary" => Some("item.alexsmobs.animal_dictionary.desc"),
-                "alexsmobs:roadrunner_boots" => Some("item.alexsmobs.roadrunner_boots.desc"),
-                "alexsmobs:frontier_cap" => Some("item.alexsmobs.frontier_cap.desc"),
-                _ => None,
-            };
-            if let Some(key) = desc_key
-                && let Some(text) = translate(key)
-            {
-                push(&mut lines, text, gray);
+            // Localized `.desc` hover tooltips for Alex's Mobs (`ItemModArmor`, `ItemModFishBucket`,
+            // `AlexMobsJEIPlugin`) and Alex's Caves items/armors/tablets.
+            if let Some(rest) = stack.item.strip_prefix("alexsmobs:") {
+                let desc_key = format!("item.alexsmobs.{rest}.desc");
+                if let Some(text) = translate(&desc_key)
+                    && !text.is_empty()
+                    && text != desc_key
+                {
+                    push(&mut lines, text, gray);
+                }
+            } else if let Some(rest) = stack.item.strip_prefix("alexscaves:") {
+                let desc_key = format!("item.alexscaves.{rest}.desc");
+                if let Some(text) = translate(&desc_key)
+                    && !text.is_empty()
+                    && text != desc_key
+                {
+                    push(&mut lines, text, gray);
+                }
             }
             // Artifacts `TooltipHelper` / `ItemStackMixin#addDetailsToTooltip`
             self.append_artifacts_tooltip_lines(stack, &mut lines);
