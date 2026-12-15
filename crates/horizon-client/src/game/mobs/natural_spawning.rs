@@ -484,6 +484,20 @@ fn alexscaves_placement_check(
     let [x, y, z] = at;
     let facts = level.facts();
     let below_facts = facts.get(level.state(x, y - 1, z));
+    // Java spawns Alex's Caves mobs only from their cave biome's `spawners`; Horizon carves
+    // those biomes as pockets, so the position must sit inside one of the mob's home biomes.
+    let homes = crate::game::builtin_alexscaves::java_spawners::java_home_biomes(entity);
+    if !homes.is_empty() {
+        let pos = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+        let inside = crate::game::builtin_alexscaves::worldgen::cave_biome_at_pos(
+            level.game.level.seed,
+            pos,
+        )
+        .is_some_and(|(kind, blend)| blend > 0.3 && homes.contains(&kind));
+        if !inside {
+            return false;
+        }
+    }
     let can_see_sky = y >= level.world_surface(x, z);
     match entity {
         "alexscaves:lanternfish"

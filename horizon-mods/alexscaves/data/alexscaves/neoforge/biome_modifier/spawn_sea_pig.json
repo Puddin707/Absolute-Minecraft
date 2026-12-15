@@ -1,15 +1,10 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:deep_ocean",
-    "minecraft:deep_cold_ocean",
-    "minecraft:deep_lukewarm_ocean",
-    "minecraft:deep_frozen_ocean"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:sea_pig",
-    "weight": 18,
-    "minCount": 2,
+    "weight": 50,
+    "minCount": 3,
     "maxCount": 4
   }
 }

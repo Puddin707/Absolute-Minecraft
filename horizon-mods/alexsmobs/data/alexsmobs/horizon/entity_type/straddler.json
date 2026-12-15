@@ -11,6 +11,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:straddler_hurt",
-    "ambient": "alexsmobs:straddler_idle"
+    "ambient": "alexsmobs:straddler_idle",
+    "death": "alexsmobs:straddler_hurt"
   }
 }

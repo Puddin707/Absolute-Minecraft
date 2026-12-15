@@ -72,7 +72,11 @@ fn body_box(uv: [f32; 2], inflate: f32) -> CurioBox {
 
 fn arm_box(left: bool, uv: [f32; 2], inflate: f32) -> CurioBox {
     CurioBox {
-        origin: if left { [-1.0, -2.0, -2.0] } else { [-3.0, -2.0, -2.0] },
+        origin: if left {
+            [-1.0, -2.0, -2.0]
+        } else {
+            [-3.0, -2.0, -2.0]
+        },
         dims: [4.0, 12.0, 4.0],
         uv,
         inflate: [inflate; 3],

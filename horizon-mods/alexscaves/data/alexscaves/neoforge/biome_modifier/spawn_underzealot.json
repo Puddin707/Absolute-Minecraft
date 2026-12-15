@@ -1,14 +1,10 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:deep_dark",
-    "minecraft:dark_forest",
-    "minecraft:dripstone_caves"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:underzealot",
-    "weight": 16,
-    "minCount": 2,
-    "maxCount": 4
+    "weight": 100,
+    "minCount": 1,
+    "maxCount": 1
   }
 }

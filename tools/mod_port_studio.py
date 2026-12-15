@@ -5548,6 +5548,141 @@ def scan_mod_paths(
                 suggestion="Gỡ `#![allow(dead_code)]` để trình biên dịch phát hiện code chưa được gọi thật.",
             ))
 
+        # 22z. [1:1 Java Parity] Entity hitbox / attributes / sounds / fire immunity / spawns /
+        # Citadel geometry compared with values READ from the original jar or source.
+        try:
+            from studio import java_facts as studio_java_facts  # noqa: E402
+        except Exception:  # pragma: no cover - optional tool
+            studio_java_facts = None
+        for ns in namespaces:
+            jf = studio_java_facts.get_entity_facts(ns) if (studio_java_facts and hmod_dir) else None
+            if not jf:
+                continue
+            etypes_path = REPO_ROOT / ".local" / "horizon-client" / "26.3" / "entity-types.json"
+            etypes = json.loads(etypes_path.read_text("utf-8")) if etypes_path.is_file() else {}
+            facts_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "java_entity_facts.rs"
+            facts_txt = facts_rs.read_text("utf-8", errors="replace") if facts_rs.is_file() else ""
+            edir = hmod_dir / "data" / ns / "horizon" / "entity_type"
+            attr_bad, sound_bad, dim_bad, fire_bad = [], [], [], []
+            for name, fact in sorted(jf.items()):
+                ef = edir / f"{name}.json"
+                if not ef.is_file():
+                    continue
+                doc, _ = _read_json_safe(ef)
+                if not isinstance(doc, dict):
+                    continue
+                allowed = set(((etypes.get(doc.get("template", "")) or {}).get("attributes") or {}).keys())
+                have = doc.get("attributes") or {}
+                for k, v in (fact.get("attributes") or {}).items():
+                    if k in allowed and abs(float(have.get(k, -9999.0)) - float(v)) > 1e-6:
+                        attr_bad.append(f"{name}.{k}: java={v} horizon={have.get(k)}")
+                hs = doc.get("sounds") or {}
+                for slot in ("ambient", "hurt", "death"):
+                    js = (fact.get("sounds") or {}).get(slot)
+                    if js and hs.get(slot) != js:
+                        sound_bad.append(f"{name}.{slot}: java={js} horizon={hs.get(slot)}")
+                eid = f"{ns}:{name}"
+                m = re.search(rf'"{re.escape(eid)}" => \(([\d.]+), ([\d.]+),', facts_txt)
+                if not m or abs(float(m.group(1)) - fact["width"]) > 1e-6 or abs(float(m.group(2)) - fact["height"]) > 1e-6:
+                    dim_bad.append(f"{eid}: java sized({fact['width']}, {fact['height']})")
+                if fact.get("fire_immune") and f'"{eid}"' not in facts_txt.split("java_fire_immune", 1)[-1]:
+                    fire_bad.append(eid)
+            for cid, bad, title, java_desc in (
+                ("parity:entity_attributes", attr_bad, "Chỉ số mob (máu/sát thương/tốc độ/giáp)", "`createAttributes()` / config mob trong jar"),
+                ("parity:entity_sounds", sound_bad, "Âm thanh mob (ambient/hurt/death)", "`getAmbientSound/getHurtSound/getDeathSound` trong jar"),
+                ("parity:entity_hitbox", dim_bad, "Hitbox mob (`EntityType.Builder.sized`)", "`sized(w, h)` trong registry Java"),
+                ("parity:entity_fire_immune", fire_bad, "Miễn nhiễm lửa (`fireImmune()`)", "`.fireImmune()` trong registry Java"),
+            ):
+                checks.append(CheckItem(
+                    id=f"{cid}:{ns}",
+                    category="behaviors",
+                    status="fail" if bad else "pass",
+                    title=f"[1:1 Java] {title}: " + ("khớp 100% với jar" if not bad else f"{len(bad)} chỗ lệch so với jar (đang bịa/sai)!"),
+                    java_val=java_desc,
+                    rust_val="Khớp" if not bad else f"Lệch {len(bad)}",
+                    detail="; ".join(bad[:12]),
+                    suggestion="Chạy `python tools/studio/java_facts.py` rồi áp lại số liệu đọc từ jar; không tự đặt giá trị.",
+                ))
+            # Citadel model geometry vs the original model-class constructor bytecode
+            ac_jar_dir = REPO_ROOT / ".local" / "alexs-caves-java" / "extracted"
+            ac_models_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "alexscaves_models.rs"
+            if ns == "alexscaves" and ac_jar_dir.is_dir() and ac_models_rs.is_file():
+                try:
+                    from studio import citadel_bytecode as studio_cb  # noqa: E402
+                    geo_bad = studio_cb.model_parity(
+                        str(ac_jar_dir),
+                        "com.github.alexmodguy.alexscaves.client.model",
+                        ac_jar_dir / "com" / "github" / "alexmodguy" / "alexscaves" / "client" / "model",
+                        ac_models_rs.read_text("utf-8", errors="replace"),
+                        cache=REPO_ROOT / ".local" / "studio-cache" / "citadel_parity_alexscaves.json",
+                    )
+                except Exception as exc:  # pragma: no cover
+                    geo_bad = [f"(lỗi chạy bytecode: {exc})"]
+                checks.append(CheckItem(
+                    id="parity:citadel_geometry:alexscaves",
+                    category="render_models",
+                    status="fail" if geo_bad else "pass",
+                    title="[1:1 Java] Xương/khối/pivot/góc xoay model Citadel khớp bytecode gốc" if not geo_bad else f"[1:1 Java] {len(geo_bad)} model 3D lệch bytecode gốc (thiếu xương lớp cha, sai góc, sai inflate)!",
+                    java_val="Constructor `*Model` (kể cả lớp cha như SauropodBaseModel)",
+                    rust_val="Khớp 100%" if not geo_bad else ", ".join(geo_bad[:8]),
+                    detail=", ".join(geo_bad),
+                    suggestion="Sinh lại spec bằng `tools/studio/citadel_bytecode.py` (chạy constructor bytecode 1:1).",
+                ))
+            # Spawns added for entities the Java mod never lists in its biome spawners
+            if ns == "alexscaves":
+                spawn_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "modding" / "builtin_alexscaves" / "java_spawners.rs"
+                homes_txt = spawn_rs.read_text("utf-8", errors="replace") if spawn_rs.is_file() else ""
+                invented = []
+                for f in sorted((hmod_dir / "data" / ns / "neoforge" / "biome_modifier").glob("spawn_*.json")):
+                    ent = f"{ns}:{f.stem[6:]}"
+                    if f'"{ent}" =>' not in homes_txt:
+                        invented.append(ent)
+                checks.append(CheckItem(
+                    id="parity:invented_spawns:alexscaves",
+                    category="worldgen",
+                    status="fail" if invented else "pass",
+                    title="[1:1 Java] Spawn tự nhiên chỉ từ `spawners` của biome Java" if not invented else f"[1:1 Java] {len(invented)} mob có spawn tự nhiên KHÔNG có trong Java (bịa)!",
+                    java_val="data/alexscaves/worldgen/biome/*.json `spawners`",
+                    rust_val="Khớp" if not invented else ", ".join(invented[:10]),
+                    detail=", ".join(invented),
+                    suggestion="Xoá biome_modifier không có trong Java; mob đó sinh từ công trình/khối/sự kiện riêng.",
+                ))
+            # Dawn Era AI is data: `configs/mobs/*.json` goal lists must be what Rust registers.
+            if ns == "dawnera":
+                try:
+                    from studio import gen_dawnera_ai as studio_de_ai  # noqa: E402
+                    fresh, de_unported, de_n = studio_de_ai.generate()
+                except Exception as exc:  # pragma: no cover
+                    fresh, de_unported, de_n = None, {}, 0
+                    print(f"  [studio] gen_dawnera_ai lỗi: {exc}")
+                if fresh is not None:
+                    cur = studio_de_ai.OUT.read_text("utf-8", errors="replace") if studio_de_ai.OUT.is_file() else ""
+                    stale = cur.replace("\r\n", "\n") != fresh.replace("\r\n", "\n")
+                    citadel_txt = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace")
+                    wired = "dawnera_ai::register_from_config" in citadel_txt
+                    checks.append(CheckItem(
+                        id="parity:dawnera_ai_goals",
+                        category="behaviors",
+                        status="fail" if (stale or not wired) else "pass",
+                        title=("[1:1 Java] AI Dawn Era đăng ký đúng danh sách goal trong `configs/mobs` của jar"
+                               if not (stale or not wired) else
+                               "[1:1 Java] AI Dawn Era lệch config jar (file sinh cũ hoặc chưa nối vào citadel.rs)!"),
+                        java_val=f"{de_n} config mob (`AI.Goals` / `AI.TargetGoals` + `CanUse`)",
+                        rust_val=("Khớp" if not stale else "dawnera_ai.rs cũ") + ("" if wired else ", chưa gọi register_from_config"),
+                        detail="",
+                        suggestion="Chạy `python tools/studio/gen_dawnera_ai.py` (không sửa tay `dawnera_ai.rs`).",
+                    ))
+                    checks.append(CheckItem(
+                        id="parity:dawnera_ai_unported",
+                        category="behaviors",
+                        status="warn" if de_unported else "pass",
+                        title=f"[1:1 Java] {len(de_unported)} loại goal Dawn Era chưa có hành vi tương đương trong Horizon",
+                        java_val="Goal trong configs/mobs",
+                        rust_val=f"Chưa port {len(de_unported)}",
+                        detail="; ".join(f"{k} ({len(set(v))} mob)" for k, v in sorted(de_unported.items())),
+                        suggestion="Port goal đó vào `crates/horizon-client/src/mobs/goals.rs` rồi map trong gen_dawnera_ai.py; không thay bằng goal khác.",
+                    ))
+
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
         java_menus = sorted(

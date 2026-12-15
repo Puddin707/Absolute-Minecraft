@@ -5,9 +5,11 @@
     "minecraft:max_health": 5.0,
     "minecraft:movement_speed": 0.15,
     "minecraft:attack_damage": 2.0,
-    "minecraft:armor": 2.0
+    "minecraft:armor": 2.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:lobster_hurt"
+    "hurt": "alexsmobs:lobster_hurt",
+    "death": "alexsmobs:lobster_hurt"
   }
 }

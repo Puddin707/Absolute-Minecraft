@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:bunfungus_hurt",
-    "ambient": "alexsmobs:bunfungus_idle"
+    "ambient": "alexsmobs:bunfungus_idle",
+    "death": "alexsmobs:bunfungus_hurt"
   }
 }

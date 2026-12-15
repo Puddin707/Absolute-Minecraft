@@ -8,7 +8,8 @@
     "minecraft:follow_range": 32.0
   },
   "sounds": {
-    "hurt": "alexsmobs:kangaroo_hurt",
-    "ambient": "alexsmobs:kangaroo_idle"
+    "hurt": "alexsmobs:kangaroo_idle",
+    "ambient": "alexsmobs:kangaroo_idle",
+    "death": "alexsmobs:kangaroo_idle"
   }
 }

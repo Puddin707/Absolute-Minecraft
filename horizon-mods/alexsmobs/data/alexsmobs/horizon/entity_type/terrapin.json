@@ -4,9 +4,11 @@
   "attributes": {
     "minecraft:max_health": 10.0,
     "minecraft:movement_speed": 0.1,
-    "minecraft:armor": 10.0
+    "minecraft:armor": 10.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:terrapin_hurt"
+    "hurt": "alexsmobs:terrapin_hurt",
+    "death": "alexsmobs:terrapin_hurt"
   }
 }

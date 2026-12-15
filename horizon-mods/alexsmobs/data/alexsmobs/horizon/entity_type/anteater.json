@@ -4,9 +4,11 @@
   "attributes": {
     "minecraft:max_health": 20.0,
     "minecraft:movement_speed": 0.25,
-    "minecraft:attack_damage": 6.0
+    "minecraft:attack_damage": 6.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:anteater_hurt"
+    "hurt": "alexsmobs:anteater_hurt",
+    "death": "alexsmobs:anteater_hurt"
   }
 }

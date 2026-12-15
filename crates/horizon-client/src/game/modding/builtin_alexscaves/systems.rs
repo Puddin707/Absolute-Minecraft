@@ -4,20 +4,37 @@
 use super::super::*;
 
 pub(crate) fn wearing_hazmat_suit(game: &Game<'_>) -> bool {
-    game.armor.iter().filter(|slot| {
-        slot.as_ref().is_some_and(|s| s.item.starts_with("alexscaves:hazmat_"))
-    }).count() >= 3
+    game.armor
+        .iter()
+        .filter(|slot| {
+            slot.as_ref()
+                .is_some_and(|s| s.item.starts_with("alexscaves:hazmat_"))
+        })
+        .count()
+        >= 3
 }
 
 /// Evaluates Alex's Caves custom damage-type tags (`bypasses_cooldown`, `is_explosion`,
 /// `is_fire`, `is_projectile`, `no_impact`) for runtime combat & hazard dispatch.
 pub(crate) fn alexscaves_damage_tags(dtype: &str) -> (bool, bool, bool, bool, bool) {
-    let bypasses_cooldown = matches!(dtype, "alexscaves:acid" | "alexscaves:radiation" | "alexscaves:raygun");
+    let bypasses_cooldown = matches!(
+        dtype,
+        "alexscaves:acid" | "alexscaves:radiation" | "alexscaves:raygun"
+    );
     let is_explosion = matches!(dtype, "alexscaves:nuke" | "minecraft:explosion");
-    let is_fire = matches!(dtype, "alexscaves:nuke" | "minecraft:on_fire" | "minecraft:lava");
+    let is_fire = matches!(
+        dtype,
+        "alexscaves:nuke" | "minecraft:on_fire" | "minecraft:lava"
+    );
     let is_projectile = matches!(dtype, "alexscaves:raygun" | "alexscaves:desolate_dagger");
     let no_impact = matches!(dtype, "alexscaves:radiation" | "alexscaves:acid");
-    (bypasses_cooldown, is_explosion, is_fire, is_projectile, no_impact)
+    (
+        bypasses_cooldown,
+        is_explosion,
+        is_fire,
+        is_projectile,
+        no_impact,
+    )
 }
 
 pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
@@ -25,7 +42,10 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
     let Some(ppos) = game.player.as_ref().map(|p| p.position) else {
         return;
     };
-    let in_water = game.player.as_ref().is_some_and(|p| p.fluids.was_touching_water);
+    let in_water = game
+        .player
+        .as_ref()
+        .is_some_and(|p| p.fluids.was_touching_water);
     let on_ground = game.player.as_ref().is_some_and(|p| p.ground.on_ground);
     let at = [ppos.x, ppos.y + 0.8, ppos.z];
 
@@ -53,40 +73,100 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
     for slot in &game.armor {
         let Some(stack) = slot.as_ref() else { continue };
         let id = &*stack.item;
-        if id.starts_with("alexscaves:diving_") { diving_pieces += 1; }
-        if matches!(id, "alexscaves:hood_of_darkness" | "alexscaves:cloak_of_darkness") { darkness_pieces += 1; }
-        if id.starts_with("alexscaves:primordial_") { primordial_pieces += 1; }
-        if id.starts_with("alexscaves:gingerbread_") { gingerbread_pieces += 1; }
-        if id == "alexscaves:rainbounce_boots" { has_rainbounce = true; }
-        if id.contains("iron_") || id.contains("chainmail_") || id.contains("diving_") { has_metal_armor = true; }
+        if id.starts_with("alexscaves:diving_") {
+            diving_pieces += 1;
+        }
+        if matches!(
+            id,
+            "alexscaves:hood_of_darkness" | "alexscaves:cloak_of_darkness"
+        ) {
+            darkness_pieces += 1;
+        }
+        if id.starts_with("alexscaves:primordial_") {
+            primordial_pieces += 1;
+        }
+        if id.starts_with("alexscaves:gingerbread_") {
+            gingerbread_pieces += 1;
+        }
+        if id == "alexscaves:rainbounce_boots" {
+            has_rainbounce = true;
+        }
+        if id.contains("iron_") || id.contains("chainmail_") || id.contains("diving_") {
+            has_metal_armor = true;
+        }
     }
 
     if gt % 15 == 0 {
         if diving_pieces >= 1 && in_water {
-            game.potions.effects.add(horizon_client::effects::EffectInstance::new("water_breathing", 100, 0));
-            game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:deepsight", 100, 0));
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "water_breathing",
+                    100,
+                    0,
+                ));
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:deepsight",
+                    100,
+                    0,
+                ));
         }
         if darkness_pieces >= 2 {
-            game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:darkness_incarnate", 80, 0));
-            game.potions.effects.add(horizon_client::effects::EffectInstance::new("night_vision", 240, 0));
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:darkness_incarnate",
+                    80,
+                    0,
+                ));
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "night_vision",
+                    240,
+                    0,
+                ));
             // `alexscaves:shaded_respite`: bonus regeneration + swiftness in dim caverns
-            let shaded = game.armor.iter().filter_map(|s| s.as_ref()).map(|s| s.enchantment_level("alexscaves:shaded_respite")).sum::<u32>();
+            let shaded = game
+                .armor
+                .iter()
+                .filter_map(|s| s.as_ref())
+                .map(|s| s.enchantment_level("alexscaves:shaded_respite"))
+                .sum::<u32>();
             if shaded > 0 {
                 let lx = ppos.x.floor() as i32;
                 let ly = ppos.y.floor() as i32;
                 let lz = ppos.z.floor() as i32;
                 let block_light = game.world.light(lx, ly, lz) & 0x0F;
                 if block_light <= 7 {
-                    game.potions.effects.add(horizon_client::effects::EffectInstance::new("regeneration", 80, shaded.saturating_sub(1) as i32));
-                    game.potions.effects.add(horizon_client::effects::EffectInstance::new("speed", 80, 0));
+                    game.potions
+                        .effects
+                        .add(horizon_client::effects::EffectInstance::new(
+                            "regeneration",
+                            80,
+                            shaded.saturating_sub(1) as i32,
+                        ));
+                    game.potions
+                        .effects
+                        .add(horizon_client::effects::EffectInstance::new("speed", 80, 0));
                 }
             }
         }
         if primordial_pieces >= 3 {
-            game.potions.effects.add(horizon_client::effects::EffectInstance::new("haste", 80, 0));
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new("haste", 80, 0));
         }
         if gingerbread_pieces >= 3 {
-            game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:sugar_rush", 80, 0));
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:sugar_rush",
+                    80,
+                    0,
+                ));
         }
     }
 
@@ -118,26 +198,46 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             game.alexscaves.irradiated_ticks = 0;
         } else if gt % 40 == 0 && !game.creative {
             game.mob_hits_player(1.5, at, "alexscaves:radiation");
-            game.spawn_mob_particles(horizon_client::particles::ParticleType::HappyVillager, at, 0.4, 5);
+            game.spawn_mob_particles(
+                horizon_client::particles::ParticleType::HappyVillager,
+                at,
+                0.4,
+                5,
+            );
         }
     }
-    if game.potions.effects.get("alexscaves:sugar_rush").is_some()
-        && gt % 15 == 0
-    {
-        game.potions.effects.add(horizon_client::effects::EffectInstance::new("speed", 60, 1));
+    if game.potions.effects.get("alexscaves:sugar_rush").is_some() && gt % 15 == 0 {
+        game.potions
+            .effects
+            .add(horizon_client::effects::EffectInstance::new("speed", 60, 1));
     }
 
     // 3. Environmental blocks around player: Acid, Purple Soda, Geothermal Vents, Magnets
     let bx = ppos.x.floor() as i32;
     let by = ppos.y.floor() as i32;
     let bz = ppos.z.floor() as i32;
-    let feet_name = game.res.facts().get(game.world.block(bx, by, bz)).name.clone();
-    let below_name = game.res.facts().get(game.world.block(bx, by - 1, bz)).name.clone();
+    let feet_name = game
+        .res
+        .facts()
+        .get(game.world.block(bx, by, bz))
+        .name
+        .clone();
+    let below_name = game
+        .res
+        .facts()
+        .get(game.world.block(bx, by - 1, bz))
+        .name
+        .clone();
 
     if &*feet_name == "alexscaves:acid" || &*below_name == "alexscaves:acid" {
         if !game.creative && !wearing_hazmat_suit(game) && gt % 15 == 0 {
             game.mob_hits_player(2.0, at, "alexscaves:acid");
-            game.spawn_mob_particles(horizon_client::particles::ParticleType::HappyVillager, at, 0.4, 6);
+            game.spawn_mob_particles(
+                horizon_client::particles::ParticleType::HappyVillager,
+                at,
+                0.4,
+                6,
+            );
             game.emit_sound("alexscaves:acid_swim", at, 0.6, 1.1);
         }
     } else if &*feet_name == "alexscaves:purple_soda" || &*below_name == "alexscaves:purple_soda" {
@@ -145,7 +245,13 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             p.velocity.y = (p.velocity.y + 0.045).min(0.28);
         }
         if gt % 20 == 0 {
-            game.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:sugar_rush", 120, 0));
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:sugar_rush",
+                    120,
+                    0,
+                ));
             game.spawn_mob_particles(horizon_client::particles::ParticleType::Bubble, at, 0.4, 6);
             game.emit_sound("alexscaves:purple_soda_swim", at, 0.55, 1.0);
         }
@@ -153,8 +259,16 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
 
     // Geothermal vent steam column updraft (scans up to 6 blocks below player)
     for dy in 0..=6 {
-        let b = game.res.facts().get(game.world.block(bx, by - dy, bz)).name.clone();
-        if matches!(&*b, "alexscaves:geothermal_vent" | "alexscaves:thin_geothermal_vent") {
+        let b = game
+            .res
+            .facts()
+            .get(game.world.block(bx, by - dy, bz))
+            .name
+            .clone();
+        if matches!(
+            &*b,
+            "alexscaves:geothermal_vent" | "alexscaves:thin_geothermal_vent"
+        ) {
             if let Some(p) = game.player.as_mut() {
                 p.velocity.y = (p.velocity.y + 0.07).min(0.45);
                 p.fall_distance = 0.0;
@@ -176,7 +290,11 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         for dx in -4..=4 {
             for dy in -2..=2 {
                 for dz in -4..=4 {
-                    let bn = &*game.res.facts().get(game.world.block(bx + dx, by + dy, bz + dz)).name;
+                    let bn = &*game
+                        .res
+                        .facts()
+                        .get(game.world.block(bx + dx, by + dy, bz + dz))
+                        .name;
                     let sign = if bn == "alexscaves:scarlet_magnet" {
                         1.0
                     } else if bn == "alexscaves:azure_magnet" {
@@ -224,12 +342,24 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
     {
         if gt % 180 == 0 {
             let amb = match kind {
-                super::worldgen::CaveBiomeKind::MagneticCaves => "alexscaves:magnetic_caves_ambience_additions",
-                super::worldgen::CaveBiomeKind::PrimordialCaves => "alexscaves:primordial_caves_ambience_additions",
-                super::worldgen::CaveBiomeKind::ToxicCaves => "alexscaves:toxic_caves_ambience_additions",
-                super::worldgen::CaveBiomeKind::AbyssalChasm => "alexscaves:abyssal_chasm_ambience_additions",
-                super::worldgen::CaveBiomeKind::ForlornHollows => "alexscaves:forlorn_hollows_ambience_additions",
-                super::worldgen::CaveBiomeKind::CandyCavity => "alexscaves:candy_cavity_ambience_additions",
+                super::worldgen::CaveBiomeKind::MagneticCaves => {
+                    "alexscaves:magnetic_caves_ambience_additions"
+                }
+                super::worldgen::CaveBiomeKind::PrimordialCaves => {
+                    "alexscaves:primordial_caves_ambience_additions"
+                }
+                super::worldgen::CaveBiomeKind::ToxicCaves => {
+                    "alexscaves:toxic_caves_ambience_additions"
+                }
+                super::worldgen::CaveBiomeKind::AbyssalChasm => {
+                    "alexscaves:abyssal_chasm_ambience_additions"
+                }
+                super::worldgen::CaveBiomeKind::ForlornHollows => {
+                    "alexscaves:forlorn_hollows_ambience_additions"
+                }
+                super::worldgen::CaveBiomeKind::CandyCavity => {
+                    "alexscaves:candy_cavity_ambience_additions"
+                }
             };
             game.emit_sound(amb, at, 0.55 * blend, 1.0);
         }

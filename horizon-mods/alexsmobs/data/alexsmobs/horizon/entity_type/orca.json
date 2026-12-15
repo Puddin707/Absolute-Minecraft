@@ -11,6 +11,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:orca_hurt",
-    "ambient": "alexsmobs:orca_idle"
+    "ambient": "alexsmobs:orca_idle",
+    "death": "alexsmobs:orca_die"
   }
 }

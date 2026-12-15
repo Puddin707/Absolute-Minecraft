@@ -3,9 +3,11 @@
   "shadow_radius": 0.3,
   "attributes": {
     "minecraft:max_health": 2.0,
-    "minecraft:movement_speed": 0.34
+    "minecraft:movement_speed": 0.34,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:devils_hole_pupfish_hurt"
+    "hurt": "alexsmobs:devils_hole_pupfish_hurt",
+    "death": "alexsmobs:devils_hole_pupfish_hurt"
   }
 }

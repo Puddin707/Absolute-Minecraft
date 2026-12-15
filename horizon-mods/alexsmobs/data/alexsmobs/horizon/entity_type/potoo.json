@@ -4,9 +4,11 @@
   "attributes": {
     "minecraft:max_health": 8.0,
     "minecraft:movement_speed": 0.2,
-    "minecraft:attack_damage": 1.0
+    "minecraft:attack_damage": 1.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:potoo_hurt"
+    "hurt": "alexsmobs:potoo_hurt",
+    "death": "alexsmobs:potoo_hurt"
   }
 }

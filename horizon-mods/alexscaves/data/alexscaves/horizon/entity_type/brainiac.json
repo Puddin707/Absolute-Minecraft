@@ -1,3 +1,16 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:armor": 8.0,
+    "minecraft:attack_damage": 5.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:max_health": 40.0,
+    "minecraft:movement_speed": 0.25
+  },
+  "sounds": {
+    "ambient": "alexscaves:brainiac_idle",
+    "hurt": "alexscaves:brainiac_hurt",
+    "death": "alexscaves:brainiac_death",
+    "step": "alexscaves:brainiac_step"
+  }
 }

@@ -984,10 +984,7 @@ fn try_compile_geckolib(json_src: &str) -> Result<CompiledAstemir, String> {
             let size = f3(c.get("size"), [0.0, 0.0, 0.0]);
             let cpivot = c.get("pivot").map(|v| f3(Some(v), [0.0, 0.0, 0.0]));
             let crotation = c.get("rotation").map(|v| f3(Some(v), [0.0, 0.0, 0.0]));
-            let inflate = c
-                .get("inflate")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0) as f32;
+            let inflate = c.get("inflate").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             let mirror = c.get("mirror").and_then(|v| v.as_bool()).unwrap_or(false);
             let mut faces = AstemirFaces::default();
             if let Some(uv_arr) = c.get("uv").and_then(|v| v.as_array())
@@ -1285,9 +1282,7 @@ fn parse_bedrock_channel(val: Option<&serde_json::Value>) -> Vec<AstemirKeyframe
     out
 }
 
-fn try_compile_bedrock_anims(
-    root: &serde_json::Value,
-) -> Option<HashMap<String, AstemirAnim>> {
+fn try_compile_bedrock_anims(root: &serde_json::Value) -> Option<HashMap<String, AstemirAnim>> {
     let anims_obj = root.get("animations")?.as_object()?;
     let mut map = HashMap::with_capacity(anims_obj.len());
     for (name, def) in anims_obj {
@@ -1395,18 +1390,32 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
 
     // 1. Base locomotion / idle clip from the creature's real Bedrock animation file.
     if m.extra.sitting {
-        if let Some(a) = pick(&["animation.model.rest", "animation.model.sleep", "animation.model.idle"]) {
+        if let Some(a) = pick(&[
+            "animation.model.rest",
+            "animation.model.sleep",
+            "animation.model.idle",
+        ]) {
             apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
         }
     } else if in_water {
-        if let Some(a) = pick(&["animation.model.swim", "animation.model.walk", "animation.model.idle"]) {
+        if let Some(a) = pick(&[
+            "animation.model.swim",
+            "animation.model.walk",
+            "animation.model.idle",
+        ]) {
             apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
         }
     } else if raw_mob == "dimorphodon" && !m.on_ground {
-        if let Some(a) = pick(&["animation.model.plans", "animation.model.run", "animation.model.walk"]) {
+        if let Some(a) = pick(&[
+            "animation.model.plans",
+            "animation.model.run",
+            "animation.model.walk",
+        ]) {
             apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
         }
-    } else if anims.contains_key("animation.model.land") && !anims.contains_key("animation.model.idle") {
+    } else if anims.contains_key("animation.model.land")
+        && !anims.contains_key("animation.model.idle")
+    {
         // Strictly aquatic creature flopping on land.
         if let Some(a) = pick(&["animation.model.land", "animation.model.swim"]) {
             apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
@@ -1418,9 +1427,17 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
         }
         if moving {
             let loco = if running {
-                pick(&["animation.model.run", "animation.model.walk", "animation.model.swim"])
+                pick(&[
+                    "animation.model.run",
+                    "animation.model.walk",
+                    "animation.model.swim",
+                ])
             } else {
-                pick(&["animation.model.walk", "animation.model.run", "animation.model.swim"])
+                pick(&[
+                    "animation.model.walk",
+                    "animation.model.run",
+                    "animation.model.swim",
+                ])
             };
             if let Some(a) = loco {
                 let loco_t = age_sec * (0.85 + s.speed * 0.9);
@@ -3039,7 +3056,11 @@ fn hide_state_bones(m: &Mob, compiled: &CompiledAstemir, p: &mut Poses) {
                     p.visible(bone, false);
                 }
             }
-            let mask = if m.extra.saddled() { m.extra.ints[2] } else { 0 };
+            let mask = if m.extra.saddled() {
+                m.extra.ints[2]
+            } else {
+                0
+            };
             for (i, bone) in [
                 "storage1", "storage2", "storage3", "storage4", "storage5", "storage6", "storage7",
                 "storage8",
@@ -3418,7 +3439,10 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
             ec_ad_anim::LUSH_ATTACK4 => "attack4",
             _ => return None,
         };
-        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("attack1"))?;
+        let anim = compiled
+            .anims
+            .get(name)
+            .or_else(|| compiled.anims.get("attack1"))?;
         Some((id, anim, t, w))
     });
     let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
@@ -3427,13 +3451,19 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
     let state = m.extra.ints[0];
     if state == ec_ad_anim::LUSH_BURIED {
         if base_w > 0.01
-            && let Some(anim) = compiled.anims.get("hide").or_else(|| compiled.anims.get("rest"))
+            && let Some(anim) = compiled
+                .anims
+                .get("hide")
+                .or_else(|| compiled.anims.get("rest"))
         {
             apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
         }
     } else if m.extra.sitting || state == ec_ad_anim::LUSH_SITTING {
         if base_w > 0.01
-            && let Some(anim) = compiled.anims.get("rest").or_else(|| compiled.anims.get("idle"))
+            && let Some(anim) = compiled
+                .anims
+                .get("rest")
+                .or_else(|| compiled.anims.get("idle"))
         {
             apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
         }
@@ -3472,7 +3502,10 @@ pub fn anim_lushsaur(m: &Mob, s: &State, p: &mut Poses) {
         // Legacy AnimProgress fallback for unit tests/non-action triggers.
         let st = anim_progress(m);
         if st.attack > 0.0
-            && let Some(anim) = compiled.anims.get("attack1").or_else(|| compiled.anims.get("roar"))
+            && let Some(anim) = compiled
+                .anims
+                .get("attack1")
+                .or_else(|| compiled.anims.get("roar"))
         {
             apply_astemir_anim(
                 anim,
@@ -3597,7 +3630,10 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             ec_ad_anim::THERI_ATTACK3 => "attack3",
             _ => return None,
         };
-        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("attack1"))?;
+        let anim = compiled
+            .anims
+            .get(name)
+            .or_else(|| compiled.anims.get("attack1"))?;
         Some((id, anim, t, w))
     });
     let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
@@ -3606,7 +3642,10 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
 
     if base_w > 0.01 {
         if m.extra.sitting || state == ec_ad_anim::THERI_SITTING {
-            if let Some(anim) = compiled.anims.get("resting").or_else(|| compiled.anims.get("idle"))
+            if let Some(anim) = compiled
+                .anims
+                .get("resting")
+                .or_else(|| compiled.anims.get("idle"))
             {
                 apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
             }
@@ -3626,7 +3665,11 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
                 apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
             }
         } else if !m.on_ground && m.velocity.y > 0.05 {
-            if let Some(anim) = compiled.anims.get("jump").or_else(|| compiled.anims.get("idle")) {
+            if let Some(anim) = compiled
+                .anims
+                .get("jump")
+                .or_else(|| compiled.anims.get("idle"))
+            {
                 apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
             }
         } else if (!m.on_ground && m.velocity.y < -0.12) || state == ec_ad_anim::THERI_FALLING {
@@ -3739,11 +3782,19 @@ pub fn anim_archie(m: &Mob, s: &State, p: &mut Poses) {
     if base_w > 0.01 {
         if m.fluids.in_water {
             let clip = if s.speed > 0.05 { "swim" } else { "swim_idle" };
-            if let Some(anim) = compiled.anims.get(clip).or_else(|| compiled.anims.get("idle")) {
+            if let Some(anim) = compiled
+                .anims
+                .get(clip)
+                .or_else(|| compiled.anims.get("idle"))
+            {
                 apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
             }
         } else if m.hurt_time > 0 && action_clip.is_none() {
-            if let Some(anim) = compiled.anims.get("hurt").or_else(|| compiled.anims.get("idle")) {
+            if let Some(anim) = compiled
+                .anims
+                .get("hurt")
+                .or_else(|| compiled.anims.get("idle"))
+            {
                 apply_astemir_anim(
                     anim,
                     ((10 - m.hurt_time.min(10)) as f32 + s.partial) / 20.0,
@@ -3753,7 +3804,11 @@ pub fn anim_archie(m: &Mob, s: &State, p: &mut Poses) {
                 );
             }
         } else if s.swing > 0.0 && action_clip.is_none() {
-            if let Some(anim) = compiled.anims.get("attack").or_else(|| compiled.anims.get("idle")) {
+            if let Some(anim) = compiled
+                .anims
+                .get("attack")
+                .or_else(|| compiled.anims.get("idle"))
+            {
                 apply_astemir_anim(anim, s.swing * anim.length, base_w, &ctx, p);
             }
         } else if m.extra.crouching || m.extra.ints[0] == ec_ad_anim::ARCHIE_SNEAKING {
@@ -3894,7 +3949,10 @@ pub fn anim_obsidiceratops(m: &Mob, s: &State, p: &mut Poses) {
             ec_ad_anim::OBSIDI_DRINK2 => "drink2",
             _ => return None,
         };
-        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("attack1"))?;
+        let anim = compiled
+            .anims
+            .get(name)
+            .or_else(|| compiled.anims.get("attack1"))?;
         Some((id, anim, t, w))
     });
     let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
@@ -4131,7 +4189,11 @@ pub fn anim_sculksaur(m: &Mob, s: &State, p: &mut Poses) {
             .get(name)
             .or_else(|| compiled.anims.get("animation.ec_ad.sculksaur.attack"))?;
         // Emergence (`spawn`) plays at full 1.0 weight without fade-in pop.
-        let eff_w = if id == ec_ad_anim::SCULK_SPAWN { 1.0 } else { w };
+        let eff_w = if id == ec_ad_anim::SCULK_SPAWN {
+            1.0
+        } else {
+            w
+        };
         Some((id, anim, t, eff_w))
     });
     let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
@@ -4271,11 +4333,13 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
             ec_ad_anim::CORAL_BUBBLES => "breathable_bubbles",
             _ => return None,
         };
-        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("bite"))?;
+        let anim = compiled
+            .anims
+            .get(name)
+            .or_else(|| compiled.anims.get("bite"))?;
         Some((id, anim, t, w))
     });
-    let is_overlay_only = action_clip
-        .is_some_and(|(id, _, _, _)| id == ec_ad_anim::CORAL_BUBBLES);
+    let is_overlay_only = action_clip.is_some_and(|(id, _, _, _)| id == ec_ad_anim::CORAL_BUBBLES);
     let action_w = if is_overlay_only {
         0.0
     } else {
@@ -4288,22 +4352,16 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
 
     if base_w > 0.01 {
         if asleep {
-            if let Some(anim) = compiled.anims.get("sleep").or_else(|| compiled.anims.get("idle")) {
+            if let Some(anim) = compiled
+                .anims
+                .get("sleep")
+                .or_else(|| compiled.anims.get("idle"))
+            {
                 apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
             }
         } else {
             apply_locomotion_weighted(
-                &compiled,
-                "idle",
-                "swim",
-                None,
-                1.0,
-                false,
-                age_sec,
-                s,
-                base_w,
-                &ctx,
-                p,
+                &compiled, "idle", "swim", None, 1.0, false, age_sec, s, base_w, &ctx, p,
             );
         }
     }
@@ -4313,7 +4371,10 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
     } else {
         let st = anim_progress(m);
         if st.attack > 0.0
-            && let Some(anim) = compiled.anims.get("bite").or_else(|| compiled.anims.get("grab"))
+            && let Some(anim) = compiled
+                .anims
+                .get("bite")
+                .or_else(|| compiled.anims.get("grab"))
         {
             apply_astemir_anim(
                 anim,
@@ -4336,7 +4397,8 @@ pub fn anim_coralosaur(m: &Mob, s: &State, p: &mut Poses) {
         if !m.is_baby() {
             apply_look_at(p, s, &["head"]);
         }
-    } else if m.fluids.in_water && (age_sec % 4.0) < 1.0
+    } else if m.fluids.in_water
+        && (age_sec % 4.0) < 1.0
         && let Some(bub) = compiled.anims.get("breathable_bubbles")
     {
         apply_astemir_anim(bub, age_sec % 4.0, 1.0, &ctx, p);
@@ -4415,7 +4477,10 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
             ec_ad_anim::CHORUS_FLY_ATTACK => "fly_attack",
             _ => return None,
         };
-        let anim = compiled.anims.get(name).or_else(|| compiled.anims.get("attack1"))?;
+        let anim = compiled
+            .anims
+            .get(name)
+            .or_else(|| compiled.anims.get("attack1"))?;
         Some((id, anim, t, w))
     });
     let action_w = action_clip.map_or(0.0, |(_, _, _, w)| w);
@@ -4425,7 +4490,8 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
 
     if base_w > 0.01 {
         if flying {
-            let horiz_spd = (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z).sqrt() as f32;
+            let horiz_spd =
+                (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z).sqrt() as f32;
             let fly_name = if s.speed > 0.12 || horiz_spd > 0.08 {
                 if m.extra.flag2 && compiled.anims.contains_key("fly2") {
                     "fly2"
@@ -4445,17 +4511,7 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
             }
         } else {
             apply_locomotion_weighted(
-                &compiled,
-                "idle",
-                "walk",
-                None,
-                1.0,
-                false,
-                age_sec,
-                s,
-                base_w,
-                &ctx,
-                p,
+                &compiled, "idle", "walk", None, 1.0, false, age_sec, s, base_w, &ctx, p,
             );
         }
     }
@@ -4472,7 +4528,10 @@ pub fn anim_chorusoatl(m: &Mob, s: &State, p: &mut Poses) {
             } else {
                 "attack1"
             };
-            if let Some(anim) = compiled.anims.get(atk_name).or_else(|| compiled.anims.get("attack1"))
+            if let Some(anim) = compiled
+                .anims
+                .get(atk_name)
+                .or_else(|| compiled.anims.get("attack1"))
             {
                 apply_astemir_anim(
                     anim,

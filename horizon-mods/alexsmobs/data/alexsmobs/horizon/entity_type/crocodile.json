@@ -11,6 +11,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:crocodile_hurt",
-    "ambient": "alexsmobs:crocodile_idle"
+    "ambient": "alexsmobs:crocodile_idle",
+    "death": "alexsmobs:crocodile_hurt"
   }
 }

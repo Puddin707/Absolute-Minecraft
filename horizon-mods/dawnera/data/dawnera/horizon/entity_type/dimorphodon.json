@@ -6,5 +6,10 @@
     "minecraft:movement_speed": 0.1,
     "minecraft:follow_range": 48.0,
     "minecraft:attack_damage": 2.0
+  },
+  "sounds": {
+    "ambient": "dawnera:entity.dimorphodon.idle",
+    "hurt": "dawnera:entity.dimorphodon.hurt",
+    "death": "dawnera:entity.dimorphodon.death"
   }
 }

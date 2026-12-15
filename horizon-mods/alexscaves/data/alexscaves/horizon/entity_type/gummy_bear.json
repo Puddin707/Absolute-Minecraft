@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 4.0,
+    "minecraft:max_health": 36.0,
+    "minecraft:movement_speed": 0.25,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "alexscaves:gummy_bear_idle",
+    "hurt": "alexscaves:gummy_bear_hurt",
+    "death": "alexscaves:gummy_bear_death",
+    "step": "alexscaves:gummy_bear_step"
+  }
 }

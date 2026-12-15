@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 8.0,
+    "minecraft:knockback_resistance": 1.0,
+    "minecraft:max_health": 400.0,
+    "minecraft:movement_speed": 0.325,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "alexscaves:atlatitan_idle",
+    "hurt": "alexscaves:atlatitan_hurt",
+    "death": "alexscaves:atlatitan_death"
+  }
 }

@@ -1,3 +1,16 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:armor": 10.0,
+    "minecraft:attack_damage": 30.0,
+    "minecraft:follow_range": 128.0,
+    "minecraft:knockback_resistance": 1.0,
+    "minecraft:max_health": 500.0,
+    "minecraft:movement_speed": 0.3
+  },
+  "sounds": {
+    "ambient": "alexscaves:tremorzilla_idle",
+    "hurt": "alexscaves:tremorzilla_hurt",
+    "death": "alexscaves:tremorzilla_death"
+  }
 }

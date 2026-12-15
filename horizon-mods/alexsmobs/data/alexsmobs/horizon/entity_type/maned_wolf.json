@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:maned_wolf_hurt",
-    "ambient": "alexsmobs:maned_wolf_idle"
+    "ambient": "alexsmobs:maned_wolf_idle",
+    "death": "alexsmobs:maned_wolf_hurt"
   }
 }

@@ -3,9 +3,11 @@
   "shadow_radius": 0.35,
   "attributes": {
     "minecraft:max_health": 4.0,
-    "minecraft:movement_speed": 0.25
+    "minecraft:movement_speed": 0.25,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:triops_hurt"
+    "hurt": "alexsmobs:triops_hurt",
+    "death": "alexsmobs:triops_hurt"
   }
 }

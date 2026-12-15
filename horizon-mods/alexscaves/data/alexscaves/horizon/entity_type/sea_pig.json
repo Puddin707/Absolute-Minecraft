@@ -1,3 +1,13 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:max_health": 8.0,
+    "minecraft:movement_speed": 0.05,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "alexscaves:sea_pig_idle",
+    "hurt": "alexscaves:sea_pig_hurt",
+    "death": "alexscaves:sea_pig_death"
+  }
 }

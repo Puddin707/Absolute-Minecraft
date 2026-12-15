@@ -4,10 +4,12 @@
   "attributes": {
     "minecraft:max_health": 18.0,
     "minecraft:movement_speed": 0.25,
-    "minecraft:attack_damage": 4.0
+    "minecraft:attack_damage": 4.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:gelada_monkey_hurt",
-    "ambient": "alexsmobs:gelada_monkey_idle"
+    "ambient": "alexsmobs:gelada_monkey_idle",
+    "death": "alexsmobs:gelada_monkey_hurt"
   }
 }

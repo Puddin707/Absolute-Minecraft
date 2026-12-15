@@ -4,9 +4,11 @@
   "attributes": {
     "minecraft:max_health": 38.0,
     "minecraft:movement_speed": 0.25,
-    "minecraft:attack_damage": 8.0
+    "minecraft:attack_damage": 8.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:giant_squid_hurt"
+    "hurt": "alexsmobs:giant_squid_hurt",
+    "death": "alexsmobs:giant_squid_hurt"
   }
 }

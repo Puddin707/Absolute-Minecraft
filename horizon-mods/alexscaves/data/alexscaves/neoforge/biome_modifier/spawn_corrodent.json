@@ -1,14 +1,10 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:deep_dark",
-    "minecraft:dark_forest",
-    "minecraft:dripstone_caves"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:corrodent",
-    "weight": 18,
-    "minCount": 2,
+    "weight": 90,
+    "minCount": 3,
     "maxCount": 4
   }
 }

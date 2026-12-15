@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 12.0,
+    "minecraft:max_health": 120.0,
+    "minecraft:movement_speed": 0.2,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "alexscaves:relicheirus_idle",
+    "hurt": "alexscaves:relicheirus_hurt",
+    "death": "alexscaves:relicheirus_death",
+    "step": "alexscaves:relicheirus_step"
+  }
 }

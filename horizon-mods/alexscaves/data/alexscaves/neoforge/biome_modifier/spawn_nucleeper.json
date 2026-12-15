@@ -1,13 +1,9 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:swamp",
-    "minecraft:mangrove_swamp",
-    "minecraft:dripstone_caves"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:nucleeper",
-    "weight": 10,
+    "weight": 45,
     "minCount": 1,
     "maxCount": 1
   }

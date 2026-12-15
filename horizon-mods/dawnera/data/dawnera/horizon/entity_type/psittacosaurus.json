@@ -7,5 +7,10 @@
     "minecraft:follow_range": 32.0,
     "minecraft:attack_damage": 2.0,
     "minecraft:knockback_resistance": 0.1
+  },
+  "sounds": {
+    "ambient": "dawnera:entity.psittacosaurus.idle",
+    "hurt": "dawnera:entity.psittacosaurus.hurt",
+    "death": "dawnera:entity.psittacosaurus.death"
   }
 }

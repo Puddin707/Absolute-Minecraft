@@ -8,6 +8,7 @@
     "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:enderiophage_hurt"
+    "hurt": "alexsmobs:enderiophage_hurt",
+    "death": "alexsmobs:enderiophage_hurt"
   }
 }

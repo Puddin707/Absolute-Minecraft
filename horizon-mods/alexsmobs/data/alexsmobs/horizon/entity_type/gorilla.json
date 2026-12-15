@@ -11,6 +11,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:gorilla_hurt",
-    "ambient": "alexsmobs:gorilla_idle"
+    "ambient": "alexsmobs:gorilla_idle",
+    "death": "alexsmobs:gorilla_hurt"
   }
 }

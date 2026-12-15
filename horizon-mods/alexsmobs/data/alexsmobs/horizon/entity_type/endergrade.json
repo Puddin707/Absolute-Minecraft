@@ -5,10 +5,12 @@
     "minecraft:max_health": 20.0,
     "minecraft:movement_speed": 0.15,
     "minecraft:attack_damage": 2.0,
-    "minecraft:armor": 0.0
+    "minecraft:armor": 0.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:endergrade_hurt",
-    "ambient": "alexsmobs:endergrade_idle"
+    "ambient": "alexsmobs:endergrade_idle",
+    "death": "alexsmobs:endergrade_hurt"
   }
 }

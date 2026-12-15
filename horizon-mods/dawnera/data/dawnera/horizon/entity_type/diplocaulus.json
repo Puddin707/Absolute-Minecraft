@@ -6,5 +6,10 @@
     "minecraft:movement_speed": 1.0,
     "minecraft:follow_range": 16.0,
     "minecraft:attack_damage": 2.0
+  },
+  "sounds": {
+    "ambient": "dawnera:entity.diplocaulus.idle",
+    "hurt": "dawnera:entity.diplocaulus.hurt",
+    "death": "dawnera:entity.diplocaulus.death"
   }
 }

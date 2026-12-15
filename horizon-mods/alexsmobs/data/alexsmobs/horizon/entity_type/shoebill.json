@@ -4,9 +4,12 @@
   "attributes": {
     "minecraft:max_health": 10.0,
     "minecraft:movement_speed": 0.2,
-    "minecraft:attack_damage": 4.0
+    "minecraft:attack_damage": 4.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:shoebill_hurt"
+    "hurt": "alexsmobs:shoebill_hurt",
+    "ambient": "alexsmobs:shoebill_hurt",
+    "death": "alexsmobs:shoebill_hurt"
   }
 }

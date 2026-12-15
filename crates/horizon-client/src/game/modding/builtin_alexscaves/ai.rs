@@ -13,8 +13,14 @@ impl Game<'_> {
         };
         let mut shake_events: Vec<([f64; 3], f32)> = Vec::new();
         let mut shockwaves: Vec<([f64; 3], f32, [f32; 3])> = Vec::new();
-        let mut player_hits: Vec<(f32, [f64; 3], &'static str, Option<(&'static str, i32)>)> = Vec::new();
-        let mut particles: Vec<(horizon_client::particles::ParticleType, [f64; 3], f64, usize)> = Vec::new();
+        let mut player_hits: Vec<(f32, [f64; 3], &'static str, Option<(&'static str, i32)>)> =
+            Vec::new();
+        let mut particles: Vec<(
+            horizon_client::particles::ParticleType,
+            [f64; 3],
+            f64,
+            usize,
+        )> = Vec::new();
         let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
         let mut summons: Vec<(&'static str, Vec3)> = Vec::new();
         let mut clear_irradiated = false;
@@ -31,7 +37,11 @@ impl Game<'_> {
             if !id.starts_with("alexscaves:") {
                 continue;
             }
-            let mp = [m.position.x, m.position.y + m.kind.height * 0.5, m.position.z];
+            let mp = [
+                m.position.x,
+                m.position.y + m.kind.height * 0.5,
+                m.position.z,
+            ];
             let dx = player_pos.x - m.position.x;
             let dy = (player_pos.y + 0.9) - mp[1];
             let dz = player_pos.z - m.position.z;
@@ -52,7 +62,12 @@ impl Game<'_> {
                     if hostile_to_player && dist_sq < 256.0 && phase % 55 == 0 {
                         m.anim.attack_anim = 0.8;
                         player_hits.push((4.5, mp, "alexscaves:magnet", None));
-                        particles.push((ParticleType::Crit, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.4, 8));
+                        particles.push((
+                            ParticleType::Crit,
+                            [player_pos.x, player_pos.y + 1.0, player_pos.z],
+                            0.4,
+                            8,
+                        ));
                         sounds.push(("alexscaves:teletor_idle", mp, 0.9, 1.25));
                     }
                 }
@@ -61,7 +76,11 @@ impl Game<'_> {
                         m.extra.variant = m.extra.variant.wrapping_add(1) % 2;
                     }
                     if hostile_to_player && dist_sq < 144.0 && phase % 22 == 0 {
-                        let sign = if m.extra.variant % 2 == 0 { -0.22 } else { 0.22 };
+                        let sign = if m.extra.variant % 2 == 0 {
+                            -0.22
+                        } else {
+                            0.22
+                        };
                         player_vel_push = Some([(dx / dist) * sign, 0.08, (dz / dist) * sign]);
                         particles.push((ParticleType::Crit, mp, 0.6, 6));
                         if phase % 66 == 0 {
@@ -110,11 +129,16 @@ impl Game<'_> {
 
                 // --- Primordial Caves ---
                 "alexscaves:atlatitan" => {
-                    if m.on_ground && phase % 24 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.012) {
+                    if m.on_ground && phase % 24 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.012)
+                    {
                         shake_events.push((mp, 1.3));
                         sounds.push(("alexscaves:atlatitan_stomp", mp, 1.1, 0.95));
                     }
-                    if hostile_to_player && m.ai.target.is_some() && dist_sq < 49.0 && phase % 60 == 0 {
+                    if hostile_to_player
+                        && m.ai.target.is_some()
+                        && dist_sq < 49.0
+                        && phase % 60 == 0
+                    {
                         m.anim.attack_anim = 1.0;
                         shockwaves.push((mp, 10.0, [0.85, 0.72, 0.42]));
                         shake_events.push((mp, 1.8));
@@ -123,7 +147,8 @@ impl Game<'_> {
                     }
                 }
                 "alexscaves:tremorsaurus" => {
-                    if m.on_ground && phase % 24 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.012) {
+                    if m.on_ground && phase % 24 == 0 && (m.velocity.x.hypot(m.velocity.z) > 0.012)
+                    {
                         shake_events.push((mp, 1.2));
                         sounds.push(("alexscaves:tremorsaurus_stomp", mp, 0.95, 1.0));
                         // `TremorsaurusEntity.shakeWater`: splash droplets when stomping in water
@@ -199,7 +224,12 @@ impl Game<'_> {
                         m.extra.ints[0] += 1;
                         if m.extra.ints[0] % 10 == 0 {
                             particles.push((ParticleType::HappyVillager, mp, 0.5, 8));
-                            sounds.push(("alexscaves:nucleeper_charge", mp, 1.0, 0.9 + (m.extra.ints[0] as f32 * 0.01)));
+                            sounds.push((
+                                "alexscaves:nucleeper_charge",
+                                mp,
+                                1.0,
+                                0.9 + (m.extra.ints[0] as f32 * 0.01),
+                            ));
                         }
                         if m.extra.ints[0] >= 50 {
                             m.extra.ints[0] = 0;
@@ -208,7 +238,12 @@ impl Game<'_> {
                             shake_events.push((mp, 2.5));
                             particles.push((ParticleType::ExplosionEmitter, mp, 1.5, 8));
                             sounds.push(("alexscaves:nuclear_explosion", mp, 2.0, 0.9));
-                            player_hits.push((14.0, mp, "alexscaves:radiation", Some(("alexscaves:irradiated", 400))));
+                            player_hits.push((
+                                14.0,
+                                mp,
+                                "alexscaves:radiation",
+                                Some(("alexscaves:irradiated", 400)),
+                            ));
                         }
                     } else if m.extra.ints[0] > 0 {
                         m.extra.ints[0] -= 1;
@@ -217,9 +252,19 @@ impl Game<'_> {
                 "alexscaves:brainiac" => {
                     if hostile_to_player && dist_sq < 144.0 && phase % 65 == 0 {
                         m.anim.attack_anim = 0.9;
-                        particles.push((ParticleType::ItemSlime, [player_pos.x, player_pos.y + 0.8, player_pos.z], 0.6, 14));
+                        particles.push((
+                            ParticleType::ItemSlime,
+                            [player_pos.x, player_pos.y + 0.8, player_pos.z],
+                            0.6,
+                            14,
+                        ));
                         sounds.push(("alexscaves:brainiac_attack", mp, 1.0, 0.95));
-                        player_hits.push((6.0, mp, "alexscaves:radiation", Some(("alexscaves:irradiated", 200))));
+                        player_hits.push((
+                            6.0,
+                            mp,
+                            "alexscaves:radiation",
+                            Some(("alexscaves:irradiated", 200)),
+                        ));
                     }
                 }
                 "alexscaves:raycat" => {
@@ -251,7 +296,12 @@ impl Game<'_> {
                         shockwaves.push((mp, 18.0, [0.25, 1.0, 0.35]));
                         shake_events.push((mp, 2.2));
                         sounds.push(("alexscaves:tremorzilla_beam_start", mp, 1.8, 0.95));
-                        player_hits.push((10.0, mp, "alexscaves:radiation", Some(("alexscaves:irradiated", 300))));
+                        player_hits.push((
+                            10.0,
+                            mp,
+                            "alexscaves:radiation",
+                            Some(("alexscaves:irradiated", 300)),
+                        ));
                     }
                 }
                 "alexscaves:gammaroach" => {
@@ -260,7 +310,12 @@ impl Game<'_> {
                         if hostile_to_player && dist_sq < 36.0 && phase % 60 == 0 {
                             particles.push((ParticleType::HappyVillager, mp, 0.5, 8));
                             sounds.push(("alexscaves:gammaroach_spray", mp, 0.8, 1.0));
-                            player_hits.push((3.5, mp, "alexscaves:acid", Some(("alexscaves:irradiated", 80))));
+                            player_hits.push((
+                                3.5,
+                                mp,
+                                "alexscaves:acid",
+                                Some(("alexscaves:irradiated", 80)),
+                            ));
                         }
                     }
                 }
@@ -280,7 +335,8 @@ impl Game<'_> {
                     }
                 }
                 "alexscaves:hullbreaker" => {
-                    if m.fluids.in_water && hostile_to_player && dist_sq < 256.0 && phase % 45 == 0 {
+                    if m.fluids.in_water && hostile_to_player && dist_sq < 256.0 && phase % 45 == 0
+                    {
                         m.velocity.x += (dx / dist) * 0.65;
                         m.velocity.y += (dy / dist) * 0.4;
                         m.velocity.z += (dz / dist) * 0.65;
@@ -297,7 +353,11 @@ impl Game<'_> {
                     if m.fluids.in_water && phase % 22 == 0 {
                         m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.09).sin() * 0.03;
                     }
-                    if hostile_to_player && self.alexscaves.deep_one_reputation < 0 && dist_sq < 144.0 && phase % 50 == 0 {
+                    if hostile_to_player
+                        && self.alexscaves.deep_one_reputation < 0
+                        && dist_sq < 144.0
+                        && phase % 50 == 0
+                    {
                         m.velocity.x += (dx / dist) * 0.4;
                         m.velocity.z += (dz / dist) * 0.4;
                         m.anim.attack_anim = 0.8;
@@ -313,9 +373,18 @@ impl Game<'_> {
                     }
                 }
                 "alexscaves:deep_one_mage" => {
-                    if hostile_to_player && self.alexscaves.deep_one_reputation < 10 && dist_sq < 196.0 && phase % 65 == 0 {
+                    if hostile_to_player
+                        && self.alexscaves.deep_one_reputation < 10
+                        && dist_sq < 196.0
+                        && phase % 65 == 0
+                    {
                         m.anim.attack_anim = 0.8;
-                        particles.push((ParticleType::Bubble, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.5, 14));
+                        particles.push((
+                            ParticleType::Bubble,
+                            [player_pos.x, player_pos.y + 1.0, player_pos.z],
+                            0.5,
+                            14,
+                        ));
                         sounds.push(("alexscaves:deep_one_mage_attack", mp, 0.95, 1.0));
                         player_hits.push((5.5, mp, "minecraft:magic", None));
                     }
@@ -357,7 +426,12 @@ impl Game<'_> {
                         shockwaves.push((mp, 14.0, [0.78, 0.12, 0.25]));
                         shake_events.push((mp, 1.8));
                         sounds.push(("alexscaves:forsaken_screech", mp, 1.5, 0.95));
-                        player_hits.push((8.5, mp, "minecraft:sonic_boom", Some(("darkness", 160))));
+                        player_hits.push((
+                            8.5,
+                            mp,
+                            "minecraft:sonic_boom",
+                            Some(("darkness", 160)),
+                        ));
                     }
                 }
                 "alexscaves:underzealot" => {
@@ -367,15 +441,25 @@ impl Game<'_> {
                         particles.push((ParticleType::Smoke, mp, 0.6, 12));
                         sounds.push(("alexscaves:underzealot_attack", mp, 0.95, 0.9));
                         if dist_sq < 16.0 {
-                            player_hits.push((5.0, mp, "minecraft:mob_attack", Some(("darkness", 80))));
+                            player_hits.push((
+                                5.0,
+                                mp,
+                                "minecraft:mob_attack",
+                                Some(("darkness", 80)),
+                            ));
                         } else if phase % 210 == 0 {
-                            summons.push(("alexscaves:vesper", Vec3::new(mp[0], mp[1] + 1.5, mp[2])));
+                            summons
+                                .push(("alexscaves:vesper", Vec3::new(mp[0], mp[1] + 1.5, mp[2])));
                         }
                     }
                 }
                 "alexscaves:gloomoth" | "alexscaves:vesper" => {
                     m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.18).sin() * 0.045;
-                    if id == "alexscaves:vesper" && hostile_to_player && dist_sq < 144.0 && phase % 40 == 0 {
+                    if id == "alexscaves:vesper"
+                        && hostile_to_player
+                        && dist_sq < 144.0
+                        && phase % 40 == 0
+                    {
                         m.velocity.x += (dx / dist) * 0.35;
                         m.velocity.y += (dy / dist) * 0.25;
                         m.velocity.z += (dz / dist) * 0.35;
@@ -441,7 +525,12 @@ impl Game<'_> {
                         m.velocity.y = 0.38;
                         if hostile_to_player && dist_sq < 25.0 {
                             sounds.push(("alexscaves:caramel_cube_attack", mp, 0.85, 1.0));
-                            player_hits.push((4.0, mp, "minecraft:mob_attack", Some(("slowness", 80))));
+                            player_hits.push((
+                                4.0,
+                                mp,
+                                "minecraft:mob_attack",
+                                Some(("slowness", 80)),
+                            ));
                         }
                     }
                 }
@@ -468,7 +557,12 @@ impl Game<'_> {
                 "alexscaves:licowitch" => {
                     if hostile_to_player && dist_sq < 196.0 && phase % 60 == 0 {
                         m.anim.attack_anim = 0.8;
-                        particles.push((ParticleType::Witch, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.5, 14));
+                        particles.push((
+                            ParticleType::Witch,
+                            [player_pos.x, player_pos.y + 1.0, player_pos.z],
+                            0.5,
+                            14,
+                        ));
                         sounds.push(("alexscaves:licowitch_cast_hex", mp, 0.95, 1.0));
                         player_hits.push((5.0, mp, "minecraft:magic", Some(("slowness", 100))));
                     }
@@ -486,11 +580,26 @@ impl Game<'_> {
         }
 
         if clear_irradiated {
-            self.potions.effects.list.retain(|e| e.id != "alexscaves:irradiated");
+            self.potions
+                .effects
+                .list
+                .retain(|e| e.id != "alexscaves:irradiated");
         }
         if sub_air_boost && gt % 20 == 0 {
-            self.potions.effects.add(horizon_client::effects::EffectInstance::new("water_breathing", 100, 0));
-            self.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:deepsight", 100, 0));
+            self.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "water_breathing",
+                    100,
+                    0,
+                ));
+            self.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:deepsight",
+                    100,
+                    0,
+                ));
         }
         if let Some([px, py, pz]) = player_vel_push
             && let Some(p) = self.player.as_mut()
@@ -503,16 +612,18 @@ impl Game<'_> {
             self.tick_alexscaves_camera_shake(at, power);
         }
         for (origin, max_radius, color) in shockwaves {
-            self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
-                entity_id: None,
-                origin,
-                max_radius,
-                thickness: 2.8,
-                peak_strength: 0.85,
-                color,
-                age: 0.0,
-                lifetime: 26.0,
-            });
+            self.archies_dinosaurs.shockwaves.push(
+                super::builtin_archies_dinosaurs::EcAdShockwave {
+                    entity_id: None,
+                    origin,
+                    max_radius,
+                    thickness: 2.8,
+                    peak_strength: 0.85,
+                    color,
+                    age: 0.0,
+                    lifetime: 26.0,
+                },
+            );
         }
         for (ptype, at, spread, count) in particles {
             self.spawn_mob_particles(ptype, at, spread, count);
@@ -526,7 +637,10 @@ impl Game<'_> {
             if bypasses_cooldown && let Some(p) = self.player.as_mut() {
                 p.health.hurt.hurt_time = p.health.hurt.hurt_time.min(2);
             }
-            if is_fire && !self.creative && let Some(p) = self.player.as_mut() {
+            if is_fire
+                && !self.creative
+                && let Some(p) = self.player.as_mut()
+            {
                 p.fire_ticks = p.fire_ticks.max(60);
             }
             if is_explosion {
@@ -534,7 +648,9 @@ impl Game<'_> {
             }
             self.mob_hits_player(dmg, at, dtype);
             if let Some((ename, dur)) = eff {
-                self.potions.effects.add(horizon_client::effects::EffectInstance::new(ename, dur, 0));
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(ename, dur, 0));
             }
         }
         for (mob_id, pos) in summons {

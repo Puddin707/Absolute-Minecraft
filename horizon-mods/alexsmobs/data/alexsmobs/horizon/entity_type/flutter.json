@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:flutter_hurt",
-    "ambient": "alexsmobs:flutter_idle"
+    "ambient": "alexsmobs:flutter_idle",
+    "death": "alexsmobs:flutter_hurt"
   }
 }

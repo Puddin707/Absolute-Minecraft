@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:tasmanian_devil_hurt",
-    "ambient": "alexsmobs:tasmanian_devil_idle"
+    "ambient": "alexsmobs:tasmanian_devil_idle",
+    "death": "alexsmobs:tasmanian_devil_hurt"
   }
 }

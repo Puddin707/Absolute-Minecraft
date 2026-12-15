@@ -6,5 +6,10 @@
     "minecraft:movement_speed": 0.2,
     "minecraft:attack_damage": 3.0,
     "minecraft:follow_range": 48.0
+  },
+  "sounds": {
+    "ambient": "alexsmobs:murmur_idle",
+    "hurt": "alexsmobs:murmur_hurt",
+    "death": "alexsmobs:murmur_hurt"
   }
 }

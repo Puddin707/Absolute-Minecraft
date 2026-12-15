@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:armor": 4.0,
+    "minecraft:max_health": 40.0,
+    "minecraft:movement_speed": 0.2,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "alexscaves:nucleeper_idle",
+    "hurt": "alexscaves:nucleeper_hurt",
+    "death": "alexscaves:nucleeper_death",
+    "step": "alexscaves:nucleeper_step"
+  }
 }

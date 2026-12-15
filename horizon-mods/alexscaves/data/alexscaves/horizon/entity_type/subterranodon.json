@@ -1,3 +1,14 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 2.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:max_health": 20.0,
+    "minecraft:movement_speed": 0.2
+  },
+  "sounds": {
+    "ambient": "alexscaves:subterranodon_idle",
+    "hurt": "alexscaves:subterranodon_hurt",
+    "death": "alexscaves:subterranodon_death"
+  }
 }

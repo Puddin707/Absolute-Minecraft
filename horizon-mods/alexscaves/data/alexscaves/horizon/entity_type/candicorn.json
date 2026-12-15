@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 6.0,
+    "minecraft:follow_range": 64.0,
+    "minecraft:max_health": 30.0,
+    "minecraft:movement_speed": 0.25
+  },
+  "sounds": {
+    "ambient": "alexscaves:candicorn_idle",
+    "hurt": "alexscaves:candicorn_hurt",
+    "death": "alexscaves:candicorn_death",
+    "step": "alexscaves:candicorn_gallop"
+  }
 }

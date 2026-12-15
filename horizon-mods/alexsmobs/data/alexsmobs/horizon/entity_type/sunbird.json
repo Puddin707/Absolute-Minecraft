@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:sunbird_hurt",
-    "ambient": "alexsmobs:sunbird_idle"
+    "ambient": "alexsmobs:sunbird_idle",
+    "death": "alexsmobs:sunbird_hurt"
   }
 }

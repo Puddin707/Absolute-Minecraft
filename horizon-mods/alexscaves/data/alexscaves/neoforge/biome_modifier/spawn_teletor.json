@@ -1,14 +1,10 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:dripstone_caves",
-    "minecraft:stony_peaks",
-    "minecraft:jagged_peaks"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:teletor",
-    "weight": 18,
+    "weight": 225,
     "minCount": 1,
-    "maxCount": 2
+    "maxCount": 1
   }
 }

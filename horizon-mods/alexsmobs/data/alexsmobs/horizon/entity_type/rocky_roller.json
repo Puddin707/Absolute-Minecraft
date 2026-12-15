@@ -11,6 +11,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:rocky_roller_hurt",
-    "ambient": "alexsmobs:rocky_roller_idle"
+    "ambient": "alexsmobs:rocky_roller_idle",
+    "death": "alexsmobs:rocky_roller_hurt"
   }
 }

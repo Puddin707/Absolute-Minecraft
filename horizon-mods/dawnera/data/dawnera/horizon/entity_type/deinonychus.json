@@ -7,5 +7,10 @@
     "minecraft:follow_range": 48.0,
     "minecraft:attack_damage": 4.0,
     "minecraft:knockback_resistance": 0.2
+  },
+  "sounds": {
+    "ambient": "dawnera:entity.deinonychus.idle",
+    "hurt": "dawnera:entity.deinonychus.hurt",
+    "death": "dawnera:entity.deinonychus.death"
   }
 }

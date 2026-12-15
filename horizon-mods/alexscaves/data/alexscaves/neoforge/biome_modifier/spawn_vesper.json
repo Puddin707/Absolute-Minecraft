@@ -1,14 +1,10 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:deep_dark",
-    "minecraft:dark_forest",
-    "minecraft:dripstone_caves"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:vesper",
-    "weight": 16,
+    "weight": 60,
     "minCount": 2,
-    "maxCount": 4
+    "maxCount": 3
   }
 }

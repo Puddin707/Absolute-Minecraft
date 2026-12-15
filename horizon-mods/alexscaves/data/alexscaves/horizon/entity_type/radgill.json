@@ -1,3 +1,12 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:max_health": 8.0,
+    "minecraft:movement_speed": 0.25,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "hurt": "alexscaves:radgill_hurt",
+    "death": "alexscaves:radgill_hurt"
+  }
 }

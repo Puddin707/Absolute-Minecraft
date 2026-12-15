@@ -10,6 +10,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:void_worm_hurt",
-    "ambient": "alexsmobs:void_worm_idle"
+    "ambient": "alexsmobs:void_worm_idle",
+    "death": "alexsmobs:void_worm_hurt"
   }
 }

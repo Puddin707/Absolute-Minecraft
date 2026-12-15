@@ -3,10 +3,12 @@
   "shadow_radius": 0.38,
   "attributes": {
     "minecraft:max_health": 15.0,
-    "minecraft:movement_speed": 0.25
+    "minecraft:movement_speed": 0.25,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:mungus_hurt",
-    "ambient": "alexsmobs:mungus_idle"
+    "ambient": "alexsmobs:mungus_idle",
+    "death": "alexsmobs:mungus_hurt"
   }
 }

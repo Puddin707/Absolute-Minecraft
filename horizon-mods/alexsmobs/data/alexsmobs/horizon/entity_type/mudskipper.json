@@ -4,9 +4,11 @@
   "attributes": {
     "minecraft:max_health": 12.0,
     "minecraft:movement_speed": 0.2,
-    "minecraft:attack_damage": 2.0
+    "minecraft:attack_damage": 2.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:mudskipper_hurt"
+    "hurt": "alexsmobs:mudskipper_hurt",
+    "death": "alexsmobs:mudskipper_hurt"
   }
 }

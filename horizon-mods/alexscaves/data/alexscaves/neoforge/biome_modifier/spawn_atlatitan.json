@@ -1,14 +1,10 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:lush_caves",
-    "minecraft:jungle",
-    "minecraft:bamboo_jungle"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:atlatitan",
-    "weight": 4,
-    "minCount": 1,
-    "maxCount": 1
+    "weight": 10,
+    "minCount": 2,
+    "maxCount": 3
   }
 }

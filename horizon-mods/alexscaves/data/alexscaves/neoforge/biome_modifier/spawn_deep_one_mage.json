@@ -1,14 +1,9 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:deep_ocean",
-    "minecraft:deep_cold_ocean",
-    "minecraft:deep_lukewarm_ocean",
-    "minecraft:deep_frozen_ocean"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:deep_one_mage",
-    "weight": 5,
+    "weight": 2,
     "minCount": 1,
     "maxCount": 1
   }

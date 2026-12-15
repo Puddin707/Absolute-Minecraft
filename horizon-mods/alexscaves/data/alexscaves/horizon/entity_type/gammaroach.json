@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 2.0,
+    "minecraft:max_health": 14.0,
+    "minecraft:movement_speed": 0.4,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "alexscaves:gammaroach_idle",
+    "hurt": "alexscaves:gammaroach_hurt",
+    "death": "alexscaves:gammaroach_death",
+    "step": "alexscaves:gammaroach_step"
+  }
 }

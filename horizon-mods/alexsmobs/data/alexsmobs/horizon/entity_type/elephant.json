@@ -10,6 +10,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:elephant_hurt",
-    "ambient": "alexsmobs:elephant_idle"
+    "ambient": "alexsmobs:elephant_idle",
+    "death": "alexsmobs:elephant_die"
   }
 }

@@ -8,6 +8,8 @@ use super::*;
 pub(crate) mod ai;
 #[path = "builtin_alexscaves/armors.rs"]
 pub(crate) mod armors;
+#[path = "builtin_alexscaves/java_spawners.rs"]
+pub(crate) mod java_spawners;
 #[path = "builtin_alexscaves/systems.rs"]
 pub(crate) mod systems;
 #[path = "builtin_alexscaves/worldgen.rs"]
@@ -91,26 +93,46 @@ impl Game<'_> {
                 let fwd = [-f64::from(yaw_r.sin()), f64::from(yaw_r.cos())];
                 let mut mob_at: Option<[f64; 3]> = None;
                 let mut melee_target: Option<(usize, [f64; 3])> = None;
-                if let Some(pidx) = self.mobs.iter().position(|m| m.id == pid && m.alive() && !m.removed) {
+                if let Some(pidx) = self
+                    .mobs
+                    .iter()
+                    .position(|m| m.id == pid && m.alive() && !m.removed)
+                {
                     let mp = self.mobs[pidx].position;
                     mob_at = Some([mp.x, mp.y + self.mobs[pidx].kind.height * 0.6, mp.z]);
-                    self.mobs[pidx].ai.mov.set_wanted(mp.x + fwd[0] * 3.5, mp.y, mp.z + fwd[1] * 3.5, 1.25);
+                    self.mobs[pidx].ai.mov.set_wanted(
+                        mp.x + fwd[0] * 3.5,
+                        mp.y,
+                        mp.z + fwd[1] * 3.5,
+                        1.25,
+                    );
                     if self.world.game_time % 20 == 0 {
                         melee_target = self.mobs.iter().enumerate().find_map(|(i, other)| {
                             if i == pidx || !other.alive() || other.removed || other.extra.tame {
                                 return None;
                             }
-                            let d2 = (other.position.x - mp.x).powi(2) + (other.position.z - mp.z).powi(2);
-                            (d2 <= 64.0).then_some((i, [other.position.x, other.position.y + 0.8, other.position.z]))
+                            let d2 = (other.position.x - mp.x).powi(2)
+                                + (other.position.z - mp.z).powi(2);
+                            (d2 <= 64.0).then_some((
+                                i,
+                                [other.position.x, other.position.y + 0.8, other.position.z],
+                            ))
                         });
                     }
                 } else {
                     self.alexscaves.possessed_mob_id = None;
                     self.alexscaves.possessed_ticks = 0;
                 }
-                if let Some(at) = mob_at && self.world.game_time % 5 == 0 {
+                if let Some(at) = mob_at
+                    && self.world.game_time % 5 == 0
+                {
                     // `LicowitchPossessionLayer` / `PossessionKeyMessage` violet possession aura
-                    self.spawn_mob_particles(horizon_client::particles::ParticleType::Witch, at, 0.45, 3);
+                    self.spawn_mob_particles(
+                        horizon_client::particles::ParticleType::Witch,
+                        at,
+                        0.45,
+                        3,
+                    );
                 }
                 if let Some((tidx, tat)) = melee_target {
                     let src = self.attack_source(tat);
@@ -137,12 +159,21 @@ impl Game<'_> {
         if !bname.starts_with("alexscaves:") {
             return false;
         }
-        let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.8, pos[2] as f64 + 0.5];
+        let at = [
+            pos[0] as f64 + 0.5,
+            pos[1] as f64 + 0.8,
+            pos[2] as f64 + 0.5,
+        ];
         use horizon_client::particles::ParticleType;
 
         match &*bname {
             "alexscaves:nuclear_bomb"
-                if matches!(item_id, "minecraft:flint_and_steel" | "alexscaves:remote_detonator" | "minecraft:fire_charge") =>
+                if matches!(
+                    item_id,
+                    "minecraft:flint_and_steel"
+                        | "alexscaves:remote_detonator"
+                        | "minecraft:fire_charge"
+                ) =>
             {
                 if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
                     self.with_level(|b, level, ticks| {
@@ -155,17 +186,24 @@ impl Game<'_> {
                         );
                     });
                 }
-                let radius = 18.0 * f64::from(self.alexscaves.server_config.nuclear_explosion_size_modifier);
-                self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
-                    entity_id: None,
-                    origin: at,
-                    max_radius: radius as f32,
-                    thickness: 4.0,
-                    peak_strength: 1.0,
-                    color: [0.35, 0.98, 0.2],
-                    age: 0.0,
-                    lifetime: 40.0,
-                });
+                let radius = 18.0
+                    * f64::from(
+                        self.alexscaves
+                            .server_config
+                            .nuclear_explosion_size_modifier,
+                    );
+                self.archies_dinosaurs.shockwaves.push(
+                    super::builtin_archies_dinosaurs::EcAdShockwave {
+                        entity_id: None,
+                        origin: at,
+                        max_radius: radius as f32,
+                        thickness: 4.0,
+                        peak_strength: 1.0,
+                        color: [0.35, 0.98, 0.2],
+                        age: 0.0,
+                        lifetime: 40.0,
+                    },
+                );
                 let mut victims = Vec::new();
                 for (i, m) in self.mobs.iter().enumerate() {
                     if !m.alive() || m.removed {
@@ -189,11 +227,13 @@ impl Game<'_> {
                         + (p.position.y - at[1]).powi(2)
                         + (p.position.z - at[2]).powi(2);
                     if d2 <= radius * radius && !systems::wearing_hazmat_suit(self) {
-                        self.potions.effects.add(horizon_client::effects::EffectInstance::new(
-                            "alexscaves:irradiated",
-                            600,
-                            1,
-                        ));
+                        self.potions
+                            .effects
+                            .add(horizon_client::effects::EffectInstance::new(
+                                "alexscaves:irradiated",
+                                600,
+                                1,
+                            ));
                     }
                 }
                 self.tick_alexscaves_camera_shake(at, 3.0);
@@ -209,16 +249,18 @@ impl Game<'_> {
                 }
                 let sp = Vec3::new(at[0], at[1] + 1.0, at[2]);
                 let _ = self.spawn_alexs_mob_at("alexscaves:luxtructosaurus", sp, false);
-                self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
-                    entity_id: None,
-                    origin: at,
-                    max_radius: 16.0,
-                    thickness: 2.5,
-                    peak_strength: 0.9,
-                    color: [1.0, 0.42, 0.08],
-                    age: 0.0,
-                    lifetime: 30.0,
-                });
+                self.archies_dinosaurs.shockwaves.push(
+                    super::builtin_archies_dinosaurs::EcAdShockwave {
+                        entity_id: None,
+                        origin: at,
+                        max_radius: 16.0,
+                        thickness: 2.5,
+                        peak_strength: 0.9,
+                        color: [1.0, 0.42, 0.08],
+                        age: 0.0,
+                        lifetime: 30.0,
+                    },
+                );
                 self.tick_alexscaves_camera_shake(at, 2.4);
                 self.spawn_mob_particles(ParticleType::Flame, at, 1.5, 45);
                 self.emit_sound("alexscaves:luxtructosaurus_roar", at, 1.6, 0.95);
@@ -251,12 +293,18 @@ impl Game<'_> {
                 true
             }
             "alexscaves:abyssal_altar"
-                if matches!(item_id, "alexscaves:pearl" | "minecraft:heart_of_the_sea" | "alexscaves:sea_glass_shards") =>
+                if matches!(
+                    item_id,
+                    "alexscaves:pearl"
+                        | "minecraft:heart_of_the_sea"
+                        | "alexscaves:sea_glass_shards"
+                ) =>
             {
                 if !self.creative {
                     self.consume_held();
                 }
-                self.alexscaves.deep_one_reputation = (self.alexscaves.deep_one_reputation + 15).min(100);
+                self.alexscaves.deep_one_reputation =
+                    (self.alexscaves.deep_one_reputation + 15).min(100);
                 let rep = self.alexscaves.deep_one_reputation;
                 let summon = if rep >= 80 {
                     "alexscaves:deep_one_mage"
@@ -265,14 +313,18 @@ impl Game<'_> {
                 } else {
                     "alexscaves:deep_one"
                 };
-                self.potions.effects.add(horizon_client::effects::EffectInstance::new(
-                    "alexscaves:deepsight",
-                    1200,
-                    0,
-                ));
-                let _ = self.spawn_alexs_mob_at(summon, Vec3::new(at[0], at[1] + 0.5, at[2]), false);
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(
+                        "alexscaves:deepsight",
+                        1200,
+                        0,
+                    ));
+                let _ =
+                    self.spawn_alexs_mob_at(summon, Vec3::new(at[0], at[1] + 0.5, at[2]), false);
                 let altar_lbl = horizon_client::lang::get("block.alexscaves.abyssal_altar");
-                let mob_lbl = horizon_client::lang::get(&format!("entity.{}", summon.replace(':', ".")));
+                let mob_lbl =
+                    horizon_client::lang::get(&format!("entity.{}", summon.replace(':', ".")));
                 self.send_overlay_message(horizon_client::text::Text::literal(format!(
                     "{altar_lbl}: {mob_lbl} ({rep}/100)"
                 )));
@@ -289,7 +341,9 @@ impl Game<'_> {
                     self.alexscaves.nuclear_fuel = self.alexscaves.nuclear_fuel.saturating_add(16);
                     let fuel = self.alexscaves.nuclear_fuel;
                     let name = horizon_client::lang::get("block.alexscaves.nuclear_furnace");
-                    self.send_overlay_message(horizon_client::text::Text::literal(format!("{name}: {fuel}")));
+                    self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                        "{name}: {fuel}"
+                    )));
                     self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.7, 18);
                     let snd = if fuel >= 32 {
                         "alexscaves:nuclear_furnace_active_supercritical"
@@ -301,11 +355,21 @@ impl Game<'_> {
                     return true;
                 }
                 let smelted = match item_id {
-                    "minecraft:raw_iron" | "minecraft:iron_ore" | "minecraft:deepslate_iron_ore" => Some(("minecraft:iron_ingot", 2)),
-                    "minecraft:raw_gold" | "minecraft:gold_ore" | "minecraft:deepslate_gold_ore" => Some(("minecraft:gold_ingot", 2)),
-                    "minecraft:raw_copper" | "minecraft:copper_ore" | "minecraft:deepslate_copper_ore" => Some(("minecraft:copper_ingot", 3)),
-                    "alexscaves:raw_azure_neodymium" => Some(("alexscaves:azure_neodymium_ingot", 2)),
-                    "alexscaves:raw_scarlet_neodymium" => Some(("alexscaves:scarlet_neodymium_ingot", 2)),
+                    "minecraft:raw_iron"
+                    | "minecraft:iron_ore"
+                    | "minecraft:deepslate_iron_ore" => Some(("minecraft:iron_ingot", 2)),
+                    "minecraft:raw_gold"
+                    | "minecraft:gold_ore"
+                    | "minecraft:deepslate_gold_ore" => Some(("minecraft:gold_ingot", 2)),
+                    "minecraft:raw_copper"
+                    | "minecraft:copper_ore"
+                    | "minecraft:deepslate_copper_ore" => Some(("minecraft:copper_ingot", 3)),
+                    "alexscaves:raw_azure_neodymium" => {
+                        Some(("alexscaves:azure_neodymium_ingot", 2))
+                    }
+                    "alexscaves:raw_scarlet_neodymium" => {
+                        Some(("alexscaves:scarlet_neodymium_ingot", 2))
+                    }
                     "alexscaves:uranium_shard" => Some(("alexscaves:uranium", 1)),
                     _ => None,
                 };
@@ -319,11 +383,14 @@ impl Game<'_> {
                     if !self.creative {
                         self.consume_held();
                     }
-                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(out_id, base_count + bonus)) {
+                    if let Some(rest) =
+                        self.add_stack_to_inventory(ItemStack::new(out_id, base_count + bonus))
+                    {
                         self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
                     }
                     if bonus > 0 && self.world.game_time % 3 == 0 {
-                        let _ = self.add_stack_to_inventory(ItemStack::new("alexscaves:toxic_paste", 1));
+                        let _ = self
+                            .add_stack_to_inventory(ItemStack::new("alexscaves:toxic_paste", 1));
                     }
                     self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.6, 14);
                     self.emit_sound("alexscaves:nuclear_furnace_active", at, 0.9, 1.1);
@@ -332,7 +399,9 @@ impl Game<'_> {
                 }
                 let fuel = self.alexscaves.nuclear_fuel;
                 let name = horizon_client::lang::get("block.alexscaves.nuclear_furnace");
-                self.send_overlay_message(horizon_client::text::Text::literal(format!("{name}: {fuel}")));
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{name}: {fuel}"
+                )));
                 let snd = if fuel > 0 {
                     "alexscaves:nuclear_furnace_active_critical"
                 } else {
@@ -346,11 +415,13 @@ impl Game<'_> {
                 if !self.creative {
                     self.consume_held();
                 }
-                self.potions.effects.add(horizon_client::effects::EffectInstance::new(
-                    "alexscaves:sugar_rush",
-                    600,
-                    0,
-                ));
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(
+                        "alexscaves:sugar_rush",
+                        600,
+                        0,
+                    ));
                 self.spawn_mob_particles(ParticleType::Witch, at, 0.8, 25);
                 self.emit_sound("alexscaves:sugar_rush_loop", at, 1.0, 1.05);
                 self.swing_arm();
@@ -396,13 +467,19 @@ impl Game<'_> {
                     self.with_level(|b, level, ticks| {
                         for dx in -1..=1i32 {
                             for dz in -1..=1i32 {
-                                let bp = horizon_core::position::BlockPos::new(pos[0] + dx, wy, pos[2] + dz);
+                                let bp = horizon_core::position::BlockPos::new(
+                                    pos[0] + dx,
+                                    wy,
+                                    pos[2] + dz,
+                                );
                                 b.set_block(level, ticks, bp, air, 3);
                             }
                         }
                     });
                     for item_name in mined_items {
-                        if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(&item_name, 1)) {
+                        if let Some(rest) =
+                            self.add_stack_to_inventory(ItemStack::new(&item_name, 1))
+                        {
                             self.spawn_item(rest, at, [0.0, 0.25, 0.0], 10);
                         }
                     }
@@ -426,8 +503,11 @@ impl Game<'_> {
                 self.alexscaves.hologram_index = (idx + 1) % HOLO_MOBS.len();
                 let mob = HOLO_MOBS[idx];
                 let proj_lbl = horizon_client::lang::get("block.alexscaves.hologram_projector");
-                let mob_lbl = horizon_client::lang::get(&format!("entity.{}", mob.replace(':', ".")));
-                self.send_overlay_message(horizon_client::text::Text::literal(format!("{proj_lbl}: {mob_lbl}")));
+                let mob_lbl =
+                    horizon_client::lang::get(&format!("entity.{}", mob.replace(':', ".")));
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{proj_lbl}: {mob_lbl}"
+                )));
                 for step in 0..4 {
                     let pt = [at[0], at[1] + 0.35 + f64::from(step) * 0.45, at[2]];
                     self.spawn_mob_particles(ParticleType::Glow, pt, 0.28, 4);
@@ -440,9 +520,11 @@ impl Game<'_> {
             "alexscaves:beholder" => {
                 // `BeholderRotateMessage` / `BeholderSyncMessage`: scans & locates each of the 6 cave biomes
                 let idx = self.alexscaves.beholder_biome_index % worldgen::CaveBiomeKind::ALL.len();
-                self.alexscaves.beholder_biome_index = (idx + 1) % worldgen::CaveBiomeKind::ALL.len();
+                self.alexscaves.beholder_biome_index =
+                    (idx + 1) % worldgen::CaveBiomeKind::ALL.len();
                 let target_kind = worldgen::CaveBiomeKind::ALL[idx];
-                let (kind, target) = worldgen::nearest_cave_biome(self.level.seed, at[0], at[2], Some(target_kind));
+                let (kind, target) =
+                    worldgen::nearest_cave_biome(self.level.seed, at[0], at[2], Some(target_kind));
                 let biome_lbl = horizon_client::lang::get(kind.lang_key());
                 let dx = target[0] as f64 - at[0];
                 let dz = target[2] as f64 - at[2];
@@ -491,7 +573,13 @@ impl Game<'_> {
                 true
             }
             "alexscaves:ambersol" => {
-                self.potions.effects.add(horizon_client::effects::EffectInstance::new("regeneration", 120, 0));
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(
+                        "regeneration",
+                        120,
+                        0,
+                    ));
                 self.spawn_mob_particles(ParticleType::Flame, at, 0.65, 16);
                 self.emit_sound("minecraft:block.beacon.ambient", at, 0.7, 1.25);
                 self.swing_arm();
@@ -500,7 +588,9 @@ impl Game<'_> {
             "alexscaves:confection_oven" => {
                 let baked = match item_id {
                     "minecraft:wheat" | "minecraft:sugar" => Some(("minecraft:cookie", 4)),
-                    "minecraft:cocoa_beans" | "alexscaves:gingerbread_crumbs" => Some(("alexscaves:sundae", 1)),
+                    "minecraft:cocoa_beans" | "alexscaves:gingerbread_crumbs" => {
+                        Some(("alexscaves:sundae", 1))
+                    }
                     _ => None,
                 };
                 if let Some((out_id, cnt)) = baked {
@@ -534,16 +624,18 @@ impl Game<'_> {
             "alexscaves:gobthumper" => {
                 let sp = Vec3::new(at[0], at[1] + 0.5, at[2]);
                 let _ = self.spawn_alexs_mob_at("alexscaves:gum_worm", sp, false);
-                self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
-                    entity_id: None,
-                    origin: at,
-                    max_radius: 14.0,
-                    thickness: 2.2,
-                    peak_strength: 0.75,
-                    color: [1.0, 0.45, 0.78],
-                    age: 0.0,
-                    lifetime: 26.0,
-                });
+                self.archies_dinosaurs.shockwaves.push(
+                    super::builtin_archies_dinosaurs::EcAdShockwave {
+                        entity_id: None,
+                        origin: at,
+                        max_radius: 14.0,
+                        thickness: 2.2,
+                        peak_strength: 0.75,
+                        color: [1.0, 0.45, 0.78],
+                        age: 0.0,
+                        lifetime: 26.0,
+                    },
+                );
                 self.tick_alexscaves_camera_shake(at, 1.6);
                 self.emit_sound("alexscaves:gobthumper_thump", at, 1.3, 0.95);
                 self.swing_arm();
@@ -559,7 +651,11 @@ impl Game<'_> {
                 // Real magnetic block movement (`abstract_moving`): scarlet pulls metal blocks toward magnet, azure pushes away
                 let pull = &*bname == "alexscaves:scarlet_magnet";
                 let mut moved = false;
-                let mut candidate: Option<([i32; 3], [i32; 3], horizon_world::registry::BlockStateId)> = None;
+                let mut candidate: Option<(
+                    [i32; 3],
+                    [i32; 3],
+                    horizon_world::registry::BlockStateId,
+                )> = None;
                 let facts = self.res.facts();
                 'scan: for dist in 2i32..=5 {
                     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -592,13 +688,30 @@ impl Game<'_> {
                 {
                     self.with_level(|b, level, ticks| {
                         use horizon_core::position::BlockPos;
-                        b.set_block(level, ticks, BlockPos::new(src_p[0], src_p[1], src_p[2]), air, 3);
-                        b.set_block(level, ticks, BlockPos::new(dst_p[0], dst_p[1], dst_p[2]), st, 3);
+                        b.set_block(
+                            level,
+                            ticks,
+                            BlockPos::new(src_p[0], src_p[1], src_p[2]),
+                            air,
+                            3,
+                        );
+                        b.set_block(
+                            level,
+                            ticks,
+                            BlockPos::new(dst_p[0], dst_p[1], dst_p[2]),
+                            st,
+                            3,
+                        );
                     });
                     moved = true;
                 }
                 self.spawn_mob_particles(ParticleType::Crit, at, 0.7, if moved { 18 } else { 8 });
-                self.emit_sound("alexscaves:magnetron_roll", at, 0.9, if pull { 0.85 } else { 1.25 });
+                self.emit_sound(
+                    "alexscaves:magnetron_roll",
+                    at,
+                    0.9,
+                    if pull { 0.85 } else { 1.25 },
+                );
                 self.swing_arm();
                 true
             }
@@ -643,7 +756,11 @@ impl Game<'_> {
     /// Right-click interaction with Alex's Caves creatures: taming, feeding, bucket capture,
     /// Deep One bartering, and mounting/riding!
     pub(crate) fn try_interact_alexscaves_mob(&mut self, mob_id: u32, item_id: &str) -> bool {
-        let Some(index) = self.mobs.iter().position(|m| m.id == mob_id && m.alive() && !m.removed) else {
+        let Some(index) = self
+            .mobs
+            .iter()
+            .position(|m| m.id == mob_id && m.alive() && !m.removed)
+        else {
             return false;
         };
         let kind_id = self.mobs[index].kind.id.clone();
@@ -684,13 +801,16 @@ impl Game<'_> {
         }
 
         // 2. Deep One pearl bartering
-        if matches!(kind_id.as_str(), "alexscaves:deep_one" | "alexscaves:deep_one_knight" | "alexscaves:deep_one_mage")
-            && matches!(item_id, "alexscaves:pearl" | "minecraft:heart_of_the_sea")
+        if matches!(
+            kind_id.as_str(),
+            "alexscaves:deep_one" | "alexscaves:deep_one_knight" | "alexscaves:deep_one_mage"
+        ) && matches!(item_id, "alexscaves:pearl" | "minecraft:heart_of_the_sea")
         {
             if !self.creative {
                 self.consume_held();
             }
-            self.alexscaves.deep_one_reputation = (self.alexscaves.deep_one_reputation + 5).min(100);
+            self.alexscaves.deep_one_reputation =
+                (self.alexscaves.deep_one_reputation + 5).min(100);
             let pool = [
                 "alexscaves:sea_glass_shards",
                 "alexscaves:marine_snow",
@@ -710,26 +830,56 @@ impl Game<'_> {
         // 3. Taming & feeding cave creatures
         let tame_food = match kind_id.as_str() {
             "alexscaves:tremorsaurus" | "alexscaves:vallumraptor" => {
-                matches!(item_id, "alexscaves:dinosaur_nugget" | "minecraft:beef" | "minecraft:cooked_beef")
+                matches!(
+                    item_id,
+                    "alexscaves:dinosaur_nugget" | "minecraft:beef" | "minecraft:cooked_beef"
+                )
             }
-            "alexscaves:atlatitan" => matches!(item_id, "alexscaves:serene_salad" | "alexscaves:tree_star"),
-            "alexscaves:grottoceratops" => matches!(item_id, "alexscaves:tree_star" | "minecraft:fern"),
-            "alexscaves:relicheirus" => matches!(item_id, "alexscaves:primordial_soup" | "alexscaves:trilocaris_tail"),
-            "alexscaves:subterranodon" => matches!(item_id, "minecraft:cod" | "minecraft:salmon" | "alexscaves:lanternfish"),
-            "alexscaves:raycat" => matches!(item_id, "alexscaves:radgill" | "alexscaves:cooked_radgill"),
-            "alexscaves:tremorzilla" => matches!(item_id, "alexscaves:uranium" | "alexscaves:uranium_rod" | "alexscaves:waste_drum"),
-            "alexscaves:candicorn" => matches!(item_id, "alexscaves:caramel_apple" | "alexscaves:sweet_tooth" | "minecraft:sugar"),
-            "alexscaves:gummy_bear" => matches!(item_id, "alexscaves:sweetish_fish_red" | "minecraft:honey_bottle" | "alexscaves:caramel"),
+            "alexscaves:atlatitan" => {
+                matches!(item_id, "alexscaves:serene_salad" | "alexscaves:tree_star")
+            }
+            "alexscaves:grottoceratops" => {
+                matches!(item_id, "alexscaves:tree_star" | "minecraft:fern")
+            }
+            "alexscaves:relicheirus" => matches!(
+                item_id,
+                "alexscaves:primordial_soup" | "alexscaves:trilocaris_tail"
+            ),
+            "alexscaves:subterranodon" => matches!(
+                item_id,
+                "minecraft:cod" | "minecraft:salmon" | "alexscaves:lanternfish"
+            ),
+            "alexscaves:raycat" => {
+                matches!(item_id, "alexscaves:radgill" | "alexscaves:cooked_radgill")
+            }
+            "alexscaves:tremorzilla" => matches!(
+                item_id,
+                "alexscaves:uranium" | "alexscaves:uranium_rod" | "alexscaves:waste_drum"
+            ),
+            "alexscaves:candicorn" => matches!(
+                item_id,
+                "alexscaves:caramel_apple" | "alexscaves:sweet_tooth" | "minecraft:sugar"
+            ),
+            "alexscaves:gummy_bear" => matches!(
+                item_id,
+                "alexscaves:sweetish_fish_red" | "minecraft:honey_bottle" | "alexscaves:caramel"
+            ),
             _ => false,
         };
         if tame_food {
             let u = self.own_uuid();
-            let owner = [(u >> 96) as i32, (u >> 64) as i32, (u >> 32) as i32, u as i32];
+            let owner = [
+                (u >> 96) as i32,
+                (u >> 64) as i32,
+                (u >> 32) as i32,
+                u as i32,
+            ];
             if !self.creative {
                 self.consume_held();
             }
             let max_hp = self.mobs[index].attrs.max_health;
-            self.mobs[index].health = (self.mobs[index].health + (max_hp * 0.25).max(8.0)).min(max_hp);
+            self.mobs[index].health =
+                (self.mobs[index].health + (max_hp * 0.25).max(8.0)).min(max_hp);
             self.mobs[index].extra.tame = true;
             self.mobs[index].extra.owner = Some(owner);
             self.mobs[index].ai.target = None;
@@ -773,7 +923,11 @@ impl Game<'_> {
 
     /// Handles right-clicking Alex's Caves items (`cave_book`, `raygun`, `sea_staff`, `shotgum`,
     /// `candy_cane_hook`, `dreadbow`, `extinction_spear`, `ortholance`, `galena_gauntlet`, etc.).
-    pub(crate) fn try_use_alexscaves_item(&mut self, block_hit: Option<&Hit>, item_id: &str) -> bool {
+    pub(crate) fn try_use_alexscaves_item(
+        &mut self,
+        block_hit: Option<&Hit>,
+        item_id: &str,
+    ) -> bool {
         if !item_id.starts_with("alexscaves:") {
             return false;
         }
@@ -802,7 +956,10 @@ impl Game<'_> {
         }
 
         // 1. Fluid & creature buckets
-        if matches!(item_id, "alexscaves:acid_bucket" | "alexscaves:purple_soda_bucket") {
+        if matches!(
+            item_id,
+            "alexscaves:acid_bucket" | "alexscaves:purple_soda_bucket"
+        ) {
             let Some(hit) = block_hit else {
                 return false;
             };
@@ -826,11 +983,23 @@ impl Game<'_> {
                 });
                 if !self.creative {
                     self.consume_held();
-                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new("minecraft:bucket", 1)) {
-                        self.spawn_item(rest, [sp[0] as f64 + 0.5, sp[1] as f64 + 0.5, sp[2] as f64 + 0.5], [0.0, 0.2, 0.0], 10);
+                    if let Some(rest) =
+                        self.add_stack_to_inventory(ItemStack::new("minecraft:bucket", 1))
+                    {
+                        self.spawn_item(
+                            rest,
+                            [sp[0] as f64 + 0.5, sp[1] as f64 + 0.5, sp[2] as f64 + 0.5],
+                            [0.0, 0.2, 0.0],
+                            10,
+                        );
                     }
                 }
-                self.emit_sound("minecraft:item.bucket.empty", [sp[0] as f64 + 0.5, sp[1] as f64 + 0.5, sp[2] as f64 + 0.5], 0.9, 1.0);
+                self.emit_sound(
+                    "minecraft:item.bucket.empty",
+                    [sp[0] as f64 + 0.5, sp[1] as f64 + 0.5, sp[2] as f64 + 0.5],
+                    0.9,
+                    1.0,
+                );
                 self.swing_arm();
                 return true;
             }
@@ -861,7 +1030,12 @@ impl Game<'_> {
             let sp = hit.beside();
             let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.05, sp[2] as f64 + 0.5);
             if self.spawn_alexs_mob_at(mob_id, pos, false) {
-                self.emit_sound("minecraft:item.bucket.empty_fish", [pos.x, pos.y, pos.z], 0.9, 1.0);
+                self.emit_sound(
+                    "minecraft:item.bucket.empty_fish",
+                    [pos.x, pos.y, pos.z],
+                    0.9,
+                    1.0,
+                );
                 if !self.creative {
                     self.consume_held();
                 }
@@ -916,7 +1090,8 @@ impl Game<'_> {
             }
             "alexscaves:cave_map" => {
                 self.alexscaves.item_cooldown = 16;
-                let (kind, target) = worldgen::nearest_cave_biome(self.level.seed, eye[0], eye[2], None);
+                let (kind, target) =
+                    worldgen::nearest_cave_biome(self.level.seed, eye[0], eye[2], None);
                 let biome_name = horizon_client::lang::get(kind.lang_key());
                 let dx = target[0] as f64 - eye[0];
                 let dz = target[2] as f64 - eye[2];
@@ -926,7 +1101,12 @@ impl Game<'_> {
                     target[0], target[1], target[2]
                 )));
                 self.spawn_mob_particles(ParticleType::Enchant, eye, 0.45, 10);
-                self.emit_sound("minecraft:ui.cartography_table.take_result", eye, 0.85, 1.05);
+                self.emit_sound(
+                    "minecraft:ui.cartography_table.take_result",
+                    eye,
+                    0.85,
+                    1.05,
+                );
                 self.swing_arm();
                 true
             }
@@ -939,41 +1119,70 @@ impl Game<'_> {
             }
             "alexscaves:raygun" => {
                 let held = self.held().cloned();
-                let gamma = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:gamma_ray"));
-                let xray = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:x_ray"));
-                let eff = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:energy_efficiency"));
+                let gamma = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:gamma_ray"));
+                let xray = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:x_ray"));
+                let eff = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:energy_efficiency"));
                 self.alexscaves.item_cooldown = 5u32.saturating_sub(eff.min(3)).max(2);
                 let max_d = 28.0 + f64::from(xray) * 10.0;
                 let hit_mob = raycast_mob(&self.mobs, max_d, 0.5);
                 let end_d = hit_mob.map_or(max_d, |(_, d)| d);
-                let beam_p = if gamma > 0 { ParticleType::SoulFireFlame } else { ParticleType::HappyVillager };
+                let beam_p = if gamma > 0 {
+                    ParticleType::SoulFireFlame
+                } else {
+                    ParticleType::HappyVillager
+                };
                 for step in 1..=14 {
                     let t = (f64::from(step) / 14.0) * end_d;
                     self.spawn_mob_particles(
                         beam_p,
-                        [eye[0] + dir[0] * t, eye[1] - 0.1 + dir[1] * t, eye[2] + dir[2] * t],
+                        [
+                            eye[0] + dir[0] * t,
+                            eye[1] - 0.1 + dir[1] * t,
+                            eye[2] + dir[2] * t,
+                        ],
                         0.08,
                         2,
                     );
                 }
                 if let Some((idx, _)) = hit_mob {
-                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 0.8, self.mobs[idx].position.z];
+                    let at = [
+                        self.mobs[idx].position.x,
+                        self.mobs[idx].position.y + 0.8,
+                        self.mobs[idx].position.z,
+                    ];
                     let source = self.attack_source(eye);
                     let dmg = 6.5 + if gamma > 0 { 4.0 } else { 0.0 };
                     let _ = self.hurt_by_player(idx, dmg, source);
                     self.mobs[idx].extra.ints[3] = 120; // irradiated visual overlay
                     self.spawn_mob_particles(ParticleType::Crit, at, 0.3, 8);
                 }
-                self.emit_sound("alexscaves:raygun_start", eye, 0.85, if gamma > 0 { 1.3 } else { 1.05 });
+                self.emit_sound(
+                    "alexscaves:raygun_start",
+                    eye,
+                    0.85,
+                    if gamma > 0 { 1.3 } else { 1.05 },
+                );
                 self.swing_arm();
                 true
             }
             "alexscaves:shotgum" => {
                 // Cone scatter blast hitting up to 5 mobs (+ Shotgum enchantments: bouncy_ball, explosive_flavor, triple_split)
                 let held = self.held().cloned();
-                let bouncy = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:bouncy_ball"));
-                let explosive = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:explosive_flavor"));
-                let split = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:triple_split"));
+                let bouncy = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:bouncy_ball"));
+                let explosive = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:explosive_flavor"));
+                let split = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:triple_split"));
                 let max_targets = 5 + (split as usize) * 2;
                 let max_range = 14.0 + f64::from(bouncy) * 4.0;
                 self.alexscaves.item_cooldown = 18;
@@ -1009,22 +1218,32 @@ impl Game<'_> {
                     }
                 }
                 if explosive > 0 {
-                    self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
-                        entity_id: None,
-                        origin: [eye[0] + dir[0] * 4.0, eye[1] + dir[1] * 4.0, eye[2] + dir[2] * 4.0],
-                        max_radius: 7.0,
-                        thickness: 1.5,
-                        peak_strength: 0.55,
-                        color: [1.0, 0.38, 0.75],
-                        age: 0.0,
-                        lifetime: 14.0,
-                    });
+                    self.archies_dinosaurs.shockwaves.push(
+                        super::builtin_archies_dinosaurs::EcAdShockwave {
+                            entity_id: None,
+                            origin: [
+                                eye[0] + dir[0] * 4.0,
+                                eye[1] + dir[1] * 4.0,
+                                eye[2] + dir[2] * 4.0,
+                            ],
+                            max_radius: 7.0,
+                            thickness: 1.5,
+                            peak_strength: 0.55,
+                            color: [1.0, 0.38, 0.75],
+                            age: 0.0,
+                            lifetime: 14.0,
+                        },
+                    );
                 }
                 for step in 1..=6 {
                     let t = f64::from(step) * 1.8;
                     self.spawn_mob_particles(
                         ParticleType::Heart,
-                        [eye[0] + dir[0] * t, eye[1] - 0.1 + dir[1] * t, eye[2] + dir[2] * t],
+                        [
+                            eye[0] + dir[0] * t,
+                            eye[1] - 0.1 + dir[1] * t,
+                            eye[2] + dir[2] * t,
+                        ],
                         0.45,
                         3,
                     );
@@ -1035,8 +1254,12 @@ impl Game<'_> {
             }
             "alexscaves:candy_cane_hook" => {
                 let held = self.held().cloned();
-                let sharp = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:sharp_cane"));
-                let straight = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:straight_hook"));
+                let sharp = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:sharp_cane"));
+                let straight = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:straight_hook"));
                 let reach = 22.0 + f64::from(straight) * 8.0;
                 self.alexscaves.item_cooldown = 14;
                 if let Some((idx, _)) = raycast_mob(&self.mobs, reach, 0.7) {
@@ -1075,11 +1298,13 @@ impl Game<'_> {
                     p.velocity.y = (p.velocity.y + dir[1] * 0.9 + 0.45).clamp(-0.4, 1.25);
                     p.velocity.z += dir[2] * 1.2;
                 }
-                self.potions.effects.add(horizon_client::effects::EffectInstance::new(
-                    "alexscaves:sugar_rush",
-                    160,
-                    0,
-                ));
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(
+                        "alexscaves:sugar_rush",
+                        160,
+                        0,
+                    ));
                 if !self.creative {
                     self.consume_held();
                 }
@@ -1090,12 +1315,22 @@ impl Game<'_> {
             }
             "alexscaves:primitive_club" => {
                 let held = self.held().cloned();
-                let bonk = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:bonking"));
-                let daze = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:dazing_sweep"));
-                let slam = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:heavy_slam"));
+                let bonk = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:bonking"));
+                let daze = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:dazing_sweep"));
+                let slam = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:heavy_slam"));
                 self.alexscaves.item_cooldown = 22;
                 if let Some((idx, _)) = raycast_mob(&self.mobs, 4.5 + f64::from(daze) * 1.2, 0.7) {
-                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 1.0, self.mobs[idx].position.z];
+                    let at = [
+                        self.mobs[idx].position.x,
+                        self.mobs[idx].position.y + 1.0,
+                        self.mobs[idx].position.z,
+                    ];
                     let src = self.attack_source(eye);
                     let dmg = 9.5 + f32::from((bonk + slam) as u16) * 2.2;
                     let _ = self.hurt_by_player(idx, dmg, src);
@@ -1127,10 +1362,18 @@ impl Game<'_> {
             | "alexscaves:frostmint_spear"
             | "alexscaves:limestone_spear" => {
                 let held = self.held().cloned();
-                let plummet = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:plummeting_flight"));
-                let herd = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:herd_phalanx"));
-                let chomp = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:chomping_spirit"));
-                let swift = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:swiftwood"));
+                let plummet = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:plummeting_flight"));
+                let herd = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:herd_phalanx"));
+                let chomp = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:chomping_spirit"));
+                let swift = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:swiftwood"));
                 self.alexscaves.item_cooldown = 16u32.saturating_sub(swift * 2).max(6);
                 let (base_dmg, ptype, base_r) = match item_id {
                     "alexscaves:extinction_spear" => (10.0, ParticleType::Flame, 3.5),
@@ -1139,7 +1382,9 @@ impl Game<'_> {
                 };
                 let dmg_amt = base_dmg + f32::from((plummet + chomp) as u16) * 2.5;
                 let radius = base_r + f64::from(herd) * 1.5;
-                let hit_pos = if let Some((idx, _)) = raycast_mob(&self.mobs, 26.0 + f64::from(plummet) * 6.0, 0.6) {
+                let hit_pos = if let Some((idx, _)) =
+                    raycast_mob(&self.mobs, 26.0 + f64::from(plummet) * 6.0, 0.6)
+                {
                     let mp = self.mobs[idx].position;
                     let source = self.attack_source(eye);
                     let _ = self.hurt_by_player(idx, dmg_amt, source);
@@ -1150,9 +1395,17 @@ impl Game<'_> {
                     }
                     [mp.x, mp.y + 0.8, mp.z]
                 } else if let Some(h) = block_hit {
-                    [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5]
+                    [
+                        h.pos[0] as f64 + 0.5,
+                        h.pos[1] as f64 + 1.0,
+                        h.pos[2] as f64 + 0.5,
+                    ]
                 } else {
-                    [eye[0] + dir[0] * 14.0, eye[1] + dir[1] * 14.0, eye[2] + dir[2] * 14.0]
+                    [
+                        eye[0] + dir[0] * 14.0,
+                        eye[1] + dir[1] * 14.0,
+                        eye[2] + dir[2] * 14.0,
+                    ]
                 };
                 if radius > 2.0 {
                     let mut aoe = Vec::new();
@@ -1179,10 +1432,18 @@ impl Game<'_> {
             }
             "alexscaves:ortholance" => {
                 let held = self.held().cloned();
-                let tsunami = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:tsunami"));
-                let wave2 = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:second_wave"));
-                let swing_e = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:sea_swing"));
-                let fling = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:flinging"));
+                let tsunami = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:tsunami"));
+                let wave2 = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:second_wave"));
+                let swing_e = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:sea_swing"));
+                let fling = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:flinging"));
                 self.alexscaves.item_cooldown = 18;
                 let lunge = 1.1 + f64::from(fling) * 0.3;
                 if let Some(p) = self.player.as_mut() {
@@ -1190,7 +1451,11 @@ impl Game<'_> {
                     p.velocity.y = (p.velocity.y + dir[1] * 0.55 + 0.2).clamp(-0.6, 0.95);
                     p.velocity.z += dir[2] * lunge;
                 }
-                let center = [eye[0] + dir[0] * 3.0, eye[1] + dir[1] * 1.0, eye[2] + dir[2] * 3.0];
+                let center = [
+                    eye[0] + dir[0] * 3.0,
+                    eye[1] + dir[1] * 1.0,
+                    eye[2] + dir[2] * 3.0,
+                ];
                 let rad_sq = (4.5 + f64::from(tsunami + wave2) * 1.5).powi(2);
                 let mut hits = Vec::new();
                 for (i, m) in self.mobs.iter().enumerate() {
@@ -1219,29 +1484,77 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexscaves:dreadbow" | "alexscaves:sea_staff" | "alexscaves:sugar_staff" | "alexscaves:desolate_dagger" => {
+            "alexscaves:dreadbow"
+            | "alexscaves:sea_staff"
+            | "alexscaves:sugar_staff"
+            | "alexscaves:desolate_dagger" => {
                 let held = self.held().cloned();
                 let e_lvl = |k: &str| held.as_ref().map_or(0, |s| s.enchantment_level(k));
-                let dark_nock = e_lvl("alexscaves:dark_nock") + e_lvl("alexscaves:relentless_darkness");
-                let volley = e_lvl("alexscaves:precise_volley") + e_lvl("alexscaves:twilight_perfection") + e_lvl("alexscaves:targeted_ricochet");
-                let sea_e = e_lvl("alexscaves:soak_seeking") + e_lvl("alexscaves:enveloping_bubble") + e_lvl("alexscaves:triple_splash") + e_lvl("alexscaves:bouncing_bolt") + e_lvl("alexscaves:seapairing");
-                let sugar_e = e_lvl("alexscaves:humungous_hex") + e_lvl("alexscaves:multiple_mint") + e_lvl("alexscaves:spell_lasting") + e_lvl("alexscaves:peppermint_punting") + e_lvl("alexscaves:crystallization") + e_lvl("alexscaves:seekcandy");
+                let dark_nock =
+                    e_lvl("alexscaves:dark_nock") + e_lvl("alexscaves:relentless_darkness");
+                let volley = e_lvl("alexscaves:precise_volley")
+                    + e_lvl("alexscaves:twilight_perfection")
+                    + e_lvl("alexscaves:targeted_ricochet");
+                let sea_e = e_lvl("alexscaves:soak_seeking")
+                    + e_lvl("alexscaves:enveloping_bubble")
+                    + e_lvl("alexscaves:triple_splash")
+                    + e_lvl("alexscaves:bouncing_bolt")
+                    + e_lvl("alexscaves:seapairing");
+                let sugar_e = e_lvl("alexscaves:humungous_hex")
+                    + e_lvl("alexscaves:multiple_mint")
+                    + e_lvl("alexscaves:spell_lasting")
+                    + e_lvl("alexscaves:peppermint_punting")
+                    + e_lvl("alexscaves:crystallization")
+                    + e_lvl("alexscaves:seekcandy");
                 let ricochet = e_lvl("alexscaves:targeted_ricochet");
-                let dagger_e = e_lvl("alexscaves:double_stab") + e_lvl("alexscaves:impending_stab") + e_lvl("alexscaves:sated_blade") + e_lvl("alexscaves:detonating_death");
+                let dagger_e = e_lvl("alexscaves:double_stab")
+                    + e_lvl("alexscaves:impending_stab")
+                    + e_lvl("alexscaves:sated_blade")
+                    + e_lvl("alexscaves:detonating_death");
                 self.alexscaves.item_cooldown = 14;
                 let (base_dmg, base_r, ptype, snd) = match item_id {
-                    "alexscaves:dreadbow" => (8.0 + f32::from(dark_nock as u16) * 2.0, 3.5 + f64::from(volley) * 1.2, ParticleType::Smoke, "alexscaves:seeking_arrow_hit"),
-                    "alexscaves:sea_staff" => (6.5 + f32::from(sea_e as u16) * 1.8, 2.2 + f64::from(sea_e) * 1.0, ParticleType::Splash, "alexscaves:sea_staff_cast"),
-                    "alexscaves:sugar_staff" => (5.5 + f32::from(sugar_e as u16) * 1.5, 4.0 + f64::from(sugar_e) * 1.2, ParticleType::Heart, "alexscaves:sugar_staff_cast_hex"),
-                    _ => (8.5 + f32::from(dagger_e as u16) * 2.2, 1.5 + f64::from(dagger_e) * 0.5, ParticleType::Crit, "alexscaves:forsaken_bite"),
+                    "alexscaves:dreadbow" => (
+                        8.0 + f32::from(dark_nock as u16) * 2.0,
+                        3.5 + f64::from(volley) * 1.2,
+                        ParticleType::Smoke,
+                        "alexscaves:seeking_arrow_hit",
+                    ),
+                    "alexscaves:sea_staff" => (
+                        6.5 + f32::from(sea_e as u16) * 1.8,
+                        2.2 + f64::from(sea_e) * 1.0,
+                        ParticleType::Splash,
+                        "alexscaves:sea_staff_cast",
+                    ),
+                    "alexscaves:sugar_staff" => (
+                        5.5 + f32::from(sugar_e as u16) * 1.5,
+                        4.0 + f64::from(sugar_e) * 1.2,
+                        ParticleType::Heart,
+                        "alexscaves:sugar_staff_cast_hex",
+                    ),
+                    _ => (
+                        8.5 + f32::from(dagger_e as u16) * 2.2,
+                        1.5 + f64::from(dagger_e) * 0.5,
+                        ParticleType::Crit,
+                        "alexscaves:forsaken_bite",
+                    ),
                 };
-                let impact = if let Some((idx, _)) = raycast_mob(&self.mobs, 30.0 + f64::from(volley) * 8.0, 0.7) {
+                let impact = if let Some((idx, _)) =
+                    raycast_mob(&self.mobs, 30.0 + f64::from(volley) * 8.0, 0.7)
+                {
                     let mp = self.mobs[idx].position;
                     [mp.x, mp.y + 0.8, mp.z]
                 } else if let Some(h) = block_hit {
-                    [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5]
+                    [
+                        h.pos[0] as f64 + 0.5,
+                        h.pos[1] as f64 + 1.0,
+                        h.pos[2] as f64 + 0.5,
+                    ]
                 } else {
-                    [eye[0] + dir[0] * 16.0, eye[1] + dir[1] * 16.0, eye[2] + dir[2] * 16.0]
+                    [
+                        eye[0] + dir[0] * 16.0,
+                        eye[1] + dir[1] * 16.0,
+                        eye[2] + dir[2] * 16.0,
+                    ]
                 };
                 let mut hits = Vec::new();
                 for (i, m) in self.mobs.iter().enumerate() {
@@ -1261,28 +1574,47 @@ impl Game<'_> {
                     let _ = self.hurt_by_player(idx, base_dmg, source);
                 }
                 // `alexscaves:targeted_ricochet`: chains a secondary bolt to a nearby hostile within 8 blocks
-                if ricochet > 0 && let Some(&first_idx) = hits.first() {
+                if ricochet > 0
+                    && let Some(&first_idx) = hits.first()
+                {
                     let first_pos = self.mobs[first_idx].position;
                     let bounce = self.mobs.iter().enumerate().find_map(|(i, m)| {
                         if hits.contains(&i) || !m.alive() || m.removed || m.extra.tame {
                             return None;
                         }
-                        let d2 = (m.position.x - first_pos.x).powi(2) + (m.position.z - first_pos.z).powi(2);
+                        let d2 = (m.position.x - first_pos.x).powi(2)
+                            + (m.position.z - first_pos.z).powi(2);
                         (d2 <= 64.0).then_some(i)
                     });
                     if let Some(bidx) = bounce {
-                        let bp = [self.mobs[bidx].position.x, self.mobs[bidx].position.y + 0.8, self.mobs[bidx].position.z];
-                        let _ = self.hurt_by_player(bidx, base_dmg * (0.65 + 0.15 * ricochet as f32), source);
+                        let bp = [
+                            self.mobs[bidx].position.x,
+                            self.mobs[bidx].position.y + 0.8,
+                            self.mobs[bidx].position.z,
+                        ];
+                        let _ = self.hurt_by_player(
+                            bidx,
+                            base_dmg * (0.65 + 0.15 * ricochet as f32),
+                            source,
+                        );
                         self.spawn_mob_particles(ptype, bp, 0.35, 10);
                     }
                 }
-                if item_id == "alexscaves:desolate_dagger" && e_lvl("alexscaves:sated_blade") > 0 && hit_count > 0
+                if item_id == "alexscaves:desolate_dagger"
+                    && e_lvl("alexscaves:sated_blade") > 0
+                    && hit_count > 0
                     && let Some(p) = self.player.as_mut()
                 {
                     let _ = p.set_health((p.health.health() + 2.0).min(20.0), false);
                 }
                 if item_id == "alexscaves:sugar_staff" && e_lvl("alexscaves:spell_lasting") > 0 {
-                    self.potions.effects.add(horizon_client::effects::EffectInstance::new("alexscaves:sugar_rush", 140, 0));
+                    self.potions
+                        .effects
+                        .add(horizon_client::effects::EffectInstance::new(
+                            "alexscaves:sugar_rush",
+                            140,
+                            0,
+                        ));
                 }
                 self.spawn_mob_particles(ptype, impact, 0.55, 18);
                 self.emit_sound(snd, eye, 0.9, 1.0);
@@ -1291,13 +1623,23 @@ impl Game<'_> {
             }
             "alexscaves:galena_gauntlet" => {
                 let held = self.held().cloned();
-                let haste = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:ferrous_haste"));
-                let ext = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:field_extension"));
-                let arrow_ind = held.as_ref().map_or(0, |s| s.enchantment_level("alexscaves:arrow_inducting"));
+                let haste = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:ferrous_haste"));
+                let ext = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:field_extension"));
+                let arrow_ind = held
+                    .as_ref()
+                    .map_or(0, |s| s.enchantment_level("alexscaves:arrow_inducting"));
                 self.alexscaves.item_cooldown = 6u32.saturating_sub(haste).max(2);
                 let focus_dist = 6.0 + f64::from(ext) * 3.0;
                 let rad_sq = (12.0 + f64::from(ext + arrow_ind) * 3.0).powi(2);
-                let focus = [eye[0] + dir[0] * focus_dist, eye[1] + dir[1] * focus_dist, eye[2] + dir[2] * focus_dist];
+                let focus = [
+                    eye[0] + dir[0] * focus_dist,
+                    eye[1] + dir[1] * focus_dist,
+                    eye[2] + dir[2] * focus_dist,
+                ];
                 let push = self.keys.held(Mapping::Sneak);
                 for m in &mut self.mobs {
                     if !m.alive() || m.removed {
@@ -1335,9 +1677,18 @@ impl Game<'_> {
                 });
                 self.alexscaves.item_cooldown = 60u32.saturating_sub(extra * 8).max(24);
                 let u = self.own_uuid();
-                let owner = [(u >> 96) as i32, (u >> 64) as i32, (u >> 32) as i32, u as i32];
+                let owner = [
+                    (u >> 96) as i32,
+                    (u >> 64) as i32,
+                    (u >> 32) as i32,
+                    u as i32,
+                ];
                 for side in [-1.5, 1.5] {
-                    let sp = Vec3::new(eye[0] + dir[0] * 2.5 + side, eye[1] - 0.5, eye[2] + dir[2] * 2.5);
+                    let sp = Vec3::new(
+                        eye[0] + dir[0] * 2.5 + side,
+                        eye[1] - 0.5,
+                        eye[2] + dir[2] * 2.5,
+                    );
                     if self.spawn_alexs_mob_at("alexscaves:deep_one", sp, false)
                         && let Some(m) = self.mobs.last_mut()
                     {
@@ -1358,9 +1709,14 @@ impl Game<'_> {
                         + s.enchantment_level("alexscaves:rapid_possession")
                 });
                 self.alexscaves.item_cooldown = 20u32.saturating_sub(astral * 3).max(8);
-                if let Some((idx, _)) = raycast_mob(&self.mobs, 24.0 + f64::from(astral) * 8.0, 0.7) {
+                if let Some((idx, _)) = raycast_mob(&self.mobs, 24.0 + f64::from(astral) * 8.0, 0.7)
+                {
                     let target_id = self.mobs[idx].id;
-                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 1.0, self.mobs[idx].position.z];
+                    let at = [
+                        self.mobs[idx].position.x,
+                        self.mobs[idx].position.y + 1.0,
+                        self.mobs[idx].position.z,
+                    ];
                     self.alexscaves.possessed_mob_id = Some(target_id);
                     self.alexscaves.possessed_ticks = 200 + astral * 80;
                     self.mobs[idx].ai.target = None;
@@ -1374,8 +1730,18 @@ impl Game<'_> {
             "alexscaves:remote_detonator" | "alexscaves:depth_charge" => {
                 self.alexscaves.item_cooldown = 25;
                 let at = block_hit
-                    .map(|h| [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5])
-                    .unwrap_or([eye[0] + dir[0] * 10.0, eye[1] + dir[1] * 10.0, eye[2] + dir[2] * 10.0]);
+                    .map(|h| {
+                        [
+                            h.pos[0] as f64 + 0.5,
+                            h.pos[1] as f64 + 1.0,
+                            h.pos[2] as f64 + 0.5,
+                        ]
+                    })
+                    .unwrap_or([
+                        eye[0] + dir[0] * 10.0,
+                        eye[1] + dir[1] * 10.0,
+                        eye[2] + dir[2] * 10.0,
+                    ]);
                 let mut victims = Vec::new();
                 for (i, m) in self.mobs.iter().enumerate() {
                     if !m.alive() || m.removed {
@@ -1392,16 +1758,22 @@ impl Game<'_> {
                 for idx in victims {
                     let _ = self.hurt_by_player(idx, 14.0, src);
                 }
-                self.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
-                    entity_id: None,
-                    origin: at,
-                    max_radius: 18.0,
-                    thickness: 3.0,
-                    peak_strength: 0.85,
-                    color: if item_id == "alexscaves:depth_charge" { [0.2, 0.65, 1.0] } else { [0.35, 0.95, 0.2] },
-                    age: 0.0,
-                    lifetime: 30.0,
-                });
+                self.archies_dinosaurs.shockwaves.push(
+                    super::builtin_archies_dinosaurs::EcAdShockwave {
+                        entity_id: None,
+                        origin: at,
+                        max_radius: 18.0,
+                        thickness: 3.0,
+                        peak_strength: 0.85,
+                        color: if item_id == "alexscaves:depth_charge" {
+                            [0.2, 0.65, 1.0]
+                        } else {
+                            [0.35, 0.95, 0.2]
+                        },
+                        age: 0.0,
+                        lifetime: 30.0,
+                    },
+                );
                 self.tick_alexscaves_camera_shake(at, 2.2);
                 self.spawn_mob_particles(ParticleType::ExplosionEmitter, at, 1.2, 6);
                 self.emit_sound("alexscaves:nuclear_explosion", at, 1.6, 0.95);
@@ -1423,7 +1795,9 @@ impl Game<'_> {
                 let mut pushed = 0u32;
                 let kb = 0.95 + f64::from(boost) * 0.25;
                 for m in &mut self.mobs {
-                    if !m.alive() || m.removed { continue; }
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
                     let dx = m.position.x - eye[0];
                     let dz = m.position.z - eye[2];
                     let d2 = dx * dx + dz * dz;
@@ -1435,7 +1809,12 @@ impl Game<'_> {
                         pushed += 1;
                     }
                 }
-                self.spawn_mob_particles(ParticleType::Crit, eye, 0.9, 12 + (pushed as usize).min(12));
+                self.spawn_mob_particles(
+                    ParticleType::Crit,
+                    eye,
+                    0.9,
+                    12 + (pushed as usize).min(12),
+                );
                 self.emit_sound("alexscaves:resistor_shield_slam", eye, 1.0, 1.0);
                 self.swing_arm();
                 true
@@ -1444,7 +1823,11 @@ impl Game<'_> {
                 self.alexscaves.item_cooldown = 16;
                 if let Some((idx, _)) = raycast_mob(&self.mobs, 24.0, 0.7) {
                     let mob_id_str = self.mobs[idx].kind.id.clone();
-                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 1.0, self.mobs[idx].position.z];
+                    let at = [
+                        self.mobs[idx].position.x,
+                        self.mobs[idx].position.y + 1.0,
+                        self.mobs[idx].position.z,
+                    ];
                     self.field_guide.unlocked_entries.insert(mob_id_str);
                     self.spawn_mob_particles(ParticleType::Enchant, at, 0.5, 16);
                     self.emit_sound("minecraft:block.beacon.activate", at, 0.85, 1.35);
@@ -1454,20 +1837,45 @@ impl Game<'_> {
                 false
             }
             "alexscaves:fertilizer" | "alexscaves:guano" => {
-                let Some(h) = block_hit else { return false; };
-                let at = [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5];
+                let Some(h) = block_hit else {
+                    return false;
+                };
+                let at = [
+                    h.pos[0] as f64 + 0.5,
+                    h.pos[1] as f64 + 1.0,
+                    h.pos[2] as f64 + 0.5,
+                ];
                 self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.6, 14);
                 self.emit_sound("minecraft:item.bone_meal.use", at, 0.9, 1.0);
-                if !self.creative { self.consume_held(); }
+                if !self.creative {
+                    self.consume_held();
+                }
                 self.swing_arm();
                 true
             }
-            "alexscaves:moth_ball" | "alexscaves:bioluminesscence" | "alexscaves:sharpened_candy_cane" | "alexscaves:dinosaur_train" => {
+            "alexscaves:moth_ball"
+            | "alexscaves:bioluminesscence"
+            | "alexscaves:sharpened_candy_cane"
+            | "alexscaves:dinosaur_train" => {
                 self.alexscaves.item_cooldown = 12;
-                let pt = if item_id == "alexscaves:bioluminesscence" { ParticleType::Glow } else { ParticleType::Cloud };
+                let pt = if item_id == "alexscaves:bioluminesscence" {
+                    ParticleType::Glow
+                } else {
+                    ParticleType::Cloud
+                };
                 let at = block_hit
-                    .map(|h| [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5])
-                    .unwrap_or([eye[0] + dir[0] * 3.0, eye[1] + dir[1] * 3.0, eye[2] + dir[2] * 3.0]);
+                    .map(|h| {
+                        [
+                            h.pos[0] as f64 + 0.5,
+                            h.pos[1] as f64 + 1.0,
+                            h.pos[2] as f64 + 0.5,
+                        ]
+                    })
+                    .unwrap_or([
+                        eye[0] + dir[0] * 3.0,
+                        eye[1] + dir[1] * 3.0,
+                        eye[2] + dir[2] * 3.0,
+                    ]);
                 if item_id == "alexscaves:moth_ball" {
                     for m in &mut self.mobs {
                         if m.kind.id == "alexscaves:gloomoth" && m.alive() && !m.removed {
@@ -1488,7 +1896,11 @@ impl Game<'_> {
                     let _ = self.hurt_by_player(idx, 5.0, source);
                     [mp.x, mp.y + 0.8, mp.z]
                 } else {
-                    [eye[0] + dir[0] * 10.0, eye[1] + dir[1] * 10.0, eye[2] + dir[2] * 10.0]
+                    [
+                        eye[0] + dir[0] * 10.0,
+                        eye[1] + dir[1] * 10.0,
+                        eye[2] + dir[2] * 10.0,
+                    ]
                 };
                 self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 14);
                 self.emit_sound("minecraft:entity.snowball.throw", eye, 0.9, 1.0);
@@ -1515,7 +1927,13 @@ impl Game<'_> {
                     };
                     self.spawn_mob_particles(ptype, pt, 0.15, 3);
                 }
-                self.potions.effects.add(horizon_client::effects::EffectInstance::new("regeneration", 120, 0));
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(
+                        "regeneration",
+                        120,
+                        0,
+                    ));
                 self.emit_sound("alexscaves:sugar_rush_loop", eye, 0.85, 1.25);
                 if !self.creative {
                     self.consume_held();
@@ -1531,7 +1949,12 @@ impl Game<'_> {
         self.alexscaves.spelunkery_ui.as_ref()?;
         let w = 236.0_f32.min(batch.width - 16.0);
         let h = 152.0_f32.min(batch.height - 16.0);
-        Some([((batch.width - w) * 0.5).floor(), ((batch.height - h) * 0.5).floor(), w, h])
+        Some([
+            ((batch.width - w) * 0.5).floor(),
+            ((batch.height - h) * 0.5).floor(),
+            w,
+            h,
+        ])
     }
 
     /// Returns `(target_word_index, 4 rune-word choices)` for a Spelunkery Table decoding step.
@@ -1550,7 +1973,10 @@ impl Game<'_> {
     }
 
     /// Renders the interactive `SpelunkeryTableScreen` tablet translation mini-game.
-    pub(crate) fn draw_alexscaves_spelunkery_ui(&mut self, batch: &mut horizon_client::hud::HudBatch) {
+    pub(crate) fn draw_alexscaves_spelunkery_ui(
+        &mut self,
+        batch: &mut horizon_client::hud::HudBatch,
+    ) {
         let Some(ui) = self.alexscaves.spelunkery_ui.clone() else {
             return;
         };
@@ -1559,38 +1985,115 @@ impl Game<'_> {
         };
         use horizon_client::hud::rgba;
         let atlas = &self.gui.atlas;
-        batch.fill(atlas, 0.0, 0.0, batch.width, batch.height, rgba(0, 0, 0, 115));
-        batch.fill(atlas, rect[0] - 2.0, rect[1] - 2.0, rect[2] + 4.0, rect[3] + 4.0, rgba(44, 34, 28, 255));
-        batch.fill(atlas, rect[0], rect[1], rect[2], rect[3], rgba(212, 198, 174, 255));
+        batch.fill(
+            atlas,
+            0.0,
+            0.0,
+            batch.width,
+            batch.height,
+            rgba(0, 0, 0, 115),
+        );
+        batch.fill(
+            atlas,
+            rect[0] - 2.0,
+            rect[1] - 2.0,
+            rect[2] + 4.0,
+            rect[3] + 4.0,
+            rgba(44, 34, 28, 255),
+        );
+        batch.fill(
+            atlas,
+            rect[0],
+            rect[1],
+            rect[2],
+            rect[3],
+            rgba(212, 198, 174, 255),
+        );
 
         let title = horizon_client::lang::get("alexscaves.container.spelunkery_table");
-        batch.text(atlas, &title, rect[0] + 10.0, rect[1] + 8.0, rgba(36, 28, 22, 255), false);
+        batch.text(
+            atlas,
+            &title,
+            rect[0] + 10.0,
+            rect[1] + 8.0,
+            rgba(36, 28, 22, 255),
+            false,
+        );
 
         let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
-        let close_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect);
-        batch.fill(atlas, close_rect[0], close_rect[1], close_rect[2], close_rect[3], if close_hov { rgba(190, 60, 60, 255) } else { rgba(140, 50, 50, 255) });
-        batch.text(atlas, "X", close_rect[0] + 3.5, close_rect[1] + 2.5, rgba(255, 255, 255, 255), false);
+        let close_hov =
+            super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect);
+        batch.fill(
+            atlas,
+            close_rect[0],
+            close_rect[1],
+            close_rect[2],
+            close_rect[3],
+            if close_hov {
+                rgba(190, 60, 60, 255)
+            } else {
+                rgba(140, 50, 50, 255)
+            },
+        );
+        batch.text(
+            atlas,
+            "X",
+            close_rect[0] + 3.5,
+            close_rect[1] + 2.5,
+            rgba(255, 255, 255, 255),
+            false,
+        );
 
         let kind = worldgen::CaveBiomeKind::ALL[ui.biome_idx % worldgen::CaveBiomeKind::ALL.len()];
         let biome_lbl = horizon_client::lang::get(kind.lang_key());
         let find_lbl = horizon_client::lang::get("alexscaves.container.spelunkery_table.find");
         let att_lbl = horizon_client::lang::get("alexscaves.container.spelunkery_table.attempts");
-        batch.text(atlas, &format!("{find_lbl} {biome_lbl} ({}/3)", ui.step), rect[0] + 10.0, rect[1] + 24.0, rgba(64, 48, 32, 255), false);
-        batch.text(atlas, &format!("{att_lbl} {}", ui.attempts), rect[0] + 10.0, rect[1] + 36.0, rgba(118, 42, 34, 255), false);
+        batch.text(
+            atlas,
+            &format!("{find_lbl} {biome_lbl} ({}/3)", ui.step),
+            rect[0] + 10.0,
+            rect[1] + 24.0,
+            rgba(64, 48, 32, 255),
+            false,
+        );
+        batch.text(
+            atlas,
+            &format!("{att_lbl} {}", ui.attempts),
+            rect[0] + 10.0,
+            rect[1] + 36.0,
+            rgba(118, 42, 34, 255),
+            false,
+        );
 
         let (target_idx, words) = Self::spelunkery_words(ui.biome_idx, ui.step);
         let hint_text = words[target_idx];
         let clue = if ui.hint_revealed {
             format!("[ {hint_text} ]")
         } else {
-            format!("[ {}... ({}) ]", &hint_text[..hint_text.len().min(2)], hint_text.len())
+            format!(
+                "[ {}... ({}) ]",
+                &hint_text[..hint_text.len().min(2)],
+                hint_text.len()
+            )
         };
-        batch.text(atlas, &clue, rect[0] + 10.0, rect[1] + 50.0, rgba(32, 86, 114, 255), false);
+        batch.text(
+            atlas,
+            &clue,
+            rect[0] + 10.0,
+            rect[1] + 50.0,
+            rgba(32, 86, 114, 255),
+            false,
+        );
 
         for (i, word) in words.iter().enumerate() {
             let col = (i % 2) as f32;
             let row = (i / 2) as f32;
-            let btn = [rect[0] + 10.0 + col * 110.0, rect[1] + 66.0 + row * 24.0, 104.0, 20.0];
+            let btn = [
+                rect[0] + 10.0 + col * 110.0,
+                rect[1] + 66.0 + row * 24.0,
+                104.0,
+                20.0,
+            ];
             let hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, btn);
             let bg = if ui.hint_revealed && i == target_idx {
                 rgba(218, 192, 112, 255)
@@ -1600,32 +2103,84 @@ impl Game<'_> {
                 rgba(164, 150, 128, 255)
             };
             batch.fill(atlas, btn[0], btn[1], btn[2], btn[3], bg);
-            batch.text(atlas, word, btn[0] + 6.0, btn[1] + 6.0, rgba(28, 22, 16, 255), false);
+            batch.text(
+                atlas,
+                word,
+                btn[0] + 6.0,
+                btn[1] + 6.0,
+                rgba(28, 22, 16, 255),
+                false,
+            );
         }
 
         // Bottom toolbar: Magnifying Lens Hint + Open Cave Compendium
         let lens_rect = [rect[0] + 10.0, rect[1] + rect[3] - 24.0, 104.0, 16.0];
-        let lens_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, lens_rect);
-        batch.fill(atlas, lens_rect[0], lens_rect[1], lens_rect[2], lens_rect[3], if lens_hov { rgba(114, 158, 178, 255) } else { rgba(92, 134, 154, 255) });
+        let lens_hov =
+            super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, lens_rect);
+        batch.fill(
+            atlas,
+            lens_rect[0],
+            lens_rect[1],
+            lens_rect[2],
+            lens_rect[3],
+            if lens_hov {
+                rgba(114, 158, 178, 255)
+            } else {
+                rgba(92, 134, 154, 255)
+            },
+        );
         let lens_lbl = horizon_client::lang::get("item.minecraft.paper");
-        batch.text(atlas, &format!("+ {lens_lbl}"), lens_rect[0] + 6.0, lens_rect[1] + 4.0, rgba(245, 250, 255, 255), false);
+        batch.text(
+            atlas,
+            &format!("+ {lens_lbl}"),
+            lens_rect[0] + 6.0,
+            lens_rect[1] + 4.0,
+            rgba(245, 250, 255, 255),
+            false,
+        );
 
         let book_rect = [rect[0] + 120.0, rect[1] + rect[3] - 24.0, 104.0, 16.0];
-        let book_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, book_rect);
-        batch.fill(atlas, book_rect[0], book_rect[1], book_rect[2], book_rect[3], if book_hov { rgba(146, 114, 82, 255) } else { rgba(122, 94, 66, 255) });
+        let book_hov =
+            super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, book_rect);
+        batch.fill(
+            atlas,
+            book_rect[0],
+            book_rect[1],
+            book_rect[2],
+            book_rect[3],
+            if book_hov {
+                rgba(146, 114, 82, 255)
+            } else {
+                rgba(122, 94, 66, 255)
+            },
+        );
         let book_lbl = horizon_client::lang::get("item.alexscaves.cave_book");
-        batch.text(atlas, &book_lbl, book_rect[0] + 6.0, book_rect[1] + 4.0, rgba(255, 248, 232, 255), false);
+        batch.text(
+            atlas,
+            &book_lbl,
+            book_rect[0] + 6.0,
+            book_rect[1] + 4.0,
+            rgba(255, 248, 232, 255),
+            false,
+        );
     }
 
     /// Handles mouse clicks in `SpelunkeryTableScreen`: translates glyphs into a `cave_codex`.
-    pub(crate) fn try_click_alexscaves_spelunkery_ui(&mut self, batch: &horizon_client::hud::HudBatch) -> bool {
+    pub(crate) fn try_click_alexscaves_spelunkery_ui(
+        &mut self,
+        batch: &horizon_client::hud::HudBatch,
+    ) -> bool {
         let Some(mut ui) = self.alexscaves.spelunkery_ui.clone() else {
             return false;
         };
         let Some(rect) = self.spelunkery_ui_rect(batch) else {
             return false;
         };
-        let at = [ui.pos[0] as f64 + 0.5, ui.pos[1] as f64 + 1.0, ui.pos[2] as f64 + 0.5];
+        let at = [
+            ui.pos[0] as f64 + 0.5,
+            ui.pos[1] as f64 + 1.0,
+            ui.pos[2] as f64 + 0.5,
+        ];
         let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
         if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect)
             || !super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, rect)
@@ -1652,7 +2207,12 @@ impl Game<'_> {
         for i in 0..4usize {
             let col = (i % 2) as f32;
             let row = (i / 2) as f32;
-            let btn = [rect[0] + 10.0 + col * 110.0, rect[1] + 66.0 + row * 24.0, 104.0, 20.0];
+            let btn = [
+                rect[0] + 10.0 + col * 110.0,
+                rect[1] + 66.0 + row * 24.0,
+                104.0,
+                20.0,
+            ];
             if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, btn) {
                 if i == target_idx {
                     ui.step = ui.step.saturating_add(1);
@@ -1660,19 +2220,38 @@ impl Game<'_> {
                     if ui.step >= 3 {
                         if !self.creative
                             && let Some(ti) = self.inventory.iter().position(|s| {
-                                s.as_ref().is_some_and(|st| &*st.item == "alexscaves:cave_tablet")
+                                s.as_ref()
+                                    .is_some_and(|st| &*st.item == "alexscaves:cave_tablet")
                             })
                             && let Some(st) = self.inventory[ti].as_mut()
                         {
-                            if st.count > 1 { st.count -= 1; } else { self.inventory[ti] = None; }
+                            if st.count > 1 {
+                                st.count -= 1;
+                            } else {
+                                self.inventory[ti] = None;
+                            }
                         }
-                        if let Some(rest) = self.add_stack_to_inventory(ItemStack::new("alexscaves:cave_codex", 1)) {
+                        if let Some(rest) =
+                            self.add_stack_to_inventory(ItemStack::new("alexscaves:cave_codex", 1))
+                        {
                             self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
                         }
-                        self.spawn_mob_particles(horizon_client::particles::ParticleType::Enchant, at, 0.6, 20);
-                        self.emit_sound("alexscaves:spelunkery_table_success_complete", at, 1.0, 1.0);
+                        self.spawn_mob_particles(
+                            horizon_client::particles::ParticleType::Enchant,
+                            at,
+                            0.6,
+                            20,
+                        );
+                        self.emit_sound(
+                            "alexscaves:spelunkery_table_success_complete",
+                            at,
+                            1.0,
+                            1.0,
+                        );
                         let codex_lbl = horizon_client::lang::get("item.alexscaves.cave_codex");
-                        self.send_overlay_message(horizon_client::text::Text::literal(format!("+ {codex_lbl}")));
+                        self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                            "+ {codex_lbl}"
+                        )));
                         self.alexscaves.spelunkery_ui = None;
                     } else {
                         self.emit_sound("alexscaves:spelunkery_table_success", at, 0.9, 1.05);
@@ -1703,7 +2282,11 @@ pub(in crate::game) fn handle_alexscaves_ability_packet(
     game: &mut Game<'_>,
     ctx: &crate::game::mod_contracts::AbilityDispatchContext<'_>,
 ) {
-    let Some(ppos) = game.player.as_ref().map(|p| [p.position.x, p.position.y + 1.0, p.position.z]) else {
+    let Some(ppos) = game
+        .player
+        .as_ref()
+        .map(|p| [p.position.x, p.position.y + 1.0, p.position.z])
+    else {
         return;
     };
     if ctx.ability_id == "alexscaves:armor_ability" {
@@ -1713,20 +2296,30 @@ pub(in crate::game) fn handle_alexscaves_ability_packet(
             .flatten()
             .any(|s| &*s.item == "alexscaves:cloak_of_darkness");
         if has_cloak {
-            game.potions.effects.add(horizon_client::effects::EffectInstance::new(
-                "alexscaves:darkness_incarnate",
-                160,
-                0,
-            ));
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:darkness_incarnate",
+                    160,
+                    0,
+                ));
             if let Some(p) = game.player.as_mut() {
                 p.velocity.y = p.velocity.y.max(0.55);
             }
-            game.spawn_mob_particles(horizon_client::particles::ParticleType::Smoke, ppos, 0.9, 24);
+            game.spawn_mob_particles(
+                horizon_client::particles::ParticleType::Smoke,
+                ppos,
+                0.9,
+                24,
+            );
             game.emit_sound("alexscaves:darkness_incarnate_idle", ppos, 1.0, 0.95);
         }
     } else if ctx.ability_id == "alexscaves:mount_ability"
         && let Some(mount_id) = game.riding
-        && let Some(idx) = game.mobs.iter().position(|m| m.id == mount_id && m.alive() && !m.removed)
+        && let Some(idx) = game
+            .mobs
+            .iter()
+            .position(|m| m.id == mount_id && m.alive() && !m.removed)
         && is_alexscaves_entity(&game.mobs[idx].kind.id)
     {
         let at = [
@@ -1736,18 +2329,28 @@ pub(in crate::game) fn handle_alexscaves_ability_packet(
         ];
         game.mobs[idx].anim.attack_anim = 1.0;
         let is_zilla = game.mobs[idx].kind.id == "alexscaves:tremorzilla";
-        game.archies_dinosaurs.shockwaves.push(super::builtin_archies_dinosaurs::EcAdShockwave {
-            entity_id: Some(mount_id),
-            origin: at,
-            max_radius: if is_zilla { 18.0 } else { 11.0 },
-            thickness: 2.5,
-            peak_strength: 0.85,
-            color: if is_zilla { [0.25, 0.98, 0.3] } else { [0.95, 0.65, 0.2] },
-            age: 0.0,
-            lifetime: 26.0,
-        });
+        game.archies_dinosaurs
+            .shockwaves
+            .push(super::builtin_archies_dinosaurs::EcAdShockwave {
+                entity_id: Some(mount_id),
+                origin: at,
+                max_radius: if is_zilla { 18.0 } else { 11.0 },
+                thickness: 2.5,
+                peak_strength: 0.85,
+                color: if is_zilla {
+                    [0.25, 0.98, 0.3]
+                } else {
+                    [0.95, 0.65, 0.2]
+                },
+                age: 0.0,
+                lifetime: 26.0,
+            });
         game.tick_alexscaves_camera_shake(at, 1.8);
-        let snd = if is_zilla { "alexscaves:tremorzilla_roar" } else { "alexscaves:tremorsaurus_roar" };
+        let snd = if is_zilla {
+            "alexscaves:tremorzilla_roar"
+        } else {
+            "alexscaves:tremorsaurus_roar"
+        };
         game.emit_sound(snd, at, 1.4, 0.95);
     }
 }

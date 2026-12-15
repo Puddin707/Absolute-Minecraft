@@ -1,3 +1,14 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 4.0,
+    "minecraft:max_health": 80.0,
+    "minecraft:movement_speed": 0.25,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "alexscaves:deep_one_mage_idle",
+    "hurt": "alexscaves:deep_one_mage_hurt",
+    "death": "alexscaves:deep_one_mage_death"
+  }
 }

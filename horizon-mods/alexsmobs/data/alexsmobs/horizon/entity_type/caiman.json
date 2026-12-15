@@ -5,10 +5,12 @@
     "minecraft:max_health": 20.0,
     "minecraft:movement_speed": 0.2,
     "minecraft:attack_damage": 3.0,
-    "minecraft:armor": 8.0
+    "minecraft:armor": 8.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:caiman_hurt",
-    "ambient": "alexsmobs:caiman_idle"
+    "ambient": "alexsmobs:caiman_idle",
+    "death": "alexsmobs:caiman_hurt"
   }
 }

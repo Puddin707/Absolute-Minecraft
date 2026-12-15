@@ -4,10 +4,12 @@
   "attributes": {
     "minecraft:max_health": 8.0,
     "minecraft:movement_speed": 0.25,
-    "minecraft:attack_damage": 1.0
+    "minecraft:attack_damage": 1.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:skunk_hurt",
-    "ambient": "alexsmobs:skunk_idle"
+    "ambient": "alexsmobs:skunk_idle",
+    "death": "alexsmobs:skunk_hurt"
   }
 }

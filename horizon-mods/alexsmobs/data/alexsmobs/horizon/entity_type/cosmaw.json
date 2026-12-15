@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:cosmaw_hurt",
-    "ambient": "alexsmobs:cosmaw_idle"
+    "ambient": "alexsmobs:cosmaw_idle",
+    "death": "alexsmobs:cosmaw_hurt"
   }
 }

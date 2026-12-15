@@ -14,5 +14,10 @@
       1.35,
       0.0
     ]
-  ]
+  ],
+  "sounds": {
+    "ambient": "dawnera:entity.ceratosaurus.idle",
+    "hurt": "dawnera:entity.ceratosaurus.hurt",
+    "death": "dawnera:entity.ceratosaurus.death"
+  }
 }

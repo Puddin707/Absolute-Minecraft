@@ -3,9 +3,11 @@
   "shadow_radius": 0.33,
   "attributes": {
     "minecraft:max_health": 6.0,
-    "minecraft:movement_speed": 0.2
+    "minecraft:movement_speed": 0.2,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:comb_jelly_hurt"
+    "hurt": "alexsmobs:comb_jelly_hurt",
+    "death": "alexsmobs:comb_jelly_hurt"
   }
 }

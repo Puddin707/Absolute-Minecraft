@@ -6,7 +6,9 @@
     "minecraft:movement_speed": 0.2,
     "minecraft:follow_range": 32.0,
     "minecraft:attack_damage": 6.0,
-    "minecraft:knockback_resistance": 1.0
+    "minecraft:knockback_resistance": 1.0,
+    "minecraft:armor": 10.0,
+    "minecraft:attack_knockback": 1.65
   },
   "passenger_attachments": [
     [
@@ -14,5 +16,10 @@
       1.35,
       0.0
     ]
-  ]
+  ],
+  "sounds": {
+    "ambient": "dawnera:entity.diabloceratops.idle",
+    "hurt": "dawnera:entity.diabloceratops.hurt",
+    "death": "dawnera:entity.diabloceratops.death"
+  }
 }

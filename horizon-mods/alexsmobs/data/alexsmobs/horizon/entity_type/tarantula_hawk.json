@@ -9,6 +9,7 @@
     "minecraft:armor": 4.0
   },
   "sounds": {
-    "hurt": "alexsmobs:tarantula_hawk_hurt"
+    "hurt": "alexsmobs:tarantula_hawk_hurt",
+    "death": "alexsmobs:tarantula_hawk_hurt"
   }
 }

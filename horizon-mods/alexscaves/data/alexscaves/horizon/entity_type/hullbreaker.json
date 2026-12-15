@@ -1,3 +1,14 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 16.0,
+    "minecraft:max_health": 400.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "alexscaves:hullbreaker_idle",
+    "hurt": "alexscaves:hullbreaker_hurt",
+    "death": "alexscaves:hullbreaker_death"
+  }
 }

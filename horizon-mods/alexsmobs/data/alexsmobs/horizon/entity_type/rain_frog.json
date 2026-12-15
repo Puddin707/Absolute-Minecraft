@@ -3,10 +3,12 @@
   "shadow_radius": 0.3,
   "attributes": {
     "minecraft:max_health": 6.0,
-    "minecraft:movement_speed": 0.2
+    "minecraft:movement_speed": 0.2,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:rain_frog_hurt",
-    "ambient": "alexsmobs:rain_frog_idle"
+    "ambient": "alexsmobs:rain_frog_idle",
+    "death": "alexsmobs:rain_frog_hurt"
   }
 }

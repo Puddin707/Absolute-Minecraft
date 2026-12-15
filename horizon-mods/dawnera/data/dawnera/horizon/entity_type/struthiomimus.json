@@ -7,5 +7,10 @@
     "minecraft:follow_range": 32.0,
     "minecraft:attack_damage": 5.5,
     "minecraft:knockback_resistance": 0.15
+  },
+  "sounds": {
+    "ambient": "dawnera:entity.struthiomimus.idle",
+    "hurt": "dawnera:entity.struthiomimus.hurt",
+    "death": "dawnera:entity.struthiomimus.death"
   }
 }

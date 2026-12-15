@@ -5,10 +5,12 @@
     "minecraft:max_health": 70.0,
     "minecraft:movement_speed": 0.35,
     "minecraft:attack_damage": 4.5,
-    "minecraft:armor": 6.0
+    "minecraft:armor": 6.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:farseer_hurt",
-    "ambient": "alexsmobs:farseer_idle"
+    "ambient": "alexsmobs:farseer_idle",
+    "death": "alexsmobs:farseer_hurt"
   }
 }

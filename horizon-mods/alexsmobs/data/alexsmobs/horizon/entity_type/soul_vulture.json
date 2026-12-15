@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:soul_vulture_hurt",
-    "ambient": "alexsmobs:soul_vulture_idle"
+    "ambient": "alexsmobs:soul_vulture_idle",
+    "death": "alexsmobs:soul_vulture_hurt"
   }
 }

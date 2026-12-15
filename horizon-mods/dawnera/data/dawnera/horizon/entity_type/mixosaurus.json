@@ -6,5 +6,10 @@
     "minecraft:movement_speed": 1.0,
     "minecraft:follow_range": 16.0,
     "minecraft:attack_damage": 2.0
+  },
+  "sounds": {
+    "ambient": "dawnera:entity.mixosaurus.idle",
+    "hurt": "dawnera:entity.mixosaurus.hurt",
+    "death": "dawnera:entity.mixosaurus.death"
   }
 }

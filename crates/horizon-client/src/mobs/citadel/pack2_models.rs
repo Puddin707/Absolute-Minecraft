@@ -14,29 +14,105 @@ fn anim_pair(m: &Mob) -> (i32, i32) {
 }
 
 #[inline]
-fn animate_quadruped_limbs(s: &State, p: &mut Poses, speed: f32, degree: f32, head_part: &'static str) {
+fn animate_quadruped_limbs(
+    s: &State,
+    p: &mut Poses,
+    speed: f32,
+    degree: f32,
+    head_part: &'static str,
+) {
     face_target(p, s.y_rot, s.x_rot, 1.0, &[head_part]);
-    walk(p, "leg_left", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "leg_right", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
+    walk(
+        p, "leg_left", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
+    );
+    walk(
+        p,
+        "leg_right",
+        speed,
+        degree,
+        true,
+        0.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
     walk(p, "arm_left", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "arm_right", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "left_leg", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "right_leg", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
+    walk(
+        p,
+        "arm_right",
+        speed,
+        degree,
+        false,
+        0.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
+    walk(
+        p, "left_leg", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
+    );
+    walk(
+        p,
+        "right_leg",
+        speed,
+        degree,
+        true,
+        0.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
     walk(p, "left_arm", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "right_arm", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
+    walk(
+        p,
+        "right_arm",
+        speed,
+        degree,
+        false,
+        0.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
     walk(p, "leftLeg", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
     walk(p, "rightLeg", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
     walk(p, "leftArm", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "rightArm", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
+    walk(
+        p, "rightArm", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
+    );
 }
 
 #[inline]
 fn animate_biped_limbs(s: &State, p: &mut Poses, speed: f32, degree: f32, head_part: &'static str) {
     face_target(p, s.y_rot, s.x_rot, 1.0, &[head_part]);
-    walk(p, "left_leg", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "right_leg", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "leg_left", speed, degree, false, 0.0, 0.0, s.pos, s.speed);
-    walk(p, "leg_right", speed, degree, true, 0.0, 0.0, s.pos, s.speed);
+    walk(
+        p, "left_leg", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
+    );
+    walk(
+        p,
+        "right_leg",
+        speed,
+        degree,
+        true,
+        0.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
+    walk(
+        p, "leg_left", speed, degree, false, 0.0, 0.0, s.pos, s.speed,
+    );
+    walk(
+        p,
+        "leg_right",
+        speed,
+        degree,
+        true,
+        0.0,
+        0.0,
+        s.pos,
+        s.speed,
+    );
 }
 
 pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {

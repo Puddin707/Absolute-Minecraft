@@ -1,14 +1,9 @@
 {
   "type": "neoforge:add_spawns",
-  "biomes": [
-    "minecraft:cherry_grove",
-    "minecraft:flower_forest",
-    "minecraft:meadow",
-    "minecraft:mushroom_fields"
-  ],
+  "biomes": "#minecraft:is_overworld",
   "spawners": {
     "type": "alexscaves:gum_worm",
-    "weight": 3,
+    "weight": 80,
     "minCount": 1,
     "maxCount": 1
   }

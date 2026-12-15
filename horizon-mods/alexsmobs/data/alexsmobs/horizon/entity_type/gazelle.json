@@ -4,9 +4,11 @@
   "attributes": {
     "minecraft:max_health": 8.0,
     "minecraft:movement_speed": 0.25,
-    "minecraft:attack_damage": 2.0
+    "minecraft:attack_damage": 2.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:gazelle_hurt"
+    "hurt": "alexsmobs:gazelle_hurt",
+    "death": "alexsmobs:gazelle_hurt"
   }
 }

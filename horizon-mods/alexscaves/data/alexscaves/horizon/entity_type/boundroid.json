@@ -1,3 +1,15 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:armor": 20.0,
+    "minecraft:attack_damage": 5.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:max_health": 20.0,
+    "minecraft:movement_speed": 0.2
+  },
+  "sounds": {
+    "ambient": "alexscaves:boundroid_idle",
+    "hurt": "alexscaves:boundroid_hurt",
+    "death": "alexscaves:boundroid_death"
+  }
 }

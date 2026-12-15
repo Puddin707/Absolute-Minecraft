@@ -3,9 +3,11 @@
   "shadow_radius": 0.4,
   "attributes": {
     "minecraft:max_health": 40.0,
-    "minecraft:movement_speed": 0.15
+    "minecraft:movement_speed": 0.15,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
-    "hurt": "alexsmobs:anaconda_hurt"
+    "hurt": "alexsmobs:anaconda_hurt",
+    "death": "alexsmobs:anaconda_hurt"
   }
 }

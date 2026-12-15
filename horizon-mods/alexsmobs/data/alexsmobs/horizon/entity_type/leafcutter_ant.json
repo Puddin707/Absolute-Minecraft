@@ -8,6 +8,7 @@
     "minecraft:follow_range": 32.0
   },
   "sounds": {
-    "hurt": "alexsmobs:leafcutter_ant_hurt"
+    "hurt": "alexsmobs:leafcutter_ant_queen_hurt",
+    "death": "alexsmobs:leafcutter_ant_queen_hurt"
   }
 }

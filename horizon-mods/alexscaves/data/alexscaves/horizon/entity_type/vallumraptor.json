@@ -1,3 +1,14 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 3.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:max_health": 28.0,
+    "minecraft:movement_speed": 0.2
+  },
+  "sounds": {
+    "ambient": "alexscaves:vallumraptor_idle",
+    "hurt": "alexscaves:vallumraptor_hurt",
+    "death": "alexscaves:vallumraptor_death"
+  }
 }

@@ -1,3 +1,16 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 10.0,
+    "minecraft:follow_range": 64.0,
+    "minecraft:knockback_resistance": 0.6,
+    "minecraft:max_health": 250.0,
+    "minecraft:movement_speed": 0.25
+  },
+  "sounds": {
+    "ambient": "alexscaves:forsaken_idle",
+    "hurt": "alexscaves:forsaken_hurt",
+    "death": "alexscaves:forsaken_death",
+    "step": "alexscaves:forsaken_step"
+  }
 }

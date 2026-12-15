@@ -6,10 +6,12 @@
     "minecraft:movement_speed": 0.3,
     "minecraft:attack_damage": 1.0,
     "minecraft:knockback_resistance": 1.0,
-    "minecraft:armor": 10.0
+    "minecraft:armor": 10.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:laviathan_hurt",
-    "ambient": "alexsmobs:laviathan_idle"
+    "ambient": "alexsmobs:laviathan_idle",
+    "death": "alexsmobs:laviathan_hurt"
   }
 }

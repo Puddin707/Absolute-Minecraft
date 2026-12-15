@@ -11,8 +11,14 @@ use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_6, PI};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+#[path = "citadel/alexscaves_models.rs"]
+pub mod alexscaves_models;
 #[path = "citadel/astemir.rs"]
 pub mod astemir;
+#[path = "citadel/dawnera_ai.rs"]
+pub mod dawnera_ai;
+#[path = "citadel/java_entity_facts.rs"]
+pub mod java_entity_facts;
 #[path = "citadel/pack1_ai.rs"]
 pub mod pack1_ai;
 #[path = "citadel/pack1_models.rs"]
@@ -21,8 +27,6 @@ pub mod pack1_models;
 pub mod pack2_geo;
 #[path = "citadel/pack2_models.rs"]
 pub mod pack2_models;
-#[path = "citadel/alexscaves_models.rs"]
-pub mod alexscaves_models;
 #[path = "citadel/pack3_models.rs"]
 pub mod pack3_models;
 #[path = "citadel/relics_models.rs"]
@@ -591,7 +595,11 @@ pub fn apply_species_facts(
         flags.undead = false;
         flags.burns_in_day = false;
         flags.animal = false;
-        *sounds = ["", "artifacts:entity.mimic.hurt", "artifacts:entity.mimic.death"];
+        *sounds = [
+            "",
+            "artifacts:entity.mimic.hurt",
+            "artifacts:entity.mimic.death",
+        ];
         return;
     }
     if id == "ec_ad:guardian_minion" {
@@ -704,20 +712,15 @@ pub fn apply_species_facts(
         flags.undead = true;
         flags.breathes_water = true;
     }
-    let fire_immune = matches!(
-        id,
-        "alexsmobs:bone_serpent"
-            | "alexsmobs:dropbear"
-            | "alexsmobs:laviathan"
-            | "alexsmobs:soul_vulture"
-            | "alexsmobs:straddler"
-            | "alexsmobs:stradpole"
-            | "alexsmobs:warped_mosco"
-            | "alexsmobs:warped_toad"
-            | "alexscaves:luxtructosaurus"
-            | "alexscaves:tremorzilla"
-            | "alexscaves:tremorsaurus"
-    );
+    let fire_immune = if id.starts_with("alexsmobs:")
+        || id.starts_with("alexscaves:")
+        || id.starts_with("dawnera:")
+    {
+        // 1:1 `EntityType.Builder.fireImmune()` read from the original jars/sources.
+        java_entity_facts::java_fire_immune(id)
+    } else {
+        false
+    };
     if fire_immune {
         flags.fire_immune = true;
     }
@@ -1307,6 +1310,10 @@ fn build_crow_model() -> Part {
 
 pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64) {
     if let Some(dims) = read_registry(|reg| reg.entities.get(id).and_then(|e| e.dimensions)) {
+        return dims;
+    }
+    // 1:1 `EntityType.Builder.sized(w, h)` from the original Alex's Mobs / Alex's Caves / Dawn Era jars.
+    if let Some(dims) = java_entity_facts::java_dimensions(id) {
         return dims;
     }
     match id {
@@ -2842,7 +2849,17 @@ fn build_mimic_chest_model() -> Part {
     );
     Part {
         name: "root".to_owned(),
-        pose: [-8.0, 24.0, 8.0, std::f32::consts::PI, 0.0, 0.0, 1.0, 1.0, 1.0],
+        pose: [
+            -8.0,
+            24.0,
+            8.0,
+            std::f32::consts::PI,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            1.0,
+        ],
         polygons: Vec::new(),
         children: vec![
             Part {
@@ -2884,7 +2901,15 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
 
     fn build_spit_proj_model() -> Part {
         let mut polys = Vec::new();
-        add_box(&mut polys, [32.0, 32.0], [-2.0, -2.0, -2.0], [4.0, 4.0, 4.0], [0.0, 0.0], 0.0, false);
+        add_box(
+            &mut polys,
+            [32.0, 32.0],
+            [-2.0, -2.0, -2.0],
+            [4.0, 4.0, 4.0],
+            [0.0, 0.0],
+            0.0,
+            false,
+        );
         Part {
             name: "root".to_owned(),
             pose: [0.0, 20.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
@@ -2895,23 +2920,94 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
 
     fn build_guardian_minion_model() -> Part {
         let mut head_polys = Vec::new();
-        add_box(&mut head_polys, [64.0, 64.0], [-6.0, -6.0, -8.0], [12.0, 12.0, 16.0], [0.0, 0.0], 0.0, false);
-        add_box(&mut head_polys, [64.0, 64.0], [-8.0, -6.0, -6.0], [2.0, 12.0, 12.0], [0.0, 28.0], 0.0, false);
-        add_box(&mut head_polys, [64.0, 64.0], [6.0, -6.0, -6.0], [2.0, 12.0, 12.0], [0.0, 28.0], 0.0, true);
-        add_box(&mut head_polys, [64.0, 64.0], [-6.0, -8.0, -6.0], [12.0, 2.0, 12.0], [16.0, 40.0], 0.0, false);
-        add_box(&mut head_polys, [64.0, 64.0], [-6.0, 6.0, -6.0], [12.0, 2.0, 12.0], [16.0, 40.0], 0.0, false);
+        add_box(
+            &mut head_polys,
+            [64.0, 64.0],
+            [-6.0, -6.0, -8.0],
+            [12.0, 12.0, 16.0],
+            [0.0, 0.0],
+            0.0,
+            false,
+        );
+        add_box(
+            &mut head_polys,
+            [64.0, 64.0],
+            [-8.0, -6.0, -6.0],
+            [2.0, 12.0, 12.0],
+            [0.0, 28.0],
+            0.0,
+            false,
+        );
+        add_box(
+            &mut head_polys,
+            [64.0, 64.0],
+            [6.0, -6.0, -6.0],
+            [2.0, 12.0, 12.0],
+            [0.0, 28.0],
+            0.0,
+            true,
+        );
+        add_box(
+            &mut head_polys,
+            [64.0, 64.0],
+            [-6.0, -8.0, -6.0],
+            [12.0, 2.0, 12.0],
+            [16.0, 40.0],
+            0.0,
+            false,
+        );
+        add_box(
+            &mut head_polys,
+            [64.0, 64.0],
+            [-6.0, 6.0, -6.0],
+            [12.0, 2.0, 12.0],
+            [16.0, 40.0],
+            0.0,
+            false,
+        );
         let mut eye_polys = Vec::new();
-        add_box(&mut eye_polys, [64.0, 64.0], [-1.0, 15.0, -8.25], [2.0, 2.0, 1.0], [8.0, 0.0], 0.0, false);
+        add_box(
+            &mut eye_polys,
+            [64.0, 64.0],
+            [-1.0, 15.0, -8.25],
+            [2.0, 2.0, 1.0],
+            [8.0, 0.0],
+            0.0,
+            false,
+        );
         let mut tail_polys = Vec::new();
-        add_box(&mut tail_polys, [64.0, 64.0], [-2.0, 14.0, 7.0], [4.0, 4.0, 8.0], [40.0, 0.0], 0.0, false);
+        add_box(
+            &mut tail_polys,
+            [64.0, 64.0],
+            [-2.0, 14.0, 7.0],
+            [4.0, 4.0, 8.0],
+            [40.0, 0.0],
+            0.0,
+            false,
+        );
         Part {
             name: "root".to_owned(),
             pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
             polygons: Vec::new(),
             children: vec![
-                Part { name: "head".to_owned(), pose: [0.0, 16.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], polygons: head_polys, children: vec![] },
-                Part { name: "eye".to_owned(), pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], polygons: eye_polys, children: vec![] },
-                Part { name: "tail".to_owned(), pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], polygons: tail_polys, children: vec![] },
+                Part {
+                    name: "head".to_owned(),
+                    pose: [0.0, 16.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                    polygons: head_polys,
+                    children: vec![],
+                },
+                Part {
+                    name: "eye".to_owned(),
+                    pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                    polygons: eye_polys,
+                    children: vec![],
+                },
+                Part {
+                    name: "tail".to_owned(),
+                    pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                    polygons: tail_polys,
+                    children: vec![],
+                },
             ],
         }
     }
@@ -2943,10 +3039,16 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         "ec_ad:chorusoatl_baby" => Some(astemir::chorusoatl_model(true)),
         "ec_ad:archie" => Some(astemir::archie_model()),
         "ec_ad:sculkraptor_nest" => Some(astemir::sculkraptor_nest_model()),
-        "ec_ad:guardian_minion" => Some(GUARDIAN_MINION.get_or_init(|| build_guardian_minion_model().into()).clone()),
-        "ec_ad:chorusoatl_spit" | "ec_ad:sculkraptor_spit" | "ec_ad:pus_tipped_arrow" => {
-            Some(SPIT_PROJ.get_or_init(|| build_spit_proj_model().into()).clone())
-        }
+        "ec_ad:guardian_minion" => Some(
+            GUARDIAN_MINION
+                .get_or_init(|| build_guardian_minion_model().into())
+                .clone(),
+        ),
+        "ec_ad:chorusoatl_spit" | "ec_ad:sculkraptor_spit" | "ec_ad:pus_tipped_arrow" => Some(
+            SPIT_PROJ
+                .get_or_init(|| build_spit_proj_model().into())
+                .clone(),
+        ),
         "artifacts:mimic" => Some(MIMIC.get_or_init(|| build_mimic_model().into()).clone()),
         "artifacts:mimic_chest" => Some(
             MIMIC_CHEST
@@ -2967,12 +3069,21 @@ fn dawnera_geo_model(id: &str) -> Option<std::sync::Arc<Part>> {
     let mob = id.strip_prefix("dawnera:")?;
     let key = match mob {
         "pond_snail" => "entity/snail/geo",
-        "falling_tree" => return Some(FALLING_TREE.get_or_init(|| Part {
-            name: "root".into(),
-            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
-            polygons: Vec::new(),
-            children: Vec::new(),
-        }.into()).clone()),
+        "falling_tree" => {
+            return Some(
+                FALLING_TREE
+                    .get_or_init(|| {
+                        Part {
+                            name: "root".into(),
+                            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                            polygons: Vec::new(),
+                            children: Vec::new(),
+                        }
+                        .into()
+                    })
+                    .clone(),
+            );
+        }
         other => {
             let rel = format!("entity/{other}/geo");
             return astemir::model_by_key("dawnera", &rel);
@@ -3049,31 +3160,85 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         )),
         "ec_ad:guardian_minion" => Some(("ec_ad:guardian_minion#main", "entity/guardian/guardian")),
         "ec_ad:chorusoatl_spit" => Some(("ec_ad:chorusoatl_spit#main", "ec_ad:entity/chorusoatl")),
-        "ec_ad:sculkraptor_spit" => Some(("ec_ad:sculkraptor_spit#main", "ec_ad:entity/sculkraptor")),
-        "ec_ad:pus_tipped_arrow" => Some(("ec_ad:pus_tipped_arrow#main", "entity/projectiles/arrow")),
+        "ec_ad:sculkraptor_spit" => {
+            Some(("ec_ad:sculkraptor_spit#main", "ec_ad:entity/sculkraptor"))
+        }
+        "ec_ad:pus_tipped_arrow" => {
+            Some(("ec_ad:pus_tipped_arrow#main", "entity/projectiles/arrow"))
+        }
         "artifacts:mimic" => Some(("artifacts:mimic#main", "artifacts:entity/mimic")),
-        "dawnera:aegirocassis" => Some(("dawnera:aegirocassis#main", "dawnera:entity/aegirocassis/green")),
-        "dawnera:alligator_gar" => Some(("dawnera:alligator_gar#main", "dawnera:entity/alligator_gar/male")),
-        "dawnera:ceratosaurus" => Some(("dawnera:ceratosaurus#main", "dawnera:entity/ceratosaurus/male")),
+        "dawnera:aegirocassis" => Some((
+            "dawnera:aegirocassis#main",
+            "dawnera:entity/aegirocassis/green",
+        )),
+        "dawnera:alligator_gar" => Some((
+            "dawnera:alligator_gar#main",
+            "dawnera:entity/alligator_gar/male",
+        )),
+        "dawnera:ceratosaurus" => Some((
+            "dawnera:ceratosaurus#main",
+            "dawnera:entity/ceratosaurus/male",
+        )),
         "dawnera:coelacanth" => Some(("dawnera:coelacanth#main", "dawnera:entity/coelacanth/male")),
-        "dawnera:deinonychus" => Some(("dawnera:deinonychus#main", "dawnera:entity/deinonychus/male")),
-        "dawnera:diabloceratops" => Some(("dawnera:diabloceratops#main", "dawnera:entity/diabloceratops/male")),
-        "dawnera:dimorphodon" => Some(("dawnera:dimorphodon#main", "dawnera:entity/dimorphodon/male_0")),
-        "dawnera:diplocaulus" => Some(("dawnera:diplocaulus#main", "dawnera:entity/diplocaulus/male")),
-        "dawnera:diplorang" => Some(("dawnera:diplorang#main", "dawnera:entity/diplorang/diplorang")),
+        "dawnera:deinonychus" => Some((
+            "dawnera:deinonychus#main",
+            "dawnera:entity/deinonychus/male",
+        )),
+        "dawnera:diabloceratops" => Some((
+            "dawnera:diabloceratops#main",
+            "dawnera:entity/diabloceratops/male",
+        )),
+        "dawnera:dimorphodon" => Some((
+            "dawnera:dimorphodon#main",
+            "dawnera:entity/dimorphodon/male_0",
+        )),
+        "dawnera:diplocaulus" => Some((
+            "dawnera:diplocaulus#main",
+            "dawnera:entity/diplocaulus/male",
+        )),
+        "dawnera:diplorang" => Some((
+            "dawnera:diplorang#main",
+            "dawnera:entity/diplorang/diplorang",
+        )),
         "dawnera:dodo" => Some(("dawnera:dodo#main", "dawnera:entity/dodo/male")),
-        "dawnera:dunkleosteus" => Some(("dawnera:dunkleosteus#main", "dawnera:entity/dunkleosteus/male")),
+        "dawnera:dunkleosteus" => Some((
+            "dawnera:dunkleosteus#main",
+            "dawnera:entity/dunkleosteus/male",
+        )),
         "dawnera:falling_tree" => Some(("dawnera:falling_tree#main", "block/oak_log")),
         "dawnera:mixosaurus" => Some(("dawnera:mixosaurus#main", "dawnera:entity/mixosaurus/male")),
-        "dawnera:pond_snail" | "dawnera:snail" => Some(("dawnera:snail#main", "dawnera:entity/snail/snail")),
-        "dawnera:psittacosaurus" => Some(("dawnera:psittacosaurus#main", "dawnera:entity/psittacosaurus/male")),
-        "dawnera:sabertooth_salmon" => Some(("dawnera:sabertooth_salmon#main", "dawnera:entity/sabertooth_salmon/male")),
-        "dawnera:sachicasaurus" => Some(("dawnera:sachicasaurus#main", "dawnera:entity/sachicasaurus/male")),
-        "dawnera:struthiomimus" => Some(("dawnera:struthiomimus#main", "dawnera:entity/struthiomimus/male")),
+        "dawnera:pond_snail" | "dawnera:snail" => {
+            Some(("dawnera:snail#main", "dawnera:entity/snail/snail"))
+        }
+        "dawnera:psittacosaurus" => Some((
+            "dawnera:psittacosaurus#main",
+            "dawnera:entity/psittacosaurus/male",
+        )),
+        "dawnera:sabertooth_salmon" => Some((
+            "dawnera:sabertooth_salmon#main",
+            "dawnera:entity/sabertooth_salmon/male",
+        )),
+        "dawnera:sachicasaurus" => Some((
+            "dawnera:sachicasaurus#main",
+            "dawnera:entity/sachicasaurus/male",
+        )),
+        "dawnera:struthiomimus" => Some((
+            "dawnera:struthiomimus#main",
+            "dawnera:entity/struthiomimus/male",
+        )),
         "dawnera:sturgeon" => Some(("dawnera:sturgeon#main", "dawnera:entity/sturgeon/male")),
-        "dawnera:torvosaurus" => Some(("dawnera:torvosaurus#main", "dawnera:entity/torvosaurus/male")),
-        "dawnera:triceratops" => Some(("dawnera:triceratops#main", "dawnera:entity/triceratops/male")),
-        "dawnera:tyrannosaurus" => Some(("dawnera:tyrannosaurus#main", "dawnera:entity/tyrannosaurus/male")),
+        "dawnera:torvosaurus" => Some((
+            "dawnera:torvosaurus#main",
+            "dawnera:entity/torvosaurus/male",
+        )),
+        "dawnera:triceratops" => Some((
+            "dawnera:triceratops#main",
+            "dawnera:entity/triceratops/male",
+        )),
+        "dawnera:tyrannosaurus" => Some((
+            "dawnera:tyrannosaurus#main",
+            "dawnera:entity/tyrannosaurus/male",
+        )),
         "dawnera:worm" => Some(("dawnera:worm#main", "dawnera:entity/worm/worm")),
         _ if m.kind.id.starts_with("alexscaves:") => alexscaves_models::body(m),
         _ if m.kind.id.starts_with("relics:") => relics_models::body(m),
@@ -3094,7 +3259,11 @@ pub fn am_rainbow_glint_rgb(kind: &str, age: f32) -> [f32; 3] {
             (age * 0.1 + 4.188).sin() * 0.5 + 0.5,
         ],
         "trans_glint" => [0.36 + 0.6 * t, 0.81 + 0.15 * t, 0.98],
-        "nonbi_glint" => [0.99 * (1.0 - t) + 0.61 * t, 0.96 * (1.0 - t) + 0.35 * t, 0.2 * (1.0 - t) + 0.82 * t],
+        "nonbi_glint" => [
+            0.99 * (1.0 - t) + 0.61 * t,
+            0.96 * (1.0 - t) + 0.35 * t,
+            0.2 * (1.0 - t) + 0.82 * t,
+        ],
         "bi_glint" => [0.84, 0.02 + 0.4 * t, 0.44 + 0.5 * t],
         _ => [1.0, 1.0, 1.0],
     }
@@ -3238,7 +3407,10 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
         // Real `TDESaddleLayer`, `TDEArmorLayer`, `TDENightEyesLayer`, `TDEBloodLayer`, `TDEPassengerLayer`
         if let Some(mob) = m.kind.id.strip_prefix("dawnera:") {
             let model_key = format!("dawnera:{mob}#main");
-            if matches!(mob, "ceratosaurus" | "diabloceratops" | "triceratops" | "tyrannosaurus") {
+            if matches!(
+                mob,
+                "ceratosaurus" | "diabloceratops" | "triceratops" | "tyrannosaurus"
+            ) {
                 if m.extra.saddled() {
                     out.push(super::render::Layer {
                         model: model_key.clone().into(),
@@ -3285,7 +3457,8 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
             if (m.hurt_time > 0 || (m.health > 0.0 && m.health < m.attrs.max_health * 0.45))
                 && let Some((_, base_tex)) = body(m)
             {
-                let wound_ratio = (1.0 - (m.health / m.attrs.max_health.max(1.0))).clamp(0.25, 0.85);
+                let wound_ratio =
+                    (1.0 - (m.health / m.attrs.max_health.max(1.0))).clamp(0.25, 0.85);
                 let alpha = (wound_ratio * 130.0) as u32;
                 let bright_translucent_transparency = (alpha << 24) | 0x001A_1AA8;
                 out.push(super::render::Layer {
@@ -4647,9 +4820,7 @@ fn ec_ad_is_held(m: &Mob) -> bool {
             state == ec_ad_anim::THERI_SITTING
                 || matches!(
                     act,
-                    ec_ad_anim::THERI_DOWN
-                        | ec_ad_anim::THERI_UP
-                        | ec_ad_anim::THERI_EAT
+                    ec_ad_anim::THERI_DOWN | ec_ad_anim::THERI_UP | ec_ad_anim::THERI_EAT
                 )
         }
         "ec_ad:obsidiceratops" => {
@@ -4667,18 +4838,14 @@ fn ec_ad_is_held(m: &Mob) -> bool {
                 || state == ec_ad_anim::CORAL_SITTING
                 || matches!(
                     act,
-                    ec_ad_anim::CORAL_WAKE
-                        | ec_ad_anim::CORAL_CAMO
-                        | ec_ad_anim::CORAL_SPECIAL
+                    ec_ad_anim::CORAL_WAKE | ec_ad_anim::CORAL_CAMO | ec_ad_anim::CORAL_SPECIAL
                 )
         }
         "ec_ad:chorusoatl" => {
             state == ec_ad_anim::CHORUS_SITTING
                 || matches!(
                     act,
-                    ec_ad_anim::CHORUS_SHAKE
-                        | ec_ad_anim::CHORUS_SCREAM
-                        | ec_ad_anim::CHORUS_LAND
+                    ec_ad_anim::CHORUS_SHAKE | ec_ad_anim::CHORUS_SCREAM | ec_ad_anim::CHORUS_LAND
                 )
         }
         "ec_ad:sculkraptor" => {
@@ -4737,7 +4904,9 @@ impl super::goals::Goal for RaptorWalkCommand {
             .lock()
             .ok()
             .and_then(|map| map.get(&m.id).copied())
-            .is_some_and(|(dest, rem)| rem > 0 && m.distance_sqr(Vec3::new(dest[0], dest[1], dest[2])) > 2.25)
+            .is_some_and(|(dest, rem)| {
+                rem > 0 && m.distance_sqr(Vec3::new(dest[0], dest[1], dest[2])) > 2.25
+            })
     }
     fn can_continue(&mut self, m: &mut Mob, cx: &mut super::goals::Cx) -> bool {
         self.can_use(m, cx)
@@ -4962,10 +5131,7 @@ pub fn register_goals(m: &mut Mob) {
                     ),
                 );
                 g.add(4, FollowParent::new(1.1));
-                g.add(
-                    5,
-                    Stroll::avoiding_water(0.85).gate(|m, _| !m.extra.flag),
-                );
+                g.add(5, Stroll::avoiding_water(0.85).gate(|m, _| !m.extra.flag));
                 g.add(6, LookAtPlayer::new(8.0));
                 g.add(7, RandomLookAround::default());
                 t.add(1, super::tame::OwnerHurtBy::default());
@@ -5207,12 +5373,7 @@ fn register_goals_pack2(m: &mut Mob) {
     g.add(0, Float);
     let is_hostile = matches!(
         id,
-        "enderiophage"
-            | "farseer"
-            | "froststalker"
-            | "guster"
-            | "straddler"
-            | "warped_mosco"
+        "enderiophage" | "farseer" | "froststalker" | "guster" | "straddler" | "warped_mosco"
     );
     let is_neutral = matches!(
         id,
@@ -5327,7 +5488,10 @@ fn register_goals_alexscaves(m: &mut Mob) {
         };
         g.add(4, Stroll::swimming(1.0, 40));
         g.add(6, RandomLookAround::default());
-        if matches!(id, "hullbreaker" | "deep_one_knight" | "deep_one_mage" | "mine_guardian") {
+        if matches!(
+            id,
+            "hullbreaker" | "deep_one_knight" | "deep_one_mage" | "mine_guardian"
+        ) {
             g.add(2, MeleeAttack::new(1.25, true));
             t.add(1, HurtByTarget::new().alert());
             t.add(2, NearestTarget::player(true));
@@ -5389,13 +5553,8 @@ fn register_goals_alexscaves(m: &mut Mob) {
 }
 
 fn register_goals_dawnera(m: &mut Mob) {
-    use super::goals::{
-        Avoid, AvoidEntity, Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic,
-        RandomLookAround, Stroll,
-    };
-    let g = &mut m.ai.goals;
-    let t = &mut m.ai.targets;
-    let id = m.kind.id.strip_prefix("dawnera:").unwrap_or("");
+    let full_id = m.kind.id.clone();
+    let id = full_id.strip_prefix("dawnera:").unwrap_or("");
     if matches!(id, "falling_tree" | "diplorang") {
         m.ai.nav.can_float = false;
         return;
@@ -5421,51 +5580,14 @@ fn register_goals_dawnera(m: &mut Mob) {
             outside: 0.1,
             gravity: true,
         };
-        if matches!(id, "dunkleosteus" | "sachicasaurus" | "alligator_gar") {
-            g.add(2, MeleeAttack::new(1.25, true));
-            t.add(1, HurtByTarget::new().alert());
-            if matches!(id, "dunkleosteus" | "sachicasaurus") {
-                t.add(2, NearestTarget::player(true));
-            }
-        } else {
-            g.add(1, Panic::new(1.3));
-        }
-        g.add(4, Stroll::swimming(1.0, 40));
-        g.add(6, RandomLookAround::default());
-        return;
-    }
-    m.ai.nav.can_float = true;
-    g.add(0, Float);
-    g.add(1, CitadelSit);
-    if matches!(
-        id,
-        "tyrannosaurus" | "ceratosaurus" | "deinonychus" | "torvosaurus"
-    ) {
-        g.add(2, MeleeAttack::new(1.3, true));
-        g.add(3, super::tame::FollowOwner::new(1.2, 10.0, 3.0));
-        t.add(1, super::tame::OwnerHurtBy::default());
-        t.add(2, super::tame::OwnerHurt::default());
-        t.add(3, HurtByTarget::new().alert());
-        t.add(4, NearestTarget::player(true));
-    } else if matches!(id, "triceratops" | "diabloceratops" | "dimorphodon") {
-        g.add(2, MeleeAttack::new(1.18, true));
-        g.add(3, super::tame::FollowOwner::new(1.15, 10.0, 3.0));
-        t.add(1, super::tame::OwnerHurtBy::default());
-        t.add(2, super::tame::OwnerHurt::default());
-        t.add(3, HurtByTarget::new().alert());
-    } else if matches!(id, "dodo" | "psittacosaurus" | "struthiomimus") {
-        g.add(1, Panic::new(1.4));
-        g.add(
-            2,
-            AvoidEntity::new(Avoid::Player, 8.0, 1.0, 1.35).player_when(|mob, p| !mob.extra.tame && !p.sneaking),
-        );
-        g.add(3, super::tame::FollowOwner::new(1.15, 10.0, 3.0));
     } else {
-        g.add(1, Panic::new(1.2));
+        m.ai.nav.can_float = true;
     }
-    g.add(5, Stroll::avoiding_water(1.0));
-    g.add(6, LookAtPlayer::new(8.0));
-    g.add(7, RandomLookAround::default());
+    // 1:1 goal list from the jar's `data/dawnera/configs/mobs/<id>.json` (`AI.Goals` / `AI.TargetGoals`).
+    if !is_aquatic {
+        m.ai.goals.add(1, CitadelSit);
+    }
+    dawnera_ai::register_from_config(&full_id, m);
 }
 
 fn register_goals_pack3(m: &mut Mob) {
@@ -5631,7 +5753,7 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                 1.0,
             ));
         }
-        // `FaceRandomGoal`: idle cardinal 90° turns every 480..800 ticks
+        // `FaceRandomGoal`: idle cardinal 90Â° turns every 480..800 ticks
         if m.ai.target.is_none() && m.on_ground {
             if m.extra.ints[2] <= 0 {
                 m.extra.ints[2] = 480 + ((m.age as i32).wrapping_mul(31) & 0x13F);
@@ -5782,12 +5904,12 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                             m.velocity.z *= 0.75;
                         } else {
                             let thrust = (m.ai.mov.speed_modifier * 0.065).clamp(0.04, 0.16);
-                            m.velocity.x = (m.velocity.x * 0.85 + (dx / dist) * thrust)
-                                .clamp(-0.65, 0.65);
-                            m.velocity.y = (m.velocity.y * 0.85 + (dy / dist) * thrust)
-                                .clamp(-0.45, 0.45);
-                            m.velocity.z = (m.velocity.z * 0.85 + (dz / dist) * thrust)
-                                .clamp(-0.65, 0.65);
+                            m.velocity.x =
+                                (m.velocity.x * 0.85 + (dx / dist) * thrust).clamp(-0.65, 0.65);
+                            m.velocity.y =
+                                (m.velocity.y * 0.85 + (dy / dist) * thrust).clamp(-0.45, 0.45);
+                            m.velocity.z =
+                                (m.velocity.z * 0.85 + (dz / dist) * thrust).clamp(-0.65, 0.65);
                             let yaw = (-dx.atan2(dz)).to_degrees() as f32;
                             m.yaw = yaw;
                             m.body_yaw = yaw;
@@ -6184,7 +6306,8 @@ mod tests {
         let idle_alpha = sculksaur_glow_alpha(&sculk);
         assert!(idle_alpha < 0.25, "idle breath trough: {idle_alpha}");
         // During SCULK_ROAR at 2.5s (tick 50 inside 0.7s..=4.7s), glow surges bright!
-        sculk.extra.ints[3] = astemir::ec_ad_anim::pack_action(astemir::ec_ad_anim::SCULK_ROAR, 50, 100, 1);
+        sculk.extra.ints[3] =
+            astemir::ec_ad_anim::pack_action(astemir::ec_ad_anim::SCULK_ROAR, 50, 100, 1);
         let roar_alpha = sculksaur_glow_alpha(&sculk);
         assert!(roar_alpha >= 0.70, "roar glow surge: {roar_alpha}");
         let sculk_layers = layers(&sculk);
@@ -6192,7 +6315,12 @@ mod tests {
         assert!(sculk_layers[0].bloom_pass);
         assert!(sculk_layers[0].translucent_eyes);
 
-        let mut obsidi = test_mob("ec_ad:obsidiceratops", Species::Ravager, [0.0, 64.0, 0.0], 0.0);
+        let mut obsidi = test_mob(
+            "ec_ad:obsidiceratops",
+            Species::Ravager,
+            [0.0, 64.0, 0.0],
+            0.0,
+        );
         obsidi.age = 10;
         obsidi.extra.ints[2] = 0; // NORMAL lava
         let normal_layers = layers(&obsidi);

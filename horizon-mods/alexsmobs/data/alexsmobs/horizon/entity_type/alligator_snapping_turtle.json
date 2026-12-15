@@ -11,6 +11,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:alligator_snapping_turtle_hurt",
-    "ambient": "alexsmobs:alligator_snapping_turtle_idle"
+    "ambient": "alexsmobs:alligator_snapping_turtle_idle",
+    "death": "alexsmobs:alligator_snapping_turtle_hurt"
   }
 }

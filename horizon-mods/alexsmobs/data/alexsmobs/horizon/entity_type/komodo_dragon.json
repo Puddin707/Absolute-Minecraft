@@ -5,10 +5,12 @@
     "minecraft:max_health": 30.0,
     "minecraft:movement_speed": 0.23,
     "minecraft:attack_damage": 4.0,
-    "minecraft:armor": 0.0
+    "minecraft:armor": 0.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:komodo_dragon_hurt",
-    "ambient": "alexsmobs:komodo_dragon_idle"
+    "ambient": "alexsmobs:komodo_dragon_idle",
+    "death": "alexsmobs:komodo_dragon_hurt"
   }
 }

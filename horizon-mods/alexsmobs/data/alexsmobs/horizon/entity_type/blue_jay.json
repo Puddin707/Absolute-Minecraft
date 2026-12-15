@@ -4,7 +4,8 @@
   "attributes": {
     "minecraft:max_health": 10,
     "minecraft:attack_damage": 1,
-    "minecraft:movement_speed": 0.25
+    "minecraft:movement_speed": 0.25,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "ambient": "alexsmobs:blue_jay_idle",

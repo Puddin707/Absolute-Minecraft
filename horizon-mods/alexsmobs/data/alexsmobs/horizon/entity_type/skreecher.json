@@ -8,6 +8,7 @@
     "minecraft:follow_range": 64.0
   },
   "sounds": {
-    "hurt": "alexsmobs:skreecher_hurt"
+    "hurt": "alexsmobs:skreecher_hurt",
+    "death": "alexsmobs:skreecher_hurt"
   }
 }

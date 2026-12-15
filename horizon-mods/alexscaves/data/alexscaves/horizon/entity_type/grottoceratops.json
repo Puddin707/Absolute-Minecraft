@@ -1,3 +1,17 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:armor": 8.0,
+    "minecraft:attack_damage": 10.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:knockback_resistance": 0.9,
+    "minecraft:max_health": 50.0,
+    "minecraft:movement_speed": 0.2
+  },
+  "sounds": {
+    "ambient": "alexscaves:grottoceratops_idle",
+    "hurt": "alexscaves:grottoceratops_hurt",
+    "death": "alexscaves:grottoceratops_death",
+    "step": "alexscaves:grottoceratops_step"
+  }
 }

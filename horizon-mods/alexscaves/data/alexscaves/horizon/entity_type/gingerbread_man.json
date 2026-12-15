@@ -1,3 +1,14 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 2.0,
+    "minecraft:follow_range": 48.0,
+    "minecraft:max_health": 10.0,
+    "minecraft:movement_speed": 0.45
+  },
+  "sounds": {
+    "ambient": "alexscaves:gingerbread_man_idle",
+    "hurt": "alexscaves:gingerbread_man_hurt",
+    "death": "alexscaves:gingerbread_man_death"
+  }
 }

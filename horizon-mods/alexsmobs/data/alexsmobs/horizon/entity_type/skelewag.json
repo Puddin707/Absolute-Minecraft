@@ -4,10 +4,12 @@
   "attributes": {
     "minecraft:max_health": 20.0,
     "minecraft:movement_speed": 0.45,
-    "minecraft:attack_damage": 3.0
+    "minecraft:attack_damage": 3.0,
+    "minecraft:follow_range": 16.0
   },
   "sounds": {
     "hurt": "alexsmobs:skelewag_hurt",
-    "ambient": "alexsmobs:skelewag_idle"
+    "ambient": "alexsmobs:skelewag_idle",
+    "death": "alexsmobs:skelewag_hurt"
   }
 }

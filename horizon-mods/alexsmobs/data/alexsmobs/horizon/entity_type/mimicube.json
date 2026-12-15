@@ -8,6 +8,7 @@
     "minecraft:follow_range": 32.0
   },
   "sounds": {
-    "hurt": "alexsmobs:mimicube_hurt"
+    "hurt": "alexsmobs:mimicube_hurt",
+    "death": "alexsmobs:mimicube_hurt"
   }
 }

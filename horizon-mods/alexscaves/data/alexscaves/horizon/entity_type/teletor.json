@@ -1,3 +1,14 @@
 {
-  "template": "minecraft:wolf"
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 2.0,
+    "minecraft:follow_range": 32.0,
+    "minecraft:max_health": 18.0,
+    "minecraft:movement_speed": 0.2
+  },
+  "sounds": {
+    "ambient": "alexscaves:teletor_idle",
+    "hurt": "alexscaves:teletor_hurt",
+    "death": "alexscaves:teletor_death"
+  }
 }

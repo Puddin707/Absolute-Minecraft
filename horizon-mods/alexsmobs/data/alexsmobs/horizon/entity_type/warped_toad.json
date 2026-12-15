@@ -10,6 +10,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:warped_toad_hurt",
-    "ambient": "alexsmobs:warped_toad_idle"
+    "ambient": "alexsmobs:warped_toad_idle",
+    "death": "alexsmobs:warped_toad_hurt"
   }
 }

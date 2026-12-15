@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:bone_serpent_hurt",
-    "ambient": "alexsmobs:bone_serpent_idle"
+    "ambient": "alexsmobs:bone_serpent_idle",
+    "death": "alexsmobs:bone_serpent_hurt"
   }
 }

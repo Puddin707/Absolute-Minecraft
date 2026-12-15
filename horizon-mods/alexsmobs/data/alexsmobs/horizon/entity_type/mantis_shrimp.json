@@ -10,6 +10,7 @@
     "minecraft:armor": 8.0
   },
   "sounds": {
-    "hurt": "alexsmobs:mantis_shrimp_hurt"
+    "hurt": "alexsmobs:mantis_shrimp_hurt",
+    "death": "alexsmobs:mantis_shrimp_hurt"
   }
 }
