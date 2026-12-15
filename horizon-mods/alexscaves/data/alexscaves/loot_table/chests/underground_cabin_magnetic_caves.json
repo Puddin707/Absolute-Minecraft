@@ -10,29 +10,31 @@
       ],
       "rolls": {
         "min": 0,
-        "max": 1
+        "max": 1,
+        "type": "minecraft:uniform"
       }
     },
     {
       "name": "underground_cabin_magnetic_caves",
       "rolls": {
         "min": 12,
-        "max": 22
+        "max": 22,
+        "type": "minecraft:uniform"
       },
       "entries": [
         {
           "type": "minecraft:loot_table",
           "weight": 15,
-          "name": "alexscaves:chests/underground_cabin"
+          "value": "alexscaves:chests/underground_cabin"
         },
         {
           "type": "minecraft:item",
           "name": "alexscaves:cave_tablet",
           "weight": 10,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_nbt",
-              "tag": "{CaveBiome:\"alexscaves:magnetic_caves\"}"
+              "tag": "{CaveBiome:\"alexscaves:magnetic_caves\"}",
+              "type": "minecraft:set_custom_data"
             }
           ]
         }

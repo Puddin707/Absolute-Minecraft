@@ -5,26 +5,29 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:gelatin_red",
           "weight": 1,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 0,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             },
             {
-              "function": "alexscaves:gummy_colors"
+              "type": "alexscaves:gummy_colors"
             },
             {
-              "function": "looting_enchant",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:enchanted_count_increase",
+              "enchantment": "minecraft:looting"
             }
           ]
         }
@@ -35,26 +38,29 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:sweetish_fish_red",
           "weight": 1,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             },
             {
-              "function": "alexscaves:gummy_colors"
+              "type": "alexscaves:gummy_colors"
             },
             {
-              "function": "looting_enchant",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:enchanted_count_increase",
+              "enchantment": "minecraft:looting"
             }
           ]
         }

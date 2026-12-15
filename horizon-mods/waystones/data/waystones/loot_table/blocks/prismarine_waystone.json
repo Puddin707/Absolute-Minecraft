@@ -1,28 +1,24 @@
 {
-    "pools":  [
-                  {
-                      "entries":  [
-                                      {
-                                          "conditions":  [
-                                                             {
-                                                                 "properties":  {
-                                                                                    "half":  "lower"
-                                                                                },
-                                                                 "condition":  "minecraft:block_state_property",
-                                                                 "block":  "waystones:prismarine_waystone"
-                                                             }
-                                                         ],
-                                          "name":  "waystones:prismarine_waystone",
-                                          "type":  "minecraft:item"
-                                      }
-                                  ],
-                      "rolls":  1,
-                      "conditions":  [
-                                         {
-                                             "condition":  "minecraft:survives_explosion"
-                                         }
-                                     ]
-                  }
-              ],
-    "type":  "minecraft:block"
+  "pools": [
+    {
+      "entries": [
+        {
+          "name": "waystones:prismarine_waystone",
+          "type": "minecraft:item",
+          "condition": {
+            "properties": {
+              "half": "lower"
+            },
+            "block": "waystones:prismarine_waystone",
+            "type": "minecraft:block_state_property"
+          }
+        }
+      ],
+      "rolls": 1,
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
+    }
+  ],
+  "type": "minecraft:block"
 }

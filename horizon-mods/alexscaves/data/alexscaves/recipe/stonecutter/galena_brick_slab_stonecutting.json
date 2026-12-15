@@ -2,5 +2,7 @@
   "type": "minecraft:stonecutting",
   "count": 2,
   "ingredient": "alexscaves:galena_bricks",
-  "result": "alexscaves:galena_brick_slab"
+  "result": {
+    "id": "alexscaves:galena_brick_slab"
+  }
 }

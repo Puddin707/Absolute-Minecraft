@@ -2,5 +2,7 @@
   "type": "minecraft:stonecutting",
   "count": 2,
   "ingredient": "alexscaves:rusty_scrap_metal",
-  "result": "alexscaves:rusty_scrap_metal_plate"
+  "result": {
+    "id": "alexscaves:rusty_scrap_metal_plate"
+  }
 }

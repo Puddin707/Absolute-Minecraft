@@ -6,7 +6,8 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "ec_ad:sculk_toxin",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -14,10 +15,9 @@
                 "max": 6.0,
                 "min": 5.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "ec_ad:sculk_toxin"
+          ]
         }
       ],
       "rolls": 1.0
@@ -27,7 +27,8 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:echo_shard",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -35,10 +36,9 @@
                 "max": 3.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:echo_shard"
+          ]
         }
       ],
       "rolls": 1.0
@@ -48,7 +48,9 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:netherite_scrap",
+          "weight": 2,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -56,15 +58,15 @@
                 "max": 2.0,
                 "min": 1.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:netherite_scrap",
-          "weight": 2
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:diamond",
+          "weight": 5,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -72,15 +74,15 @@
                 "max": 4.0,
                 "min": 3.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:diamond",
-          "weight": 5
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:gold_ingot",
+          "weight": 8,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -88,11 +90,9 @@
                 "max": 9.0,
                 "min": 5.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:gold_ingot",
-          "weight": 8
+          ]
         }
       ],
       "rolls": 2.0
@@ -102,23 +102,25 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:book",
+          "weight": 4,
+          "modifier": [
             {
-              "function": "minecraft:enchant_with_levels",
               "levels": {
                 "type": "minecraft:uniform",
                 "max": 39.0,
                 "min": 30.0
               },
-              "options": "#minecraft:on_random_loot"
+              "options": "#minecraft:on_random_loot",
+              "type": "minecraft:enchant_with_levels"
             }
-          ],
-          "name": "minecraft:book",
-          "weight": 4
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:experience_bottle",
+          "weight": 4,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -126,15 +128,14 @@
                 "max": 32.0,
                 "min": 20.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:experience_bottle",
-          "weight": 4
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "ec_ad:sculk_bow",
+          "modifier": [
             {
               "add": false,
               "enchantments": {
@@ -143,10 +144,9 @@
                 "minecraft:power": 5.0,
                 "minecraft:punch": 4.0
               },
-              "function": "minecraft:set_enchantments"
+              "type": "minecraft:set_enchantments"
             }
-          ],
-          "name": "ec_ad:sculk_bow"
+          ]
         },
         {
           "type": "minecraft:empty",

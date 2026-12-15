@@ -7,30 +7,26 @@
         {
           "type": "minecraft:item",
           "weight": 20,
-          "functions": [
+          "name": "minecraft:clay_ball",
+          "modifier": [
             {
-              "function": "minecraft:set_count",
               "count": {
                 "min": 1.0,
                 "max": 2.0,
                 "type": "minecraft:uniform"
-              }
+              },
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:clay_ball"
+          ]
         },
         {
           "type": "minecraft:item",
           "weight": 10,
-          "functions": [
-          ],
           "name": "alexsmobs:maggot"
         },
         {
           "type": "minecraft:item",
           "weight": 1,
-          "functions": [
-          ],
           "name": "alexsmobs:fedora"
         }
       ]

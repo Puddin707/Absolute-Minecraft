@@ -2,5 +2,7 @@
   "type": "minecraft:stonecutting",
   "count": 1,
   "ingredient": "alexscaves:guanostone",
-  "result": "alexscaves:guanostone_stairs"
+  "result": {
+    "id": "alexscaves:guanostone_stairs"
+  }
 }

@@ -9,41 +9,40 @@
           "children": [
             {
               "type": "minecraft:item",
-              "conditions": [
-                {
-                  "condition": "minecraft:any_of",
-                  "terms": [
-                    {
-                      "condition": "minecraft:match_tool",
-                      "predicate": {
-                        "items": [
-                          "minecraft:shears"
-                        ]
-                      }
+              "name": "alexscaves:pewen_pines",
+              "condition": {
+                "terms": [
+                  {
+                    "predicate": {
+                      "items": "minecraft:shears"
                     },
-                    {
-                      "condition": "minecraft:match_tool",
-                      "predicate": {
-                        "enchantments": [
+                    "type": "minecraft:match_tool"
+                  },
+                  {
+                    "predicate": {
+                      "predicates": {
+                        "minecraft:enchantments": [
                           {
-                            "enchantment": "minecraft:silk_touch",
                             "levels": {
                               "min": 1
-                            }
+                            },
+                            "enchantments": "minecraft:silk_touch"
                           }
                         ]
                       }
-                    }
-                  ]
-                }
-              ],
-              "name": "alexscaves:pewen_pines"
+                    },
+                    "type": "minecraft:match_tool"
+                  }
+                ],
+                "type": "minecraft:any_of"
+              }
             },
             {
               "type": "minecraft:item",
-              "conditions": [
+              "name": "alexscaves:pewen_sapling",
+              "condition": [
                 {
-                  "condition": "minecraft:survives_explosion"
+                  "type": "minecraft:survives_explosion"
                 },
                 {
                   "chances": [
@@ -52,11 +51,10 @@
                     0.083333336,
                     0.1
                   ],
-                  "condition": "minecraft:table_bonus",
-                  "enchantment": "minecraft:fortune"
+                  "enchantment": "minecraft:fortune",
+                  "type": "minecraft:table_bonus"
                 }
-              ],
-              "name": "alexscaves:pewen_sapling"
+              ]
             }
           ]
         }
@@ -65,53 +63,21 @@
     },
     {
       "bonus_rolls": 0.0,
-      "conditions": [
-        {
-          "condition": "minecraft:inverted",
-          "term": {
-            "condition": "minecraft:any_of",
-            "terms": [
-              {
-                "condition": "minecraft:match_tool",
-                "predicate": {
-                  "items": [
-                    "minecraft:shears"
-                  ]
-                }
-              },
-              {
-                "condition": "minecraft:match_tool",
-                "predicate": {
-                  "enchantments": [
-                    {
-                      "enchantment": "minecraft:silk_touch",
-                      "levels": {
-                        "min": 1
-                      }
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        }
-      ],
       "entries": [
         {
           "type": "minecraft:item",
-          "conditions": [
-            {
-              "chances": [
-                0.05,
-                0.1,
-                0.15,
-                0.2
-              ],
-              "condition": "minecraft:table_bonus",
-              "enchantment": "minecraft:fortune"
-            }
-          ],
-          "functions": [
+          "name": "minecraft:stick",
+          "condition": {
+            "chances": [
+              0.05,
+              0.1,
+              0.15,
+              0.2
+            ],
+            "enchantment": "minecraft:fortune",
+            "type": "minecraft:table_bonus"
+          },
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -119,37 +85,63 @@
                 "max": 2.0,
                 "min": 1.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             },
             {
-              "function": "minecraft:explosion_decay"
+              "type": "minecraft:explosion_decay"
             }
-          ],
-          "name": "minecraft:stick"
+          ]
         },
         {
           "type": "minecraft:item",
-          "conditions": [
+          "name": "alexscaves:pine_nuts",
+          "condition": {
+            "chances": [
+              0.075,
+              0.15,
+              0.25,
+              0.3
+            ],
+            "enchantment": "minecraft:fortune",
+            "type": "minecraft:table_bonus"
+          },
+          "modifier": [
             {
-              "chances": [
-                0.075,
-                0.15,
-                0.25,
-                0.3
-              ],
-              "condition": "minecraft:table_bonus",
-              "enchantment": "minecraft:fortune"
+              "type": "minecraft:explosion_decay"
             }
-          ],
-          "functions": [
-            {
-              "function": "minecraft:explosion_decay"
-            }
-          ],
-          "name": "alexscaves:pine_nuts"
+          ]
         }
       ],
-      "rolls": 1.0
+      "rolls": 1.0,
+      "condition": {
+        "term": {
+          "terms": [
+            {
+              "predicate": {
+                "items": "minecraft:shears"
+              },
+              "type": "minecraft:match_tool"
+            },
+            {
+              "predicate": {
+                "predicates": {
+                  "minecraft:enchantments": [
+                    {
+                      "levels": {
+                        "min": 1
+                      },
+                      "enchantments": "minecraft:silk_touch"
+                    }
+                  ]
+                }
+              },
+              "type": "minecraft:match_tool"
+            }
+          ],
+          "type": "minecraft:any_of"
+        },
+        "type": "minecraft:inverted"
+      }
     }
   ]
 }

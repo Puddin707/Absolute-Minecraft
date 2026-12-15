@@ -2,13 +2,6 @@
   "pools": [
     {
       "name": "froststalker_spikes",
-      "conditions": [
-        {
-          "condition": "random_chance_with_looting",
-          "chance": 0.33,
-          "looting_multiplier": 0.1
-        }
-      ],
       "rolls": 1,
       "entries": [
         {
@@ -16,30 +9,43 @@
           "name": "alexsmobs:froststalker_horn",
           "weight": 1
         }
-      ]
+      ],
+      "condition": {
+        "type": "minecraft:random_chance_with_enchanted_bonus",
+        "enchantment": "minecraft:looting",
+        "unenchanted_chance": 0.33,
+        "enchanted_chance": {
+          "type": "minecraft:linear",
+          "base": 0.43,
+          "per_level_above_first": 0.1
+        }
+      }
     },
     {
       "name": "froststalker_ice_packed",
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:packed_ice",
           "weight": 1,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 0,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             },
             {
-              "function": "looting_enchant",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:enchanted_count_increase",
+              "enchantment": "minecraft:looting"
             }
           ]
         }
@@ -50,23 +56,26 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:blue_ice",
           "weight": 1,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 0,
-                "max": 2
-              }
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             },
             {
-              "function": "looting_enchant",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:enchanted_count_increase",
+              "enchantment": "minecraft:looting"
             }
           ]
         }

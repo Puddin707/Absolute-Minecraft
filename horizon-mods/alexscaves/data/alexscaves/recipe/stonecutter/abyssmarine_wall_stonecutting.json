@@ -2,5 +2,7 @@
   "type": "minecraft:stonecutting",
   "count": 1,
   "ingredient": "alexscaves:abyssmarine",
-  "result": "alexscaves:abyssmarine_wall"
+  "result": {
+    "id": "alexscaves:abyssmarine_wall"
+  }
 }

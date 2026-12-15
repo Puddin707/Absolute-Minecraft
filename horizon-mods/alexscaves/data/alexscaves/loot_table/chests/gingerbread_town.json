@@ -4,94 +4,98 @@
       "name": "gingerbread_town",
       "rolls": {
         "min": 1,
-        "max": 4
+        "max": 4,
+        "type": "minecraft:uniform"
       },
       "entries": [
         {
           "type": "minecraft:item",
           "name": "alexscaves:cave_tablet",
           "weight": 3,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_nbt",
-              "tag": "{CaveBiome:\"alexscaves:candy_cavity\"}"
+              "tag": "{CaveBiome:\"alexscaves:candy_cavity\"}",
+              "type": "minecraft:set_custom_data"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:candy_cane",
           "weight": 20,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:gingerbread_crumbs",
           "weight": 7,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:bread",
           "weight": 7
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:cookie",
           "weight": 14,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:peppermint_powder",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:vanilla_ice_cream_scoop",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:chocolate_ice_cream_scoop",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:sweetberry_ice_cream_scoop",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:caramel_apple",
           "weight": 1
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:sprinkles",
           "weight": 4
         }

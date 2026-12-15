@@ -2,5 +2,7 @@
   "type": "minecraft:stonecutting",
   "count": 1,
   "ingredient": "alexscaves:limestone",
-  "result": "alexscaves:limestone_pillar"
+  "result": {
+    "id": "alexscaves:limestone_pillar"
+  }
 }

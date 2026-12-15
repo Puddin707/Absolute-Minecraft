@@ -2,44 +2,50 @@
   "pools": [
     {
       "name": "rocky_roller_shell",
-      "conditions": [
-        {
-          "condition": "random_chance_with_looting",
-          "chance": 0.75,
-          "looting_multiplier": 0.1
-        }
-      ],
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:rocky_shell",
           "weight": 1
         }
-      ]
+      ],
+      "condition": {
+        "type": "minecraft:random_chance_with_enchanted_bonus",
+        "enchantment": "minecraft:looting",
+        "unenchanted_chance": 0.75,
+        "enchanted_chance": {
+          "type": "minecraft:linear",
+          "base": 0.85,
+          "per_level_above_first": 0.1
+        }
+      }
     },
     {
       "name": "rocky_roller",
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:tuff",
           "weight": 1,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 0,
-                "max": 2
-              }
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             },
             {
-              "function": "looting_enchant",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:enchanted_count_increase",
+              "enchantment": "minecraft:looting"
             }
           ]
         }
@@ -50,23 +56,26 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:pointed_dripstone",
           "weight": 1,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 0,
-                "max": 2
-              }
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             },
             {
-              "function": "looting_enchant",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:enchanted_count_increase",
+              "enchantment": "minecraft:looting"
             }
           ]
         }

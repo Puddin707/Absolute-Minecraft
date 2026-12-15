@@ -3,38 +3,36 @@
   "pools": [
     {
       "bonus_rolls": 0.0,
-      "conditions": [
-        {
-          "condition": "artifacts:config_value_chance",
-          "config": "everlasting_beef"
-        },
-        {
-          "condition": "minecraft:killed_by_player"
-        }
-      ],
       "entries": [
         {
           "type": "minecraft:loot_table",
-          "functions": [
+          "value": "artifacts:items/everlasting_beef",
+          "modifier": [
             {
-              "conditions": [
-                {
-                  "condition": "minecraft:entity_properties",
-                  "entity": "this",
-                  "predicate": {
-                    "flags": {
-                      "is_on_fire": true
-                    }
+              "type": "minecraft:furnace_smelt",
+              "condition": {
+                "entity": "this",
+                "predicate": {
+                  "minecraft:flags": {
+                    "is_on_fire": true
                   }
-                }
-              ],
-              "function": "minecraft:furnace_smelt"
+                },
+                "type": "minecraft:entity_properties"
+              }
             }
-          ],
-          "value": "artifacts:items/everlasting_beef"
+          ]
         }
       ],
-      "rolls": 1.0
+      "rolls": 1.0,
+      "condition": [
+        {
+          "config": "everlasting_beef",
+          "type": "artifacts:config_value_chance"
+        },
+        {
+          "type": "minecraft:killed_by_player"
+        }
+      ]
     }
   ],
   "random_sequence": "artifacts:inject/entities/cow"

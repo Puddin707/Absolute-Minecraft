@@ -6,9 +6,9 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "alexsmobs:leafcutter_anthill",
+          "modifier": [
             {
-              "function": "minecraft:copy_nbt",
               "source": "block_entity",
               "ops": [
                 {
@@ -16,27 +16,27 @@
                   "target": "BlockEntityTag.Ants",
                   "op": "replace"
                 }
-              ]
+              ],
+              "type": "minecraft:copy_custom_data"
             }
-          ],
-          "name": "alexsmobs:leafcutter_anthill"
+          ]
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:match_tool",
-          "predicate": {
-            "enchantments": [
+      "condition": {
+        "predicate": {
+          "predicates": {
+            "minecraft:enchantments": [
               {
-                "enchantment": "minecraft:silk_touch",
                 "levels": {
                   "min": 1
-                }
+                },
+                "enchantments": "minecraft:silk_touch"
               }
             ]
           }
-        }
-      ]
+        },
+        "type": "minecraft:match_tool"
+      }
     }
   ]
 }

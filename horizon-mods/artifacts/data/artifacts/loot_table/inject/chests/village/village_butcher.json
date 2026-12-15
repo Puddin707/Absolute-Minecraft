@@ -3,19 +3,17 @@
   "pools": [
     {
       "bonus_rolls": 0.0,
-      "conditions": [
-        {
-          "condition": "artifacts:artifact_rarity_adjusted_chance",
-          "default_probability": 0.05
-        }
-      ],
       "entries": [
         {
           "type": "minecraft:loot_table",
           "value": "artifacts:items/everlasting_beef"
         }
       ],
-      "rolls": 1.0
+      "rolls": 1.0,
+      "condition": {
+        "default_probability": 0.05,
+        "type": "artifacts:artifact_rarity_adjusted_chance"
+      }
     }
   ],
   "random_sequence": "artifacts:inject/chests/village/village_butcher"

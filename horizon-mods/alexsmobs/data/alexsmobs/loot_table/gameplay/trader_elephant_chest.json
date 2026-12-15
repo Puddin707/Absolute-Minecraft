@@ -4,22 +4,24 @@
       "name": "trader_elephant_chest_emerald",
       "rolls": {
         "min": 0,
-        "max": 1
+        "max": 1,
+        "type": "minecraft:uniform"
       },
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:emerald",
-          "functions": [
+          "weight": 1,
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
-          ],
-          "weight": 1
+          ]
         }
       ]
     },
@@ -27,22 +29,24 @@
       "name": "trader_elephant_book",
       "rolls": {
         "min": 0,
-        "max": 1
+        "max": 1,
+        "type": "minecraft:uniform"
       },
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:animal_dictionary",
-          "functions": [
+          "weight": 1,
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 0,
-                "max": 1
-              }
+                "max": 1,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
-          ],
-          "weight": 1
+          ]
         }
       ]
     },
@@ -50,103 +54,107 @@
       "name": "trader_elephant_chest",
       "rolls": {
         "min": 2,
-        "max": 13
+        "max": 13,
+        "type": "minecraft:uniform"
       },
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:crocodile_scute",
           "weight": 1
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:banana",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:acacia_blossom",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:stick",
           "weight": 3
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:cockroach_wing_fragment",
-          "functions": [
+          "weight": 5,
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 2
-              }
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
-          ],
-          "weight": 5
+          ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:shark_tooth",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:mosquito_larva",
           "weight": 11
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:centipede_leg",
           "weight": 3
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:emu_egg",
           "weight": 4
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:emu_feather",
           "weight": 2
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:tarantula_hawk_wing_fragment",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexsmobs:maggot",
-          "functions": [
+          "weight": 14,
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 2
-              }
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
-          ],
-          "weight": 14
+          ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:sand",
-          "functions": [
+          "weight": 20,
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 2
-              }
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
-          ],
-          "weight": 20
+          ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:cobweb",
           "weight": 3
         }

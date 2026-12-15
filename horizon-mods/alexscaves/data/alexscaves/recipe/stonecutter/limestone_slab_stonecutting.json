@@ -2,5 +2,7 @@
   "type": "minecraft:stonecutting",
   "count": 2,
   "ingredient": "alexscaves:limestone",
-  "result": "alexscaves:limestone_slab"
+  "result": {
+    "id": "alexscaves:limestone_slab"
+  }
 }

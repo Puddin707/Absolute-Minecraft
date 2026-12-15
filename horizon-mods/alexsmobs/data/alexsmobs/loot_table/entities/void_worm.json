@@ -7,13 +7,13 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "alexsmobs:void_worm_eye",
+          "modifier": [
             {
-              "function": "minecraft:set_count",
-              "count": 1
+              "count": 1,
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "alexsmobs:void_worm_eye"
+          ]
         }
       ]
     },
@@ -23,13 +23,13 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "alexsmobs:void_worm_mandible",
+          "modifier": [
             {
-              "function": "minecraft:set_count",
-              "count": 2
+              "count": 2,
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "alexsmobs:void_worm_mandible"
+          ]
         }
       ]
     }

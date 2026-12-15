@@ -3,13 +3,6 @@
   "pools": [
     {
       "bonus_rolls": 0.0,
-      "conditions": [
-        {
-          "condition": "minecraft:entity_properties",
-          "entity": "this",
-          "predicate": {}
-        }
-      ],
       "entries": [
         {
           "type": "minecraft:alternatives",
@@ -19,90 +12,87 @@
               "children": [
                 {
                   "type": "minecraft:item",
-                  "conditions": [
-                    {
-                      "block": "alexscaves:candy_cane",
-                      "condition": "minecraft:block_state_property",
-                      "properties": {
-                        "amount": "1"
-                      }
-                    }
-                  ],
-                  "functions": [
+                  "name": "alexscaves:candy_cane",
+                  "condition": {
+                    "block": "alexscaves:candy_cane",
+                    "properties": {
+                      "amount": "1"
+                    },
+                    "type": "minecraft:block_state_property"
+                  },
+                  "modifier": [
                     {
                       "add": false,
                       "count": 1.0,
-                      "function": "minecraft:set_count"
+                      "type": "minecraft:set_count"
                     }
-                  ],
-                  "name": "alexscaves:candy_cane"
+                  ]
                 },
                 {
                   "type": "minecraft:item",
-                  "conditions": [
-                    {
-                      "block": "alexscaves:candy_cane",
-                      "condition": "minecraft:block_state_property",
-                      "properties": {
-                        "amount": "2"
-                      }
-                    }
-                  ],
-                  "functions": [
+                  "name": "alexscaves:candy_cane",
+                  "condition": {
+                    "block": "alexscaves:candy_cane",
+                    "properties": {
+                      "amount": "2"
+                    },
+                    "type": "minecraft:block_state_property"
+                  },
+                  "modifier": [
                     {
                       "add": false,
                       "count": 2.0,
-                      "function": "minecraft:set_count"
+                      "type": "minecraft:set_count"
                     }
-                  ],
-                  "name": "alexscaves:candy_cane"
+                  ]
                 },
                 {
                   "type": "minecraft:item",
-                  "conditions": [
-                    {
-                      "block": "alexscaves:candy_cane",
-                      "condition": "minecraft:block_state_property",
-                      "properties": {
-                        "amount": "3"
-                      }
-                    }
-                  ],
-                  "functions": [
+                  "name": "alexscaves:candy_cane",
+                  "condition": {
+                    "block": "alexscaves:candy_cane",
+                    "properties": {
+                      "amount": "3"
+                    },
+                    "type": "minecraft:block_state_property"
+                  },
+                  "modifier": [
                     {
                       "add": false,
                       "count": 3.0,
-                      "function": "minecraft:set_count"
+                      "type": "minecraft:set_count"
                     }
-                  ],
-                  "name": "alexscaves:candy_cane"
+                  ]
                 },
                 {
                   "type": "minecraft:item",
-                  "conditions": [
-                    {
-                      "block": "alexscaves:candy_cane",
-                      "condition": "minecraft:block_state_property",
-                      "properties": {
-                        "amount": "4"
-                      }
-                    }
-                  ],
-                  "functions": [
+                  "name": "alexscaves:candy_cane",
+                  "condition": {
+                    "block": "alexscaves:candy_cane",
+                    "properties": {
+                      "amount": "4"
+                    },
+                    "type": "minecraft:block_state_property"
+                  },
+                  "modifier": [
                     {
                       "add": false,
                       "count": 4.0,
-                      "function": "minecraft:set_count"
+                      "type": "minecraft:set_count"
                     }
-                  ],
-                  "name": "alexscaves:candy_cane"
+                  ]
                 }
               ]
             }
           ]
         }
       ],
-      "rolls": 1.0
+      "rolls": 1.0,
+      "condition": {
+        "entity": "this",
+        "predicate": {},
+        "type": "minecraft:entity_properties"
+      }
     }
   ]
 }

@@ -5,7 +5,8 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:cobweb",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -13,10 +14,9 @@
                 "max": 8.0,
                 "min": 3.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:cobweb"
+          ]
         }
       ],
       "rolls": 1.0
@@ -26,7 +26,8 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:string",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -34,10 +35,9 @@
                 "max": 16.0,
                 "min": 6.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:string"
+          ]
         }
       ],
       "rolls": 1.0

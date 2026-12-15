@@ -6090,6 +6090,44 @@ def scan_mod_paths(
                         detail=", ".join(t_miss[:12]),
                         suggestion=f"Chạy `python tools/studio/sync_mc_tags.py --apply {ns}` để đồng bộ đầy đủ thẻ Minecraft 26.3.",
                     ))
+            # 1:1 MC 26.3 Loot Table & Recipe schema check (catches 1.20.1 `conditions`/`functions`/`item`/`{min,max}`/looting_enchant/set_nbt)
+            try:
+                import migrate_loot_26_3 as _ml26
+            except Exception:
+                _ml26 = None
+            if _ml26 is not None and hmod_dir.is_dir():
+                lt_dir_check = hmod_dir / "data" / ns / "loot_table"
+                if lt_dir_check.is_dir():
+                    lt_bad = _ml26.find_loot_table_issues(hmod_dir)
+                    lt_tot = sum(1 for _ in lt_dir_check.rglob("*.json"))
+                    checks.append(CheckItem(
+                        id=f"parity:loot_table_26_3:{ns}",
+                        category="data_refs",
+                        status="fail" if lt_bad else "pass",
+                        title=(f"[MC 26.3] Toàn bộ {lt_tot} loot_table đúng chuẩn 26.3 (`condition`/`modifier`/`type`/`uniform`/`looting`)"
+                               if not lt_bad else
+                               f"[MC 26.3] {len(lt_bad)}/{lt_tot} loot_table dùng cú pháp cũ 1.20.1 -> rơi 0 đồ / hỏng Silk Touch & Looting!"),
+                        java_val=f"{lt_tot} loot tables chuẩn MC 26.3 (`loot.rs` & `items.rs`)",
+                        rust_val="Chuẩn 100%" if not lt_bad else f"Lỗi {len(lt_bad)} file",
+                        detail=", ".join(lt_bad[:12]),
+                        suggestion=f"Chạy `python tools/studio/migrate_loot_26_3.py --apply {hmod_dir.name}` để nâng cấp lên chuẩn MC 26.3.",
+                    ))
+                rec_dir_check = hmod_dir / "data" / ns / "recipe"
+                if rec_dir_check.is_dir():
+                    rec_bad = _ml26.find_recipe_issues(hmod_dir)
+                    rec_tot = sum(1 for _ in rec_dir_check.rglob("*.json"))
+                    checks.append(CheckItem(
+                        id=f"parity:recipe_26_3:{ns}",
+                        category="data_refs",
+                        status="fail" if rec_bad else "pass",
+                        title=(f"[MC 26.3] Toàn bộ {rec_tot} công thức (`recipe/`) đúng chuẩn 26.3 (`result.id` & `ingredient`)"
+                               if not rec_bad else
+                               f"[MC 26.3] {len(rec_bad)}/{rec_tot} công thức dùng cú pháp cũ 1.20.1 (`result` chuỗi / `{{item}}`)!"),
+                        java_val=f"{rec_tot} recipes chuẩn MC 26.3",
+                        rust_val="Chuẩn 100%" if not rec_bad else f"Lỗi {len(rec_bad)} file",
+                        detail=", ".join(rec_bad[:12]),
+                        suggestion=f"Chạy `python tools/studio/migrate_loot_26_3.py --apply {hmod_dir.name}` để nâng cấp lên chuẩn MC 26.3.",
+                    ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

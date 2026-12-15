@@ -5,177 +5,184 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:trident",
           "weight": 5
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:ortholance",
           "weight": 10
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:magic_conch",
           "weight": 10
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:nautilus_shell",
           "weight": 6
         },
         {
-          "type": "item",
-          "name": "minecraft:scute",
+          "type": "minecraft:item",
+          "name": "minecraft:turtle_scute",
           "weight": 8
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:hollow_bone",
           "weight": 4,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:prismarine_crystals",
           "weight": 80,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 6,
-                "max": 12
-              }
+                "max": 12,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
-            {
-              "enchantments": [
-                "minecraft:depth_strider"
-              ],
-              "function": "minecraft:enchant_randomly"
-            }
-          ],
           "name": "minecraft:iron_boots",
-          "weight": 1
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 1,
+          "modifier": [
             {
               "enchantments": [
                 "minecraft:depth_strider"
               ],
-              "function": "minecraft:enchant_randomly"
+              "type": "minecraft:enchant_randomly"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:leather_boots",
-          "weight": 1
+          "weight": 1,
+          "modifier": [
+            {
+              "enchantments": [
+                "minecraft:depth_strider"
+              ],
+              "type": "minecraft:enchant_randomly"
+            }
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
-            {
-              "enchantments": [
-                "minecraft:respiration"
-              ],
-              "function": "minecraft:enchant_randomly"
-            }
-          ],
           "name": "minecraft:leather_helmet",
-          "weight": 1
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 1,
+          "modifier": [
             {
               "enchantments": [
                 "minecraft:respiration"
               ],
-              "function": "minecraft:enchant_randomly"
+              "type": "minecraft:enchant_randomly"
             }
-          ],
-          "name": "minecraft:iron_helmet",
-          "weight": 1
+          ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
+          "name": "minecraft:iron_helmet",
+          "weight": 1,
+          "modifier": [
+            {
+              "enchantments": [
+                "minecraft:respiration"
+              ],
+              "type": "minecraft:enchant_randomly"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:prismarine_shard",
           "weight": 70,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 6,
-                "max": 12
-              }
+                "max": 12,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:bone",
           "weight": 20,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "minecraft:gold_nugget",
           "weight": 6,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 1,
-                "max": 5
-              }
+                "max": 5,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:ink_bomb",
           "weight": 10,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 2,
-                "max": 5
-              }
+                "max": 5,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         },
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:sea_glass_shards",
           "weight": 14,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 4,
-                "max": 8
-              }
+                "max": 8,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
           ]
         }

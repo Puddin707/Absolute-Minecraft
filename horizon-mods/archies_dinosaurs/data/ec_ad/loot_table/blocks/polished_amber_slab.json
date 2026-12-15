@@ -7,20 +7,20 @@
         {
           "type": "minecraft:item",
           "name": "ec_ad:polished_amber_slab",
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
               "count": 2.0,
-              "conditions": [
-                {
-                  "condition": "minecraft:block_state_property",
-                  "block": "ec_ad:polished_amber_slab",
-                  "properties": { "type": "double" }
-                }
-              ]
+              "type": "minecraft:set_count",
+              "condition": {
+                "block": "ec_ad:polished_amber_slab",
+                "properties": {
+                  "type": "double"
+                },
+                "type": "minecraft:block_state_property"
+              }
             },
             {
-              "function": "minecraft:explosion_decay"
+              "type": "minecraft:explosion_decay"
             }
           ]
         }

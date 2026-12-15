@@ -5,7 +5,8 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:potato",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -13,14 +14,14 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:potato"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:carrot",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -28,14 +29,14 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:carrot"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:beetroot",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -43,14 +44,14 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:beetroot"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:wheat",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -58,14 +59,14 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:wheat"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:melon_slice",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -73,14 +74,14 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:melon_slice"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:pumpkin",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -88,14 +89,14 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:pumpkin"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:apple",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -103,10 +104,9 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:apple"
+          ]
         }
       ],
       "rolls": 2.0

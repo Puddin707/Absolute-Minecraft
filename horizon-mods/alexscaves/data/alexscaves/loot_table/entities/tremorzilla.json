@@ -5,23 +5,26 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:uranium",
           "weight": 1,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 20,
-                "max": 40
-              }
+                "max": 40,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             },
             {
-              "function": "looting_enchant",
               "count": {
                 "min": 0,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:enchanted_count_increase",
+              "enchantment": "minecraft:looting"
             }
           ]
         }
@@ -32,23 +35,26 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "item",
+          "type": "minecraft:item",
           "name": "alexscaves:uranium_shard",
           "weight": 1,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_count",
               "count": {
                 "min": 10,
-                "max": 20
-              }
+                "max": 20,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             },
             {
-              "function": "looting_enchant",
               "count": {
                 "min": 0,
-                "max": 3
-              }
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:enchanted_count_increase",
+              "enchantment": "minecraft:looting"
             }
           ]
         }

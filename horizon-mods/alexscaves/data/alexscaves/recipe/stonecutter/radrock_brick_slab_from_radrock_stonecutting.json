@@ -2,5 +2,7 @@
   "type": "minecraft:stonecutting",
   "count": 2,
   "ingredient": "alexscaves:radrock",
-  "result": "alexscaves:radrock_brick_slab"
+  "result": {
+    "id": "alexscaves:radrock_brick_slab"
+  }
 }

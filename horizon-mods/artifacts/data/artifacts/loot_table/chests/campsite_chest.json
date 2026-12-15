@@ -95,23 +95,9 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
-            {
-              "add": false,
-              "count": {
-                "type": "minecraft:uniform",
-                "max": 8.0,
-                "min": 2.0
-              },
-              "function": "minecraft:set_count"
-            }
-          ],
           "name": "minecraft:gunpowder",
-          "weight": 5
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 5,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -119,15 +105,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:rotten_flesh",
-          "weight": 5
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 5,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -135,15 +121,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:spider_eye",
-          "weight": 5
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 5,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -151,15 +137,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:string",
-          "weight": 5
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 5,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -167,15 +153,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:paper",
-          "weight": 5
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 5,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -183,15 +169,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:bone",
-          "weight": 5
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 5,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -199,15 +185,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:stick",
-          "weight": 3
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 3,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -215,15 +201,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:glass_bottle",
-          "weight": 3
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 3,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -231,15 +217,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:leather",
-          "weight": 3
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 3,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -247,15 +233,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:flint",
-          "weight": 3
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 3,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -263,11 +249,25 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:feather",
-          "weight": 3
+          "weight": 3,
+          "modifier": [
+            {
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 8.0,
+                "min": 2.0
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
         }
       ],
       "name": "junk",
@@ -282,23 +282,9 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
-            {
-              "add": false,
-              "count": {
-                "type": "minecraft:uniform",
-                "max": 8.0,
-                "min": 2.0
-              },
-              "function": "minecraft:set_count"
-            }
-          ],
           "name": "minecraft:raw_copper",
-          "weight": 3
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 3,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -306,15 +292,15 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
+          ]
+        },
+        {
+          "type": "minecraft:item",
           "name": "minecraft:raw_iron",
-          "weight": 3
-        },
-        {
-          "type": "minecraft:item",
-          "functions": [
+          "weight": 3,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -322,15 +308,31 @@
                 "max": 8.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:raw_gold",
-          "weight": 3
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:raw_gold",
+          "weight": 3,
+          "modifier": [
+            {
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 8.0,
+                "min": 2.0
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:coal",
+          "weight": 6,
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -338,15 +340,14 @@
                 "max": 8.0,
                 "min": 4.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:coal",
-          "weight": 6
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:diamond",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -354,10 +355,9 @@
                 "max": 4.0,
                 "min": 1.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:diamond"
+          ]
         }
       ],
       "name": "ores",
@@ -369,28 +369,22 @@
     },
     {
       "bonus_rolls": 0.0,
-      "conditions": [
-        {
-          "chance": 0.3,
-          "condition": "minecraft:random_chance"
-        }
-      ],
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:book",
+          "weight": 8,
+          "modifier": [
             {
-              "function": "minecraft:enchant_with_levels",
               "levels": {
                 "type": "minecraft:uniform",
                 "max": 30.0,
                 "min": 15.0
               },
-              "options": "#minecraft:on_random_loot"
+              "options": "#minecraft:on_random_loot",
+              "type": "minecraft:enchant_with_levels"
             }
-          ],
-          "name": "minecraft:book",
-          "weight": 8
+          ]
         },
         {
           "type": "minecraft:item",
@@ -403,16 +397,14 @@
         }
       ],
       "name": "treasure",
-      "rolls": 1.0
+      "rolls": 1.0,
+      "condition": {
+        "chance": 0.3,
+        "type": "minecraft:random_chance"
+      }
     },
     {
       "bonus_rolls": 0.0,
-      "conditions": [
-        {
-          "condition": "minecraft:random_chance",
-          "chance": 0.15
-        }
-      ],
       "entries": [
         {
           "type": "minecraft:loot_table",
@@ -420,7 +412,11 @@
         }
       ],
       "name": "artifact",
-      "rolls": 1.0
+      "rolls": 1.0,
+      "condition": {
+        "chance": 0.15,
+        "type": "minecraft:random_chance"
+      }
     }
   ],
   "random_sequence": "artifacts:chests/campsite_chest"

@@ -3,12 +3,6 @@
   "pools": [
     {
       "bonus_rolls": 0.0,
-      "conditions": [
-        {
-          "condition": "artifacts:artifact_rarity_adjusted_chance",
-          "default_probability": 0.45
-        }
-      ],
       "entries": [
         {
           "type": "minecraft:loot_table",
@@ -49,7 +43,11 @@
           "value": "artifacts:items/anglers_hat"
         }
       ],
-      "rolls": 1.0
+      "rolls": 1.0,
+      "condition": {
+        "default_probability": 0.45,
+        "type": "artifacts:artifact_rarity_adjusted_chance"
+      }
     }
   ],
   "random_sequence": "artifacts:inject/chests/underwater_ruin_big"

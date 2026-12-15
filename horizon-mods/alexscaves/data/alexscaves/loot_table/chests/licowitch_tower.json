@@ -4,201 +4,212 @@
       "name": "licowitch_tower",
       "rolls": {
         "min": 3,
-        "max": 8
+        "max": 8,
+        "type": "minecraft:uniform"
       },
       "entries": [
         {
           "type": "minecraft:item",
           "name": "alexscaves:cave_tablet",
           "weight": 10,
-          "functions": [
+          "modifier": [
             {
-              "function": "set_nbt",
-              "tag": "{CaveBiome:\"alexscaves:candy_cavity\"}"
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:disc_fragment_tasty",
-          "weight": 10,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 2
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:candy_cane",
-          "weight": 30,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 3
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:peppermint_powder",
-          "weight": 10,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 3
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:gumball_pile",
-          "weight": 10,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 3
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:purple_soda_bottle",
-          "weight": 6
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:caramel_apple",
-          "weight": 6
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:sundrop",
-          "weight": 6
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:frostmint_spear",
-          "weight": 5,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 2
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:radiant_essence",
-          "weight": 3
-        },
-        {
-          "type": "item",
-          "name": "minecraft:name_tag",
-          "weight": 2
-        },
-        {
-          "type": "item",
-          "name": "minecraft:cookie",
-          "weight": 14
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:vanilla_ice_cream_scoop",
-          "weight": 8,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 3
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:chocolate_ice_cream_scoop",
-          "weight": 8,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 3
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:sweetberry_ice_cream_scoop",
-          "weight": 8,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 3
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:hot_chocolate_bottle",
-          "weight": 10,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 2
-              }
-            }
-          ]
-        },
-        {
-          "type": "item",
-          "name": "alexscaves:purple_soda_bottle_rocket",
-          "weight": 5,
-          "functions": [
-            {
-              "function": "set_count",
-              "count": {
-                "min": 1,
-                "max": 3
-              }
+              "tag": "{CaveBiome:\"alexscaves:candy_cavity\"}",
+              "type": "minecraft:set_custom_data"
             }
           ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "alexscaves:disc_fragment_tasty",
+          "weight": 10,
+          "modifier": [
             {
-              "function": "minecraft:enchant_with_levels",
-              "levels": 14.0,
-              "treasure": true
+              "count": {
+                "min": 1,
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:book",
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:candy_cane",
+          "weight": 30,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:peppermint_powder",
+          "weight": 10,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:gumball_pile",
+          "weight": 10,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:purple_soda_bottle",
+          "weight": 6
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:caramel_apple",
+          "weight": 6
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:sundrop",
+          "weight": 6
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:frostmint_spear",
+          "weight": 5,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:radiant_essence",
+          "weight": 3
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:name_tag",
           "weight": 2
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:cookie",
+          "weight": 14
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:vanilla_ice_cream_scoop",
+          "weight": 8,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:chocolate_ice_cream_scoop",
+          "weight": 8,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:sweetberry_ice_cream_scoop",
+          "weight": 8,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:hot_chocolate_bottle",
+          "weight": 10,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 2,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "alexscaves:purple_soda_bottle_rocket",
+          "weight": 5,
+          "modifier": [
+            {
+              "count": {
+                "min": 1,
+                "max": 3,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:book",
+          "weight": 2,
+          "modifier": [
+            {
+              "levels": 14.0,
+              "treasure": true,
+              "type": "minecraft:enchant_with_levels"
+            }
+          ]
         }
       ]
     }

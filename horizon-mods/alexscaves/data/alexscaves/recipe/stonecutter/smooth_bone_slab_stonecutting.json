@@ -2,5 +2,7 @@
   "type": "minecraft:stonecutting",
   "count": 2,
   "ingredient": "alexscaves:smooth_bone",
-  "result": "alexscaves:smooth_bone_slab"
+  "result": {
+    "id": "alexscaves:smooth_bone_slab"
+  }
 }

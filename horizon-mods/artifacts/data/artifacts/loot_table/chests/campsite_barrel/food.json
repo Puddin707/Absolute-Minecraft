@@ -5,7 +5,8 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:bread",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -13,14 +14,14 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:bread"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:pumpkin_pie",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -28,10 +29,9 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:pumpkin_pie"
+          ]
         },
         {
           "type": "minecraft:item",
@@ -39,7 +39,8 @@
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:cookie",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -47,14 +48,14 @@
                 "max": 12.0,
                 "min": 2.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:cookie"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:mushroom_stew",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -62,14 +63,14 @@
                 "max": 4.0,
                 "min": 1.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:mushroom_stew"
+          ]
         },
         {
           "type": "minecraft:item",
-          "functions": [
+          "name": "minecraft:rabbit_stew",
+          "modifier": [
             {
               "add": false,
               "count": {
@@ -77,10 +78,9 @@
                 "max": 4.0,
                 "min": 1.0
               },
-              "function": "minecraft:set_count"
+              "type": "minecraft:set_count"
             }
-          ],
-          "name": "minecraft:rabbit_stew"
+          ]
         }
       ],
       "rolls": 3.0
