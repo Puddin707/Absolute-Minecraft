@@ -194,9 +194,26 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
                         p.velocity.x += (vx / d) * 0.06 * sign;
                         p.velocity.y += (vy / d) * 0.04 * sign;
                         p.velocity.z += (vz / d) * 0.06 * sign;
+                        // `PlayerJumpFromMagnetMessage`: jumping breaks free from magnetic pull with an upward boost
+                        if sign > 0.0 && game.keys.held(crate::game::Mapping::Jump) {
+                            p.velocity.y = p.velocity.y.max(0.62);
+                        }
                     }
                 }
             }
+        }
+    }
+
+    // 3b. Luxtructosaurus Boss Encounter Theme (`alexscaves:luxtructosaurus_boss_music`)
+    if gt % 420 == 0 {
+        let near_lux = game.mobs.iter().any(|m| {
+            m.alive()
+                && !m.removed
+                && m.kind.id == "alexscaves:luxtructosaurus"
+                && (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2) <= 2304.0
+        });
+        if near_lux {
+            game.emit_sound("alexscaves:luxtructosaurus_boss_music", at, 0.75, 1.0);
         }
     }
 

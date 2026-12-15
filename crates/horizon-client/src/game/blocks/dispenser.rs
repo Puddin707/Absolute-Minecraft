@@ -704,6 +704,26 @@ impl Game<'_> {
             _ if super::minecarts::CartKind::from_id(&item).is_some() => {
                 self.dispense_minecart(pos, facing, stack)
             }
+            _ if Self::mod_dispenser_creature_bucket(&item).is_some() => {
+                self.dispense_mod_creature_bucket(pos, facing, stack)
+            }
+            "alexsmobs:shark_tooth_arrow"
+            | "alexsmobs:emu_egg"
+            | "alexsmobs:boiled_emu_egg"
+            | "alexsmobs:cockroach_ootheca"
+            | "alexscaves:dark_arrow"
+            | "alexscaves:burrowing_arrow"
+            | "alexscaves:seeking_arrow"
+            | "alexscaves:ink_bomb"
+            | "alexscaves:glowing_ink_bomb" => {
+                let proxy = if item.ends_with("_arrow") {
+                    "minecraft:arrow"
+                } else {
+                    "minecraft:egg"
+                };
+                let (_, ev) = self.dispense_projectile(pos, facing, ItemStack::new(proxy, 1));
+                (shrink(stack), ev)
+            }
             _ => self.dispense_default_method(pos, facing, stack)?,
         };
         if event == FAIL {
@@ -1213,6 +1233,59 @@ impl Game<'_> {
         }
         self.mob_ambient(id)
     }
+    /// `AMItemRegistry` / Alex's Caves `Dispenser` behaviors for modded aquatic creature buckets.
+    fn mod_dispenser_creature_bucket(item: &str) -> Option<&'static str> {
+        match item {
+            "alexsmobs:lobster_bucket" => Some("alexsmobs:lobster"),
+            "alexsmobs:blobfish_bucket" => Some("alexsmobs:blobfish"),
+            "alexsmobs:platypus_bucket" => Some("alexsmobs:platypus"),
+            "alexsmobs:frilled_shark_bucket" => Some("alexsmobs:frilled_shark"),
+            "alexsmobs:mimic_octopus_bucket" => Some("alexsmobs:mimic_octopus"),
+            "alexsmobs:terrapin_bucket" => Some("alexsmobs:terrapin"),
+            "alexsmobs:comb_jelly_bucket" => Some("alexsmobs:comb_jelly"),
+            "alexsmobs:cosmic_cod_bucket" => Some("alexsmobs:cosmic_cod"),
+            "alexsmobs:devils_hole_pupfish_bucket" => Some("alexsmobs:devils_hole_pupfish"),
+            "alexsmobs:small_catfish_bucket"
+            | "alexsmobs:medium_catfish_bucket"
+            | "alexsmobs:large_catfish_bucket" => Some("alexsmobs:catfish"),
+            "alexsmobs:flying_fish_bucket" => Some("alexsmobs:flying_fish"),
+            "alexsmobs:mudskipper_bucket" => Some("alexsmobs:mudskipper"),
+            "alexsmobs:triops_bucket" => Some("alexsmobs:triops"),
+            "alexsmobs:stradpole_bucket" => Some("alexsmobs:stradpole"),
+            "alexscaves:lanternfish_bucket" => Some("alexscaves:lanternfish"),
+            "alexscaves:radgill_bucket" => Some("alexscaves:radgill"),
+            "alexscaves:sweetish_fish_red_bucket"
+            | "alexscaves:sweetish_fish_blue_bucket"
+            | "alexscaves:sweetish_fish_green_bucket"
+            | "alexscaves:sweetish_fish_pink_bucket"
+            | "alexscaves:sweetish_fish_yellow_bucket" => Some("alexscaves:sweetish_fish"),
+            "alexscaves:tripodfish_bucket" => Some("alexscaves:tripodfish"),
+            "alexscaves:trilocaris_bucket" => Some("alexscaves:trilocaris"),
+            "alexscaves:sea_pig_bucket" => Some("alexscaves:sea_pig"),
+            "alexscaves:gossamer_worm_bucket" => Some("alexscaves:gossamer_worm"),
+            _ => None,
+        }
+    }
+
+    fn dispense_mod_creature_bucket(
+        &mut self,
+        pos: Pos,
+        facing: Direction,
+        stack: ItemStack,
+    ) -> Dispensed {
+        let Some(entity_id) = Self::mod_dispenser_creature_bucket(&stack.item) else {
+            return (Some(stack), FAIL);
+        };
+        let front = offset(pos, facing);
+        let at = Vec3::new(front.0 as f64 + 0.5, front.1 as f64 + 0.1, front.2 as f64 + 0.5);
+        if self.spawn_alexs_mob_at(entity_id, at, false) {
+            self.emit_sound("minecraft:item.bucket.empty_fish", [at.x, at.y, at.z], 0.9, 1.0);
+            (Some(ItemStack::new("minecraft:bucket", 1)), CLICK)
+        } else {
+            (Some(stack), FAIL)
+        }
+    }
+
     /// `SpawnEggItemBehavior.execute`: spawn the type selected by the stack's entity data.
     fn dispense_spawn_egg(
         &mut self,

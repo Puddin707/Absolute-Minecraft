@@ -496,9 +496,24 @@ impl Game<'_> {
 
     // ---- ServerBossEvent delivery ------------------------------------------------
 
+    /// Boss bar display spec `(translation_key, color_id, darken_sky)` for modded bosses
+    /// (`UpdateBossBarMessage` / `SoundWormBoss`).
+    fn mod_boss_bar_spec(kind_id: &str) -> Option<(&'static str, i32, bool)> {
+        match kind_id {
+            "alexsmobs:void_worm" => Some(("entity.alexsmobs.void_worm", 3, false)),
+            "alexsmobs:warped_mosco" => Some(("entity.alexsmobs.warped_mosco", 1, false)),
+            "alexscaves:luxtructosaurus" => Some(("entity.alexscaves.luxtructosaurus", 2, true)),
+            "alexscaves:tremorzilla" => Some(("entity.alexscaves.tremorzilla", 3, false)),
+            "alexscaves:forsaken" => Some(("entity.alexscaves.forsaken", 5, true)),
+            "alexscaves:hullbreaker" => Some(("entity.alexscaves.hullbreaker", 1, false)),
+            "ec_ad:sculksaur" => Some(("entity.ec_ad.sculksaur", 1, true)),
+            _ => None,
+        }
+    }
+
     /// Mirrors the four boss-bar sources checked in [`Self::boss_events_for`]:
     /// custom `/bossbar`s, dimensions with an Ender Dragon fight, active Overworld raids,
-    /// and live Wither mobs.
+    /// and live Wither / modded boss mobs.
     fn has_boss_bar_sources(&self) -> bool {
         !self.bosses.bars.bars.is_empty()
             || self.dimension_type().has_ender_dragon_fight
@@ -509,7 +524,7 @@ impl Game<'_> {
                 .any(|m| {
                     !m.removed
                         && m.alive()
-                        && (m.species() == Species::Wither || m.kind.id == "alexsmobs:void_worm")
+                        && (m.species() == Species::Wither || Self::mod_boss_bar_spec(&m.kind.id).is_some())
                 })
     }
 
@@ -663,15 +678,15 @@ impl Game<'_> {
                 .filter(|m| {
                     m.alive()
                         && !m.removed
-                        && (m.species() == Species::Wither || m.kind.id == "alexsmobs:void_worm")
+                        && (m.species() == Species::Wither || Self::mod_boss_bar_spec(&m.kind.id).is_some())
                 })
             {
                 let (dx, dz) = (m.position.x - viewer.at[0], m.position.z - viewer.at[2]);
                 if dx * dx + dz * dz > range * range {
                     continue;
                 }
-                let is_void_worm = m.kind.id == "alexsmobs:void_worm";
-                let progress = if !is_void_worm && m.extra.counter > 0 {
+                let mod_spec = Self::mod_boss_bar_spec(&m.kind.id);
+                let progress = if mod_spec.is_none() && m.extra.counter > 0 {
                     1.0 - m.extra.counter as f32 / horizon_client::mobs::wither::INVULNERABLE as f32
                 } else {
                     (m.health / m.attrs.max_health).clamp(0.0, 1.0)
@@ -680,18 +695,19 @@ impl Game<'_> {
                     json_to_tag(&text.component())
                 } else if let Some(name) = &m.custom_name {
                     Tag::String(name.as_str().into())
-                } else if is_void_worm {
-                    translate_tag("entity.alexsmobs.void_worm")
+                } else if let Some((lang_key, _, _)) = mod_spec {
+                    translate_tag(lang_key)
                 } else {
                     translate_tag("entity.minecraft.wither")
                 };
+                let (color, darken) = mod_spec.map_or((5, true), |(_, c, d)| (c, d));
                 out.push(Offer {
                     id: super::lan::entity_uuid(m.id),
                     name,
                     progress,
-                    color: if is_void_worm { 3 } else { 5 },
+                    color,
                     overlay: 0,
-                    darken: !is_void_worm,
+                    darken,
                     music: false,
                     fog: false,
                     scope: Scope::Level(self.dim),

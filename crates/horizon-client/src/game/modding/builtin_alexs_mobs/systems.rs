@@ -347,6 +347,10 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
         match m.kind.id.as_str() {
             "alexsmobs:void_worm" => {
                 m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.09).sin() * 0.06;
+                // `SoundWormBoss`: Void Worm encounter boss theme
+                if dist_sq < 2304.0 && phase % 360 == 0 {
+                    sounds.push(("alexsmobs:music_wormboss", mp, 0.85, 1.0));
+                }
                 if hostile && dist_sq < 625.0 && phase % 70 == 0 {
                     m.anim.attack_anim = 1.0;
                     particles.push((ParticleType::Portal, [player_pos.x, player_pos.y + 1.0, player_pos.z], 0.7, 18));
@@ -583,6 +587,27 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     }
                 }
             }
+            "alexsmobs:cockroach" => {
+                // `MessageStartDancing` / `SoundLaCucaracha`: maracas cockroach dances with note particles!
+                if m.extra.ints[2] > 0 && phase % 18 == 0 {
+                    if m.on_ground {
+                        m.velocity.y = 0.24;
+                    }
+                    particles.push((ParticleType::Note, mp, 0.35, 2));
+                    if phase % 162 == 0 {
+                        sounds.push(("alexsmobs:la_cucaracha", mp, 0.85, 1.0));
+                    }
+                }
+            }
+            "alexsmobs:grizzly_bear" => {
+                // `SoundBearMusicBox`: dancing grizzly bear plays its music box melody
+                if m.extra.ints[2] > 0 && phase % 30 == 0 {
+                    particles.push((ParticleType::Note, mp, 0.45, 2));
+                    if phase % 210 == 0 {
+                        sounds.push(("alexsmobs:april_fools_music_box", mp, 0.8, 1.0));
+                    }
+                }
+            }
             "alexsmobs:dropbear" | "alexsmobs:murmur" | "alexsmobs:tiger" | "alexsmobs:bison" | "alexsmobs:moose" | "alexsmobs:rhinoceros" => {
                 if hostile && dist_sq < 64.0 && m.ai.target.is_some() && m.on_ground && phase % 50 == 0 {
                     m.velocity.x += (dx / dist) * 0.55;
@@ -785,6 +810,18 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
         return true;
     }
 
+    // 2d. Cockroach maracas dance (`MessageStartDancing` / `SoundLaCucaracha`)
+    if kind_id == "alexsmobs:cockroach" && item_id == "alexsmobs:maracas" {
+        game.mobs[index].extra.ints[2] = 1;
+        if !game.creative {
+            game.consume_held();
+        }
+        game.spawn_mob_particles(ParticleType::Note, pos, 0.5, 8);
+        game.emit_sound("alexsmobs:la_cucaracha", pos, 0.9, 1.0);
+        game.swing_arm();
+        return true;
+    }
+
     // 3. Riding rideable Pack 2–4 mounts
     let rideable = matches!(
         kind_id.as_str(),
@@ -882,8 +919,32 @@ impl Game<'_> {
         }
     }
 
+    /// Saves Alex's Mobs persistent world data (`AMWorldData` / `SavedData`, e.g., Pupfish chunk &
+    /// Void Worm summons) into `world_save_root()/alexsmobs_world_data.json`.
+    fn record_am_world_data(&self, event: &str, pos: [i32; 3]) {
+        let root = self.world_save_root();
+        if root.as_os_str().is_empty() || self.remote.is_some() {
+            return;
+        }
+        let path = root.join("alexsmobs_world_data.json");
+        let mut doc: serde_json::Value = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| serde_json::json!({"pupfish_chunk": [0, 0], "void_worm_summons": 0}));
+        if event == "void_worm" {
+            let n = doc["void_worm_summons"].as_u64().unwrap_or(0) + 1;
+            doc["void_worm_summons"] = serde_json::json!(n);
+        } else if event == "pupfish_chunk" {
+            doc["pupfish_chunk"] = serde_json::json!([pos[0].div_euclid(16), pos[2].div_euclid(16)]);
+        }
+        if let Ok(pretty) = serde_json::to_string_pretty(&doc) {
+            let _ = std::fs::write(path, pretty);
+        }
+    }
+
     /// Interactive Alex's Mobs BlockEntities (`capsid`, `hummingbird_feeder`, `leafcutter_anthill`,
-    /// `transmutation_table`, `void_worm_beak`, `sculk_boomer`, egg blocks, End Pirate ship parts).
+    /// `transmutation_table`, `void_worm_beak`, `sculk_boomer`, egg blocks, End Pirate ship parts,
+    /// `end_portal_frame`, `beacon`, and modded `jukebox` discs).
     pub(crate) fn try_interact_alexsmobs_block(&mut self, hit: &crate::game::Hit, item_id: &str) -> bool {
         if self.remote.is_some() {
             return false;
@@ -891,11 +952,40 @@ impl Game<'_> {
         let pos = hit.pos;
         let state = self.world.block(pos[0], pos[1], pos[2]);
         let bname = self.res.facts().get(state).name.clone();
-        if !bname.starts_with("alexsmobs:") {
+        let is_vanilla_hook = matches!(
+            &*bname,
+            "minecraft:end_portal_frame" | "minecraft:beacon" | "minecraft:jukebox"
+        );
+        if !bname.starts_with("alexsmobs:") && !is_vanilla_hook {
             return false;
         }
         let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.8, pos[2] as f64 + 0.5];
         match &*bname {
+            "minecraft:jukebox" => {
+                let track = match item_id {
+                    "alexsmobs:music_disc_daze" => Some("alexsmobs:music_disc_daze"),
+                    "alexsmobs:music_disc_thime" => Some("alexsmobs:music_disc_thime"),
+                    "alexscaves:music_disc_fusion" => Some("alexscaves:fusion_music_disc"),
+                    "alexscaves:music_disc_tasty" => Some("alexscaves:tasty_music_disc"),
+                    _ => None,
+                };
+                let Some(snd) = track else {
+                    return false;
+                };
+                for m in &mut self.mobs {
+                    if m.alive()
+                        && !m.removed
+                        && matches!(m.kind.id.as_str(), "alexsmobs:cockroach" | "alexsmobs:grizzly_bear")
+                        && (m.position.x - at[0]).powi(2) + (m.position.z - at[2]).powi(2) <= 256.0
+                    {
+                        m.extra.ints[2] = 1;
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Note, at, 0.7, 12);
+                self.emit_sound(snd, at, 1.0, 1.0);
+                self.swing_arm();
+                true
+            }
             "alexsmobs:capsid" => {
                 // `CapsidRecipeCategory`: item transformation inside the End Capsid block
                 let output = match item_id {
@@ -970,6 +1060,7 @@ impl Game<'_> {
                     Vec3::new(at[0], at[1] + 2.5, at[2]),
                     false,
                 );
+                self.record_am_world_data("void_worm", pos);
                 self.spawn_mob_particles(ParticleType::Portal, at, 1.4, 36);
                 self.emit_sound("alexsmobs:void_portal_open", at, 1.4, 0.85);
                 self.swing_arm();

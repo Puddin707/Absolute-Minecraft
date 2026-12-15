@@ -326,6 +326,25 @@ impl Game<'_> {
         if self.potions.effects.get("alexscaves:deepsight").is_some() {
             fx.deepsight = 0.65;
         }
+        // `ClientEvents` / `RaygunRenderHelper` / `SpinningPeppermintRenderer` / `HologramProjectorBlockRenderer`
+        // subtle HDR screen post-process feedback when firing active Alex's Caves energy weapons or viewing holograms.
+        if let Some(held) = self.held() {
+            match &*held.item {
+                "alexscaves:raygun" if self.alexscaves.item_cooldown > 0 => {
+                    fx.irradiated = fx.irradiated.max(0.28);
+                }
+                "alexscaves:sugar_staff" if self.alexscaves.item_cooldown > 0 => {
+                    fx.sugar_rush = fx.sugar_rush.max(0.32);
+                }
+                "alexscaves:holocoder" => {
+                    fx.deepsight = fx.deepsight.max(0.22);
+                }
+                _ => {}
+            }
+        }
+        if self.alexscaves.possessed_mob_id.is_some() {
+            fx.darkness_incarnate = fx.darkness_incarnate.max(0.35);
+        }
         if matches!(self.book, Some(crate::game::books::BookScreen::AnimalDictionary(_))) {
             fx.sepia = 0.42;
         }

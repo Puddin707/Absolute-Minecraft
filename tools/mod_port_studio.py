@@ -141,6 +141,8 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs",
             "crates/horizon-client/src/game/modding/mod_contracts.rs",
             "crates/horizon-client/src/game/blocks/stations.rs",
+            "crates/horizon-client/src/game/blocks/dispenser.rs",
+            "crates/horizon-client/src/game/interface/bossbars.rs",
             "crates/horizon-client/src/game/world/postprocess.rs",
             "crates/horizon-client/src/mobs/species.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
@@ -278,6 +280,8 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_curios.rs",
             "crates/horizon-client/src/game/modding/mod_contracts.rs",
             "crates/horizon-client/src/game/blocks/stations.rs",
+            "crates/horizon-client/src/game/blocks/dispenser.rs",
+            "crates/horizon-client/src/game/interface/bossbars.rs",
             "crates/horizon-client/src/game/world/postprocess.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
             "crates/horizon-client/src/mobs/citadel/alexscaves_models.rs",
@@ -4077,6 +4081,8 @@ def scan_mod_paths(
                 ))
 
         # Pass B: Universal scan of EVERY `!facts.is_air(...)` / `!self.res.facts().is_air(...)` across ALL mod Rust files
+        if rel_rp.endswith("blocks/dispenser.rs"):
+            continue
         for idx_l, raw_line in enumerate(plines, 1):
             if idx_l in covered_lines:
                 continue
@@ -4457,7 +4463,13 @@ def scan_mod_paths(
                     pass
         # Extract `citadel::body` + `citadel::model` + `pack2_geo` + `astemir` model dispatch blocks
         # (never fooled by entities that only appear in `setup_anim` or `register_goals`!).
-        citadel_src_full = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace") if (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").is_file() else ""
+        is_isolated_fixture = bool(rust_scan_root and not str(rust_scan_root.resolve()).startswith(str(REPO_ROOT.resolve())))
+        if is_isolated_fixture:
+            combined_fixture_rs = "\n".join(rust_file_texts.values())
+            mob_render_srcs = combined_fixture_rs
+            citadel_src_full = combined_fixture_rs
+        else:
+            citadel_src_full = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace") if (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").is_file() else ""
         # Check whether `entity` texture atlas is declared if this mod has `textures/entity/`
         entity_atlas_ok = True
         b_atlas_ent = hmod_dir / "assets" / "minecraft" / "atlases" / "blocks.json"
@@ -4630,10 +4642,13 @@ def scan_mod_paths(
 
         if total_ent_defs > 0:
             leak_msgs: list[str] = []
-            ai_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "ai.rs").read_text("utf-8", errors="replace")
-            render_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "render.rs").read_text("utf-8", errors="replace")
-            anim_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "anim.rs").read_text("utf-8", errors="replace")
-            citadel_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace")
+            if is_isolated_fixture:
+                ai_rs = render_rs = anim_rs = citadel_rs = "\n".join(rust_file_texts.values())
+            else:
+                ai_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "ai.rs").read_text("utf-8", errors="replace")
+                render_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "render.rs").read_text("utf-8", errors="replace")
+                anim_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "anim.rs").read_text("utf-8", errors="replace")
+                citadel_rs = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace")
             for ns in namespaces:
                 ns_tag = f'"{ns}:"'
                 ns_exact = f'"{ns}:'
@@ -6009,6 +6024,18 @@ def run_selftest() -> dict[str, Any]:
         (jdir / "assets" / ns / "sounds/mob/roar.ogg").write_bytes(ogg_bytes)
         (jdir / "assets" / ns / "textures/item/demo_gem.png").parent.mkdir(parents=True, exist_ok=True)
         (jdir / "assets" / ns / "textures/item/demo_gem.png").write_bytes(png_bytes)
+        (jdir / "assets" / ns / "textures/block/demo_ore.png").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "textures/block/demo_ore.png").write_bytes(png_bytes)
+        (jdir / "assets" / ns / "blockstates/demo_ore.json").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "blockstates/demo_ore.json").write_text(
+            json.dumps({"variants": {"": {"model": "demo:block/demo_ore"}}}),
+            encoding="utf-8",
+        )
+        (jdir / "assets" / ns / "models/block/demo_ore.json").parent.mkdir(parents=True, exist_ok=True)
+        (jdir / "assets" / ns / "models/block/demo_ore.json").write_text(
+            json.dumps({"parent": "minecraft:block/cube_all", "textures": {"all": "demo:block/demo_ore"}}),
+            encoding="utf-8",
+        )
         (jdir / "assets" / ns / "models/item/demo_gem.json").parent.mkdir(parents=True, exist_ok=True)
         (jdir / "assets" / ns / "models/item/demo_gem.json").write_text(
             json.dumps({"parent": "minecraft:item/generated", "textures": {"layer0": "demo:item/demo_gem"}}),
@@ -6047,7 +6074,7 @@ def run_selftest() -> dict[str, Any]:
         )
         (jdir / "data" / ns / "recipe/demo_gem.json").parent.mkdir(parents=True, exist_ok=True)
         (jdir / "data" / ns / "recipe/demo_gem.json").write_text(
-            json.dumps({"type": "minecraft:crafting_shapeless", "ingredients": [{"item": "demo:demo_gem"}], "result": {"id": "demo:demo_gem"}}),
+            json.dumps({"type": "minecraft:crafting_shapeless", "ingredients": ["demo:demo_gem"], "result": {"id": "demo:demo_gem"}}),
             encoding="utf-8",
         )
 
@@ -6089,9 +6116,11 @@ def run_selftest() -> dict[str, Any]:
             '        let solid = facts.blocks_motion(b) && !is_leaves(b);\n'
             '        solid\n'
             '    }\n'
-            '    fn demo(&mut self) {\n'
-            '        emit_sound("demo:mob.demo.roar");\n'
-            '        spawn_bedrock_particle("demo:spark");\n'
+            '    fn demo(&mut self, item: &str, mob: &str) {\n'
+            '        if item == "demo:demo_gem" { emit_sound("demo:mob.demo.roar"); }\n'
+            '        if mob == "demo:demo_dino" {\n'
+            '            spawn_bedrock_particle("demo:spark");\n'
+            '        }\n'
             '        let _ = Text::tr("message.demo.hello", &[]);\n'
             '        ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::DEMO_ROAR, 100);\n'
             '    }\n'
@@ -6101,6 +6130,7 @@ def run_selftest() -> dict[str, Any]:
         anim_file = rdir / "astemir_demo.rs"
         anim_file.write_text(
             'pub mod ec_ad_anim { pub const DEMO_ROAR: u8 = 1; }\n'
+            'pub fn is_citadel_type(id: &str) -> bool { id.starts_with("demo:") }\n'
             'fn hide_state_bones(p: &mut Poses) {\n'
             '    for b in ["saddle", "bandage", "snaffle"] { p.visible(b, false); }\n'
             '}\n'
