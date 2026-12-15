@@ -19,8 +19,8 @@
           "type": "minecraft:entity_properties",
           "entity": "this",
           "predicate": {
-            "vehicle": {
-              "type": "alexscaves:submarine"
+            "minecraft:vehicle": {
+              "minecraft:entity_type": "alexscaves:submarine"
             }
           }
         }

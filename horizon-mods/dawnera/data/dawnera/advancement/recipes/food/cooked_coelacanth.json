@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:cooked_coelacanth"
+        "recipes": "dawnera:cooked_coelacanth"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

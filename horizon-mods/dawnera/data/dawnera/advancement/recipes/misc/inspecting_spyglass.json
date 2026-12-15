@@ -33,7 +33,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:inspecting_spyglass"
+        "recipes": "dawnera:inspecting_spyglass"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

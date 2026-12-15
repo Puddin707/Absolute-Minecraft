@@ -19,7 +19,7 @@
           "items": "alexscaves:primordial_soup"
         },
         "entity": {
-          "type": "alexscaves:relicheirus"
+          "minecraft:entity_type": "alexscaves:relicheirus"
         }
       }
     }

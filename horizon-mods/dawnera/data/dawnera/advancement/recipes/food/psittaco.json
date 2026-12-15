@@ -33,7 +33,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:psittaco"
+        "recipes": "dawnera:psittaco"
       },
       "trigger": "minecraft:recipe_unlocked"
     },

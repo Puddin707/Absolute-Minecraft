@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:cooked_struthiomimus_meat"
+        "recipes": "dawnera:cooked_struthiomimus_meat"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

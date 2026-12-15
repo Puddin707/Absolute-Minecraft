@@ -33,7 +33,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:tyrannosaurus_saddle"
+        "recipes": "dawnera:tyrannosaurus_saddle"
       },
       "trigger": "minecraft:recipe_unlocked"
     },

@@ -19,7 +19,7 @@
           "items": "minecraft:potion"
         },
         "entity": {
-          "type": "alexscaves:gummy_bear"
+          "minecraft:entity_type": "alexscaves:gummy_bear"
         }
       }
     }

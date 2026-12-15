@@ -23,7 +23,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:diabloceratops_armor"
+        "recipes": "dawnera:diabloceratops_armor"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

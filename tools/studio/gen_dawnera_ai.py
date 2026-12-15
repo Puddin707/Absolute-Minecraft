@@ -105,8 +105,8 @@ def generate():
         "use crate::mobs::goals::{",
         "    Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FlyTowardsTarget,",
         "    FollowMob, FollowParent, Goal, GrazeBlocks, HurtByTarget, JumpOutOfWater, LayEggBlock,",
-        "    LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, Tempt,",
-        "    TryFindWater,",
+        "    LeapAtTarget, MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll,",
+        "    TargetDroppedItems, Tempt, TryFindWater,",
         "};",
         "use crate::mobs::{Mob, MobWorld, Seen};",
         "",
@@ -189,6 +189,9 @@ def generate():
         "    }",
         "    fn strolls_on_stop(&self) -> bool {",
         "        self.inner.strolls_on_stop()",
+        "    }",
+        "    fn accepts_dropped_item(&self, item_id: &str, is_edible: bool) -> bool {",
+        "        self.inner.accepts_dropped_item(item_id, is_edible)",
         "    }",
         "    fn box_clone(&self) -> Box<dyn Goal> {",
         "        Box::new(self.clone())",
@@ -331,6 +334,9 @@ def generate():
             elif gid == "tempt_by_item" and food_items:
                 lit = ", ".join(f'"{x}"' for x in food_items)
                 inner = f"Tempt::new({sp!r}, items(&[{lit}]), false)"
+            elif gid == "eat_food" and food_items:
+                lit = ", ".join(f'"{x}"' for x in food_items)
+                inner = f"TargetDroppedItems::new({sp!r}, false, false, &[{lit}])"
             elif gid in ("eat_block", "move_to_block"):
                 blks = _parse_blocks(g.get("Blocks"))
                 if blks:

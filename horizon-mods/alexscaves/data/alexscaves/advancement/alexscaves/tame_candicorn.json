@@ -17,7 +17,7 @@
       "trigger": "minecraft:tame_animal",
       "conditions": {
         "entity": {
-          "type": "alexscaves:candicorn"
+          "minecraft:entity_type": "alexscaves:candicorn"
         }
       }
     }

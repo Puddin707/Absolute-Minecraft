@@ -33,7 +33,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:diabloceratops_saddle"
+        "recipes": "dawnera:diabloceratops_saddle"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

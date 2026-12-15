@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:cooked_sabertooth_salmon"
+        "recipes": "dawnera:cooked_sabertooth_salmon"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

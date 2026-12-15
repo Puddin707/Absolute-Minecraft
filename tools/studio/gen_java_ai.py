@@ -668,6 +668,37 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                     t_lines.append(f"t.add({pri}, crate::mobs::tame::OwnerHurt::default());")
                 elif base == "ResetUniversalAngerTargetGoal":
                     t_lines.append(f"t.add({pri}, crate::mobs::golem::ResetUniversalAnger::default());")
+                elif base in ("CreatureAITargetItems", "AITargetItems", "EndergradeAITargetItems") and ns == "alexsmobs":
+                    flying_ti = base == "AITargetItems" or nav == "flying"
+                    sp_ti = 1.2 if flying_ti else 1.1
+                    any_ed = False
+                    t_items: list[str] = []
+                    src_p = am_files.get(mob)
+                    if src_p and src_p.is_file():
+                        stxt = src_p.read_text("utf-8", errors="replace")
+                        cm = re.search(r"boolean\s+canTargetItem\([^)]*\)\s*\{([^}]+)\}", stxt)
+                        cbody = cm.group(1) if cm else ""
+                        if any(k in cbody for k in ("isEdible()", "getFoodProperties()", "isCrowEdible", "isRaccoonFood")):
+                            any_ed = True
+                        for tf in re.findall(r"AMTagRegistry\.(\w+)", cbody):
+                            if tf in am_tags:
+                                t_items += _load_tag(*am_tags[tf])
+                        for itf in re.findall(r"AMItemRegistry\.(\w+)", cbody):
+                            t_items.append(f"alexsmobs:{itf.lower()}")
+                        if "shouldFollowMushroom" in cbody:
+                            t_items += ["minecraft:red_mushroom", "minecraft:brown_mushroom", "minecraft:crimson_fungus", "minecraft:warped_fungus"]
+                        if "getAllFoods()" in cbody or "allFoods.test" in cbody:
+                            for tf in re.findall(r"AMTagRegistry\.(\w+)", stxt):
+                                if tf in am_tags and ("FOOD" in tf or "TAME" in tf or "BREED" in tf):
+                                    t_items += _load_tag(*am_tags[tf])
+                    if not t_items and not any_ed:
+                        # Fallback to exact Java `isFood` items from facts if `canTargetItem` delegates to it
+                        t_items = list(facts.get(mob, {}).get("food") or [])
+                    t_items = sorted(set(t_items))
+                    lit = ", ".join(f'"{x}"' for x in t_items)
+                    g_lines.append(
+                        f"g.add({pri}, TargetDroppedItems::new({sp_ti!r}, {str(flying_ti).lower()}, {str(any_ed).lower()}, &[{lit}]));"
+                    )
                 elif base in ("HurtByTargetGoal", "AnimalAIHurtByTargetNotBaby", "AnimalHurtByTargetDefendBabiesGoal", "UnderzealotHurtByTargetGoal", "AngerGoal"):
                     call = "HurtByTarget::new()"
                     if any(c in ("setAlertOthers", "m_26044_") for c in chain):
@@ -807,7 +838,7 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                 "Goal", "HurtByTarget", "JumpOutOfWater", "LayEggBlock", "LeapAtTarget",
                 "LeapRandomly", "LeaveWater", "LookAtPlayer", "LookForwards", "MeleeAttack",
                 "NearestTarget", "Panic", "Prey", "RandomLookAround", "ScatterFromPlayer",
-                "Stroll", "Tempt", "TryFindWater"):
+                "Stroll", "TargetDroppedItems", "Tempt", "TryFindWater"):
         if re.search(rf"\b{sym}\b", all_code) or (uses_baby_or_adult and sym in ("Cx", "Goal")):
             imports.append(sym)
     uses_world = uses_untamed or uses_is_angry
@@ -877,6 +908,7 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
             "    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) { self.inner.stop(m, cx); }",
             "    fn every_tick(&self) -> bool { self.inner.every_tick() }",
             "    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) { self.inner.tick(m, cx); }",
+            "    fn accepts_dropped_item(&self, item_id: &str, is_edible: bool) -> bool { self.inner.accepts_dropped_item(item_id, is_edible) }",
             "    fn box_clone(&self) -> Box<dyn Goal> { Box::new(self.clone()) }",
             "    fn name(&self) -> &'static str { self.inner.name() }",
             "}",

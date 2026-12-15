@@ -20,8 +20,8 @@
           "type": "minecraft:entity_properties",
           "entity": "this",
           "predicate": {
-            "vehicle": {
-              "type": "alexscaves:nuclear_bomb"
+            "minecraft:vehicle": {
+              "minecraft:entity_type": "alexscaves:nuclear_bomb"
             }
           }
         }

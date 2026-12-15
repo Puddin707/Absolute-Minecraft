@@ -6128,6 +6128,22 @@ def scan_mod_paths(
                         detail=", ".join(rec_bad[:12]),
                         suggestion=f"Chạy `python tools/studio/migrate_loot_26_3.py --apply {hmod_dir.name}` để nâng cấp lên chuẩn MC 26.3.",
                     ))
+                adv_dir_check = hmod_dir / "data" / ns / "advancement"
+                if adv_dir_check.is_dir():
+                    adv_bad = _ml26.find_advancement_issues(hmod_dir)
+                    adv_tot = sum(1 for _ in adv_dir_check.rglob("*.json"))
+                    checks.append(CheckItem(
+                        id=f"parity:advancement_26_3:{ns}",
+                        category="data_refs",
+                        status="fail" if adv_bad else "pass",
+                        title=(f"[MC 26.3] Toàn bộ {adv_tot} thành tựu (`advancement/`) đúng chuẩn 26.3 (`minecraft:entity_type`/`recipes`/`icon.id`)"
+                               if not adv_bad else
+                               f"[MC 26.3] {len(adv_bad)}/{adv_tot} thành tựu dùng cú pháp cũ 1.20.1 (`entity.type` / `recipe`) -> không thể hoàn thành!"),
+                        java_val=f"{adv_tot} advancements chuẩn MC 26.3 (`advancements.rs`)",
+                        rust_val="Chuẩn 100%" if not adv_bad else f"Lỗi {len(adv_bad)} file",
+                        detail=", ".join(adv_bad[:12]),
+                        suggestion=f"Chạy `python tools/studio/migrate_loot_26_3.py --apply {hmod_dir.name}` để nâng cấp lên chuẩn MC 26.3.",
+                    ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

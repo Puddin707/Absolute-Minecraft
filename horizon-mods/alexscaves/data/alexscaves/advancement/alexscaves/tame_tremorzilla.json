@@ -17,7 +17,7 @@
       "trigger": "minecraft:tame_animal",
       "conditions": {
         "entity": {
-          "type": "alexscaves:tremorzilla"
+          "minecraft:entity_type": "alexscaves:tremorzilla"
         }
       }
     }

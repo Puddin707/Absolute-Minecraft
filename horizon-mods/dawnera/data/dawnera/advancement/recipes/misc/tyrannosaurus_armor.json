@@ -23,7 +23,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:tyrannosaurus_armor"
+        "recipes": "dawnera:tyrannosaurus_armor"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

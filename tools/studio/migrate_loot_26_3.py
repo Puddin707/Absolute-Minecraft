@@ -308,6 +308,104 @@ def convert_recipe(doc: dict) -> dict:
     return out
 
 
+def convert_advancement(doc: dict) -> dict:
+    """Migrate MC 1.20.1 advancement JSON to exact MC 26.3 schema parsed by `advancements.rs`."""
+    out = copy.deepcopy(doc)
+
+    def _conv_item_pred(it):
+        if not isinstance(it, dict):
+            return it
+        r = _convert_item_predicate(it)
+        if "nbt" in r:
+            nbt = r.pop("nbt")
+            preds = dict(r.get("predicates") or {})
+            preds.setdefault("minecraft:custom_data", nbt)
+            r["predicates"] = preds
+        return r
+
+    def _conv_ent_pred(e):
+        if isinstance(e, list):
+            return [_conv_ent_pred(x) for x in e]
+        if not isinstance(e, dict):
+            return e
+        # Loot-condition wrapped entity predicate: `{"condition": "minecraft:entity_properties", "predicate": ...}`
+        if ("condition" in e or "type" in e) and "predicate" in e and str(e.get("condition") or e.get("type", "")).endswith("entity_properties"):
+            r = dict(e)
+            if "condition" in r and "type" not in r:
+                r["type"] = _ns(r.pop("condition"))
+            if isinstance(r.get("predicate"), dict):
+                r["predicate"] = _conv_ent_pred(r["predicate"])
+            return r
+        r = _convert_entity_predicate(e)
+        if "passenger" in r and "minecraft:passenger" not in r:
+            r["minecraft:passenger"] = _conv_ent_pred(r.pop("passenger"))
+        elif "minecraft:passenger" in r:
+            r["minecraft:passenger"] = _conv_ent_pred(r["minecraft:passenger"])
+        if "minecraft:vehicle" in r and isinstance(r["minecraft:vehicle"], dict):
+            r["minecraft:vehicle"] = _conv_ent_pred(r["minecraft:vehicle"])
+        if "type_specific" in r and isinstance(r["type_specific"], dict):
+            ts = dict(r.pop("type_specific"))
+            ts_t = str(ts.pop("type", "")).removeprefix("minecraft:")
+            if ts_t in ("player", "lightning", "fishing_hook"):
+                if "looking_at" in ts and isinstance(ts["looking_at"], dict):
+                    ts["looking_at"] = _conv_ent_pred(ts["looking_at"])
+                r[f"minecraft:type_specific/{ts_t}"] = ts
+            else:
+                ts["type"] = ts_t
+                r["type_specific"] = ts
+        return r
+
+    disp = out.get("display")
+    if isinstance(disp, dict) and isinstance(disp.get("icon"), dict):
+        icon = dict(disp["icon"])
+        if "item" in icon and "id" not in icon:
+            icon["id"] = icon.pop("item")
+        disp["icon"] = icon
+
+    crits = out.get("criteria")
+    if isinstance(crits, dict):
+        for cn, co in crits.items():
+            if not isinstance(co, dict):
+                continue
+            trig = str(co.get("trigger", ""))
+            cond = co.get("conditions")
+            if not isinstance(cond, dict):
+                continue
+            if trig.endswith("recipe_unlocked") and "recipe" in cond and "recipes" not in cond:
+                cond["recipes"] = cond.pop("recipe")
+            for ek in ("entity", "player", "parent", "partner", "child", "villager", "victims"):
+                if ek in cond:
+                    cond[ek] = _conv_ent_pred(cond[ek])
+            if "item" in cond and isinstance(cond["item"], dict):
+                cond["item"] = _conv_item_pred(cond["item"])
+            if "items" in cond and isinstance(cond["items"], list):
+                cond["items"] = [_conv_item_pred(x) for x in cond["items"]]
+            if "damage" in cond and isinstance(cond["damage"], dict):
+                dmg = cond["damage"]
+                if "source_entity" in dmg:
+                    dmg["source_entity"] = _conv_ent_pred(dmg["source_entity"])
+                if isinstance(dmg.get("type"), dict):
+                    for dk in ("direct_entity", "source_entity"):
+                        if dk in dmg["type"]:
+                            dmg["type"][dk] = _conv_ent_pred(dmg["type"][dk])
+    return out
+
+
+def find_advancement_issues(mod_root: Path) -> list[str]:
+    bad = []
+    for fp in sorted(mod_root.rglob("*.json")):
+        rel = str(fp.relative_to(mod_root)).replace("\\", "/")
+        if "/advancement/" not in rel:
+            continue
+        try:
+            doc = json.loads(fp.read_text("utf-8"))
+        except Exception:
+            continue
+        if isinstance(doc, dict) and convert_advancement(doc) != doc:
+            bad.append(rel)
+    return bad
+
+
 def find_loot_table_issues(mod_root: Path) -> list[str]:
     """Return list of relative loot table paths in `mod_root` that still use pre-26.3 syntax."""
     bad = []
@@ -341,13 +439,13 @@ def find_recipe_issues(mod_root: Path) -> list[str]:
 
 
 def migrate_all(apply: bool = False, mod_filter: list[str] | None = None) -> None:
-    tot_lt = tot_rec = 0
+    tot_lt = tot_rec = tot_adv = 0
     for mod_dir in sorted((ROOT / "horizon-mods").iterdir()):
         if not mod_dir.is_dir():
             continue
         if mod_filter and mod_dir.name not in mod_filter:
             continue
-        lt_cnt = rec_cnt = 0
+        lt_cnt = rec_cnt = adv_cnt = 0
         for fp in sorted(mod_dir.rglob("*.json")):
             rel = str(fp.relative_to(mod_dir)).replace("\\", "/")
             if "/loot_table/" in rel:
@@ -368,12 +466,22 @@ def migrate_all(apply: bool = False, mod_filter: list[str] | None = None) -> Non
                     rec_cnt += 1
                     if apply:
                         fp.write_text(json.dumps(conv, indent=2) + "\n", "utf-8", newline="\n")
-        if lt_cnt or rec_cnt:
+            elif "/advancement/" in rel:
+                doc = json.loads(fp.read_text("utf-8"))
+                if not isinstance(doc, dict):
+                    continue
+                conv = convert_advancement(doc)
+                if conv != doc:
+                    adv_cnt += 1
+                    if apply:
+                        fp.write_text(json.dumps(conv, indent=2) + "\n", "utf-8", newline="\n")
+        if lt_cnt or rec_cnt or adv_cnt:
             verb = "migrated" if apply else "needs migration"
-            print(f"  {mod_dir.name:24s}: {lt_cnt:3d} loot_tables + {rec_cnt:3d} recipes {verb}")
+            print(f"  {mod_dir.name:24s}: {lt_cnt:3d} loot_tables + {rec_cnt:3d} recipes + {adv_cnt:3d} advancements {verb}")
             tot_lt += lt_cnt
             tot_rec += rec_cnt
-    print(f"TOTAL: {tot_lt} loot_tables + {tot_rec} recipes")
+            tot_adv += adv_cnt
+    print(f"TOTAL: {tot_lt} loot_tables + {tot_rec} recipes + {tot_adv} advancements")
 
 
 if __name__ == "__main__":

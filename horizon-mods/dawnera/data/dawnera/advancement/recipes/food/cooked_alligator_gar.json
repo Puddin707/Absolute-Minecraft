@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:cooked_alligator_gar"
+        "recipes": "dawnera:cooked_alligator_gar"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

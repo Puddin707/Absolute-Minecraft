@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:cooked_sturgeon"
+        "recipes": "dawnera:cooked_sturgeon"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

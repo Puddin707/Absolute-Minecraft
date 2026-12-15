@@ -17,7 +17,7 @@
       "trigger": "minecraft:player_killed_entity",
       "conditions": {
         "entity": {
-          "type": "alexscaves:magnetron"
+          "minecraft:entity_type": "alexscaves:magnetron"
         }
       }
     }

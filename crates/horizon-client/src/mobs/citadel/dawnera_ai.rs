@@ -5,7 +5,8 @@
 use crate::mobs::goals::{
     Avoid, AvoidEntity, AvoidLowHealth, BreathAir, Breed, Cx, Float, FlyTowardsTarget, FollowMob,
     FollowParent, Goal, GrazeBlocks, HurtByTarget, JumpOutOfWater, LayEggBlock, LeapAtTarget,
-    MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, Tempt, TryFindWater,
+    MeleeAttack, NearestTarget, Panic, Prey, RandomLookAround, Stroll, TargetDroppedItems, Tempt,
+    TryFindWater,
 };
 use crate::mobs::{Mob, MobWorld, Seen};
 
@@ -99,6 +100,9 @@ impl<G: Goal + Clone + 'static> Goal for Gated<G> {
     fn strolls_on_stop(&self) -> bool {
         self.inner.strolls_on_stop()
     }
+    fn accepts_dropped_item(&self, item_id: &str, is_edible: bool) -> bool {
+        self.inner.accepts_dropped_item(item_id, is_edible)
+    }
     fn box_clone(&self) -> Box<dyn Goal> {
         Box::new(self.clone())
     }
@@ -122,54 +126,58 @@ fn cond_0(m: &Mob, _w: &MobWorld) -> bool {
 }
 
 fn cond_1(m: &Mob, _w: &MobWorld) -> bool {
+    (m.rider.is_none() && m.extra.rider.is_none()) && !m.fluids.in_water
+}
+
+fn cond_2(m: &Mob, _w: &MobWorld) -> bool {
     !m.is_baby()
         && !m.extra.tame
         && (m.rider.is_none() && m.extra.rider.is_none())
         && !m.fluids.in_water
 }
 
-fn cond_2(m: &Mob, _w: &MobWorld) -> bool {
+fn cond_3(m: &Mob, _w: &MobWorld) -> bool {
     !m.is_baby()
 }
 
-fn cond_3(m: &Mob, _w: &MobWorld) -> bool {
-    m.is_baby()
-}
-
 fn cond_4(m: &Mob, _w: &MobWorld) -> bool {
-    (m.rider.is_none() && m.extra.rider.is_none()) && !m.fluids.in_water
+    !m.fluids.in_water
 }
 
 fn cond_5(m: &Mob, _w: &MobWorld) -> bool {
-    !m.extra.tame
+    m.is_baby()
 }
 
 fn cond_6(m: &Mob, _w: &MobWorld) -> bool {
+    !m.extra.tame
+}
+
+fn cond_7(m: &Mob, _w: &MobWorld) -> bool {
     !m.extra.tame
         && !m.is_baby()
         && (m.rider.is_none() && m.extra.rider.is_none())
         && !m.fluids.in_water
 }
 
-fn cond_7(m: &Mob, w: &MobWorld) -> bool {
+fn cond_8(m: &Mob, w: &MobWorld) -> bool {
     !m.is_baby()
         && m.target_info(w)
             .is_some_and(|t| m.distance_sqr(t.position) < 16.0)
 }
 
-fn cond_8(m: &Mob, _w: &MobWorld) -> bool {
+fn cond_9(m: &Mob, _w: &MobWorld) -> bool {
     m.air > 1000
 }
 
-fn cond_9(m: &Mob, _w: &MobWorld) -> bool {
+fn cond_10(m: &Mob, _w: &MobWorld) -> bool {
     m.air < 800
 }
 
-fn cond_10(m: &Mob, _w: &MobWorld) -> bool {
+fn cond_11(m: &Mob, _w: &MobWorld) -> bool {
     m.fluids.in_water && m.air > 800
 }
 
-fn cond_11(m: &Mob, _w: &MobWorld) -> bool {
+fn cond_12(m: &Mob, _w: &MobWorld) -> bool {
     m.air > 800
 }
 
@@ -541,6 +549,41 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(
                 2,
                 gated(
+                    TargetDroppedItems::new(
+                        0.8,
+                        false,
+                        false,
+                        &[
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:sabertooth_salmon_roe",
+                            "dawnera:struthiomimus_meat",
+                            "dawnera:sturgeon_roe",
+                            "dawnera:worm",
+                            "minecraft:beef",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:frogspawn",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
+            g.add(
+                2,
+                gated(
                     GrazeBlocks::new(
                         0.8,
                         10,
@@ -583,6 +626,37 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(2, Breed::new(1.0));
             g.add(2, MeleeAttack::new(2.5, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(2.5, 10.0, 3.0));
+            g.add(
+                4,
+                gated(
+                    TargetDroppedItems::new(
+                        1.25,
+                        false,
+                        false,
+                        &[
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:struthiomimus_meat",
+                            "minecraft:beef",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
+                    Some(cond_1),
+                    None,
+                    true,
+                ),
+            );
             g.add(4, FollowParent::new(2.5));
             g.add(5, RandomLookAround::default());
             g.add(6, Stroll::avoiding_water(1.0));
@@ -598,7 +672,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 2,
                 gated(
                     NearestTarget::player(true).when(untamed_grown),
-                    Some(cond_1),
+                    Some(cond_2),
                     None,
                     true,
                 ),
@@ -613,6 +687,26 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, Panic::new(1.3));
             g.add(0, AvoidEntity::new(Avoid::Player, 8.0, 1.3, 1.3));
             g.add(1, Breed::new(1.0));
+            g.add(
+                2,
+                gated(
+                    TargetDroppedItems::new(
+                        1.0,
+                        false,
+                        false,
+                        &[
+                            "dawnera:alligator_gar_roe",
+                            "dawnera:sabertooth_salmon_roe",
+                            "dawnera:sturgeon_roe",
+                            "dawnera:worm",
+                            "minecraft:frogspawn",
+                        ],
+                    ),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
             g.add(
                 4,
                 gated(MeleeAttack::new(1.3, true), Some(cond_0), None, false),
@@ -641,9 +735,40 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             );
             g.add(
                 3,
-                gated(MeleeAttack::new(1.4, true), Some(cond_2), None, false),
+                gated(MeleeAttack::new(1.4, true), Some(cond_3), None, false),
             );
             g.add(3, crate::mobs::tame::FollowOwner::new(1.4, 4.0, 2.0));
+            g.add(
+                4,
+                gated(
+                    TargetDroppedItems::new(
+                        0.8,
+                        false,
+                        false,
+                        &[
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:struthiomimus_meat",
+                            "minecraft:beef",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
+                    Some(cond_4),
+                    None,
+                    true,
+                ),
+            );
             g.add(4, FollowParent::new(1.4));
             g.add(4, FollowMob::new(1.4, 10.0, 16.0));
             g.add(5, RandomLookAround::default());
@@ -664,7 +789,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, Float);
             g.add(0, Breed::new(1.0));
             g.add(1, AvoidLowHealth::new(1.75, 1.75, 20.0, 0.25));
-            g.add(2, gated(Panic::new(1.75), Some(cond_3), None, false));
+            g.add(2, gated(Panic::new(1.75), Some(cond_5), None, false));
             g.add(
                 2,
                 LayEggBlock::new(0.6, "dawnera:diabloceratops_egg", false, false),
@@ -672,9 +797,55 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(2, Breed::new(0.6));
             g.add(
                 2,
-                gated(MeleeAttack::new(1.75, true), Some(cond_2), None, false),
+                gated(MeleeAttack::new(1.75, true), Some(cond_3), None, false),
             );
             g.add(3, crate::mobs::tame::FollowOwner::new(1.75, 7.0, 3.0));
+            g.add(
+                4,
+                gated(
+                    TargetDroppedItems::new(
+                        0.6,
+                        false,
+                        false,
+                        &[
+                            "minecraft:acacia_leaves",
+                            "minecraft:apple",
+                            "minecraft:azalea_leaves",
+                            "minecraft:bamboo",
+                            "minecraft:beetroot",
+                            "minecraft:big_dripleaf",
+                            "minecraft:birch_leaves",
+                            "minecraft:carrot",
+                            "minecraft:cherry_leaves",
+                            "minecraft:dark_oak_leaves",
+                            "minecraft:fern",
+                            "minecraft:flowering_azalea_leaves",
+                            "minecraft:glow_berries",
+                            "minecraft:glow_lichen",
+                            "minecraft:grass",
+                            "minecraft:hay_block",
+                            "minecraft:jungle_leaves",
+                            "minecraft:large_fern",
+                            "minecraft:mangrove_leaves",
+                            "minecraft:melon",
+                            "minecraft:melon_slice",
+                            "minecraft:oak_leaves",
+                            "minecraft:potato",
+                            "minecraft:pumpkin",
+                            "minecraft:small_dripleaf",
+                            "minecraft:spruce_leaves",
+                            "minecraft:sugar_cane",
+                            "minecraft:sweet_berries",
+                            "minecraft:tall_grass",
+                            "minecraft:vine",
+                            "minecraft:wheat",
+                        ],
+                    ),
+                    Some(cond_1),
+                    None,
+                    true,
+                ),
+            );
             g.add(
                 4,
                 gated(
@@ -692,7 +863,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                             "minecraft:wheat",
                         ],
                     ),
-                    Some(cond_4),
+                    Some(cond_1),
                     None,
                     true,
                 ),
@@ -701,8 +872,8 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 4,
                 gated(
                     FollowMob::new(0.6, 15.0, 32.0),
-                    Some(cond_5),
-                    Some(cond_5),
+                    Some(cond_6),
+                    Some(cond_6),
                     false,
                 ),
             );
@@ -717,7 +888,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 2,
                 gated(
                     NearestTarget::player(true).when(untamed_grown),
-                    Some(cond_6),
+                    Some(cond_7),
                     None,
                     true,
                 ),
@@ -737,9 +908,40 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(1, Breed::new(1.0));
             g.add(
                 3,
-                gated(MeleeAttack::new(2.5, true), Some(cond_7), None, false),
+                gated(MeleeAttack::new(2.5, true), Some(cond_8), None, false),
             );
             g.add(4, crate::mobs::tame::FollowOwner::new(2.5, 5.0, 3.0));
+            g.add(
+                5,
+                gated(
+                    TargetDroppedItems::new(
+                        2.0,
+                        false,
+                        false,
+                        &[
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:struthiomimus_meat",
+                            "minecraft:beef",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
+                    Some(cond_1),
+                    None,
+                    true,
+                ),
+            );
             g.add(6, RandomLookAround::default());
             g.add(7, Stroll::avoiding_water(1.0));
             t.add(0, crate::mobs::tame::OwnerHurt::default());
@@ -763,15 +965,46 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             );
             g.add(1, Panic::new(0.6));
             g.add(
+                2,
+                TargetDroppedItems::new(
+                    0.6,
+                    false,
+                    false,
+                    &[
+                        "dawnera:alligator_gar_roe",
+                        "dawnera:psittacosaurus_meat",
+                        "dawnera:raw_alligator_gar",
+                        "dawnera:raw_coelacanth",
+                        "dawnera:raw_dodo",
+                        "dawnera:raw_sabertooth_salmon",
+                        "dawnera:raw_sturgeon",
+                        "dawnera:sabertooth_salmon_roe",
+                        "dawnera:struthiomimus_meat",
+                        "dawnera:sturgeon_roe",
+                        "dawnera:worm",
+                        "minecraft:beef",
+                        "minecraft:chicken",
+                        "minecraft:cod",
+                        "minecraft:frogspawn",
+                        "minecraft:mutton",
+                        "minecraft:porkchop",
+                        "minecraft:rabbit",
+                        "minecraft:rotten_flesh",
+                        "minecraft:salmon",
+                        "minecraft:tropical_fish",
+                    ],
+                ),
+            );
+            g.add(
                 3,
-                gated(MeleeAttack::new(0.6, true), Some(cond_8), None, false),
+                gated(MeleeAttack::new(0.6, true), Some(cond_9), None, false),
             );
             g.add(
                 4,
                 gated(
                     FollowMob::new(0.6, 4.0, 15.0),
-                    Some(cond_5),
-                    Some(cond_5),
+                    Some(cond_6),
+                    Some(cond_6),
                     false,
                 ),
             );
@@ -790,6 +1023,31 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(1, Breed::new(0.65));
             g.add(2, LayEggBlock::new(0.65, "dawnera:dodo_egg", false, false));
             g.add(3, crate::mobs::tame::FollowOwner::new(0.65, 4.0, 2.0));
+            g.add(
+                3,
+                gated(
+                    TargetDroppedItems::new(
+                        0.65,
+                        false,
+                        false,
+                        &[
+                            "dawnera:worm",
+                            "minecraft:apple",
+                            "minecraft:beetroot",
+                            "minecraft:carrot",
+                            "minecraft:glow_berries",
+                            "minecraft:melon",
+                            "minecraft:melon_slice",
+                            "minecraft:potato",
+                            "minecraft:pumpkin",
+                            "minecraft:sweet_berries",
+                        ],
+                    ),
+                    Some(cond_4),
+                    None,
+                    true,
+                ),
+            );
             g.add(
                 4,
                 Tempt::new(
@@ -819,6 +1077,20 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             g.add(0, Breed::new(1.0));
             g.add(0, TryFindWater::default());
+            g.add(
+                2,
+                gated(
+                    TargetDroppedItems::new(
+                        0.8,
+                        false,
+                        false,
+                        &["minecraft:bone", "minecraft:bone_block", "minecraft:scute"],
+                    ),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
             g.add(
                 2,
                 gated(MeleeAttack::new(1.0, true), Some(cond_0), None, false),
@@ -854,22 +1126,63 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, Breed::new(1.0));
             g.add(
                 0,
-                gated(JumpOutOfWater::new(0.7, 0.4, 20), Some(cond_9), None, false),
+                gated(
+                    JumpOutOfWater::new(0.7, 0.4, 20),
+                    Some(cond_10),
+                    None,
+                    false,
+                ),
             );
             g.add(1, TryFindWater::default());
             g.add(1, BreathAir);
             g.add(1, Breed::new(0.9));
             g.add(1, Panic::new(1.1));
             g.add(
+                2,
+                gated(
+                    TargetDroppedItems::new(
+                        1.1,
+                        false,
+                        false,
+                        &[
+                            "dawnera:alligator_gar_roe",
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:sabertooth_salmon_roe",
+                            "dawnera:struthiomimus_meat",
+                            "dawnera:sturgeon_roe",
+                            "dawnera:worm",
+                            "minecraft:beef",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:frogspawn",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
+            g.add(
                 3,
-                gated(MeleeAttack::new(1.1, true), Some(cond_10), None, false),
+                gated(MeleeAttack::new(1.1, true), Some(cond_11), None, false),
             );
             g.add(
                 4,
                 gated(
                     FollowMob::new(0.9, 2.0, 8.0),
-                    Some(cond_11),
-                    Some(cond_11),
+                    Some(cond_12),
+                    Some(cond_12),
                     false,
                 ),
             );
@@ -909,9 +1222,55 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             );
             g.add(
                 3,
-                gated(MeleeAttack::new(1.3, true), Some(cond_2), None, false),
+                gated(MeleeAttack::new(1.3, true), Some(cond_3), None, false),
             );
             g.add(3, crate::mobs::tame::FollowOwner::new(1.3, 4.0, 2.0));
+            g.add(
+                4,
+                gated(
+                    TargetDroppedItems::new(
+                        0.85,
+                        false,
+                        false,
+                        &[
+                            "minecraft:acacia_leaves",
+                            "minecraft:apple",
+                            "minecraft:azalea_leaves",
+                            "minecraft:bamboo",
+                            "minecraft:beetroot",
+                            "minecraft:big_dripleaf",
+                            "minecraft:birch_leaves",
+                            "minecraft:carrot",
+                            "minecraft:cherry_leaves",
+                            "minecraft:dark_oak_leaves",
+                            "minecraft:fern",
+                            "minecraft:flowering_azalea_leaves",
+                            "minecraft:glow_berries",
+                            "minecraft:glow_lichen",
+                            "minecraft:grass",
+                            "minecraft:hay_block",
+                            "minecraft:jungle_leaves",
+                            "minecraft:large_fern",
+                            "minecraft:mangrove_leaves",
+                            "minecraft:melon",
+                            "minecraft:melon_slice",
+                            "minecraft:oak_leaves",
+                            "minecraft:potato",
+                            "minecraft:pumpkin",
+                            "minecraft:small_dripleaf",
+                            "minecraft:spruce_leaves",
+                            "minecraft:sugar_cane",
+                            "minecraft:sweet_berries",
+                            "minecraft:tall_grass",
+                            "minecraft:vine",
+                            "minecraft:wheat",
+                        ],
+                    ),
+                    Some(cond_4),
+                    None,
+                    true,
+                ),
+            );
             g.add(
                 4,
                 GrazeBlocks::new(
@@ -937,8 +1296,8 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 4,
                 gated(
                     FollowMob::new(0.8, 10.0, 32.0),
-                    Some(cond_5),
-                    Some(cond_5),
+                    Some(cond_6),
+                    Some(cond_6),
                     false,
                 ),
             );
@@ -957,13 +1316,48 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, TryFindWater::default());
             g.add(
                 0,
-                gated(JumpOutOfWater::new(0.7, 0.4, 6), Some(cond_2), None, false),
+                gated(JumpOutOfWater::new(0.7, 0.4, 6), Some(cond_3), None, false),
             );
             g.add(1, Breed::new(1.0));
             g.add(
                 1,
                 gated(
                     LayEggBlock::new(1.0, "dawnera:sabertooth_salmon_roe", true, true),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
+            g.add(
+                2,
+                gated(
+                    TargetDroppedItems::new(
+                        1.2,
+                        false,
+                        false,
+                        &[
+                            "dawnera:alligator_gar_roe",
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:struthiomimus_meat",
+                            "dawnera:sturgeon_roe",
+                            "dawnera:worm",
+                            "minecraft:beef",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:frogspawn",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
                     Some(cond_0),
                     None,
                     false,
@@ -1009,6 +1403,32 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, TryFindWater::default());
             g.add(
                 2,
+                TargetDroppedItems::new(
+                    1.0,
+                    false,
+                    false,
+                    &[
+                        "dawnera:psittacosaurus_meat",
+                        "dawnera:raw_alligator_gar",
+                        "dawnera:raw_coelacanth",
+                        "dawnera:raw_dodo",
+                        "dawnera:raw_sabertooth_salmon",
+                        "dawnera:raw_sturgeon",
+                        "dawnera:struthiomimus_meat",
+                        "minecraft:beef",
+                        "minecraft:chicken",
+                        "minecraft:cod",
+                        "minecraft:mutton",
+                        "minecraft:porkchop",
+                        "minecraft:rabbit",
+                        "minecraft:rotten_flesh",
+                        "minecraft:salmon",
+                        "minecraft:tropical_fish",
+                    ],
+                ),
+            );
+            g.add(
+                2,
                 gated(MeleeAttack::new(1.2, true), Some(cond_0), None, false),
             );
             g.add(3, Breed::new(0.8));
@@ -1034,7 +1454,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 AvoidEntity::new(Avoid::Filter(avoid_struthiomimus), 20.0, 1.6, 1.6),
             );
             g.add(1, AvoidLowHealth::new(1.4, 1.4, 20.0, 0.25));
-            g.add(1, gated(Panic::new(1.4), Some(cond_3), None, false));
+            g.add(1, gated(Panic::new(1.4), Some(cond_5), None, false));
             g.add(2, Breed::new(0.8));
             g.add(
                 2,
@@ -1042,16 +1462,57 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             );
             g.add(
                 3,
-                gated(MeleeAttack::new(1.25, true), Some(cond_2), None, false),
+                gated(MeleeAttack::new(1.25, true), Some(cond_3), None, false),
             );
             g.add(3, crate::mobs::tame::FollowOwner::new(1.25, 5.0, 3.0));
+            g.add(
+                4,
+                gated(
+                    TargetDroppedItems::new(
+                        0.8,
+                        false,
+                        false,
+                        &[
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:struthiomimus_meat",
+                            "dawnera:worm",
+                            "minecraft:apple",
+                            "minecraft:beef",
+                            "minecraft:beetroot",
+                            "minecraft:carrot",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:glow_berries",
+                            "minecraft:melon",
+                            "minecraft:melon_slice",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:potato",
+                            "minecraft:pumpkin",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:sweet_berries",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
+                    Some(cond_4),
+                    None,
+                    true,
+                ),
+            );
             g.add(4, FollowParent::new(1.25));
             g.add(
                 4,
                 gated(
                     FollowMob::new(0.8, 10.0, 32.0),
-                    Some(cond_5),
-                    Some(cond_5),
+                    Some(cond_6),
+                    Some(cond_6),
                     false,
                 ),
             );
@@ -1079,6 +1540,26 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 1,
                 gated(
                     LayEggBlock::new(1.0, "dawnera:sturgeon_roe", true, true),
+                    Some(cond_0),
+                    None,
+                    false,
+                ),
+            );
+            g.add(
+                2,
+                gated(
+                    TargetDroppedItems::new(
+                        1.0,
+                        false,
+                        false,
+                        &[
+                            "dawnera:alligator_gar_roe",
+                            "dawnera:sabertooth_salmon_roe",
+                            "dawnera:worm",
+                            "minecraft:frogspawn",
+                            "minecraft:seagrass",
+                        ],
+                    ),
                     Some(cond_0),
                     None,
                     false,
@@ -1128,6 +1609,37 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(2, Breed::new(1.0));
             g.add(2, MeleeAttack::new(2.5, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(2.5, 10.0, 3.0));
+            g.add(
+                4,
+                gated(
+                    TargetDroppedItems::new(
+                        1.25,
+                        false,
+                        false,
+                        &[
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:struthiomimus_meat",
+                            "minecraft:beef",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
+                    Some(cond_1),
+                    None,
+                    true,
+                ),
+            );
             g.add(4, FollowParent::new(2.5));
             g.add(5, RandomLookAround::default());
             g.add(6, Stroll::avoiding_water(1.0));
@@ -1143,7 +1655,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 2,
                 gated(
                     NearestTarget::player(true).when(untamed_grown),
-                    Some(cond_1),
+                    Some(cond_2),
                     None,
                     true,
                 ),
@@ -1156,7 +1668,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(0, Float);
             g.add(0, Breed::new(1.0));
             g.add(1, AvoidLowHealth::new(1.9, 1.9, 20.0, 0.25));
-            g.add(2, gated(Panic::new(1.9), Some(cond_3), None, false));
+            g.add(2, gated(Panic::new(1.9), Some(cond_5), None, false));
             g.add(
                 2,
                 LayEggBlock::new(0.8, "dawnera:triceratops_egg", false, false),
@@ -1164,9 +1676,55 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(2, Breed::new(0.8));
             g.add(
                 2,
-                gated(MeleeAttack::new(1.9, true), Some(cond_2), None, false),
+                gated(MeleeAttack::new(1.9, true), Some(cond_3), None, false),
             );
             g.add(3, crate::mobs::tame::FollowOwner::new(1.9, 7.0, 3.0));
+            g.add(
+                4,
+                gated(
+                    TargetDroppedItems::new(
+                        0.8,
+                        false,
+                        false,
+                        &[
+                            "minecraft:acacia_leaves",
+                            "minecraft:apple",
+                            "minecraft:azalea_leaves",
+                            "minecraft:bamboo",
+                            "minecraft:beetroot",
+                            "minecraft:big_dripleaf",
+                            "minecraft:birch_leaves",
+                            "minecraft:carrot",
+                            "minecraft:cherry_leaves",
+                            "minecraft:dark_oak_leaves",
+                            "minecraft:fern",
+                            "minecraft:flowering_azalea_leaves",
+                            "minecraft:glow_berries",
+                            "minecraft:glow_lichen",
+                            "minecraft:grass",
+                            "minecraft:hay_block",
+                            "minecraft:jungle_leaves",
+                            "minecraft:large_fern",
+                            "minecraft:mangrove_leaves",
+                            "minecraft:melon",
+                            "minecraft:melon_slice",
+                            "minecraft:oak_leaves",
+                            "minecraft:potato",
+                            "minecraft:pumpkin",
+                            "minecraft:small_dripleaf",
+                            "minecraft:spruce_leaves",
+                            "minecraft:sugar_cane",
+                            "minecraft:sweet_berries",
+                            "minecraft:tall_grass",
+                            "minecraft:vine",
+                            "minecraft:wheat",
+                        ],
+                    ),
+                    Some(cond_1),
+                    None,
+                    true,
+                ),
+            );
             g.add(
                 4,
                 gated(
@@ -1184,7 +1742,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                             "minecraft:wheat",
                         ],
                     ),
-                    Some(cond_4),
+                    Some(cond_1),
                     None,
                     true,
                 ),
@@ -1193,8 +1751,8 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 4,
                 gated(
                     FollowMob::new(0.8, 20.0, 48.0),
-                    Some(cond_5),
-                    Some(cond_5),
+                    Some(cond_6),
+                    Some(cond_6),
                     false,
                 ),
             );
@@ -1209,7 +1767,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 2,
                 gated(
                     NearestTarget::player(true).when(untamed_grown),
-                    Some(cond_6),
+                    Some(cond_7),
                     None,
                     true,
                 ),
@@ -1228,6 +1786,37 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
             g.add(2, Breed::new(0.8));
             g.add(2, MeleeAttack::new(1.7, true));
             g.add(3, crate::mobs::tame::FollowOwner::new(1.7, 10.0, 3.0));
+            g.add(
+                4,
+                gated(
+                    TargetDroppedItems::new(
+                        0.8,
+                        false,
+                        false,
+                        &[
+                            "dawnera:psittacosaurus_meat",
+                            "dawnera:raw_alligator_gar",
+                            "dawnera:raw_coelacanth",
+                            "dawnera:raw_dodo",
+                            "dawnera:raw_sabertooth_salmon",
+                            "dawnera:raw_sturgeon",
+                            "dawnera:struthiomimus_meat",
+                            "minecraft:beef",
+                            "minecraft:chicken",
+                            "minecraft:cod",
+                            "minecraft:mutton",
+                            "minecraft:porkchop",
+                            "minecraft:rabbit",
+                            "minecraft:rotten_flesh",
+                            "minecraft:salmon",
+                            "minecraft:tropical_fish",
+                        ],
+                    ),
+                    Some(cond_1),
+                    None,
+                    true,
+                ),
+            );
             g.add(4, FollowParent::new(1.7));
             g.add(5, RandomLookAround::default());
             g.add(6, Stroll::avoiding_water(0.8));
@@ -1243,7 +1832,7 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
                 2,
                 gated(
                     NearestTarget::player(true).when(untamed_grown),
-                    Some(cond_1),
+                    Some(cond_2),
                     None,
                     true,
                 ),
@@ -1262,29 +1851,6 @@ pub fn register_from_config(id: &str, m: &mut Mob) -> bool {
 /// Config goals with no Horizon engine equivalent yet (reported by Mod Port Studio).
 pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("dimorphodon.climb_on_tree", &["dimorphodon"]),
-    (
-        "eat_food",
-        &[
-            "alligator_gar",
-            "ceratosaurus",
-            "coelacanth",
-            "deinonychus",
-            "diabloceratops",
-            "dimorphodon",
-            "diplocaulus",
-            "dodo",
-            "dunkleosteus",
-            "mixosaurus",
-            "psittacosaurus",
-            "sabertooth_salmon",
-            "sachicasaurus",
-            "struthiomimus",
-            "sturgeon",
-            "torvosaurus",
-            "triceratops",
-            "tyrannosaurus",
-        ],
-    ),
     ("give_birth", &["coelacanth", "mixosaurus"]),
     ("mixosaurus.steal_fish", &["mixosaurus"]),
     ("sturgeon.dig_for_food", &["sturgeon"]),

@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:cooked_dodo"
+        "recipes": "dawnera:cooked_dodo"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

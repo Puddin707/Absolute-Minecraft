@@ -23,7 +23,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:bone_whistle"
+        "recipes": "dawnera:bone_whistle"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

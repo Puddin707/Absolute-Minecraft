@@ -72,6 +72,11 @@ pub trait Goal: std::fmt::Debug + Send + Sync {
     fn strolls_on_stop(&self) -> bool {
         false
     }
+    /// Whether this goal targets a dropped item entity with id `item_id` (AM `CreatureAITargetItems`
+    /// / `AITargetItems` and Dawn Era `GoalEatFood`).
+    fn accepts_dropped_item(&self, _item_id: &str, _is_edible: bool) -> bool {
+        false
+    }
     fn box_clone(&self) -> Box<dyn Goal>;
     /// The goal's name for debugging (`Goal.toString`).
     fn name(&self) -> &'static str {
@@ -149,6 +154,12 @@ impl GoalSelector {
     /// Whether a goal of this name is registered, running or not.
     pub fn has(&self, name: &str) -> bool {
         self.goals.iter().any(|g| g.goal.name() == name)
+    }
+    /// Whether any registered goal accepts dropped item `item_id`.
+    pub fn accepts_dropped_item(&self, item_id: &str, is_edible: bool) -> bool {
+        self.goals
+            .iter()
+            .any(|g| g.goal.accepts_dropped_item(item_id, is_edible))
     }
     pub fn is_running(&self, name: &str) -> bool {
         self.goals
@@ -3777,6 +3788,56 @@ impl Goal for ScatterFromPlayer {
         self.ticks += 1;
         if let Some(d) = self.dest {
             m.ai.mov.set_wanted(d[0], d[1], d[2], self.speed);
+        }
+    }
+}
+
+/// 1:1 port of AM `CreatureAITargetItems` / `AITargetItems` (23 mobs) and Dawn Era `GoalEatFood`
+/// (18 mobs): steers the mob toward the nearest matching dropped item (`m.extra.point`, refreshed
+/// each tick by `Game::mod_dropped_item_pickups`) and eats/picks it up on contact.
+#[derive(Clone, Debug)]
+pub struct TargetDroppedItems {
+    pub speed: f64,
+    pub flying: bool,
+    pub any_edible: bool,
+    pub items: &'static [&'static str],
+}
+impl TargetDroppedItems {
+    pub fn new(speed: f64, flying: bool, any_edible: bool, items: &'static [&'static str]) -> Self {
+        Self {
+            speed,
+            flying,
+            any_edible,
+            items,
+        }
+    }
+}
+impl Goal for TargetDroppedItems {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        MOVE | LOOK
+    }
+    fn accepts_dropped_item(&self, item_id: &str, is_edible: bool) -> bool {
+        (self.any_edible && is_edible) || self.items.contains(&item_id)
+    }
+    fn can_use(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        m.extra.point.is_some() && !m.extra.sitting && m.ai.target.is_none()
+    }
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+        m.extra.point.is_some() && !m.extra.sitting && m.ai.target.is_none()
+    }
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+        m.nav_stop();
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        let Some(pt) = m.extra.point else {
+            return;
+        };
+        m.look_at(pt);
+        if self.flying {
+            m.ai.mov.set_wanted(pt[0], pt[1], pt[2], self.speed);
+        } else {
+            m.nav_move_to(cx.w, pt, self.speed);
         }
     }
 }

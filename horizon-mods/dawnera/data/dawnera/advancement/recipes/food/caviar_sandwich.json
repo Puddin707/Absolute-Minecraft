@@ -23,7 +23,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:caviar_sandwich"
+        "recipes": "dawnera:caviar_sandwich"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

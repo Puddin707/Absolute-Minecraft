@@ -43,7 +43,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:bowl_of_sabertooth_salmon_soup"
+        "recipes": "dawnera:bowl_of_sabertooth_salmon_soup"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

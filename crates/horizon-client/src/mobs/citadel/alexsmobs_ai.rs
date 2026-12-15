@@ -6,7 +6,7 @@ use crate::mobs::goals::{
     Avoid, AvoidEntity, BreathAir, Breed, Cx, FleeLight, Float, FlyAwayFromTarget,
     FlyTowardsTarget, FollowParent, Glide, Goal, HurtByTarget, JumpOutOfWater, LayEggBlock,
     LeapAtTarget, LeapRandomly, LeaveWater, LookAtPlayer, MeleeAttack, NearestTarget, Panic, Prey,
-    RandomLookAround, ScatterFromPlayer, Stroll, Tempt, TryFindWater,
+    RandomLookAround, ScatterFromPlayer, Stroll, TargetDroppedItems, Tempt, TryFindWater,
 };
 use crate::mobs::{Mob, MobWorld, Seen, Species};
 
@@ -63,6 +63,9 @@ impl<G: Goal + Clone + 'static> Goal for AgeGate<G> {
     }
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         self.inner.tick(m, cx);
+    }
+    fn accepts_dropped_item(&self, item_id: &str, is_edible: bool) -> bool {
+        self.inner.accepts_dropped_item(item_id, is_edible)
     }
     fn box_clone(&self) -> Box<dyn Goal> {
         Box::new(self.clone())
@@ -818,6 +821,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, Stroll::avoiding_water(1.0).interval(110));
             g.add(8, LookAtPlayer::new(10.0));
             g.add(9, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(2, adult_only(HurtByTarget::new()));
             true
@@ -931,6 +935,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(8, LookAtPlayer::new(6.0));
             g.add(9, LookAtPlayer::new(6.0));
             g.add(10, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.2, true, false, &[]));
             let t = &mut m.ai.targets;
             t.add(4, HurtByTarget::new().alert());
             true
@@ -1054,6 +1059,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(8, Stroll::new(1.0).interval(60));
             g.add(10, LookAtPlayer::new(8.0));
             g.add(10, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(2, crate::mobs::tame::OwnerHurtBy::default());
             t.add(3, crate::mobs::tame::OwnerHurt::default());
@@ -1118,6 +1124,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(6, Stroll::new(1.0).interval(80));
             g.add(7, LookAtPlayer::new(6.0));
             g.add(8, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             true
         }
         "alexsmobs:cosmaw" => {
@@ -1137,6 +1144,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, Stroll::flying(1.0));
             g.add(8, LookAtPlayer::new(10.0));
             g.add(9, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.2, true, false, &[]));
             let t = &mut m.ai.targets;
             t.add(2, HurtByTarget::new());
             t.add(
@@ -1222,6 +1230,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(8, LookAtPlayer::new(6.0));
             g.add(9, LookAtPlayer::new(6.0));
             g.add(10, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.2, true, false, &[]));
             let t = &mut m.ai.targets;
             t.add(2, crate::mobs::tame::OwnerHurtBy::default());
             t.add(3, crate::mobs::tame::OwnerHurt::default());
@@ -1278,6 +1287,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                 AvoidEntity::new(Avoid::Species(vec![Species::Bee]), 6.0, 1.0, 1.2),
             );
             g.add(9, Stroll::avoiding_water(0.5));
+            g.add(4, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new().alert());
             t.add(2, crate::mobs::tame::OwnerHurtBy::default());
@@ -1325,6 +1335,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(4, Stroll::flying(1.0));
             g.add(5, LookAtPlayer::new(10.0));
             g.add(5, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.2, true, false, &[]));
             true
         }
         "alexsmobs:enderiophage" => {
@@ -1580,6 +1591,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(5, Breed::new(1.0));
             g.add(7, LookAtPlayer::new(6.0));
             g.add(8, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new().alert());
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
@@ -1627,6 +1639,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, Stroll::new(0.75).interval(120));
             g.add(8, LookAtPlayer::new(6.0));
             g.add(8, RandomLookAround::default());
+            g.add(4, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(2, crate::mobs::tame::OwnerHurt::default());
@@ -1813,6 +1826,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(6, Stroll::new(1.0).interval(50));
             g.add(7, LookAtPlayer::new(6.0));
             g.add(8, RandomLookAround::default());
+            g.add(4, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(2, crate::mobs::tame::OwnerHurt::default());
@@ -1904,6 +1918,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(5, FollowParent::new(1.0));
             g.add(6, LookAtPlayer::new(6.0));
             g.add(7, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             true
         }
         "alexsmobs:mantis_shrimp" => {
@@ -2040,6 +2055,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, Stroll::avoiding_water(1.0).interval(60));
             g.add(8, LookAtPlayer::new(15.0));
             g.add(8, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             true
         }
         "alexsmobs:murmur" => {
@@ -2164,6 +2180,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, Stroll::new(1.0).interval(60));
             g.add(8, RandomLookAround::default());
             g.add(9, LookAtPlayer::new(6.0));
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             true
         }
         "alexsmobs:potoo" => {
@@ -2208,6 +2225,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(14, Stroll::avoiding_water(1.0).interval(120));
             g.add(15, LookAtPlayer::new(15.0));
             g.add(15, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(1, adult_only(HurtByTarget::new()));
             t.add(3, crate::mobs::tame::OwnerHurtBy::default());
@@ -2235,6 +2253,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(6, Stroll::avoiding_water(1.0).interval(20));
             g.add(7, LookAtPlayer::new(10.0));
             g.add(8, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             true
         }
         "alexsmobs:rattlesnake" => {
@@ -2375,6 +2394,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, LookAtPlayer::new(6.0));
             g.add(8, RandomLookAround::default());
             g.add(9, ScatterFromPlayer::new(6.0, 1.3));
+            g.add(1, TargetDroppedItems::new(1.2, true, false, &[]));
             true
         }
         "alexsmobs:seal" => {
@@ -2424,6 +2444,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                     false,
                 ),
             );
+            g.add(2, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(
                 1,
@@ -2467,6 +2488,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(6, Stroll::new(1.0).interval(1400));
             g.add(7, RandomLookAround::default());
             g.add(7, LookAtPlayer::new(6.0));
+            g.add(2, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(
                 1,
@@ -2564,6 +2586,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, Stroll::new(1.0).interval(70));
             g.add(8, LookAtPlayer::new(15.0));
             g.add(8, RandomLookAround::default());
+            g.add(3, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(1, adult_only(HurtByTarget::new()));
             t.add(
@@ -2747,6 +2770,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(4, Breed::new(1.0));
             g.add(5, LookAtPlayer::new(6.0));
             g.add(6, RandomLookAround::default());
+            g.add(3, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(1, HurtByTarget::new().alert().ignoring_if(filter_62));
             t.add(
@@ -2785,6 +2809,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, Stroll::avoiding_water(1.0).interval(60));
             g.add(8, LookAtPlayer::new(25.0));
             g.add(8, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(2, HurtByTarget::new());
             t.add(3, NearestTarget::player(true).when(untamed));
@@ -2826,6 +2851,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(2, TryFindWater::default());
             g.add(3, Panic::new(1.0));
             g.add(4, Stroll::swimming(1.0, 7));
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             true
         }
         "alexsmobs:tusklin" => {
@@ -2917,6 +2943,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, Stroll::avoiding_water(1.0).interval(60));
             g.add(10, LookAtPlayer::new(10.0));
             g.add(11, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
             t.add(2, crate::mobs::tame::OwnerHurtBy::default());
             t.add(3, crate::mobs::tame::OwnerHurt::default());
@@ -3016,7 +3043,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("AIStealFromVillagers", &["raccoon"]),
     ("AITackle", &["bald_eagle"]),
     ("AITargetAnts", &["anteater"]),
-    ("AITargetItems", &["blue_jay", "crow", "seagull"]),
     ("AITargetMushrooms", &["mungus"]),
     ("AIUpsideDownWander", &["dropbear"]),
     ("AIUseFeeder", &["hummingbird"]),
@@ -3037,31 +3063,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("ChaseGoal", &["devils_hole_pupfish"]),
     ("CirclePreyGoal", &["hammerhead_shark"]),
     ("CosmicCodAIFollowLeader", &["cosmic_cod"]),
-    (
-        "CreatureAITargetItems",
-        &[
-            "anteater",
-            "capuchin_monkey",
-            "cockroach",
-            "cosmaw",
-            "elephant",
-            "gorilla",
-            "grizzly_bear",
-            "komodo_dragon",
-            "maned_wolf",
-            "mungus",
-            "platypus",
-            "raccoon",
-            "rain_frog",
-            "seal",
-            "shoebill",
-            "snow_leopard",
-            "tasmanian_devil",
-            "tiger",
-            "triops",
-            "warped_toad",
-        ],
-    ),
     ("CrowAICircleCrops", &["crow"]),
     ("DefendTrustedTargetGoal", &["rhinoceros"]),
     ("EatMossGoal", &["devils_hole_pupfish"]),
@@ -3069,7 +3070,6 @@ pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
     ("ElephantAIForageLeaves", &["elephant"]),
     ("ElephantAIVillagerRide", &["elephant"]),
     ("EndergradeAIBreakFlowers", &["endergrade"]),
-    ("EndergradeAITargetItems", &["endergrade"]),
     (
         "EntityAINearestTarget3D(LivingEntity.class)",
         &["alligator_snapping_turtle"],

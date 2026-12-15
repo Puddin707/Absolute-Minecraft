@@ -43,7 +43,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:ceratosaurus_saddle"
+        "recipes": "dawnera:ceratosaurus_saddle"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

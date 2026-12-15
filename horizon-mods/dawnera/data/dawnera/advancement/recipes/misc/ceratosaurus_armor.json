@@ -23,7 +23,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:ceratosaurus_armor"
+        "recipes": "dawnera:ceratosaurus_armor"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

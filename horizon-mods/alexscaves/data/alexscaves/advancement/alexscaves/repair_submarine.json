@@ -19,7 +19,7 @@
           "items": "minecraft:copper_ingot"
         },
         "entity": {
-          "type": "alexscaves:submarine"
+          "minecraft:entity_type": "alexscaves:submarine"
         }
       }
     }

@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:cooked_psittacosaurus_meat"
+        "recipes": "dawnera:cooked_psittacosaurus_meat"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

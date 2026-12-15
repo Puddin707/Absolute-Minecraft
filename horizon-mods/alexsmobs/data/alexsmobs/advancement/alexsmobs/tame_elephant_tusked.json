@@ -17,8 +17,8 @@
       "trigger": "minecraft:tame_animal",
       "conditions": {
         "entity": {
-          "type": "alexsmobs:elephant",
-          "nbt": "{Tusked:true}"
+          "nbt": "{Tusked:true}",
+          "minecraft:entity_type": "alexsmobs:elephant"
         }
       }
     }

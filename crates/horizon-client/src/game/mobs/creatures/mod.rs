@@ -1828,6 +1828,7 @@ impl Game<'_> {
         self.tick_sniffer_effects();
         self.piglin_pickups();
         self.sulfur_cube_pickups();
+        self.mod_dropped_item_pickups();
         self.sulfur_cube_power_priming(primable);
         laps.lap("creature_systems");
         // Hurt and death sounds of damage dealt outside the mob ticks.
@@ -1842,6 +1843,88 @@ impl Game<'_> {
         // And for the sizes the ticks changed (a pose, a baby grown, a scale).
         self.native_mob_sizes();
         Ok(())
+    }
+
+    /// 1:1 dropped-item targeting & consumption for modded mobs with `TargetDroppedItems`
+    /// (AM `CreatureAITargetItems`/`AITargetItems` and Dawn Era `GoalEatFood`).
+    fn mod_dropped_item_pickups(&mut self) {
+        for i in 0..self.mobs.len() {
+            let m = &self.mobs[i];
+            if !self.creatures.ticked.contains(&m.id)
+                || !m.ai.goals.has("TargetDroppedItems")
+            {
+                continue;
+            }
+            if !m.alive() || m.extra.sitting {
+                self.mobs[i].extra.point = None;
+                continue;
+            }
+            let reach = m
+                .bounds()
+                .inflate(horizon_core::geometry::Vec3::new(16.0, 8.0, 16.0));
+            let pos = m.position;
+            let best = self
+                .dropped
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    e.pickup_delay == 0
+                        && reach.contains(e.position)
+                        && m.ai.goals.accepts_dropped_item(
+                            &e.stack.item,
+                            self.items()
+                                .get(&e.stack.item)
+                                .is_some_and(|info| info.food.is_some()),
+                        )
+                })
+                .map(|(j, e)| (j, e.position.distance_squared(pos)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((j, _)) = best else {
+                self.mobs[i].extra.point = None;
+                continue;
+            };
+            let touch = m
+                .bounds()
+                .inflate(horizon_core::geometry::Vec3::new(1.2, 0.8, 1.2));
+            let e = &self.dropped[j];
+            let close = touch.contains(e.position);
+            self.mobs[i].extra.point = Some([e.position.x, e.position.y, e.position.z]);
+            if !close {
+                continue;
+            }
+            let thrown_by_player = e
+                .thrower
+                .is_some_and(|uuid| Some(uuid) == self.level.player_uuid);
+            let mut eaten = e.stack.clone();
+            eaten.count = 1;
+            let (taken_item, id) = (e.clone(), self.mobs[i].id);
+            self.add_pickup(
+                super::pickups::Taken::Item(Box::new(taken_item)),
+                super::pickups::Collector::Mob(id),
+            );
+            let e = &mut self.dropped[j];
+            e.stack.count -= 1;
+            if e.stack.count == 0 {
+                self.remove_dropped(j);
+            }
+            let at = self.mobs[i].center();
+            {
+                let m = &mut self.mobs[i];
+                m.extra.point = None;
+                m.health = (m.health + 2.0).min(m.attrs.max_health);
+                m.swing_hand(false, 8);
+            }
+            self.audio
+                .play("minecraft:entity.generic.eat", Some(at), 0.8, 1.0);
+            if thrown_by_player {
+                let target = self.mob_entity(&self.mobs[i]);
+                self.trigger_item_entity(
+                    "minecraft:thrown_item_picked_up_by_entity",
+                    &eaten,
+                    &target,
+                );
+            }
+        }
     }
     /// `LivingEntity.makePoofParticles` (entity event 60) about a mob's box.
     pub(super) fn death_poof(&mut self, at: [f64; 3], width: f64, height: f64) {

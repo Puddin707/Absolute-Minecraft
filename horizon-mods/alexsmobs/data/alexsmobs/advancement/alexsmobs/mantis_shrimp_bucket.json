@@ -29,7 +29,7 @@
           "type": "minecraft:entity_properties",
           "entity": "this",
           "predicate": {
-            "flags": {
+            "minecraft:flags": {
               "is_sneaking": true
             }
           }

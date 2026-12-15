@@ -33,7 +33,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "dawnera:triceratops_armor"
+        "recipes": "dawnera:triceratops_armor"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

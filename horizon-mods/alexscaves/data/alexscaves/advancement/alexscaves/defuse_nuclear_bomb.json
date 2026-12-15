@@ -19,7 +19,7 @@
           "items": "minecraft:shears"
         },
         "entity": {
-          "type": "alexscaves:nuclear_bomb"
+          "minecraft:entity_type": "alexscaves:nuclear_bomb"
         }
       }
     }

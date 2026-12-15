@@ -16,7 +16,7 @@
       "trigger": "minecraft:player_killed_entity",
       "conditions": {
         "entity": {
-          "type": "alexsmobs:skelewag"
+          "minecraft:entity_type": "alexsmobs:skelewag"
         }
       }
     },
@@ -24,7 +24,7 @@
       "trigger": "minecraft:player_hurt_entity",
       "conditions": {
         "entity": {
-          "type": "alexsmobs:skelewag"
+          "minecraft:entity_type": "alexsmobs:skelewag"
         }
       }
     },
@@ -32,7 +32,7 @@
       "trigger": "minecraft:player_interacted_with_entity",
       "conditions": {
         "entity": {
-          "type": "alexsmobs:skelewag"
+          "minecraft:entity_type": "alexsmobs:skelewag"
         }
       }
     }

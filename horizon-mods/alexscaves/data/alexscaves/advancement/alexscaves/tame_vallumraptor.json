@@ -17,7 +17,7 @@
       "trigger": "minecraft:tame_animal",
       "conditions": {
         "entity": {
-          "type": "alexscaves:vallumraptor"
+          "minecraft:entity_type": "alexscaves:vallumraptor"
         }
       }
     }
