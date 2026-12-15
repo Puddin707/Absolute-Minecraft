@@ -104,6 +104,8 @@ class _BytecodeGoals:
             c = _const(line)
             if c is not None:
                 stack.append(c)
+            elif op == "aconst_null":
+                stack.append("null")
             elif op.startswith("aload"):
                 stack.append("this" if op in ("aload_0",) or line.strip().endswith(" 0") else "local")
             elif op in ("fload", "dload", "iload") or re.match(r"[fdil]load_\d", op):
@@ -122,8 +124,25 @@ class _BytecodeGoals:
             elif op == "dup":
                 if stack:
                     stack.append(stack[-1])
+            elif op == "dup_x1":
+                if len(stack) >= 2:
+                    stack.insert(-2, stack[-1])
+            elif op == "putfield":
+                del stack[-2:]
+            elif op == "anewarray":
+                if stack:
+                    stack.pop()
+                stack.append({"arr": []})
+            elif op == "aastore":
+                val = stack.pop() if stack else "?"
+                if stack:
+                    stack.pop()  # index
+                arr = stack.pop() if stack else None
+                if isinstance(arr, dict) and "arr" in arr:
+                    arr["arr"].append(val)
             elif op in ("invokespecial", "invokevirtual", "invokestatic", "invokeinterface", "invokedynamic"):
-                m = re.search(r"// (?:Method|InterfaceMethod|InvokeDynamic) ([\w/$.\"<>#]+):(\([^)]*\)\S+)", line)
+                m = (re.search(r"// (?:Method|InterfaceMethod) ([\w/$.\"<>]+):(\([^)]*\)\S+)", line)
+                     or re.search(r"// InvokeDynamic #\d+:(\w+):(\([^)]*\)\S+)", line))
                 if not m:
                     continue
                 name, desc = m.group(1), m.group(2)
@@ -156,18 +175,27 @@ class _BytecodeGoals:
                             "cls": simple,
                             "base": self.base_goal(full) if "$" in simple else simple,
                             "anon": "$" in simple,
-                            "args": [a if isinstance(a, str) else json.dumps(a) for a in args_of(goal)],
+                            "args": [_fmt_arg(a) for a in args_of(goal)],
+                            "chain": goal.get("chain", []),
                         })
                     elif goal is not None:
                         out.append({"sel": "target" if sel == TARGET_SEL else "goal", "pri": pri,
                                     "cls": "?field", "base": "?field", "anon": False,
-                                    "args": [json.dumps(goal) if not isinstance(goal, str) else goal]})
+                                    "args": [_fmt_arg(goal)]})
+                    continue
+                if op == "invokevirtual" and name.endswith("RegistryObject.get") and n == 0:
+                    # Keep the registry constant name on the stack.
+                    continue
+                if op == "invokevirtual" and stack and isinstance(stack[-1], dict) and "goal" in stack[-1] \
+                        and not desc.endswith(")V"):
+                    # builder call on the goal itself (`setAlertOthers`): keep the goal
+                    stack[-1] = dict(stack[-1], chain=stack[-1].get("chain", []) + [name.split(".")[-1]])
                     continue
                 if op not in ("invokestatic", "invokedynamic") and stack:
                     stack.pop()
                 if not desc.endswith(")V"):
                     short = name.split("/")[-1]
-                    stack.append(f"{short}({', '.join(a if isinstance(a, str) else '?' for a in args)})")
+                    stack.append(f"{short}({', '.join(_fmt_arg(a) for a in args)})")
             elif op == "pop":
                 if stack:
                     stack.pop()
@@ -179,6 +207,14 @@ class _BytecodeGoals:
             elif op in ("return",):
                 break
         return out
+
+
+def _fmt_arg(a) -> str:
+    if isinstance(a, str):
+        return a
+    if isinstance(a, dict) and "arr" in a:
+        return "[" + ", ".join(_fmt_arg(x) for x in a["arr"]) + "]"
+    return json.dumps(a)
 
 
 def args_of(goal: dict) -> list:
@@ -270,7 +306,13 @@ def source_goals(text: str, files: dict, depth: int = 0) -> list[dict]:
         args = _split_args(body[am.end():end - 1])
         if len(args) < 2:
             continue
-        pri, expr = args[0], args[1]
+        pri, expr = args[0], args[1].strip()
+        expr = re.sub(r"^\w+\s*=\s*", "", expr)
+        while expr.startswith("(") and _balanced(expr, 0) == len(expr):
+            expr = expr[1:-1].strip()
+        if expr.startswith("(new "):
+            close = _balanced(expr, 0)
+            expr = expr[1:close - 1].strip() + expr[close:]
         nm = re.match(r"new\s+([\w.]+)\s*(?:<[^>]*>)?\s*\(", expr)
         sel = "target" if am.group(1) == "targetSelector" else "goal"
         if not nm:
@@ -285,6 +327,7 @@ def source_goals(text: str, files: dict, depth: int = 0) -> list[dict]:
             cargs.pop(0)
         out.append({"sel": sel, "pri": int(pri) if pri.isdigit() else pri, "cls": cls, "base": cls,
                     "anon": rest.startswith("{"), "args": [_num(c) for c in cargs],
+                    "chain": re.findall(r"\.(\w+)\(", rest) if not rest.startswith("{") else [],
                     "anon_body": rest[:600] if rest.startswith("{") else ""})
     return out
 
@@ -323,13 +366,13 @@ def get_goals(ns: str) -> dict | None:
     if cache.is_file():
         try:
             d = json.loads(cache.read_text("utf-8"))
-            if d.get("_stamp") == stamp and d.get("_v") == 1:
+            if d.get("_stamp") == stamp and d.get("_v") == 4:
                 return d["goals"]
         except Exception:
             pass
     goals = extract(ns)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"_stamp": stamp, "_v": 1, "goals": goals}, indent=1), "utf-8")
+    cache.write_text(json.dumps({"_stamp": stamp, "_v": 4, "goals": goals}, indent=1), "utf-8")
     return goals
 
 

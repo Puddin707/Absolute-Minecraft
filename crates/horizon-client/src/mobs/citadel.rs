@@ -11,8 +11,12 @@ use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_6, PI};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+#[path = "citadel/alexscaves_ai.rs"]
+pub mod alexscaves_ai;
 #[path = "citadel/alexscaves_models.rs"]
 pub mod alexscaves_models;
+#[path = "citadel/alexsmobs_ai.rs"]
+pub mod alexsmobs_ai;
 #[path = "citadel/astemir.rs"]
 pub mod astemir;
 #[path = "citadel/dawnera_ai.rs"]
@@ -639,6 +643,10 @@ pub fn apply_species_facts(
             | "alexsmobs:seal"
             | "alexsmobs:terrapin"
             | "alexsmobs:mudskipper"
+            | "alexsmobs:banana_slug"
+            | "alexsmobs:cosmic_cod"
+            | "alexsmobs:laviathan"
+            | "alexsmobs:warped_toad"
             | "alexscaves:lanternfish"
             | "alexscaves:radgill"
             | "alexscaves:sweetish_fish"
@@ -650,6 +658,8 @@ pub fn apply_species_facts(
             | "alexscaves:deep_one_knight"
             | "alexscaves:deep_one_mage"
             | "alexscaves:mine_guardian"
+            | "alexscaves:trilocaris"
+            | "alexscaves:tremorzilla"
             | "dawnera:aegirocassis"
             | "dawnera:alligator_gar"
             | "dawnera:coelacanth"
@@ -664,10 +674,11 @@ pub fn apply_species_facts(
         flags.breathes_water = true;
         *water_slowdown = 0.9;
     }
+    // `WaterAnimal` subclasses that lose air out of water (orcas, cachalot whales and mimic
+    // octopuses extend `Animal`/`TamableAnimal` in Java and breathe air).
     let needs_water = matches!(
         id,
-        "alexsmobs:cachalot_whale"
-            | "alexsmobs:orca"
+        "alexsmobs:blobfish"
             | "alexsmobs:frilled_shark"
             | "alexsmobs:hammerhead_shark"
             | "alexsmobs:catfish"
@@ -675,7 +686,8 @@ pub fn apply_species_facts(
             | "alexsmobs:devils_hole_pupfish"
             | "alexsmobs:flying_fish"
             | "alexsmobs:giant_squid"
-            | "alexsmobs:mimic_octopus"
+            | "alexsmobs:sea_bear"
+            | "alexsmobs:stradpole"
             | "alexsmobs:triops"
             | "alexscaves:lanternfish"
             | "alexscaves:radgill"
@@ -684,6 +696,7 @@ pub fn apply_species_facts(
             | "alexscaves:sea_pig"
             | "alexscaves:gossamer_worm"
             | "alexscaves:hullbreaker"
+            | "alexscaves:trilocaris"
             | "dawnera:aegirocassis"
             | "dawnera:alligator_gar"
             | "dawnera:coelacanth"
@@ -696,17 +709,17 @@ pub fn apply_species_facts(
     if needs_water {
         flags.needs_water = true;
     }
+    // 1:1 `getMobType() == MobType.UNDEAD` read from Java source / jar bytecode.
     let undead = matches!(
         id,
         "alexsmobs:skelewag"
             | "alexsmobs:bone_serpent"
             | "alexsmobs:soul_vulture"
-            | "alexsmobs:underminer"
-            | "alexscaves:underzealot"
-            | "alexscaves:watcher"
-            | "alexscaves:forsaken"
-            | "alexscaves:corrodent"
-            | "alexscaves:vesper"
+            | "alexsmobs:murmur"
+            | "alexsmobs:murmur_head"
+            | "alexscaves:brainiac"
+            | "alexscaves:luxtructosaurus"
+            | "alexscaves:raycat"
     );
     if undead {
         flags.undead = true;
@@ -5324,232 +5337,26 @@ pub fn register_goals(m: &mut Mob) {
             t.add(2, super::tame::OwnerHurt::default());
             t.add(3, HurtByTarget::new().alert());
         }
-        _ if m.kind.id.starts_with("alexscaves:") => register_goals_alexscaves(m),
+        _ if m.kind.id.starts_with("alexscaves:") => {
+            let full_id = m.kind.id.clone();
+            if !alexscaves_ai::register_from_java(&full_id, m) {
+                m.ai.nav.can_float = false;
+            }
+        }
         _ if m.kind.id.starts_with("dawnera:") => register_goals_dawnera(m),
         _ if m.kind.id.starts_with("relics:") => {
             m.ai.nav.can_float = false;
         }
-        _ if pack2_geo::is_pack2_citadel_type(&m.kind.id) => register_goals_pack2(m),
-        _ if pack3_models::is_pack3_citadel_type(&m.kind.id) => register_goals_pack3(m),
+        _ if pack2_geo::is_pack2_citadel_type(&m.kind.id)
+            || pack3_models::is_pack3_citadel_type(&m.kind.id) =>
+        {
+            let full_id = m.kind.id.clone();
+            if !alexsmobs_ai::register_from_java(&full_id, m) {
+                m.ai.nav.can_float = false;
+            }
+        }
         _ => pack1_ai::register_goals_pack1(m),
     }
-}
-
-fn register_goals_pack2(m: &mut Mob) {
-    use super::goals::{
-        Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, RandomLookAround,
-        Stroll,
-    };
-    let g = &mut m.ai.goals;
-    let t = &mut m.ai.targets;
-    let id = m.kind.id.strip_prefix("alexsmobs:").unwrap_or("");
-    let is_aquatic = matches!(
-        id,
-        "cachalot_whale" | "orca" | "frilled_shark" | "skelewag" | "sea_bear"
-    );
-    if is_aquatic {
-        m.ai.nav.can_float = false;
-        m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
-        m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
-            max_turn_x: 85.0,
-            max_turn_y: 10.0,
-            in_water: 0.02,
-            outside: 0.1,
-            gravity: true,
-        };
-        g.add(4, Stroll::swimming(1.0, 40));
-        g.add(6, RandomLookAround::default());
-        if matches!(id, "frilled_shark" | "skelewag" | "sea_bear") {
-            g.add(2, MeleeAttack::new(1.25, true));
-            t.add(1, HurtByTarget::new().alert());
-            t.add(2, NearestTarget::player(true));
-        } else {
-            g.add(2, MeleeAttack::new(1.15, true));
-            t.add(1, HurtByTarget::new().alert());
-        }
-        return;
-    }
-    m.ai.nav.can_float = true;
-    g.add(0, Float);
-    let is_hostile = matches!(
-        id,
-        "enderiophage" | "farseer" | "froststalker" | "guster" | "straddler" | "warped_mosco"
-    );
-    let is_neutral = matches!(
-        id,
-        "anteater"
-            | "bison"
-            | "bunfungus"
-            | "capuchin_monkey"
-            | "crocodile"
-            | "elephant"
-            | "emu"
-            | "gelada_monkey"
-            | "gorilla"
-            | "kangaroo"
-            | "moose"
-            | "rhinoceros"
-            | "snow_leopard"
-            | "tasmanian_devil"
-            | "tiger"
-            | "tusklin"
-            | "warped_toad"
-    );
-    if is_hostile {
-        g.add(2, MeleeAttack::new(1.25, true));
-        t.add(1, HurtByTarget::new().alert());
-        t.add(2, NearestTarget::player(true));
-    } else if is_neutral {
-        g.add(2, MeleeAttack::new(1.15, true));
-        t.add(1, HurtByTarget::new().alert());
-    } else {
-        g.add(1, Panic::new(1.25));
-    }
-    g.add(5, Stroll::avoiding_water(1.0));
-    g.add(6, LookAtPlayer::new(8.0));
-    g.add(7, RandomLookAround::default());
-}
-
-fn register_goals_alexscaves(m: &mut Mob) {
-    use super::goals::{
-        Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, RandomLookAround,
-        Stroll,
-    };
-    let g = &mut m.ai.goals;
-    let t = &mut m.ai.targets;
-    let id = m.kind.id.strip_prefix("alexscaves:").unwrap_or("");
-    let is_stationary_or_proj = matches!(
-        id,
-        "beholder_eye"
-            | "boat"
-            | "boundroid_winch"
-            | "burrowing_arrow"
-            | "candy_cane_hook"
-            | "chest_boat"
-            | "cinder_brick"
-            | "crushed_block"
-            | "dark_arrow"
-            | "desolate_dagger"
-            | "dinosaur_spirit"
-            | "extinction_spear"
-            | "falling_frostmint"
-            | "falling_guano"
-            | "falling_tree_block"
-            | "floater"
-            | "frostmint_spear"
-            | "guano"
-            | "gumball"
-            | "ink_bomb"
-            | "limestone_spear"
-            | "magnetic_weapon"
-            | "melted_caramel"
-            | "mine_guardian_anchor"
-            | "moving_metal_block"
-            | "nuclear_bomb"
-            | "nuclear_explosion"
-            | "quarry_smasher"
-            | "seeking_arrow"
-            | "soda_bottle_rocket"
-            | "spinning_peppermint"
-            | "submarine"
-            | "sugar_staff_hex"
-            | "tephra"
-            | "thrown_waste_drum"
-            | "water_bolt"
-            | "wave"
-    );
-    if is_stationary_or_proj {
-        m.ai.nav.can_float = false;
-        return;
-    }
-    let is_aquatic = matches!(
-        id,
-        "lanternfish"
-            | "radgill"
-            | "sweetish_fish"
-            | "tripodfish"
-            | "sea_pig"
-            | "gossamer_worm"
-            | "hullbreaker"
-            | "deep_one"
-            | "deep_one_knight"
-            | "deep_one_mage"
-            | "mine_guardian"
-    );
-    if is_aquatic {
-        m.ai.nav.can_float = false;
-        m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
-        m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
-            max_turn_x: 85.0,
-            max_turn_y: 10.0,
-            in_water: 0.02,
-            outside: 0.1,
-            gravity: true,
-        };
-        g.add(4, Stroll::swimming(1.0, 40));
-        g.add(6, RandomLookAround::default());
-        if matches!(
-            id,
-            "hullbreaker" | "deep_one_knight" | "deep_one_mage" | "mine_guardian"
-        ) {
-            g.add(2, MeleeAttack::new(1.25, true));
-            t.add(1, HurtByTarget::new().alert());
-            t.add(2, NearestTarget::player(true));
-        } else if id == "deep_one" {
-            g.add(2, MeleeAttack::new(1.15, true));
-            t.add(1, HurtByTarget::new().alert());
-        }
-        return;
-    }
-
-    m.ai.nav.can_float = true;
-    g.add(0, Float);
-    let is_hostile = matches!(
-        id,
-        "brainiac"
-            | "caniac"
-            | "corrodent"
-            | "forsaken"
-            | "gammaroach"
-            | "gingerbread_man"
-            | "gumbeeper"
-            | "gummy_bear"
-            | "gum_worm"
-            | "gum_worm_segment"
-            | "licowitch"
-            | "nucleeper"
-            | "teletor"
-            | "underzealot"
-            | "vesper"
-            | "watcher"
-    );
-    let is_neutral = matches!(
-        id,
-        "atlatitan"
-            | "boundroid"
-            | "candicorn"
-            | "ferrouslime"
-            | "grottoceratops"
-            | "luxtructosaurus"
-            | "magnetron"
-            | "relicheirus"
-            | "tremorsaurus"
-            | "tremorzilla"
-            | "vallumraptor"
-    );
-    if is_hostile {
-        g.add(2, MeleeAttack::new(1.2, true));
-        t.add(1, HurtByTarget::new().alert());
-        t.add(2, NearestTarget::player(true));
-    } else if is_neutral {
-        g.add(2, MeleeAttack::new(1.15, true));
-        t.add(1, HurtByTarget::new().alert());
-    } else {
-        g.add(1, Panic::new(1.25));
-    }
-    g.add(5, Stroll::avoiding_water(1.0));
-    g.add(6, LookAtPlayer::new(8.0));
-    g.add(7, RandomLookAround::default());
 }
 
 fn register_goals_dawnera(m: &mut Mob) {
@@ -5588,109 +5395,6 @@ fn register_goals_dawnera(m: &mut Mob) {
         m.ai.goals.add(1, CitadelSit);
     }
     dawnera_ai::register_from_config(&full_id, m);
-}
-
-fn register_goals_pack3(m: &mut Mob) {
-    use super::goals::{
-        Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Panic, RandomLookAround,
-        Stroll,
-    };
-    let g = &mut m.ai.goals;
-    let t = &mut m.ai.targets;
-    let id = m.kind.id.strip_prefix("alexsmobs:").unwrap_or("");
-    let is_proj = matches!(
-        id,
-        "cachalot_echo"
-            | "cockroach_egg"
-            | "emu_egg"
-            | "enderiophage_rocket"
-            | "fart"
-            | "gust"
-            | "hemolymph"
-            | "ice_shard"
-            | "mud_ball"
-            | "pollen_ball"
-            | "sand_shot"
-            | "shark_tooth_arrow"
-            | "squid_grapple"
-            | "straddleboard"
-            | "tendon_segment"
-            | "tossed_item"
-            | "vine_lasso"
-            | "void_portal"
-            | "void_worm_shot"
-    );
-    if is_proj {
-        m.ai.nav.can_float = false;
-        return;
-    }
-    let is_aquatic = matches!(
-        id,
-        "catfish"
-            | "comb_jelly"
-            | "cosmic_cod"
-            | "devils_hole_pupfish"
-            | "flying_fish"
-            | "giant_squid"
-            | "hammerhead_shark"
-            | "lobster"
-            | "mimic_octopus"
-            | "stradpole"
-            | "triops"
-    );
-    if is_aquatic {
-        m.ai.nav.can_float = false;
-        m.ai.nav.kind = super::nav::NavKind::Water { breach: false };
-        m.ai.mov.kind = super::control::MoveKind::SmoothSwimming {
-            max_turn_x: 85.0,
-            max_turn_y: 10.0,
-            in_water: 0.02,
-            outside: 0.1,
-            gravity: true,
-        };
-        g.add(4, Stroll::swimming(1.0, 40));
-        g.add(6, RandomLookAround::default());
-        if matches!(id, "hammerhead_shark" | "giant_squid") {
-            g.add(2, MeleeAttack::new(1.2, true));
-            t.add(1, HurtByTarget::new().alert());
-        }
-        return;
-    }
-    m.ai.nav.can_float = true;
-    g.add(0, Float);
-    if matches!(
-        id,
-        "murmur"
-            | "murmur_head"
-            | "skreecher"
-            | "mimicube"
-            | "dropbear"
-            | "bone_serpent"
-            | "void_worm"
-            | "centipede_head"
-    ) {
-        g.add(2, MeleeAttack::new(1.2, true));
-        t.add(1, HurtByTarget::new().alert());
-        t.add(2, NearestTarget::player(true));
-    } else if matches!(
-        id,
-        "alligator_snapping_turtle"
-            | "anaconda"
-            | "caiman"
-            | "komodo_dragon"
-            | "mantis_shrimp"
-            | "rocky_roller"
-            | "tarantula_hawk"
-            | "cosmaw"
-    ) {
-        g.add(2, MeleeAttack::new(1.15, true));
-        t.add(1, HurtByTarget::new().alert());
-    } else {
-        g.add(1, Panic::new(1.25));
-    }
-    g.add(5, Stroll::avoiding_water(1.0));
-    g.add(6, LookAtPlayer::new(8.0));
-    g.add(7, RandomLookAround::default());
 }
 
 /// Per-tick physics/AI hook for Alex's Mobs creatures (skips vanilla template ai_step).

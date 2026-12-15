@@ -206,7 +206,8 @@ impl Game<'_> {
                 );
                 let mut victims = Vec::new();
                 for (i, m) in self.mobs.iter().enumerate() {
-                    if !m.alive() || m.removed {
+                    // `NuclearExplosionEntity`: Tremorzilla is immune to nuclear blast damage.
+                    if !m.alive() || m.removed || m.kind.id == "alexscaves:tremorzilla" {
                         continue;
                     }
                     let d2 = (m.position.x - at[0]).powi(2)
@@ -219,6 +220,43 @@ impl Game<'_> {
                 let src = self.attack_source(at);
                 for (idx, falloff) in victims {
                     let _ = self.hurt_by_player(idx, (42.0 * falloff).max(6.0), src);
+                }
+                // `NuclearExplosionEntity` -> `TremorzillaEggBlock.spawnDinosaurs`: hatch any
+                // `alexscaves:tremorzilla_egg` within the nuclear blast.
+                let mut hatched_eggs = Vec::new();
+                if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+                    let r_egg = (radius as i32).clamp(4, 12);
+                    for dx in -r_egg..=r_egg {
+                        for dy in -4..=6 {
+                            for dz in -r_egg..=r_egg {
+                                let bp = horizon_core::position::BlockPos::new(
+                                    pos[0] + dx,
+                                    pos[1] + dy,
+                                    pos[2] + dz,
+                                );
+                                let st = self.world.block(bp.x, bp.y, bp.z);
+                                if self.res.facts().get(st).name.as_ref()
+                                    == "alexscaves:tremorzilla_egg"
+                                {
+                                    hatched_eggs.push(bp);
+                                }
+                            }
+                        }
+                    }
+                    if !hatched_eggs.is_empty() {
+                        self.with_level(|b, level, ticks| {
+                            for &bp in &hatched_eggs {
+                                b.set_block(level, ticks, bp, air, 3);
+                            }
+                        });
+                    }
+                }
+                for bp in hatched_eggs {
+                    let _ = self.spawn_alexs_mob_at(
+                        "alexscaves:tremorzilla",
+                        Vec3::new(bp.x as f64 + 0.5, bp.y as f64 + 0.2, bp.z as f64 + 0.5),
+                        true,
+                    );
                 }
                 if !self.creative
                     && let Some(p) = self.player.as_ref()
@@ -586,6 +624,21 @@ impl Game<'_> {
                 true
             }
             "alexscaves:confection_oven" => {
+                // `ConfectionOvenBlockEntity`: baking gingerbread dough spawns a Gingerbread Man.
+                if item_id == "alexscaves:gingerbread_dough_block" {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    let _ = self.spawn_alexs_mob_at(
+                        "alexscaves:gingerbread_man",
+                        Vec3::new(at[0], at[1] + 0.7, at[2]),
+                        false,
+                    );
+                    self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 14);
+                    self.emit_sound("minecraft:block.furnace.fire_crackle", at, 0.9, 1.15);
+                    self.swing_arm();
+                    return true;
+                }
                 let baked = match item_id {
                     "minecraft:wheat" | "minecraft:sugar" => Some(("minecraft:cookie", 4)),
                     "minecraft:cocoa_beans" | "alexscaves:gingerbread_crumbs" => {

@@ -179,10 +179,27 @@ def super_class(cp: str, cls: str) -> str | None:
     return m.group(1) if m else None
 
 
-def bytecode_entity_facts(cp: str, cls: str, ns: str):
-    attrs, sounds = {}, {}
+def bytecode_eye_height(cp: str, cls: str, height: float) -> float | None:
+    """Exact adult standing eye height from `getStandingEyeHeight` (`m_6431_`), or None if default."""
+    text = javap(cp, cls)
+    for sig, body in split_methods(text).items():
+        if "m_6431_(" not in sig:
+            continue
+        fls = [floats_in(l) for l in body.splitlines()]
+        fls = [x for x in fls if x is not None]
+        if not fls:
+            return None
+        val = fls[-1]
+        if "f_20378_" in body or "m_20206_" in body:
+            return round(height * val, 4)
+        return round(val, 4)
+    return None
+
+
+def bytecode_entity_facts(cp: str, cls: str, ns: str, height: float = 1.0):
+    attrs, sounds, eye = {}, {}, None
     c = cls
-    for _ in range(4):  # walk the mod's own class hierarchy, nearest override wins
+    for _ in range(5):  # walk the mod's own class hierarchy, nearest override wins
         if not c or not c.startswith(cls.split(".")[0]):
             break
         a = bytecode_attrs(cp, c)
@@ -191,8 +208,10 @@ def bytecode_entity_facts(cp: str, cls: str, ns: str):
         s = bytecode_sounds(cp, c, ns)
         for k, v in s.items():
             sounds.setdefault(k, v)
+        if eye is None:
+            eye = bytecode_eye_height(cp, c, height)
         c = super_class(cp, c)
-    return attrs, sounds
+    return attrs, sounds, eye
 
 
 def extract_alexscaves():
@@ -224,8 +243,11 @@ def extract_alexscaves():
         out[name] = {"width": sized[0], "height": sized[1], "fire_immune": fire, "class": cls}
     for name, fact in out.items():
         if fact["class"]:
-            a, s = bytecode_entity_facts(cp, fact["class"], "alexscaves")
+            a, s, eye = bytecode_entity_facts(cp, fact["class"], "alexscaves", fact["height"])
             fact["attributes"], fact["sounds"] = a, s
+            fact["eye_height"] = eye if eye is not None else round(fact["height"] * 0.85, 4)
+        else:
+            fact["eye_height"] = round(fact["height"] * 0.85, 4)
     return out
 
 
@@ -257,8 +279,11 @@ def extract_dawnera():
     cfg_dir = Path(cp) / "data/dawnera/configs/mobs"
     for name, fact in out.items():
         if fact.get("class"):
-            a, s = bytecode_entity_facts(cp, fact["class"], "dawnera")
+            a, s, eye = bytecode_entity_facts(cp, fact["class"], "dawnera", fact["height"])
             fact["attributes"], fact["sounds"] = a, s
+            fact["eye_height"] = eye if eye is not None else round(fact["height"] * 0.85, 4)
+        else:
+            fact["eye_height"] = round(fact["height"] * 0.85, 4)
         cfg = cfg_dir / f"{name}.json"
         if cfg.is_file():
             c = json.loads(cfg.read_text("utf-8"))
@@ -289,10 +314,10 @@ def extract_alexsmobs():
                      "fire_immune": ".fireImmune()" in chain, "class": cls, "category": cat}
     files = {p.stem: p for p in (src / "entity").rglob("*.java")}
 
-    def facts_for(cls, depth=0):
+    def facts_for(cls, height, depth=0):
         p = files.get(cls)
         if not p or depth > 3:
-            return {}, {}
+            return {}, {}, None
         t = p.read_text("utf-8", errors="replace")
         attrs = {}
         for am in re.finditer(r"\.add\(Attributes\.(\w+),\s*([-\d.]+)D?\)", t):
@@ -306,17 +331,34 @@ def extract_alexsmobs():
                 if cands:
                     sounds[slot] = pick_default_sound(cands)
                     sounds[slot + "_candidates"] = cands
+        eye = None
+        em = re.search(r"float\s+getStandingEyeHeight\s*\([^)]*\)\s*\{([^}]+)\}", t)
+        if em:
+            eb = em.group(1)
+            if ":" in eb:
+                eb = eb.split(":")[-1]
+            fm = re.search(r"height\s*\*\s*([\d.]+)[fF]?", eb)
+            if fm:
+                eye = round(height * float(fm.group(1)), 4)
+            else:
+                nm = re.search(r"([\d.]+)[fF]?", eb)
+                if nm:
+                    eye = round(float(nm.group(1)), 4)
         parent = re.search(r"class\s+\w+(?:<[^>]*>)?\s+extends\s+(\w+)", t)
         if parent and parent.group(1) in files:
-            pa, ps = facts_for(parent.group(1), depth + 1)
+            pa, ps, pe = facts_for(parent.group(1), height, depth + 1)
             for k, v in pa.items():
                 attrs.setdefault(k, v)
             for k, v in ps.items():
                 sounds.setdefault(k, v)
-        return attrs, sounds
+            if eye is None:
+                eye = pe
+        return attrs, sounds, eye
 
     for name, fact in out.items():
-        fact["attributes"], fact["sounds"] = facts_for(fact["class"])
+        a, s, eye = facts_for(fact["class"], fact["height"])
+        fact["attributes"], fact["sounds"] = a, s
+        fact["eye_height"] = eye if eye is not None else round(fact["height"] * 0.85, 4)
     return out
 
 
@@ -340,27 +382,74 @@ def get_entity_facts(ns: str) -> dict | None:
     if cache.is_file():
         try:
             data = json.loads(cache.read_text("utf-8"))
-            if data.get("_stamp") == stamp:
+            if data.get("_stamp") == stamp and data.get("_v") == 2:
                 return data["facts"]
         except Exception:
             pass
     facts = spec[1]()
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"_stamp": stamp, "facts": facts}), "utf-8")
+    cache.write_text(json.dumps({"_stamp": stamp, "_v": 2, "facts": facts}), "utf-8")
     return facts
 
 
+def write_java_entity_facts_rs(data: dict[str, dict]) -> Path:
+    """Emit `crates/horizon-client/src/mobs/citadel/java_entity_facts.rs` with 1:1 width/height/eye/fire."""
+    dims_rows, fire_rows = [], []
+    for ns in ("alexscaves", "alexsmobs", "dawnera"):
+        for name, fact in sorted((data.get(ns) or {}).items()):
+            eid = f"{ns}:{name}"
+            w, h = float(fact["width"]), float(fact["height"])
+            eye = float(fact.get("eye_height", round(h * 0.85, 4)))
+            dims_rows.append(f'        "{eid}" => ({w!r}, {h!r}, {eye!r}),')
+            if fact.get("fire_immune"):
+                fire_rows.append(f'            "{eid}"')
+    lines = [
+        "//! GENERATED by Mod Port Studio (`tools/studio/java_facts.py`) directly from the original",
+        "//! Java mod jars/sources (`EntityType.Builder.sized`, `getStandingEyeHeight`, `fireImmune`).",
+        "//! Do not hand-edit.",
+        "",
+        "/// Adult `(width, height, eye_height)` from the original Java mod registry & overrides.",
+        "pub fn java_dimensions(id: &str) -> Option<(f64, f64, f64)> {",
+        "    Some(match id {",
+        *dims_rows,
+        "        _ => return None,",
+        "    })",
+        "}",
+        "",
+        "/// `EntityType.Builder.fireImmune()` from the original Java mod registry.",
+        "pub fn java_fire_immune(id: &str) -> bool {",
+        "    matches!(",
+        "        id,",
+        "        " + "\n            | ".join(fire_rows),
+        "    )",
+        "}",
+        "",
+    ]
+    text = "\n".join(lines)
+    try:
+        r = subprocess.run(["rustfmt", "--edition", "2024", "--emit", "stdout"],
+                           input=text, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        if r.returncode == 0 and r.stdout.strip():
+            text = r.stdout
+    except Exception:
+        pass
+    out = ROOT / "crates/horizon-client/src/mobs/citadel/java_entity_facts.rs"
+    out.write_text(text, "utf-8", newline="\n")
+    return out
+
+
 if __name__ == "__main__":
-    data = {"alexscaves": extract_alexscaves(), "alexsmobs": extract_alexsmobs(), "dawnera": extract_dawnera()}
+    data = {ns: get_entity_facts(ns) for ns in ("alexscaves", "alexsmobs", "dawnera")}
     out = ROOT / ".local" / "studio-cache" / "java_facts_all.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, indent=1, sort_keys=True), "utf-8")
+    rs_out = write_java_entity_facts_rs(data)
+    print(f"wrote {rs_out}")
     for ns, d in data.items():
+        if not d:
+            continue
         n = len(d)
         na = sum(1 for v in d.values() if v.get("attributes"))
         ns_ = sum(1 for v in d.values() if v.get("sounds"))
-        nc = sum(1 for v in d.values() if v.get("class"))
-        print(f"{ns:11s}: entities={n:3d} class={nc:3d} with_attrs={na:3d} with_sounds={ns_:3d}")
-    for ns in data:
-        for k in list(data[ns])[:3]:
-            print(ns, k, json.dumps(data[ns][k]))
+        ne = sum(1 for v in d.values() if abs(v.get("eye_height", 0) - round(v["height"] * 0.85, 4)) > 1e-3)
+        print(f"{ns:11s}: entities={n:3d} with_attrs={na:3d} with_sounds={ns_:3d} custom_eye={ne:2d}")

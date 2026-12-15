@@ -447,9 +447,6 @@ impl Game<'_> {
                                 "minecraft:mob_attack",
                                 Some(("darkness", 80)),
                             ));
-                        } else if phase % 210 == 0 {
-                            summons
-                                .push(("alexscaves:vesper", Vec3::new(mp[0], mp[1] + 1.5, mp[2])));
                         }
                     }
                 }
@@ -651,6 +648,52 @@ impl Game<'_> {
                 self.potions
                     .effects
                     .add(horizon_client::effects::EffectInstance::new(ename, dur, 0));
+            }
+        }
+        // Faithful `UnderzealotSacrificeGoal` / `VesperEntity` & `GloomothEntity` sacrifice:
+        // when an Underzealot finishes a ritual near a Vesper -> Forsaken (`forsaken_spawn`),
+        // or near a Gloomoth -> Watcher (`watcher_spawn`).
+        if gt % 80 == 0 {
+            let mut zealot_pos = Vec::new();
+            for m in &self.mobs {
+                if m.alive() && !m.removed && m.kind.id == "alexscaves:underzealot" {
+                    zealot_pos.push(m.position);
+                }
+            }
+            if !zealot_pos.is_empty() {
+                let mut converted: Option<(usize, &'static str, &'static str, Vec3)> = None;
+                for (i, m) in self.mobs.iter().enumerate() {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    let target = match m.kind.id.as_str() {
+                        "alexscaves:vesper" => {
+                            Some(("alexscaves:forsaken", "alexscaves:forsaken_spawn"))
+                        }
+                        "alexscaves:gloomoth" => {
+                            Some(("alexscaves:watcher", "alexscaves:watcher_spawn"))
+                        }
+                        _ => None,
+                    };
+                    if let Some((into, snd)) = target
+                        && zealot_pos.iter().any(|zp| {
+                            (zp.x - m.position.x).powi(2)
+                                + (zp.y - m.position.y).powi(2)
+                                + (zp.z - m.position.z).powi(2)
+                                <= 25.0
+                        })
+                    {
+                        converted = Some((i, into, snd, m.position));
+                        break;
+                    }
+                }
+                if let Some((idx, into, snd, cpos)) = converted {
+                    self.mobs[idx].removed = true;
+                    let _ = self.spawn_alexs_mob_at(into, cpos, false);
+                    let arr = [cpos.x, cpos.y, cpos.z];
+                    self.spawn_mob_particles(ParticleType::Smoke, arr, 1.0, 24);
+                    self.emit_sound(snd, arr, 2.0, 1.0);
+                }
             }
         }
         for (mob_id, pos) in summons {

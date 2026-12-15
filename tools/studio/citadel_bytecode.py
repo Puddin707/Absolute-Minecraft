@@ -262,11 +262,53 @@ def emit_rust(roots, ind=4, spec="AcPartSpec", boxt="AcBox"):
     return out
 
 
+def _parse_rust_parts(slice_text: str, spec: str, boxt: str, parent=None, out=None):
+    """Parse `AcPartSpec` / `AmPartSpec` tree into canonical dicts (whitespace/rustfmt-independent)."""
+    if out is None:
+        out = []
+    idx = 0
+    while True:
+        m = re.search(rf"{spec}\s*\{{", slice_text[idx:])
+        if not m:
+            break
+        start = idx + m.end() - 1
+        depth, i = 0, start
+        while i < len(slice_text):
+            if slice_text[i] == "{":
+                depth += 1
+            elif slice_text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        body = slice_text[start + 1:i]
+        idx = i + 1
+        nm = re.search(r'name:\s*"([^"]*)"', body).group(1)
+        piv = tuple(round(float(x), 3) for x in re.search(r"pivot:\s*\[([^\]]+)\]", body).group(1).split(","))
+        rot = tuple(round(float(x), 3) for x in re.search(r"rot:\s*\[([^\]]+)\]", body).group(1).split(","))
+        ch_pos = body.find("children:")
+        boxes_seg = body[:ch_pos] if ch_pos != -1 else body
+        boxes = []
+        for xm in re.finditer(rf"{boxt}\s*\{{([^}}]+)\}}", boxes_seg):
+            xb = xm.group(1)
+            u = round(float(re.search(r"\bu:\s*([^,\s]+)", xb).group(1)), 3)
+            v = round(float(re.search(r"\bv:\s*([^,\s]+)", xb).group(1)), 3)
+            pos = tuple(round(float(x), 3) for x in re.search(r"pos:\s*\[([^\]]+)\]", xb).group(1).split(","))
+            sz = tuple(round(float(x), 3) for x in re.search(r"size:\s*\[([^\]]+)\]", xb).group(1).split(","))
+            inf = round(float(re.search(r"inflate:\s*([^,\s]+)", xb).group(1)), 3)
+            mir = re.search(r"mirror:\s*(true|false)", xb).group(1) == "true"
+            boxes.append((u, v, pos, sz, inf, mir))
+        out.append((nm, parent, piv, rot, tuple(boxes)))
+        if ch_pos != -1:
+            _parse_rust_parts(body[ch_pos:], spec, boxt, nm, out)
+    return out
+
+
 def model_parity(cp: str, model_pkg: str, model_dir: Path, rs_text: str, spec="AcPartSpec", boxt="AcBox", cache: Path | None = None) -> list[str]:
     """Names of generated Rust model specs whose bones/pivots/rotations/cubes differ from the
     constructor bytecode of the original model class (cached by Rust text hash)."""
     import hashlib, json
-    key = hashlib.sha1(rs_text.encode("utf-8")).hexdigest()
+    key = hashlib.sha1((rs_text + "|v2").encode("utf-8")).hexdigest()
     if cache and cache.is_file():
         try:
             d = json.loads(cache.read_text("utf-8"))
@@ -277,12 +319,19 @@ def model_parity(cp: str, model_pkg: str, model_dir: Path, rs_text: str, spec="A
     classes = {p.stem.lower(): p.stem for p in model_dir.glob("*Model*.class")}
     bad = []
 
-    def sig(block):
-        nums = sorted(round(float(n), 3) for n in re.findall(r"-?\d+\.?\d*(?:e-?\d+)?", block))
-        return nums, sorted(re.findall(r'name: "([^"]*)"', block)), [len(x) for x in re.findall(rf"\n( *){spec}", block)]
-
-    for m in re.finditer(rf"static (MODEL_[A-Z0-9_]+): &\[{spec}\] = &\[(.*?)\n\];", rs_text, re.S):
+    for m in re.finditer(rf"static\s+(MODEL_[A-Z0-9_]+)\s*:\s*&\[{spec}\]\s*=\s*&\[", rs_text):
         name = m.group(1)
+        start = m.end() - 1
+        depth, i = 0, start
+        while i < len(rs_text):
+            if rs_text[i] == "[":
+                depth += 1
+            elif rs_text[i] == "]":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        block = rs_text[start + 1:i]
         cls = classes.get(name[6:].replace("_", "").lower())
         if not cls:
             continue
@@ -292,8 +341,8 @@ def model_parity(cp: str, model_pkg: str, model_dir: Path, rs_text: str, spec="A
             continue
         if not roots:
             continue
-        new = "\n" + "\n".join(emit_rust(roots, 4, spec, boxt))
-        if sig(m.group(2)) != sig(new):
+        new_block = "\n".join(emit_rust(roots, 4, spec, boxt))
+        if sorted(_parse_rust_parts(block, spec, boxt)) != sorted(_parse_rust_parts(new_block, spec, boxt)):
             bad.append(name)
     if cache:
         cache.parent.mkdir(parents=True, exist_ok=True)

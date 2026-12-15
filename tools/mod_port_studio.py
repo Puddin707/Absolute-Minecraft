@@ -5582,15 +5582,18 @@ def scan_mod_paths(
                     if js and hs.get(slot) != js:
                         sound_bad.append(f"{name}.{slot}: java={js} horizon={hs.get(slot)}")
                 eid = f"{ns}:{name}"
-                m = re.search(rf'"{re.escape(eid)}" => \(([\d.]+), ([\d.]+),', facts_txt)
-                if not m or abs(float(m.group(1)) - fact["width"]) > 1e-6 or abs(float(m.group(2)) - fact["height"]) > 1e-6:
-                    dim_bad.append(f"{eid}: java sized({fact['width']}, {fact['height']})")
+                m = re.search(rf'"{re.escape(eid)}" => \(([\d.]+), ([\d.]+), ([\d.]+)\)', facts_txt)
+                j_eye = float(fact.get("eye_height", round(fact["height"] * 0.85, 4)))
+                if (not m or abs(float(m.group(1)) - fact["width"]) > 1e-6
+                        or abs(float(m.group(2)) - fact["height"]) > 1e-6
+                        or abs(float(m.group(3)) - j_eye) > 1e-3):
+                    dim_bad.append(f"{eid}: java sized({fact['width']}, {fact['height']}, eye={j_eye})")
                 if fact.get("fire_immune") and f'"{eid}"' not in facts_txt.split("java_fire_immune", 1)[-1]:
                     fire_bad.append(eid)
             for cid, bad, title, java_desc in (
                 ("parity:entity_attributes", attr_bad, "Chỉ số mob (máu/sát thương/tốc độ/giáp)", "`createAttributes()` / config mob trong jar"),
                 ("parity:entity_sounds", sound_bad, "Âm thanh mob (ambient/hurt/death)", "`getAmbientSound/getHurtSound/getDeathSound` trong jar"),
-                ("parity:entity_hitbox", dim_bad, "Hitbox mob (`EntityType.Builder.sized`)", "`sized(w, h)` trong registry Java"),
+                ("parity:entity_hitbox", dim_bad, "Hitbox & tầm mắt mob (`sized` + `getStandingEyeHeight`)", "`sized(w, h)` & `getStandingEyeHeight()` trong Java"),
                 ("parity:entity_fire_immune", fire_bad, "Miễn nhiễm lửa (`fireImmune()`)", "`.fireImmune()` trong registry Java"),
             ):
                 checks.append(CheckItem(
@@ -5628,6 +5631,60 @@ def scan_mod_paths(
                     detail=", ".join(geo_bad),
                     suggestion="Sinh lại spec bằng `tools/studio/citadel_bytecode.py` (chạy constructor bytecode 1:1).",
                 ))
+            # Alex's Mobs 3D geometry vs original `Model*.java` constructors (bones/pivots/rots/boxes/UV/inflate)
+            if ns == "alexsmobs":
+                try:
+                    from studio import am_model_parity as studio_am_geo  # noqa: E402
+                    am_n, am_bad = studio_am_geo.model_parity()
+                except Exception as exc:  # pragma: no cover
+                    am_n, am_bad = 0, [f"(lỗi quét Model*.java: {exc})"]
+                if am_n > 0 or am_bad:
+                    checks.append(CheckItem(
+                        id="parity:citadel_geometry:alexsmobs",
+                        category="render_models",
+                        status="fail" if am_bad else "pass",
+                        title=f"[1:1 Java] Xương/khối/pivot/góc xoay {am_n} model Alex's Mobs khớp 100% Model*.java" if not am_bad else f"[1:1 Java] {len(am_bad)}/{am_n} model Alex's Mobs lệch constructor Java!",
+                        java_val=f"{am_n} constructor `Model*.java` (`AdvancedModelBox`)",
+                        rust_val="Khớp 100%" if not am_bad else ", ".join(am_bad[:6]),
+                        detail="; ".join(am_bad[:12]),
+                        suggestion="Chạy `python tools/studio/am_model_parity.py` rồi sửa khớp từng xương/góc/inflate trong pack2_geo.rs/pack3_models.rs.",
+                    ))
+            # Alex's Caves & Alex's Mobs 1:1 `registerGoals()` parity
+            if ns in ("alexscaves", "alexsmobs"):
+                try:
+                    from studio import gen_java_ai as studio_java_ai  # noqa: E402
+                    fresh_ai, ai_unp, ai_simp, ai_n = studio_java_ai.generate(ns)
+                except Exception as exc:  # pragma: no cover
+                    fresh_ai, ai_unp, ai_simp, ai_n = None, {}, {}, 0
+                    print(f"  [studio] gen_java_ai({ns}) lỗi: {exc}")
+                if fresh_ai is not None:
+                    ai_out = studio_java_ai.OUT_PATHS[ns]
+                    cur_ai = ai_out.read_text("utf-8", errors="replace") if ai_out.is_file() else ""
+                    stale_ai = cur_ai.replace("\r\n", "\n") != fresh_ai.replace("\r\n", "\n")
+                    citadel_txt = (REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs").read_text("utf-8", errors="replace")
+                    wired_ai = f"{ns}_ai::register_from_java" in citadel_txt
+                    checks.append(CheckItem(
+                        id=f"parity:ai_goals:{ns}",
+                        category="behaviors",
+                        status="fail" if (stale_ai or not wired_ai) else "pass",
+                        title=(f"[1:1 Java] AI {ns} đăng ký đúng `registerGoals()` + nav từ Java ({ai_n} mob)"
+                               if not (stale_ai or not wired_ai) else
+                               f"[1:1 Java] AI {ns} lệch `registerGoals()` Java (file sinh cũ hoặc chưa nối vào citadel.rs)!"),
+                        java_val=f"{ai_n} mob (`registerGoals` + tag prey/tempt + nav)",
+                        rust_val=("Khớp" if not stale_ai else f"{ai_out.name} cũ") + ("" if wired_ai else ", chưa gọi register_from_java"),
+                        detail=f"Custom melee/wander rút gọn: {len(ai_simp)} loại",
+                        suggestion=f"Chạy `python tools/studio/gen_java_ai.py {ns}` (không sửa tay `{ai_out.name}`).",
+                    ))
+                    checks.append(CheckItem(
+                        id=f"parity:ai_goals_unported:{ns}",
+                        category="behaviors",
+                        status="warn" if ai_unp else "pass",
+                        title=f"[1:1 Java] {len(ai_unp)} goal đặc thù {ns} chưa có hành vi Horizon tương đương",
+                        java_val="Custom Goal trong `registerGoals()`",
+                        rust_val=f"Chưa port {len(ai_unp)} · Rút gọn {len(ai_simp)}",
+                        detail="; ".join(f"{k} ({len(set(v))} mob)" for k, v in sorted(ai_unp.items())[:16]),
+                        suggestion="Port goal đặc thù vào Horizon rồi map trong `tools/studio/gen_java_ai.py`; không tự bịa hành vi.",
+                    ))
             # Spawns added for entities the Java mod never lists in its biome spawners
             if ns == "alexscaves":
                 spawn_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "modding" / "builtin_alexscaves" / "java_spawners.rs"

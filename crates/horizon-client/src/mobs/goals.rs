@@ -817,11 +817,11 @@ impl Mob {
     /// which are tamed another way).
     pub fn is_tamable_animal(&self) -> bool {
         (self.species() == Species::Wolf && self.kind.id == "minecraft:wolf")
+            || (self.species() == Species::Cat && self.kind.id == "minecraft:cat")
+            || (self.species() == Species::Parrot && self.kind.id == "minecraft:parrot")
             || matches!(
                 self.species(),
-                Species::Cat
-                    | Species::Parrot
-                    | Species::Nautilus
+                Species::Nautilus
                     | Species::ZombieNautilus
                     | Species::GrizzlyBear
                     | Species::Crow
@@ -1839,6 +1839,9 @@ pub struct HurtByTarget {
     pub alert_except: Vec<Species>,
     /// Attackers ignored (e.g. zombified piglins ignore other zombified piglins).
     pub ignore: Vec<Species>,
+    /// Extra predicate for ignored attackers (modded mobs share a template species, so
+    /// their registry id is what distinguishes them).
+    pub ignore_if: Option<fn(&Seen) -> bool>,
     /// `Bee.BeeHurtByOtherGoal`: kept only while angry, and alerting others
     /// only when the attacker is in sight.
     pub bee: bool,
@@ -1857,6 +1860,7 @@ impl HurtByTarget {
             alert: false,
             alert_except: vec![],
             ignore: vec![],
+            ignore_if: None,
             bee: false,
             alert_if: None,
             polar_bear: false,
@@ -1873,6 +1877,10 @@ impl HurtByTarget {
     }
     pub fn ignoring(mut self, s: &[Species]) -> Self {
         self.ignore = s.to_vec();
+        self
+    }
+    pub fn ignoring_if(mut self, f: fn(&Seen) -> bool) -> Self {
+        self.ignore_if = Some(f);
         self
     }
     pub fn bee(mut self) -> Self {
@@ -1920,10 +1928,9 @@ impl Goal for HurtByTarget {
             return false;
         }
         if let Who::Mob(id) = by
-            && cx
-                .w
-                .seen(id)
-                .is_some_and(|s| self.ignore.contains(&s.species))
+            && cx.w.seen(id).is_some_and(|s| {
+                self.ignore.contains(&s.species) || self.ignore_if.is_some_and(|f| f(s))
+            })
         {
             return false;
         }
@@ -1956,6 +1963,7 @@ impl Goal for HurtByTarget {
         {
             let range = m.attrs.follow_range;
             let species = m.species();
+            let kind_id = m.kind.id.as_str();
             let id = m.id;
             let pos = m.position;
             // TamableAnimal: its owner (`getOwner`, none for a wild one) and
@@ -1970,6 +1978,7 @@ impl Goal for HurtByTarget {
                         s.id != id
                             && s.alive
                             && s.species == species
+                            && s.kind.id == kind_id
                             && s.target.is_none()
                             && (s.position.x - pos.x).abs() <= range + 1.0
                             && (s.position.y - pos.y).abs() <= 11.0
@@ -2018,6 +2027,9 @@ impl Goal for HurtByTarget {
 pub enum Avoid {
     Player,
     Species(Vec<Species>),
+    /// Mobs matching a predicate on their snapshot (a modded mob shares its template's
+    /// species, so its entity id is what tells it apart).
+    Filter(fn(&Seen) -> bool),
 }
 /// AvoidEntityGoal.
 #[derive(Clone, Debug)]
@@ -2083,8 +2095,10 @@ impl AvoidEntity {
             }
             return cx.w.selected_player().map(|p| p.position);
         }
-        let Avoid::Species(list) = &self.what else {
-            return None;
+        let wanted: &dyn Fn(&Seen) -> bool = match &self.what {
+            Avoid::Species(list) => &move |s: &Seen| list.contains(&s.species),
+            Avoid::Filter(f) => f,
+            Avoid::Player => return None,
         };
         let id = m.id;
         let y = m.position.y;
@@ -2092,7 +2106,7 @@ impl AvoidEntity {
         let mut hit = None;
         for s in cx.w.nearby(m.position, max, move |s| {
             s.id != id
-                && list.contains(&s.species)
+                && wanted(s)
                 && seen_when.is_none_or(|f| f(s))
                 && (s.position.y - y).abs() <= 3.0 + max
         }) {
@@ -2160,7 +2174,7 @@ impl Goal for AvoidEntity {
                     .map(|p| p.position)
                     .unwrap_or(self.from)
             }
-            Avoid::Species(_) => self.from,
+            Avoid::Species(_) | Avoid::Filter(_) => self.from,
         };
         m.ai.nav.speed_modifier = if m.distance_sqr(from) < 49.0 {
             self.sprint
@@ -2302,7 +2316,7 @@ impl Goal for Breed {
         // partner side only, and only for a wolf (`wolf.isInSittingPose()`), so
         // a tamed mob ordered to sit still walks off to breed.
         let tamable = (species == Species::Wolf && m.kind.id == "minecraft:wolf")
-            || species == Species::Cat;
+            || (species == Species::Cat && m.kind.id == "minecraft:cat");
         if tamable && !m.extra.tame {
             return false;
         }
@@ -2339,9 +2353,10 @@ impl Goal for Breed {
         {
             return false;
         }
+        let kind_id = m.kind.id.as_str();
         self.partner =
             cx.w.nearby(m.position, 8.0, move |s| {
-                let same = s.species == species
+                let same = (s.species == species && s.kind.id == kind_id)
                     || llama && super::llama::is_llama(s.species)
                     || !llama && equine && matches!(s.species, Species::Horse | Species::Donkey);
                 s.id != id
@@ -2448,9 +2463,11 @@ impl Goal for FollowParent {
             Vec3::new(pos.x - 9.0, pos.y - 5.0, pos.z - 9.0),
             Vec3::new(pos.x + 9.0, pos.y + 5.0, pos.z + 9.0),
         );
+        let kind_id = m.kind.id.as_str();
         for s in cx.w.others_near(area).filter(|s| {
             s.alive
                 && s.species == species
+                && s.kind.id == kind_id
                 && !s.baby
                 && (s.position.x - pos.x).abs() <= 8.0
                 && (s.position.y - pos.y).abs() <= 4.0

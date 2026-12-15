@@ -276,6 +276,7 @@ pub(crate) fn generate_cave_biome_in_chunk(game: &mut Game<'_>, key: (i32, i32))
     let vent_st = block_of("alexscaves:geothermal_vent");
     let egg_st = block_of("alexscaves:vallumraptor_egg");
     let t_egg_st = block_of("alexscaves:tremorsaurus_egg");
+    let oven_st = block_of("alexscaves:confection_oven");
     let interior_st = if kind == CaveBiomeKind::AbyssalChasm {
         water.unwrap_or(air)
     } else {
@@ -604,12 +605,74 @@ pub(crate) fn generate_cave_biome_in_chunk(game: &mut Game<'_>, key: (i32, i32))
         .first()
         .copied()
         .unwrap_or([base_x + 8, center_y - 5, base_z + 8]);
-    let _ = is_center_chunk;
     for i in 0..count {
         let a = i as f64 * 2.399;
         let sx = spawn_base[0] as f64 + 0.5 + a.cos() * (1.0 + i as f64 * 0.6);
         let sy = (spawn_base[1] + 1) as f64;
         let sz = spawn_base[2] as f64 + 0.5 + a.sin() * (1.0 + i as f64 * 0.6);
         let _ = game.spawn_alexs_mob_at(chosen.0, Vec3::new(sx, sy, sz), false);
+    }
+
+    // Centerpiece structure `spawn_overrides` read 1:1 from `data/alexscaves/worldgen/structure/*.json`:
+    // `abyssal_ruins` (mine_guardian 1..=2), `gingerbread_town` (gingerbread_man 4..=4),
+    // `licowitch_tower` (licowitch weight 70 / witch weight 30, 1..=1).
+    if is_center_chunk {
+        let sroll = splitmix64(roll ^ 0x517C_C1B7_2722_0A95);
+        match kind {
+            CaveBiomeKind::AbyssalChasm => {
+                let n = 1 + (sroll % 2) as u32;
+                for i in 0..n {
+                    let _ = game.spawn_alexs_mob_at(
+                        "alexscaves:mine_guardian",
+                        Vec3::new(
+                            center[0] as f64 + 0.5 + (i as f64) * 3.0,
+                            (center_y - 4) as f64,
+                            center[2] as f64 + 0.5,
+                        ),
+                        false,
+                    );
+                }
+            }
+            CaveBiomeKind::CandyCavity => {
+                if sroll.is_multiple_of(2) {
+                    // Gingerbread Town (`gingerbread_town.json`): Confection Oven + 4 Gingerbread Men.
+                    if let Some(oven) = oven_st {
+                        game.with_level(|b, level, ticks| {
+                            b.set_block(
+                                level,
+                                ticks,
+                                BlockPos::new(center[0], center_y - 6, center[2]),
+                                oven,
+                                2,
+                            );
+                        });
+                    }
+                    for i in 0..4 {
+                        let a = i as f64 * std::f64::consts::FRAC_PI_2;
+                        let _ = game.spawn_alexs_mob_at(
+                            "alexscaves:gingerbread_man",
+                            Vec3::new(
+                                center[0] as f64 + 0.5 + a.cos() * 2.5,
+                                (center_y - 5) as f64,
+                                center[2] as f64 + 0.5 + a.sin() * 2.5,
+                            ),
+                            false,
+                        );
+                    }
+                } else if (sroll % 100) < 70 {
+                    // Licowitch Tower (`licowitch_tower.json`): 70% Licowitch.
+                    let _ = game.spawn_alexs_mob_at(
+                        "alexscaves:licowitch",
+                        Vec3::new(
+                            center[0] as f64 + 0.5,
+                            (center_y - 5) as f64,
+                            center[2] as f64 + 0.5,
+                        ),
+                        false,
+                    );
+                }
+            }
+            _ => {}
+        }
     }
 }
