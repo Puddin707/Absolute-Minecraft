@@ -12,6 +12,6 @@
     "ambient": "alexsmobs:fly_idle",
     "hurt": "alexsmobs:fly_hurt",
     "death": "alexsmobs:fly_hurt",
-    "step": "minecraft:entity.bee.loop"
+    "step": "none"
   }
 }

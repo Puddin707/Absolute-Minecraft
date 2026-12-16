@@ -6721,6 +6721,22 @@ def scan_mod_paths(
                                 detail="; ".join(bdt_iss[:10]),
                                 suggestion="Kiểm tra `data/<ns>/recipe/brewing/*.json`, `damage_type/*.json`, `death.attack.*` trong `lang/*.json` và `builtin_jei.rs`.",
                             ))
+                    if ns in ("alexsmobs", "alexscaves") and hasattr(_ari2, "audit_armor_slots_and_effects_parity"):
+                        ase = _ari2.audit_armor_slots_and_effects_parity(ns)
+                        ase_iss = ase.get("issues") or []
+                        if ase.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:armor_slots_and_effects:{ns}",
+                                category="logic",
+                                status="fail" if ase_iss else "pass",
+                                title=(f"[1:1 Java] Chỉ số ô giáp `armor[0..3]` & Hiệu ứng Giáp/Thuốc ({ase.get('checked', 0)}/{ase.get('checked', 0)}) chuẩn Java"
+                                       if not ase_iss else
+                                       f"[1:1 Java] Lệch {len(ase_iss)} ô giáp / hiệu ứng giáp-thuốc `{ns}` so với Java!"),
+                                java_val=f"0 lỗi đảo ô giáp, khớp 1:1 ServerEvents / ArmorItem / MobEffect ({ns})",
+                                rust_val="Khớp 100%" if not ase_iss else f"Lỗi {len(ase_iss)} mục",
+                                detail="; ".join(ase_iss[:10]),
+                                suggestion="Kiểm tra chỉ số `armor[0=head,1=chest,2=legs,3=feet]` và đối chiếu đúng từng hiệu ứng giáp/thuốc với source Java.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8734,6 +8750,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_65,
             "expected": "alexsmobs, alexscaves, dawnera, ec_ad, jei all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in bdt65.items()),
+        })
+
+        # Case 66: Wave 47 Armor Slot Index Integrity & 1:1 Java Armor/MobEffect Parity (AM + AC)
+        ase66 = {ns: _ari55.audit_armor_slots_and_effects_parity(ns) for ns in ("alexsmobs", "alexscaves")}
+        ok_66 = all(r["ok"] and r["checked"] >= 7 for r in ase66.values())
+        cases.append({
+            "name": "66. [Wave 47] Audit Chỉ số ô giáp `armor[0..3]` & Hiệu ứng Giáp/Thuốc 1:1 Java (AM + AC)",
+            "ok": ok_66,
+            "expected": "alexsmobs, alexscaves both ok=True & checked>=7",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in ase66.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

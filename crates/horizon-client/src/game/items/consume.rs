@@ -88,6 +88,17 @@ impl Game<'_> {
             self.on_artifacts_food_consumed(nutrition as i32, &stack.item);
             self.on_field_guide_item_consumed(&stack.item);
             self.on_alexscaves_item_consumed(nutrition as i32, &stack.item);
+            // 1:1 Alex's Mobs `ServerEvents.onItemUseLast` (L163-168): eating Chorus Fruit has a
+            // 1/3 chance (`RAND.nextInt(3) == 0`) to cure `alexsmobs:ender_flu`.
+            if &*stack.item == "minecraft:chorus_fruit"
+                && self.potions.effects.get("alexsmobs:ender_flu").is_some()
+                && self.world.random.next_int_bound(3).unwrap_or(1) == 0
+            {
+                self.potions
+                    .effects
+                    .list
+                    .retain(|e| e.id != "alexsmobs:ender_flu");
+            }
             // 1:1 Dawn Era `the_last_melon` (`dawnera:eat_melon`): eat a melon slice in front of a Dodo.
             if &*stack.item == "minecraft:melon_slice"
                 && let Some(ppos) = self.player.as_ref().map(|p| p.position)

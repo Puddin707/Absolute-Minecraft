@@ -18,6 +18,7 @@ pub(crate) mod worldgen;
 #[derive(Clone, Debug)]
 pub(crate) struct ACServerConfig {
     pub nuclear_explosion_size_modifier: f32,
+    pub darkness_cloak_charge_time: i32,
     pub darkness_cloak_flight_time: i32,
 }
 
@@ -25,7 +26,8 @@ impl Default for ACServerConfig {
     fn default() -> Self {
         Self {
             nuclear_explosion_size_modifier: 1.0,
-            darkness_cloak_flight_time: 1000,
+            darkness_cloak_charge_time: 1000,
+            darkness_cloak_flight_time: 200,
         }
     }
 }
@@ -121,6 +123,16 @@ pub(crate) struct AlexsCavesState {
     pub mount_meter: f32,
     pub candicorn_charge_ticks: u16,
     pub last_cave_map_target: Option<(worldgen::CaveBiomeKind, [i32; 3])>,
+    /// `DarknessArmorItem`: `CloakCharge` (`0..darkness_cloak_charge_time`).
+    pub cloak_charge: i32,
+    /// Tracks whether `alexscaves:darkness_incarnate` enabled survival flight.
+    pub darkness_flight_active: bool,
+    /// `RainbounceBootsItem`: previous airborne vertical velocity for landing bounce.
+    pub rainbounce_prev_vy: f64,
+    /// `GingerbreadArmorItem`: active durability-scaled `movement_speed` modifier.
+    pub gingerbread_speed_mod: f64,
+    /// `CommonEvents.livingHeal`: HP ceiling while `alexscaves:irradiated` blocks natural regen.
+    pub irradiated_hp_cap: Option<f32>,
 }
 
 pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
@@ -2730,6 +2742,62 @@ impl Game<'_> {
     /// - `HotChocolateBottleItem`: resets `minecraft:time_since_rest` (insomnia cure)
     /// - `JellyBeanItem`: grants a short random candy buff (`speed`/`jump_boost`/`regeneration`/`sugar_rush`/`haste`/`night_vision`)
     pub(crate) fn on_alexscaves_item_consumed(&mut self, nutrition: i32, item_id: &str) {
+        // 1:1 `PrimordialArmorItem.getExtraSaturationFromArmor` + `FoodDataMixin.ac_eat`:
+        // eating any `#alexscaves:raw_meats` while wearing Primordial Helmet / Tunic / Pants
+        // adds `+pieces` nutrition and `+pieces * 0.125` saturation.
+        let mut primordial_pieces = 0i32;
+        if self.armor[0]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "alexscaves:primordial_helmet")
+        {
+            primordial_pieces += 1;
+        }
+        if self.armor[1]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "alexscaves:primordial_tunic")
+        {
+            primordial_pieces += 1;
+        }
+        if self.armor[2]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "alexscaves:primordial_pants")
+        {
+            primordial_pieces += 1;
+        }
+        if primordial_pieces > 0 {
+            let is_raw_meat = self
+                .res
+                .items()
+                .item_tags
+                .get("alexscaves:raw_meats")
+                .is_some_and(|set| set.contains(item_id))
+                || matches!(
+                    item_id,
+                    "minecraft:beef"
+                        | "minecraft:porkchop"
+                        | "minecraft:mutton"
+                        | "minecraft:chicken"
+                        | "minecraft:rabbit"
+                        | "minecraft:cod"
+                        | "minecraft:salmon"
+                        | "minecraft:tropical_fish"
+                        | "minecraft:pufferfish"
+                        | "minecraft:rotten_flesh"
+                        | "minecraft:spider_eye"
+                        | "alexscaves:trilocaris_tail"
+                        | "alexscaves:dinosaur_chop"
+                        | "alexscaves:radgill"
+                        | "alexscaves:lanternfish"
+                        | "alexscaves:tripodfish"
+                        | "alexscaves:sea_pig"
+                );
+            if is_raw_meat && let Some(p) = self.player.as_mut() {
+                let food = &mut p.health.food;
+                food.food = (food.food + primordial_pieces).clamp(0, 20);
+                let extra_sat = primordial_pieces as f32 * 0.125;
+                food.saturation = (food.saturation + extra_sat).clamp(0.0, food.food as f32);
+            }
+        }
         if !item_id.starts_with("alexscaves:") {
             return;
         }
@@ -2756,6 +2824,7 @@ impl Game<'_> {
                     let max_hp = 20.0_f32.max(p.health.health());
                     let next_hp = (p.health.health() + heal).min(max_hp);
                     let _ = p.set_health(next_hp, false);
+                    self.alexscaves.irradiated_hp_cap = Some(next_hp);
                 }
             }
             "alexscaves:serene_salad" => {
@@ -3384,36 +3453,40 @@ impl Game<'_> {
         false
     }
 
-    /// Mirror of Java `DarknessArmorItem.onKeyPacket`: checks darkness (`canChargeUp`: block light <= 7
-    /// or night/cave) and grants `alexscaves:darkness_incarnate` for `darknessCloakFlightTime`
-    /// (`1000` ticks), otherwise displays `item.alexscaves.cloak_of_darkness.requires_darkness`.
+    /// Mirror of Java `DarknessArmorItem.onKeyPacket`: requires Hood + Cloak of Darkness,
+    /// `!DarknessIncarnateEffect.isInLight(entity, 11)` (or creative) and full `CloakCharge`
+    /// (`darkness_cloak_charge_time = 1000`), then grants `alexscaves:darkness_incarnate` for
+    /// `darkness_cloak_flight_time` (`200` ticks); otherwise displays `requires_darkness`.
     pub(crate) fn on_alexscaves_armor_key(&mut self) {
         let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
             return;
         };
-        let has_cloak = self
-            .armor
-            .iter()
-            .flatten()
-            .any(|s| &*s.item == "alexscaves:cloak_of_darkness");
+        let has_hood = self.armor[0]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "alexscaves:hood_of_darkness");
+        let has_cloak = self.armor[1]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "alexscaves:cloak_of_darkness");
         if !has_cloak {
             return;
         }
-        let bx = ppos.x.floor() as i32;
-        let by = ppos.y.floor() as i32;
-        let bz = ppos.z.floor() as i32;
-        let light = self.world.light(bx, by, bz);
-        let block_light = light & 0x0F;
-        let sky_light = (light >> 4) & 0x0F;
-        let day_time = self.world.day_time.rem_euclid(24_000);
-        let is_night = (13_000..23_000).contains(&day_time);
-        let can_charge = self.creative || block_light <= 7 && (sky_light <= 7 || is_night);
-        if can_charge {
+        let charge_needed = self.alexscaves.server_config.darkness_cloak_charge_time.max(20);
+        let in_light = systems::is_in_light(self, ppos, 11);
+        let can_activate = has_hood
+            && (!in_light || self.creative)
+            && (self.alexscaves.cloak_charge >= charge_needed || self.creative)
+            && self
+                .potions
+                .effects
+                .get("alexscaves:darkness_incarnate")
+                .is_none();
+        if can_activate {
+            self.alexscaves.cloak_charge = 0;
             let dur = self
                 .alexscaves
                 .server_config
                 .darkness_cloak_flight_time
-                .max(160);
+                .max(20);
             self.potions
                 .effects
                 .add(horizon_client::effects::EffectInstance::new(
@@ -3423,6 +3496,10 @@ impl Game<'_> {
                 ));
             if let Some(p) = self.player.as_mut() {
                 p.velocity.y = p.velocity.y.max(0.55);
+                if !self.creative {
+                    p.flying = true;
+                    self.alexscaves.darkness_flight_active = true;
+                }
             }
             let at = [ppos.x, ppos.y + 1.0, ppos.z];
             self.spawn_mob_particles(horizon_client::particles::ParticleType::Smoke, at, 0.9, 24);

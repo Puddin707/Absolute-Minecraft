@@ -17,6 +17,13 @@
         "amount": 5.0,
         "operation": "add_value",
         "slot": "legs"
+      },
+      {
+        "id": "alexscaves:diving_leggings.swim_speed",
+        "type": "minecraft:water_movement_efficiency",
+        "amount": 0.5,
+        "operation": "add_value",
+        "slot": "legs"
       }
     ],
     "minecraft:repairable": {

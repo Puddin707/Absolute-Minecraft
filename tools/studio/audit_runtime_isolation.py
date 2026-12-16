@@ -1809,6 +1809,117 @@ def audit_brewing_and_damage_types(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_armor_slots_and_effects_parity(ns: str) -> dict:
+    """Wave 47: Verify zero inverted `game.armor[0..3]` slot indices (`0=head, 1=chest, 2=legs, 3=feet`)
+    across all Rust mod handlers, and enforce strict 1:1 Java armor & MobEffect parity for
+    Alex's Mobs (`ServerEvents.java`, `Effect*.java`, `FlyingFishBootsUtil.java`, `EntityFroststalker.java`)
+    and Alex's Caves (`DarknessArmorItem`, `DivingArmorItem`, `GingerbreadArmorItem`, `HazmatArmorItem`,
+    `PrimordialArmorItem`, `RainbounceBootsItem`, `IrradiatedEffect`, `CommonEvents`).
+    """
+    issues: list[str] = []
+    checked = 0
+
+    # Global guard: detect any inverted `armor[i]` slot check (head=0, chest=1, legs=2, feet=3)
+    slot_keywords = {
+        0: ("_chestplate", "_tunic", "_kimono", "_elytra", "_cloak", "_leggings", "_pants", "_boots"),
+        1: ("_helmet", "_hat", "_cap", "_headgear", "_mask", "_hood", "_shell", "_leggings", "_pants", "_boots"),
+        2: ("_helmet", "_hat", "_cap", "_headgear", "_mask", "_hood", "_shell", "_chestplate", "_tunic", "_kimono", "_elytra", "_cloak", "_boots"),
+        3: ("_helmet", "_hat", "_cap", "_headgear", "_mask", "_hood", "_shell", "_chestplate", "_tunic", "_kimono", "_elytra", "_cloak", "_leggings", "_pants"),
+    }
+    modding_dir = ROOT / "crates/horizon-client/src/game/modding"
+    inverted_hits: list[str] = []
+    for p in sorted(modding_dir.rglob("*.rs")):
+        txt = p.read_text("utf-8", errors="ignore")
+        # Scan each `armor[idx]` followed within 140 chars by a modded item string
+        for m in re.finditer(r'(?:game|self)\.armor\[([0-3])\][^;\n]{0,140}?"([a-z0-9_]+:[a-z0-9_]+)"', txt, re.S):
+            idx = int(m.group(1))
+            item = m.group(2)
+            # Only inspect items matching the target namespace when scoping, or any modded item for AM/AC
+            if not item.startswith(f"{ns}:"):
+                continue
+            for bad_suf in slot_keywords[idx]:
+                if item.endswith(bad_suf):
+                    inverted_hits.append(f"{p.name}:armor[{idx}]=={item}")
+                    break
+
+    if ns == "alexsmobs":
+        am_sys = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs").read_text("utf-8", errors="ignore")
+        am_main = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs.rs").read_text("utf-8", errors="ignore")
+        mace_rs = (ROOT / "crates/horizon-client/src/game/items/mace.rs").read_text("utf-8", errors="ignore")
+        consume_rs = (ROOT / "crates/horizon-client/src/game/items/consume.rs").read_text("utf-8", errors="ignore")
+        blobfish = json.loads((ROOT / "horizon-mods/alexsmobs/data/alexsmobs/horizon/entity_type/blobfish.json").read_text("utf-8"))
+        fly = json.loads((ROOT / "horizon-mods/alexsmobs/data/alexsmobs/horizon/entity_type/fly.json").read_text("utf-8"))
+        checks = [
+            ("Zero inverted game.armor[0..3] slot indices in alexsmobs handlers", len(inverted_hits) == 0),
+            ("Emu Leggings checked at armor[2] & Spiked Turtle Shell checked at armor[0]",
+             'game.armor[2]' in am_sys and 'alexsmobs:emu_leggings' in am_sys
+             and 'game.armor[0]' in am_sys and 'alexsmobs:spiked_turtle_shell' in am_sys),
+            ("Shield of the Deep blocks via vanilla shield + applies Exsanguination III (60t) & +150 air in water",
+             'blocking_deep_shield' in am_sys and '"alexsmobs:exsanguination", 60, 2' in am_sys
+             and 'p.air = (p.air + 150).min(300)' in am_sys and 'cachalot_whale_idle' not in am_main),
+            ("Soulsteal / Moose Headgear / Tiger's Blessing wired 1:1 on attack in hurt_by_player (no fabricated AOE/Strength/Haste/frosted_ice)",
+             'alexsmobs_on_player_attack_mob' in mace_rs
+             and 'pub(crate) fn alexsmobs_on_player_attack_mob' in am_sys
+             and 'minecraft:frosted_ice' not in am_sys
+             and 'EffectInstance::new("haste", 60, 1)' not in am_sys
+             and 'EffectInstance::new("strength", 60, 0)' not in am_sys),
+            ("Ender Flu expires at duration == 1 dealing (amp+1)*10 & spawning enderiophage, cured by Chorus Fruit (1/3)",
+             'flu.duration == 1' in am_sys and 'spawn_alexs_mob_at("alexsmobs:enderiophage"' in am_sys
+             and '"minecraft:chorus_fruit"' in consume_rs and '"alexsmobs:ender_flu"' in consume_rs),
+            ("Sunbird Blessing/Curse, Clinging ceiling vs Centipede Leggings wall, Flying Fish Boots 35t boost, Mungal Spores -> Bunfungus",
+             'p.velocity.y -= 0.2;' in am_sys and 'p.velocity.y *= 0.6;' in am_sys
+             and 'has_clinging_effect' in am_sys and 'has_centipede_leggings' in am_sys
+             and 'flying_fish_boost_ticks = 35' in am_sys
+             and 'spawn_alexs_mob_at("alexsmobs:bunfungus"' in am_sys),
+            ("Blobfish & Fly step sound muted ('none') matching Java empty playStepSound",
+             blobfish.get("sounds", {}).get("step") == "none" and fly.get("sounds", {}).get("step") == "none"),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}" + (f" ({', '.join(inverted_hits[:4])})" if inverted_hits and "inverted" in label else ""))
+
+    elif ns == "alexscaves":
+        ac_sys = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs").read_text("utf-8", errors="ignore")
+        ac_main = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+        pot_rs = (ROOT / "crates/horizon-client/src/game/items/potions.rs").read_text("utf-8", errors="ignore")
+        div_legs = json.loads((ROOT / "horizon-mods/alexscaves/data/alexscaves/horizon/item/diving_leggings.json").read_text("utf-8"))
+        div_attrs = div_legs.get("components", {}).get("minecraft:attribute_modifiers", [])
+        has_swim_attr = any(a.get("type") == "minecraft:water_movement_efficiency" and abs(float(a.get("amount", 0)) - 0.5) < 1e-6 for a in div_attrs)
+        checks = [
+            ("Zero inverted game.armor[0..3] slot indices in alexscaves handlers", len(inverted_hits) == 0),
+            ("ACServerConfig exact defaults (darkness_cloak_charge_time=1000, darkness_cloak_flight_time=200) & light<11 check",
+             'darkness_cloak_charge_time: 1000' in ac_main
+             and 'darkness_cloak_flight_time: 200' in ac_main
+             and 'is_in_light(game, ppos, 11)' in ac_sys),
+            ("HazmatArmorItem 0..=4 per-piece resistance (0.25/piece) & IrradiatedEffect 200/amp + heal cancellation",
+             'pub(crate) fn hazmat_worn_amount' in ac_sys
+             and '200 / irr.amplifier' in ac_sys
+             and 'cause_food_exhaustion(0.4)' in ac_sys
+             and '"alexscaves:irradiated"' in pot_rs),
+            ("Diving Helmet 810t Water Breathing (!in_water) & Diving Leggings +0.5 water_movement_efficiency (no fabricated deepsight)",
+             'has_diving_helmet && !in_water' in ac_sys
+             and '810' in ac_sys
+             and '"alexscaves:deepsight"' not in ac_sys
+             and has_swim_attr),
+            ("Primordial Armor raw_meats +pieces nutrition / +0.125*pieces saturation (no fabricated haste)",
+             'alexscaves:raw_meats' in ac_main and '0.125' in ac_main
+             and 'EffectInstance::new("haste", 80, 0)' not in ac_sys),
+            ("Gingerbread Armor durability-scaled speed 0.1+0.9*frac (no fabricated sugar_rush) & Rainbounce Boots exact 0.42/1.05/0.7/1.9/1.2 bounce",
+             '0.1 + 0.9 * frac' in ac_sys
+             and 'alexscaves:gingerbread_armor' in ac_sys
+             and 'abs_vy > 0.42' in ac_sys and 'rainbounce_boots_bounce' in ac_sys),
+            ("Bubbled effect immediately removed in water/fluid (CommonEvents.livingTick)",
+             'e.id != "alexscaves:bubbled"' in ac_sys),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}" + (f" ({', '.join(inverted_hits[:4])})" if inverted_hits and "inverted" in label else ""))
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1874,6 +1985,9 @@ def main() -> None:
     for ns in ("alexsmobs", "alexscaves", "dawnera", "ec_ad", "jei"):
         bdt = audit_brewing_and_damage_types(ns)
         print(f"brewing_and_damage_types[{ns}]: ok={bdt['ok']} checked={bdt['checked']} issues={bdt['issues']}")
+    for ns in ("alexsmobs", "alexscaves"):
+        ase = audit_armor_slots_and_effects_parity(ns)
+        print(f"armor_slots_and_effects[{ns}]: ok={ase['ok']} checked={ase['checked']} issues={ase['issues']}")
 
 
 if __name__ == "__main__":

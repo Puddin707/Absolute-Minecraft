@@ -77,20 +77,19 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         .unwrap_or_default();
     let (head, chest, legs, feet) = (head.as_str(), chest.as_str(), legs.as_str(), feet.as_str());
 
-    let has_clinging = game.potions.effects.get("alexsmobs:clinging").is_some()
+    let has_clinging_effect = game.potions.effects.get("alexsmobs:clinging").is_some()
         || game
             .potions
             .effects
             .get("alexsmobs:long_clinging")
-            .is_some()
-        || legs == "alexsmobs:centipede_leggings";
+            .is_some();
+    let has_centipede_leggings = legs == "alexsmobs:centipede_leggings";
     let has_lava_vision = game.potions.effects.get("alexsmobs:lava_vision").is_some()
         || game
             .potions
             .effects
             .get("alexsmobs:long_lava_vision")
             .is_some();
-    let has_fleet = game.potions.effects.get("alexsmobs:fleet_footed").is_some();
     let has_bug_pheromones = game
         .potions
         .effects
@@ -115,17 +114,6 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
             .potions
             .effects
             .get("alexsmobs:strong_knockback_resistance")
-            .is_some();
-    let has_soulsteal = game.potions.effects.get("alexsmobs:soulsteal").is_some()
-        || game
-            .potions
-            .effects
-            .get("alexsmobs:long_soulsteal")
-            .is_some()
-        || game
-            .potions
-            .effects
-            .get("alexsmobs:strong_soulsteal")
             .is_some();
     let has_speed_iii = game.potions.effects.get("alexsmobs:speed_iii").is_some();
 
@@ -168,33 +156,6 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         };
         p.velocity.x *= damp;
         p.velocity.z *= damp;
-    }
-    // `soulsteal`: siphons soul vitality from nearby hostile mobs within 5 blocks
-    if has_soulsteal && gt % 25 == 0 {
-        let strong = game
-            .potions
-            .effects
-            .get("alexsmobs:strong_soulsteal")
-            .is_some();
-        let steal_dmg = if strong { 3.5 } else { 2.0 };
-        let mut drained: Option<(usize, [f64; 3])> = None;
-        for (i, m) in game.mobs.iter().enumerate() {
-            if m.alive() && !m.removed && !m.extra.tame && m.kind.category == "monster" {
-                let d2 = (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2);
-                if d2 <= 25.0 {
-                    drained = Some((i, [m.position.x, m.position.y + 0.8, m.position.z]));
-                    break;
-                }
-            }
-        }
-        if let Some((idx, at)) = drained {
-            let src = game.attack_source([ppos.x, ppos.y + 1.0, ppos.z]);
-            let _ = game.hurt_by_player(idx, steal_dmg, src);
-            if let Some(p) = game.player.as_mut() {
-                let _ = p.set_health((p.health.health() + steal_dmg * 0.5).min(20.0), false);
-            }
-            game.spawn_mob_particles(ParticleType::Soul, at, 0.35, 6);
-        }
     }
     if has_speed_iii && gt % 15 == 0 {
         game.potions
@@ -380,16 +341,11 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         .effects
         .get("alexsmobs:sunbird_curse")
         .is_some();
-    let has_orcas_might = game.potions.effects.get("alexsmobs:orcas_might").is_some();
-    let has_tigers_bless = game
-        .potions
-        .effects
-        .get("alexsmobs:tigers_blessing")
-        .is_some();
-    let has_ender_flu = game.potions.effects.get("alexsmobs:ender_flu").is_some();
+    let ender_flu_inst = game.potions.effects.get("alexsmobs:ender_flu").cloned();
 
-    // Wall climbing for Clinging potion or Centipede Leggings
-    if has_clinging {
+    // 1:1 `ServerEvents.onLivingUpdateEvent` (L668-679): Centipede Leggings wall climbing
+    // (`horizontalCollision && !isInWater()` -> fall_distance = 0, clamp xz ±0.15, vy = 0.0 if sneaking else 0.1).
+    if has_centipede_leggings && !in_water {
         let bx = ppos.x.floor() as i32;
         let by = (ppos.y + 0.5).floor() as i32;
         let bz = ppos.z.floor() as i32;
@@ -400,9 +356,29 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
                 .legacy_solid
         });
         if next_to_wall && let Some(p) = game.player.as_mut() {
-            if game.keys.held(Mapping::Forward) || game.keys.held(Mapping::Jump) {
-                p.velocity.y = p.velocity.y.max(0.22);
-                p.fall_distance = 0.0;
+            p.fall_distance = 0.0;
+            p.velocity.x = p.velocity.x.clamp(-0.15, 0.15);
+            p.velocity.z = p.velocity.z.clamp(-0.15, 0.15);
+            p.velocity.y = if sneaking { 0.0 } else { 0.1 };
+        }
+    }
+
+    // 1:1 `EffectClinging.java` (L530-553): ceiling clinging when solid block at `maxY + 1.51` & `!onGround`.
+    if has_clinging_effect && !on_ground {
+        let bx = ppos.x.floor() as i32;
+        let ceil_y = (ppos.y + 1.8 + 1.51).floor() as i32;
+        let bz = ppos.z.floor() as i32;
+        let has_ceiling = game
+            .res
+            .facts()
+            .get(game.world.block(bx, ceil_y, bz))
+            .legacy_solid;
+        if has_ceiling && let Some(p) = game.player.as_mut() {
+            p.fall_distance = 0.0;
+            if !sneaking {
+                p.velocity.y = (p.velocity.y + 0.3).min(0.35);
+                p.velocity.x *= 0.998;
+                p.velocity.z *= 0.998;
             }
         }
     }
@@ -414,38 +390,26 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
                 .effects
                 .add(EffectInstance::new("night_vision", 240, 0));
         }
-        if has_fleet {
-            game.potions
-                .effects
-                .add(EffectInstance::new("speed", 60, 0));
-        }
-        if has_orcas_might {
-            game.potions
-                .effects
-                .add(EffectInstance::new("haste", 60, 1));
-        }
-        if has_tigers_bless {
-            game.potions
-                .effects
-                .add(EffectInstance::new("strength", 60, 0));
-            game.potions
-                .effects
-                .add(EffectInstance::new("regeneration", 60, 0));
-        }
-        if has_sunbird_bless {
-            game.potions
-                .effects
-                .add(EffectInstance::new("slow_falling", 60, 0));
-            game.potions
-                .effects
-                .add(EffectInstance::new("jump_boost", 60, 1));
-        }
         // Spiked Turtle Shell (`ServerEvents.java:649-653`): grants 310t (15.5s) Water Breathing
         // ONLY when NOT eye-in-water, identical to vanilla Turtle Shell with longer duration.
         if head == "alexsmobs:spiked_turtle_shell" && !in_water {
             game.potions
                 .effects
                 .add(EffectInstance::new("water_breathing", 310, 0).with_flags(false, false));
+        }
+        // 1:1 `EntityFroststalker.java` (L69, 171, 529): wearing Froststalker Helmet pacifies
+        // Froststalkers so they treat the wearer as their pack leader (unless provoked).
+        if head == "alexsmobs:froststalker_helmet" {
+            for m in &mut game.mobs {
+                if m.alive()
+                    && !m.removed
+                    && m.kind.id == "alexsmobs:froststalker"
+                    && m.ai.last_hurt_by_player <= 0
+                    && m.ai.target == Some(horizon_client::mobs::Who::Player)
+                {
+                    m.ai.target = None;
+                }
+            }
         }
         // Unsettling Kimono (`ServerEvents.java:605-610`): undead mobs ignore wearer unless provoked.
         if chest == "alexsmobs:unsettling_kimono" {
@@ -479,63 +443,81 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         }
     }
 
-    // Ender Flu periodic damage pulse
-    if has_ender_flu && gt % 60 == 0 && !game.creative {
+    // 1:1 `EffectEnderFlu.java` (L341-356): silent while ticking; at expiration (`duration == 1`),
+    // deals `(amplifier + 1) * 10` magic damage and spawns `amplifier + 1` Enderiophages!
+    if let Some(flu) = ender_flu_inst
+        && flu.duration == 1
+        && !game.creative
+    {
+        let phages = (flu.amplifier.max(0) + 1) as i32;
         let at = [ppos.x, ppos.y + 1.0, ppos.z];
-        game.mob_hits_player(2.0, at, "minecraft:magic");
-        game.spawn_mob_particles(ParticleType::Portal, at, 0.5, 10);
+        game.mob_hits_player((phages * 10) as f32, at, "minecraft:magic");
+        game.spawn_mob_particles(ParticleType::Portal, at, 0.5, 16);
+        for _ in 0..phages {
+            let _ = game.spawn_alexs_mob_at("alexsmobs:enderiophage", ppos, false);
+        }
     }
 
-    // Froststalker Helmet: freeze water right beneath feet into frosted_ice
-    if head == "alexsmobs:froststalker_helmet" && on_ground && gt % 6 == 0 {
-        let bx = ppos.x.floor() as i32;
-        let by = (ppos.y - 0.5).floor() as i32;
-        let bz = ppos.z.floor() as i32;
-        if let Some(ice_st) = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:frosted_ice")
+    // 1:1 `FlyingFishBootsUtil.tickFlyingFishBoots` (L45-67): MIN_BOOST_TIME = 35, water-surface jump launch
+    // forward (0.5..1.7) with vy = 0.3..0.6, then glides out of water multiplying downward vy by 0.75.
+    if feet == "alexsmobs:flying_fish_boots" {
+        let flying = game.player.as_ref().is_some_and(|p| p.flying);
+        if game.alexs_mobs.flying_fish_boost_ticks <= 15
+            && in_water
+            && !on_ground
+            && !flying
+            && game.keys.held(Mapping::Jump)
         {
-            let facts = game.res.facts();
-            let mut to_freeze = Vec::new();
-            for dx in -2..=2 {
-                for dz in -2..=2 {
-                    let st = game.world.block(bx + dx, by, bz + dz);
-                    if facts.get(st).name.as_ref() == "minecraft:water" {
-                        to_freeze.push([bx + dx, by, bz + dz]);
-                    }
+            let r1 = f64::from(game.world.random.next_float());
+            let r2 = f64::from(game.world.random.next_float());
+            game.alexs_mobs.flying_fish_boost_ticks = 35;
+            let yaw_r = f64::from(game.yaw.to_radians());
+            let pitch_r = f64::from(game.pitch.to_radians());
+            let horiz = 0.5 + r1 * 1.2;
+            let fx = -yaw_r.sin() * pitch_r.cos() * horiz;
+            let fz = yaw_r.cos() * pitch_r.cos() * horiz;
+            if let Some(p) = game.player.as_mut() {
+                p.velocity.x += fx;
+                p.velocity.y = 0.3 + r2 * 0.3;
+                p.velocity.z += fz;
+            }
+        }
+        if game.alexs_mobs.flying_fish_boost_ticks > 0 {
+            if !in_water && !on_ground && let Some(p) = game.player.as_mut() {
+                if p.velocity.y < 0.0 {
+                    p.velocity.y *= 0.75;
                 }
             }
-            for p in to_freeze {
-                game.with_level(|b, level, ticks| {
-                    b.set_block(
-                        level,
-                        ticks,
-                        horizon_core::position::BlockPos::new(p[0], p[1], p[2]),
-                        ice_st,
-                        3,
-                    );
-                });
-            }
+            game.alexs_mobs.flying_fish_boost_ticks -= 1;
         }
+    } else {
+        game.alexs_mobs.flying_fish_boost_ticks = 0;
     }
 
-    // Physics passives: Crocodile swim, Flying Fish water-jump, Tarantula Hawk glide, Sunbird curse
+    // 1:1 `EffectSunbird.java` (L468-500) & Tarantula Hawk Elytra glide
     if let Some(p) = game.player.as_mut() {
-        if chest == "alexsmobs:crocodile_chestplate" && in_water {
-            p.velocity.x *= 1.06;
-            p.velocity.z *= 1.06;
-        }
-        if feet == "alexsmobs:flying_fish_boots" && in_water && game.keys.held(Mapping::Jump) {
-            p.velocity.y = p.velocity.y.max(0.75);
-        }
         if chest == "alexsmobs:tarantula_hawk_elytra" && !on_ground && p.velocity.y < -0.1 {
             p.velocity.y = p.velocity.y.max(-0.12);
             p.fall_distance = 0.0;
         }
-        if has_sunbird_curse && !on_ground {
-            p.velocity.y -= 0.04;
+        if has_sunbird_bless {
+            p.fall_distance = 0.0;
+            if p.fall_flying {
+                if game.pitch < -10.0 {
+                    let pitch_multi = f64::from(game.pitch.abs() / 90.0);
+                    p.velocity.y += 0.02 + pitch_multi * 0.02;
+                }
+            } else if !on_ground && !sneaking && p.velocity.y < 0.0 {
+                p.velocity.y *= 0.6;
+            }
+        }
+        if has_sunbird_curse {
+            if p.fall_flying {
+                p.fall_flying = false;
+            }
+            if !on_ground && (!game.creative || !p.flying) {
+                p.velocity.y -= 0.2;
+            }
         }
     }
 
@@ -611,41 +593,80 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         game.sync_local_curios_wearables();
     }
 
-    // Moose Headgear sprint ram knockback!
-    if head == "alexsmobs:moose_headgear" && sprinting && gt % 12 == 0 {
-        let yaw_r = game.yaw.to_radians();
-        let fx = -f64::from(yaw_r.sin());
-        let fz = f64::from(yaw_r.cos());
-        let mut hit_list = Vec::new();
-        for (i, m) in game.mobs.iter().enumerate() {
-            if !m.alive() || m.removed {
-                continue;
-            }
-            let d2 = (m.position.x - ppos.x).powi(2)
-                + (m.position.y - ppos.y).powi(2)
-                + (m.position.z - ppos.z).powi(2);
-            if d2 <= 6.25 {
-                hit_list.push(i);
-            }
-        }
-        let src = game.attack_source([ppos.x, ppos.y + 1.0, ppos.z]);
-        for idx in hit_list {
-            let _ = game.hurt_by_player(idx, 4.0, src);
-            if let Some(m) = game.mobs.get_mut(idx) {
-                m.velocity.x += fx * 0.85;
-                m.velocity.y += 0.35;
-                m.velocity.z += fz * 0.85;
-            }
-        }
-    }
-
     // `MessageMosquitoMountPlayer` / `MessageMosquitoDismount`: Crimson Mosquito latching & blood drain
     tick_crimson_mosquito_latch(game, ppos, gt);
 }
 
-/// 1:1 Java `ServerEvents.onLivingDamageEvent` player armor hooks:
-/// - `alexsmobs:emu_leggings`: dodges incoming projectiles with `AMConfig.emuPantsDodgeChance` (0.45).
-/// - `alexsmobs:spiked_turtle_shell`: reflects 1.0 thorns damage + 0.5 knockback on close melee attackers.
+/// 1:1 Java `ServerEvents.onPlayerAttackEntityEvent` (L544-562) & `onLivingDamageEvent` (L567-573):
+/// - `alexsmobs:moose_headgear` (`armor[0]` head): knocks target back by `1.0F` along player yaw.
+/// - `alexsmobs:tigers_blessing`: rallies adult `alexsmobs:tiger` mobs within 32 blocks to attack target.
+/// - `alexsmobs:soulsteal`: on hit, chance `0.25 + level * 0.25` heals `min(amount / 2 * level, 2 + 2 * level)`.
+pub(crate) fn alexsmobs_on_player_attack_mob(game: &mut Game, target_index: usize, amount: f32) {
+    let Some(target) = game.mobs.get(target_index) else {
+        return;
+    };
+    let target_id = target.id;
+    let target_is_tiger = target.kind.id == "alexsmobs:tiger";
+
+    // 1. Moose Headgear knockback (`ServerEvents.java:546-549`)
+    if game.armor[0]
+        .as_ref()
+        .is_some_and(|s| &*s.item == "alexsmobs:moose_headgear")
+    {
+        let rad = game.yaw.to_radians();
+        if let Some(m) = game.mobs.get_mut(target_index) {
+            m.velocity.x -= f64::from(rad.sin()) * 0.5;
+            m.velocity.z += f64::from(rad.cos()) * 0.5;
+            m.velocity.y = m.velocity.y.max(0.25);
+        }
+    }
+
+    // 2. Tiger's Blessing pack rally (`ServerEvents.java:550-560`)
+    if !target_is_tiger
+        && game.potions.effects.get("alexsmobs:tigers_blessing").is_some()
+        && let Some(ppos) = game.player.as_ref().map(|p| p.position)
+    {
+        for m in &mut game.mobs {
+            if m.alive()
+                && !m.removed
+                && m.kind.id == "alexsmobs:tiger"
+                && !m.is_baby()
+                && (m.position.x - ppos.x).abs() <= 32.0
+                && (m.position.y - ppos.y).abs() <= 32.0
+                && (m.position.z - ppos.z).abs() <= 32.0
+            {
+                m.ai.target = Some(horizon_client::mobs::Who::Mob(target_id));
+            }
+        }
+    }
+
+    // 3. Soulsteal lifesteal (`ServerEvents.java:567-573`)
+    if amount > 0.0
+        && let Some(ss) = game
+            .potions
+            .effects
+            .get("alexsmobs:soulsteal")
+            .or_else(|| game.potions.effects.get("alexsmobs:long_soulsteal"))
+            .or_else(|| game.potions.effects.get("alexsmobs:strong_soulsteal"))
+            .cloned()
+    {
+        let level = (ss.amplifier.max(0) + 1) as f32;
+        let chance = 0.25 + level * 0.25;
+        let roll = game.world.random.next_float();
+        if roll < chance && let Some(p) = game.player.as_mut() {
+            let max_hp = p.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+            if p.health.health() < max_hp {
+                let heal = (amount * 0.5 * level).min(2.0 + 2.0 * level);
+                let _ = p.set_health((p.health.health() + heal).min(max_hp), false);
+            }
+        }
+    }
+}
+
+/// 1:1 Java `ServerEvents.onLivingDamageEvent` & `onLivingAttack` player armor/shield hooks:
+/// - `alexsmobs:emu_leggings` (`armor[2]` legs): dodges incoming projectiles with `AMConfig.emuPantsDodgeChance` (0.45).
+/// - `alexsmobs:spiked_turtle_shell` (`armor[0]` head): reflects 1.0 thorns damage + 0.5 knockback on close melee attackers.
+/// - `alexsmobs:shield_of_the_deep`: blocking attacker within 4 blocks applies `alexsmobs:exsanguination` III (60t) & restores +150 air in water.
 pub(crate) fn alexsmobs_on_player_hurt(
     game: &mut Game,
     damage_type: &str,
@@ -664,7 +685,7 @@ pub(crate) fn alexsmobs_on_player_hurt(
             | "minecraft:thrown"
     );
     if is_proj
-        && game.armor[1]
+        && game.armor[2]
             .as_ref()
             .is_some_and(|s| &*s.item == "alexsmobs:emu_leggings")
         && game.world.random.next_float() < 0.45
@@ -672,7 +693,7 @@ pub(crate) fn alexsmobs_on_player_hurt(
         return true;
     }
 
-    if game.armor[3]
+    if game.armor[0]
         .as_ref()
         .is_some_and(|s| &*s.item == "alexsmobs:spiked_turtle_shell")
         && let Some(aid) = attacker_id
@@ -693,6 +714,31 @@ pub(crate) fn alexsmobs_on_player_hurt(
                 att.velocity.z += f64::from(rad.cos()) * 0.5;
                 att.velocity.y = att.velocity.y.max(0.2);
             }
+        }
+    }
+
+    // 1:1 `ServerEvents.onLivingAttack` (L740-760): blocking with `alexsmobs:shield_of_the_deep`.
+    let blocking_deep_shield = game.using.is_some()
+        && (game.held().is_some_and(|s| &*s.item == "alexsmobs:shield_of_the_deep")
+            || game
+                .offhand
+                .as_ref()
+                .is_some_and(|s| &*s.item == "alexsmobs:shield_of_the_deep"));
+    if blocking_deep_shield
+        && let Some(aid) = attacker_id
+        && let Some(ppos) = game.player.as_ref().map(|p| p.position)
+        && let Some(idx) = game.mobs.iter().position(|m| m.id == aid)
+    {
+        if game.mobs[idx].alive()
+            && !game.mobs[idx].removed
+            && game.mobs[idx].distance_sqr(ppos) <= 16.0
+        {
+            game.mobs[idx].add_effect("alexsmobs:exsanguination", 60, 2);
+        }
+        if let Some(p) = game.player.as_mut()
+            && p.fluids.was_touching_water
+        {
+            p.air = (p.air + 150).min(300);
         }
     }
     false
@@ -1119,6 +1165,22 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
         return false;
     };
     let kind_id = game.mobs[index].kind.id.clone();
+    // 1:1 `ServerEvents.onInteractWithEntity` (L411-433): right-clicking a Rabbit with
+    // `alexsmobs:mungal_spores` has a 15% chance to transform it into `alexsmobs:bunfungus`.
+    if kind_id == "minecraft:rabbit" && item_id == "alexsmobs:mungal_spores" {
+        let rpos = game.mobs[index].position;
+        let pt = [rpos.x, rpos.y + 0.5, rpos.z];
+        if game.world.random.next_float() < 0.15 {
+            game.mobs[index].removed = true;
+            let _ = game.spawn_alexs_mob_at("alexsmobs:bunfungus", rpos, false);
+        }
+        game.spawn_mob_particles(ParticleType::Mycelium, pt, 0.45, 4);
+        if !game.creative {
+            game.consume_held();
+        }
+        game.swing_arm();
+        return true;
+    }
     if !kind_id.starts_with("alexsmobs:") {
         return false;
     }

@@ -10,6 +10,6 @@
     "ambient": "minecraft:entity.cod.ambient",
     "hurt": "minecraft:entity.cod.hurt",
     "death": "minecraft:entity.cod.death",
-    "step": "minecraft:entity.cod.flop"
+    "step": "none"
   }
 }

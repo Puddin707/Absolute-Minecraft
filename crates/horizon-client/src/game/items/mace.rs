@@ -381,6 +381,11 @@ impl Game<'_> {
             if self.is_wearing_full_sculksaur_armor(Some(horizon_client::mobs::Who::Player)) {
                 self.mobs[index].add_effect("poison", 100, 0);
             }
+            // 1:1 Alex's Mobs `ServerEvents.onPlayerAttackEntityEvent` & `onLivingDamageEvent`:
+            // Moose Headgear knockback, Tiger's Blessing pack aggro, and Soulsteal lifesteal.
+            crate::game::builtin_alexs_mobs::systems::alexsmobs_on_player_attack_mob(
+                self, index, amount,
+            );
             if self.mobs[index].health != old_health {
                 self.mob_damage_event(self.mobs[index].id);
             }

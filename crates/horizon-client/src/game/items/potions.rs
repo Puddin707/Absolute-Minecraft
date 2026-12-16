@@ -1124,6 +1124,10 @@ impl Game<'_> {
     pub(super) fn apply_effect_action(&mut self, action: EffectAction) {
         let action = match action {
             EffectAction::Heal(mut amount) => {
+                // 1:1 Alex's Caves `CommonEvents.livingHeal`: `alexscaves:irradiated` blocks healing.
+                if self.potions.effects.get("alexscaves:irradiated").is_some() {
+                    return;
+                }
                 if let Some(player) = self.player.as_ref() {
                     let mut cancel = false;
                     horizon_client::hunger::native_living_heal(

@@ -3,15 +3,53 @@
 
 use super::super::*;
 
+/// 1:1 Java `HazmatArmorItem.getWornAmount`: returns `0..=4` worn Hazmat suit pieces.
+pub(crate) fn hazmat_worn_amount(game: &Game<'_>) -> u8 {
+    let mut n = 0u8;
+    if game.armor[0]
+        .as_ref()
+        .is_some_and(|s| &*s.item == "alexscaves:hazmat_mask")
+    {
+        n += 1;
+    }
+    if game.armor[1]
+        .as_ref()
+        .is_some_and(|s| &*s.item == "alexscaves:hazmat_chestplate")
+    {
+        n += 1;
+    }
+    if game.armor[2]
+        .as_ref()
+        .is_some_and(|s| &*s.item == "alexscaves:hazmat_leggings")
+    {
+        n += 1;
+    }
+    if game.armor[3]
+        .as_ref()
+        .is_some_and(|s| &*s.item == "alexscaves:hazmat_boots")
+    {
+        n += 1;
+    }
+    n
+}
+
 pub(crate) fn wearing_hazmat_suit(game: &Game<'_>) -> bool {
-    game.armor
-        .iter()
-        .filter(|slot| {
-            slot.as_ref()
-                .is_some_and(|s| s.item.starts_with("alexscaves:hazmat_"))
-        })
-        .count()
-        >= 3
+    hazmat_worn_amount(game) >= 4
+}
+
+/// 1:1 Java `DarknessIncarnateEffect.isInLight(entity, maxLight)`:
+/// true when effective ambient light (max of block light & sky light darkened by night) >= `threshold`.
+pub(crate) fn is_in_light(game: &Game<'_>, pos: horizon_core::geometry::Vec3, threshold: u8) -> bool {
+    let bx = pos.x.floor() as i32;
+    let by = pos.y.floor() as i32;
+    let bz = pos.z.floor() as i32;
+    let light = game.world.light(bx, by, bz);
+    let block_light = light & 0x0F;
+    let raw_sky = (light >> 4) & 0x0F;
+    let day_time = game.world.day_time.rem_euclid(24_000);
+    let is_night = (13_000..23_000).contains(&day_time);
+    let sky_light = if is_night { raw_sky.saturating_sub(11) } else { raw_sky };
+    block_light.max(sky_light) >= threshold
 }
 
 /// Evaluates Alex's Caves custom damage-type tags (`bypasses_cooldown`, `is_explosion`,
@@ -63,84 +101,115 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         }
     }
 
-    // 1. Real Armor Set Passives (checked every 10 ticks for effects, every tick for physics)
-    let mut diving_pieces = 0u8;
-    let mut darkness_pieces = 0u8;
-    let mut primordial_pieces = 0u8;
-    let mut gingerbread_pieces = 0u8;
-    let mut has_rainbounce = false;
+    // 1. Exact 1:1 Alex's Caves Armor Passives (`DivingArmorItem`, `GingerbreadArmorItem`,
+    // `DarknessArmorItem`, `RainbounceBootsItem`, `HazmatArmorItem`, `PrimordialArmorItem`)
+    let head = game.armor[0].as_ref().map(|s| &*s.item).unwrap_or("");
+    let chest = game.armor[1].as_ref().map(|s| &*s.item).unwrap_or("");
+    let feet = game.armor[3].as_ref().map(|s| &*s.item).unwrap_or("");
+    let has_diving_helmet = head == "alexscaves:diving_helmet";
+    let has_hazmat_mask = head == "alexscaves:hazmat_mask";
+    let has_darkness_set =
+        head == "alexscaves:hood_of_darkness" && chest == "alexscaves:cloak_of_darkness";
+    let has_rainbounce = feet == "alexscaves:rainbounce_boots";
     let mut has_metal_armor = false;
+    let mut gingerbread_bonus = 0.0_f64;
     for slot in &game.armor {
         let Some(stack) = slot.as_ref() else { continue };
         let id = &*stack.item;
-        if id.starts_with("alexscaves:diving_") {
-            diving_pieces += 1;
-        }
-        if matches!(
-            id,
-            "alexscaves:hood_of_darkness" | "alexscaves:cloak_of_darkness"
-        ) {
-            darkness_pieces += 1;
-        }
-        if id.starts_with("alexscaves:primordial_") {
-            primordial_pieces += 1;
-        }
         if id.starts_with("alexscaves:gingerbread_") {
-            gingerbread_pieces += 1;
-        }
-        if id == "alexscaves:rainbounce_boots" {
-            has_rainbounce = true;
+            // 1:1 `GingerbreadArmorItem.getOrCreateDurabilityAttributes`:
+            // `0.1 + 0.9 * (damage / max_damage)` MULTIPLY_BASE movement speed per worn piece.
+            let max_dmg = game
+                .res
+                .items()
+                .get(id)
+                .map(|info| info.max_damage)
+                .filter(|&m| m > 0)
+                .unwrap_or(130) as f64;
+            let frac = (f64::from(stack.damage) / max_dmg).clamp(0.0, 1.0);
+            gingerbread_bonus += 0.1 + 0.9 * frac;
         }
         if id.contains("iron_") || id.contains("chainmail_") || id.contains("diving_") {
             has_metal_armor = true;
         }
     }
 
-    if gt % 15 == 0 {
-        if diving_pieces >= 1 && in_water {
-            game.potions
-                .effects
-                .add(horizon_client::effects::EffectInstance::new(
-                    "water_breathing",
-                    100,
-                    0,
-                ));
-            game.potions
-                .effects
-                .add(horizon_client::effects::EffectInstance::new(
-                    "alexscaves:deepsight",
-                    100,
-                    0,
-                ));
+    // Apply Gingerbread Armor durability-scaled movement speed modifier (`add_multiplied_base`)
+    if (gingerbread_bonus - game.alexscaves.gingerbread_speed_mod).abs() > 0.005 {
+        if let Some(p) = game.player.as_mut() {
+            let _ = p.set_modifier(
+                "minecraft:movement_speed",
+                "alexscaves:gingerbread_armor",
+                gingerbread_bonus,
+                "add_multiplied_base",
+                gingerbread_bonus > 0.0,
+            );
         }
-        if darkness_pieces >= 2 {
+        game.alexscaves.gingerbread_speed_mod = gingerbread_bonus;
+    }
+
+    // 1:1 `CommonEvents.livingTick` (L266-284): ONLY `diving_helmet` grants 810t Water Breathing
+    // while NOT underwater (like Turtle Shell, 40.5s duration).
+    if has_diving_helmet && !in_water && gt % 15 == 0 {
+        game.potions
+            .effects
+            .add(horizon_client::effects::EffectInstance::new(
+                "water_breathing",
+                810,
+                0,
+            ).with_flags(false, false));
+    }
+
+    // 1:1 `DarknessArmorItem.onArmorTick`: charges `CloakCharge` (`0..darkness_cloak_charge_time`)
+    // when wearing Hood + Cloak of Darkness in dark (`!isInLight(11)` or creative) & not already incarnate.
+    let in_bright_light = is_in_light(game, ppos, 11);
+    let has_darkness_incarnate = game
+        .potions
+        .effects
+        .get("alexscaves:darkness_incarnate")
+        .is_some();
+    if has_darkness_set && !has_darkness_incarnate && (!in_bright_light || game.creative) {
+        let cap = game.alexscaves.server_config.darkness_cloak_charge_time.max(20);
+        if game.alexscaves.cloak_charge < cap {
+            game.alexscaves.cloak_charge += 1;
+        }
+    }
+
+    // 1:1 `CommonEvents.livingTick` (L252-265) & `DarknessIncarnateEffect`:
+    // strips `darkness_incarnate` every 5 ticks if `isInLight(11)`; otherwise grants survival flight + lift + idle sound.
+    if has_darkness_incarnate {
+        if gt % 5 == 0 && in_bright_light && !game.creative {
             game.potions
                 .effects
-                .add(horizon_client::effects::EffectInstance::new(
-                    "alexscaves:darkness_incarnate",
-                    80,
-                    0,
-                ));
-            game.potions
-                .effects
-                .add(horizon_client::effects::EffectInstance::new(
-                    "night_vision",
-                    240,
-                    0,
-                ));
+                .list
+                .retain(|e| e.id != "alexscaves:darkness_incarnate");
+            if game.alexscaves.darkness_flight_active && let Some(p) = game.player.as_mut() {
+                p.flying = false;
+            }
+            game.alexscaves.darkness_flight_active = false;
+        } else {
+            if let Some(p) = game.player.as_mut() {
+                if on_ground {
+                    p.velocity.y += 0.1;
+                }
+                if !game.creative {
+                    p.flying = true;
+                    game.alexscaves.darkness_flight_active = true;
+                }
+                p.fall_distance = 0.0;
+            }
+            if gt % 50 == 0 && game.world.random.next_int_bound(2).unwrap_or(1) == 0 {
+                game.emit_sound("alexscaves:darkness_incarnate_idle", at, 0.9, 1.0);
+            }
             // `alexscaves:shaded_respite`: bonus regeneration + swiftness in dim caverns
-            let shaded = game
-                .armor
-                .iter()
-                .filter_map(|s| s.as_ref())
-                .map(|s| s.enchantment_level("alexscaves:shaded_respite"))
-                .sum::<u32>();
-            if shaded > 0 {
-                let lx = ppos.x.floor() as i32;
-                let ly = ppos.y.floor() as i32;
-                let lz = ppos.z.floor() as i32;
-                let block_light = game.world.light(lx, ly, lz) & 0x0F;
-                if block_light <= 7 {
+            if gt % 15 == 0 {
+                let shaded = game
+                    .armor
+                    .iter()
+                    .filter_map(|s| s.as_ref())
+                    .map(|s| s.enchantment_level("alexscaves:shaded_respite"))
+                    .sum::<u32>();
+                if shaded > 0 && !in_bright_light {
                     game.potions
                         .effects
                         .add(horizon_client::effects::EffectInstance::new(
@@ -154,59 +223,116 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
                 }
             }
         }
-        if primordial_pieces >= 3 {
-            game.potions
-                .effects
-                .add(horizon_client::effects::EffectInstance::new("haste", 80, 0));
+    } else if game.alexscaves.darkness_flight_active {
+        if !game.creative && let Some(p) = game.player.as_mut() {
+            p.flying = false;
         }
-        if gingerbread_pieces >= 3 {
-            game.potions
-                .effects
-                .add(horizon_client::effects::EffectInstance::new(
-                    "alexscaves:sugar_rush",
-                    80,
-                    0,
-                ));
-        }
+        game.alexscaves.darkness_flight_active = false;
     }
 
-    // Physics passives: Diving swim speed, Darkness cloak glide, Rainbounce bounce, Sugar Rush speed
-    if let Some(p) = game.player.as_mut() {
-        if diving_pieces >= 2 && in_water {
-            p.velocity.x *= 1.06;
-            p.velocity.z *= 1.06;
-        }
-        if darkness_pieces >= 2 && !on_ground && p.velocity.y < -0.12 {
-            p.velocity.y = p.velocity.y.max(-0.14);
-            p.fall_distance = 0.0;
-        }
-        if has_rainbounce {
-            if p.velocity.y > 0.35 && !on_ground {
-                p.velocity.y = p.velocity.y.max(0.62);
+    // 1:1 `RainbounceBootsItem.onEntityLand` (L1053-1187):
+    // tracks airborne `vy`; on landing (`!sneaking && prev_vy < -0.2`), bounces by `1.05` (>0.42) or `0.7`,
+    // `* 0.15` on `#alexscaves:reduce_rainbounce_boots_effect_on`, boosts xz by `1.2` (Sugar Rush) or `1.9`,
+    // zeroes fall_distance, plays `alexscaves:rainbounce_boots_bounce` & spawns 3..5 Cloud particles.
+    let sneaking = game.keys.held(Mapping::Sneak);
+    let has_sugar_rush = game.potions.effects.get("alexscaves:sugar_rush").is_some();
+    if has_rainbounce {
+        if !on_ground {
+            if let Some(p) = game.player.as_ref() {
+                game.alexscaves.rainbounce_prev_vy = p.velocity.y;
             }
-            if p.fall_distance > 2.5 && on_ground {
-                let bounce = (p.fall_distance * 0.14).clamp(0.45, 0.95);
-                p.velocity.y = f64::from(bounce);
-                p.fall_distance = 0.0;
+        } else {
+            let prev_vy = game.alexscaves.rainbounce_prev_vy;
+            game.alexscaves.rainbounce_prev_vy = 0.0;
+            if !sneaking && prev_vy < -0.2 {
+                let abs_vy = prev_vy.abs();
+                let bounce_mult = if abs_vy > 0.42 { 1.05 } else { 0.7 };
+                let mut up = abs_vy * bounce_mult;
+                let below = game
+                    .res
+                    .facts()
+                    .get(game.world.block(
+                        ppos.x.floor() as i32,
+                        (ppos.y - 0.2).floor() as i32,
+                        ppos.z.floor() as i32,
+                    ))
+                    .name
+                    .as_ref();
+                if matches!(below, "minecraft:slime_block" | "alexscaves:sundrop") {
+                    up *= 0.15;
+                }
+                let xz_mult = if has_sugar_rush { 1.2 } else { 1.9 };
+                if let Some(p) = game.player.as_mut() {
+                    p.velocity.x *= xz_mult;
+                    p.velocity.z *= xz_mult;
+                    p.velocity.y = up;
+                    p.fall_distance = 0.0;
+                }
+                game.emit_sound("alexscaves:rainbounce_boots_bounce", at, 1.0, 1.0);
+                let cnt = 3 + game.world.random.next_int_bound(3).unwrap_or(0) as usize;
+                game.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::Cloud,
+                    [ppos.x, ppos.y + 0.3, ppos.z],
+                    0.4,
+                    cnt,
+                );
             }
         }
+    } else {
+        game.alexscaves.rainbounce_prev_vy = 0.0;
     }
 
-    // 2. Irradiated effect damage (unless Hazmat suit or Creative)
-    if game.potions.effects.get("alexscaves:irradiated").is_some() {
-        if wearing_hazmat_suit(game) {
+    // 1:1 `HazmatArmorItem.onArmorTick`: mask emits periodic `hazmat_breathe` particles.
+    if has_hazmat_mask && ((gt as f64) * 0.05).cos() >= 0.9 && gt % 4 == 0 {
+        game.spawn_mob_particles(
+            horizon_client::particles::ParticleType::Cloud,
+            [ppos.x, ppos.y + 1.3, ppos.z],
+            0.25,
+            1,
+        );
+    }
+
+    // 2. 1:1 `IrradiatedEffect.java` + `CommonEvents.livingHeal`:
+    // - Suppresses natural health regeneration while irradiated.
+    // - Only ticks damage when `amplifier > 0` at `interval = 200 / amp` (`duration % interval == interval / 2`).
+    // - `dmg = 1.0 - hazmat_worn_amount * 0.25`; adds `0.4` exhaustion if `worn == 0`;
+    //   hurts with chance `dmg + 0.1` (4 pieces -> `dmg = 0.0` = 100% immune).
+    if let Some(irr) = game.potions.effects.get("alexscaves:irradiated").cloned() {
+        if let Some(p) = game.player.as_mut() {
+            let cur_hp = p.health.health();
+            let cap = game.alexscaves.irradiated_hp_cap.unwrap_or(cur_hp);
+            if cur_hp > cap {
+                let _ = p.set_health(cap, false);
+            } else {
+                game.alexscaves.irradiated_hp_cap = Some(cur_hp);
+            }
+        }
+        let worn = hazmat_worn_amount(game);
+        if worn >= 4 {
             game.alexscaves.irradiated_ticks = 0;
-        } else if gt % 40 == 0 && !game.creative {
-            game.mob_hits_player(1.5, at, "alexscaves:radiation");
-            game.spawn_mob_particles(
-                horizon_client::particles::ParticleType::HappyVillager,
-                at,
-                0.4,
-                5,
-            );
+        } else if irr.amplifier > 0 && !game.creative {
+            let interval = (200 / irr.amplifier).max(1);
+            let should_tick = interval <= 1 || irr.duration % interval == interval / 2;
+            if should_tick {
+                let dmg = (1.0 - f32::from(worn) * 0.25).max(0.0);
+                if worn == 0 && let Some(p) = game.player.as_mut() {
+                    p.cause_food_exhaustion(0.4);
+                }
+                if dmg > 0.0 && game.world.random.next_float() < dmg + 0.1 {
+                    game.mob_hits_player(dmg, at, "alexscaves:radiation");
+                    game.spawn_mob_particles(
+                        horizon_client::particles::ParticleType::HappyVillager,
+                        at,
+                        0.4,
+                        5,
+                    );
+                }
+            }
         }
+    } else {
+        game.alexscaves.irradiated_hp_cap = None;
     }
-    if game.potions.effects.get("alexscaves:sugar_rush").is_some() && gt % 15 == 0 {
+    if has_sugar_rush && gt % 15 == 0 {
         game.potions
             .effects
             .add(horizon_client::effects::EffectInstance::new("speed", 60, 1));
@@ -229,19 +355,27 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             );
         }
     }
-    // 1:1 `BubbledEffect.class`: floats non-aquatic living entity upward inside a bubble.
+    // 1:1 `BubbledEffect.class` + `CommonEvents.livingTick` (L241-250):
+    // immediately removed on touching water/fluid; otherwise floats player gently upward.
     if game.potions.effects.get("alexscaves:bubbled").is_some() {
-        if let Some(p) = game.player.as_mut() {
-            p.velocity.y = (p.velocity.y + 0.045).min(0.16);
-            p.fall_distance = 0.0;
-        }
-        if gt % 6 == 0 {
-            game.spawn_mob_particles(
-                horizon_client::particles::ParticleType::Bubble,
-                [at[0], at[1] + 0.4, at[2]],
-                0.45,
-                4,
-            );
+        if in_water {
+            game.potions
+                .effects
+                .list
+                .retain(|e| e.id != "alexscaves:bubbled");
+        } else {
+            if let Some(p) = game.player.as_mut() {
+                p.velocity.y = (p.velocity.y + 0.045).min(0.16);
+                p.fall_distance = 0.0;
+            }
+            if gt % 6 == 0 {
+                game.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::Bubble,
+                    [at[0], at[1] + 0.4, at[2]],
+                    0.45,
+                    4,
+                );
+            }
         }
     }
     // 1:1 `RageEffect.class`: attack damage bonus scales with missing HP `(1 - hp/max_hp) * 2.5 * (amp + 1)`.

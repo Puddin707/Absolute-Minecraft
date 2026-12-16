@@ -153,6 +153,8 @@ pub(crate) struct AlexsMobsState {
     /// `RockyChestplateUtil`: active armadillo-roll countdown (`MAX_ROLL_TICKS = 30`) & start tick.
     pub(crate) rocky_rolling_ticks: i32,
     pub(crate) rocky_roll_timestamp: i64,
+    /// `FlyingFishBootsUtil`: active water-launch glide countdown (`MIN_BOOST_TIME = 35`).
+    pub(crate) flying_fish_boost_ticks: i32,
     /// `MessageMosquitoMountPlayer` / `MessageMosquitoDismount`: Crimson Mosquito latched onto player.
     pub(crate) crimson_mosquito_latched_id: Option<u32>,
     /// `MessageSetPupfishChunkOnClient`: Devil's Hole Pupfish home chunk coordinates.
@@ -877,28 +879,10 @@ impl Game<'_> {
                 false
             }
             "alexsmobs:shield_of_the_deep" => {
-                let mut hit_list = Vec::new();
-                for (i, m) in self.mobs.iter().enumerate() {
-                    if m.alive() && !m.removed
-                        && ((m.position.x - eye[0]).powi(2) + (m.position.z - eye[2]).powi(2)) <= 16.0
-                    {
-                        hit_list.push(i);
-                    }
-                }
-                let src = self.attack_source(eye);
-                for idx in hit_list {
-                    let _ = self.hurt_by_player(idx, 5.0, src);
-                    if let Some(m) = self.mobs.get_mut(idx) {
-                        m.velocity.x += dir[0] * 0.75;
-                        m.velocity.y += 0.3;
-                        m.velocity.z += dir[2] * 0.75;
-                    }
-                }
-                self.spawn_mob_particles(ParticleType::Splash, eye, 0.7, 16);
-                self.emit_sound("alexsmobs:cachalot_whale_idle", eye, 0.95, 0.9);
-                self.add_cooldown(item.into(), 20);
-                self.swing_arm();
-                true
+                // 1:1 `ItemShieldOfTheDeep.java` + `ServerEvents.onLivingAttack`:
+                // behaves as a real blocking shield (vanilla use-blocking); attack-block
+                // Exsanguination III (60t) & underwater +150 air are handled in `alexsmobs_on_player_hurt`.
+                false
             }
             "alexsmobs:lava_bottle" | "alexsmobs:poison_bottle" | "alexsmobs:komodo_spit_bottle" | "alexsmobs:warped_mixture" | "alexsmobs:fish_oil" => {
                 if let Some((idx, _)) = raycast_mob(&self.mobs, 12.0, 0.6) {
