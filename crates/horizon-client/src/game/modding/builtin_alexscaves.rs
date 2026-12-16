@@ -107,6 +107,10 @@ pub(crate) struct AlexsCavesState {
     pub possessed_ticks: u32,
     pub last_armor_hash: u64,
     pub nuclear_fuel: u32,
+    /// `NuclearFurnaceBlockEntity.currentWaste` (`0..=1000`; `100` per `waste_drum`).
+    pub nuclear_waste: u32,
+    /// `CopperValveBlock.TURNED` toggle parity state.
+    pub copper_valve_turned: bool,
     pub spelunkery_ui: Option<SpelunkeryTableUi>,
     pub spelunkery_tutorial_complete: bool,
     pub hologram_index: usize,
@@ -460,13 +464,6 @@ impl Game<'_> {
                 } else {
                     "alexscaves:deep_one"
                 };
-                self.potions
-                    .effects
-                    .add(horizon_client::effects::EffectInstance::new(
-                        "alexscaves:deepsight",
-                        1200,
-                        0,
-                    ));
                 let _ =
                     self.spawn_alexs_mob_at(summon, Vec3::new(at[0], at[1] + 0.5, at[2]), false);
                 let altar_lbl = horizon_client::lang::get("block.alexscaves.abyssal_altar");
@@ -480,79 +477,247 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
+            "alexscaves:geothermal_vent"
+            | "alexscaves:geothermal_vent_medium"
+            | "alexscaves:geothermal_vent_thin"
+                if item_id == "minecraft:glass_bottle" =>
+            {
+                // 1:1 `GeothermalVentBlock.use`: bottle radon gas when `smoke_type == 3`
+                // (vent stack rests above `alexscaves:acid`) and top block is open.
+                let mut is_acid_vent = false;
+                let top_open = {
+                    let facts = self.res.facts();
+                    let above_st = self.world.block(pos[0], pos[1] + 1, pos[2]);
+                    let open = facts.is_air(above_st) || !facts.get(above_st).full_collision;
+                    for dy in 1..=16i32 {
+                        let bn = &*facts.get(self.world.block(pos[0], pos[1] - dy, pos[2])).name;
+                        if matches!(
+                            bn,
+                            "alexscaves:geothermal_vent"
+                                | "alexscaves:geothermal_vent_medium"
+                                | "alexscaves:geothermal_vent_thin"
+                        ) {
+                            continue;
+                        }
+                        is_acid_vent = bn == "alexscaves:acid";
+                        break;
+                    }
+                    open
+                };
+                if !is_acid_vent || !top_open {
+                    return false;
+                }
+                if !self.creative {
+                    self.consume_held();
+                }
+                if let Some(rest) =
+                    self.add_stack_to_inventory(ItemStack::new("alexscaves:radon_bottle", 1))
+                {
+                    self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                }
+                self.emit_sound("minecraft:item.bottle.fill_dragonbreath", at, 1.0, 1.0);
+                self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.35, 6);
+                self.swing_arm();
+                true
+            }
             "alexscaves:nuclear_furnace" | "alexscaves:nuclear_furnace_component" => {
-                if matches!(item_id, "alexscaves:uranium_rod" | "alexscaves:uranium") {
+                // 1:1 `NuclearFurnaceBlockEntity`: `MAX_WASTE = 1000`, `WASTE_PER_BARREL = 100`,
+                // `getMaxFissionTime() = ceil(6400 * 0.2) = 1280` per `#alexscaves:nuclear_furnace_rods` (`uranium_rod`),
+                // `#alexscaves:nuclear_furnace_barrels` (`metal_barrel`) extracts 100 waste into `alexscaves:waste_drum`,
+                // criticality: `>= 0.8` -> 3 (supercritical), `>= 0.6` -> 2 (critical), `>= 0.35` -> 1 (subcritical).
+                const MAX_WASTE: u32 = 1000;
+                const WASTE_PER_BARREL: u32 = 100;
+                const FISSION_PER_ROD: u32 = 1280;
+                let criticality = |waste: u32| -> u8 {
+                    let s = waste as f32 / MAX_WASTE as f32;
+                    if s >= 0.8 {
+                        3
+                    } else if s >= 0.6 {
+                        2
+                    } else if s >= 0.35 {
+                        1
+                    } else {
+                        0
+                    }
+                };
+                if item_id == "alexscaves:uranium_rod" {
                     if !self.creative {
                         self.consume_held();
                     }
-                    self.alexscaves.nuclear_fuel = self.alexscaves.nuclear_fuel.saturating_add(16);
-                    let fuel = self.alexscaves.nuclear_fuel;
+                    self.alexscaves.nuclear_fuel =
+                        self.alexscaves.nuclear_fuel.saturating_add(FISSION_PER_ROD);
+                    self.alexscaves.nuclear_waste =
+                        self.alexscaves.nuclear_waste.saturating_add(WASTE_PER_BARREL);
+                    if self.alexscaves.nuclear_waste >= MAX_WASTE {
+                        // `NuclearFurnaceBlockEntity.destroyWhileCritical(true)`: meltdown explosion (`size = 0.75`)
+                        // + scatter `alexscaves:unrefined_waste` blocks!
+                        self.alexscaves.nuclear_waste = 0;
+                        self.alexscaves.nuclear_fuel = 0;
+                        if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+                            let mut to_clear = Vec::new();
+                            for dx in 0..=1 {
+                                for dy in 0..=1 {
+                                    for dz in 0..=1 {
+                                        let bp = horizon_core::position::BlockPos::new(
+                                            pos[0] + dx,
+                                            pos[1] + dy,
+                                            pos[2] + dz,
+                                        );
+                                        if self
+                                            .res
+                                            .facts()
+                                            .get(self.world.block(bp.x, bp.y, bp.z))
+                                            .name
+                                            .starts_with("alexscaves:nuclear_furnace")
+                                        {
+                                            to_clear.push(bp);
+                                        }
+                                    }
+                                }
+                            }
+                            self.with_level(|b, level, ticks| {
+                                for bp in to_clear {
+                                    b.set_block(level, ticks, bp, air, 3);
+                                }
+                            });
+                        }
+                        if let Some(waste_st) = self
+                            .pack
+                            .assets
+                            .registry
+                            .default_state("alexscaves:unrefined_waste")
+                        {
+                            let mut waste_spots = Vec::new();
+                            for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2), (1, 1), (-1, -1)] {
+                                let bp = horizon_core::position::BlockPos::new(
+                                    pos[0] + dx,
+                                    pos[1],
+                                    pos[2] + dz,
+                                );
+                                if self.res.facts().is_air(self.world.block(bp.x, bp.y, bp.z)) {
+                                    waste_spots.push(bp);
+                                }
+                            }
+                            self.with_level(|b, level, ticks| {
+                                for bp in waste_spots {
+                                    b.set_block(level, ticks, bp, waste_st, 3);
+                                }
+                            });
+                        }
+                        let radius = 13.5
+                            * f64::from(
+                                self.alexscaves
+                                    .server_config
+                                    .nuclear_explosion_size_modifier,
+                            );
+                        self.alexscaves.nuclear_flash_ticks = 35;
+                        self.tick_alexscaves_camera_shake(at, 2.5);
+                        self.spawn_mob_particles(ParticleType::ExplosionEmitter, at, 1.5, 10);
+                        self.emit_sound("alexscaves:large_nuclear_explosion", at, 2.0, 1.0);
+                        let victims: Vec<(usize, f32)> = self
+                            .mobs
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, m)| {
+                                if !m.alive() || m.removed || m.kind.id == "alexscaves:tremorzilla" {
+                                    return None;
+                                }
+                                let d2 = (m.position.x - at[0]).powi(2)
+                                    + (m.position.y - at[1]).powi(2)
+                                    + (m.position.z - at[2]).powi(2);
+                                (d2 <= radius * radius)
+                                    .then_some((i, (1.0 - (d2.sqrt() / radius)) as f32))
+                            })
+                            .collect();
+                        let src = self.attack_source(at);
+                        for (idx, falloff) in victims {
+                            let _ = self.hurt_by_player(idx, (32.0 * falloff).max(4.0), src);
+                        }
+                        self.swing_arm();
+                        return true;
+                    }
+                    let crit = criticality(self.alexscaves.nuclear_waste);
                     let name = horizon_client::lang::get("block.alexscaves.nuclear_furnace");
                     self.send_overlay_message(horizon_client::text::Text::literal(format!(
-                        "{name}: {fuel}"
+                        "{name}: {} ({}/{})",
+                        self.alexscaves.nuclear_fuel, self.alexscaves.nuclear_waste, MAX_WASTE
                     )));
                     self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.7, 18);
-                    let snd = if fuel >= 32 {
-                        "alexscaves:nuclear_furnace_active_supercritical"
-                    } else {
-                        "alexscaves:nuclear_furnace_active_critical"
+                    let snd = match crit {
+                        3 => "alexscaves:nuclear_furnace_active_supercritical",
+                        2 => "alexscaves:nuclear_furnace_active_critical",
+                        1 => "alexscaves:nuclear_furnace_active_subcritical",
+                        _ => "alexscaves:nuclear_furnace_active",
                     };
                     self.emit_sound(snd, at, 0.95, 1.0);
+                    self.swing_arm();
+                    return true;
+                }
+                if item_id == "alexscaves:metal_barrel"
+                    && self.alexscaves.nuclear_waste >= WASTE_PER_BARREL
+                {
+                    let prev_crit = criticality(self.alexscaves.nuclear_waste);
+                    self.alexscaves.nuclear_waste -= WASTE_PER_BARREL;
+                    let next_crit = criticality(self.alexscaves.nuclear_waste);
+                    if prev_crit == 3 && next_crit <= 2 {
+                        // 1:1 `NuclearFurnaceBlockEntity.tick`: exact trigger when dropping criticality 3 -> <= 2
+                        self.trigger_mod_advancement("alexscaves:stop_nuclear_furnace_meltdown");
+                    }
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    if let Some(rest) =
+                        self.add_stack_to_inventory(ItemStack::new("alexscaves:waste_drum", 1))
+                    {
+                        self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                    }
+                    self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 10);
+                    self.emit_sound("alexscaves:nuclear_furnace_active_subcritical", at, 0.85, 1.0);
                     self.swing_arm();
                     return true;
                 }
                 let smelted = match item_id {
                     "minecraft:raw_iron"
                     | "minecraft:iron_ore"
-                    | "minecraft:deepslate_iron_ore" => Some(("minecraft:iron_ingot", 2)),
+                    | "minecraft:deepslate_iron_ore" => Some("minecraft:iron_ingot"),
                     "minecraft:raw_gold"
                     | "minecraft:gold_ore"
-                    | "minecraft:deepslate_gold_ore" => Some(("minecraft:gold_ingot", 2)),
+                    | "minecraft:deepslate_gold_ore" => Some("minecraft:gold_ingot"),
                     "minecraft:raw_copper"
                     | "minecraft:copper_ore"
-                    | "minecraft:deepslate_copper_ore" => Some(("minecraft:copper_ingot", 3)),
-                    "alexscaves:raw_azure_neodymium" => {
-                        Some(("alexscaves:azure_neodymium_ingot", 2))
-                    }
-                    "alexscaves:raw_scarlet_neodymium" => {
-                        Some(("alexscaves:scarlet_neodymium_ingot", 2))
-                    }
-                    "alexscaves:uranium_shard" => Some(("alexscaves:uranium", 1)),
+                    | "minecraft:deepslate_copper_ore" => Some("minecraft:copper_ingot"),
+                    "minecraft:ancient_debris" => Some("minecraft:netherite_scrap"),
+                    "alexscaves:raw_azure_neodymium" => Some("alexscaves:azure_neodymium_ingot"),
+                    "alexscaves:raw_scarlet_neodymium" => Some("alexscaves:scarlet_neodymium_ingot"),
+                    "alexscaves:radrock_uranium_ore" => Some("alexscaves:uranium"),
                     _ => None,
                 };
-                if let Some((out_id, base_count)) = smelted {
-                    let bonus = if self.alexscaves.nuclear_fuel > 0 {
-                        self.alexscaves.nuclear_fuel -= 1;
-                        1
-                    } else {
-                        0
-                    };
+                if let Some(out_id) = smelted
+                    && self.alexscaves.nuclear_fuel >= 20
+                {
+                    self.alexscaves.nuclear_fuel = self.alexscaves.nuclear_fuel.saturating_sub(20);
                     if !self.creative {
                         self.consume_held();
                     }
-                    if let Some(rest) =
-                        self.add_stack_to_inventory(ItemStack::new(out_id, base_count + bonus))
-                    {
+                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(out_id, 1)) {
                         self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
                     }
-                    if bonus > 0 && self.world.game_time % 3 == 0 {
-                        let _ = self
-                            .add_stack_to_inventory(ItemStack::new("alexscaves:toxic_paste", 1));
-                    }
-                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.6, 14);
+                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.6, 12);
                     self.emit_sound("alexscaves:nuclear_furnace_active", at, 0.9, 1.1);
                     self.swing_arm();
                     return true;
                 }
-                let fuel = self.alexscaves.nuclear_fuel;
+                let crit = criticality(self.alexscaves.nuclear_waste);
                 let name = horizon_client::lang::get("block.alexscaves.nuclear_furnace");
                 self.send_overlay_message(horizon_client::text::Text::literal(format!(
-                    "{name}: {fuel}"
+                    "{name}: {} ({}/{})",
+                    self.alexscaves.nuclear_fuel, self.alexscaves.nuclear_waste, MAX_WASTE
                 )));
-                let snd = if fuel > 0 {
-                    "alexscaves:nuclear_furnace_active_critical"
-                } else {
-                    "alexscaves:nuclear_furnace_active_subcritical"
+                let snd = match crit {
+                    3 => "alexscaves:nuclear_furnace_active_supercritical",
+                    2 => "alexscaves:nuclear_furnace_active_critical",
+                    1 => "alexscaves:nuclear_furnace_active_subcritical",
+                    _ => "alexscaves:nuclear_furnace_active",
                 };
                 self.emit_sound(snd, at, 0.85, 1.0);
                 self.swing_arm();
@@ -917,7 +1082,7 @@ impl Game<'_> {
                 true
             }
             "alexscaves:ambersol" => {
-                // Exact 1:1 `AmbersolBlockEntity`: projects `alexscaves:ambersol_light` beam downward.
+                // Exact 1:1 `AmbersolBlockEntity`: projects `alexscaves:ambersol_light` beam downward (NO regeneration buff).
                 if let Some(light_st) = self
                     .pack
                     .assets
@@ -952,13 +1117,6 @@ impl Game<'_> {
                         });
                     }
                 }
-                self.potions
-                    .effects
-                    .add(horizon_client::effects::EffectInstance::new(
-                        "regeneration",
-                        120,
-                        0,
-                    ));
                 self.spawn_mob_particles(ParticleType::Flame, at, 0.65, 16);
                 self.emit_sound("minecraft:block.beacon.ambient", at, 0.7, 1.25);
                 self.swing_arm();
@@ -1014,17 +1172,10 @@ impl Game<'_> {
                 true
             }
             "alexscaves:copper_valve" => {
-                // Exact 1:1 `CopperValveBlockEntity`: turns valve (`copper_valve_creak_on`/`off`) + steam updraft.
-                for m in &mut self.mobs {
-                    if m.alive() && !m.removed {
-                        let d2 = (m.position.x - at[0]).powi(2) + (m.position.z - at[2]).powi(2);
-                        if d2 <= 25.0 {
-                            m.velocity.y = m.velocity.y.max(0.65);
-                        }
-                    }
-                }
-                self.spawn_mob_particles(ParticleType::Cloud, at, 0.75, 22);
-                let snd = if self.world.game_time % 2 == 0 {
+                // Exact 1:1 `CopperValveBlock` & `CopperValveBlockEntity`: toggles `turned` state & plays
+                // `copper_valve_creak_on` / `copper_valve_creak_off` at `(0.4, 0.8)` (NO mob launching).
+                self.alexscaves.copper_valve_turned = !self.alexscaves.copper_valve_turned;
+                let snd = if self.alexscaves.copper_valve_turned {
                     "alexscaves:copper_valve_creak_on"
                 } else {
                     "alexscaves:copper_valve_creak_off"

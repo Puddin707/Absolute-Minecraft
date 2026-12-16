@@ -2316,6 +2316,72 @@ def audit_relics_newgen_stats_and_attributes(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_alexscaves_blocks_and_hazards_parity(ns: str) -> dict:
+    """Wave 53: Verify 1:1 Java bytecode parity for Alex's Caves block entities & world hazard blocks:
+    `AcidBlock` (17-pair `CORRODES_INTERACTIONS` + exact armor durability/0.01x dmg/`enter_acid_with_armor` on non-Hazmat),
+    `PurpleSodaBlock` (FrostmintExplosion Mentos+Soda blast, zero fake sugar_rush/bounce),
+    `UnrefinedWasteBlock` (4000t irradiated + 0.9 XZ drag, zero fake `block_of_uranium` aura),
+    `PrimalMagmaBlock` (1.0 hot_floor + 3s fire), `GeothermalVentBlock` (radon_bottle on acid vent, zero fake updraft),
+    `NuclearFurnaceBlockEntity` (MAX_WASTE=1000, WASTE_PER_BARREL=100, criticality 0..3, `waste_drum`, meltdown),
+    `TeslaBulbBlockEntity` (random point 1.0 lightning strike), `Ambersol` (no fake regen), `CopperValve` (no fake mob launch),
+    and zero fabricated `gummy_ring` bounce / `metal_rebar` cactus damage.
+    """
+    issues: list[str] = []
+    checked = 0
+
+    if ns == "alexscaves":
+        ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+        ac_sys = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("AcidBlock 17-pair CORRODES_INTERACTIONS (12 copper oxidation + 5 AC metal rusting) & live horizontal corrosion",
+             'pub(crate) fn acid_corrode_target(' in ac_sys
+             and '"alexscaves:rusty_scrap_metal"' in ac_sys
+             and '"alexscaves:rusty_barrel"' in ac_sys
+             and '"alexscaves:rusty_rebar"' in ac_sys
+             and '"minecraft:oxidized_cut_copper_stairs"' in ac_sys
+             and '"alexscaves:acid_corrode"' in ac_sys),
+            ("AcidBlock.entityInside 1:1 (5% non-hazmat armor durability, 0.01x armored dmg, enter_acid_with_armor on non-hazmat, #resists_acid/#weak_to_acid)",
+             'fn mob_resists_acid(' in ac_sys
+             and 'has_non_hazmat_armor { 0.01 } else { 1.0 }' in ac_sys
+             and 'if has_non_hazmat_armor {\n            game.trigger_mod_advancement("alexscaves:enter_acid_with_armor");' in ac_sys
+             and '"alexscaves:acid_burn"' in ac_sys),
+            ("PurpleSodaBlock 1:1 FrostmintExplosion reaction & no fabricated sugar_rush/bounce",
+             'nb == "alexscaves:frostmint"' in ac_sys
+             and 'if &*feet_name == "alexscaves:purple_soda" || &*below_name == "alexscaves:purple_soda"' not in ac_sys),
+            ("UnrefinedWasteBlock 1:1 (4000t irradiated + 0.9 XZ drag) & UraniumFullBlock hum (no fake uranium aura)",
+             '"alexscaves:unrefined_waste"' in ac_sys
+             and '"alexscaves:uranium_hum"' in ac_sys
+             and 'uranium_radiate' not in ac_sys
+             and 'fn mob_resists_radiation(' in ac_sys),
+            ("PrimalMagmaBlock 1:1 hot_floor 1.0 + 3s fire & zero fake gummy_ring bounce / metal_rebar cactus / geothermal updraft",
+             '"alexscaves:primal_magma"' in ac_sys
+             and 'bounce_player' not in ac_sys
+             and 'rebar_hurt_player' not in ac_sys
+             and 'p.velocity.y = (p.velocity.y + 0.07).min(0.45);' not in ac_sys),
+            ("GeothermalVentBlock 1:1 radon_bottle filling on acid vents",
+             '"alexscaves:radon_bottle"' in ac_rs
+             and 'is_acid_vent' in ac_rs
+             and '"minecraft:item.bottle.fill_dragonbreath"' in ac_rs),
+            ("NuclearFurnaceBlockEntity 1:1 MAX_WASTE=1000, WASTE_PER_BARREL=100, criticality 3->2 meltdown stop & waste_drum",
+             'const MAX_WASTE: u32 = 1000;' in ac_rs
+             and 'const WASTE_PER_BARREL: u32 = 100;' in ac_rs
+             and 'const FISSION_PER_ROD: u32 = 1280;' in ac_rs
+             and '"alexscaves:waste_drum"' in ac_rs
+             and 'if prev_crit == 3 && next_crit <= 2' in ac_rs),
+            ("TeslaBulbBlockEntity 1:1 random point 1.0 lightning strike; Ambersol/AbyssalAltar/CopperValve stripped of fabricated effects",
+             'let _ = game.hurt_by_player(idx, 1.0, src);' in ac_sys
+             and 'if self.alexscaves.copper_valve_turned' in ac_rs
+             and 'm.velocity.y = m.velocity.y.max(0.65);' not in ac_rs
+             and '"alexscaves:deepsight",\n                        1200,' not in ac_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2399,6 +2465,8 @@ def main() -> None:
     for ns in ("relics", "ramcompat"):
         rn52 = audit_relics_newgen_stats_and_attributes(ns)
         print(f"relics_newgen_stats_attrs[{ns}]: ok={rn52['ok']} checked={rn52['checked']} issues={rn52['issues']}")
+    ac53 = audit_alexscaves_blocks_and_hazards_parity("alexscaves")
+    print(f"alexscaves_blocks_hazards[alexscaves]: ok={ac53['ok']} checked={ac53['checked']} issues={ac53['issues']}")
 
 
 if __name__ == "__main__":

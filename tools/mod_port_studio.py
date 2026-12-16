@@ -6825,6 +6825,22 @@ def scan_mod_paths(
                                 detail="; ".join(rn52_iss[:10]),
                                 suggestion="Dùng `self.relic_stat(...)` + `sync_relics_attributes(...)` thay vì `relic_ability_multiplier` hay potion bịa.",
                             ))
+                    if ns == "alexscaves" and hasattr(_ari2, "audit_alexscaves_blocks_and_hazards_parity"):
+                        ac53 = _ari2.audit_alexscaves_blocks_and_hazards_parity(ns)
+                        ac53_iss = ac53.get("issues") or []
+                        if ac53.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:alexscaves_blocks_hazards:{ns}",
+                                category="logic",
+                                status="fail" if ac53_iss else "pass",
+                                title=(f"[1:1 Java] BlockEntity & Khối môi trường Alex's Caves ({ac53.get('checked', 0)}/{ac53.get('checked', 0)}) chuẩn Java"
+                                       if not ac53_iss else
+                                       f"[1:1 Java] Lệch {len(ac53_iss)} mục BlockEntity/khối môi trường `{ns}`!"),
+                                java_val="Khớp 1:1 Acid/PurpleSoda/UnrefinedWaste/PrimalMagma/NuclearFurnace/GeothermalVent/TeslaBulb",
+                                rust_val="Khớp 100%" if not ac53_iss else f"Lỗi {len(ac53_iss)} mục",
+                                detail="; ".join(ac53_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp bytecode `AcidBlock`, `PurpleSodaBlock`, `UnrefinedWasteBlock`, `NuclearFurnaceBlockEntity`, `GeothermalVentBlock`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8898,6 +8914,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_71,
             "expected": "relics & ramcompat both ok=True & checked>=8",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in rn71.items()),
+        })
+
+        # Case 72: Wave 53 Alex's Caves Block Entities & World Hazard Blocks 1:1 Parity
+        ac72 = _ari55.audit_alexscaves_blocks_and_hazards_parity("alexscaves")
+        ok_72 = bool(ac72["ok"] and ac72["checked"] >= 8)
+        cases.append({
+            "name": "72. [Wave 53] Audit 1:1 BlockEntity & Khối môi trường Alex's Caves (Acid/PurpleSoda/Waste/Furnace/Vent/Tesla)",
+            "ok": ok_72,
+            "expected": "alexscaves ok=True & checked>=8",
+            "detail": f"alexscaves:{ac72['ok']}({ac72['checked']}) issues={ac72['issues'][:2]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

@@ -3,6 +3,56 @@
 
 use super::super::*;
 
+/// 1:1 Java `AcidBlock.CORRODES_INTERACTIONS` (all 12 vanilla copper oxidation steps + 5 Alex's Caves metal rusting pairs).
+pub(crate) fn acid_corrode_target(block_name: &str) -> Option<&'static str> {
+    match block_name {
+        "minecraft:copper_block" => Some("minecraft:exposed_copper"),
+        "minecraft:exposed_copper" => Some("minecraft:weathered_copper"),
+        "minecraft:weathered_copper" => Some("minecraft:oxidized_copper"),
+        "minecraft:cut_copper" => Some("minecraft:exposed_cut_copper"),
+        "minecraft:exposed_cut_copper" => Some("minecraft:weathered_cut_copper"),
+        "minecraft:weathered_cut_copper" => Some("minecraft:oxidized_cut_copper"),
+        "minecraft:cut_copper_slab" => Some("minecraft:exposed_cut_copper_slab"),
+        "minecraft:exposed_cut_copper_slab" => Some("minecraft:weathered_cut_copper_slab"),
+        "minecraft:weathered_cut_copper_slab" => Some("minecraft:oxidized_cut_copper_slab"),
+        "minecraft:cut_copper_stairs" => Some("minecraft:exposed_cut_copper_stairs"),
+        "minecraft:exposed_cut_copper_stairs" => Some("minecraft:weathered_cut_copper_stairs"),
+        "minecraft:weathered_cut_copper_stairs" => Some("minecraft:oxidized_cut_copper_stairs"),
+        "alexscaves:scrap_metal" => Some("alexscaves:rusty_scrap_metal"),
+        "alexscaves:scrap_metal_plate" => Some("alexscaves:rusty_scrap_metal_plate"),
+        "alexscaves:metal_barrel" => Some("alexscaves:rusty_barrel"),
+        "alexscaves:metal_scaffolding" => Some("alexscaves:rusty_scaffolding"),
+        "alexscaves:metal_rebar" => Some("alexscaves:rusty_rebar"),
+        _ => None,
+    }
+}
+
+/// 1:1 `#alexscaves:resists_acid` entity tag.
+fn mob_resists_acid(id: &str) -> bool {
+    matches!(
+        id,
+        "minecraft:creeper"
+            | "alexscaves:nucleeper"
+            | "alexscaves:radgill"
+            | "alexscaves:brainiac"
+            | "alexscaves:raycat"
+            | "alexscaves:tremorzilla"
+    )
+}
+
+/// 1:1 `#alexscaves:resists_radiation` entity tag.
+fn mob_resists_radiation(id: &str) -> bool {
+    matches!(
+        id,
+        "alexscaves:nucleeper"
+            | "alexscaves:radgill"
+            | "alexscaves:brainiac"
+            | "alexscaves:gammaroach"
+            | "alexscaves:raycat"
+            | "alexscaves:tremorzilla"
+    )
+}
+
 /// 1:1 Java `HazmatArmorItem.getWornAmount`: returns `0..=4` worn Hazmat suit pieces.
 pub(crate) fn hazmat_worn_amount(game: &Game<'_>) -> u8 {
     let mut n = 0u8;
@@ -417,7 +467,7 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         );
     }
 
-    // 3. Environmental blocks around player: Acid, Purple Soda, Geothermal Vents, Magnets
+    // 3. 1:1 Environmental blocks around player: Acid, Purple Soda, Unrefined Waste, Primal Magma, Magnets
     let bx = ppos.x.floor() as i32;
     let by = ppos.y.floor() as i32;
     let bz = ppos.z.floor() as i32;
@@ -434,61 +484,126 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         .name
         .clone();
 
-    if &*feet_name == "alexscaves:acid" || &*below_name == "alexscaves:acid" {
-        if wearing_hazmat_suit(game) {
+    // 1:1 `AcidBlock.entityInside`:
+    // - Non-hazmat damageable armor pieces have 5%/tick chance to take 1 durability damage & trigger `enter_acid_with_armor`.
+    // - `armor_mult = 1.0 - hazmat_worn_amount / 4.0`.
+    // - Rolls `random.nextFloat() < armor_mult`: deals `armor_mult * (has_non_hazmat ? 0.01 : 1.0)` & plays `acid_burn`.
+    if &*feet_name == "alexscaves:acid" {
+        let mut has_non_hazmat_armor = false;
+        for slot in &mut game.armor {
+            let Some(st) = slot.as_mut() else { continue };
+            if st.item.starts_with("alexscaves:hazmat_") {
+                continue;
+            }
+            let max_dmg = game.res.items().get(&*st.item).map(|i| i.max_damage).unwrap_or(0);
+            if max_dmg > 0 {
+                has_non_hazmat_armor = true;
+                if !game.creative && game.world.random.next_float() < 0.05 {
+                    st.damage = st.damage.saturating_add(1);
+                    if st.damage >= max_dmg {
+                        *slot = None;
+                    }
+                }
+            }
+        }
+        if has_non_hazmat_armor {
             game.trigger_mod_advancement("alexscaves:enter_acid_with_armor");
-        } else if !game.creative && gt % 15 == 0 {
-            game.mob_hits_player(2.0, at, "alexscaves:acid");
+        }
+        let armor_mult = 1.0 - f32::from(hazmat_worn_amount(game)) / 4.0;
+        if !game.creative && armor_mult > 0.0 && game.world.random.next_float() < armor_mult {
+            let dmg = armor_mult * if has_non_hazmat_armor { 0.01 } else { 1.0 };
+            game.mob_hits_player(dmg, at, "alexscaves:acid");
+            game.emit_sound("alexscaves:acid_burn", at, 0.85, 1.0);
+        }
+        if gt % 12 == 0 {
             game.spawn_mob_particles(
                 horizon_client::particles::ParticleType::HappyVillager,
                 at,
                 0.4,
-                6,
+                4,
             );
-            game.emit_sound("alexscaves:acid_swim", at, 0.6, 1.1);
+            game.emit_sound("alexscaves:acid_swim", at, 0.55, 1.0);
         }
-    } else if &*feet_name == "alexscaves:purple_soda" || &*below_name == "alexscaves:purple_soda" {
+    } else if &*feet_name == "alexscaves:purple_soda" {
+        // 1:1 `PurpleSodaBlock.entityInside`: zeroes fall_distance & plays `purple_soda_swim` (NO sugar_rush / bounce!)
         if let Some(p) = game.player.as_mut() {
-            p.velocity.y = (p.velocity.y + 0.045).min(0.28);
+            p.fall_distance = 0.0;
         }
-        if gt % 20 == 0 {
-            game.potions
-                .effects
-                .add(horizon_client::effects::EffectInstance::new(
-                    "alexscaves:sugar_rush",
-                    120,
-                    0,
-                ));
-            game.spawn_mob_particles(horizon_client::particles::ParticleType::Bubble, at, 0.4, 6);
+        if gt % 16 == 0 {
+            game.spawn_mob_particles(horizon_client::particles::ParticleType::Bubble, at, 0.4, 4);
             game.emit_sound("alexscaves:purple_soda_swim", at, 0.55, 1.0);
         }
     }
 
-    // 1:1 Alex's Caves custom advancement triggers (`ACAdvancementTriggerRegistry`)
+    // 1:1 `UnrefinedWasteBlock.entityInside`: `vel.xz *= 0.9` + `alexscaves:irradiated` (4000t, amp 0)
+    if &*feet_name == "alexscaves:unrefined_waste" || &*below_name == "alexscaves:unrefined_waste" {
+        if let Some(p) = game.player.as_mut() {
+            p.velocity.x *= 0.9;
+            p.velocity.z *= 0.9;
+        }
+        if !game.creative && !wearing_hazmat_suit(game) {
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:irradiated",
+                    4000,
+                    0,
+                ));
+        }
+    }
+
+    // 1:1 `PrimalMagmaBlock.stepOn` / `entityInside`: `1.0` hotFloor damage + 3s fire when not sneaking
+    if (&*feet_name == "alexscaves:primal_magma"
+        || &*below_name == "alexscaves:primal_magma"
+        || &*feet_name == "alexscaves:fissure_primal_magma"
+        || &*below_name == "alexscaves:fissure_primal_magma")
+        && !sneaking
+        && !game.creative
+        && gt % 15 == 0
+    {
+        game.mob_hits_player(1.0, at, "minecraft:hot_floor");
+        if let Some(p) = game.player.as_mut() {
+            p.fire_ticks = p.fire_ticks.max(60);
+        }
+    }
+
+    // 1:1 Alex's Caves custom advancement triggers & live `AcidBlock.tickCorrosion` / `PurpleSodaBlock` Frostmint reaction
     if gt % 20 == 0 && game.remote.is_none() {
-        let mut has_acid = false;
-        let mut has_rust = false;
         let mut has_painting = false;
         let mut has_mystery_painting = false;
-        let mut has_nuke_furnace = false;
         let mut has_rail = false;
+        let mut corrode_edits: Vec<([i32; 3], &'static str)> = Vec::new();
+        let mut frostmint_blasts: Vec<[i32; 3]> = Vec::new();
         {
             let facts = game.res.facts();
             for dx in -4..=4 {
                 for dy in -2..=2 {
                     for dz in -4..=4 {
-                        let bn = &*facts.get(game.world.block(bx + dx, by + dy, bz + dz)).name;
+                        let cx = bx + dx;
+                        let cy = by + dy;
+                        let cz = bz + dz;
+                        let bn = &*facts.get(game.world.block(cx, cy, cz)).name;
                         if bn == "alexscaves:acid" {
-                            has_acid = true;
-                        } else if bn.starts_with("alexscaves:rusted_") || bn == "alexscaves:scrap_metal" {
-                            has_rust = true;
+                            // 1:1 `AcidBlock.tickCorrosion`: corrode N/S/E/W horizontal neighbors
+                            for (nx, nz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                                let nb = &*facts.get(game.world.block(cx + nx, cy, cz + nz)).name;
+                                if let Some(target) = acid_corrode_target(nb) {
+                                    corrode_edits.push(([cx + nx, cy, cz + nz], target));
+                                }
+                            }
+                        } else if bn == "alexscaves:purple_soda" {
+                            // 1:1 `PurpleSodaBlock.neighborChanged`: horizontally adjacent `frostmint` -> `FrostmintExplosion` (4.0)
+                            for (nx, nz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                                let nb = &*facts.get(game.world.block(cx + nx, cy, cz + nz)).name;
+                                if nb == "alexscaves:frostmint" {
+                                    frostmint_blasts.push([cx + nx, cy, cz + nz]);
+                                }
+                            }
                         } else if bn.starts_with("alexscaves:cave_painting") {
                             has_painting = true;
                             if bn.contains("mystery") {
                                 has_mystery_painting = true;
                             }
-                        } else if bn.starts_with("alexscaves:nuclear_furnace") {
-                            has_nuke_furnace = true;
                         } else if bn.ends_with("_rail") || bn == "minecraft:rail" {
                             has_rail = true;
                         }
@@ -496,17 +611,87 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
                 }
             }
         }
-        if has_acid && has_rust {
-            game.trigger_mod_advancement("alexscaves:acid_create_rust");
+        if !corrode_edits.is_empty() {
+            let mut rust_triggered = false;
+            for (cpos, target_id) in corrode_edits {
+                if let Some(st) = game.pack.assets.registry.default_state(target_id) {
+                    game.with_level(|b, level, ticks| {
+                        b.set_block(
+                            level,
+                            ticks,
+                            horizon_core::position::BlockPos::new(cpos[0], cpos[1], cpos[2]),
+                            st,
+                            3,
+                        );
+                    });
+                    let cp = [cpos[0] as f64 + 0.5, cpos[1] as f64 + 0.5, cpos[2] as f64 + 0.5];
+                    game.emit_sound("alexscaves:acid_corrode", cp, 0.85, 1.0);
+                    game.spawn_mob_particles(
+                        horizon_client::particles::ParticleType::HappyVillager,
+                        cp,
+                        0.4,
+                        6,
+                    );
+                    if (cp[0] - ppos.x).powi(2) + (cp[1] - ppos.y).powi(2) + (cp[2] - ppos.z).powi(2)
+                        <= 64.0
+                    {
+                        rust_triggered = true;
+                    }
+                }
+            }
+            if rust_triggered {
+                game.trigger_mod_advancement("alexscaves:acid_create_rust");
+            }
+        }
+        if !frostmint_blasts.is_empty()
+            && let Some(air) = game.pack.assets.registry.default_state("minecraft:air")
+        {
+            for fpos in frostmint_blasts {
+                game.with_level(|b, level, ticks| {
+                    b.set_block(
+                        level,
+                        ticks,
+                        horizon_core::position::BlockPos::new(fpos[0], fpos[1], fpos[2]),
+                        air,
+                        3,
+                    );
+                });
+                let fp = [fpos[0] as f64 + 0.5, fpos[1] as f64 + 0.5, fpos[2] as f64 + 0.5];
+                game.emit_sound("minecraft:entity.generic.explode", fp, 1.4, 1.15);
+                game.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::ExplosionEmitter,
+                    fp,
+                    1.2,
+                    4,
+                );
+                game.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::Bubble,
+                    fp,
+                    1.5,
+                    20,
+                );
+                let hit_idxs: Vec<usize> = game
+                    .mobs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| {
+                        let d2 = (m.position.x - fp[0]).powi(2)
+                            + (m.position.y - fp[1]).powi(2)
+                            + (m.position.z - fp[2]).powi(2);
+                        (m.alive() && !m.removed && d2 <= 16.0).then_some(i)
+                    })
+                    .collect();
+                let src = game.attack_source(fp);
+                for idx in hit_idxs {
+                    let _ = game.hurt_by_player(idx, 8.0, src);
+                }
+            }
         }
         if has_painting {
             game.trigger_mod_advancement("alexscaves:cave_painting");
         }
         if has_mystery_painting {
             game.trigger_mod_advancement("alexscaves:mystery_cave_painting");
-        }
-        if has_nuke_furnace && game.alexscaves.nuclear_fuel > 0 {
-            game.trigger_mod_advancement("alexscaves:stop_nuclear_furnace_meltdown");
         }
         let mut stalked_deep_one = false;
         let mut near_lux = false;
@@ -547,36 +732,6 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         }
         if near_dino && has_rail {
             game.trigger_mod_advancement("alexscaves:dinosaurs_minecart");
-        }
-    }
-
-    // Geothermal vent steam column updraft (scans up to 6 blocks below player)
-    for dy in 0..=6 {
-        let b = game
-            .res
-            .facts()
-            .get(game.world.block(bx, by - dy, bz))
-            .name
-            .clone();
-        if matches!(
-            &*b,
-            "alexscaves:geothermal_vent"
-                | "alexscaves:geothermal_vent_medium"
-                | "alexscaves:geothermal_vent_thin"
-        ) {
-            if let Some(p) = game.player.as_mut() {
-                p.velocity.y = (p.velocity.y + 0.07).min(0.45);
-                p.fall_distance = 0.0;
-            }
-            if gt % 6 == 0 {
-                game.spawn_mob_particles(
-                    horizon_client::particles::ParticleType::Cloud,
-                    [bx as f64 + 0.5, (by - dy) as f64 + 1.1, bz as f64 + 0.5],
-                    0.2,
-                    2,
-                );
-            }
-            break;
         }
     }
 
@@ -918,9 +1073,6 @@ fn tick_alexscaves_block_entities_and_ai(game: &mut Game<'_>, ppos: Vec3, gt: i6
     let mut uranium_pos: Option<[f64; 3]> = None;
     let mut pewen_pos: Option<[i32; 3]> = None;
     let mut tesla_zaps: Vec<[f64; 3]> = Vec::new();
-    let mut bounce_player = false;
-    let mut rebar_hurt_player = false;
-    let mut uranium_radiate = false;
 
     // 1. Scan nearby Alex's Caves BlockEntities & hazard blocks every 18 ticks (matches `NuclearSirenBlockEntity`)
     if gt % 18 == 0 {
@@ -1000,18 +1152,15 @@ fn tick_alexscaves_block_entities_and_ai(game: &mut Game<'_>, ppos: Vec3, gt: i6
                         | "alexscaves:radrock_uranium_ore"
                         | "alexscaves:uranium_rod" => {
                             uranium_pos = Some(bp);
-                            if bn == "alexscaves:block_of_uranium"
-                                && dx.abs() <= 3
-                                && dy.abs() <= 3
-                                && dz.abs() <= 3
-                            {
-                                uranium_radiate = true;
+                            // 1:1 `UraniumFullBlock.animateTick`: plays `alexscaves:uranium_hum` (NO radiation aura)
+                            if bn == "alexscaves:block_of_uranium" && gt % 180 == 0 {
+                                sounds.push(("alexscaves:uranium_hum", bp, 0.4, 1.0));
                             }
                         }
                         "alexscaves:pewen_pines" | "alexscaves:pewen_branch" if pewen_pos.is_none() => {
                             pewen_pos = Some([bx, by, bz]);
                         }
-                        "alexscaves:tesla_bulb" if gt % 54 == 0 => {
+                        "alexscaves:tesla_bulb" => {
                             tesla_zaps.push(bp);
                         }
                         "alexscaves:scarlet_magnet" => {
@@ -1034,32 +1183,44 @@ fn tick_alexscaves_block_entities_and_ai(game: &mut Game<'_>, ppos: Vec3, gt: i6
                 }
             }
         }
-        // Check block directly under/at player for `GummyRingBlock` bounce & `RebarBlock` puncture
-        let under_name = facts.get(game.world.block(px, py - 1, pz)).name.as_ref();
-        if under_name.starts_with("alexscaves:gummy_ring_") {
-            bounce_player = true;
-        }
-        let at_name = facts.get(game.world.block(px, py, pz)).name.as_ref();
-        if at_name == "alexscaves:metal_rebar" && !game.creative {
-            rebar_hurt_player = true;
-        }
     }
 
-    if bounce_player && let Some(p) = game.player.as_mut() && p.velocity.y <= 0.1 {
-        p.velocity.y = 0.85;
-    }
-    if rebar_hurt_player {
-        game.mob_hits_player(1.0, [ppos.x, ppos.y + 0.5, ppos.z], "minecraft:cactus");
-    }
-    if uranium_radiate && !game.creative && !wearing_hazmat_suit(game) {
-        game.alexscaves.irradiated_ticks = game.alexscaves.irradiated_ticks.max(120);
-        game.potions
-            .effects
-            .add(horizon_client::effects::EffectInstance::new(
-                "alexscaves:irradiated",
-                120,
-                0,
-            ));
+    // 1b. 1:1 Mob environmental hazards (`AcidBlock` `#resists_acid`/`#weak_to_acid`, `UnrefinedWasteBlock` `#resists_radiation`)
+    if gt % 20 == 0 && game.remote.is_none() {
+        let mut acid_hits: Vec<(usize, f32, [f64; 3])> = Vec::new();
+        {
+            let facts = game.res.facts();
+            for (i, m) in game.mobs.iter_mut().enumerate() {
+                if !m.alive() || m.removed {
+                    continue;
+                }
+                let mx = m.position.x.floor() as i32;
+                let my = m.position.y.floor() as i32;
+                let mz = m.position.z.floor() as i32;
+                let bn = &*facts.get(game.world.block(mx, my, mz)).name;
+                if bn == "alexscaves:acid" && !mob_resists_acid(&m.kind.id) {
+                    let weak_bonus = if m.kind.id == "minecraft:iron_golem" {
+                        10.0
+                    } else {
+                        0.0
+                    };
+                    acid_hits.push((
+                        i,
+                        1.0 + weak_bonus,
+                        [m.position.x, m.position.y + 0.5, m.position.z],
+                    ));
+                } else if bn == "alexscaves:unrefined_waste" && !mob_resists_radiation(&m.kind.id) {
+                    m.velocity.x *= 0.9;
+                    m.velocity.z *= 0.9;
+                    m.add_effect("alexscaves:irradiated", 4000, 0);
+                }
+            }
+        }
+        for (idx, dmg, pos) in acid_hits {
+            let src = game.attack_source(pos);
+            let _ = game.hurt_by_player(idx, dmg, src);
+            sounds.push(("alexscaves:acid_burn", pos, 0.7, 1.0));
+        }
     }
 
     // 2. Live Alex's Caves signature AI goals per mob family
@@ -1309,26 +1470,33 @@ fn tick_alexscaves_block_entities_and_ai(game: &mut Game<'_>, ppos: Vec3, gt: i6
         }
     }
 
-    // `TeslaBulbBlockEntity`: zaps nearby non-tame hostile mobs inside [-5..5]
+    // 1:1 `TeslaBulbBlockEntity.tick`: 40% chance -> picks random `findStrikePos()` in `[-5..5]`
+    // and strikes living entities within `[-1..1]` of the strike point for `1.0` lightning damage.
     if !tesla_zaps.is_empty() {
         let mut zapped = Vec::new();
         for zap in &tesla_zaps {
-            particles.push((ParticleType::Crit, *zap, 0.8, 8));
+            if game.world.random.next_float() >= 0.4 {
+                continue;
+            }
+            let sx = zap[0] + f64::from(5 - game.world.random.next_int_bound(10).unwrap_or(5));
+            let sy = zap[1] + f64::from(5 - game.world.random.next_int_bound(10).unwrap_or(5));
+            let sz = zap[2] + f64::from(5 - game.world.random.next_int_bound(10).unwrap_or(5));
+            let strike = [sx, sy, sz];
+            particles.push((ParticleType::ElectricSpark, strike, 0.35, 5));
             for (i, m) in game.mobs.iter().enumerate() {
                 if m.alive()
                     && !m.removed
-                    && !m.extra.tame
-                    && (m.position.x - zap[0]).abs() <= 5.0
-                    && (m.position.y - zap[1]).abs() <= 5.0
-                    && (m.position.z - zap[2]).abs() <= 5.0
+                    && (m.position.x - sx).abs() <= 1.0
+                    && (m.position.y - sy).abs() <= 1.0
+                    && (m.position.z - sz).abs() <= 1.0
                 {
-                    zapped.push((i, *zap));
+                    zapped.push((i, strike));
                 }
             }
         }
-        for (idx, zap) in zapped {
-            let src = game.attack_source(zap);
-            let _ = game.hurt_by_player(idx, 4.0, src);
+        for (idx, strike) in zapped {
+            let src = game.attack_source(strike);
+            let _ = game.hurt_by_player(idx, 1.0, src);
         }
     }
 
