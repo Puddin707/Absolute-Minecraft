@@ -29,6 +29,8 @@ pub(crate) struct FieldGuideEntryRecord {
     pub drop_chance: f32,
     pub min_drop: u32,
     pub max_drop: u32,
+    #[serde(default)]
+    pub drops: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -94,7 +96,7 @@ pub(crate) struct FieldGuideState {
 enum FieldGuideAction {
     ScanUnlockPacket { entry_id: String, at: [f64; 3] },
     OpenGuidePacket { category: &'static str },
-    CopyPagePacket { entry_id: &'static str },
+    CopyPagePacket { entry_id: String },
     MarkSeenPacket { entry_id: String },
     SyncCategoriesPacket { category: &'static str },
     ProgressUpdatePacket { boost: u32 },
@@ -102,6 +104,33 @@ enum FieldGuideAction {
     SyncLootPacket { entry_id: String },
     ExportContentPacket,
     UpdateJournalPacket,
+}
+
+/// Mirror of Java `StaticLootParser` / `LootTableHelper`: recursively extracts all concrete
+/// `minecraft:item` drop IDs from a loot table JSON document.
+fn extract_static_loot_drops(val: &serde_json::Value, out: &mut Vec<String>) {
+    if out.len() >= 6 {
+        return;
+    }
+    match val {
+        serde_json::Value::Object(map) => {
+            if map.get("type").and_then(|v| v.as_str()) == Some("minecraft:item")
+                && let Some(name) = map.get("name").and_then(|v| v.as_str())
+                && !out.iter().any(|existing| existing == name)
+            {
+                out.push(name.to_owned());
+            }
+            for child in map.values() {
+                extract_static_loot_drops(child, out);
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for child in arr {
+                extract_static_loot_drops(child, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Mirrors Java `ModRenderTypes` (`fieldguide_scan_block`, `fieldguide_scan_entity`) &
@@ -436,6 +465,7 @@ impl Game<'_> {
                             drop_chance: if is_boss { 1.0 } else { 0.5 },
                             min_drop: 1,
                             max_drop: if is_boss { 3 } else { 2 },
+                            drops: Vec::new(),
                         }
                     });
                     self.save_field_guide_journal();
@@ -460,9 +490,31 @@ impl Game<'_> {
                 self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.7, 1.0);
             }
             FieldGuideAction::CopyPagePacket { entry_id } => {
-                self.field_guide.unlocked_entries.insert(entry_id.to_owned());
-                self.save_field_guide_journal();
-                self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.7, 1.15);
+                let at = self.eye_position().unwrap_or([0.0, 0.0, 0.0]);
+                if entry_id != "fieldguide:intro" && !entry_id.is_empty() {
+                    self.apply_field_guide_action(FieldGuideAction::ScanUnlockPacket {
+                        entry_id: entry_id.clone(),
+                        at,
+                    });
+                    self.apply_field_guide_action(FieldGuideAction::SyncLootPacket {
+                        entry_id: entry_id.clone(),
+                    });
+                    self.field_guide.book_ui = Some(FieldGuideBookUi {
+                        selected_category: classify_field_guide_entry(&entry_id).to_owned(),
+                        selected_entry: Some(entry_id),
+                        filter_mod_only: false,
+                        variant_idx: 0,
+                        page: 0,
+                    });
+                    if self.screen == crate::game::Screen::Playing {
+                        self.set_screen(crate::game::Screen::Inventory);
+                    }
+                } else {
+                    self.apply_field_guide_action(FieldGuideAction::OpenGuidePacket {
+                        category: "fieldguide:intro",
+                    });
+                }
+                self.emit_sound("minecraft:item.book.page_turn", at, 0.7, 1.15);
             }
             FieldGuideAction::MarkSeenPacket { entry_id } => {
                 if self.field_guide.seen_entries.insert(entry_id) {
@@ -501,12 +553,29 @@ impl Game<'_> {
                 self.save_field_guide_journal();
             }
             FieldGuideAction::SyncLootPacket { entry_id } => {
-                if let Some(rec) = self.field_guide.records.get_mut(&entry_id)
-                    && rec.max_drop == 0
+                let (folder, raw_id) = if let Some(b) = entry_id.strip_prefix("block:") {
+                    ("blocks", b)
+                } else {
+                    ("entities", entry_id.as_str())
+                };
+                let (ns, path) = raw_id.split_once(':').unwrap_or(("minecraft", raw_id));
+                let loot_path = format!("data/{ns}/loot_table/{folder}/{path}.json");
+                let mut parsed_drops = Vec::new();
+                if let Ok(raw) = self.pack.data_source.read(&loot_path)
+                    && let Ok(text) = std::str::from_utf8(&raw)
+                    && let Ok(val) = serde_json::from_str::<serde_json::Value>(text)
                 {
-                    rec.drop_chance = 0.5;
-                    rec.min_drop = 1;
-                    rec.max_drop = 2;
+                    extract_static_loot_drops(&val, &mut parsed_drops);
+                }
+                if let Some(rec) = self.field_guide.records.get_mut(&entry_id) {
+                    if rec.max_drop == 0 {
+                        rec.drop_chance = 0.5;
+                        rec.min_drop = 1;
+                        rec.max_drop = 2;
+                    }
+                    if !parsed_drops.is_empty() {
+                        rec.drops = parsed_drops;
+                    }
                 }
             }
             FieldGuideAction::ExportContentPacket => {
@@ -549,6 +618,11 @@ impl Game<'_> {
         });
     }
 
+    /// Triggers a Field Guide scan pulse via `key.fieldguide.scan` (`X`).
+    pub(crate) fn trigger_field_guide_scan_key(&mut self) {
+        self.apply_field_guide_action(FieldGuideAction::ProgressUpdatePacket { boost: 10 });
+    }
+
     /// Handles right-clicking `fieldguide:field_guide`, `fieldguide:page`, or `fieldguide:lens`.
     pub(crate) fn try_use_field_guide_item(&mut self, item_id: &str) -> bool {
         match item_id {
@@ -559,8 +633,20 @@ impl Game<'_> {
                 true
             }
             "fieldguide:page" => {
+                let bound_entry = self
+                    .held()
+                    .and_then(|s| s.custom_data())
+                    .and_then(|c| c.get(&horizon_core::nbt::JavaString::from("entry_id")))
+                    .and_then(|t| match t {
+                        horizon_core::nbt::Tag::String(s) => Some(s.to_string_lossy()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| "fieldguide:intro".to_owned());
+                if bound_entry != "fieldguide:intro" && !self.creative {
+                    self.consume_held();
+                }
                 self.apply_field_guide_action(FieldGuideAction::CopyPagePacket {
-                    entry_id: "fieldguide:intro",
+                    entry_id: bound_entry,
                 });
                 true
             }
@@ -765,11 +851,54 @@ impl Game<'_> {
                 .unwrap_or(align);
             batch.text(atlas, &day_badge, rect[0] + 112.0, rect[1] + 41.0, rgba(108, 76, 44, 255), false);
             batch.fill(atlas, rect[0] + 112.0, rect[1] + 53.0, rect[2] - 122.0, 1.0, rgba(190, 168, 134, 255));
+            // `EntityAttributesRenderer` (`DefaultAttributeProvider`): live HP / ATK / ARM stats
+            let mut body_y = rect[1] + 58.0;
+            if !sel_id.starts_with("block:")
+                && let Some(mt) = self.res.mob_types().get(sel_id.as_str())
+            {
+                let stats = if mt.attack_damage > 0.0 {
+                    format!(
+                        "HP:{:.0} ATK:{:.0} ARM:{:.0}",
+                        mt.max_health, mt.attack_damage, mt.armor
+                    )
+                } else {
+                    format!("HP:{:.0} ARM:{:.0}", mt.max_health, mt.armor)
+                };
+                batch.text(atlas, &stats, rect[0] + 112.0, body_y, rgba(96, 56, 32, 255), false);
+                body_y += 11.0;
+            }
             let desc = rec
                 .and_then(|r| r.custom_description.clone())
                 .unwrap_or_else(|| field_guide_entry_description(sel_id));
-            for (li, line) in wrap_field_guide_text(&desc, 26).iter().take(4).enumerate() {
-                batch.text(atlas, line, rect[0] + 112.0, rect[1] + 58.0 + li as f32 * 11.0, rgba(54, 40, 26, 255), false);
+            let max_desc_lines = if rec.is_some_and(|r| !r.drops.is_empty()) { 2 } else { 3 };
+            for (li, line) in wrap_field_guide_text(&desc, 26).iter().take(max_desc_lines).enumerate() {
+                batch.text(atlas, line, rect[0] + 112.0, body_y + li as f32 * 10.5, rgba(54, 40, 26, 255), false);
+            }
+            // `StaticLootParser` / `SyncLootPacket`: real dropped items from loot tables
+            if let Some(drops) = rec.map(|r| r.drops.as_slice()).filter(|d| !d.is_empty()) {
+                let mut names: Vec<String> = drops
+                    .iter()
+                    .take(3)
+                    .map(|id| {
+                        let k = format!("item.{}", id.replace(':', "."));
+                        let tr = horizon_client::lang::get(&k);
+                        if !tr.is_empty() && tr != k {
+                            tr
+                        } else {
+                            id.split(':').next_back().unwrap_or(id).replace('_', " ")
+                        }
+                    })
+                    .collect();
+                let joined = names.drain(..).collect::<Vec<_>>().join(", ");
+                let drops_y = (body_y + max_desc_lines as f32 * 10.5 + 2.0).min(rect[1] + rect[3] - 56.0);
+                batch.text(
+                    atlas,
+                    &joined.chars().take(28).collect::<String>(),
+                    rect[0] + 112.0,
+                    drops_y,
+                    rgba(72, 92, 48, 255),
+                    false,
+                );
             }
             let var_rect = [rect[0] + 112.0, rect[1] + rect[3] - 44.0, 138.0, 15.0];
             let var_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, var_rect);
@@ -921,7 +1050,28 @@ impl Game<'_> {
                     {
                         if st.count > 1 { st.count -= 1; } else { self.inventory[pi] = None; }
                     }
-                    let _ = self.add_stack_to_inventory(horizon_client::items::ItemStack::new("fieldguide:page", 1));
+                    let mut page_stack =
+                        horizon_client::items::ItemStack::new("fieldguide:page", 1);
+                    if let Some(ref sel_id) = ui_state.selected_entry {
+                        let mut c = horizon_core::nbt::Compound::new();
+                        c.insert(
+                            horizon_core::nbt::JavaString::from("entry_id"),
+                            horizon_core::nbt::Tag::String(horizon_core::nbt::JavaString::from(
+                                sel_id.as_str(),
+                            )),
+                        );
+                        let _ = page_stack.set_custom_data(c);
+                        let ename = field_guide_localized_name(sel_id);
+                        let page_lbl = fg_tr("item.fieldguide.page");
+                        let page_title = format!("{page_lbl}: {ename}");
+                        page_stack.data_mut().set_other(
+                            "minecraft:custom_name",
+                            Some(horizon_core::nbt::Tag::String(
+                                horizon_core::nbt::JavaString::from(page_title.as_str()),
+                            )),
+                        );
+                    }
+                    let _ = self.add_stack_to_inventory(page_stack);
                     self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.75, 1.15);
                 } else {
                     self.send_overlay_message(horizon_client::text::Text::literal(fg_tr("gui.fieldguide.copy.requires_paper")));

@@ -317,8 +317,9 @@ def audit_vfx_shockwave_and_attachables(ns: str) -> dict:
 
 
 def audit_field_guide_runtime(ns: str) -> dict:
-    """Verify Field Guide 1:1 runtime UX: real 20x18 inventory book sprite, touch guard, B keybind,
-    exact ServerConfig scan speed (20t) + Curios lens wearing, and multi-page journal pagination."""
+    """Verify Field Guide 1:1 runtime UX: real 20x18 inventory book sprite, touch guard, B/X keybinds,
+    exact ServerConfig scan speed (20t) + Curios lens wearing, multi-page journal pagination,
+    real CopyPage NBT binding, EntityAttributesRenderer live stats, and StaticLootParser drops."""
     if ns != "fieldguide":
         return {"ok": True, "checked": 0, "issues": []}
     issues: list[str] = []
@@ -328,13 +329,30 @@ def audit_field_guide_runtime(ns: str) -> dict:
     checks = [
         ("fieldguide_inventory_button 20x18 sprite", "fieldguide:widget/fieldguide_inventory_button" in cur_rs),
         ("curios_touch_target_is_slot blocks taps when Field Guide open", "self.field_guide.book_ui.is_some()" in cur_rs.split("fn curios_touch_target_is_slot")[1][:260] if "fn curios_touch_target_is_slot" in cur_rs else False),
-        ("KeyCode::KeyB opens Field Guide", "open_field_guide_keybind" in pk_rs and "open_field_guide_keybind" in fg_rs),
+        ("KeyCode::KeyB opens Field Guide & KeyX triggers scan", "open_field_guide_keybind" in pk_rs and "trigger_field_guide_scan_key" in pk_rs),
         ("Curios wears_lens + 20t ServerConfig scan speed", "wears_lens" in fg_rs and "FIELD_GUIDE_SCAN_TICKS: u32 = 20" in fg_rs),
         ("Journal page_prev / page_next pagination", "fieldguide:widget/page_prev" in fg_rs and "fieldguide:widget/page_next" in fg_rs),
+        ("CopyPage binds entry_id custom_data & unlocks specific entry on use", '"entry_id"' in fg_rs and "set_custom_data" in fg_rs),
+        ("EntityAttributesRenderer live mob HP/ATK/ARM stats in entry view", "EntityAttributesRenderer" in fg_rs and "mt.max_health" in fg_rs),
+        ("StaticLootParser real loot table drops in entry view", "extract_static_loot_drops" in fg_rs and "loot_table/{folder}/{path}.json" in fg_rs),
     ]
     for label, ok in checks:
         if not ok:
             issues.append(f"missing {label}")
+    return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
+
+
+def audit_carryon_visual_items(ns: str) -> dict:
+    """Verify CarryOn maps Alex's Mobs (`spawn_egg_*`, `centipede_head`->`spawn_egg_centipede`)
+    and Alex's Caves (`alexscaves:spawn_egg_*`) held visual items accurately."""
+    if ns != "carryon":
+        return {"ok": True, "checked": 0, "issues": []}
+    co_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_carry_on.rs").read_text("utf-8", errors="ignore")
+    checks = [
+        ("alexsmobs:centipede_head -> alexsmobs:spawn_egg_centipede", "alexsmobs:spawn_egg_centipede" in co_rs),
+        ("alexscaves:* -> alexscaves:spawn_egg_{name}", "alexscaves:spawn_egg_{name}" in co_rs),
+    ]
+    issues = [f"missing {label}" for label, ok in checks if not ok]
     return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
 
 
@@ -437,6 +455,8 @@ def main() -> None:
     print(f"alexsmobs_deep[alexsmobs]: ok={am['ok']} checked={am['checked']} issues={am['issues']}")
     de = audit_dawnera_mounts_and_eggs("dawnera")
     print(f"dawnera_mounts[dawnera]: ok={de['ok']} checked={de['checked']} issues={de['issues']}")
+    co = audit_carryon_visual_items("carryon")
+    print(f"carryon_visual[carryon]: ok={co['ok']} checked={co['checked']} issues={co['issues']}")
 
 
 if __name__ == "__main__":

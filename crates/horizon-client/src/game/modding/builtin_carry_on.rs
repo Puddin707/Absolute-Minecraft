@@ -86,8 +86,12 @@ impl CarriedObject {
         match self {
             Self::Block { block_name, .. } => block_name.clone(),
             Self::Mob { mob, .. } => {
-                if let Some(name) = mob.kind.id.strip_prefix("alexsmobs:") {
+                if mob.kind.id == "alexsmobs:centipede_head" {
+                    "alexsmobs:spawn_egg_centipede".to_owned()
+                } else if let Some(name) = mob.kind.id.strip_prefix("alexsmobs:") {
                     format!("alexsmobs:spawn_egg_{name}")
+                } else if let Some(name) = mob.kind.id.strip_prefix("alexscaves:") {
+                    format!("alexscaves:spawn_egg_{name}")
                 } else {
                     format!("{}_spawn_egg", mob.kind.id)
                 }

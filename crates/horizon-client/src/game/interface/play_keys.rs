@@ -178,6 +178,10 @@ impl Game<'_> {
             KeyCode::KeyB if self.screen == Screen::Playing => {
                 self.open_field_guide_keybind();
             }
+            // Field Guide quick scan pulse (`key.fieldguide.scan`, default `X`).
+            KeyCode::KeyX if self.screen == Screen::Playing => {
+                self.trigger_field_guide_scan_key();
+            }
             KeyCode::KeyB if self.screen == Screen::EmoteWheel => self.close_emote_wheel(None),
             KeyCode::Digit1
             | KeyCode::Digit2

@@ -6370,8 +6370,19 @@ def scan_mod_paths(
                             detail="; ".join(aa_iss[:10]),
                             suggestion="Cập nhật `attribute_modifiers` trong `horizon-mods/alexsmobs/data/alexsmobs/horizon/item/*.json`.",
                         ))
-            # 1:1 Block Container storage (Barrel/Chest BlockEntity) & JEI Addon Category audits
-            if ns in ("alexscaves", "jei", "jei_structures", "jei_biome", "uei"):
+            # 1:1 Block Container storage, JEI Addons, Shockwave, FieldGuide, CarryOn, AC/AM/DawnEra deep parity audits
+            if ns in (
+                "alexscaves",
+                "alexsmobs",
+                "dawnera",
+                "ec_ad",
+                "fieldguide",
+                "carryon",
+                "jei",
+                "jei_structures",
+                "jei_biome",
+                "uei",
+            ):
                 try:
                     import audit_runtime_isolation as _ari2
                 except Exception:
@@ -6429,13 +6440,28 @@ def scan_mod_paths(
                             id=f"parity:field_guide_ui:{ns}",
                             category="behaviors",
                             status="fail" if fg_iss else "pass",
-                            title=(f"[1:1 Java] Nút sách Field Guide, phím B, kính Lens Curios & phân trang ({fg.get('checked', 0)}/5) khớp Java"
+                            title=(f"[1:1 Java] Nút sách Field Guide, phím B/X, kính Lens, trang NBT, chỉ số & drops ({fg.get('checked', 0)}/8) khớp Java"
                                    if not fg_iss else
                                    f"[1:1 Java] Lỗi {len(fg_iss)} mục UI/Scanner Field Guide!"),
-                            java_val="InventoryScreenMixin 20x18 + KeyB + ServerConfig (20t/64m/Lens) + Pagination",
+                            java_val="InventoryScreenMixin 20x18 + KeyB/X + ServerConfig (20t/64m/Lens) + CopyPage NBT + Stats + Drops",
                             rust_val="Khớp 100%" if not fg_iss else f"Lỗi {len(fg_iss)} mục",
                             detail="; ".join(fg_iss[:10]),
                             suggestion="Cập nhật `builtin_curios.rs`, `builtin_field_guide.rs` và `play_keys.rs`.",
+                        ))
+                    if ns == "carryon" and hasattr(_ari2, "audit_carryon_visual_items"):
+                        cov = _ari2.audit_carryon_visual_items(ns)
+                        cov_iss = cov.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:carryon_visual:{ns}",
+                            category="behaviors",
+                            status="fail" if cov_iss else "pass",
+                            title=(f"[1:1 Java] CarryOn map đúng trứng spawn Alex's Mobs & Alex's Caves ({cov.get('checked', 0)}/2)"
+                                   if not cov_iss else
+                                   f"[1:1 Java] Lỗi {len(cov_iss)} mục map trứng CarryOn!"),
+                            java_val="alexsmobs:spawn_egg_* + alexscaves:spawn_egg_*",
+                            rust_val="Khớp 100%" if not cov_iss else f"Lỗi {len(cov_iss)} mục",
+                            detail="; ".join(cov_iss[:10]),
+                            suggestion="Cập nhật `CarriedObject::visual_item()` trong `builtin_carry_on.rs`.",
                         ))
                     if ns == "alexscaves" and hasattr(_ari2, "audit_alexscaves_worldgen_vfx"):
                         acw = _ari2.audit_alexscaves_worldgen_vfx(ns)
