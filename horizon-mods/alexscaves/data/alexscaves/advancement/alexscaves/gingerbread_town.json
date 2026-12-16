@@ -20,7 +20,7 @@
           "entity": "this",
           "predicate": {
             "location": {
-              "structure": "alexscaves:gingerbread_town"
+              "structures": "alexscaves:gingerbread_town"
             }
           }
         }

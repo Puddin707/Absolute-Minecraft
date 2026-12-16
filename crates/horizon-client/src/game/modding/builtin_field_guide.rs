@@ -470,6 +470,42 @@ impl Game<'_> {
                     });
                     self.save_field_guide_journal();
                     self.give_experience_points(field_guide_category_xp(cat));
+                    // 1:1 Field Guide advancement triggers (`fieldguide:entry_unlocked`, `fieldguide:category_completed`)
+                    let fg_adv_entry = if let Some(b) = entry_id.strip_prefix("block:") {
+                        match b {
+                            "minecraft:brown_mushroom_block" | "minecraft:brown_mushroom" => {
+                                "block:fieldguide/huge_brown_mushroom".to_owned()
+                            }
+                            "minecraft:red_mushroom_block" | "minecraft:red_mushroom" => {
+                                "block:fieldguide/huge_red_mushroom".to_owned()
+                            }
+                            "minecraft:crimson_fungus" | "minecraft:nether_wart_block" => {
+                                "block:fieldguide/huge_crimson_fungus".to_owned()
+                            }
+                            "minecraft:warped_fungus" | "minecraft:warped_wart_block" => {
+                                "block:fieldguide/huge_warped_fungus".to_owned()
+                            }
+                            other => format!("block:{}", other.replace(':', "/")),
+                        }
+                    } else {
+                        format!("entity:{}", entry_id.replace(':', "/"))
+                    };
+                    self.trigger_mod_advancement_with("fieldguide:entry_unlocked", |c| {
+                        c["entry"]
+                            .as_str()
+                            .is_none_or(|want| want == fg_adv_entry)
+                    });
+                    let cat_unlocked = self
+                        .field_guide
+                        .unlocked_entries
+                        .iter()
+                        .filter(|id| classify_field_guide_entry(id) == cat)
+                        .count();
+                    if cat_unlocked >= 10 {
+                        self.trigger_mod_advancement_with("fieldguide:category_completed", |c| {
+                            c["category"].as_str() == Some(cat)
+                        });
+                    }
                     let label = field_guide_localized_name(&entry_id);
                     self.send_overlay_message(horizon_client::text::Text::literal(format!("+ {label}")));
                     self.emit_sound("minecraft:ui.toast.challenge_complete", at, 0.6, 1.15);

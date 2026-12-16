@@ -6217,6 +6217,32 @@ impl Game<'_> {
         }
         self.tick_archies_world_handlers();
 
+        // 1:1 `ec_ad:spotted_entity` advancement trigger (all 15 `spot_*` & `master_*` advancements).
+        if self.remote.is_none()
+            && self.world.game_time % 20 == 0
+            && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+        {
+            let spotted: Vec<String> = self
+                .mobs
+                .iter()
+                .filter(|m| {
+                    m.alive()
+                        && !m.removed
+                        && m.kind.id.starts_with("ec_ad:")
+                        && (m.position.x - ppos.x).powi(2)
+                            + (m.position.y - ppos.y).powi(2)
+                            + (m.position.z - ppos.z).powi(2)
+                            <= 576.0
+                })
+                .map(|m| m.kind.id.clone())
+                .collect();
+            for kind in spotted {
+                self.trigger_mod_advancement_with("ec_ad:spotted_entity", |c| {
+                    c["entity"]["predicate"]["minecraft:entity_type"].as_str() == Some(kind.as_str())
+                });
+            }
+        }
+
         // Placed Dino Egg block cracking (`hatch=0 -> 1 -> 2`) & hatching near any live player.
         if self.remote.is_none() && self.world.game_time % 200 == 0 {
             let live_players = self.collect_live_players();

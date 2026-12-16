@@ -6689,6 +6689,22 @@ def scan_mod_paths(
                                 detail="; ".join(fce_iss[:10]),
                                 suggestion="Kiểm tra `use_hand.rs::apply_consume_effect`, `minecraft:consumable.on_consume_effects` trong `horizon/item/*.json` và các hook tick trong `builtin_*.rs`.",
                             ))
+                    if ns in ("alexscaves", "alexsmobs", "ec_ad", "dawnera", "fieldguide") and hasattr(_ari2, "audit_advancements_26_3_and_custom_triggers"):
+                        adv45 = _ari2.audit_advancements_26_3_and_custom_triggers(ns)
+                        adv45_iss = adv45.get("issues") or []
+                        if adv45.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:advancements_26_3_triggers:{ns}",
+                                category="logic",
+                                status="fail" if adv45_iss else "pass",
+                                title=(f"[1:1 Java] Thành tựu 26.3 (`biomes`/`structures`) & Custom Trigger ({adv45.get('checked', 0)}/{adv45.get('checked', 0)}) chuẩn Java"
+                                       if not adv45_iss else
+                                       f"[1:1 Java] Lệch {len(adv45_iss)} thành tựu 26.3 / custom trigger `{ns}` so với Java!"),
+                                java_val=f"Zero legacy location.biome/structure & 100% wired custom advancement triggers ({ns})",
+                                rust_val="Khớp 100%" if not adv45_iss else f"Lỗi {len(adv45_iss)} mục",
+                                detail="; ".join(adv45_iss[:10]),
+                                suggestion="Đổi `location.biome`/`structure` sang `biomes`/`structures` và gọi `trigger_mod_advancement` / `trigger_mod_advancement_with`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8682,6 +8698,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_63,
             "expected": "alexsmobs, alexscaves, dawnera all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in fce63.items()),
+        })
+
+        # Case 64: Wave 45 26.3 Advancement LocationPredicates (`biomes`/`structures`) & 44/44 Custom Mod Advancement Triggers
+        adv64 = {ns: _ari55.audit_advancements_26_3_and_custom_triggers(ns) for ns in ("alexscaves", "alexsmobs", "ec_ad", "dawnera", "fieldguide")}
+        ok_64 = all(r["ok"] and r["checked"] >= 1 for r in adv64.values())
+        cases.append({
+            "name": "64. [Wave 45] Audit Thành tựu 26.3 (`biomes`/`structures`) & 44/44 Custom Mod Advancement Trigger chuẩn Java",
+            "ok": ok_64,
+            "expected": "alexscaves, alexsmobs, ec_ad, dawnera, fieldguide all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in adv64.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

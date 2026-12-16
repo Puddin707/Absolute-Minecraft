@@ -1405,8 +1405,8 @@ def audit_xp_sounds_and_utility_parity(ns: str) -> dict:
     if ns == "alexscaves":
         ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
         checks = [
-            ("FrostmintExplosion emits valid minecraft:entity.generic.explode (no nonexistent alexscaves:frostmint_explosion)",
-             '"alexscaves:frostmint_explosion"' not in ac_rs
+            ("FrostmintExplosion emits valid minecraft:entity.generic.explode (no nonexistent sound alexscaves:frostmint_explosion)",
+             'emit_sound("alexscaves:frostmint_explosion"' not in ac_rs
              and 'emit_sound("minecraft:entity.generic.explode"' in ac_rs),
             ("Exact Java AC getExperienceReward/xpReward (luxtructosaurus=100, tremorzilla=70, atlatitan=30, magnetron=13, deep_one=8, ferrouslime/caramel_cube=2)",
              "java_mod_xp_reward" in drops_rs
@@ -1623,6 +1623,86 @@ def audit_food_consume_effects_and_custom_mob_effects(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_advancements_26_3_and_custom_triggers(ns: str) -> dict:
+    """Wave 45: Verify ALL mod advancements use valid 26.3 LocationPredicate keys
+    (`biomes`/`structures`, zero legacy 1.20 singular `biome`/`structure` which bypasses checks)
+    AND every single custom non-vanilla advancement trigger (`ec_ad:*`, `fieldguide:*`,
+    `dawnera:*`, `alexsmobs:*`, `alexscaves:*`) is actively triggered in Rust gameplay!
+    """
+    issues: list[str] = []
+    checked = 0
+    ns_to_dir = {
+        "alexscaves": "alexscaves",
+        "alexsmobs": "alexsmobs",
+        "ec_ad": "archies_dinosaurs",
+        "dawnera": "dawnera",
+        "fieldguide": "fieldguide",
+    }
+    mdir = ns_to_dir.get(ns)
+    if not mdir:
+        return {"ok": True, "checked": 0, "issues": []}
+
+    adv_dir = ROOT / f"horizon-mods/{mdir}/data/{ns}/advancement"
+    if not adv_dir.exists():
+        return {"ok": True, "checked": 0, "issues": []}
+
+    rust_game = "\n".join(
+        p.read_text("utf-8", errors="ignore")
+        for p in (ROOT / "crates/horizon-client/src/game").rglob("*.rs")
+    )
+
+    legacy_loc: list[str] = []
+    custom_triggers: set[str] = set()
+
+    def _scan_loc(obj: Any, fname: str) -> None:
+        if isinstance(obj, dict):
+            if "biome" in obj and "biomes" not in obj:
+                legacy_loc.append(f"{fname}:legacy location.biome")
+            if "structure" in obj and "structures" not in obj:
+                legacy_loc.append(f"{fname}:legacy location.structure")
+            for v in obj.values():
+                _scan_loc(v, fname)
+        elif isinstance(obj, list):
+            for v in obj:
+                _scan_loc(v, fname)
+
+    for p in sorted(adv_dir.rglob("*.json")):
+        try:
+            d = json.loads(p.read_text("utf-8"))
+        except Exception:
+            continue
+        _scan_loc(d, p.stem)
+        for crit in (d.get("criteria") or {}).values():
+            trig = crit.get("trigger", "")
+            if trig and not trig.startswith("minecraft:"):
+                custom_triggers.add(trig)
+
+    checked += 1
+    if legacy_loc:
+        issues.append(f"legacy 1.20.x advancement location keys: {', '.join(legacy_loc[:8])}")
+
+    # Verify every custom trigger is actively wired via trigger_mod_advancement / grant_mod_advancement_id
+    unwired_trigs = []
+    for trig in sorted(custom_triggers):
+        checked += 1
+        if trig == "dawnera:meet_mob":
+            ok = all(
+                f'grant_mod_advancement_id("dawnera:{aid}")' in rust_game
+                for aid in ("long_live_the_king", "naivety_itself", "living_fossil")
+            )
+        else:
+            ok = (
+                f'trigger_mod_advancement("{trig}")' in rust_game
+                or f'trigger_mod_advancement_with("{trig}"' in rust_game
+            )
+        if not ok:
+            unwired_trigs.append(trig)
+    if unwired_trigs:
+        issues.append(f"unwired custom advancement triggers: {', '.join(unwired_trigs[:12])}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1682,6 +1762,9 @@ def main() -> None:
     for ns in ("alexsmobs", "alexscaves", "dawnera"):
         fce = audit_food_consume_effects_and_custom_mob_effects(ns)
         print(f"food_and_custom_effects[{ns}]: ok={fce['ok']} checked={fce['checked']} issues={fce['issues']}")
+    for ns in ("alexscaves", "alexsmobs", "ec_ad", "dawnera", "fieldguide"):
+        adv45 = audit_advancements_26_3_and_custom_triggers(ns)
+        print(f"advancements_26_3_triggers[{ns}]: ok={adv45['ok']} checked={adv45['checked']} issues={adv45['issues']}")
 
 
 if __name__ == "__main__":

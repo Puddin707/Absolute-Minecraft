@@ -88,6 +88,18 @@ impl Game<'_> {
             self.on_artifacts_food_consumed(nutrition as i32, &stack.item);
             self.on_field_guide_item_consumed(&stack.item);
             self.on_alexscaves_item_consumed(nutrition as i32, &stack.item);
+            // 1:1 Dawn Era `the_last_melon` (`dawnera:eat_melon`): eat a melon slice in front of a Dodo.
+            if &*stack.item == "minecraft:melon_slice"
+                && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+                && self.mobs.iter().any(|m| {
+                    m.alive()
+                        && !m.removed
+                        && m.kind.id == "dawnera:dodo"
+                        && (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2) <= 144.0
+                })
+            {
+                self.trigger_mod_advancement("dawnera:eat_melon");
+            }
         }
         // SuspiciousStewEffects.onConsume, a ConsumableListener: each entry is
         // added as a `MobEffectInstance(effect, duration)` (amplifier 0).

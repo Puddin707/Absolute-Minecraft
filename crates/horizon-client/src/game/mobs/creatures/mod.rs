@@ -2090,6 +2090,33 @@ impl Game<'_> {
         let view = self.mob_entity(m);
         let blow = self.last_blow(m);
         self.trigger_killed(&view, blow.as_ref());
+        // Modded custom kill advancement triggers (`fieldguide:scan_and_kill`,
+        // `alexsmobs:void_worm_kill`/`void_worm_split`/`undermine_underminer`,
+        // `alexscaves:kill_mob_with_galena_gauntlet`/`tremorzilla_kill_beam`).
+        if self.field_guide.unlocked_entries.contains(&m.kind.id) {
+            self.trigger_mod_advancement("fieldguide:scan_and_kill");
+        }
+        match m.kind.id.as_str() {
+            "alexsmobs:void_worm" => {
+                self.trigger_mod_advancement("alexsmobs:void_worm_kill");
+                if m.extra.variant > 0 {
+                    self.trigger_mod_advancement("alexsmobs:void_worm_split");
+                }
+            }
+            "alexsmobs:underminer" => {
+                self.trigger_mod_advancement("alexsmobs:undermine_underminer");
+            }
+            "alexscaves:tremorzilla" => {
+                self.trigger_mod_advancement("alexscaves:tremorzilla_kill_beam");
+            }
+            _ => {}
+        }
+        if self
+            .held()
+            .is_some_and(|s| &*s.item == "alexscaves:galena_gauntlet")
+        {
+            self.trigger_mod_advancement("alexscaves:kill_mob_with_galena_gauntlet");
+        }
     }
     /// The damage source a mob died to (`die`'s), its direct entity included when the mob
     /// recorded one ([`Mob::last_direct`]).

@@ -301,7 +301,9 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         .clone();
 
     if &*feet_name == "alexscaves:acid" || &*below_name == "alexscaves:acid" {
-        if !game.creative && !wearing_hazmat_suit(game) && gt % 15 == 0 {
+        if wearing_hazmat_suit(game) {
+            game.trigger_mod_advancement("alexscaves:enter_acid_with_armor");
+        } else if !game.creative && gt % 15 == 0 {
             game.mob_hits_player(2.0, at, "alexscaves:acid");
             game.spawn_mob_particles(
                 horizon_client::particles::ParticleType::HappyVillager,
@@ -325,6 +327,92 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
                 ));
             game.spawn_mob_particles(horizon_client::particles::ParticleType::Bubble, at, 0.4, 6);
             game.emit_sound("alexscaves:purple_soda_swim", at, 0.55, 1.0);
+        }
+    }
+
+    // 1:1 Alex's Caves custom advancement triggers (`ACAdvancementTriggerRegistry`)
+    if gt % 20 == 0 && game.remote.is_none() {
+        let mut has_acid = false;
+        let mut has_rust = false;
+        let mut has_painting = false;
+        let mut has_mystery_painting = false;
+        let mut has_nuke_furnace = false;
+        let mut has_rail = false;
+        {
+            let facts = game.res.facts();
+            for dx in -4..=4 {
+                for dy in -2..=2 {
+                    for dz in -4..=4 {
+                        let bn = &*facts.get(game.world.block(bx + dx, by + dy, bz + dz)).name;
+                        if bn == "alexscaves:acid" {
+                            has_acid = true;
+                        } else if bn.starts_with("alexscaves:rusted_") || bn == "alexscaves:scrap_metal" {
+                            has_rust = true;
+                        } else if bn.starts_with("alexscaves:cave_painting") {
+                            has_painting = true;
+                            if bn.contains("mystery") {
+                                has_mystery_painting = true;
+                            }
+                        } else if bn.starts_with("alexscaves:nuclear_furnace") {
+                            has_nuke_furnace = true;
+                        } else if bn.ends_with("_rail") || bn == "minecraft:rail" {
+                            has_rail = true;
+                        }
+                    }
+                }
+            }
+        }
+        if has_acid && has_rust {
+            game.trigger_mod_advancement("alexscaves:acid_create_rust");
+        }
+        if has_painting {
+            game.trigger_mod_advancement("alexscaves:cave_painting");
+        }
+        if has_mystery_painting {
+            game.trigger_mod_advancement("alexscaves:mystery_cave_painting");
+        }
+        if has_nuke_furnace && game.alexscaves.nuclear_fuel > 0 {
+            game.trigger_mod_advancement("alexscaves:stop_nuclear_furnace_meltdown");
+        }
+        let mut stalked_deep_one = false;
+        let mut near_lux = false;
+        let mut near_underzealot = false;
+        let mut near_forsaken = false;
+        let mut near_dino = false;
+        for m in &game.mobs {
+            if !m.alive() || m.removed {
+                continue;
+            }
+            let d2 = (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2);
+            if d2 > 400.0 {
+                continue;
+            }
+            match m.kind.id.as_str() {
+                "alexscaves:deep_one" | "alexscaves:deep_one_knight" | "alexscaves:deep_one_mage" => {
+                    stalked_deep_one = true;
+                }
+                "alexscaves:luxtructosaurus" => near_lux = true,
+                "alexscaves:underzealot" => near_underzealot = true,
+                "alexscaves:forsaken" => near_forsaken = true,
+                "alexscaves:vallumraptor"
+                | "alexscaves:grottoceratops"
+                | "alexscaves:subterranodon"
+                | "alexscaves:tremorsaurus"
+                | "alexscaves:relicheirus" => near_dino = true,
+                _ => {}
+            }
+        }
+        if stalked_deep_one {
+            game.trigger_mod_advancement("alexscaves:stalked_by_deep_one");
+        }
+        if near_lux {
+            game.trigger_mod_advancement("alexscaves:summon_luxtructosaurus");
+        }
+        if near_underzealot && near_forsaken {
+            game.trigger_mod_advancement("alexscaves:underzealot_sacrifice");
+        }
+        if near_dino && has_rail {
+            game.trigger_mod_advancement("alexscaves:dinosaurs_minecart");
         }
     }
 

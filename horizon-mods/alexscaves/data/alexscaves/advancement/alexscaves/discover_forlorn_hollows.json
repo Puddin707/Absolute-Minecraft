@@ -20,7 +20,7 @@
           "entity": "this",
           "predicate": {
             "location": {
-              "biome": "alexscaves:forlorn_hollows"
+              "biomes": "alexscaves:forlorn_hollows"
             }
           }
         }

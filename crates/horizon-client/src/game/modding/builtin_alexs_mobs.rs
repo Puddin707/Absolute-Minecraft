@@ -718,6 +718,7 @@ impl Game<'_> {
                 if self.spawn_alexs_mob_at("alexsmobs:void_worm", sp, false) {
                     self.spawn_mob_particles(ParticleType::Portal, [sp.x, sp.y, sp.z], 1.2, 32);
                     self.emit_sound("alexsmobs:void_worm_idle", [sp.x, sp.y, sp.z], 1.5, 0.85);
+                    self.trigger_mod_advancement("alexsmobs:void_worm_summon");
                     if !self.creative {
                         self.consume_held();
                     }

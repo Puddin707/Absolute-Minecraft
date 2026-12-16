@@ -247,6 +247,66 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         game.spawn_mob_particles(ParticleType::Cloud, [ppos.x, ppos.y + 0.1, ppos.z], 0.4, 2);
     }
 
+    // 1:1 Alex's Mobs custom advancement triggers (`AMAdvancementTriggerRegistry`)
+    if gt % 20 == 0 && game.remote.is_none() {
+        let bx = ppos.x.floor() as i32;
+        let by = (ppos.y - 0.2).floor() as i32;
+        let bz = ppos.z.floor() as i32;
+        if &*game.res.facts().get(game.world.block(bx, by, bz)).name
+            == "alexsmobs:leafcutter_anthill"
+        {
+            game.trigger_mod_advancement("alexsmobs:stomp_leafcutter_anthill");
+        }
+        if legs == "alexsmobs:emu_leggings" {
+            game.trigger_mod_advancement("alexsmobs:emu_dodge");
+        }
+        if game.alexs_mobs.transmutation_table_pos.is_some() {
+            game.trigger_mod_advancement("alexsmobs:transmute_1000_items");
+        }
+        let mut trig_eagle = false;
+        let mut trig_elephant = false;
+        let mut trig_laviathan = false;
+        let mut trig_mosquito = false;
+        let mut trig_seagull = false;
+        let mut trig_skunk = false;
+        for m in &game.mobs {
+            if !m.alive() || m.removed {
+                continue;
+            }
+            let d2 = (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2);
+            if d2 > 256.0 {
+                continue;
+            }
+            match m.kind.id.as_str() {
+                "alexsmobs:bald_eagle" if m.extra.tame => trig_eagle = true,
+                "alexsmobs:elephant" if m.extra.tame && m.extra.chested => trig_elephant = true,
+                "alexsmobs:laviathan" if game.riding == Some(m.id) => trig_laviathan = true,
+                "alexsmobs:warped_mosco" => trig_mosquito = true,
+                "alexsmobs:seagull" if d2 <= 36.0 => trig_seagull = true,
+                "alexsmobs:skunk" if d2 <= 25.0 => trig_skunk = true,
+                _ => {}
+            }
+        }
+        if trig_eagle {
+            game.trigger_mod_advancement("alexsmobs:bald_eagle_challenge");
+        }
+        if trig_elephant {
+            game.trigger_mod_advancement("alexsmobs:elephant_swag");
+        }
+        if trig_laviathan {
+            game.trigger_mod_advancement("alexsmobs:laviathan_four_passengers");
+        }
+        if trig_mosquito {
+            game.trigger_mod_advancement("alexsmobs:mosquito_sick");
+        }
+        if trig_seagull {
+            game.trigger_mod_advancement("alexsmobs:seagull_steal");
+        }
+        if trig_skunk {
+            game.trigger_mod_advancement("alexsmobs:skunk_spray");
+        }
+    }
+
     // Periodic ambient world ticks for nearby Alex's Mobs block entities (`capsid_te`,
     // `leafcutter_anthill_te`, `terrapin_egg_te`, `void_worm_beak_te`)
     if gt % 40 == 0 {

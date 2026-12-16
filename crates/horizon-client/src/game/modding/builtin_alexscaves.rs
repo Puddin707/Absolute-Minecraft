@@ -434,6 +434,13 @@ impl Game<'_> {
                 self.alexscaves.deep_one_reputation =
                     (self.alexscaves.deep_one_reputation + 15).min(100);
                 let rep = self.alexscaves.deep_one_reputation;
+                self.trigger_mod_advancement("alexscaves:deep_one_trade");
+                if rep >= 45 {
+                    self.trigger_mod_advancement("alexscaves:deep_one_neutral");
+                }
+                if rep >= 80 {
+                    self.trigger_mod_advancement("alexscaves:deep_one_helpful");
+                }
                 let summon = if rep >= 80 {
                     "alexscaves:deep_one_mage"
                 } else if rep >= 45 {
@@ -656,8 +663,10 @@ impl Game<'_> {
                         }
                     });
                     self.award_stat("custom", "alexscaves:convert_biome", 1);
+                    self.trigger_mod_advancement("alexscaves:convert_biome");
                     if self.dim == crate::game::Dim::Nether {
                         self.award_stat("custom", "alexscaves:convert_nether_biome", 1);
+                        self.trigger_mod_advancement("alexscaves:convert_nether_biome");
                     }
                     let bname_lbl = horizon_client::lang::get(bkey);
                     let cruc_lbl =
@@ -738,6 +747,7 @@ impl Game<'_> {
                         }
                     }
                 }
+                self.trigger_mod_advancement("alexscaves:finished_quarry");
                 self.spawn_mob_particles(ParticleType::Crit, at, 0.9, 20);
                 self.emit_sound("alexscaves:magnetron_roll", at, 0.95, 1.1);
                 self.swing_arm();
@@ -1149,6 +1159,9 @@ impl Game<'_> {
                     .get(self.world.block(pos[0], pos[1] - 1, pos[2]))
                     .legacy_solid;
                 if below_solid {
+                    if dino_id == "alexscaves:tremorzilla" {
+                        self.trigger_mod_advancement("alexscaves:hatch_tremorzilla_egg");
+                    }
                     if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
                         self.with_level(|b, level, ticks| {
                             b.set_block(
@@ -2365,6 +2378,9 @@ impl Game<'_> {
                 for idx in victims {
                     let _ = self.hurt_by_player(idx, 14.0, src);
                 }
+                if item_id == "alexscaves:remote_detonator" {
+                    self.trigger_mod_advancement("alexscaves:remote_detonation");
+                }
                 self.archies_dinosaurs.shockwaves.push(
                     super::builtin_archies_dinosaurs::EcAdShockwave {
                         entity_id: None,
@@ -2587,6 +2603,7 @@ impl Game<'_> {
                     self.emit_sound("minecraft:block.beacon.activate", eye, 0.85, 1.25);
                     if dist >= 1000.0 {
                         self.award_stat("custom", "alexscaves:beholder_far_away", 1);
+                        self.trigger_mod_advancement("alexscaves:beholder_far_away");
                     }
                     self.swing_arm();
                     return true;
@@ -2718,6 +2735,7 @@ impl Game<'_> {
         }
         match item_id {
             "alexscaves:darkened_apple" => {
+                self.trigger_mod_advancement("alexscaves:eat_darkened_apple");
                 if let Some(existing) = self.potions.effects.get("alexscaves:darkness_incarnate") {
                     let dur = existing.duration.saturating_add(600);
                     let amp = existing.amplifier;
@@ -3216,6 +3234,7 @@ impl Game<'_> {
             }
             8 => {
                 // FrostmintExplosion large burst (`FrostmintExplosion.class` plays `SoundEvents.GENERIC_EXPLODE`)
+                self.trigger_mod_advancement("alexscaves:frostmint_explosion");
                 self.spawn_mob_particles(ParticleType::Snowflake, at, 2.2, 32);
                 self.emit_sound("minecraft:entity.generic.explode", at, 1.4, 1.0);
             }
@@ -3465,6 +3484,7 @@ impl Game<'_> {
                 );
                 self.tick_alexscaves_camera_shake(at, 1.8);
                 self.emit_sound("alexscaves:atlatitan_stomp", at, 1.5, 0.85);
+                self.trigger_mod_advancement("alexscaves:atlatitan_stomp");
                 let targets: Vec<usize> = self
                     .mobs
                     .iter()

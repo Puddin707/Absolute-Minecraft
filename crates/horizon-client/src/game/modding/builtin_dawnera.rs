@@ -527,8 +527,61 @@ impl Game<'_> {
         }
 
         // 2b. 1:1 Dawn Era custom MobEffect ticks (`MobEffectBleeding`, `MobEffectFracture`,
-        //     `MobEffectAmphibianMadness` bytecode).
+        //     `MobEffectAmphibianMadness` bytecode) & custom advancement triggers (`dawnera:join_game`,
+        //     `dawnera:meet_mob`, `dawnera:name_mob`).
         let gt_fx = self.world.game_time;
+        if gt_fx % 40 == 0 && self.remote.is_none() {
+            self.trigger_mod_advancement("dawnera:join_game");
+        }
+        if gt_fx % 20 == 0
+            && self.remote.is_none()
+            && let Some(ppos) = self.player.as_ref().map(|p| p.position)
+        {
+            let mut met_trex = false;
+            let mut met_dodo = false;
+            let mut met_fossil = false;
+            let mut named_deino: Option<String> = None;
+            for m in &self.mobs {
+                if !m.alive() || m.removed || !is_dawnera_entity(&m.kind.id) {
+                    continue;
+                }
+                let d2 = (m.position.x - ppos.x).powi(2)
+                    + (m.position.y - ppos.y).powi(2)
+                    + (m.position.z - ppos.z).powi(2);
+                if d2 <= 576.0 {
+                    match m.kind.id.as_str() {
+                        "dawnera:tyrannosaurus" => met_trex = true,
+                        "dawnera:dodo" => met_dodo = true,
+                        "dawnera:alligator_gar"
+                        | "dawnera:coelacanth"
+                        | "dawnera:sturgeon"
+                        | "dawnera:dunkleosteus" => met_fossil = true,
+                        "dawnera:deinonychus" => {
+                            if let Some(cn) = m.custom_name.as_deref() {
+                                named_deino = Some(cn.to_owned());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if met_trex {
+                self.grant_mod_advancement_id("dawnera:long_live_the_king");
+            }
+            if met_dodo {
+                self.grant_mod_advancement_id("dawnera:naivety_itself");
+            }
+            if met_fossil {
+                self.grant_mod_advancement_id("dawnera:living_fossil");
+            }
+            if let Some(cn) = named_deino {
+                self.trigger_mod_advancement_with("dawnera:name_mob", |c| {
+                    c["customName"]
+                        .as_array()
+                        .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some(cn.as_str())))
+                });
+            }
+        }
         if let Some(ppos) = self.player.as_ref().map(|p| p.position) {
             let at = [ppos.x, ppos.y + 0.9, ppos.z];
             // `MobEffectBleeding`: -1.5% movement speed + periodic 0.25 bleed damage (lethal 1.0 `blood_lust` at <= 1.0 HP).

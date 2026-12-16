@@ -2415,6 +2415,30 @@ impl Game<'_> {
             adv::conditions(&c["player"], &pctx, w)
         });
     }
+    /// Triggers a custom modded advancement criterion with optional player condition.
+    pub(in crate::game) fn trigger_mod_advancement(&mut self, trigger_id: &str) {
+        self.trigger_player(trigger_id);
+    }
+    /// Triggers a custom modded advancement criterion matching an arbitrary JSON predicate.
+    pub(in crate::game) fn trigger_mod_advancement_with(
+        &mut self,
+        trigger_id: &str,
+        pred: impl Fn(&Value) -> bool,
+    ) {
+        self.trigger(trigger_id, move |c, _w| pred(c));
+    }
+    /// Grants a specific modded advancement by its exact namespaced ID (e.g. `dawnera:long_live_the_king`).
+    pub(in crate::game) fn grant_mod_advancement_id(&mut self, adv_id: &str) {
+        if self.lan_acting_fake || self.remote.is_some() || self.no_player_here() {
+            return;
+        }
+        self.load_advancements();
+        if let Some(idx) = self.adv.tree.list.iter().position(|a| a.id == adv_id)
+            && !self.adv.progress.done(&self.adv.tree.list[idx])
+        {
+            self.grant_advancement(idx, None);
+        }
+    }
     /// `RecipeCraftedTrigger`: the recipe and the stacks that went into it
     /// (`ServerPlayer.triggerRecipeCrafted`); an empty slot is air.
     pub(super) fn trigger_recipe_crafted(
