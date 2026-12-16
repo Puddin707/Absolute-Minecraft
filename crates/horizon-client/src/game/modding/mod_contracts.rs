@@ -945,22 +945,45 @@ fn collect_spelunkery_table_jei(_game: &Game<'_>, item_id: &str, is_uses: bool) 
     }
 }
 
-/// Real GlobalLootModifiers for Alex's Mobs (`BananaLootModifier`, `BlossomLootModifier`,
-/// `AncientDartLootModifier`, `PigshoesLootModifier`).
+/// Exact 1:1 GlobalLootModifiers for Alex's Mobs (`BananaLootModifier`, `BlossomLootModifier`,
+/// `AncientDartLootModifier`, `PigshoesLootModifier` + `AMConfig` defaults):
+/// - `minecraft:blocks/jungle_leaves`: `bananaChance = 200` (`-20` per Fortune, skipped on Shears/Silk Touch)
+/// - `minecraft:blocks/acacia_leaves`: `acaciaBlossomChance = 130` (`-13` per Fortune, skipped on Shears/Silk Touch)
+/// - `minecraft:chests/jungle_temple` & `jungle_temple_dispenser`: guaranteed 1x `alexsmobs:ancient_dart`
+/// - `minecraft:gameplay/piglin_bartering`: `tusklinShoesBarteringChance = 0.025` -> `alexsmobs:pigshoes`
 fn apply_alexsmobs_loot_modifiers(
-    _game: &Game<'_>,
+    game: &Game<'_>,
     loot_table_id: &str,
     drops: &mut Vec<ItemStack>,
     random: &mut LegacyRandom,
 ) {
     use horizon_core::random::RandomSource;
-    if loot_table_id.ends_with("blocks/jungle_leaves") && random.next_int_bound(20) == Ok(0) {
-        drops.push(ItemStack::new("alexsmobs:banana", 1));
-    } else if loot_table_id.ends_with("blocks/acacia_leaves") && random.next_int_bound(25) == Ok(0) {
-        drops.push(ItemStack::new("alexsmobs:acacia_blossom", 1));
-    } else if loot_table_id.ends_with("blocks/suspicious_sand") && random.next_int_bound(12) == Ok(0) {
+    let is_shears_or_silk = game.held().is_some_and(|tool| {
+        &*tool.item == "minecraft:shears" || tool.enchantment_level("minecraft:silk_touch") > 0
+    });
+    let fortune = game
+        .held()
+        .map_or(0, |tool| tool.enchantment_level("minecraft:fortune") as i32);
+
+    if loot_table_id.ends_with("blocks/jungle_leaves") {
+        if !is_shears_or_silk {
+            let rarity = 200 - fortune * 20;
+            if rarity < 1 || random.next_int_bound(rarity) == Ok(0) {
+                drops.push(ItemStack::new("alexsmobs:banana", 1));
+            }
+        }
+    } else if loot_table_id.ends_with("blocks/acacia_leaves") {
+        if !is_shears_or_silk {
+            let rarity = 130 - fortune * 13;
+            if rarity < 1 || random.next_int_bound(rarity) == Ok(0) {
+                drops.push(ItemStack::new("alexsmobs:acacia_blossom", 1));
+            }
+        }
+    } else if loot_table_id.ends_with("chests/jungle_temple")
+        || loot_table_id.ends_with("chests/jungle_temple_dispenser")
+    {
         drops.push(ItemStack::new("alexsmobs:ancient_dart", 1));
-    } else if loot_table_id.contains("piglin_bartering") && random.next_int_bound(18) == Ok(0) {
+    } else if loot_table_id.contains("piglin_bartering") && random.next_float() <= 0.025 {
         drops.push(ItemStack::new("alexsmobs:pigshoes", 1));
     }
 }
@@ -1277,7 +1300,6 @@ pub(in crate::game) fn run_enchant_tick_hooks(game: &mut Game<'_>) {
     }
 }
 
-#[allow(dead_code)] // Consumed in M2-M5
 pub(in crate::game) fn run_loot_modifiers(
     game: &Game<'_>,
     loot_table_id: &str,

@@ -5606,7 +5606,7 @@ def scan_mod_paths(
                     if js and hs.get(slot) != js:
                         sound_bad.append(f"{name}.{slot}: java={js} horizon={hs.get(slot)}")
                 eid = f"{ns}:{name}"
-                m = re.search(rf'"{re.escape(eid)}" => \(([\d.]+), ([\d.]+), ([\d.]+)\)', facts_txt)
+                m = re.search(rf'"{re.escape(eid)}"(?:\s*\|\s*"[^"]+")*\s*=>\s*\(([\d.]+), ([\d.]+), ([\d.]+)\)', facts_txt)
                 j_eye = float(fact.get("eye_height", round(fact["height"] * 0.85, 4)))
                 if (not m or abs(float(m.group(1)) - fact["width"]) > 1e-6
                         or abs(float(m.group(2)) - fact["height"]) > 1e-6
@@ -6376,6 +6376,8 @@ def scan_mod_paths(
                 "alexsmobs",
                 "dawnera",
                 "ec_ad",
+                "artifacts",
+                "relics",
                 "fieldguide",
                 "carryon",
                 "jei",
@@ -6493,6 +6495,22 @@ def scan_mod_paths(
                             detail="; ".join(amd_iss[:10]),
                             suggestion="Cập nhật `builtin_alexs_mobs/{armors,systems}.rs`, `pack1_models.rs`, `pack3_models.rs`, `melee.rs`.",
                         ))
+                    if ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts", "relics") and hasattr(_ari2, "audit_entity_hitboxes_and_loot_modifiers"):
+                        hl = _ari2.audit_entity_hitboxes_and_loot_modifiers(ns)
+                        hl_iss = hl.get("issues") or []
+                        if hl.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:hitboxes_loot:{ns}",
+                                category="entities",
+                                status="fail" if hl_iss else "pass",
+                                title=(f"[1:1 Java] Toàn bộ {hl.get('checked', 0)} hitbox thực thể (không rơi về sói/zombie) & GlobalLootModifier sống khớp Java"
+                                       if not hl_iss else
+                                       f"[1:1 Java] Lỗi {len(hl_iss)} hitbox thực thể / GlobalLootModifier `{ns}`!"),
+                                java_val=f"100% Java EntityType.sized + GlobalLootModifiers ({ns})",
+                                rust_val="Khớp 100%" if not hl_iss else f"Lỗi {len(hl_iss)} mục",
+                                detail="; ".join(hl_iss[:10]),
+                                suggestion="Cập nhật `java_entity_facts.rs`, `mod_contracts.rs`, `spill.rs`, `container_loot_filled.rs`, `piglins.rs`.",
+                            ))
                     if ns == "dawnera" and hasattr(_ari2, "audit_dawnera_mounts_and_eggs"):
                         dem = _ari2.audit_dawnera_mounts_and_eggs(ns)
                         dem_iss = dem.get("issues") or []

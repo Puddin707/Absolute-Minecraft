@@ -178,7 +178,24 @@ impl Game<'_> {
     }
     /// `PiglinAi.throwItems`: barters and a baby's unwanted main-hand item
     /// use the same player-directed throw.
-    fn piglin_throw_items(&mut self, i: usize, items: Vec<ItemStack>) {
+    fn piglin_throw_items(&mut self, i: usize, mut items: Vec<ItemStack>) {
+        // Run `PigshoesLootModifier` (`minecraft:gameplay/piglin_bartering`, `tusklinShoesBarteringChance = 0.025`)
+        // for adult piglin barters using an isolated RNG so vanilla barter parity draws stay untouched.
+        if let Some(m) = self.mobs.get(i)
+            && !m.is_baby()
+            && !items.is_empty()
+        {
+            let seed = (self.level.seed as u64)
+                ^ (u64::from(m.id).wrapping_mul(0x9E37_79B9))
+                ^ (self.world.game_time as u64);
+            let mut mod_rng = horizon_core::random::LegacyRandom::new(seed as i64);
+            crate::game::mod_contracts::run_loot_modifiers(
+                self,
+                "minecraft:gameplay/piglin_bartering",
+                &mut items,
+                &mut mod_rng,
+            );
+        }
         horizon_gameplay::piglins::piglin_throw_items(self, i, items);
     }
     /// `PiglinAi.setAngerTargetToNearestTargetablePlayerIfFound`: the nearest

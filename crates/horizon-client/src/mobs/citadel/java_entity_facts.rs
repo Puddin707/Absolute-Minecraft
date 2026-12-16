@@ -7,6 +7,8 @@ pub fn java_dimensions(id: &str) -> Option<(f64, f64, f64)> {
     Some(match id {
         "alexscaves:ac_boat" => (1.375, 0.5625, 0.4781),
         "alexscaves:ac_chest_boat" => (1.375, 0.5625, 0.4781),
+        "alexscaves:boat" => (1.375, 0.5625, 0.4781),
+        "alexscaves:chest_boat" => (1.375, 0.5625, 0.4781),
         "alexscaves:atlatitan" => (5.0, 8.0, 6.8),
         "alexscaves:beholder_eye" => (0.3, 0.3, 0.255),
         "alexscaves:boundroid" => (1.4, 0.75, 0.6375),
@@ -216,6 +218,7 @@ pub fn java_dimensions(id: &str) -> Option<(f64, f64, f64)> {
         "dawnera:falling_tree" => (0.5, 0.5, 0.425),
         "dawnera:mixosaurus" => (0.6, 0.5, 0.3),
         "dawnera:pond_snail" => (0.475, 0.55, 0.4675),
+        "dawnera:snail" => (0.475, 0.55, 0.4675),
         "dawnera:psittacosaurus" => (0.8, 1.1, 0.935),
         "dawnera:sabertooth_salmon" => (0.8, 0.775, 0.3),
         "dawnera:sachicasaurus" => (2.5, 1.85, 1.5725),

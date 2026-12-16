@@ -27,6 +27,30 @@ impl Game<'_> {
         drops: &mut Vec<LootStack>,
     ) {
         self.inject_artifacts_and_relics_chest_loot(table, origin, drops);
+        // Execute registered GlobalLootModifiers (e.g. `AncientDartLootModifier` on `jungle_temple` /
+        // `jungle_temple_dispenser`) using an isolated RNG so vanilla container rolls stay deterministic.
+        let mut mod_stacks: Vec<ItemStack> = Vec::new();
+        let mod_seed = (self.level.seed as u64)
+            ^ (origin[0].to_bits().wrapping_mul(31))
+            ^ (origin[2].to_bits().wrapping_mul(17))
+            ^ (self.world.game_time as u64);
+        let mut mod_rng = horizon_core::random::LegacyRandom::new(mod_seed as i64);
+        crate::game::mod_contracts::run_loot_modifiers(self, table, &mut mod_stacks, &mut mod_rng);
+        for stack in mod_stacks {
+            drops.push(LootStack {
+                item: stack.item.to_string(),
+                count: stack.count as i32,
+                damage: stack.damage.min(i32::MAX as u32) as i32,
+                enchantments: Vec::new(),
+                potion: None,
+                map: false,
+                exploration: None,
+                ominous_amplifier: None,
+                stew_effects: Vec::new(),
+                names: Vec::new(),
+                components: Vec::new(),
+            });
+        }
         if !mod_api::__private::listened(mod_api::HookId::ContainerLootFilled) {
             return;
         }

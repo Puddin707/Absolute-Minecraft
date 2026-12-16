@@ -456,6 +456,53 @@ def audit_dawnera_mounts_and_eggs(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
 
 
+def audit_entity_hitboxes_and_loot_modifiers(ns: str) -> dict:
+    """Verify 100% of entities in `ns` have real hitbox overrides (no fallback to wolf/zombie/parrot),
+    and for `alexsmobs` verify GlobalLootModifiers (`run_loot_modifiers`) are live in `spill.rs`,
+    `container_loot_filled.rs`, and `piglins.rs` with exact Java AMConfig chances."""
+    issues: list[str] = []
+    checked = 0
+    # 1. Check all entity_type JSONs for this namespace have a real hitbox override
+    jef_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/java_entity_facts.rs").read_text("utf-8", errors="ignore")
+    cit_rs = (ROOT / "crates/horizon-client/src/mobs/citadel.rs").read_text("utf-8", errors="ignore")
+    ac_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/alexscaves_models.rs").read_text("utf-8", errors="ignore")
+    p1_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/pack1_models.rs").read_text("utf-8", errors="ignore")
+    p2_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/pack2_geo.rs").read_text("utf-8", errors="ignore")
+    rel_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/relics_models.rs").read_text("utf-8", errors="ignore")
+    dim_ids = set(re.findall(r'"([a-z0-9_]+:[a-z0-9_]+)"', jef_rs.split("pub fn java_fire_immune")[0]))
+    dim_ids |= set(re.findall(r'"([a-z0-9_]+:[a-z0-9_]+)"', cit_rs.split("pub fn override_dimensions")[1].split("pub fn standing_override")[0]))
+    dim_ids |= set(re.findall(r'"([a-z0-9_]+:[a-z0-9_]+)"', ac_rs.split("pub fn override_dimensions_alexscaves")[1].split("pub fn model")[0]))
+    dim_ids |= set(re.findall(r'"([a-z0-9_]+:[a-z0-9_]+)"', p1_rs.split("pub fn override_dimensions_pack1")[1].split("\n}")[0]))
+    dim_ids |= set(re.findall(r'"([a-z0-9_]+:[a-z0-9_]+)"', p2_rs.split("pub fn override_dimensions_pack2")[1].split("\n}")[0]))
+    if "is_relics_citadel_type" in rel_rs:
+        dim_ids |= set(re.findall(r'"(relics:[a-z0-9_]+)"', rel_rs.split("pub fn override_dimensions_relics")[0]))
+    for mod_dir in (ROOT / "horizon-mods").iterdir():
+        et_dir = mod_dir / "data" / ns / "horizon" / "entity_type"
+        if et_dir.is_dir():
+            for jf in sorted(et_dir.glob("*.json")):
+                eid = f"{ns}:{jf.stem}"
+                checked += 1
+                if eid not in dim_ids:
+                    issues.append(f"hitbox fallback to vanilla template for {eid}")
+    # 2. For alexsmobs, verify GlobalLootModifiers are LIVE (not dead_code) and use exact Java AMConfig values
+    if ns == "alexsmobs":
+        mc_rs = (ROOT / "crates/horizon-client/src/game/modding/mod_contracts.rs").read_text("utf-8", errors="ignore")
+        sp_rs = (ROOT / "crates/horizon-client/src/game/blocks/spill.rs").read_text("utf-8", errors="ignore")
+        cl_rs = (ROOT / "crates/horizon-client/src/game/native_hooks/container_loot_filled.rs").read_text("utf-8", errors="ignore")
+        pg_rs = (ROOT / "crates/horizon-client/src/game/mobs/piglins.rs").read_text("utf-8", errors="ignore")
+        lm_checks = [
+            ("Banana/Blossom/AncientDart/Pigshoes exact Java rates (200/130/jungle_temple/0.025)",
+             "200 - fortune * 20" in mc_rs and "130 - fortune * 13" in mc_rs and "chests/jungle_temple" in mc_rs and "0.025" in mc_rs),
+            ("run_loot_modifiers wired live in spill.rs, container_loot_filled.rs, piglins.rs",
+             "run_loot_modifiers(" in sp_rs and "run_loot_modifiers(" in cl_rs and "run_loot_modifiers(" in pg_rs),
+        ]
+        checked += len(lm_checks)
+        for label, ok in lm_checks:
+            if not ok:
+                issues.append(f"missing {label}")
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -482,6 +529,9 @@ def main() -> None:
     print(f"dawnera_mounts[dawnera]: ok={de['ok']} checked={de['checked']} issues={de['issues']}")
     co = audit_carryon_visual_items("carryon")
     print(f"carryon_visual[carryon]: ok={co['ok']} checked={co['checked']} issues={co['issues']}")
+    for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts", "relics"):
+        hl = audit_entity_hitboxes_and_loot_modifiers(ns)
+        print(f"hitboxes_loot[{ns}]: ok={hl['ok']} checked={hl['checked']} issues={hl['issues']}")
 
 
 if __name__ == "__main__":

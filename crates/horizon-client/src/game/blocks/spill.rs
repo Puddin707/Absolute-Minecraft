@@ -1132,13 +1132,31 @@ impl Game<'_> {
             let entity = self.loot_entity_ref(entity);
             return self.with_level(|_, level, _| level.roll_block_loot(at, state, entity, roll));
         }
-        world_items!(self).block_drops(
+        let mut drops = world_items!(self).block_drops(
             self.pack.assets.registry,
             state,
             roll,
             &mut self.world.random,
             Some((&mut self.rand_sequences, self.level.seed)),
-        )
+        );
+        // Built-in GlobalLootModifiers for block drops (`BananaLootModifier` on `jungle_leaves`,
+        // `BlossomLootModifier` on `acacia_leaves`), using an isolated RNG so vanilla parity draws stay untouched.
+        let bname = self.res.facts().get(state).name.as_ref();
+        if matches!(bname, "minecraft:jungle_leaves" | "minecraft:acacia_leaves") {
+            let table_id = if bname == "minecraft:jungle_leaves" {
+                "minecraft:blocks/jungle_leaves"
+            } else {
+                "minecraft:blocks/acacia_leaves"
+            };
+            let seed = (self.level.seed as u64)
+                ^ ((pos[0] as i64 as u64).wrapping_mul(3129871))
+                ^ ((pos[1] as i64 as u64).wrapping_mul(116129781))
+                ^ ((pos[2] as i64 as u64).wrapping_mul(42317861))
+                ^ (self.world.game_time as u64);
+            let mut mod_rng = horizon_core::random::LegacyRandom::new(seed as i64);
+            crate::game::mod_contracts::run_loot_modifiers(self, table_id, &mut drops, &mut mod_rng);
+        }
+        drops
     }
     /// The handle of `LootContextParams.THIS_ENTITY`, by its id.
     pub(in crate::game) fn loot_entity_ref(&self, id: Option<u32>) -> Option<EntityRef> {
