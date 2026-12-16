@@ -15,6 +15,39 @@ use std::{
     sync::{Mutex, RwLock},
 };
 
+/// Built-in content mods bundled with Horizon/Absolute Minecraft (`horizon-mods/` & Android `builtin-mods.zip`).
+/// Kept in one place so desktop, Android APK unpacking, save compatibility checks, and Mods UI stay 100% synced.
+pub const BUILTIN_MOD_IDS: [&str; 20] = [
+    "alexscaves",
+    "alexsmobs",
+    "archies_dinosaurs",
+    "artifacts",
+    "carryon",
+    "curios",
+    "dawnera",
+    "enchdesc",
+    "fieldguide",
+    "grassiergrass",
+    "iceandfire",
+    "jei",
+    "jei_biome",
+    "jei_enchant",
+    "jei_structures",
+    "relics",
+    "reliquified_artifacts",
+    "vista",
+    "vista_advanced_player",
+    "waystones",
+];
+
+pub fn is_builtin_mod(id: &str) -> bool {
+    id == "minecraft" || BUILTIN_MOD_IDS.contains(&id)
+}
+
+pub fn is_builtin_namespace(ns: &str) -> bool {
+    is_builtin_mod(ns) || matches!(ns, "ec_ad" | "ramcompat")
+}
+
 /// A code mod as the list names it: one `{ModId, ModVersion}` compound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModRecord {
@@ -105,17 +138,7 @@ pub(super) fn mismatches<'a>(
     saved
         .into_iter()
         .filter_map(|saved| {
-            if matches!(
-                saved.id.as_str(),
-                "minecraft"
-                    | "waystones"
-                    | "alexsmobs"
-                    | "archies_dinosaurs"
-                    | "curios"
-                    | "artifacts"
-                    | "relics"
-                    | "reliquified_artifacts"
-            ) {
+            if is_builtin_mod(&saved.id) {
                 return None;
             }
             let current = loaded.iter().find(|m| m.id == saved.id);
@@ -357,51 +380,17 @@ pub fn missing(root: &Tag, loaded: &Loaded) -> Vec<MissingMod> {
         &mut missing[index]
     }
     for record in &saved_code {
-        if !matches!(
-            record.id.as_str(),
-            "minecraft"
-                | "waystones"
-                | "alexsmobs"
-                | "archies_dinosaurs"
-                | "curios"
-                | "artifacts"
-                | "relics"
-                | "reliquified_artifacts"
-        ) && !loaded.has_mod(&record.id)
-        {
+        if !is_builtin_mod(&record.id) && !loaded.has_mod(&record.id) {
             entry(&mut missing, &record.id, &record.version).code = true;
         }
     }
     for record in &saved_content {
-        if !matches!(
-            record.id.as_str(),
-            "minecraft"
-                | "waystones"
-                | "alexsmobs"
-                | "archies_dinosaurs"
-                | "curios"
-                | "artifacts"
-                | "relics"
-                | "reliquified_artifacts"
-        ) && !loaded.has_mod(&record.id)
-        {
+        if !is_builtin_mod(&record.id) && !loaded.has_mod(&record.id) {
             entry(&mut missing, &record.id, &record.version).content = true;
         }
     }
     for namespace in saved.block_namespaces.iter().flatten() {
-        if matches!(
-            namespace.as_str(),
-            "minecraft"
-                | "waystones"
-                | "alexsmobs"
-                | "archies_dinosaurs"
-                | "curios"
-                | "artifacts"
-                | "relics"
-                | "reliquified_artifacts"
-                | "ec_ad"
-        ) || loaded.namespaces.contains(namespace)
-        {
+        if is_builtin_namespace(namespace) || loaded.namespaces.contains(namespace) {
             continue;
         }
         let version = saved_code

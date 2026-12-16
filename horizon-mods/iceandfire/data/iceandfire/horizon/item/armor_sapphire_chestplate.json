@@ -18,6 +18,10 @@
         "operation": "add_value",
         "slot": "chest"
       }
-    ]
+    ],
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "iceandfire:dragonscale_sapphire"
+    }
   }
 }

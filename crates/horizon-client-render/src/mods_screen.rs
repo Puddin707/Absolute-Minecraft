@@ -280,16 +280,29 @@ impl ModsScreen {
             }
         }
         for (index, installed) in mods.installed.iter().enumerate() {
-            // Waystones, Alex's Mobs & Archie's Dinosaurs are integrated natively into Absolute Minecraft; hide bundled entries from Mods UI.
+            // Built-in Absolute Minecraft mods are integrated natively; hide bundled entries from Mods UI.
             if matches!(
                 installed.id.as_str(),
-                "waystones"
+                "alexscaves"
                     | "alexsmobs"
                     | "archies_dinosaurs"
-                    | "curios"
                     | "artifacts"
+                    | "carryon"
+                    | "curios"
+                    | "dawnera"
+                    | "enchdesc"
+                    | "fieldguide"
+                    | "grassiergrass"
+                    | "iceandfire"
+                    | "jei"
+                    | "jei_biome"
+                    | "jei_enchant"
+                    | "jei_structures"
                     | "relics"
                     | "reliquified_artifacts"
+                    | "vista"
+                    | "vista_advanced_player"
+                    | "waystones"
             ) {
                 continue;
             }

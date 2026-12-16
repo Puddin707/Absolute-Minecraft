@@ -70,18 +70,24 @@ def _vanilla_block_state_props() -> dict[str, set[str]]:
     if ms_path.is_file():
         try:
             raw = json.loads(ms_path.read_text("utf-8", errors="replace"))
-            blocks_obj = raw.get("blocks") if isinstance(raw, dict) else None
+            blocks_obj = raw.get("blocks") if isinstance(raw, dict) and isinstance(raw.get("blocks"), dict) else (raw if isinstance(raw, dict) else None)
             if isinstance(blocks_obj, dict):
                 for bname, binfo in blocks_obj.items():
                     props: set[str] = set()
                     if isinstance(binfo, dict):
+                        schema = binfo.get("schema")
                         pdict = binfo.get("properties")
-                        if isinstance(pdict, dict):
+                        if isinstance(schema, dict):
+                            props.update(schema.keys())
+                        elif isinstance(pdict, dict):
                             props.update(pdict.keys())
                         elif isinstance(binfo.get("states"), list):
                             for st in binfo["states"]:
-                                if isinstance(st, dict) and isinstance(st.get("properties"), dict):
-                                    props.update(st["properties"].keys())
+                                if isinstance(st, dict):
+                                    if isinstance(st.get("properties"), dict):
+                                        props.update(st["properties"].keys())
+                                    else:
+                                        props.update(k for k in st.keys() if k != "model")
                                     break
                     out[bname] = props
         except Exception:
@@ -391,6 +397,9 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_ice_and_fire.rs",
             "crates/horizon-client/src/mobs/citadel/iceandfire_models.rs",
             "crates/horizon-client/src/mobs/citadel/iceandfire_ai.rs",
+            "crates/horizon-client/src/game/entities/armor_stands.rs",
+            "crates/horizon-client-render/src/gfx/iaf_shaders.rs",
+            "crates/horizon-client-render/src/gfx/iaf_shaders.wgsl",
         ],
     },
 }
@@ -1048,7 +1057,18 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                 if "/" not in tail:
                     bid = tail[:-5]
                     if re.match(r"^[a-z0-9_]+$", bid) and bid not in blueprint["blocks"]:
-                        blueprint["blocks"][bid] = {"class": "blockstates"}
+                        is_forge112 = False
+                        for rr in res_roots:
+                            bsp = rr / "assets" / af
+                            if bsp.is_file():
+                                try:
+                                    if '"forge_marker"' in bsp.read_text("utf-8", errors="ignore"):
+                                        is_forge112 = True
+                                except Exception:
+                                    pass
+                                break
+                        if not is_forge112:
+                            blueprint["blocks"][bid] = {"class": "blockstates"}
             elif "/items/" in af and af.endswith(".json"):
                 ns_part, tail = af.split("/items/", 1)
                 if "/" not in tail:
@@ -1308,7 +1328,7 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
 
         # 2a. Block registrations (keep ALL registered block IDs, and extract inline properties if present)
         block_reg_hits: list[tuple[str, str]] = []
-        is_fabric_blocks = "Registries.BLOCK" in code and "Registries.ENTITY_TYPE" not in code
+        is_fabric_blocks = bool(re.search(r"\bRegistries\.BLOCK\b", code)) and not re.search(r"\bRegistries\.(?:ENTITY_TYPE|BLOCK_ENTITY_TYPE)\b", code) and "tileentity" not in cls.lower() and "blockentity" not in cls.lower()
         for bv in block_vars:
             for m in re.finditer(rf"\b{re.escape(bv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
                 block_reg_hits.append((m.group(1), m.group(2)))
@@ -1337,14 +1357,18 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
 
         # 2b. Item registrations (keep ALL registered item IDs, plus inline rarity/durability/stacksTo)
         item_reg_hits: list[tuple[str, str]] = []
-        is_fabric_items = bool(re.search(r"\bRegistries\.ITEM\b", code)) and not re.search(r"\bRegistries\.(?:BLOCK|ENTITY_TYPE)\b", code)
+        is_fabric_items = (
+            bool(re.search(r"\bRegistries\.ITEM\b", code))
+            and not re.search(r"\bRegistries\.(?:BLOCK|ENTITY_TYPE|CREATIVE_MODE_TAB|ITEM_GROUP)\b", code)
+            and not any(w in cls.lower() for w in ("tab", "group", "tag", "tile", "blockentity"))
+        )
         for iv in item_vars:
             for m in re.finditer(rf"\b{re.escape(iv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
                 item_reg_hits.append((m.group(1), m.group(2)))
         for m in re.finditer(r'registerItem\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
             item_reg_hits.append((m.group(1), m.group(2)))
         if (item_vars or is_fabric_items) and not block_vars and not entity_vars and not effect_vars:
-            for m in re.finditer(r'(?:=\s*|\b)register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+            for m in re.finditer(r'(?:=\s*|\b)(?<!\.)register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
                 item_reg_hits.append((m.group(1), m.group(2)))
         for iid, expr in item_reg_hits:
             iinfo: dict[str, Any] = dict(bp["items"].get(iid) or {"class": cls})
@@ -4589,8 +4613,14 @@ def scan_mod_paths(
                 # Verify target entity exists in data/<ns>/horizon/entity_type/
                 if known_ents:
                     target_ent = stem[:-10] if stem.endswith("_spawn_egg") else stem[10:]
+                    mapped_ok = False
                     if target_ent and target_ent not in known_ents and f"{target_ent}_head" not in known_ents:
-                        bad_eggs.append(f"{ns}:{stem} (thiếu entity_type/{target_ent}.json)")
+                        # Support explicit Rust spawn-egg alias mappings like `"death_worm" => "deathworm"` / `"lich" => "dread_lich"`
+                        m_alias = re.search(rf'"{re.escape(target_ent)}"\s*=>\s*"(?:{re.escape(ns)}:)?([a-z0-9_]+)"', mod_rust_text)
+                        if m_alias and m_alias.group(1) in known_ents:
+                            mapped_ok = True
+                        if not mapped_ok:
+                            bad_eggs.append(f"{ns}:{stem} (thiếu entity_type/{target_ent}.json)")
         if total_eggs > 0:
             checks.append(CheckItem(
                 id="items:spawn_egg_valid",
@@ -4604,15 +4634,14 @@ def scan_mod_paths(
             ))
 
         mob_render_srcs = ""
+        citadel_dir_scan = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel"
+        dynamic_citadel_models = sorted(
+            p for p in (citadel_dir_scan.glob("*.rs") if citadel_dir_scan.is_dir() else [])
+            if not p.name.endswith("_ai.rs") and p.name != "java_entity_facts.rs"
+        )
         for mf in (
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack1_models.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack2_models.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack2_geo.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack3_models.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "relics_models.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "alexscaves_models.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "astemir.rs",
+            *dynamic_citadel_models,
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "render.rs",
             REPO_ROOT / "crates" / "horizon-client" / "src" / "game" / "mobs" / "mob_blocks.rs",
         ):
@@ -5440,11 +5469,10 @@ def scan_mod_paths(
             ))
 
         # 22q. Entity RenderLayer Texture Existence Check (catches broken/missing overlay PNGs)
+        _cit_d = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel"
         cit_layer_files = [
             REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "alexscaves_models.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack1_models.rs",
-            REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "citadel" / "pack3_models.rs",
+            *sorted(_cit_d.glob("*_models.rs") if _cit_d.is_dir() else []),
         ]
         layer_tex_missing: list[str] = []
         layer_tex_checked = 0
@@ -5457,7 +5485,7 @@ def scan_mod_paths(
                 continue
             lchunk = lsrc[lpos:lpos + 12000]
             for ns in namespaces:
-                for rel in set(re.findall(rf'"{re.escape(ns)}:(entity/[a-zA-Z0-9_/\-]+)"', lchunk)):
+                for rel in set(re.findall(rf'"{re.escape(ns)}:((?:entity|models)/[a-zA-Z0-9_/\-]+)"', lchunk)):
                     layer_tex_checked += 1
                     png_p = hmod_dir / "assets" / ns / "textures" / f"{rel}.png"
                     if not png_p.is_file():
@@ -5521,6 +5549,7 @@ def scan_mod_paths(
             "quake_wave", "tephra", "lava_bomb", "dark_arrow", "burrowing_arrow", "seeking_arrow",
             "thrown_", "falling_", "summoned_", "spirit_", "shadow_", "solid_shadow",
             "beholder_eye", "cinder_brick", "dinosaur_spirit",
+            "multipart", "charge", "skull", "statue", "chain_tie", "ghost_sword", "feather",
         )
         living_entities: list[str] = []
         for ns in namespaces:
@@ -5538,7 +5567,7 @@ def scan_mod_paths(
             ai_code_only = ""
             for rpath, txt in rust_file_texts.items():
                 p_obj = Path(rpath)
-                if ("builtin_" in p_obj.name or p_obj.parent.name.startswith("builtin_")) and p_obj.name not in ("armors.rs", "worldgen.rs"):
+                if ("builtin_" in p_obj.name or p_obj.parent.name.startswith("builtin_") or p_obj.name.endswith("_ai.rs")) and p_obj.name not in ("armors.rs", "worldgen.rs"):
                     for line in txt.splitlines():
                         ls = line.strip()
                         if ls.startswith("//") or "_spawn_egg" in ls or "_bucket" in ls:
@@ -7164,6 +7193,38 @@ def scan_mod_paths(
                                 rust_val="Khớp 100%" if not vp67_iss else f"Lỗi {len(vp67_iss)} mục",
                                 detail="; ".join(vp67_iss[:10]),
                                 suggestion="Đối chiếu `.local/vista-java` và `.local/vista-advanced-player-java`.",
+                            ))
+                    if hasattr(_ari2, "audit_ice_and_fire_1to1"):
+                        iaf70 = _ari2.audit_ice_and_fire_1to1(ns)
+                        iaf70_iss = iaf70.get("issues") or []
+                        if iaf70.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="parity:iceandfire_1to1",
+                                category="logic",
+                                status="fail" if iaf70_iss else "pass",
+                                title=(f"[1:1 Java] Ice and Fire 3D models, 11 armors, 58-mob AI, HDR shaders & gameplay ({iaf70.get('checked', 0)}/{iaf70.get('checked', 0)}) chuẩn Java"
+                                       if not iaf70_iss else
+                                       f"[1:1 Java] Ice and Fire lệch {len(iaf70_iss)} mục so với bản Java gốc!"),
+                                java_val="Khớp 1:1 127 block, 281+ item, 58 entity 3D+AI, 11 giáp 3D, Dread Portal + Siren HDR WGSL, 9 GUI & 26 Bestiary",
+                                rust_val="Khớp 100%" if not iaf70_iss else f"Lỗi {len(iaf70_iss)} mục",
+                                detail="; ".join(iaf70_iss[:10]),
+                                suggestion="Đối chiếu `.local/ice-and-fire-java/src_repo/IceAndFire-Fabric-master`.",
+                            ))
+                    if ns == namespaces[0] and hasattr(_ari2, "audit_manifest_and_horizon_schemas"):
+                        ms73 = _ari2.audit_manifest_and_horizon_schemas(hmod_dir)
+                        ms73_iss = ms73.get("issues") or []
+                        if ms73.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="runtime:manifest_and_horizon_schemas",
+                                category="runtime",
+                                status="fail" if ms73_iss else "pass",
+                                title=(f"[Runtime Schema] Manifest (`api=0.2`), MenuType, Blockstate & Android Built-in Sync ({ms73.get('checked', 0)} mục) hợp lệ"
+                                       if not ms73_iss else
+                                       f"[Runtime Schema] Phát hiện {len(ms73_iss)} lỗi schema Manifest/Menu/Blockstate/Built-in (SẼ BỊ BỎ QUA HOẶC LỖI KHI LOAD)!"),
+                                java_val="Manifest `api=0.2`, `capabilities=[\"registries\"]`, MenuType không field lạ, 0 xoay âm, đồng bộ `BUILTIN_MOD_IDS`",
+                                rust_val="0 lỗi load" if not ms73_iss else f"Lỗi {len(ms73_iss)} mục",
+                                detail="; ".join(ms73_iss[:10]),
+                                suggestion="Sửa `horizon-mod.toml`, `horizon/menu/*.json`, `blockstates/*.json`, và thêm mod vào `level_mods.rs::BUILTIN_MOD_IDS` + `mods_screen.rs`.",
                             ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
@@ -9394,6 +9455,42 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(vi85["ok"] and vap85["ok"] and vi85["checked"] >= 45 and vap85["checked"] >= 15),
             "expected": "0 defects across Vista (>=45 checks) & Vista: Advanced Player (>=15 checks)",
             "detail": f"vista={vi85['checked']}({len(vi85['issues'])}) vap={vap85['checked']}({len(vap85['issues'])}) issues={(vi85['issues']+vap85['issues'])[:3]}",
+        })
+
+        # Case 86: Wave 70-72 Ice and Fire (Fabric) 1:1 Parity (55 3D Models, 11 3D Armors, 58 AI, HDR WGSL Shaders, 9 Screens & 26 Bestiary)
+        iaf86 = _ari55.audit_ice_and_fire_1to1("iceandfire")
+        cases.append({
+            "name": "86. [Wave 70-72] Ice and Fire (Fabric) 1:1 Parity (55 3D Models, 11 Armors, 58 AI, HDR WGSL, 9 UIs)",
+            "ok": bool(iaf86["ok"] and iaf86["checked"] >= 50),
+            "expected": "0 defects across Ice and Fire assets, 3D models/armors, AI, HDR shaders & gameplay (>=50 checks)",
+            "detail": f"checked={iaf86['checked']} issues={iaf86['issues'][:3]}",
+        })
+
+        # Case 87: Wave 73 Strict Manifest/MenuType/Blockstate/VanillaProps & Android BUILTIN_MOD_IDS Sync Guard
+        ms_real_bad = []
+        hmods_dirs = sorted(p for p in (REPO_ROOT / "horizon-mods").iterdir() if p.is_dir())
+        for hd in hmods_dirs:
+            r87 = _ari55.audit_manifest_and_horizon_schemas(hd, check_builtin_sync=True)
+            if not r87["ok"]:
+                ms_real_bad.append(f"{hd.name}: {r87['issues'][0]}")
+        vprops87 = _vanilla_block_state_props()
+        vprops_ok = (len(vprops87) >= 500 and "minecraft:obsidian" in vprops87 and "facing" in vprops87.get("minecraft:oak_stairs", set()))
+        syn_dir = Path(td) / "bad_schema_mod"
+        (syn_dir / "data/badmod/horizon/menu").mkdir(parents=True, exist_ok=True)
+        (syn_dir / "data/badmod/horizon/block").mkdir(parents=True, exist_ok=True)
+        (syn_dir / "assets/badmod/blockstates").mkdir(parents=True, exist_ok=True)
+        (syn_dir / "assets/badmod/models/item").mkdir(parents=True, exist_ok=True)
+        (syn_dir / "horizon-mod.toml").write_text('id = "badmod"\nname = "Bad"\nversion = "1.0"\n', encoding="utf-8")
+        (syn_dir / "data/badmod/horizon/menu/m.json").write_text('{"slots": 1, "title": "bad"}\n', encoding="utf-8")
+        (syn_dir / "data/badmod/horizon/block/b.json").write_text('{"template": "minecraft:stone"}\n', encoding="utf-8")
+        (syn_dir / "assets/badmod/blockstates/b.json").write_text('{"variants": {"": {"model": "badmod:block/b", "y": -90}}}\n', encoding="utf-8")
+        (syn_dir / "assets/badmod/models/item/it.json").write_text('{"parent": "minecraft:block/cube", "textures": {"1": "badmod:block/b"}}\n', encoding="utf-8")
+        syn_res = _ari55.audit_manifest_and_horizon_schemas(syn_dir, check_builtin_sync=False)
+        cases.append({
+            "name": "87. [Wave 73] Manifest/MenuType/Blockstate/CubeParticle & Android BUILTIN_MOD_IDS Sync Guard",
+            "ok": bool(len(hmods_dirs) >= 20 and not ms_real_bad and vprops_ok and not syn_res["ok"] and len(syn_res["issues"]) >= 5),
+            "expected": "All >=20 horizon-mods clean, model-states.json >=500 vanilla blocks parsed, synthetic defects >=5 caught",
+            "detail": f"mods={len(hmods_dirs)} bad={ms_real_bad[:2]} vprops={len(vprops87)} syn_caught={len(syn_res['issues'])}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

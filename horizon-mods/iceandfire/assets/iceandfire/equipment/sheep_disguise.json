@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "iceandfire:sheep_disguise"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "iceandfire:sheep_disguise"
+      }
+    ]
+  }
+}

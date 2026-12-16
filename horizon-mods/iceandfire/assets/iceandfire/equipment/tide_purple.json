@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "iceandfire:tide_purple"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "iceandfire:tide_purple"
+      }
+    ]
+  }
+}

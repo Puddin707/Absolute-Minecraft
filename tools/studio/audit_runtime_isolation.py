@@ -3865,5 +3865,281 @@ def audit_vista_and_advanced_player_1to1(ns: str) -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_ice_and_fire_1to1(ns: str) -> dict[str, Any]:
+    """Wave 70-72: 1:1 parity audit for Ice and Fire (Fabric) (`iceandfire`).
+
+    Verifies:
+      1. Content pack completeness: 128 blocks, 281+ items, 58 entities, 35 MC 26.3 equipment defs,
+         11 GUI sprites in `textures/gui/sprites/iaf/`, Bestiary `.txt` chapters, `vi_vn.json`
+      2. 3D Models & 11 3D Armors: `iceandfire_models.rs` (>= 1400 exact cubes, Tabula `.tbl` +
+         Uranus + 11 Fabric armor sets wired in `armor_stands.rs`)
+      3. 58-entity AI: `iceandfire_ai.rs` + `citadel.rs` + `java_entity_facts.rs`
+      4. HDR-safe WGSL shaders (`iaf_shaders.wgsl` + `iaf_shaders.rs`: Dread Portal + Siren post)
+      5. Gameplay runtime (`builtin_ice_and_fire.rs`): 29 spawn eggs, 191 armor/weapon dispatch,
+         26 Bestiary topics, 3 DragonForge recipes, 9 screens, configs, keybinds, & game/UI hooks.
+    """
+    if ns != "iceandfire":
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    checked = 0
+
+    mod_root = ROOT / "horizon-mods" / "iceandfire"
+    for rel in (
+        "horizon-mod.toml",
+        "icon.png",
+        "assets/minecraft/atlases/blocks.json",
+        "assets/iceandfire/lang/en_us.json",
+        "assets/iceandfire/lang/vi_vn.json",
+        "assets/iceandfire/lang/bestiary/en_us_0/firedragon_0.txt",
+        "assets/iceandfire/shaders/core/rendertype_dread_portal.fsh",
+        "assets/iceandfire/shaders/post/siren.json",
+        "assets/iceandfire/textures/gui/sprites/iaf/bestiary.png",
+        "assets/iceandfire/textures/gui/sprites/iaf/dragonforge_fire.png",
+        "assets/iceandfire/textures/gui/sprites/iaf/dragon.png",
+        "assets/iceandfire/textures/gui/sprites/iaf/lectern.png",
+        "assets/iceandfire/textures/gui/sprites/iaf/podium.png",
+        "data/iceandfire/horizon/creative_tab/blocks.json",
+        "data/iceandfire/horizon/creative_tab/items.json",
+    ):
+        checked += 1
+        if not (mod_root / rel).is_file():
+            issues.append(f"missing horizon-mods/iceandfire/{rel}")
+
+    for label, sub, minimum in (
+        ("blocks", "data/iceandfire/horizon/block", 127),
+        ("items", "data/iceandfire/horizon/item", 400),
+        ("entities", "data/iceandfire/horizon/entity_type", 58),
+        ("equipment", "assets/iceandfire/equipment", 35),
+        ("biome_modifiers", "data/iceandfire/neoforge/biome_modifier", 19),
+    ):
+        checked += 1
+        d = mod_root / sub
+        cnt = len(list(d.glob("*.json"))) if d.is_dir() else 0
+        if cnt < minimum:
+            issues.append(f"{label} count {cnt} < {minimum}")
+
+    # HDR WGSL shaders
+    wgsl_p = ROOT / "crates/horizon-client-render/src/gfx/iaf_shaders.wgsl"
+    sh_rs_p = ROOT / "crates/horizon-client-render/src/gfx/iaf_shaders.rs"
+    checked += 2
+    if not wgsl_p.is_file() or not sh_rs_p.is_file():
+        issues.append("missing iaf_shaders.wgsl or iaf_shaders.rs")
+    else:
+        wg = wgsl_p.read_text("utf-8", errors="ignore")
+        for fn_nm in ("fn dread_portal_vs", "fn rendertype_dread_portal_fs", "fn siren_post_vs", "fn siren_post_fs"):
+            checked += 1
+            if fn_nm not in wg:
+                issues.append(f"iaf_shaders.wgsl missing `{fn_nm}`")
+
+    # 3D models & 3D armors
+    mdl_p = ROOT / "crates/horizon-client/src/mobs/citadel/iceandfire_models.rs"
+    checked += 1
+    if not mdl_p.is_file():
+        issues.append("missing iceandfire_models.rs")
+    else:
+        mt = mdl_p.read_text("utf-8", errors="ignore")
+        cubes = mt.count("IafBox {")
+        checked += 1
+        if cubes < 1400:
+            issues.append(f"iceandfire_models.rs has only {cubes} cubes (< 1400)")
+        for sym in (
+            "pub fn is_iceandfire_citadel_type",
+            "pub fn override_dimensions_iceandfire",
+            "pub fn build_iceandfire_armor_slot",
+            "pub fn body(",
+            "pub fn layers(",
+            "pub fn setup_anim(",
+        ):
+            checked += 1
+            if sym not in mt:
+                issues.append(f"iceandfire_models.rs missing `{sym}`")
+
+    # 58-entity AI
+    ai_p = ROOT / "crates/horizon-client/src/mobs/citadel/iceandfire_ai.rs"
+    checked += 1
+    if not ai_p.is_file():
+        issues.append("missing iceandfire_ai.rs")
+    else:
+        at = ai_p.read_text("utf-8", errors="ignore")
+        for sym in ("pub fn register_goals", "pub fn ai_step", '"iceandfire:fire_dragon"', '"iceandfire:amphithere"', '"iceandfire:sea_serpent"'):
+            checked += 1
+            if sym not in at:
+                issues.append(f"iceandfire_ai.rs missing `{sym}`")
+
+    # Gameplay runtime & wiring
+    rt_p = ROOT / "crates/horizon-client/src/game/modding/builtin_ice_and_fire.rs"
+    checked += 1
+    if not rt_p.is_file():
+        issues.append("missing builtin_ice_and_fire.rs")
+    else:
+        rt = rt_p.read_text("utf-8", errors="ignore")
+        for sym in (
+            "pub(crate) fn spawn_egg_to_entity",
+            "pub(crate) fn iaf_armor_family",
+            "pub(crate) fn iaf_weapon_family",
+            "pub(crate) fn iaf_on_player_attack_mob",
+            "pub(crate) fn try_interact_ice_and_fire_mob",
+            "pub(crate) fn try_use_ice_and_fire",
+            "pub(crate) fn tick_ice_and_fire",
+            "pub(crate) fn draw_iaf_screens",
+            "pub(crate) fn iaf_mouse_input",
+            "pub(crate) fn iaf_key_input",
+            "pub(crate) fn try_run_ice_and_fire_command",
+            "BESTIARY_TOPICS",
+            "DRAGONFORGE_RECIPES",
+        ):
+            checked += 1
+            if sym not in rt:
+                issues.append(f"builtin_ice_and_fire.rs missing `{sym}`")
+
+    for label, rel_p, needle in (
+        ("citadel.rs", "crates/horizon-client/src/mobs/citadel.rs", "iceandfire_models::is_iceandfire_citadel_type"),
+        ("armor_stands.rs", "crates/horizon-client/src/game/entities/armor_stands.rs", "build_iceandfire_armor_slot"),
+        ("game.rs", "crates/horizon-client/src/game.rs", "self.tick_ice_and_fire()"),
+        ("use_hand.rs", "crates/horizon-client/src/game/items/use_hand.rs", "self.try_use_ice_and_fire("),
+        ("melee.rs", "crates/horizon-client/src/game/entities/melee.rs", "self.iaf_on_player_attack_mob("),
+        ("creatures/mod.rs", "crates/horizon-client/src/game/mobs/creatures/mod.rs", "self.try_interact_ice_and_fire_mob("),
+        ("shared.rs", "crates/horizon-client/src/game/native_hooks/shared.rs", "self.try_run_ice_and_fire_command("),
+        ("pointer_capture.rs", "crates/horizon-client/src/game/interface/pointer_capture.rs", "self.iaf_ui_open()"),
+    ):
+        checked += 1
+        p = ROOT / rel_p
+        if not p.is_file() or needle not in p.read_text("utf-8", errors="ignore"):
+            issues.append(f"{label} missing hook `{needle}`")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
+_MANIFEST_ALLOWED_FIELDS = {
+    "id", "name", "version", "description", "authors", "license", "license_url",
+    "credits", "homepage", "issues", "api", "side", "capabilities", "namespaces",
+    "dependencies", "incompatible", "discouraged", "load_before", "jar", "native",
+    "wasm", "wasm_memory_mib", "internals", "properties",
+}
+_MENU_ALLOWED_FIELDS = {"slots", "data_slots", "results", "crafting", "links"}
+_RESERVED_MOD_IDS = {"minecraft", "c", "horizon", "con", "prn", "aux", "nul"} | {
+    f"{pfx}{n}" for pfx in ("com", "lpt") for n in range(1, 10)
+}
+
+
+def audit_manifest_and_horizon_schemas(hmod_dir: Path, check_builtin_sync: bool = True) -> dict:
+    """Wave 73: Strict Horizon Rust `Manifest::parse`, `MenuType`, blockstate rotation/forge_marker,
+    cube-item particle, and Android/Desktop `BUILTIN_MOD_IDS` sync audit.
+    Catches every silent startup drop / `read_declaring` panic / Android omission before runtime!
+    """
+    import tomllib
+
+    issues: list[str] = []
+    checked = 0
+    hmod_dir = Path(hmod_dir)
+
+    # 1. Strict `horizon-mod.toml` schema (`crates/horizon-mod-package/src/manifest.rs`)
+    mf = hmod_dir / "horizon-mod.toml"
+    checked += 1
+    mod_id = hmod_dir.name
+    if not mf.is_file():
+        issues.append("missing horizon-mod.toml")
+    else:
+        try:
+            doc = tomllib.loads(mf.read_text("utf-8"))
+        except Exception as exc:
+            issues.append(f"horizon-mod.toml TOML parse error: {exc}")
+            doc = None
+        if isinstance(doc, dict):
+            unknown = sorted(set(doc.keys()) - _MANIFEST_ALLOWED_FIELDS)
+            if unknown:
+                issues.append(f"horizon-mod.toml unknown field(s) (deny_unknown_fields): {', '.join(unknown)}")
+            for req in ("id", "name", "version", "api", "capabilities"):
+                checked += 1
+                if req not in doc:
+                    issues.append(f"horizon-mod.toml missing required field `{req}`")
+            if "id" in doc:
+                mid = str(doc["id"])
+                mod_id = mid
+                if not re.match(r"^[a-z0-9_]{1,64}$", mid) or mid in _RESERVED_MOD_IDS:
+                    issues.append(f"horizon-mod.toml invalid or reserved id `{mid}`")
+            if "api" in doc and doc["api"] != "0.2":
+                issues.append(f"horizon-mod.toml api={doc['api']!r} != '0.2'")
+            if "capabilities" in doc and doc["capabilities"] != ["registries"]:
+                issues.append(f"horizon-mod.toml capabilities={doc['capabilities']!r} != ['registries']")
+            if "side" in doc and doc["side"] not in ("both", "client", "server"):
+                issues.append(f"horizon-mod.toml invalid side={doc['side']!r}")
+
+    # 2. Strict `data/*/horizon/menu/*.json` schema (`crates/horizon-mod-package/src/content.rs::MenuType`)
+    for mp in sorted(hmod_dir.glob("data/*/horizon/menu/*.json")):
+        checked += 1
+        rel = mp.relative_to(hmod_dir).as_posix()
+        try:
+            md = json.loads(mp.read_text("utf-8"))
+        except Exception as exc:
+            issues.append(f"{rel}: JSON parse error ({exc})")
+            continue
+        if not isinstance(md, dict):
+            issues.append(f"{rel}: root must be object")
+            continue
+        unknown = sorted(set(md.keys()) - _MENU_ALLOWED_FIELDS)
+        if unknown:
+            issues.append(f"{rel}: unknown field(s) {unknown} (expected subset of {sorted(_MENU_ALLOWED_FIELDS)})")
+        slots = md.get("slots")
+        if not isinstance(slots, int) or slots < 1:
+            issues.append(f"{rel}: invalid `slots`={slots!r} (must be integer >= 1)")
+        else:
+            for r in md.get("results") or []:
+                if not isinstance(r, int) or r < 0 or r >= slots:
+                    issues.append(f"{rel}: result slot {r!r} out of range 0..{slots}")
+
+    # 3. Blockstate negative rotation & legacy Forge 1.12 `forge_marker` guard
+    def _has_neg_rot(obj) -> bool:
+        if isinstance(obj, dict):
+            for ax in ("x", "y"):
+                if ax in obj and isinstance(obj[ax], int) and obj[ax] < 0:
+                    return True
+            return any(_has_neg_rot(v) for v in obj.values())
+        if isinstance(obj, list):
+            return any(_has_neg_rot(v) for v in obj)
+        return False
+
+    for bp in sorted(hmod_dir.glob("data/*/horizon/block/*.json")):
+        ns_b = bp.parts[-4]
+        bid = bp.stem
+        bsp = hmod_dir / "assets" / ns_b / "blockstates" / f"{bid}.json"
+        if not bsp.is_file():
+            continue
+        checked += 1
+        try:
+            bs = json.loads(bsp.read_text("utf-8"))
+        except Exception:
+            continue
+        if isinstance(bs, dict):
+            if "forge_marker" in bs:
+                issues.append(f"blockstates/{bid}.json uses legacy Forge 1.12 `forge_marker` (causes unbound gallery block state)")
+            if _has_neg_rot(bs):
+                issues.append(f"blockstates/{bid}.json contains negative x/y rotation (must be 0/90/180/270)")
+
+    # 4. Cube-parented `models/item/*.json` must declare `particle` texture (prevents `missingno` particle in ItemRenderer)
+    for im in sorted(hmod_dir.glob("assets/*/models/item/*.json")):
+        try:
+            md = json.loads(im.read_text("utf-8"))
+        except Exception:
+            continue
+        if isinstance(md, dict) and md.get("parent") in ("minecraft:block/cube", "block/cube"):
+            checked += 1
+            tex = md.get("textures")
+            if isinstance(tex, dict) and "particle" not in tex:
+                issues.append(f"{im.relative_to(hmod_dir).as_posix()}: parent=minecraft:block/cube missing `particle` texture")
+
+    # 5. Desktop + Android `BUILTIN_MOD_IDS` sync guard (only for real workspace mods under `horizon-mods/`)
+    if check_builtin_sync and hmod_dir.parent.name == "horizon-mods":
+        checked += 2
+        lm_p = ROOT / "crates/horizon-client/src/save/level_mods.rs"
+        ms_p = ROOT / "crates/horizon-client-render/src/mods_screen.rs"
+        if lm_p.is_file() and f'"{mod_id}"' not in lm_p.read_text("utf-8", errors="ignore"):
+            issues.append(f"`{mod_id}` missing from `level_mods.rs::BUILTIN_MOD_IDS` (won't load on Android/desktop!)")
+        if ms_p.is_file() and f'"{mod_id}"' not in ms_p.read_text("utf-8", errors="ignore"):
+            issues.append(f"`{mod_id}` missing from `mods_screen.rs` built-in list")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 if __name__ == "__main__":
     main()

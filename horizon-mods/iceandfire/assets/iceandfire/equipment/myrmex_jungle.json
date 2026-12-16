@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "iceandfire:myrmex_jungle"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "iceandfire:myrmex_jungle"
+      }
+    ]
+  }
+}

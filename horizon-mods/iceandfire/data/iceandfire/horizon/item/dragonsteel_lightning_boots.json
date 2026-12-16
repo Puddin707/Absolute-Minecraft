@@ -19,6 +19,10 @@
         "operation": "add_value",
         "slot": "feet"
       }
-    ]
+    ],
+    "minecraft:equippable": {
+      "slot": "feet",
+      "asset_id": "iceandfire:dragonsteel_lightning"
+    }
   }
 }

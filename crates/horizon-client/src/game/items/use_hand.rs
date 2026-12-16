@@ -92,8 +92,14 @@ impl Game<'_> {
             if self.try_use_vista(block_hit, Some(&stack)) {
                 return Ok(true);
             }
+            if self.try_use_ice_and_fire(block_hit, Some(&stack)) {
+                return Ok(true);
+            }
         } else if let Some(hit) = block_hit {
             if self.try_use_vista(Some(hit), None) {
+                return Ok(true);
+            }
+            if self.try_use_ice_and_fire(Some(hit), None) {
                 return Ok(true);
             }
             if self.try_use_archies_dinosaurs_totem_without_item(hit) {

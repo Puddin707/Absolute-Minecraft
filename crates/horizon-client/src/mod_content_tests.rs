@@ -7613,12 +7613,16 @@ fn diagnose_all_mods_runtime() {
         "dawnera",
         "enchdesc",
         "fieldguide",
+        "grassiergrass",
+        "iceandfire",
         "jei",
         "jei_biome",
         "jei_enchant",
         "jei_structures",
         "relics",
         "reliquified_artifacts",
+        "vista",
+        "vista_advanced_player",
         "waystones",
     ];
     let mut mods = Vec::new();
@@ -7721,6 +7725,11 @@ fn diagnose_all_mods_runtime() {
         "relics:gui/description/research/research_background",
         "relics:gui/description/research/star",
         "alexscaves:gui/book/magnetic_chapter",
+        "vista:gui/sprites/hud/bar",
+        "vista:gui/sprites/picture_tape/reel_background",
+        "iceandfire:gui/sprites/iaf/bestiary",
+        "iceandfire:gui/sprites/iaf/dragonforge_fire",
+        "iceandfire:gui/sprites/iaf/lectern",
     ] {
         eprintln!("  atlas.sprites.contains({key:?}) = {}", atlas.sprites.contains_key(key));
     }
@@ -7894,7 +7903,16 @@ fn diagnose_all_mods_runtime() {
         let polys = count_polys(&part);
         let tex_name = tex.strip_prefix("minecraft:").unwrap_or(tex);
         let in_atlas = atlas.sprites.contains_key(tex_name);
-        if !in_atlas || (polys == 0 && !matches!(id.as_str(), "dawnera:falling_tree")) {
+        if !in_atlas
+            || (polys == 0
+                && !matches!(
+                    id.as_str(),
+                    "dawnera:falling_tree"
+                        | "iceandfire:cylcops_multipart"
+                        | "iceandfire:dragon_multipart"
+                        | "iceandfire:multipart"
+                ))
+        {
             bad_mobs.entry(ns).or_default().push(format!(
                 "{id} (polys={polys}, tex={tex}, in_atlas={in_atlas})"
             ));

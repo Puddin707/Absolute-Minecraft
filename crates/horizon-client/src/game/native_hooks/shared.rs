@@ -3369,6 +3369,9 @@ impl Game<'_> {
         if self.try_run_vista_command(command) {
             return true;
         }
+        if self.try_run_ice_and_fire_command(command) {
+            return true;
+        }
         if self.try_run_jei_structures_command(command) {
             return true;
         }

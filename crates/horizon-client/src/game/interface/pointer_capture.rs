@@ -110,6 +110,7 @@ impl Game<'_> {
             || self.prompt_open()
             || self.waystone_ui.is_some()
             || self.vista_ui_open()
+            || self.iaf_ui_open()
             || self.grassier_grass.config_ui.is_some()
     }
     /// A prompt is up: over the world or over another open screen, it takes the input and is
@@ -204,6 +205,7 @@ impl Game<'_> {
                 || self.book.is_some()
                 || self.waystone_ui.is_some()
                 || self.vista_ui_open()
+                || self.iaf_ui_open()
                 || self.grassier_grass.config_ui.is_some()
                 || self.screen == Screen::Waystone,
         }) {

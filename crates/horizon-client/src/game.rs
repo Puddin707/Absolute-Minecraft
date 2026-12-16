@@ -1352,6 +1352,7 @@ struct Game<'a> {
     pub(crate) grassier_grass: builtin_grassier_grass::GrassierGrassState,
     pub(crate) vista: builtin_vista::VistaState,
     pub(crate) vista_adv: builtin_vista_advanced_player::VistaAdvancedPlayerState,
+    pub(crate) iaf: builtin_ice_and_fire::IceAndFireState,
     /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
     use_duration: i32,
     /// What that use began with (`useItem`) and whether a mod set its ticks left
@@ -4892,7 +4893,8 @@ impl Game<'_> {
                 self.book.is_some()
                     || self.sign_edit.is_some()
                     || self.waystone_ui.is_some()
-                    || self.vista_ui_open(),
+                    || self.vista_ui_open()
+                    || self.iaf_ui_open(),
             ),
         );
         // The mods' layers (`register_gui_layers`) draw among vanilla's while the HUD shows.
@@ -5264,6 +5266,9 @@ impl Game<'_> {
             }
             if self.vista_ui_open() {
                 self.draw_vista_screens(&mut batch);
+            }
+            if self.iaf_ui_open() {
+                self.draw_iaf_screens(&mut batch);
             }
         }
         self.draw_studio_bars(&mut batch);
@@ -6321,6 +6326,7 @@ impl Game<'_> {
         self.tick_field_guide();
         self.tick_grassier_grass();
         self.tick_vista();
+        self.tick_ice_and_fire();
         self.tick_jei_structures_tracker();
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();
@@ -9846,6 +9852,14 @@ impl Game<'_> {
                         .unwrap_or([1, 1]);
                     self.vista_mouse_input(size, button, state == ElementState::Pressed);
                 }
+                WindowEvent::MouseInput { state, button, .. } if self.iaf_ui_open() => {
+                    let size = self
+                        .renderer
+                        .as_ref()
+                        .map(|r| (r.config.width, r.config.height))
+                        .unwrap_or((1, 1));
+                    self.iaf_mouse_input(size, button, state == ElementState::Pressed);
+                }
                 WindowEvent::MouseInput { state, button, .. } if self.book.is_some() => {
                     if state == ElementState::Pressed && button == MouseButton::Left {
                         let size = self
@@ -10107,6 +10121,9 @@ impl Game<'_> {
                 }
                 WindowEvent::KeyboardInput { event, .. } if self.vista_ui_open() => {
                     self.vista_key_input(&event);
+                }
+                WindowEvent::KeyboardInput { event, .. } if self.iaf_ui_open() => {
+                    self.iaf_key_input(&event);
                 }
                 WindowEvent::KeyboardInput { event, .. } if self.book.is_some() => {
                     self.book_key(&event)
@@ -10394,6 +10411,7 @@ impl Game<'_> {
                             && self.book.is_none()
                             && self.waystone_ui.is_none()
                             && !self.vista_ui_open()
+                            && !self.iaf_ui_open()
                             && !self.dialog_open()
                         {
                             let turn = |k| f32::from(u8::from(self.keys.raw(&k)));
@@ -11007,6 +11025,7 @@ impl<'a> Game<'a> {
             grassier_grass: builtin_grassier_grass::GrassierGrassState::default(),
             vista: builtin_vista::VistaState::default(),
             vista_adv: builtin_vista_advanced_player::VistaAdvancedPlayerState::default(),
+            iaf: builtin_ice_and_fire::IceAndFireState::default(),
             use_duration: 0,
             use_start: Default::default(),
             crossbow_sounds: [false; 2],

@@ -10,11 +10,11 @@
     },
     "facing=west": {
       "model": "iceandfire:block/lectern",
-      "y": -270
+      "y": 90
     },
     "facing=east": {
       "model": "iceandfire:block/lectern",
-      "y": -90
+      "y": 270
     }
   }
 }

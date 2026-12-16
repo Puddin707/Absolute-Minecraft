@@ -807,6 +807,7 @@ pub fn register(m: &mut Mob) {
         || m.kind.id.starts_with("dawnera:")
         || m.kind.id.starts_with("relics:")
         || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id.starts_with("iceandfire:")
         || m.kind.id == "artifacts:mimic"
     {
         super::citadel::register_goals(m);
@@ -3187,6 +3188,7 @@ fn species_ai_step(
         || m.kind.id.starts_with("dawnera:")
         || m.kind.id.starts_with("relics:")
         || m.kind.id.starts_with("ec_ad:")
+        || m.kind.id.starts_with("iceandfire:")
         || m.kind.id == "artifacts:mimic"
     {
         super::citadel::ai_step(m, w, events);

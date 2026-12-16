@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "iceandfire:dragonscale_blue"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "iceandfire:dragonscale_blue"
+      }
+    ]
+  }
+}

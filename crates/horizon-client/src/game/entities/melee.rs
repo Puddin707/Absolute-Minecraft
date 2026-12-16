@@ -266,6 +266,10 @@ impl Game<'_> {
         let ((mut amount, scale, crit, magic), admitted) =
             self.melee_damage_with_admission(&target_kind, true, Some(self.mobs[index].id));
         amount += self.relics_melee_damage_bonus(index, amount);
+        if let Some(weapon_id) = self.held().map(|s| s.item.to_string()) {
+            let mob_id = self.mobs[index].id;
+            amount += self.iaf_on_player_attack_mob(mob_id, &weapon_id);
+        }
         // Player.onAttack: the hit starts the attack strength again, hurt or not.
         self.attack_ticks = 0;
         if !admitted {

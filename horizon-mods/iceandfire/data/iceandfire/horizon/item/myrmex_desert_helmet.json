@@ -11,6 +11,10 @@
         "operation": "add_value",
         "slot": "head"
       }
-    ]
+    ],
+    "minecraft:equippable": {
+      "slot": "head",
+      "asset_id": "iceandfire:myrmex_desert"
+    }
   }
 }

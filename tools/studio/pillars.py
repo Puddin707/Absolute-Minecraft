@@ -1512,11 +1512,11 @@ _JAVA_TO_RUST_GOAL_MAP: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"(?:panic)", re.I), ("panic",)),
     (re.compile(r"(?:avoid|flee|goaway|hidefrom)", re.I), ("avoidentity", "flee", "avoid", "hide")),
     (re.compile(r"(?:stroll|wander|hopgoal|randomswim)", re.I), ("stroll", "randomswim", "wander")),
-    (re.compile(r"(?:lookatplayer|listentoplayer|facerandom)", re.I), ("lookatplayer", "listening", "look_at")),
+    (re.compile(r"(?:lookatplayer|lookatentity|listentoplayer|facerandom)", re.I), ("lookatplayer", "listening", "look_at")),
     (re.compile(r"(?:randomlookaround|lookaround)", re.I), ("randomlookaround",)),
-    (re.compile(r"(?:hurtbytarget)", re.I), ("hurtbytarget", "adulthurtbytarget")),
-    (re.compile(r"(?:ownerhurtby|friendhurtby)", re.I), ("ownerhurtby",)),
-    (re.compile(r"(?:ownerhurttarget|friendhurttarget|protectowner)", re.I), ("ownerhurt", "protect_owner")),
+    (re.compile(r"(?:hurtbytarget|revengegoal)", re.I), ("hurtbytarget", "adulthurtbytarget")),
+    (re.compile(r"(?:ownerhurtby|friendhurtby|trackownerattacker)", re.I), ("ownerhurtby",)),
+    (re.compile(r"(?:ownerhurttarget|friendhurttarget|protectowner|attackwithowner)", re.I), ("ownerhurt", "protect_owner")),
     (re.compile(r"(?:nearestattackable|nearesttarget|nearestplayer|targetgoal|set\w*attacktarget)", re.I), ("nearesttarget", "target")),
     (re.compile(r"(?:leap|pounce|tackle)", re.I), ("leap", "tackle", "pounce")),
     (re.compile(r"(?:roar)", re.I), ("roar",)),
@@ -2595,13 +2595,10 @@ def audit_universal_pillars(
                         _horizon_ns[_mi.group(1).lower()] = _md.name
                     _mn = re.search(r'^\s*namespaces\s*=\s*\[([^\]]*)\]', _tt, re.M)
                     if _mn:
-                        for _ns_s in re.findall(r'"([^"]+)"', _mn.group(1)):
-                            _horizon_ns[_ns_s.lower()] = _md.name
-                _dd = _md / "data"
-                if _dd.is_dir():
-                    for _nsd in _dd.iterdir():
-                        if _nsd.is_dir() and _nsd.name not in ("minecraft", "forge", "neoforge"):
-                            _horizon_ns.setdefault(_nsd.name.lower(), _md.name)
+                        _ns_found = re.findall(r'"([^"]+)"', _mn.group(1))
+                        if len(_ns_found) <= 3:
+                            for _ns_s in _ns_found:
+                                _horizon_ns[_ns_s.lower()] = _md.name
         _in_horizon = sorted(m for m in _integ_map if m.lower() in _horizon_ns)
         _external = sorted(m for m in _integ_map if m.lower() not in _horizon_ns)
         _ns_by_mod: dict[str, set[str]] = {}

@@ -1,4 +1,7 @@
 id = "vista"
 name = "Vista"
 version = "1.0.0"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
 description = "Televisions, Viewfinders, Projectors, Mirrors, Wave Gates, Cassette Tapes, and Picture Tapes (1:1 port of Vista by MehVahdJukaar)."

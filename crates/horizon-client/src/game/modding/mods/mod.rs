@@ -176,17 +176,8 @@ impl ModsState {
         ))
     }
 
-    pub(in crate::game) const BUILTIN_CONTENT_MODS: [&str; 9] = [
-        "waystones",
-        "alexsmobs",
-        "archies_dinosaurs",
-        "curios",
-        "artifacts",
-        "relics",
-        "reliquified_artifacts",
-        "dawnera",
-        "alexscaves",
-    ];
+    pub(in crate::game) const BUILTIN_CONTENT_MODS: [&str; 20] =
+        horizon_client::save::level_mods::BUILTIN_MOD_IDS;
 
     pub(super) fn select(
         &mut self,
@@ -876,16 +867,7 @@ pub(super) fn content_overlay(
         };
         match mod_content::accept_mod(&mut mods, candidate, known) {
             Ok(_) if source.content_only => {
-                if !matches!(
-                    m.id.as_str(),
-                    "waystones"
-                        | "alexsmobs"
-                        | "archies_dinosaurs"
-                        | "curios"
-                        | "artifacts"
-                        | "relics"
-                        | "reliquified_artifacts"
-                ) {
+                if !horizon_client::save::level_mods::is_builtin_mod(&m.id) {
                     content_mods.push(horizon_client::save::level_mods::ModRecord {
                         id: m.id.clone(),
                         version: m.version.clone(),

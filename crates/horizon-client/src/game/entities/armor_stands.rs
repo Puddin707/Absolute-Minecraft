@@ -171,6 +171,8 @@ pub(super) struct ArmorStandAssets {
     pub frontier_cap: Option<Part>,
     /// Archie's Dinosaurs 128x128 3D armor models: `(asset_id, slot_layer) -> Part`.
     pub ec_ad_armor: HashMap<(&'static str, &'static str), Part>,
+    /// Ice and Fire 11 custom 3D armor models: `(armor_family, slot_layer) -> Part`.
+    pub iaf_armor: HashMap<(&'static str, &'static str), Part>,
     /// asset id -> layer kind (humanoid / humanoid_leggings) -> each layer's (texture, undyed colour), in order.
     pub equipment: HashMap<String, HashMap<String, Vec<(String, Option<u32>)>>>,
     /// asset id -> `trim_overrides`.
@@ -278,6 +280,26 @@ impl ArmorStandAssets {
                 }
             }
         }
+        let mut iaf_armor = HashMap::new();
+        for family in [
+            "copper",
+            "silver",
+            "deathworm",
+            "troll",
+            "sea_serpent",
+            "fire_dragonscale",
+            "ice_dragonscale",
+            "lightning_dragonscale",
+            "dragonsteel_fire",
+            "dragonsteel_ice",
+            "dragonsteel_lightning",
+        ] {
+            for slot in ["helmet", "chestplate", "leggings", "boots"] {
+                if let Some(part) = horizon_client::mobs::citadel::iceandfire_models::build_iceandfire_armor_slot(family, slot) {
+                    iaf_armor.insert((family, slot), part);
+                }
+            }
+        }
         Self {
             main: load("minecraft:armor_stand#main").map(Arc::new),
             small: load("minecraft:armor_stand_small#main").map(Arc::new),
@@ -286,6 +308,7 @@ impl ArmorStandAssets {
             roadrunner_boots,
             frontier_cap,
             ec_ad_armor,
+            iaf_armor,
             equipment,
             trim_overrides,
             trims: TrimRegistry::load(root),
@@ -329,9 +352,42 @@ fn ec_ad_armor_key(asset: &str) -> Option<&'static str> {
     }
 }
 
+fn iaf_armor_family(asset: &str) -> Option<&'static str> {
+    match asset {
+        "iceandfire:copper_metal" => Some("copper"),
+        "iceandfire:silver_metal" => Some("silver"),
+        "iceandfire:deathworm_yellow" | "iceandfire:deathworm_white" | "iceandfire:deathworm_red" => Some("deathworm"),
+        "iceandfire:troll_forest" | "iceandfire:troll_frost" | "iceandfire:troll_mountain" => Some("troll"),
+        "iceandfire:tide_blue"
+        | "iceandfire:tide_bronze"
+        | "iceandfire:tide_deepblue"
+        | "iceandfire:tide_green"
+        | "iceandfire:tide_purple"
+        | "iceandfire:tide_red"
+        | "iceandfire:tide_teal" => Some("sea_serpent"),
+        "iceandfire:dragonscale_red"
+        | "iceandfire:dragonscale_green"
+        | "iceandfire:dragonscale_bronze"
+        | "iceandfire:dragonscale_gray" => Some("fire_dragonscale"),
+        "iceandfire:dragonscale_blue"
+        | "iceandfire:dragonscale_white"
+        | "iceandfire:dragonscale_sapphire"
+        | "iceandfire:dragonscale_silver" => Some("ice_dragonscale"),
+        "iceandfire:dragonscale_electric"
+        | "iceandfire:dragonscale_amethyst"
+        | "iceandfire:dragonscale_copper"
+        | "iceandfire:dragonscale_black" => Some("lightning_dragonscale"),
+        "iceandfire:dragonsteel_fire" => Some("dragonsteel_fire"),
+        "iceandfire:dragonsteel_ice" => Some("dragonsteel_ice"),
+        "iceandfire:dragonsteel_lightning" => Some("dragonsteel_lightning"),
+        _ => None,
+    }
+}
+
 fn is_custom_armor_asset(asset: &str) -> bool {
     matches!(asset, "alexsmobs:roadrunner_boots" | "alexsmobs:frontier_cap")
         || ec_ad_armor_key(asset).is_some()
+        || iaf_armor_family(asset).is_some()
 }
 
 pub(super) fn worn_equipment_layers<'a>(
@@ -495,6 +551,11 @@ impl Game<'_> {
                 assets
                     .ec_ad_armor
                     .get(&(ec_ad_key, layer))
+                    .or_else(|| assets.player.get(layer))
+            } else if let Some(iaf_fam) = iaf_armor_family(&asset) {
+                assets
+                    .iaf_armor
+                    .get(&(iaf_fam, layer))
                     .or_else(|| assets.player.get(layer))
             } else {
                 assets.player.get(layer)
@@ -1965,6 +2026,8 @@ impl Game<'_> {
                 assets.frontier_cap.as_ref()
             } else if let Some(ec_ad_key) = ec_ad_armor_key(&asset) {
                 assets.ec_ad_armor.get(&(ec_ad_key, layer))
+            } else if let Some(iaf_fam) = iaf_armor_family(&asset) {
+                assets.iaf_armor.get(&(iaf_fam, layer))
             } else {
                 None
             };

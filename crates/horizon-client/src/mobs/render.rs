@@ -570,6 +570,7 @@ pub fn body_color(m: &Mob, alpha: f32) -> u32 {
         || m.kind.id.starts_with("ec_ad:")
         || m.kind.id.starts_with("dawnera:")
         || m.kind.id.starts_with("relics:")
+        || m.kind.id.starts_with("iceandfire:")
         || m.kind.id == "artifacts:mimic"
     {
         return 0xFFFF_FFFF;
@@ -595,6 +596,7 @@ pub fn layers(m: &Mob, age: f32, worn: &WornArmor) -> Vec<Layer> {
         || m.kind.id.starts_with("ec_ad:")
         || m.kind.id.starts_with("dawnera:")
         || m.kind.id.starts_with("relics:")
+        || m.kind.id.starts_with("iceandfire:")
         || m.kind.id == "artifacts:mimic"
     {
         return super::citadel::layers(m);
@@ -1287,6 +1289,7 @@ fn species_scale(m: &Mob, alpha: f32) -> glam::Mat4 {
         || m.kind.id.starts_with("ec_ad:")
         || m.kind.id.starts_with("dawnera:")
         || m.kind.id.starts_with("relics:")
+        || m.kind.id.starts_with("iceandfire:")
         || m.kind.id == "artifacts:mimic"
     {
         let s = super::citadel::java_entity_facts::java_dynamic_render_scale(
@@ -2268,6 +2271,7 @@ fn render_visible(
                 && !m.kind.id.starts_with("ec_ad:")
                 && !m.kind.id.starts_with("dawnera:")
                 && !m.kind.id.starts_with("relics:")
+                && !m.kind.id.starts_with("iceandfire:")
                 && m.kind.id != "artifacts:mimic"
                 && custom_body.is_none()
                 && extra.is_empty()

@@ -5,5 +5,19 @@
     "explosion_resistance": 5.0,
     "sounds": "minecraft:oak_planks",
     "occludes": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north"
   }
 }

@@ -25,6 +25,10 @@ pub mod alexsmobs_anims;
 pub mod astemir;
 #[path = "citadel/dawnera_ai.rs"]
 pub mod dawnera_ai;
+#[path = "citadel/iceandfire_ai.rs"]
+pub mod iceandfire_ai;
+#[path = "citadel/iceandfire_models.rs"]
+pub mod iceandfire_models;
 #[path = "citadel/java_entity_facts.rs"]
 pub mod java_entity_facts;
 #[path = "citadel/pack1_ai.rs"]
@@ -589,6 +593,7 @@ pub fn is_citadel_type(id: &str) -> bool {
         || pack3_models::is_pack3_citadel_type(id)
         || alexscaves_models::is_alexscaves_citadel_type(id)
         || relics_models::is_relics_citadel_type(id)
+        || iceandfire_models::is_iceandfire_citadel_type(id)
 }
 
 /// Applies per-entity physics flags & sounds for `Species::Modded` entities so they never
@@ -599,6 +604,90 @@ pub fn apply_species_facts(
     sounds: &mut [&'static str; 3],
     water_slowdown: &mut f32,
 ) {
+    if id.starts_with("iceandfire:") {
+        flags.burns_in_day = false;
+        flags.animal = false;
+        flags.undead = matches!(
+            id,
+            "iceandfire:dread_beast"
+                | "iceandfire:dread_ghoul"
+                | "iceandfire:dread_horse"
+                | "iceandfire:dread_knight"
+                | "iceandfire:dread_lich"
+                | "iceandfire:dread_scuttler"
+                | "iceandfire:dread_thrall"
+                | "iceandfire:ghost"
+        );
+        if matches!(
+            id,
+            "iceandfire:sea_serpent" | "iceandfire:hippocampus" | "iceandfire:siren"
+        ) {
+            flags.breathes_water = true;
+            *water_slowdown = 0.9;
+        }
+        if matches!(id, "iceandfire:sea_serpent" | "iceandfire:hippocampus") {
+            flags.aquatic_swimmer = true;
+        }
+        if matches!(
+            id,
+            "iceandfire:fire_dragon"
+                | "iceandfire:ice_dragon"
+                | "iceandfire:lightning_dragon"
+                | "iceandfire:amphithere"
+                | "iceandfire:hippogryph"
+                | "iceandfire:pixie"
+                | "iceandfire:stymphalian_bird"
+                | "iceandfire:ghost"
+                | "iceandfire:myrmex_royal"
+                | "iceandfire:myrmex_swarmer"
+        ) {
+            flags.fall_immune = true;
+            flags.omnidirectional = true;
+        }
+        if matches!(
+            id,
+            "iceandfire:fire_dragon"
+                | "iceandfire:ice_dragon"
+                | "iceandfire:lightning_dragon"
+                | "iceandfire:hydra"
+                | "iceandfire:dread_lich"
+                | "iceandfire:dread_knight"
+                | "iceandfire:fire_dragon_charge"
+                | "iceandfire:ice_dragon_charge"
+                | "iceandfire:lightning_dragon_charge"
+                | "iceandfire:hydra_breath"
+                | "iceandfire:dragon_egg"
+        ) {
+            flags.fire_immune = true;
+        }
+        if flags.undead {
+            flags.breathes_water = true;
+        }
+        *sounds = match id {
+            "iceandfire:fire_dragon" => ["iceandfire:firedragon_idle", "iceandfire:firedragon_hurt", "iceandfire:firedragon_death"],
+            "iceandfire:ice_dragon" => ["iceandfire:icedragon_idle", "iceandfire:icedragon_hurt", "iceandfire:icedragon_death"],
+            "iceandfire:lightning_dragon" => ["iceandfire:lightningdragon_idle", "iceandfire:lightningdragon_hurt", "iceandfire:lightningdragon_death"],
+            "iceandfire:amphithere" => ["iceandfire:amphithere_idle", "iceandfire:amphithere_hurt", "iceandfire:amphithere_die"],
+            "iceandfire:cockatrice" => ["iceandfire:cockatrice_idle", "iceandfire:cockatrice_hurt", "iceandfire:cockatrice_die"],
+            "iceandfire:cyclops" => ["iceandfire:cyclops_idle", "iceandfire:cyclops_hurt", "iceandfire:cyclops_die"],
+            "iceandfire:deathworm" => ["iceandfire:deathworm_idle", "iceandfire:deathworm_hurt", "iceandfire:deathworm_die"],
+            "iceandfire:dread_ghoul" => ["iceandfire:dread_ghoul_idle", "iceandfire:dread_ghoul_hurt", "iceandfire:dread_ghoul_die"],
+            "iceandfire:dread_lich" => ["iceandfire:dread_lich_idle", "iceandfire:dread_lich_hurt", "iceandfire:dread_lich_die"],
+            "iceandfire:ghost" => ["iceandfire:ghost_idle", "iceandfire:ghost_hurt", "iceandfire:ghost_die"],
+            "iceandfire:gorgon" => ["iceandfire:gorgon_idle", "iceandfire:gorgon_hurt", "iceandfire:gorgon_die"],
+            "iceandfire:hippocampus" => ["iceandfire:hippocampus_idle", "iceandfire:hippocampus_hurt", "iceandfire:hippocampus_die"],
+            "iceandfire:hippogryph" => ["iceandfire:hippogryph_idle", "iceandfire:hippogryph_hurt", "iceandfire:hippogryph_die"],
+            "iceandfire:hydra" => ["iceandfire:hydra_idle", "iceandfire:hydra_hurt", "iceandfire:hydra_die"],
+            "iceandfire:myrmex_worker" | "iceandfire:myrmex_soldier" | "iceandfire:myrmex_sentinel" | "iceandfire:myrmex_royal" | "iceandfire:myrmex_queen" | "iceandfire:myrmex_swarmer" => ["iceandfire:myrmex_idle", "iceandfire:myrmex_hurt", "iceandfire:myrmex_die"],
+            "iceandfire:pixie" => ["iceandfire:pixie_idle", "iceandfire:pixie_hurt", "iceandfire:pixie_die"],
+            "iceandfire:sea_serpent" => ["iceandfire:seaserpent_idle", "iceandfire:seaserpent_hurt", "iceandfire:seaserpent_die"],
+            "iceandfire:siren" => ["iceandfire:siren_idle", "iceandfire:siren_hurt", "iceandfire:siren_die"],
+            "iceandfire:stymphalian_bird" => ["iceandfire:stymphalian_bird_idle", "iceandfire:stymphalian_bird_hurt", "iceandfire:stymphalian_bird_die"],
+            "iceandfire:troll" => ["iceandfire:troll_idle", "iceandfire:troll_hurt", "iceandfire:troll_die"],
+            _ => ["", "", ""],
+        };
+        return;
+    }
     if id == "artifacts:mimic" {
         flags.undead = false;
         flags.burns_in_day = false;
@@ -1545,6 +1634,7 @@ pub fn override_dimensions(id: &str, w: f64, h: f64, eye: f64) -> (f64, f64, f64
             .or_else(|| pack2_geo::override_dimensions_pack2(id))
             .or_else(|| pack3_models::override_dimensions_pack3(id))
             .or_else(|| relics_models::override_dimensions_relics(id))
+            .or_else(|| iceandfire_models::override_dimensions_iceandfire(id))
             .unwrap_or((w, h, eye)),
     }
 }
@@ -3268,6 +3358,7 @@ pub fn model(id: &str) -> Option<std::sync::Arc<Part>> {
         _ if id.starts_with("dawnera:") => dawnera_geo_model(id),
         _ if id.starts_with("alexscaves:") => alexscaves_models::model(id),
         _ if id.starts_with("relics:") => relics_models::model(id),
+        _ if id.starts_with("iceandfire:") => iceandfire_models::model(id),
         _ => pack1_models::model(id)
             .or_else(|| pack2_geo::model(id))
             .or_else(|| pack3_models::model(id)),
@@ -3667,6 +3758,7 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "dawnera:worm" => Some(("dawnera:worm#main", "dawnera:entity/worm/worm")),
         _ if m.kind.id.starts_with("alexscaves:") => alexscaves_models::body(m),
         _ if m.kind.id.starts_with("relics:") => relics_models::body(m),
+        _ if m.kind.id.starts_with("iceandfire:") => iceandfire_models::body(m),
         _ => pack1_models::body(m)
             .or_else(|| pack2_geo::body(m))
             .or_else(|| pack3_models::body(m)),
@@ -3983,6 +4075,9 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
     }
     if m.kind.id.starts_with("alexscaves:") {
         return alexscaves_models::layers(m);
+    }
+    if m.kind.id.starts_with("iceandfire:") {
+        return iceandfire_models::layers(m);
     }
     let mut layers = pack1_models::layers(m);
     if layers.is_empty() && m.kind.id.starts_with("alexsmobs:") {
@@ -4350,6 +4445,8 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
                 astemir::anim_dawnera(m, s, p);
             } else if m.kind.id.starts_with("relics:") {
                 relics_models::setup_anim(m, s, p);
+            } else if m.kind.id.starts_with("iceandfire:") {
+                iceandfire_models::setup_anim(m, s, p);
             } else if !pack1_models::setup_anim(m, s, p) && !pack3_models::setup_anim(m, s, p) {
                 pack2_models::setup_anim(m, s, p);
             }
@@ -5781,6 +5878,9 @@ pub fn register_goals(m: &mut Mob) {
         _ if m.kind.id.starts_with("relics:") => {
             m.ai.nav.can_float = false;
         }
+        _ if m.kind.id.starts_with("iceandfire:") => {
+            iceandfire_ai::register_goals(m);
+        }
         _ if pack2_geo::is_pack2_citadel_type(&m.kind.id)
             || pack3_models::is_pack3_citadel_type(&m.kind.id) =>
         {
@@ -5935,6 +6035,10 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
         } else if m.ai.target.is_some() && m.extra.ints[1] > 10 {
             m.extra.ints[1] = 10;
         }
+        return;
+    }
+    if m.kind.id.starts_with("iceandfire:") {
+        iceandfire_ai::ai_step(m, w, events);
         return;
     }
     if m.kind.id.starts_with("alexscaves:")

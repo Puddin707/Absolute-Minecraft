@@ -4721,6 +4721,7 @@ impl Game<'_> {
                 damage_type,
                 attacker.or(owner),
             )
+            || self.iaf_cancel_or_mitigate_player_hurt(damage_type, attacker.or(owner))
         {
             return false;
         }
@@ -7222,6 +7223,9 @@ impl Game<'_> {
             return Ok(true);
         }
         if self.try_interact_alexscaves_mob(mob_id, &item) {
+            return Ok(true);
+        }
+        if self.try_interact_ice_and_fire_mob(mob_id, &item) {
             return Ok(true);
         }
         if crate::game::builtin_alexs_mobs::systems::try_interact_pack2_to_4_mob(self, mob_id, &item) {

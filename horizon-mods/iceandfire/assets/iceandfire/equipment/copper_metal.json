@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "iceandfire:copper_metal"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "iceandfire:copper_metal"
+      }
+    ]
+  }
+}

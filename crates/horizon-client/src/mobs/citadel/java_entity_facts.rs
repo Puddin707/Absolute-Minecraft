@@ -484,6 +484,39 @@ pub fn java_mob_category(id: &str) -> Option<&'static str> {
         // --- Artifacts (ModEntityTypes.java) ---
         "artifacts:mimic" => "monster",
 
+        // --- Ice and Fire (IafEntities.java) ---
+        "iceandfire:fire_dragon"
+        | "iceandfire:ice_dragon"
+        | "iceandfire:lightning_dragon"
+        | "iceandfire:cyclops"
+        | "iceandfire:gorgon"
+        | "iceandfire:siren"
+        | "iceandfire:deathworm"
+        | "iceandfire:cockatrice"
+        | "iceandfire:stymphalian_bird"
+        | "iceandfire:troll"
+        | "iceandfire:sea_serpent"
+        | "iceandfire:hydra"
+        | "iceandfire:dread_thrall"
+        | "iceandfire:dread_ghoul"
+        | "iceandfire:dread_beast"
+        | "iceandfire:dread_scuttler"
+        | "iceandfire:dread_lich"
+        | "iceandfire:dread_knight"
+        | "iceandfire:ghost" => "monster",
+        "iceandfire:hippocampus" => "water_creature",
+        "iceandfire:amphithere"
+        | "iceandfire:hippogryph"
+        | "iceandfire:pixie"
+        | "iceandfire:dread_horse"
+        | "iceandfire:myrmex_worker"
+        | "iceandfire:myrmex_soldier"
+        | "iceandfire:myrmex_sentinel"
+        | "iceandfire:myrmex_royal"
+        | "iceandfire:myrmex_queen"
+        | "iceandfire:myrmex_swarmer" => "creature",
+        s if s.starts_with("iceandfire:") => "misc",
+
         _ => return None,
     })
 }
@@ -496,7 +529,7 @@ pub fn java_is_monster(id: &str) -> bool {
 /// True for any entity belonging to a ported Java mod whose AI, physics, sounds, and
 /// interactions are owned by its Java port rather than inherited from a vanilla template.
 pub fn is_ported_mod_entity(id: &str) -> bool {
-    java_mob_category(id).is_some() || id.starts_with("relics:")
+    java_mob_category(id).is_some() || id.starts_with("relics:") || id.starts_with("iceandfire:")
 }
 
 /// Exact Java `SpawnPlacements.Type` for modded entities.
@@ -572,6 +605,18 @@ pub fn java_spawn_placement(id: &str) -> Option<JavaSpawnPlacement> {
 
         // --- Artifacts ---
         "artifacts:mimic" => P::OnGround,
+
+        // --- Ice and Fire (IafEntities.java) ---
+        "iceandfire:sea_serpent" | "iceandfire:hippocampus" => P::InWater,
+        "iceandfire:fire_dragon"
+        | "iceandfire:ice_dragon"
+        | "iceandfire:lightning_dragon"
+        | "iceandfire:amphithere"
+        | "iceandfire:hippogryph"
+        | "iceandfire:pixie"
+        | "iceandfire:stymphalian_bird"
+        | "iceandfire:ghost" => P::NoRestrictions,
+        s if s.starts_with("iceandfire:") => P::OnGround,
 
         _ => return None,
     })
@@ -673,6 +718,25 @@ pub fn java_dynamic_render_scale(
         "alexsmobs:devils_hole_pupfish" | "alexsmobs:triops" => {
             return if is_baby { 0.65 } else { 1.0 };
         }
+        // Ice and Fire exact Java Renderer scales (`RenderDragonBase`, `RenderCyclops`, `RenderTroll`, `RenderHydra`, `RenderSeaSerpent`, `RenderPixie`, `RenderHippogryph`, `RenderAmphithere`).
+        "iceandfire:fire_dragon" | "iceandfire:ice_dragon" | "iceandfire:lightning_dragon" => {
+            let stage = if (1..=5).contains(&size) { size } else { 3 };
+            return match stage {
+                1 => 0.35,
+                2 => 0.72,
+                3 => 1.25,
+                4 => 1.85,
+                _ => 2.40,
+            };
+        }
+        "iceandfire:cyclops" => return 2.35,
+        "iceandfire:troll" => return 1.25,
+        "iceandfire:hydra" => return 1.35,
+        "iceandfire:sea_serpent" => return 1.30,
+        "iceandfire:pixie" => return 0.55,
+        "iceandfire:hippogryph" | "iceandfire:amphithere" => {
+            return if is_baby { 0.55 } else { 1.15 };
+        }
         _ => {}
     }
     if is_baby {
@@ -681,7 +745,10 @@ pub fn java_dynamic_render_scale(
             // `clamp((24000 + age + partialTick) / 24000.0, 0.5, 1.0)`.
             let age_scale = (((24000 + age) as f32 + alpha) / 24000.0).clamp(0.5, 1.0);
             s *= age_scale;
-        } else if id.starts_with("alexsmobs:") || id.starts_with("alexscaves:") {
+        } else if id.starts_with("alexsmobs:")
+            || id.starts_with("alexscaves:")
+            || id.starts_with("iceandfire:")
+        {
             // Citadel `AdvancedEntityModel` default baby scale (`0.5` unless overridden above).
             s *= 0.5;
         }

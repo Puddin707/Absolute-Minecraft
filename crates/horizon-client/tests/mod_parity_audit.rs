@@ -14,15 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const EXPECTED_BUILTIN_MODS: [&str; 7] = [
-    "alexsmobs",
-    "archies_dinosaurs",
-    "artifacts",
-    "curios",
-    "relics",
-    "reliquified_artifacts",
-    "waystones",
-];
+const EXPECTED_BUILTIN_MODS: [&str; 20] = horizon_client::save::level_mods::BUILTIN_MOD_IDS;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

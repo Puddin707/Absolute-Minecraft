@@ -18,6 +18,10 @@
         "operation": "add_value",
         "slot": "legs"
       }
-    ]
+    ],
+    "minecraft:equippable": {
+      "slot": "legs",
+      "asset_id": "iceandfire:dragonscale_blue"
+    }
   }
 }

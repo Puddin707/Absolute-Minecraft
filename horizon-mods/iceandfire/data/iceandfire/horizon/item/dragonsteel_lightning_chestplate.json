@@ -19,6 +19,10 @@
         "operation": "add_value",
         "slot": "chest"
       }
-    ]
+    ],
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "iceandfire:dragonsteel_lightning"
+    }
   }
 }
