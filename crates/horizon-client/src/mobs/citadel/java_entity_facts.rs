@@ -493,6 +493,12 @@ pub fn java_is_monster(id: &str) -> bool {
     matches!(java_mob_category(id), Some("monster"))
 }
 
+/// True for any entity belonging to a ported Java mod whose AI, physics, sounds, and
+/// interactions are owned by its Java port rather than inherited from a vanilla template.
+pub fn is_ported_mod_entity(id: &str) -> bool {
+    java_mob_category(id).is_some() || id.starts_with("relics:")
+}
+
 /// Exact Java `SpawnPlacements.Type` for modded entities.
 pub fn java_spawn_placement(id: &str) -> Option<JavaSpawnPlacement> {
     use JavaSpawnPlacement as P;

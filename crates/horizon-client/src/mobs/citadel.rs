@@ -672,10 +672,173 @@ pub fn apply_species_facts(
             | "dawnera:sachicasaurus"
             | "dawnera:sturgeon"
             | "dawnera:diplocaulus"
+            | "dawnera:pond_snail"
+            | "dawnera:snail"
+            | "alexsmobs:bone_serpent"
+            | "alexsmobs:anaconda_part"
+            | "alexsmobs:centipede_body"
     );
     if aquatic {
         flags.breathes_water = true;
         *water_slowdown = 0.9;
+    }
+    // Pure `WaterAnimal` / swimming entities: skip land fluid drag and swim with aquatic control.
+    let aquatic_swimmer = matches!(
+        id,
+        "alexsmobs:blobfish"
+            | "alexsmobs:cachalot_whale"
+            | "alexsmobs:orca"
+            | "alexsmobs:frilled_shark"
+            | "alexsmobs:hammerhead_shark"
+            | "alexsmobs:skelewag"
+            | "alexsmobs:catfish"
+            | "alexsmobs:comb_jelly"
+            | "alexsmobs:devils_hole_pupfish"
+            | "alexsmobs:flying_fish"
+            | "alexsmobs:giant_squid"
+            | "alexsmobs:lobster"
+            | "alexsmobs:mantis_shrimp"
+            | "alexsmobs:mimic_octopus"
+            | "alexsmobs:stradpole"
+            | "alexsmobs:triops"
+            | "alexsmobs:sea_bear"
+            | "alexscaves:lanternfish"
+            | "alexscaves:radgill"
+            | "alexscaves:sweetish_fish"
+            | "alexscaves:tripodfish"
+            | "alexscaves:sea_pig"
+            | "alexscaves:gossamer_worm"
+            | "alexscaves:hullbreaker"
+            | "alexscaves:deep_one"
+            | "alexscaves:deep_one_knight"
+            | "alexscaves:deep_one_mage"
+            | "alexscaves:mine_guardian"
+            | "alexscaves:trilocaris"
+            | "dawnera:aegirocassis"
+            | "dawnera:alligator_gar"
+            | "dawnera:coelacanth"
+            | "dawnera:dunkleosteus"
+            | "dawnera:mixosaurus"
+            | "dawnera:sabertooth_salmon"
+            | "dawnera:sachicasaurus"
+            | "dawnera:sturgeon"
+    );
+    if aquatic_swimmer {
+        flags.aquatic_swimmer = true;
+    }
+    // 1:1 Java `causeFallDamage(...) { return false; }` / empty `checkFallDamage`:
+    let fall_immune = matches!(
+        id,
+        "alexsmobs:banana_slug"
+            | "alexsmobs:bunfungus"
+            | "alexsmobs:capuchin_monkey"
+            | "alexsmobs:cosmaw"
+            | "alexsmobs:cosmic_cod"
+            | "alexsmobs:endergrade"
+            | "alexsmobs:enderiophage"
+            | "alexsmobs:farseer"
+            | "alexsmobs:flutter"
+            | "alexsmobs:flying_fish"
+            | "alexsmobs:froststalker"
+            | "alexsmobs:guster"
+            | "alexsmobs:hummingbird"
+            | "alexsmobs:jerboa"
+            | "alexsmobs:kangaroo"
+            | "alexsmobs:laviathan"
+            | "alexsmobs:leafcutter_ant"
+            | "alexsmobs:murmur_head"
+            | "alexsmobs:potoo"
+            | "alexsmobs:rocky_roller"
+            | "alexsmobs:seagull"
+            | "alexsmobs:shoebill"
+            | "alexsmobs:skreecher"
+            | "alexsmobs:snow_leopard"
+            | "alexsmobs:soul_vulture"
+            | "alexsmobs:spectre"
+            | "alexsmobs:sugar_glider"
+            | "alexsmobs:sunbird"
+            | "alexsmobs:tarantula_hawk"
+            | "alexsmobs:tiger"
+            | "alexsmobs:toucan"
+            | "alexsmobs:underminer"
+            | "alexsmobs:void_worm"
+            | "alexsmobs:warped_mosco"
+            | "alexsmobs:warped_toad"
+            | "alexscaves:boundroid"
+            | "alexscaves:boundroid_winch"
+            | "alexscaves:candicorn"
+            | "alexscaves:corrodent"
+            | "alexscaves:deep_one_mage"
+            | "alexscaves:ferrouslime"
+            | "alexscaves:forsaken"
+            | "alexscaves:gloomoth"
+            | "alexscaves:gum_worm"
+            | "alexscaves:luxtructosaurus"
+            | "alexscaves:magnetron"
+            | "alexscaves:notor"
+            | "alexscaves:subterranodon"
+            | "alexscaves:teletor"
+            | "alexscaves:vesper"
+            | "alexscaves:watcher"
+            | "dawnera:dimorphodon"
+            | "dawnera:pond_snail"
+            | "dawnera:snail"
+    );
+    if fall_immune {
+        flags.fall_immune = true;
+    }
+    // 1:1 Java `onClimbable() { return isBesideClimbableBlock(); }` wall climbers:
+    let climber = matches!(
+        id,
+        "alexsmobs:alligator_snapping_turtle"
+            | "alexsmobs:banana_slug"
+            | "alexsmobs:leafcutter_ant"
+            | "alexsmobs:sugar_glider"
+            | "alexscaves:boundroid"
+            | "dawnera:pond_snail"
+            | "dawnera:snail"
+    );
+    if climber {
+        flags.climber = true;
+    }
+    // 1:1 Java `canStandOnFluid(FluidTags.LAVA)`:
+    if matches!(id, "alexsmobs:straddler" | "alexsmobs:stradpole") {
+        flags.lava_walker = true;
+    }
+    // 1:1 Java `isSensitiveToWater() { return true; }`:
+    if matches!(id, "alexsmobs:cosmic_cod" | "alexsmobs:guster") {
+        flags.water_sensitive = true;
+    }
+    // 1:1 Java flying / hovering 3D movers (`FlyingMoveControl` / flight steering):
+    let omnidirectional = matches!(
+        id,
+        "alexsmobs:hummingbird"
+            | "alexsmobs:toucan"
+            | "alexsmobs:potoo"
+            | "alexsmobs:seagull"
+            | "alexsmobs:sunbird"
+            | "alexsmobs:soul_vulture"
+            | "alexsmobs:spectre"
+            | "alexsmobs:tarantula_hawk"
+            | "alexsmobs:sugar_glider"
+            | "alexsmobs:cosmaw"
+            | "alexsmobs:cosmic_cod"
+            | "alexsmobs:endergrade"
+            | "alexsmobs:enderiophage"
+            | "alexsmobs:void_worm"
+            | "alexsmobs:warped_mosco"
+            | "alexsmobs:farseer"
+            | "alexsmobs:flutter"
+            | "alexsmobs:guster"
+            | "alexscaves:subterranodon"
+            | "alexscaves:gloomoth"
+            | "alexscaves:notor"
+            | "alexscaves:vesper"
+            | "alexscaves:teletor"
+            | "dawnera:dimorphodon"
+    );
+    if omnidirectional {
+        flags.omnidirectional = true;
     }
     // `WaterAnimal` subclasses that lose air out of water (orcas, cachalot whales and mimic
     // octopuses extend `Animal`/`TamableAnimal` in Java and breathe air).
@@ -717,6 +880,7 @@ pub fn apply_species_facts(
         id,
         "alexsmobs:skelewag"
             | "alexsmobs:bone_serpent"
+            | "alexsmobs:bone_serpent_part"
             | "alexsmobs:soul_vulture"
             | "alexsmobs:murmur"
             | "alexsmobs:murmur_head"

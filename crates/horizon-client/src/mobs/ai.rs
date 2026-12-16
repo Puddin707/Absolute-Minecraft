@@ -827,7 +827,12 @@ pub fn register(m: &mut Mob) {
         Family::Generic if m.species() == Species::Armadillo => super::armadillo::register(m),
         Family::Generic if m.species() == Species::Frog => super::frog::register(m),
         Family::Generic if m.species() == Species::Fox => super::fox::register(m),
-        Family::Generic if m.species() == Species::Parrot => super::parrot::register(m),
+        Family::Generic
+            if m.species() == Species::Parrot
+                && !super::citadel::java_entity_facts::is_ported_mod_entity(&m.kind.id) =>
+        {
+            super::parrot::register(m)
+        }
         Family::Generic if m.species() == Species::Rabbit => super::rabbit::register(m),
         Family::Generic if m.species() == Species::Ocelot => super::tame::register_ocelot(m),
         Family::Generic => {
@@ -850,8 +855,16 @@ pub fn register(m: &mut Mob) {
         }
         Family::Inert => {}
         Family::Witch => super::witch::register(m),
-        Family::Tame if m.species() == Species::Cat => super::tame::register_cat(m),
-        Family::Tame => super::tame::register(m),
+        Family::Tame
+            if m.species() == Species::Cat
+                && !super::citadel::java_entity_facts::is_ported_mod_entity(&m.kind.id) =>
+        {
+            super::tame::register_cat(m)
+        }
+        Family::Tame if !super::citadel::java_entity_facts::is_ported_mod_entity(&m.kind.id) => {
+            super::tame::register(m)
+        }
+        Family::Tame => generic(m),
         Family::Nether if m.species() == Species::Ghast => super::nether::register_ghast(m),
         Family::Nether => super::nether::register_blaze(m),
         Family::Golem if m.species() == Species::IronGolem => super::golem::register_iron(m),
@@ -3181,7 +3194,9 @@ fn species_ai_step(
         // to persist is discarded at 2400.
         Species::Endermite => super::hostile::endermite_lifetime(m),
         Species::Wolf if m.kind.id == "minecraft:wolf" => super::tame::ai_step(m, w, events),
-        Species::Cat => super::tame::cat_ai_step(m, events),
+        Species::Cat if !super::citadel::java_entity_facts::is_ported_mod_entity(&m.kind.id) => {
+            super::tame::cat_ai_step(m, events)
+        }
         Species::IronGolem => super::golem::iron_ai_step(m, w),
         Species::Piglin | Species::PiglinBrute | Species::Hoglin => {
             super::piglin::ai_step(m, w, level.random(), events)
@@ -3220,7 +3235,9 @@ fn species_ai_step(
             super::nautilus::ai_step(m, w, level.random(), events)
         }
         Species::Chicken => farm::chicken_ai_step(m, w, events),
-        Species::Parrot => super::parrot::calculate_flapping(m),
+        Species::Parrot if !super::citadel::java_entity_facts::is_ported_mod_entity(&m.kind.id) => {
+            super::parrot::calculate_flapping(m)
+        }
         Species::Armadillo => super::armadillo::tick(m),
         Species::Frog => super::frog::tick(m),
         Species::Goat => super::goat::tick(m),

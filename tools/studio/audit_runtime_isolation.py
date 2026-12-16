@@ -185,7 +185,28 @@ def audit_template_isolation() -> dict[str, Any]:
         if not m or not pred(m.group(0)):
             issues.append(msg)
 
-    return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
+    # Extra Wave 35 cross-file isolation & 1:1 physics flags checks
+    cre_rs = (ROOT / "crates/horizon-client/src/game/mobs/creatures/mod.rs").read_text("utf-8", errors="ignore")
+    cit_rs = (ROOT / "crates/horizon-client/src/mobs/citadel.rs").read_text("utf-8", errors="ignore")
+    mobs_rs = (ROOT / "crates/horizon-client/src/mobs.rs").read_text("utf-8", errors="ignore")
+    extra_checks = [
+        ("creatures/mod.rs blocks Wolf bone-taming/wolf-armor/Cat/Parrot interactions on ported mod entities",
+         "Species::Wolf | Species::Cat | Species::Parrot if ported_mod_mob" in cre_rs),
+        ("mobs/ai.rs & mobs.rs isolate Parrot/Cat goals, flapping, cat_ai_step, and cat lying",
+         "is_ported_mod_entity(&m.kind.id)" in txt and "is_ported_mod_entity(&m.kind.id)" in mobs_rs),
+        ("citadel::apply_species_facts sets 1:1 fall_immune, aquatic_swimmer, climber, lava_walker, water_sensitive, omnidirectional",
+         "flags.aquatic_swimmer = true;" in cit_rs
+         and "flags.fall_immune = true;" in cit_rs
+         and "flags.climber = true;" in cit_rs
+         and "flags.lava_walker = true;" in cit_rs
+         and "flags.water_sensitive = true;" in cit_rs
+         and "flags.omnidirectional = true;" in cit_rs),
+    ]
+    for msg, ok in extra_checks:
+        if not ok:
+            issues.append(f"missing {msg}")
+
+    return {"ok": len(issues) == 0, "checked": len(checks) + len(extra_checks), "issues": issues}
 
 
 def audit_interactive_items(ns: str) -> dict[str, Any]:

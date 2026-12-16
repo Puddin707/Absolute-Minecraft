@@ -4450,7 +4450,11 @@ impl Game<'_> {
                 }
                 break 'offspring;
             }
-            if p.species() == Species::Wolf {
+            if p.species() == Species::Wolf
+                && !horizon_client::mobs::citadel::java_entity_facts::is_ported_mod_entity(
+                    &p.kind.id,
+                )
+            {
                 // Wolf.getBreedOffspring: a parent's variant; tame parents
                 // give a tame baby with their collar colours mixed.
                 let other = q.as_ref().unwrap_or(&p);
@@ -7379,6 +7383,8 @@ impl Game<'_> {
         let mut stew_particles: Option<bool> = None;
         // `Ocelot.mobInteract`: whether the fish won its trust.
         let mut ocelot_trust: Option<bool> = None;
+        let ported_mod_mob =
+            horizon_client::mobs::citadel::java_entity_facts::is_ported_mod_entity(&m.kind.id);
         match species {
             Species::Cow | Species::Mooshroom if item == "minecraft:bucket" && !m.is_baby() => {
                 give = Some("minecraft:milk_bucket");
@@ -7456,6 +7462,11 @@ impl Game<'_> {
                 let ctx = self.who_context(Some(horizon_client::mobs::Who::Player), None);
                 self.post_game_event("minecraft:shear", feet, ctx);
                 self.damage_held_tool();
+            }
+            // Ported Java mod entities borrowing Wolf/Cat/Parrot templates must never
+            // inherit vanilla bone-taming, wolf armor, collar dyeing, fish-taming, or cookie poison.
+            Species::Wolf | Species::Cat | Species::Parrot if ported_mod_mob => {
+                handled = false;
             }
             // Entity.interact: shears take a tamed wolf's armor off for its owner.
             Species::Wolf
