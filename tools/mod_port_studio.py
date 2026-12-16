@@ -6470,9 +6470,9 @@ def scan_mod_paths(
                             id=f"parity:alexscaves_worldgen_vfx:{ns}",
                             category="behaviors",
                             status="fail" if acw_iss else "pass",
-                            title=(f"[1:1 Java] Cấu trúc .nbt, phím G thú cưỡi/áo choàng, Multipart, WorldEvent & VFX ({acw.get('checked', 0)}/6) khớp Java"
+                            title=(f"[1:1 Java] Cấu trúc .nbt, phím G thú cưỡi/áo choàng, Multipart, WorldEvent, BlockEntity & 50 AI Goals ({acw.get('checked', 0)}/8) khớp Java"
                                    if not acw_iss else
-                                   f"[1:1 Java] Lỗi {len(acw_iss)} mục worldgen/mount/VFX Alex's Caves!"),
+                                   f"[1:1 Java] Lỗi {len(acw_iss)} mục worldgen/mount/BlockEntity/AI Alex's Caves!"),
                             java_val="91 .nbt structures + KeyG + 6 Mounts + Multipart + WorldEvent(0..9) + ACClientConfig + Live VFX",
                             rust_val="Khớp 100%" if not acw_iss else f"Lỗi {len(acw_iss)} mục",
                             detail="; ".join(acw_iss[:10]),

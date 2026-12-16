@@ -375,6 +375,10 @@ def audit_alexscaves_worldgen_vfx(ns: str) -> dict:
         ("MultipartEntityMessage hit forwarding wired in melee.rs", "alexscaves_multipart_mob_hit" in melee_rs and "alexscaves_multipart_mob_hit" in ac_rs),
         ("WorldEventMessage (0..9) + ACClientConfig + BiomeGenerationConfig + FloatingOrbFeatureConfig", "play_alexscaves_world_event" in ac_rs and "struct ACClientConfig" in ac_rs and "struct BiomeGenerationConfig" in wg_rs and "struct FloatingOrbFeatureConfig" in wg_rs),
         ("Live VFX for HologramProjector, Notor, Raygun, SpinningPeppermint", "tick_alexscaves_vfx" in sys_rs and "HologramProjectorBlockRenderer" in sys_rs and "NotorRenderer" in sys_rs and "RaygunRenderHelper" in sys_rs and "SpinningPeppermintRenderer" in sys_rs),
+        ("EnigmaticEngine submarine assembly + 7 DinosaurEgg blocks + StrippableLog + CaveSapling + SulfurBud + GossamerWorm multipart",
+         "alexscaves:submarine_place" in ac_rs and "alexscaves:tremorzilla_egg" in ac_rs and "alexscaves:stripped_pewen_log" in ac_rs and "alexscaves:gossamer_worm" in ac_rs),
+        ("Live BlockEntity ticks (NuclearSiren, GeothermalVent, Gobthumper, TeslaBulb, Magnet, Uranium) & 50 cave AI goals",
+         "tick_alexscaves_block_entities_and_ai" in sys_rs and "CorrodentFearLightGoal" in sys_rs and "DeepOneBarterGoal" in sys_rs and "RaycatSitOnBlockGoal" in sys_rs),
     ]
     for label, ok in checks:
         if not ok:

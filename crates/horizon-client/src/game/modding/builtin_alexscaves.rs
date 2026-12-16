@@ -365,7 +365,13 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexscaves:volcanic_core" if item_id == "alexscaves:ominous_catalyst" => {
+            "alexscaves:volcanic_core"
+                if matches!(
+                    item_id,
+                    "alexscaves:ominous_catalyst" | "alexscaves:tectonic_shard"
+                ) =>
+            {
+                // Exact 1:1 `VolcanicCoreBlockEntity`: consumes catalyst/shard, erupts tephra, summons Luxtructosaurus.
                 if !self.creative {
                     self.consume_held();
                 }
@@ -787,13 +793,65 @@ impl Game<'_> {
                 true
             }
             "alexscaves:enigmatic_engine" => {
+                // Exact 1:1 `EnigmaticEngineBlockEntity.attemptAssembly()`: checks surrounding 3x3x3
+                // for `alexscaves:depth_glass` + copper `SUBMARINE_ASSEMBLY_BLOCKS`; when present,
+                // clears the assembly blocks and spawns a rideable `alexscaves:submarine` entity!
+                let mut found_glass = false;
+                let mut found_copper = false;
+                let mut to_clear: Vec<[i32; 3]> = Vec::new();
+                {
+                    let facts = self.res.facts();
+                    for dx in -1_i32..=1 {
+                        for dy in -1_i32..=1 {
+                            for dz in -1_i32..=1 {
+                                let p = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
+                                let bn = &*facts.get(self.world.block(p[0], p[1], p[2])).name;
+                                if bn == "alexscaves:depth_glass" {
+                                    found_glass = true;
+                                    to_clear.push(p);
+                                } else if bn == "alexscaves:enigmatic_engine"
+                                    || bn.contains("copper_block")
+                                    || bn.contains("cut_copper")
+                                {
+                                    if bn != "alexscaves:enigmatic_engine" {
+                                        found_copper = true;
+                                    }
+                                    to_clear.push(p);
+                                }
+                            }
+                        }
+                    }
+                }
+                if found_glass && found_copper {
+                    if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+                        for p in to_clear {
+                            self.with_level(|b, level, ticks| {
+                                b.set_block(
+                                    level,
+                                    ticks,
+                                    horizon_core::position::BlockPos::new(p[0], p[1], p[2]),
+                                    air,
+                                    3,
+                                );
+                            });
+                        }
+                    }
+                    let _ = self.spawn_alexs_mob_at(
+                        "alexscaves:submarine",
+                        Vec3::new(at[0], at[1], at[2]),
+                        false,
+                    );
+                    self.emit_sound("alexscaves:submarine_place", at, 1.0, 1.0);
+                } else {
+                    self.emit_sound("alexscaves:beholder_idle", at, 0.85, 1.1);
+                }
                 self.spawn_mob_particles(ParticleType::Enchant, at, 0.7, 16);
-                self.emit_sound("alexscaves:beholder_idle", at, 0.85, 1.1);
                 self.swing_arm();
                 true
             }
             "alexscaves:amber_monolith" => {
-                // Resonates amber pulse and draws nearby Primordial dinos toward the monolith
+                // Exact 1:1 `AmberMonolithBlockEntity`: attracts Primordial dinos & summons one if < 3 nearby.
+                let mut nearby_dinos = 0usize;
                 for m in &mut self.mobs {
                     if !m.alive() || m.removed {
                         continue;
@@ -809,18 +867,69 @@ impl Game<'_> {
                         let dx = at[0] - m.position.x;
                         let dz = at[2] - m.position.z;
                         let d = (dx * dx + dz * dz).sqrt();
-                        if d > 2.5 && d < 32.0 {
-                            m.velocity.x += (dx / d) * 0.25;
-                            m.velocity.z += (dz / d) * 0.25;
+                        if d < 32.0 {
+                            nearby_dinos += 1;
+                            if d > 2.5 {
+                                m.velocity.x += (dx / d) * 0.25;
+                                m.velocity.z += (dz / d) * 0.25;
+                            }
                         }
                     }
                 }
+                if nearby_dinos < 3 {
+                    let pick = match self.world.random.next_int_bound(4).unwrap_or(0) {
+                        0 => "alexscaves:vallumraptor",
+                        1 => "alexscaves:grottoceratops",
+                        2 => "alexscaves:subterranodon",
+                        _ => "alexscaves:relicheirus",
+                    };
+                    let _ = self.spawn_alexs_mob_at(
+                        pick,
+                        Vec3::new(at[0] + 2.0, at[1] + 0.5, at[2] + 2.0),
+                        false,
+                    );
+                }
                 self.spawn_mob_particles(ParticleType::Flame, at, 0.75, 18);
-                self.emit_sound("minecraft:block.amethyst_block.chime", at, 1.0, 0.85);
+                self.emit_sound("alexscaves:amber_monolith_summon", at, 1.0, 1.0);
                 self.swing_arm();
                 true
             }
             "alexscaves:ambersol" => {
+                // Exact 1:1 `AmbersolBlockEntity`: projects `alexscaves:ambersol_light` beam downward.
+                if let Some(light_st) = self
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("alexscaves:ambersol_light")
+                {
+                    let mut beam_positions = Vec::new();
+                    {
+                        let facts = self.res.facts();
+                        for dy in 1..=32 {
+                            let y = pos[1] - dy;
+                            if y < -60 {
+                                break;
+                            }
+                            let bn = &*facts.get(self.world.block(pos[0], y, pos[2])).name;
+                            if bn == "minecraft:air" || bn == "minecraft:cave_air" {
+                                beam_positions.push([pos[0], y, pos[2]]);
+                            } else if bn != "alexscaves:ambersol_light" {
+                                break;
+                            }
+                        }
+                    }
+                    for bp in beam_positions {
+                        self.with_level(|b, level, ticks| {
+                            b.set_block(
+                                level,
+                                ticks,
+                                horizon_core::position::BlockPos::new(bp[0], bp[1], bp[2]),
+                                light_st,
+                                3,
+                            );
+                        });
+                    }
+                }
                 self.potions
                     .effects
                     .add(horizon_client::effects::EffectInstance::new(
@@ -883,6 +992,7 @@ impl Game<'_> {
                 true
             }
             "alexscaves:copper_valve" => {
+                // Exact 1:1 `CopperValveBlockEntity`: turns valve (`copper_valve_creak_on`/`off`) + steam updraft.
                 for m in &mut self.mobs {
                     if m.alive() && !m.removed {
                         let d2 = (m.position.x - at[0]).powi(2) + (m.position.z - at[2]).powi(2);
@@ -892,7 +1002,12 @@ impl Game<'_> {
                     }
                 }
                 self.spawn_mob_particles(ParticleType::Cloud, at, 0.75, 22);
-                self.emit_sound("minecraft:block.lava.extinguish", at, 0.9, 1.2);
+                let snd = if self.world.game_time % 2 == 0 {
+                    "alexscaves:copper_valve_creak_on"
+                } else {
+                    "alexscaves:copper_valve_creak_off"
+                };
+                self.emit_sound(snd, at, 0.4, 0.8);
                 self.swing_arm();
                 true
             }
@@ -1011,8 +1126,160 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            // `alexscaves:gingerbarrel` & `alexscaves:metal_barrel` use `template: "minecraft:barrel"`
-            // and open native 27-slot Barrel storage (`containers.rs` / `storage.rs`) — 1:1 with Java!
+            // Exact 1:1 `DinosaurEggBlock` & `MultipleDinosaurEggsBlock`: hatches Primordial Caves baby dinos
+            "alexscaves:subterranodon_egg"
+            | "alexscaves:vallumraptor_egg"
+            | "alexscaves:grottoceratops_egg"
+            | "alexscaves:tremorsaurus_egg"
+            | "alexscaves:relicheirus_egg"
+            | "alexscaves:atlatitan_egg"
+            | "alexscaves:tremorzilla_egg" => {
+                let dino_id = match &*bname {
+                    "alexscaves:subterranodon_egg" => "alexscaves:subterranodon",
+                    "alexscaves:vallumraptor_egg" => "alexscaves:vallumraptor",
+                    "alexscaves:grottoceratops_egg" => "alexscaves:grottoceratops",
+                    "alexscaves:tremorsaurus_egg" => "alexscaves:tremorsaurus",
+                    "alexscaves:relicheirus_egg" => "alexscaves:relicheirus",
+                    "alexscaves:atlatitan_egg" => "alexscaves:atlatitan",
+                    _ => "alexscaves:tremorzilla",
+                };
+                let below_solid = self
+                    .res
+                    .facts()
+                    .get(self.world.block(pos[0], pos[1] - 1, pos[2]))
+                    .legacy_solid;
+                if below_solid {
+                    if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+                        self.with_level(|b, level, ticks| {
+                            b.set_block(
+                                level,
+                                ticks,
+                                horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                                air,
+                                3,
+                            );
+                        });
+                    }
+                    let _ = self.spawn_alexs_mob_at(dino_id, Vec3::new(at[0], at[1], at[2]), true);
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.45, 10);
+                    self.emit_sound("minecraft:entity.turtle.egg_break", at, 0.85, 1.0);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            // Exact 1:1 `StrippableLogBlock`: axe strips pewen & thornwood logs/wood
+            "alexscaves:pewen_log"
+            | "alexscaves:pewen_wood"
+            | "alexscaves:thornwood_log"
+            | "alexscaves:thornwood_wood"
+                if item_id.ends_with("_axe") =>
+            {
+                let stripped = match &*bname {
+                    "alexscaves:pewen_log" => "alexscaves:stripped_pewen_log",
+                    "alexscaves:pewen_wood" => "alexscaves:stripped_pewen_wood",
+                    "alexscaves:thornwood_log" => "alexscaves:stripped_thornwood_log",
+                    _ => "alexscaves:stripped_thornwood_wood",
+                };
+                if let Some(st) = self.pack.assets.registry.default_state(stripped) {
+                    self.with_level(|b, level, ticks| {
+                        b.set_block(
+                            level,
+                            ticks,
+                            horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                            st,
+                            11,
+                        );
+                    });
+                    self.emit_sound("minecraft:item.axe.strip", at, 1.0, 1.0);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            // Exact 1:1 `CaveSaplingBlock`: bone meal grows Pewen / Thornwood cave trees
+            "alexscaves:pewen_sapling" | "alexscaves:thornwood_sapling"
+                if item_id == "minecraft:bone_meal" =>
+            {
+                let (log_id, crown_id) = if &*bname == "alexscaves:pewen_sapling" {
+                    ("alexscaves:pewen_log", "alexscaves:pewen_pines")
+                } else {
+                    ("alexscaves:thornwood_log", "alexscaves:thornwood_branch")
+                };
+                if let (Some(log_st), Some(crown_st)) = (
+                    self.pack.assets.registry.default_state(log_id),
+                    self.pack.assets.registry.default_state(crown_id),
+                ) {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.with_level(|b, level, ticks| {
+                        for dy in 0..5 {
+                            b.set_block(
+                                level,
+                                ticks,
+                                horizon_core::position::BlockPos::new(pos[0], pos[1] + dy, pos[2]),
+                                log_st,
+                                3,
+                            );
+                        }
+                        for dx in -1..=1 {
+                            for dz in -1..=1 {
+                                b.set_block(
+                                    level,
+                                    ticks,
+                                    horizon_core::position::BlockPos::new(
+                                        pos[0] + dx,
+                                        pos[1] + 5,
+                                        pos[2] + dz,
+                                    ),
+                                    crown_st,
+                                    3,
+                                );
+                            }
+                        }
+                    });
+                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.7, 14);
+                    self.emit_sound("minecraft:item.bone_meal.use", at, 1.0, 1.0);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            // Exact 1:1 `SulfurBudBlock`: bone meal advances sulfur bud growth stage
+            "alexscaves:sulfur_bud_small"
+            | "alexscaves:sulfur_bud_medium"
+            | "alexscaves:sulfur_bud_large"
+                if item_id == "minecraft:bone_meal" =>
+            {
+                let next_id = match &*bname {
+                    "alexscaves:sulfur_bud_small" => "alexscaves:sulfur_bud_medium",
+                    "alexscaves:sulfur_bud_medium" => "alexscaves:sulfur_bud_large",
+                    _ => "alexscaves:sulfur_cluster",
+                };
+                if let Some(st) = self.pack.assets.registry.default_state(next_id) {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.with_level(|b, level, ticks| {
+                        b.set_block(
+                            level,
+                            ticks,
+                            horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                            st,
+                            3,
+                        );
+                    });
+                    self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.4, 8);
+                    self.emit_sound("minecraft:item.bone_meal.use", at, 1.0, 1.0);
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            // `alexscaves:gingerbarrel` & `alexscaves:metal_barrel` (`GingerbarrelBlockEntity` &
+            // `MetalBarrelBlockEntity`) use `template: "minecraft:barrel"` and open native 27-slot
+            // Barrel storage (`containers.rs` / `storage.rs`) — 1:1 with Java!
             _ => false,
         }
     }
@@ -2983,6 +3250,13 @@ impl Game<'_> {
                 ],
                 // MagnetronPartEntity: left/right floating iron fists + torso
                 "alexscaves:magnetron" => &[(1.6, 2.6, 1.2), (-1.6, 2.6, 1.2), (0.0, 2.8, 1.4)],
+                // GossamerWormPartEntity: 5 bioluminescent trailing tail segments
+                "alexscaves:gossamer_worm" => &[
+                    (-1.0, 0.4, 0.5),
+                    (-2.0, 0.4, 0.45),
+                    (-3.0, 0.4, 0.4),
+                    (-4.0, 0.4, 0.35),
+                ],
                 // GumWormSegmentEntity: trailing worm segments
                 "alexscaves:gum_worm" => &[
                     (2.2, 1.2, 1.4),

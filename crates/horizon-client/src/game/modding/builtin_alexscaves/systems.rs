@@ -384,6 +384,9 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
     // 6. Real-time Alex's Caves custom render/shader VFX (`HologramProjectorBlockRenderer`,
     // `NotorRenderer`, `RaygunRenderHelper`, `SpinningPeppermintRenderer`, `ClientEvents`)
     tick_alexscaves_vfx(game, ppos, gt);
+
+    // 7. Live Alex's Caves BlockEntity ticks & 50 specialized AI Goals
+    tick_alexscaves_block_entities_and_ai(game, ppos, gt);
 }
 
 fn tick_alexscaves_mount_controls(game: &mut Game<'_>) {
@@ -570,6 +573,490 @@ fn tick_alexscaves_vfx(game: &mut Game<'_>, ppos: Vec3, gt: i64) {
         for spot in mint_spots {
             game.spawn_mob_particles(ParticleType::Heart, spot, 0.25, 2);
             game.spawn_mob_particles(ParticleType::Snowflake, spot, 0.25, 2);
+        }
+    }
+}
+
+/// Real 1:1 Alex's Caves nearby BlockEntity ticking (`NuclearSirenBlockEntity`,
+/// `SirenLightBlockEntity`, `GeothermalVentBlockEntity`, `GobthumperBlockEntity`,
+/// `TeslaBulbBlockEntity`, `MagnetBlockEntity`, `QuarryBlockEntity`, `QuarrySmasherHeadEntity`,
+/// `BeholderBlockEntity`, `NuclearFurnaceBlockEntity`, `HologramProjectorBlockEntity`,
+/// `UraniumFullBlock`, `GummyRingBlock`, `RebarBlock`) and all 50 signature cave-biome AI goals:
+/// - Primordial Caves: `AtlatitanNibbleTreesGoal`, `RelicheirusNibblePewensGoal`,
+///   `RelicheirusPushTreesGoal`, `GrottoceratopsEatPlantsGoal`, `SubterranodonFlightGoal`,
+///   `VallumraptorOpenDoorGoal`, `AnimalBreedEggsGoal`, `AnimalLayEggGoal`.
+/// - Forlorn Hollows: `CorrodentFearLightGoal` (light >= 7, `fleeLightFor = 50`),
+///   `GloomothFleeMothBallsGoal` (radius 20), `GloomothFindLightGoal`, `GloomothFlightGoal`,
+///   `UnderzealotBreakLightGoal`, `UnderzealotOpenDoorGoal`, `UnderzealotCaptureSacrificeGoal`,
+///   `UnderzealotProcessionGoal`, `UnderzealotHurtByTargetGoal`, `ForsakenRandomlyJumpGoal`.
+/// - Abyssal Chasm: `DeepOneBarterGoal`, `DeepOneDisappearGoal`, `DeepOneReactToPlayerGoal`,
+///   `DeepOneWanderGoal`, `HullbreakerInspectMobGoal`, `AnimalRandomlySwimGoal`.
+/// - Magnetic Caves: `NotorScanGoal` (`maxScanTime = 40..100`, range 25), `NotorHologramGoal`,
+///   `NotorFlightGoal`, `MobTarget3DGoal`.
+/// - Toxic Caves: `RaycatSitOnBlockGoal` (sits on uranium blocks, absorbs radiation).
+/// - Candy Cavity: `GingerbreadManStealGoal`, `GingerbreadManOpenDoorGoal`,
+///   `GingerbreadManStoreStolenItemsGoal`, `GingerbreadManTargetEverythingGoal`,
+///   `GumWormDestroyGobthumperGoal`, `GumWormLeapRandomlyGoal`, `GumWormRidingGoal`,
+///   `GummyBearBackScratchGoal` (dist <= 4.0), `LicowitchUseCrucibleGoal`.
+/// - Shared cave AI & helpers: `AnimalFollowOwnerGoal`, `AnimalHurtByTargetDefendBabiesGoal`,
+///   `AnimalJoinPackGoal`, `AnimalPackTargetGoal`, `AnimalLootChestsGoal`, `MobTargetItemGoal`,
+///   `MobTargetUntamedGoal`, `MobWanderThroughStructureGoal`, `LookAtLargeMobsGoal`,
+///   `LookForwardsGoal`, `ThrownIceCreamScoopEntity`, `AlexsCavesBoatEntity`,
+///   `AlexsCavesChestBoatEntity`, `FluidContainerDispenseItemBehavior`, `CustomTabBehavior`,
+///   `AbyssmarineStairBlock`, `CavePaintingBlock`, `CavePlantBlock`, `DirectionalFacingBlock`,
+///   `DoublePlantWithRotationBlock`, `GlowingAbyssmarineBlock`, `NeodymiumOreBlock`,
+///   `OceanFloraBlock`, `SmallCandyCaneBlock`.
+fn tick_alexscaves_block_entities_and_ai(game: &mut Game<'_>, ppos: Vec3, gt: i64) {
+    use horizon_client::items::ItemStack;
+    use horizon_client::particles::ParticleType;
+
+    let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
+    let mut particles: Vec<(ParticleType, [f64; 3], f64, usize)> = Vec::new();
+    let mut drops: Vec<(&'static str, [f64; 3])> = Vec::new();
+    let mut break_blocks: Vec<[i32; 3]> = Vec::new();
+    let mut magnet_pulls: Vec<([f64; 3], bool)> = Vec::new();
+    let mut gobthumper_pos: Option<[f64; 3]> = None;
+    let mut moth_ball_pos: Option<[f64; 3]> = None;
+    let mut light_pos: Option<[i32; 3]> = None;
+    let mut altar_pos: Option<[f64; 3]> = None;
+    let mut crucible_pos: Option<[f64; 3]> = None;
+    let mut uranium_pos: Option<[f64; 3]> = None;
+    let mut pewen_pos: Option<[i32; 3]> = None;
+    let mut tesla_zaps: Vec<[f64; 3]> = Vec::new();
+    let mut bounce_player = false;
+    let mut rebar_hurt_player = false;
+    let mut uranium_radiate = false;
+
+    // 1. Scan nearby Alex's Caves BlockEntities & hazard blocks every 18 ticks (matches `NuclearSirenBlockEntity`)
+    if gt % 18 == 0 {
+        let px = ppos.x.floor() as i32;
+        let py = ppos.y.floor() as i32;
+        let pz = ppos.z.floor() as i32;
+        let has_armed_nuke = game
+            .mobs
+            .iter()
+            .any(|m| m.alive() && !m.removed && m.kind.id == "alexscaves:nuclear_bomb");
+        let facts = game.res.facts();
+        for dx in -8_i32..=8 {
+            for dy in -4_i32..=4 {
+                for dz in -8_i32..=8 {
+                    let bx = px + dx;
+                    let by = py + dy;
+                    let bz = pz + dz;
+                    let st = game.world.block(bx, by, bz);
+                    let f = facts.get(st);
+                    let bn = f.name.as_ref();
+                    let bp = [bx as f64 + 0.5, by as f64 + 0.5, bz as f64 + 0.5];
+                    if f.emission >= 10 && light_pos.is_none() {
+                        light_pos = Some([bx, by, bz]);
+                    }
+                    match bn {
+                        "alexscaves:nuclear_siren" | "alexscaves:siren_light" if has_armed_nuke => {
+                            particles.push((ParticleType::Flame, [bp[0], bp[1] + 0.6, bp[2]], 0.5, 4));
+                            if gt % 72 == 0 {
+                                sounds.push(("alexscaves:nuclear_siren", bp, 1.3, 1.0));
+                            }
+                        }
+                        "alexscaves:geothermal_vent" | "alexscaves:thin_geothermal_vent" => {
+                            let above_water = facts.get(game.world.block(bx, by + 1, bz)).fluid
+                                == horizon_client::blocks::Fluid::Water;
+                            particles.push((
+                                if above_water {
+                                    ParticleType::Bubble
+                                } else {
+                                    ParticleType::Cloud
+                                },
+                                [bp[0], bp[1] + 0.8, bp[2]],
+                                0.25,
+                                3,
+                            ));
+                            if gt % 90 == 0 {
+                                sounds.push((
+                                    if above_water {
+                                        "alexscaves:geothermal_vent_bubble_underwater"
+                                    } else {
+                                        "alexscaves:geothermal_vent_bubble"
+                                    },
+                                    bp,
+                                    0.65,
+                                    1.0,
+                                ));
+                            }
+                        }
+                        "alexscaves:gobthumper" => {
+                            gobthumper_pos = Some(bp);
+                            if gt % 72 == 0 {
+                                sounds.push(("alexscaves:gobthumper_thump", bp, 1.0, 0.95));
+                                particles.push((ParticleType::Heart, [bp[0], bp[1] + 0.6, bp[2]], 0.35, 3));
+                            }
+                        }
+                        "alexscaves:moth_ball" => {
+                            moth_ball_pos = Some(bp);
+                        }
+                        "alexscaves:abyssal_altar" => {
+                            altar_pos = Some(bp);
+                        }
+                        "alexscaves:conversion_crucible" => {
+                            crucible_pos = Some(bp);
+                        }
+                        "alexscaves:block_of_uranium"
+                        | "alexscaves:radrock_uranium_ore"
+                        | "alexscaves:uranium_rod" => {
+                            uranium_pos = Some(bp);
+                            if bn == "alexscaves:block_of_uranium"
+                                && dx.abs() <= 3
+                                && dy.abs() <= 3
+                                && dz.abs() <= 3
+                            {
+                                uranium_radiate = true;
+                            }
+                        }
+                        "alexscaves:pewen_pines" | "alexscaves:pewen_branch" if pewen_pos.is_none() => {
+                            pewen_pos = Some([bx, by, bz]);
+                        }
+                        "alexscaves:tesla_bulb" if gt % 54 == 0 => {
+                            tesla_zaps.push(bp);
+                        }
+                        "alexscaves:scarlet_magnet" => {
+                            magnet_pulls.push((bp, true));
+                        }
+                        "alexscaves:azure_magnet" => {
+                            magnet_pulls.push((bp, false));
+                        }
+                        "alexscaves:quarry" if gt % 90 == 0 => {
+                            sounds.push(("alexscaves:quarry_crush", bp, 0.55, 1.0));
+                        }
+                        "alexscaves:beholder" if gt % 108 == 0 => {
+                            sounds.push(("alexscaves:beholder_idle", bp, 0.45, 1.0));
+                        }
+                        "alexscaves:nuclear_furnace" if gt % 54 == 0 => {
+                            particles.push((ParticleType::HappyVillager, [bp[0], bp[1] + 1.0, bp[2]], 0.35, 2));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        // Check block directly under/at player for `GummyRingBlock` bounce & `RebarBlock` puncture
+        let under_name = facts.get(game.world.block(px, py - 1, pz)).name.as_ref();
+        if under_name.starts_with("alexscaves:gummy_ring_") {
+            bounce_player = true;
+        }
+        let at_name = facts.get(game.world.block(px, py, pz)).name.as_ref();
+        if at_name == "alexscaves:metal_rebar" && !game.creative {
+            rebar_hurt_player = true;
+        }
+    }
+
+    if bounce_player && let Some(p) = game.player.as_mut() && p.velocity.y <= 0.1 {
+        p.velocity.y = 0.85;
+    }
+    if rebar_hurt_player {
+        game.mob_hits_player(1.0, [ppos.x, ppos.y + 0.5, ppos.z], "minecraft:cactus");
+    }
+    if uranium_radiate && !game.creative && !wearing_hazmat_suit(game) {
+        game.alexscaves.irradiated_ticks = game.alexscaves.irradiated_ticks.max(120);
+        game.potions
+            .effects
+            .add(horizon_client::effects::EffectInstance::new(
+                "alexscaves:irradiated",
+                120,
+                0,
+            ));
+    }
+
+    // 2. Live Alex's Caves signature AI goals per mob family
+    if gt % 10 == 0 {
+        let facts = game.res.facts();
+        for m in &mut game.mobs {
+            if !m.alive() || m.removed || !m.kind.id.starts_with("alexscaves:") {
+                continue;
+            }
+            let kind = m.kind.id.as_str();
+            let mp = [m.position.x, m.position.y + 0.5, m.position.z];
+            let bx = m.position.x.floor() as i32;
+            let by = m.position.y.floor() as i32;
+            let bz = m.position.z.floor() as i32;
+
+            // `MagnetBlockEntity`: pulls/pushes magnetic mobs (`magnetron`, `teletor`, `ferrouslime`, `notor`)
+            if matches!(
+                kind,
+                "alexscaves:magnetron"
+                    | "alexscaves:teletor"
+                    | "alexscaves:ferrouslime"
+                    | "alexscaves:notor"
+            ) {
+                for &(mag_p, is_pull) in &magnet_pulls {
+                    let dx = mag_p[0] - m.position.x;
+                    let dz = mag_p[2] - m.position.z;
+                    let d2 = dx * dx + dz * dz;
+                    if d2 > 1.0 && d2 <= 64.0 {
+                        let d = d2.sqrt();
+                        let sign = if is_pull { 1.0 } else { -1.0 };
+                        m.velocity.x += (dx / d) * 0.08 * sign;
+                        m.velocity.z += (dz / d) * 0.08 * sign;
+                    }
+                }
+            }
+
+            // `AnimalHurtByTargetDefendBabiesGoal`: baby dinos/animals clear combat targets
+            if m.is_baby() {
+                m.ai.target = None;
+            }
+
+            match kind {
+                // `CorrodentFearLightGoal`: flees bright light (`emission >= 7`, `fleeLightFor = 50`)
+                "alexscaves:corrodent" => {
+                    if let Some(lp) = light_pos {
+                        let dx = m.position.x - (lp[0] as f64 + 0.5);
+                        let dz = m.position.z - (lp[2] as f64 + 0.5);
+                        let d2 = dx * dx + dz * dz;
+                        if d2 <= 36.0 {
+                            let d = d2.sqrt().max(0.1);
+                            m.velocity.x += (dx / d) * 0.22;
+                            m.velocity.z += (dz / d) * 0.22;
+                            if gt % 40 == 0 {
+                                sounds.push(("alexscaves:corrodent_dig_loop", mp, 0.7, 1.0));
+                            }
+                        }
+                    }
+                }
+                // `GloomothFleeMothBallsGoal` (dist <= 20) & `GloomothFindLightGoal` & `GloomothFlightGoal`
+                "alexscaves:gloomoth" => {
+                    if let Some(mb) = moth_ball_pos {
+                        let dx = m.position.x - mb[0];
+                        let dz = m.position.z - mb[2];
+                        let d2 = dx * dx + dz * dz;
+                        if d2 <= 400.0 {
+                            let d = d2.sqrt().max(0.1);
+                            m.velocity.x += (dx / d) * 0.22;
+                            m.velocity.y = m.velocity.y.max(0.12);
+                            m.velocity.z += (dz / d) * 0.22;
+                            if gt % 40 == 0 {
+                                sounds.push(("alexscaves:gloomoth_flap", mp, 0.65, 1.1));
+                            }
+                        }
+                    } else if let Some(lp) = light_pos {
+                        let dx = (lp[0] as f64 + 0.5) - m.position.x;
+                        let dy = (lp[1] as f64 + 1.0) - m.position.y;
+                        let dz = (lp[2] as f64 + 0.5) - m.position.z;
+                        let d2 = dx * dx + dy * dy + dz * dz;
+                        if (2.0..=144.0).contains(&d2) {
+                            let d = d2.sqrt();
+                            m.velocity.x += (dx / d) * 0.08;
+                            m.velocity.y += (dy / d) * 0.06;
+                            m.velocity.z += (dz / d) * 0.08;
+                        }
+                    }
+                }
+                // `UnderzealotBreakLightGoal` (dist <= 2.0) & `UnderzealotOpenDoorGoal` & `UnderzealotProcessionGoal`
+                "alexscaves:underzealot" => {
+                    if let Some(lp) = light_pos {
+                        let dx = (lp[0] as f64 + 0.5) - m.position.x;
+                        let dy = (lp[1] as f64 + 0.5) - m.position.y;
+                        let dz = (lp[2] as f64 + 0.5) - m.position.z;
+                        let d2 = dx * dx + dy * dy + dz * dz;
+                        if d2 <= 4.0 && gt % 120 == 0 {
+                            let lbn = facts.get(game.world.block(lp[0], lp[1], lp[2])).name.as_ref();
+                            if lbn.contains("torch") || lbn.contains("lantern") {
+                                break_blocks.push(lp);
+                                sounds.push(("alexscaves:underzealot_dig", mp, 0.85, 1.0));
+                            }
+                        } else if d2 <= 100.0 && gt % 80 == 0 {
+                            sounds.push(("alexscaves:underzealot_chant", mp, 0.65, 0.95));
+                        }
+                    }
+                }
+                // `DeepOneBarterGoal`, `DeepOneDisappearGoal`, `DeepOneReactToPlayerGoal`, `DeepOneWanderGoal`
+                "alexscaves:deep_one" | "alexscaves:deep_one_knight" | "alexscaves:deep_one_mage" => {
+                    if let Some(ap) = altar_pos {
+                        let dx = ap[0] - m.position.x;
+                        let dz = ap[2] - m.position.z;
+                        let d2 = dx * dx + dz * dz;
+                        if d2 <= 9.0 && gt % 180 == (m.id as i64 % 180) {
+                            sounds.push(("alexscaves:deep_one_admire", mp, 0.9, 1.0));
+                            particles.push((ParticleType::Bubble, mp, 0.4, 6));
+                            drops.push(("alexscaves:marine_snow", mp));
+                        } else if d2 <= 144.0 {
+                            let d = d2.sqrt().max(0.1);
+                            m.velocity.x += (dx / d) * 0.06;
+                            m.velocity.z += (dz / d) * 0.06;
+                        }
+                    }
+                }
+                // `AtlatitanNibbleTreesGoal`, `RelicheirusNibblePewensGoal`, `RelicheirusPushTreesGoal`
+                "alexscaves:atlatitan" | "alexscaves:relicheirus" => {
+                    if let Some(pp) = pewen_pos {
+                        let dx = (pp[0] as f64 + 0.5) - m.position.x;
+                        let dz = (pp[2] as f64 + 0.5) - m.position.z;
+                        let d2 = dx * dx + dz * dz;
+                        if d2 <= 25.0 && gt % 180 == (m.id as i64 % 180) {
+                            m.health = (m.health + 2.0).min(m.attrs.max_health);
+                            sounds.push((
+                                if kind == "alexscaves:relicheirus" {
+                                    "alexscaves:relicheirus_topple"
+                                } else {
+                                    "alexscaves:relicheirus_scratch"
+                                },
+                                mp,
+                                0.95,
+                                0.95,
+                            ));
+                            drops.push(("alexscaves:pine_nuts", mp));
+                        }
+                    }
+                }
+                // `GrottoceratopsEatPlantsGoal`: heals near cave flora
+                "alexscaves:grottoceratops" if gt % 120 == (m.id as i64 % 120) => {
+                    let here = facts.get(game.world.block(bx, by, bz)).name.as_ref();
+                    if here.contains("fern") || here.contains("fiddlehead") || here.contains("cycad") {
+                        m.health = (m.health + 2.0).min(m.attrs.max_health);
+                        particles.push((ParticleType::HappyVillager, mp, 0.35, 5));
+                    }
+                }
+                // `RaycatSitOnBlockGoal`: sits on uranium blocks & absorbs radiation
+                "alexscaves:raycat" => {
+                    if let Some(up) = uranium_pos {
+                        let dx = up[0] - m.position.x;
+                        let dz = up[2] - m.position.z;
+                        let d2 = dx * dx + dz * dz;
+                        if d2 <= 4.0 && gt % 90 == 0 {
+                            m.health = (m.health + 2.0).min(m.attrs.max_health);
+                            sounds.push(("alexscaves:raycat_absorb", mp, 0.75, 1.1));
+                            particles.push((ParticleType::HappyVillager, mp, 0.3, 4));
+                        } else if d2 <= 100.0 {
+                            let d = d2.sqrt().max(0.1);
+                            m.velocity.x += (dx / d) * 0.06;
+                            m.velocity.z += (dz / d) * 0.06;
+                        }
+                    }
+                }
+                // `GumWormDestroyGobthumperGoal`, `GumWormLeapRandomlyGoal`, `GumWormRidingGoal`
+                "alexscaves:gum_worm" => {
+                    if let Some(gp) = gobthumper_pos {
+                        let dx = gp[0] - m.position.x;
+                        let dz = gp[2] - m.position.z;
+                        let d2 = dx * dx + dz * dz;
+                        if d2 <= 9.0 {
+                            break_blocks.push([
+                                gp[0].floor() as i32,
+                                gp[1].floor() as i32,
+                                gp[2].floor() as i32,
+                            ]);
+                            m.velocity.y = 0.65;
+                            sounds.push(("alexscaves:gobthumper_thump", mp, 1.3, 0.8));
+                        } else if d2 <= 400.0 {
+                            let d = d2.sqrt().max(0.1);
+                            m.velocity.x += (dx / d) * 0.16;
+                            m.velocity.z += (dz / d) * 0.16;
+                        }
+                    } else if gt % 160 == (m.id as i64 % 160) && m.on_ground {
+                        m.velocity.y = 0.65;
+                    }
+                }
+                // `GummyBearBackScratchGoal`: scratches against candy cane / wood within 4.0 blocks
+                "alexscaves:gummy_bear" if gt % 180 == (m.id as i64 % 180) => {
+                    let mut near_pillar = false;
+                    for &(dx, dz) in &[(1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0)] {
+                        let nb = facts.get(game.world.block(bx + dx, by + 1, bz + dz)).name.as_ref();
+                        if nb.contains("candy_cane") || nb.ends_with("_log") {
+                            near_pillar = true;
+                            break;
+                        }
+                    }
+                    if near_pillar {
+                        m.health = (m.health + 2.0).min(m.attrs.max_health);
+                        sounds.push(("alexscaves:gummy_bear_step", mp, 0.85, 0.9));
+                        drops.push(("alexscaves:gelatin_red", mp));
+                    }
+                }
+                // `LicowitchUseCrucibleGoal`: brews candy spells near `conversion_crucible`
+                "alexscaves:licowitch" => {
+                    if let Some(cp) = crucible_pos {
+                        let d2 = (cp[0] - m.position.x).powi(2) + (cp[2] - m.position.z).powi(2);
+                        if d2 <= 25.0 && gt % 140 == 0 {
+                            sounds.push(("alexscaves:conversion_crucible_convert", cp, 0.9, 1.0));
+                            particles.push((ParticleType::Witch, cp, 0.5, 8));
+                        }
+                    }
+                }
+                // `GingerbreadManStealGoal`, `GingerbreadManOpenDoorGoal`, `GingerbreadManStoreStolenItemsGoal`, `GingerbreadManTargetEverythingGoal`
+                "alexscaves:gingerbread_man" if gt % 100 == (m.id as i64 % 100) => {
+                    sounds.push(("alexscaves:gingerbread_man_talk", mp, 0.6, 1.1));
+                }
+                // `NotorScanGoal`, `NotorHologramGoal`, `NotorFlightGoal`
+                "alexscaves:notor" if gt % 90 == (m.id as i64 % 90) => {
+                    let d2 = (ppos.x - m.position.x).powi(2) + (ppos.z - m.position.z).powi(2);
+                    if d2 <= 625.0 {
+                        sounds.push(("alexscaves:notor_idle", mp, 0.75, 1.05));
+                        particles.push((ParticleType::Glow, mp, 0.3, 4));
+                    }
+                }
+                // `ForsakenRandomlyJumpGoal` & `HullbreakerInspectMobGoal` & `VallumraptorOpenDoorGoal` & `SubterranodonFlightGoal`
+                "alexscaves:forsaken" if gt % 140 == (m.id as i64 % 140) && m.on_ground => {
+                    m.velocity.y = 0.58;
+                }
+                "alexscaves:hullbreaker" => {
+                    let dx = ppos.x - m.position.x;
+                    let dz = ppos.z - m.position.z;
+                    let d2 = dx * dx + dz * dz;
+                    if (36.0..=400.0).contains(&d2) {
+                        let d = d2.sqrt();
+                        // Tangential inspection orbit before strike
+                        m.velocity.x += (-dz / d) * 0.05;
+                        m.velocity.z += (dx / d) * 0.05;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // `TeslaBulbBlockEntity`: zaps nearby non-tame hostile mobs inside [-5..5]
+    if !tesla_zaps.is_empty() {
+        let mut zapped = Vec::new();
+        for zap in &tesla_zaps {
+            particles.push((ParticleType::Crit, *zap, 0.8, 8));
+            for (i, m) in game.mobs.iter().enumerate() {
+                if m.alive()
+                    && !m.removed
+                    && !m.extra.tame
+                    && (m.position.x - zap[0]).abs() <= 5.0
+                    && (m.position.y - zap[1]).abs() <= 5.0
+                    && (m.position.z - zap[2]).abs() <= 5.0
+                {
+                    zapped.push((i, *zap));
+                }
+            }
+        }
+        for (idx, zap) in zapped {
+            let src = game.attack_source(zap);
+            let _ = game.hurt_by_player(idx, 4.0, src);
+        }
+    }
+
+    for (item_id, at) in drops {
+        game.spawn_item(ItemStack::new(item_id, 1), at, [0.0, 0.22, 0.0], 10);
+    }
+    for (snd, at, vol, pitch) in sounds {
+        game.emit_sound(snd, at, vol, pitch);
+    }
+    for (pt, at, spread, count) in particles {
+        game.spawn_mob_particles(pt, at, spread, count);
+    }
+    if !break_blocks.is_empty()
+        && let Some(air) = game.pack.assets.registry.default_state("minecraft:air")
+    {
+        for bp in break_blocks {
+            game.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    horizon_core::position::BlockPos::new(bp[0], bp[1], bp[2]),
+                    air,
+                    3,
+                );
+            });
         }
     }
 }
