@@ -6657,6 +6657,22 @@ def scan_mod_paths(
                                 detail="; ".join(idb_iss[:10]),
                                 suggestion="Kiểm tra các ID chuỗi trong `builtin_*.rs`, field `replace` trong `tags/*.json`, `AMTagRegistry`/`FoodRation` và thông số `hardness`/`light`.",
                             ))
+                    if ns in ("alexscaves", "alexsmobs", "dawnera", "artifacts", "carryon", "waystones", "fieldguide", "enchdesc") and hasattr(_ari2, "audit_xp_sounds_and_utility_parity"):
+                        xsu = _ari2.audit_xp_sounds_and_utility_parity(ns)
+                        xsu_iss = xsu.get("issues") or []
+                        if xsu.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:xp_sounds_utility:{ns}",
+                                category="logic",
+                                status="fail" if xsu_iss else "pass",
+                                title=(f"[1:1 Java] Kinh nghiệm Mob (XP), Âm thanh hợp lệ, CarryOn/Waystones/FieldGuide/EnchDesc ({xsu.get('checked', 0)}/{xsu.get('checked', 0)}) chuẩn Java"
+                                       if not xsu_iss else
+                                       f"[1:1 Java] Lệch {len(xsu_iss)} XP mob / âm thanh / quy tắc mod tiện ích `{ns}` so với Java!"),
+                                java_val=f"Exact Java getExperienceReward, valid sounds, Waystones XP & CarryOn/FG/EnchDesc ({ns})",
+                                rust_val="Khớp 100%" if not xsu_iss else f"Lỗi {len(xsu_iss)} mục",
+                                detail="; ".join(xsu_iss[:10]),
+                                suggestion="Kiểm tra `java_entity_facts.rs::java_mod_xp_reward`, `drops.rs`, `builtin_carry_on.rs`, `builtin_waystones.rs`, `builtin_field_guide.rs` và `.desc` trong `lang/*.json`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8630,6 +8646,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_61,
             "expected": "alexsmobs, alexscaves, dawnera, waystones, jei all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in idb61.items()),
+        })
+
+        # Case 62: Wave 43 Java mob XP rewards, valid Rust mod sounds, CarryOn/Waystones/FieldGuide/EnchDesc 1:1 parity
+        xsu62 = {ns: _ari55.audit_xp_sounds_and_utility_parity(ns) for ns in ("alexscaves", "alexsmobs", "dawnera", "artifacts", "carryon", "waystones", "fieldguide", "enchdesc")}
+        ok_62 = all(r["ok"] and r["checked"] >= 1 for r in xsu62.values())
+        cases.append({
+            "name": "62. [Wave 43] Audit XP Mob (getExperienceReward), Âm thanh hợp lệ, CarryOn/Waystones/FieldGuide/EnchDesc chuẩn Java",
+            "ok": ok_62,
+            "expected": "alexscaves, alexsmobs, dawnera, artifacts, carryon, waystones, fieldguide, enchdesc all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in xsu62.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

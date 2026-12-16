@@ -335,9 +335,9 @@ impl Game<'_> {
         if self.field_guide.scan_key_ticks > 0 {
             self.field_guide.scan_key_ticks -= 1;
         }
-        // Exact Java `FieldGuideScanManager.getScanDistance`: Spyglass (64m), Lens held/offhand/worn
-        // in Curios (`wearsLens`, 24m discovery / 6m scan -> 16m practical scan), Field Guide held,
-        // or active scan key (`key.fieldguide.scan`).
+        // Exact Java `ServerConfig.java` / `FieldGuideScanManager.getScanDistance`:
+        // `spyglassScanDistance = 64.0`, `lensDiscoveryDistance = 24.0` (`lensScanDistance = 6.0`),
+        // `nakedEyeScanDistance = 10.0` (`fieldGuideScanDistance = 4.0`).
         let main_item = self.held().map(|s| &*s.item).unwrap_or("");
         let off_item = self.offhand.as_ref().map(|s| &*s.item).unwrap_or("");
         let wears_lens = self
@@ -352,7 +352,7 @@ impl Game<'_> {
         } else if main_item == "fieldguide:lens" || wears_lens || self.field_guide.scan_key_ticks > 0 {
             24.0
         } else if main_item == "fieldguide:field_guide" || off_item == "fieldguide:field_guide" {
-            16.0
+            10.0
         } else {
             0.0
         };

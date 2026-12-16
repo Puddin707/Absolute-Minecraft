@@ -2248,6 +2248,52 @@ impl Game<'_> {
         self.enderman_teleport_particles(dest.pos, 0);
     }
 
+    /// Exact Java `WaystonesConfig.DEFAULT_WARP_SETTINGS` / `DEFAULT_WARP_REQUIREMENTS` XP cost:
+    /// - `$xp_per_block = 0.01`, `$min_xp_cost = 0`, `$max_xp_cost = 27`, `$interdimensional_xp_cost = 27`
+    /// - `$uses_xp`: source is a Waystone or Warp Stone, target is not a `FleetingMemorial`.
+    pub(in crate::game) fn waystone_xp_points_cost(
+        &self,
+        dest: &WaystoneEntry,
+        from_waystone_or_stone: bool,
+    ) -> i32 {
+        if self.creative
+            || !from_waystone_or_stone
+            || matches!(WaystoneKind::from_entry(dest), WaystoneKind::FleetingMemorial)
+        {
+            return 0;
+        }
+        if dest.dimension != self.dim.id() {
+            return 27;
+        }
+        let origin = self
+            .player
+            .as_ref()
+            .map(|p| [p.position.x, p.position.y, p.position.z])
+            .unwrap_or([dest.pos[0] as f64, dest.pos[1] as f64, dest.pos[2] as f64]);
+        let dx = (dest.pos[0] as f64 + 0.5) - origin[0];
+        let dy = (dest.pos[1] as f64) - origin[1];
+        let dz = (dest.pos[2] as f64 + 0.5) - origin[2];
+        let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+        ((dist * 0.01).floor() as i32).clamp(0, 27)
+    }
+
+    /// Current player's exact total experience points from level + progress bar (vanilla formula).
+    fn player_current_xp_points(&self) -> i32 {
+        let lvl = self.experience.level.max(0);
+        let base = if lvl <= 16 {
+            lvl * lvl + 6 * lvl
+        } else if lvl <= 31 {
+            (2.5 * f64::from(lvl) * f64::from(lvl) - 40.5 * f64::from(lvl) + 360.0).floor() as i32
+        } else {
+            (4.5 * f64::from(lvl) * f64::from(lvl) - 162.5 * f64::from(lvl) + 2220.0).floor()
+                as i32
+        };
+        let partial = (self.experience.progress.clamp(0.0, 1.0)
+            * horizon_client::entities::Experience::needed(lvl) as f32)
+            .round() as i32;
+        base.saturating_add(partial)
+    }
+
     /// Teleports the player safely to a target Waystone from the UI (or spawns a Warp Portal).
     pub fn teleport_to_waystone(&mut self, target_id: u64) {
         let Some(dest) = self
@@ -2272,6 +2318,42 @@ impl Game<'_> {
         let from_item = self.waystone_ui.as_ref().is_some_and(|u| u.from_item);
         let item_offhand = self.waystone_ui.as_ref().is_some_and(|u| u.item_offhand);
         let portal_mode = self.waystone_ui.as_ref().is_some_and(|u| u.portal_mode);
+        let ui_is_waystone_filter = self
+            .waystone_ui
+            .as_ref()
+            .is_some_and(|u| u.filter == WaystoneUiFilter::Waystones);
+        let held_is_warp_stone = from_item && {
+            let held_stack = if item_offhand {
+                self.offhand.as_ref()
+            } else {
+                self.inventory[self.selected].as_ref()
+            };
+            held_stack.is_some_and(|s| {
+                &*s.item == "waystones:warp_stone" || s.item.ends_with("_warp_stone")
+            })
+        };
+
+        // Exact Java `WaystonesConfig.DEFAULT_WARP_REQUIREMENTS`: charge XP in Survival when
+        // warping from a Waystone block or Warp Stone (scrolls/sharestones/memorials are free).
+        let xp_cost = if portal_mode {
+            0
+        } else {
+            let uses_xp = (!from_item && ui_is_waystone_filter) || held_is_warp_stone;
+            self.waystone_xp_points_cost(&dest, uses_xp)
+        };
+        if xp_cost > 0 {
+            if self.player_current_xp_points() < xp_cost {
+                let msg = Self::tr_waystone_fmt("chat.waystones.not_enough_xp", &[]);
+                self.send_overlay_message(Text::literal(format!("\u{00a7}4{msg}")));
+                return;
+            }
+            self.give_experience_points(-xp_cost);
+            if let Some(server) = self.integrated.as_ref() {
+                server.post(move |g| {
+                    g.give_experience_points(-xp_cost);
+                });
+            }
+        }
 
         if portal_mode {
             if !self.spawn_warp_portal(target_id) {

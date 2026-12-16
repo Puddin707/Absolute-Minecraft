@@ -54,8 +54,11 @@
   "effect.dawnera.bleeding": "Chảy máu",
   "effect.dawnera.fracture": "Gãy xương",
   "enchantment.dawnera.air_cutter": "Chém gió",
+  "enchantment.dawnera.air_cutter.desc": "Tăng tốc độ ném và tầm bay của Diplorang.",
   "enchantment.dawnera.devoted": "Trung thành",
+  "enchantment.dawnera.devoted.desc": "Giúp Diplorang sau khi ném luôn quay trở lại tay người ném.",
   "enchantment.dawnera.penetration": "Xuyên thấu",
+  "enchantment.dawnera.penetration.desc": "Cho phép Diplorang xuyên qua nhiều mục tiêu hơn khi ném.",
   "entity.dawnera.aegirocassis": "Aegirocassis",
   "entity.dawnera.alligator_gar": "Cá sấu hỏa tiễn",
   "entity.dawnera.ceratosaurus": "Ceratosaurus",
@@ -262,10 +265,5 @@
   "subtitles.dawnera.item.boomerang.throw": "Ném Boomerang",
   "subtitles.dawnera.misc.blood.land": "Tiếng máu nhỏ giọt",
   "subtitles.dawnera.misc.tree.fall": "Tiếng cây đổ",
-  "tab.dawnera.the_dawn_era": "The Dawn Era",
-  "item.dawnera.diplorang_in_hand": "Diplorang",
-  "item.dawnera.dodo_feather": "Lông Dodo",
-  "item.dawnera.inspecting_spyglass_in_hand": "Ống nhòm thám hiểm",
-  "item.dawnera.struthiomimus_feather": "Lông Struthiomimus",
-  "item.dawnera.tooting_bone_whistle": "Còi xương"
+  "tab.dawnera.the_dawn_era": "The Dawn Era"
 }

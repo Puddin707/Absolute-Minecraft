@@ -757,9 +757,85 @@ pub fn java_requires_daylight_surface(id: &str) -> bool {
     )
 }
 
+/// Exact 1:1 Java `getExperienceReward()` / `this.xpReward` (field `f_21364_`) overrides for
+/// modded mobs that differ from vanilla `Animal` (1..=3) or `Monster` (5) defaults.
+///
+/// Sources verified directly from Java source/bytecode:
+/// - Alex's Caves (`*Entity.class` `m_213860_` / `f_21364_`):
+///   `luxtructosaurus=100`, `tremorzilla=70`, `atlatitan=30`, `magnetron=13`,
+///   `deep_one`/`deep_one_knight`/`deep_one_mage=8`, `caramel_cube=2`, `ferrouslime=2`.
+/// - Alex's Mobs (`Entity*.java` `getExperienceReward` / `xpReward`):
+///   `void_worm=(isSplitter ? 8 : 50)`, `warped_mosco=30`, `farseer=20`, `centipede_head=13`,
+///   `murmur=10`, `skelewag=10`, `rocky_roller=8`, `enderiophage=5`, `murmur_head=0`.
+/// - The Dawn Era (`data/dawnera/configs/*.json` `ExperienceDrop`):
+///   `tyrannosaurus=30..=50`, `sachicasaurus=30..=50`, `triceratops=15..=25`,
+///   `pond_snail=0`, `worm=0`.
+/// - Artifacts (`MimicEntity.java`): `mimic=10`.
+/// - Any other modded monster (`java_is_monster(id)`): `5` (Java `Monster` constructor default).
+pub fn java_mod_xp_reward(id: &str, variant: u8, mut next_int_bound: impl FnMut(i32) -> i32) -> Option<i32> {
+    if id.starts_with("minecraft:") {
+        return None;
+    }
+    match id {
+        // --- Alex's Caves ---
+        "alexscaves:luxtructosaurus" => Some(100),
+        "alexscaves:tremorzilla" => Some(70),
+        "alexscaves:atlatitan" => Some(30),
+        "alexscaves:magnetron" => Some(13),
+        "alexscaves:deep_one" | "alexscaves:deep_one_knight" | "alexscaves:deep_one_mage" => Some(8),
+        "alexscaves:caramel_cube" | "alexscaves:ferrouslime" => Some(2),
+
+        // --- Alex's Mobs ---
+        "alexsmobs:void_worm" => Some(if variant > 0 { 8 } else { 50 }),
+        "alexsmobs:warped_mosco" => Some(30),
+        "alexsmobs:farseer" => Some(20),
+        "alexsmobs:centipede_head" => Some(13),
+        "alexsmobs:murmur" | "alexsmobs:skelewag" => Some(10),
+        "alexsmobs:rocky_roller" => Some(8),
+        "alexsmobs:enderiophage" => Some(5),
+        "alexsmobs:murmur_head" => Some(0),
+
+        // --- The Dawn Era (`ExperienceDrop`) ---
+        "dawnera:tyrannosaurus" | "dawnera:sachicasaurus" => Some(30 + next_int_bound(21)),
+        "dawnera:triceratops" => Some(15 + next_int_bound(11)),
+        "dawnera:pond_snail" | "dawnera:worm" => Some(0),
+
+        // --- Artifacts ---
+        "artifacts:mimic" => Some(10),
+
+        // Any other modded monster inherits Java `Monster` default `xpReward = 5`
+        _ if java_is_monster(id) => Some(5),
+        // Misc / non-living projectile or helper entities drop 0 XP
+        _ if java_mob_category(id) == Some("misc") => Some(0),
+        // Living non-monster animals/fish fall through to vanilla Animal/WaterAnimal (1..=3 XP)
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mod_xp_rewards_match_java_bytecode() {
+        assert_eq!(java_mod_xp_reward("alexscaves:luxtructosaurus", 0, |_| 0), Some(100));
+        assert_eq!(java_mod_xp_reward("alexscaves:tremorzilla", 0, |_| 0), Some(70));
+        assert_eq!(java_mod_xp_reward("alexscaves:atlatitan", 0, |_| 0), Some(30));
+        assert_eq!(java_mod_xp_reward("alexscaves:magnetron", 0, |_| 0), Some(13));
+        assert_eq!(java_mod_xp_reward("alexscaves:deep_one_mage", 0, |_| 0), Some(8));
+        assert_eq!(java_mod_xp_reward("alexsmobs:void_worm", 0, |_| 0), Some(50));
+        assert_eq!(java_mod_xp_reward("alexsmobs:void_worm", 1, |_| 0), Some(8));
+        assert_eq!(java_mod_xp_reward("alexsmobs:warped_mosco", 0, |_| 0), Some(30));
+        assert_eq!(java_mod_xp_reward("alexsmobs:farseer", 0, |_| 0), Some(20));
+        assert_eq!(java_mod_xp_reward("alexsmobs:centipede_head", 0, |_| 0), Some(13));
+        assert_eq!(java_mod_xp_reward("alexsmobs:murmur_head", 0, |_| 0), Some(0));
+        assert_eq!(java_mod_xp_reward("dawnera:tyrannosaurus", 0, |_| 0), Some(30));
+        assert_eq!(java_mod_xp_reward("dawnera:tyrannosaurus", 0, |b| b - 1), Some(50));
+        assert_eq!(java_mod_xp_reward("dawnera:triceratops", 0, |b| b - 1), Some(25));
+        assert_eq!(java_mod_xp_reward("dawnera:pond_snail", 0, |_| 0), Some(0));
+        assert_eq!(java_mod_xp_reward("artifacts:mimic", 0, |_| 0), Some(10));
+        assert_eq!(java_mod_xp_reward("minecraft:zombie", 0, |_| 0), None);
+    }
 
     #[test]
     fn dynamic_render_scales_match_java_renderers() {

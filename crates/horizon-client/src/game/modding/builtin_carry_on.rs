@@ -672,7 +672,23 @@ impl Game<'_> {
             return false;
         }
         let species = mob.species();
-        if is_entity_blacklisted(species) {
+        if is_entity_blacklisted(species)
+            || matches!(
+                mob.kind.id.as_str(),
+                "alexscaves:luxtructosaurus"
+                    | "alexscaves:tremorzilla"
+                    | "alexscaves:hullbreaker"
+                    | "alexscaves:atlatitan"
+                    | "alexsmobs:void_worm"
+                    | "alexsmobs:void_worm_part"
+                    | "alexsmobs:warped_mosco"
+                    | "ec_ad:sculksaur"
+                    | "dawnera:tyrannosaurus"
+                    | "dawnera:sachicasaurus"
+                    | "dawnera:triceratops"
+                    | "dawnera:aegirocassis"
+            )
+        {
             return false;
         }
         if !self.is_within_carry_distance([mob.position.x, mob.position.y + 0.5, mob.position.z]) {
@@ -687,7 +703,10 @@ impl Game<'_> {
             }
         }
         if !self.creative {
-            if is_hostile_mob_species(species) {
+            // 1:1 `CarryConfig.pickupHostileMobs = false`: block both vanilla AND modded monsters.
+            if is_hostile_mob_species(species)
+                || horizon_client::mobs::citadel::java_entity_facts::java_is_monster(&mob.kind.id)
+            {
                 return false;
             }
             let scale = mob.model_scale();

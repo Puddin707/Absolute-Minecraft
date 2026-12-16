@@ -3215,9 +3215,9 @@ impl Game<'_> {
                 self.spawn_mob_particles(ParticleType::Witch, at, 0.6, 8);
             }
             8 => {
-                // FrostmintExplosion large burst
+                // FrostmintExplosion large burst (`FrostmintExplosion.class` plays `SoundEvents.GENERIC_EXPLODE`)
                 self.spawn_mob_particles(ParticleType::Snowflake, at, 2.2, 32);
-                self.emit_sound("alexscaves:frostmint_explosion", at, 1.4, 1.0);
+                self.emit_sound("minecraft:entity.generic.explode", at, 1.4, 1.0);
             }
             9 => {
                 // FrostmintExplosion frost chill cloud

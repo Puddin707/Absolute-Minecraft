@@ -1391,6 +1391,134 @@ def audit_rust_id_integrity_diets_and_blocks(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_xp_sounds_and_utility_parity(ns: str) -> dict:
+    """Wave 43: Verify 1:1 Java mob XP rewards (`getExperienceReward`/`xpReward`),
+    valid Rust mod sound keys (no nonexistent `frostmint_explosion`), CarryOn modded
+    monster/boss isolation, Waystones XP cost formula (`WaystonesConfig.java`),
+    Field Guide `ServerConfig.java` scan distances, and 100% EnchDesc `.desc` coverage.
+    """
+    issues: list[str] = []
+    checked = 0
+    jf_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/java_entity_facts.rs").read_text("utf-8", errors="ignore")
+    drops_rs = (ROOT / "crates/horizon-client/src/mobs/drops.rs").read_text("utf-8", errors="ignore")
+
+    if ns == "alexscaves":
+        ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("FrostmintExplosion emits valid minecraft:entity.generic.explode (no nonexistent alexscaves:frostmint_explosion)",
+             '"alexscaves:frostmint_explosion"' not in ac_rs
+             and 'emit_sound("minecraft:entity.generic.explode"' in ac_rs),
+            ("Exact Java AC getExperienceReward/xpReward (luxtructosaurus=100, tremorzilla=70, atlatitan=30, magnetron=13, deep_one=8, ferrouslime/caramel_cube=2)",
+             "java_mod_xp_reward" in drops_rs
+             and '"alexscaves:luxtructosaurus" => Some(100)' in jf_rs
+             and '"alexscaves:tremorzilla" => Some(70)' in jf_rs
+             and '"alexscaves:atlatitan" => Some(30)' in jf_rs
+             and '"alexscaves:magnetron" => Some(13)' in jf_rs
+             and '"alexscaves:deep_one"' in jf_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "alexsmobs":
+        checks = [
+            ("Exact Java AM getExperienceReward/xpReward (void_worm=50/8, warped_mosco=30, farseer=20, centipede_head=13, murmur/skelewag=10, rocky_roller=8, murmur_head=0)",
+             "java_mod_xp_reward" in drops_rs
+             and '"alexsmobs:void_worm" => Some(if variant > 0 { 8 } else { 50 })' in jf_rs
+             and '"alexsmobs:warped_mosco" => Some(30)' in jf_rs
+             and '"alexsmobs:farseer" => Some(20)' in jf_rs
+             and '"alexsmobs:centipede_head" => Some(13)' in jf_rs
+             and '"alexsmobs:murmur_head" => Some(0)' in jf_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "dawnera":
+        en = json.loads((ROOT / "horizon-mods/dawnera/assets/dawnera/lang/en_us.json").read_text("utf-8"))
+        vi = json.loads((ROOT / "horizon-mods/dawnera/assets/dawnera/lang/vi_vn.json").read_text("utf-8"))
+        checks = [
+            ("Exact Java Dawn Era ExperienceDrop (tyrannosaurus/sachicasaurus=30..=50, triceratops=15..=25, pond_snail/worm=0)",
+             '"dawnera:tyrannosaurus" | "dawnera:sachicasaurus" => Some(30 + next_int_bound(21))' in jf_rs
+             and '"dawnera:triceratops" => Some(15 + next_int_bound(11))' in jf_rs
+             and '"dawnera:pond_snail" | "dawnera:worm" => Some(0)' in jf_rs),
+            ("All 3 Dawn Era Diplorang enchantments have .desc in en_us.json & vi_vn.json for EnchDesc",
+             all(f"enchantment.dawnera.{e}.desc" in en and f"enchantment.dawnera.{e}.desc" in vi
+                 for e in ("air_cutter", "devoted", "penetration"))),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "artifacts":
+        checks = [
+            ("Exact Java MimicEntity xpReward=10 wired into drops::base_experience",
+             '"artifacts:mimic" => Some(10)' in jf_rs and "java_mod_xp_reward" in drops_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "carryon":
+        co_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_carry_on.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("CarryOn can_carry_mob enforces pickupHostileMobs=false on modded monsters via java_is_monster & blocks bosses",
+             "java_is_monster(&mob.kind.id)" in co_rs
+             and '"alexscaves:luxtructosaurus"' in co_rs
+             and '"ec_ad:sculksaur"' in co_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "waystones":
+        ws_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_waystones.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("Waystones implements exact Java WaystonesConfig XP cost (0.01/block, max 27, interdim 27, not_enough_xp guard)",
+             "fn waystone_xp_points_cost(" in ws_rs
+             and "((dist * 0.01).floor() as i32).clamp(0, 27)" in ws_rs
+             and '"chat.waystones.not_enough_xp"' in ws_rs
+             and "give_experience_points(-xp_cost)" in ws_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "fieldguide":
+        fg_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_field_guide.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("Field Guide scan distances match Java ServerConfig.java (spyglass=64.0, lens=24.0, naked/guide=10.0)",
+             "64.0" in fg_rs and "24.0" in fg_rs and "10.0" in fg_rs and "nakedEyeScanDistance" in fg_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "enchdesc":
+        missing = []
+        for mod, mns in (("alexsmobs", "alexsmobs"), ("alexscaves", "alexscaves"), ("dawnera", "dawnera")):
+            en = json.loads((ROOT / f"horizon-mods/{mod}/assets/{mns}/lang/en_us.json").read_text("utf-8"))
+            vi = json.loads((ROOT / f"horizon-mods/{mod}/assets/{mns}/lang/vi_vn.json").read_text("utf-8"))
+            for ef in sorted((ROOT / f"horizon-mods/{mod}/data/{mns}/enchantment").glob("*.json")):
+                k = f"enchantment.{mns}.{ef.stem}"
+                if f"{k}.desc" not in en and f"{k}.description" not in en:
+                    missing.append(f"en:{k}")
+                if f"{k}.desc" not in vi and f"{k}.description" not in vi:
+                    missing.append(f"vi:{k}")
+        checked += 1
+        if missing:
+            issues.append(f"missing EnchDesc .desc keys for modded enchantments: {', '.join(missing[:8])}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1444,6 +1572,9 @@ def main() -> None:
     for ns in ("alexsmobs", "alexscaves", "dawnera", "waystones", "jei"):
         idb = audit_rust_id_integrity_diets_and_blocks(ns)
         print(f"id_integrity_diets_blocks[{ns}]: ok={idb['ok']} checked={idb['checked']} issues={idb['issues']}")
+    for ns in ("alexscaves", "alexsmobs", "dawnera", "artifacts", "carryon", "waystones", "fieldguide", "enchdesc"):
+        xsu = audit_xp_sounds_and_utility_parity(ns)
+        print(f"xp_sounds_utility[{ns}]: ok={xsu['ok']} checked={xsu['checked']} issues={xsu['issues']}")
 
 
 if __name__ == "__main__":

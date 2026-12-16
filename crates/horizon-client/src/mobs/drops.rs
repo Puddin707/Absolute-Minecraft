@@ -851,8 +851,17 @@ fn roll_live<R: RandomSource + Clone>(
     })
 }
 /// `LivingEntity.shouldDropExperience`: babies drop none, except monsters and
-/// hoglins; tadpoles never do.
+/// hoglins; tadpoles and zero-XP mod entities never do.
 pub fn drops_experience(m: &Mob) -> bool {
+    if matches!(
+        m.kind.id.as_str(),
+        "alexsmobs:murmur_head" | "dawnera:pond_snail" | "dawnera:worm"
+    ) {
+        return false;
+    }
+    if super::citadel::java_entity_facts::java_is_monster(&m.kind.id) {
+        return true;
+    }
     match m.species() {
         Species::Tadpole => false,
         Species::Hoglin => true,
@@ -863,6 +872,15 @@ pub fn drops_experience(m: &Mob) -> bool {
 /// `getBaseExperienceReward` (no vanilla enchantment changes mob experience).
 pub fn base_experience(m: &mut Mob) -> i32 {
     use Species as S;
+    // Modded entities: exact 1:1 Java `getExperienceReward()` / `xpReward` BEFORE template fallback.
+    let mod_id = m.kind.id.clone();
+    if let Some(mod_xp) = super::citadel::java_entity_facts::java_mod_xp_reward(
+        &mod_id,
+        m.extra.variant,
+        |bound| m.random.next_int_bound(bound).unwrap_or(0),
+    ) {
+        return mod_xp;
+    }
     let s = m.species();
     match s {
         // Chicken.getBaseExperienceReward.
@@ -874,8 +892,8 @@ pub fn base_experience(m: &mut Mob) -> i32 {
         s if is_animal(s) || is_water_creature(s) => 1 + m.random.next_int_bound(3).unwrap_or(0),
         _ => {
             let mut reward = xp_reward(m);
-            // Zombie.getBaseExperienceReward: babies are worth 2.5 times as much.
-            if zombie_family(s) && m.is_baby() {
+            // Zombie.getBaseExperienceReward: babies are worth 2.5 times as much (vanilla zombies only).
+            if zombie_family(s) && m.kind.id.starts_with("minecraft:") && m.is_baby() {
                 reward = (reward as f32 * 2.5) as i32;
             }
             if reward > 0 {
