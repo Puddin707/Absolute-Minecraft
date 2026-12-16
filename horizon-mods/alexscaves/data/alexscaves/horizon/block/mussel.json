@@ -32,5 +32,8 @@
     "explosion_resistance": 1.0,
     "occludes": false,
     "sounds": "minecraft:basalt"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

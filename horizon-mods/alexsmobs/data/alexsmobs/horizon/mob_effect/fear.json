@@ -1,4 +1,12 @@
 {
   "category": "neutral",
-  "color": 7632119
+  "color": 7632119,
+  "attribute_modifiers": [
+    {
+      "attribute": "minecraft:movement_speed",
+      "id": "alexsmobs:effect.fear.movement_speed",
+      "amount": -1.0,
+      "operation": "add_multiplied_base"
+    }
+  ]
 }

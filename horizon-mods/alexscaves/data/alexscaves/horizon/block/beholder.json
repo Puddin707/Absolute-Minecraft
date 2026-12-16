@@ -5,5 +5,8 @@
     "explosion_resistance": 12.0,
     "occludes": false,
     "sounds": "minecraft:deepslate"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

@@ -21,5 +21,8 @@
     "explosion_resistance": 0.0,
     "occludes": false,
     "sounds": "minecraft:oak_leaves"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

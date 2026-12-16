@@ -21,5 +21,8 @@
     "explosion_resistance": 0.0,
     "occludes": false,
     "sounds": "minecraft:tube_coral_block"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

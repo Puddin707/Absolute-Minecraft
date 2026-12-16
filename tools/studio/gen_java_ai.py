@@ -707,6 +707,61 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                     dist = _f(args[1], 10.0) if len(args) > 1 and re.fullmatch(r"[\d.]+", str(args[1])) else 10.0
                     fn = filter_fn(f'!s.baby && s.kind.id == "{ns}:{mob}"')
                     g_lines.append(f"g.add({pri}, baby_only(AvoidEntity::new(Avoid::Filter({fn}), {dist!r}, {sp!r}, {sp!r})));")
+                elif base == "DeepOneBarterGoal" and ns == "alexscaves":
+                    bl = _load_tag("items", "alexscaves:deep_one_barters")
+                    lit = ", ".join(f'"{x}"' for x in bl)
+                    g_lines.append(f"g.add({pri}, TargetDroppedItems::new(1.0, false, false, &[{lit}]));")
+                elif base == "DeepOneReactToPlayerGoal" and ns == "alexscaves":
+                    bl = _load_tag("items", "alexscaves:deep_one_barters")
+                    lit = ", ".join(f'"{x}"' for x in bl)
+                    g_lines.append(f"g.add({pri}, Tempt::new(1.0, items(&[{lit}]), false));")
+                elif base == "MobWanderThroughStructureGoal" and ns == "alexscaves":
+                    sp = _f(args[0], 1.0) if args and re.fullmatch(r"[\d.]+", str(args[0])) else 1.0
+                    g_lines.append(f"g.add({pri}, Stroll::avoiding_water({sp!r}));")
+                elif base == "CaramelCubeEntity$RandomDirectionGoal" and ns == "alexscaves":
+                    g_lines.append(f"g.add({pri}, LeapRandomly::new(30, 0.45, 0.42));")
+                elif base == "FerrouslimeEntity$FormGoal" and ns == "alexscaves":
+                    g_lines.append(f"g.add({pri}, FollowMob::new(1.0, 2.0, 16.0));")
+                elif base == "HullbreakerInspectMobGoal" and ns == "alexscaves":
+                    g_lines.append(f"g.add({pri}, LookAtPlayer::new(24.0));")
+                elif base == "BoundroidWinchEntity$FindShelterGoal" and ns == "alexscaves":
+                    g_lines.append(f"g.add({pri}, FleeLight::new(1.0, 10, 16));")
+                elif cls == "BrainiacEntity$PickupBarrelGoal" and ns == "alexscaves":
+                    g_lines.append(f'g.add({pri}, GrazeBlocks::new(1.0, 16, 4, 80, 2.5, true, &["alexscaves:waste_drum"]));')
+                elif base == "AIUpsideDownWander" and ns == "alexsmobs":
+                    g_lines.append(f"g.add({pri}, Stroll::avoiding_water(1.0));")
+                elif base == "AIFlee" and ns == "alexsmobs" and mob == "mimic_octopus":
+                    fears = _load_tag("entity_types", "alexsmobs:mimic_octopus_fears")
+                    if fears:
+                        fn = filter_fn(id_match_expr(fears))
+                        g_lines.append(f"g.add({pri}, AvoidEntity::new(Avoid::Filter({fn}), 10.0, 1.2, 1.4));")
+                    g_lines.append(f"g.add({pri}, AvoidEntity::new(Avoid::Player, 10.0, 1.2, 1.4));")
+                elif base == "AnnoyZombieGoal" and ns == "alexsmobs":
+                    ft = _load_tag("entity_types", "alexsmobs:fly_targets")
+                    if ft:
+                        fn = filter_fn(id_match_expr(ft, "s.health >= 2.0"))
+                        t_lines.append(f"t.add({pri}, NearestTarget::new(Prey::Filter({fn}), true).interval(8));")
+                elif base in ("AIBurrow", "AIBury") and ns == "alexsmobs":
+                    blks = _load_tag("blocks", "minecraft:sand")
+                    lit = ", ".join(f'"{x}"' for x in blks)
+                    g_lines.append(f"g.add({pri}, GrazeBlocks::new(1.0, 8, 2, 200, 1.5, false, &[{lit}]));")
+                elif base == "AIPerch" and ns == "alexsmobs":
+                    g_lines.append(f"g.add({pri}, ClimbOnTree::new());")
+                elif base == "AICirclePerch" and ns == "alexsmobs":
+                    g_lines.append(f"g.add({pri}, Stroll::flying(1.0));")
+                elif base == "AITackle" and ns == "alexsmobs":
+                    g_lines.append(f"g.add({pri}, FlyTowardsTarget::new(1.4, 2.0));")
+                elif base == "BunfungusAIBeg" and ns == "alexsmobs":
+                    sp = _f(args[0], 1.0) if args and re.fullmatch(r"[\d.]+", str(args[0])) else 1.0
+                    g_lines.append(f'g.add({pri}, Tempt::new({sp!r}, items(&["minecraft:carrot"]), false));')
+                elif base == "AnteaterAIRaidNest" and ns == "alexsmobs":
+                    g_lines.append(f'g.add({pri}, adult_only(GrazeBlocks::new(1.0, 24, 8, 150, 1.8, false, &["alexsmobs:leafcutter_anthill", "alexsmobs:leafcutter_ant_chamber"])));')
+                elif base == "EatMossGoal" and ns == "alexsmobs":
+                    g_lines.append(f'g.add({pri}, GrazeBlocks::new(1.0, 16, 6, 70, 2.0, false, &["minecraft:moss_block", "minecraft:moss_carpet"]));')
+                elif base == "CosmicCodAIFollowLeader" and ns == "alexsmobs":
+                    g_lines.append(f"g.add({pri}, crate::mobs::aquatic::FollowFlockLeader::new(200));")
+                elif base == "BoneSerpentAIFindLava" and ns == "alexsmobs":
+                    g_lines.append(f"g.add({pri}, TryFindWater::default());")
                 elif base == "LookForwardsGoal":
                     g_lines.append(f"g.add({pri}, LookForwards);")
                 elif base in ("AnimalAILeapRandomly", "ForsakenRandomlyJumpGoal", "GumWormLeapRandomlyGoal"):
@@ -740,6 +795,18 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                     t_lines.append(f"t.add({pri}, crate::mobs::tame::OwnerHurt::default());")
                 elif base == "ResetUniversalAngerTargetGoal":
                     t_lines.append(f"t.add({pri}, crate::mobs::golem::ResetUniversalAnger::default());")
+                elif base == "AnimalPackTargetGoal" and ns == "alexscaves":
+                    ids = _load_tag("entity_types", ac_tags.get("VALLUMRAPTOR_TARGETS", "alexscaves:vallumraptor_targets"))
+                    if ids:
+                        fn = filter_fn(id_match_expr(ids))
+                        t_lines.append(f"t.add({pri}, NearestTarget::new(Prey::Filter({fn}), true).when(untamed));")
+                elif base == "GingerbreadManTargetEverythingGoal" and ns == "alexscaves":
+                    fn = filter_fn('s.kind.id != "alexscaves:gingerbread_man"')
+                    t_lines.append(f"t.add({pri}, NearestTarget::new(Prey::Filter({fn}), true));")
+                elif cls == "GummyBearEntity$ProtectBabiesGoal" and ns == "alexscaves":
+                    t_lines.append(f"t.add({pri}, NearestTarget::player(true).when(defend_baby));")
+                elif base == "DefendTrustedTargetGoal" and ns == "alexsmobs":
+                    t_lines.append(f"t.add({pri}, crate::mobs::tame::OwnerHurtBy::default());")
                 elif base == "MobTargetItemGoal" and ns == "alexscaves":
                     steals = _load_tag("items", "alexscaves:vallumraptor_steals") if mob == "vallumraptor" else []
                     lit = ", ".join(f'"{x}"' for x in steals)
@@ -828,7 +895,7 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                     if "this::isAngryAt" in pred:
                         t_lines.append(f"t.add({pri}, NearestTarget::player({str(must_see).lower()}).interval({iv}).when(is_angry));")
                         continue
-                    if cname == "LivingEntity.class" and not pred:
+                    if cname == "LivingEntity.class" and (not pred or pred == "IRRADIATED_TARGET"):
                         fn = filter_fn(f's.kind.id != "{ns}:{mob}"')
                         t_lines.append(f"t.add({pri}, NearestTarget::new(Prey::Filter({fn}), {str(must_see).lower()}).interval({iv}){extra_when});")
                         continue
@@ -910,9 +977,10 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
     uses_baby_or_adult = ("baby_only(" in all_code) or ("adult_only(" in all_code)
     uses_untamed = "untamed" in all_code
     uses_is_angry = "is_angry" in all_code
+    uses_defend_baby = "defend_baby" in all_code
     uses_items = "items(&[" in all_code
     imports = []
-    for sym in ("Avoid", "AvoidEntity", "BreathAir", "Breed", "Cx", "FleeBlocks", "FleeLight", "Float",
+    for sym in ("Avoid", "AvoidEntity", "BreathAir", "Breed", "ClimbOnTree", "Cx", "FleeBlocks", "FleeLight", "Float",
                 "FlyAwayFromTarget", "FlyTowardsTarget", "FollowMob", "FollowParent", "Glide",
                 "Goal", "GrazeBlocks", "HurtByTarget", "JumpOutOfWater", "LayEggBlock", "LeapAtTarget",
                 "LeapRandomly", "LeaveWater", "LookAtPlayer", "LookForwards", "MeleeAttack",
@@ -920,7 +988,7 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
                 "Stroll", "TargetDroppedItems", "Tempt", "TryFindWater"):
         if re.search(rf"\b{sym}\b", all_code) or (uses_baby_or_adult and sym in ("Cx", "Goal")):
             imports.append(sym)
-    uses_world = uses_untamed or uses_is_angry
+    uses_world = uses_untamed or uses_is_angry or uses_defend_baby
     mob_imports = ["Mob"]
     if uses_world:
         mob_imports.append("MobWorld")
@@ -956,6 +1024,18 @@ def generate(ns: str) -> tuple[str | None, dict[str, list[str]], dict[str, list[
         lines += [
             "fn is_angry(m: &Mob, _w: &MobWorld) -> bool {",
             "    m.extra.anger > 0",
+            "}",
+            "",
+        ]
+    if uses_defend_baby:
+        lines += [
+            "fn defend_baby(m: &Mob, w: &MobWorld) -> bool {",
+            "    !m.extra.tame",
+            "        && !m.is_baby()",
+            "        && w.nearby(m.position, 16.0, |s| s.baby && s.kind.id == m.kind.id)",
+            "            .into_iter()",
+            "            .next()",
+            "            .is_some()",
             "}",
             "",
         ]

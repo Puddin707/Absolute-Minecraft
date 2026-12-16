@@ -5955,6 +5955,16 @@ def scan_mod_paths(
                                     diffs.append(f"{k}:{rv}->{jv}")
                             elif rv != jv:
                                 diffs.append(f"{k}:{rv}->{jv}")
+                        if jprops.get("no_collision"):
+                            _nc_tpls = {
+                                "minecraft:stone_button", "minecraft:oak_button",
+                                "minecraft:stone_pressure_plate", "minecraft:oak_pressure_plate",
+                                "minecraft:short_grass", "minecraft:torch", "minecraft:wall_torch",
+                                "minecraft:rail", "minecraft:oak_sign", "minecraft:oak_wall_sign",
+                                "minecraft:vine", "minecraft:cobweb", "minecraft:frogspawn",
+                            }
+                            if doc.get("template") not in _nc_tpls and doc.get("collision_shapes") != {"default": []}:
+                                diffs.append("no_collision:missing_empty_collision_shapes")
                         if diffs:
                             b_bad.append(f"{bid}({','.join(diffs[:3])})")
                     checks.append(CheckItem(

@@ -1,4 +1,12 @@
 {
   "category": "beneficial",
-  "color": 4868690
+  "color": 4868690,
+  "attribute_modifiers": [
+    {
+      "attribute": "minecraft:attack_speed",
+      "id": "alexsmobs:effect.orcas_might.attack_speed",
+      "amount": 3.0,
+      "operation": "add_value"
+    }
+  ]
 }

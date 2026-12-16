@@ -22,5 +22,8 @@
     "light": 3,
     "occludes": false,
     "sounds": "minecraft:iron_block"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

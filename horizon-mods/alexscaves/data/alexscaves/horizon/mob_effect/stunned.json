@@ -1,4 +1,12 @@
 {
   "category": "harmful",
-  "color": 15381256
+  "color": 16776133,
+  "attribute_modifiers": [
+    {
+      "attribute": "minecraft:movement_speed",
+      "id": "alexscaves:effect.stunned.movement_speed",
+      "amount": -1.0,
+      "operation": "add_multiplied_base"
+    }
+  ]
 }

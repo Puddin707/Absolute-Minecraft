@@ -13,5 +13,8 @@
     "explosion_resistance": 0.0,
     "occludes": false,
     "sounds": "minecraft:crimson_roots"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

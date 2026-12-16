@@ -1,4 +1,12 @@
 {
-    "category":  "beneficial",
-    "color":  8803127
+  "category": "beneficial",
+  "color": 8803127,
+  "attribute_modifiers": [
+    {
+      "attribute": "minecraft:knockback_resistance",
+      "id": "alexsmobs:effect.knockback_resistance.knockback_resistance",
+      "amount": 0.5,
+      "operation": "add_value"
+    }
+  ]
 }

@@ -20,5 +20,8 @@
     "light": 15,
     "occludes": false,
     "sounds": "minecraft:oak_planks"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

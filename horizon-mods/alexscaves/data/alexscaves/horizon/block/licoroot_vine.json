@@ -31,5 +31,8 @@
       "nutrition": 1,
       "saturation": 0.2
     }
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

@@ -26,5 +26,8 @@
   "default_state": {
     "facing": "north",
     "powered": "false"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

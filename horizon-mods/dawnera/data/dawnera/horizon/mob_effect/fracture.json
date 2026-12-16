@@ -1,4 +1,12 @@
 {
   "category": "harmful",
-  "color": 329009
+  "color": 329009,
+  "attribute_modifiers": [
+    {
+      "attribute": "minecraft:movement_speed",
+      "id": "dawnera:effect.fracture.movement_speed",
+      "amount": -0.25,
+      "operation": "add_multiplied_total"
+    }
+  ]
 }

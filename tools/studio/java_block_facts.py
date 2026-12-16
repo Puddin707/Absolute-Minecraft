@@ -173,8 +173,8 @@ VANILLA_COPY_PROPS = {
     "OBSIDIAN": {"hardness": 50.0, "explosion_resistance": 1200.0, "requires_tool": True, "sounds": "minecraft:stone"},
     "IRON_BLOCK": {"hardness": 5.0, "explosion_resistance": 6.0, "requires_tool": True, "sounds": "minecraft:iron_block"},
     "FLOWER_POT": {"hardness": 0.0, "explosion_resistance": 0.0, "occludes": False, "sounds": "minecraft:stone"},
-    "GRASS": {"hardness": 0.0, "explosion_resistance": 0.0, "occludes": False, "sounds": "minecraft:grass_block"},
-    "TORCH": {"hardness": 0.0, "explosion_resistance": 0.0, "occludes": False, "light": 14, "sounds": "minecraft:oak_planks"},
+    "GRASS": {"hardness": 0.0, "explosion_resistance": 0.0, "occludes": False, "no_collision": True, "sounds": "minecraft:grass_block"},
+    "TORCH": {"hardness": 0.0, "explosion_resistance": 0.0, "occludes": False, "no_collision": True, "light": 14, "sounds": "minecraft:oak_planks"},
 }
 
 
@@ -276,9 +276,13 @@ def _parse_ac_prop_chain(
             props["explosion_resistance"] = 0.0
         elif "BlockBehaviour$Properties.m_60999_:" in line:
             props["requires_tool"] = True
-        elif "BlockBehaviour$Properties.m_60955_:" in line or "BlockBehaviour$Properties.m_60910_:" in line:
-            # noOcclusion() or noCollission()
+        elif "BlockBehaviour$Properties.m_60955_:" in line:
+            # noOcclusion()
             props["occludes"] = False
+        elif "BlockBehaviour$Properties.m_60910_:" in line:
+            # noCollission()
+            props["occludes"] = False
+            props["no_collision"] = True
         elif "BlockBehaviour$Properties.m_60911_:" in line and len(f_hist) >= 1:
             fr = round(f_hist[-1], 4)
             if 0.0 <= fr <= 2.0:
@@ -324,6 +328,12 @@ def _parse_ac_prop_chain(
                 "CampfireBlock", "CandleBlock", "VineBlock", "MultifaceBlock",
             )):
                 props.setdefault("occludes", False)
+            if any(k in line for k in (
+                "SignBlock", "BushBlock", "SaplingBlock", "TorchBlock", "VineBlock",
+                "MultifaceBlock", "BaseRailBlock", "BannerBlock", "GrowingPlant",
+                "SugarCaneBlock", "WebBlock", "SeagrassBlock", "KelpBlock",
+            )):
+                props.setdefault("no_collision", True)
             if "FlowerPotBlock" in line:
                 props.setdefault("hardness", 0.0)
                 props.setdefault("explosion_resistance", 0.0)
@@ -432,8 +442,11 @@ def _parse_am_prop_expr(expr: str, static_props: dict[str, dict]) -> dict:
         props["explosion_resistance"] = 0.0
     if ".requiresCorrectToolForDrops()" in expr:
         props["requires_tool"] = True
-    if ".noOcclusion()" in expr or ".noCollission()" in expr:
+    if ".noOcclusion()" in expr:
         props["occludes"] = False
+    if ".noCollission()" in expr:
+        props["occludes"] = False
+        props["no_collision"] = True
     fm = re.search(r"\.friction\(\s*([\d.]+)[fF]?\s*\)", expr)
     if fm:
         props["friction"] = round(float(fm.group(1)), 4)
@@ -699,13 +712,13 @@ def get_block_facts(ns: str) -> dict[str, dict] | None:
     if cache.is_file():
         try:
             d = json.loads(cache.read_text("utf-8"))
-            if d.get("_stamp") == stamp and d.get("_v") == 2:
+            if d.get("_stamp") == stamp and d.get("_v") == 3:
                 return d["facts"]
         except Exception:
             pass
     facts = fn()
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"_stamp": stamp, "_v": 2, "facts": facts}, indent=1), "utf-8")
+    cache.write_text(json.dumps({"_stamp": stamp, "_v": 3, "facts": facts}, indent=1), "utf-8")
     return facts
 
 
@@ -731,6 +744,18 @@ def apply_to_horizon(ns: str) -> tuple[int, int]:
                     changed = True
             if changed:
                 doc["properties"] = cur_p
+            if props.get("no_collision"):
+                non_colliding_tpls = {
+                    "minecraft:stone_button", "minecraft:oak_button",
+                    "minecraft:stone_pressure_plate", "minecraft:oak_pressure_plate",
+                    "minecraft:short_grass", "minecraft:torch", "minecraft:wall_torch",
+                    "minecraft:rail", "minecraft:oak_sign", "minecraft:oak_wall_sign",
+                    "minecraft:vine", "minecraft:cobweb", "minecraft:frogspawn",
+                }
+                if doc.get("template") not in non_colliding_tpls:
+                    if doc.get("collision_shapes") != {"default": []}:
+                        doc["collision_shapes"] = {"default": []}
+                        changed = True
         # Edible blocks (`registerBlockAndItemEdible` in AC)
         if bid in ffacts and doc.get("item", True) is not False:
             comps = dict(doc.get("components") or {})

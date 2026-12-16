@@ -20,5 +20,8 @@
     "explosion_resistance": 0.5,
     "occludes": false,
     "sounds": "minecraft:white_wool"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }

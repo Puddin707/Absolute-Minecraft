@@ -579,6 +579,156 @@ def extract_paintings(ns: str) -> dict[str, dict]:
 
 
 # ---------------------------------------------------------------------------
+# 5. Mob Effects (`data/<ns>/horizon/mob_effect/*.json`)
+# ---------------------------------------------------------------------------
+
+ATTR_SRG_OR_MOJ = {
+    "MOVEMENT_SPEED": "minecraft:movement_speed",
+    "ATTACK_DAMAGE": "minecraft:attack_damage",
+    "ATTACK_SPEED": "minecraft:attack_speed",
+    "KNOCKBACK_RESISTANCE": "minecraft:knockback_resistance",
+    "MAX_HEALTH": "minecraft:max_health",
+    "ARMOR": "minecraft:armor",
+    "ARMOR_TOUGHNESS": "minecraft:armor_toughness",
+    "LUCK": "minecraft:luck",
+    "f_22279_": "minecraft:movement_speed",
+    "f_22281_": "minecraft:attack_damage",
+    "f_22283_": "minecraft:attack_speed",
+    "f_22278_": "minecraft:knockback_resistance",
+    "f_22276_": "minecraft:max_health",
+    "f_22284_": "minecraft:armor",
+}
+
+OP_MAP = {
+    "ADDITION": "add_value",
+    "MULTIPLY_BASE": "add_multiplied_base",
+    "MULTIPLY_TOTAL": "add_multiplied_total",
+}
+
+
+def _parse_bytecode_mob_effect(ns: str, eid: str, dis: str) -> dict | None:
+    m_cat = re.search(r"MobEffectCategory\.([A-Z]+):", dis)
+    if not m_cat:
+        return None
+    cat = m_cat.group(1).lower()
+    # Color is pushed right after MobEffectCategory and before MobEffect."<init>"
+    seg = dis[m_cat.end():].split('MobEffect."<init>"')[0]
+    color = None
+    for l in seg.splitlines():
+        v = _parse_int_push(l)
+        if v is not None and 0 <= v <= 0xFFFFFF:
+            color = v
+    if color is None:
+        return None
+    mods = []
+    # Match addAttributeModifier (`m_19472_`) calls in constructor
+    ctor = dis.split("return")[0]
+    for am in re.finditer(
+        r"Attributes\.([A-Za-z0-9_]+):[^\n]*\n[^\n]*// String ([^\n]+)\n[^\n]*// double ([-\d.eE]+)d[^\n]*\n[^\n]*Operation\.([A-Z_]+):",
+        ctor,
+    ):
+        attr_tok, _uuid, amt_s, op_tok = am.groups()
+        attr = ATTR_SRG_OR_MOJ.get(attr_tok)
+        op = OP_MAP.get(op_tok)
+        if attr and op:
+            amt = round(float(amt_s), 6)
+            short_a = attr.split(":", 1)[1]
+            mods.append({
+                "attribute": attr,
+                "id": f"{ns}:effect.{eid}.{short_a}",
+                "amount": amt,
+                "operation": op,
+            })
+    out: dict = {"category": cat, "color": color}
+    if mods:
+        out["attribute_modifiers"] = mods
+    return out
+
+
+def extract_mob_effects(ns: str) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    if ns == "alexscaves":
+        cls_map = {
+            "bubbled": "BubbledEffect",
+            "darkness_incarnate": "DarknessIncarnateEffect",
+            "deepsight": "DeepsightEffect",
+            "irradiated": "IrradiatedEffect",
+            "magnetizing": "MagnetizedEffect",
+            "rage": "RageEffect",
+            "stunned": "StunnedEffect",
+            "sugar_rush": "SugarRushEffect",
+        }
+        dis = _javap(AC_JAR, *[f"com.github.alexmodguy.alexscaves.server.potion.{c}" for c in cls_map.values()])
+        for eid, cname in cls_map.items():
+            idx = dis.find(f'Compiled from "{cname}.java"')
+            if idx < 0:
+                continue
+            nxt = dis.find('Compiled from "', idx + 10)
+            blk = dis[idx:nxt] if nxt > 0 else dis[idx:]
+            parsed = _parse_bytecode_mob_effect(ns, eid, blk)
+            if parsed:
+                out[eid] = parsed
+    elif ns == "dawnera":
+        cls_map = {
+            "amphibian_madness": "MobEffectAmphibianMadness",
+            "bleeding": "MobEffectBleeding",
+            "fracture": "MobEffectFracture",
+        }
+        dis = _javap(DE_JAR, *[f"ru.xishnikus.thedawnera.common.effect.{c}" for c in cls_map.values()])
+        for eid, cname in cls_map.items():
+            idx = dis.find(f'Compiled from "{cname}.java"')
+            if idx < 0:
+                continue
+            nxt = dis.find('Compiled from "', idx + 10)
+            blk = dis[idx:nxt] if nxt > 0 else dis[idx:]
+            parsed = _parse_bytecode_mob_effect(ns, eid, blk)
+            if parsed:
+                out[eid] = parsed
+    elif ns == "alexsmobs":
+        eff_dir = AM_SRC / "effect"
+        reg_p = eff_dir / "AMEffectRegistry.java"
+        if not reg_p.is_file():
+            return {}
+        reg = reg_p.read_text("utf-8")
+        for m in re.finditer(r'EFFECT_DEF_REG\.register\("(\w+)",\s*\(\)\s*->\s*new\s+(\w+)\(([^)]*)\)', reg):
+            eid, cls, arg = m.groups()
+            cf = eff_dir / f"{cls}.java"
+            if not cf.is_file():
+                continue
+            ct = cf.read_text("utf-8")
+            sm = re.search(r"super\(\s*MobEffectCategory\.(\w+)\s*,\s*(0[xX][0-9a-fA-F]+|\d+)\s*\)", ct)
+            if sm:
+                cat = sm.group(1).lower()
+                col = int(sm.group(2), 0)
+            elif cls == "EffectSunbird":
+                cat = "harmful" if "true" in arg else "beneficial"
+                cm = re.search(r"0[xX][0-9a-fA-F]+", ct)
+                col = int(cm.group(0), 0) if cm else 0xFFD700
+            else:
+                continue
+            mods = []
+            for am in re.finditer(
+                r'addAttributeModifier\(\s*Attributes\.([A-Z_]+)\s*,\s*"[^"]+"\s*,\s*(?:\(double\)\s*)?([-\d.]+)[dDfF]?\s*,\s*AttributeModifier\.Operation\.([A-Z_]+)\s*\)',
+                ct,
+            ):
+                attr = ATTR_SRG_OR_MOJ.get(am.group(1))
+                op = OP_MAP.get(am.group(3))
+                if attr and op:
+                    short_a = attr.split(":", 1)[1]
+                    mods.append({
+                        "attribute": attr,
+                        "id": f"alexsmobs:effect.{eid}.{short_a}",
+                        "amount": round(float(am.group(2)), 6),
+                        "operation": op,
+                    })
+            entry: dict = {"category": cat, "color": col}
+            if mods:
+                entry["attribute_modifiers"] = mods
+            out[eid] = entry
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Public extract / audit / apply API (used by Mod Port Studio)
 # ---------------------------------------------------------------------------
 
@@ -605,6 +755,7 @@ def audit_registries(ns: str, mod_dir: Path) -> dict[str, list[str]]:
     issues: dict[str, list[str]] = {
         "enchantments": [],
         "enchantables": [],
+        "mob_effects": [],
         "potions": [],
         "jukebox_songs": [],
         "paintings": [],
@@ -631,6 +782,17 @@ def audit_registries(ns: str, mod_dir: Path) -> dict[str, list[str]]:
             cur_ev = ((icur.get("components") or {}).get("minecraft:enchantable") or {}).get("value")
             if cur_ev != ev:
                 issues["enchantables"].append(f"{iid}: enchantable={cur_ev!r} java={ev!r}")
+
+    # Mob effects (category, RGB color, attribute_modifiers)
+    eff_dir = mod_dir / "data" / ns / "horizon/mob_effect"
+    for eid, exp in sorted(extract_mob_effects(ns).items()):
+        p = eff_dir / f"{eid}.json"
+        if not p.is_file():
+            issues["mob_effects"].append(f"{eid}: thiếu data/{ns}/horizon/mob_effect/{eid}.json")
+            continue
+        cur = json.loads(p.read_text("utf-8"))
+        if cur.get("category") != exp.get("category") or cur.get("color") != exp.get("color") or (cur.get("attribute_modifiers") or []) != (exp.get("attribute_modifiers") or []):
+            issues["mob_effects"].append(f"{eid}: rust={cur} java={exp}")
 
     # Potions
     java_pot = extract_potions(ns)
@@ -674,7 +836,7 @@ def audit_registries(ns: str, mod_dir: Path) -> dict[str, list[str]]:
             if cur.get("width") != exp["width"] or cur.get("height") != exp["height"] or cur.get("asset_id") != exp["asset_id"]:
                 issues["paintings"].append(f"{pid}: mismatch {cur} vs {exp}")
 
-    # Tag 26.3 renames
+    # Tag & Worldgen 26.3 renames (e.g. minecraft:grass -> minecraft:short_grass, minecraft:chain -> minecraft:iron_chain)
     data_root = mod_dir / "data"
     if data_root.is_dir():
         for tp in sorted(data_root.rglob("tags/**/*.json")):
@@ -688,11 +850,21 @@ def audit_registries(ns: str, mod_dir: Path) -> dict[str, list[str]]:
                     issues["tags_26_3"].append(
                         f"{tp.relative_to(mod_dir).as_posix()}: {vid} -> {VANILLA_TAG_RENAMES[vid]}"
                     )
+        for wp in sorted(data_root.rglob("worldgen/**/*.json")):
+            try:
+                wtxt = wp.read_text("utf-8")
+            except Exception:
+                continue
+            for old_id, new_id in VANILLA_TAG_RENAMES.items():
+                if f'"{old_id}"' in wtxt:
+                    issues["tags_26_3"].append(
+                        f"{wp.relative_to(mod_dir).as_posix()}: {old_id} -> {new_id}"
+                    )
     return issues
 
 
 def apply_registries(ns: str, mod_dir: Path) -> dict[str, int]:
-    counts = {"enchantments": 0, "enchantables": 0, "potions": 0, "jukebox_songs": 0, "paintings": 0, "tags_26_3": 0}
+    counts = {"enchantments": 0, "enchantables": 0, "mob_effects": 0, "potions": 0, "jukebox_songs": 0, "paintings": 0, "tags_26_3": 0}
     # Enchantments
     java_ench = extract_enchantments(ns)
     if java_ench:
@@ -715,6 +887,26 @@ def apply_registries(ns: str, mod_dir: Path) -> dict[str, int]:
                 comps["minecraft:enchantable"] = {"value": ev}
                 ip.write_text(json.dumps(icur, indent=2, ensure_ascii=False) + "\n", "utf-8", newline="\n")
                 counts["enchantables"] += 1
+
+    # Mob effects
+    java_effs = extract_mob_effects(ns)
+    if java_effs:
+        eff_dir = mod_dir / "data" / ns / "horizon/mob_effect"
+        eff_dir.mkdir(parents=True, exist_ok=True)
+        for eid, exp in sorted(java_effs.items()):
+            p = eff_dir / f"{eid}.json"
+            cur = json.loads(p.read_text("utf-8")) if p.is_file() else {}
+            merged = dict(cur)
+            merged["category"] = exp["category"]
+            merged["color"] = exp["color"]
+            if exp.get("attribute_modifiers"):
+                merged["attribute_modifiers"] = exp["attribute_modifiers"]
+            else:
+                merged.pop("attribute_modifiers", None)
+            new_txt = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+            if not p.is_file() or p.read_text("utf-8") != new_txt:
+                p.write_text(new_txt, "utf-8", newline="\n")
+                counts["mob_effects"] += 1
 
     # Potions
     java_pot = extract_potions(ns)

@@ -3,11 +3,11 @@
 //! is read 1:1 from Java. Do not hand-edit.
 
 use crate::mobs::goals::{
-    Avoid, AvoidEntity, BreathAir, Breed, Cx, FleeBlocks, FleeLight, Float, FlyAwayFromTarget,
-    FlyTowardsTarget, FollowParent, Glide, Goal, GrazeBlocks, HurtByTarget, JumpOutOfWater,
-    LayEggBlock, LeapAtTarget, LeapRandomly, LeaveWater, LookAtPlayer, MeleeAttack, NearestTarget,
-    Panic, Prey, RandomLookAround, RideParent, ScatterFromPlayer, Stroll, TargetDroppedItems,
-    Tempt, TryFindWater,
+    Avoid, AvoidEntity, BreathAir, Breed, ClimbOnTree, Cx, FleeBlocks, FleeLight, Float,
+    FlyAwayFromTarget, FlyTowardsTarget, FollowParent, Glide, Goal, GrazeBlocks, HurtByTarget,
+    JumpOutOfWater, LayEggBlock, LeapAtTarget, LeapRandomly, LeaveWater, LookAtPlayer, MeleeAttack,
+    NearestTarget, Panic, Prey, RandomLookAround, RideParent, ScatterFromPlayer, Stroll,
+    TargetDroppedItems, Tempt, TryFindWater,
 };
 use crate::mobs::{Mob, MobWorld, Seen, Species};
 
@@ -555,10 +555,25 @@ fn filter_42(s: &Seen) -> bool {
 }
 
 fn filter_43(s: &Seen) -> bool {
-    (s.kind.id == "alexsmobs:cachalot_whale") && (s.baby)
+    matches!(
+        s.kind.id.as_str(),
+        "alexsmobs:cachalot_whale"
+            | "alexsmobs:caiman"
+            | "alexsmobs:catfish"
+            | "alexsmobs:frilled_shark"
+            | "alexsmobs:hammerhead_shark"
+            | "alexsmobs:mantis_shrimp"
+            | "alexsmobs:orca"
+            | "minecraft:dolphin"
+            | "minecraft:drowned"
+    )
 }
 
 fn filter_44(s: &Seen) -> bool {
+    (s.kind.id == "alexsmobs:cachalot_whale") && (s.baby)
+}
+
+fn filter_45(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "alexsmobs:moose"
@@ -571,19 +586,19 @@ fn filter_44(s: &Seen) -> bool {
     )
 }
 
-fn filter_45(s: &Seen) -> bool {
+fn filter_46(s: &Seen) -> bool {
     s.kind.id == "alexsmobs:fly"
 }
 
-fn filter_46(s: &Seen) -> bool {
+fn filter_47(s: &Seen) -> bool {
     s.kind.id == "minecraft:rabbit"
 }
 
-fn filter_47(s: &Seen) -> bool {
+fn filter_48(s: &Seen) -> bool {
     s.kind.id == "alexsmobs:jerboa"
 }
 
-fn filter_48(s: &Seen) -> bool {
+fn filter_49(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "minecraft:evoker"
@@ -595,60 +610,60 @@ fn filter_48(s: &Seen) -> bool {
     )
 }
 
-fn filter_49(s: &Seen) -> bool {
+fn filter_50(s: &Seen) -> bool {
     s.kind.id == "alexsmobs:orca"
 }
 
-fn filter_50(s: &Seen) -> bool {
+fn filter_51(s: &Seen) -> bool {
     s.kind.id == "alexsmobs:flying_fish"
 }
 
-fn filter_51(s: &Seen) -> bool {
+fn filter_52(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "minecraft:cod" | "minecraft:pufferfish" | "minecraft:salmon" | "minecraft:tropical_fish"
     )
 }
 
-fn filter_52(s: &Seen) -> bool {
+fn filter_53(s: &Seen) -> bool {
     (s.kind.id == "alexsmobs:alligator_snapping_turtle") && (s.baby)
 }
 
-fn filter_53(s: &Seen) -> bool {
+fn filter_54(s: &Seen) -> bool {
     (s.kind.id == "minecraft:turtle") && (s.baby)
 }
 
-fn filter_54(s: &Seen) -> bool {
+fn filter_55(s: &Seen) -> bool {
     (s.kind.id == "alexsmobs:crocodile") && (s.baby)
 }
 
-fn filter_55(s: &Seen) -> bool {
+fn filter_56(s: &Seen) -> bool {
     (s.kind.id == "alexsmobs:caiman") && (s.baby)
 }
 
-fn filter_56(s: &Seen) -> bool {
+fn filter_57(s: &Seen) -> bool {
     s.kind.id == "alexsmobs:terrapin"
 }
 
-fn filter_57(s: &Seen) -> bool {
+fn filter_58(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "alexsmobs:skelewag" | "minecraft:drowned"
     )
 }
 
-fn filter_58(s: &Seen) -> bool {
+fn filter_59(s: &Seen) -> bool {
     s.kind.id == "minecraft:dolphin"
 }
 
-fn filter_59(s: &Seen) -> bool {
+fn filter_60(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "alexsmobs:grizzly_bear" | "minecraft:player" | "minecraft:polar_bear"
     )
 }
 
-fn filter_60(s: &Seen) -> bool {
+fn filter_61(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "alexsmobs:caiman"
@@ -670,33 +685,33 @@ fn filter_60(s: &Seen) -> bool {
     )
 }
 
-fn filter_61(s: &Seen) -> bool {
+fn filter_62(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "minecraft:piglin" | "minecraft:piglin_brute"
     )
 }
 
-fn filter_62(s: &Seen) -> bool {
+fn filter_63(s: &Seen) -> bool {
     s.kind.id == "alexsmobs:roadrunner"
 }
 
-fn filter_63(s: &Seen) -> bool {
+fn filter_64(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "minecraft:cave_spider" | "minecraft:spider"
     )
 }
 
-fn filter_64(s: &Seen) -> bool {
+fn filter_65(s: &Seen) -> bool {
     s.kind.id == "alexsmobs:tasmanian_devil"
 }
 
-fn filter_65(s: &Seen) -> bool {
+fn filter_66(s: &Seen) -> bool {
     matches!(s.species, Species::Chicken | Species::Rabbit)
 }
 
-fn filter_66(s: &Seen) -> bool {
+fn filter_67(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "alexsmobs:blue_jay"
@@ -742,11 +757,11 @@ fn filter_66(s: &Seen) -> bool {
     )
 }
 
-fn filter_67(s: &Seen) -> bool {
+fn filter_68(s: &Seen) -> bool {
     s.kind.id == "minecraft:ender_dragon"
 }
 
-fn filter_68(s: &Seen) -> bool {
+fn filter_69(s: &Seen) -> bool {
     matches!(
         s.kind.id.as_str(),
         "alexsmobs:cockroach"
@@ -814,6 +829,21 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(1, Float);
             g.add(2, MeleeAttack::new(1.0, true));
+            g.add(
+                3,
+                adult_only(GrazeBlocks::new(
+                    1.0,
+                    24,
+                    8,
+                    150,
+                    1.8,
+                    false,
+                    &[
+                        "alexsmobs:leafcutter_anthill",
+                        "alexsmobs:leafcutter_ant_chamber",
+                    ],
+                )),
+            );
             g.add(4, Breed::new(1.0));
             g.add(5, RideParent::new(1.25));
             g.add(
@@ -846,6 +876,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(0, Float);
             g.add(1, super::CitadelSit);
             g.add(2, crate::mobs::tame::FollowOwner::new(1.0, 25.0, 2.0));
+            g.add(3, FlyTowardsTarget::new(1.4, 2.0));
             g.add(5, Breed::new(1.0));
             g.add(
                 6,
@@ -958,6 +989,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
             g.add(0, BreathAir);
+            g.add(0, TryFindWater::default());
             g.add(1, MeleeAttack::new(1.0, true));
             g.add(2, JumpOutOfWater::new(0.6, 0.55, 20));
             g.add(3, Stroll::swimming(1.0, 8));
@@ -985,6 +1017,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.0, true));
+            g.add(2, Tempt::new(1.0, items(&["minecraft:carrot"]), false));
             g.add(3, Stroll::avoiding_water(1.0).interval(60));
             g.add(4, LeapRandomly::new(60, 0.55, 0.45));
             g.add(9, LookAtPlayer::new(10.0));
@@ -1179,6 +1212,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.no_gravity = true;
             let g = &mut m.ai.goals;
             g.add(0, Stroll::swimming(1.0, 20));
+            g.add(1, crate::mobs::aquatic::FollowFlockLeader::new(200));
             true
         }
         "alexsmobs:crimson_mosquito" => {
@@ -1277,6 +1311,18 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             };
             let g = &mut m.ai.goals;
             g.add(1, TryFindWater::default());
+            g.add(
+                2,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    6,
+                    70,
+                    2.0,
+                    false,
+                    &["minecraft:moss_block", "minecraft:moss_carpet"],
+                ),
+            );
             g.add(4, Panic::new(1.0));
             g.add(5, Stroll::swimming(1.0, 12));
             true
@@ -1286,6 +1332,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.2, true));
+            g.add(2, Stroll::avoiding_water(1.0));
             g.add(6, RandomLookAround::default());
             g.add(7, LookAtPlayer::new(30.0));
             let t = &mut m.ai.targets;
@@ -2061,6 +2108,11 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                     false,
                 ),
             );
+            g.add(
+                5,
+                AvoidEntity::new(Avoid::Filter(filter_43), 10.0, 1.2, 1.4),
+            );
+            g.add(5, AvoidEntity::new(Avoid::Player, 10.0, 1.2, 1.4));
             g.add(7, Breed::new(0.8));
             g.add(9, Breed::new(0.8));
             g.add(10, Stroll::swimming(1.0, 20));
@@ -2215,11 +2267,11 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             t.add(1, HurtByTarget::new().alert());
             t.add(
                 2,
-                NearestTarget::new(Prey::Filter(filter_43), false).interval(25),
+                NearestTarget::new(Prey::Filter(filter_44), false).interval(25),
             );
             t.add(
                 3,
-                NearestTarget::new(Prey::Filter(filter_44), false).interval(200),
+                NearestTarget::new(Prey::Filter(filter_45), false).interval(200),
             );
             true
         }
@@ -2304,12 +2356,13 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             );
             g.add(2, Breed::new(1.0));
             g.add(3, Panic::new(1.0));
+            g.add(4, ClimbOnTree::new());
             g.add(5, MeleeAttack::new(1.0, true));
             g.add(6, Stroll::flying(1.0));
             let t = &mut m.ai.targets;
             t.add(
                 1,
-                NearestTarget::new(Prey::Filter(filter_45), true).interval(100),
+                NearestTarget::new(Prey::Filter(filter_46), true).interval(100),
             );
             true
         }
@@ -2353,6 +2406,22 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             );
             g.add(2, Breed::new(1.0));
             g.add(3, AvoidEntity::new(Avoid::Filter(filter_38), 9.0, 1.3, 1.0));
+            g.add(
+                5,
+                GrazeBlocks::new(
+                    1.0,
+                    8,
+                    2,
+                    200,
+                    1.5,
+                    false,
+                    &[
+                        "minecraft:red_sand",
+                        "minecraft:sand",
+                        "minecraft:suspicious_sand",
+                    ],
+                ),
+            );
             g.add(6, Stroll::avoiding_water(1.0).interval(20));
             g.add(7, LookAtPlayer::new(10.0));
             g.add(8, RandomLookAround::default());
@@ -2372,11 +2441,11 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             t.add(
                 1,
-                NearestTarget::new(Prey::Filter(filter_46), true).interval(15),
+                NearestTarget::new(Prey::Filter(filter_47), true).interval(15),
             );
             t.add(
                 2,
-                NearestTarget::new(Prey::Filter(filter_47), true).interval(15),
+                NearestTarget::new(Prey::Filter(filter_48), true).interval(15),
             );
             t.add(3, HurtByTarget::new());
             true
@@ -2402,9 +2471,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(8, LookAtPlayer::new(15.0));
             g.add(8, RandomLookAround::default());
             let t = &mut m.ai.targets;
+            t.add(1, crate::mobs::tame::OwnerHurtBy::default());
             t.add(
                 2,
-                NearestTarget::new(Prey::Filter(filter_48), true).interval(50),
+                NearestTarget::new(Prey::Filter(filter_49), true).interval(50),
             );
             t.add(3, NearestTarget::player(true).when(untamed));
             t.add(4, adult_only(HurtByTarget::new()));
@@ -2514,7 +2584,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(8, LookAtPlayer::new(6.0));
             g.add(
                 9,
-                AvoidEntity::new(Avoid::Filter(filter_49), 20.0, 1.3, 1.0),
+                AvoidEntity::new(Avoid::Filter(filter_50), 20.0, 1.3, 1.0),
             );
             g.add(
                 10,
@@ -2551,7 +2621,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             t.add(
                 1,
-                NearestTarget::new(Prey::Filter(filter_50), true).interval(55),
+                NearestTarget::new(Prey::Filter(filter_51), true).interval(55),
             );
             true
         }
@@ -2596,28 +2666,28 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let t = &mut m.ai.targets;
             t.add(
                 1,
-                NearestTarget::new(Prey::Filter(filter_51), false).interval(30),
+                NearestTarget::new(Prey::Filter(filter_52), false).interval(30),
             );
             t.add(3, HurtByTarget::new().alert());
             t.add(
                 4,
-                NearestTarget::new(Prey::Filter(filter_52), false).interval(40),
-            );
-            t.add(
-                5,
                 NearestTarget::new(Prey::Filter(filter_53), false).interval(40),
             );
             t.add(
-                6,
+                5,
                 NearestTarget::new(Prey::Filter(filter_54), false).interval(40),
             );
             t.add(
-                7,
+                6,
                 NearestTarget::new(Prey::Filter(filter_55), false).interval(40),
             );
             t.add(
+                7,
+                NearestTarget::new(Prey::Filter(filter_56), false).interval(40),
+            );
+            t.add(
                 8,
-                NearestTarget::new(Prey::Filter(filter_56), false).interval(100),
+                NearestTarget::new(Prey::Filter(filter_57), false).interval(100),
             );
             true
         }
@@ -2636,11 +2706,11 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(2, MeleeAttack::new(1.0, true));
             g.add(3, Stroll::swimming(1.0, 12));
             let t = &mut m.ai.targets;
-            t.add(1, HurtByTarget::new().ignoring_if(filter_57));
+            t.add(1, HurtByTarget::new().ignoring_if(filter_58));
             t.add(2, NearestTarget::player(true).interval(10));
             t.add(
                 3,
-                NearestTarget::new(Prey::Filter(filter_58), true).interval(10),
+                NearestTarget::new(Prey::Filter(filter_59), true).interval(10),
             );
             true
         }
@@ -2675,7 +2745,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(7, RandomLookAround::default());
             g.add(
                 3,
-                AvoidEntity::new(Avoid::Filter(filter_59), 10.0, 1.3, 1.1),
+                AvoidEntity::new(Avoid::Filter(filter_60), 10.0, 1.3, 1.1),
             );
             true
         }
@@ -2695,13 +2765,14 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             t.add(1, adult_only(HurtByTarget::new()));
             t.add(
                 2,
-                NearestTarget::new(Prey::Filter(filter_60), false).interval(10),
+                NearestTarget::new(Prey::Filter(filter_61), false).interval(10),
             );
             true
         }
         "alexsmobs:soul_vulture" => {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
+            g.add(1, Stroll::flying(1.0));
             g.add(2, Stroll::flying(1.0));
             g.add(3, MeleeAttack::new(1.0, true));
             g.add(4, LookAtPlayer::new(20.0));
@@ -2711,7 +2782,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             t.add(2, NearestTarget::player(true).interval(10));
             t.add(
                 2,
-                NearestTarget::new(Prey::Filter(filter_61), true).interval(10),
+                NearestTarget::new(Prey::Filter(filter_62), true).interval(10),
             );
             t.add(
                 3,
@@ -2801,9 +2872,25 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(2, crate::mobs::tame::FollowOwner::new(1.0, 10.0, 2.0));
             g.add(
                 3,
-                AvoidEntity::new(Avoid::Filter(filter_62), 10.0, 1.0, 1.2),
+                AvoidEntity::new(Avoid::Filter(filter_63), 10.0, 1.0, 1.2),
             );
             g.add(4, MeleeAttack::new(1.0, true));
+            g.add(
+                5,
+                GrazeBlocks::new(
+                    1.0,
+                    8,
+                    2,
+                    200,
+                    1.5,
+                    false,
+                    &[
+                        "minecraft:red_sand",
+                        "minecraft:sand",
+                        "minecraft:suspicious_sand",
+                    ],
+                ),
+            );
             g.add(6, Breed::new(1.0));
             g.add(
                 7,
@@ -2857,7 +2944,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             t.add(3, adult_only(HurtByTarget::new()));
             t.add(
                 4,
-                NearestTarget::new(Prey::Filter(filter_63), true).interval(15),
+                NearestTarget::new(Prey::Filter(filter_64), true).interval(15),
             );
             true
         }
@@ -2876,10 +2963,10 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(6, RandomLookAround::default());
             g.add(3, TargetDroppedItems::new(1.1, false, false, &[]));
             let t = &mut m.ai.targets;
-            t.add(1, HurtByTarget::new().alert().ignoring_if(filter_64));
+            t.add(1, HurtByTarget::new().alert().ignoring_if(filter_65));
             t.add(
                 2,
-                NearestTarget::new(Prey::Filter(filter_65), false).interval(120),
+                NearestTarget::new(Prey::Filter(filter_66), false).interval(120),
             );
             true
         }
@@ -2919,7 +3006,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             t.add(3, NearestTarget::player(true).when(untamed));
             t.add(
                 4,
-                NearestTarget::new(Prey::Filter(filter_66), false).interval(220),
+                NearestTarget::new(Prey::Filter(filter_67), false).interval(220),
             );
             t.add(5, crate::mobs::golem::ResetUniversalAnger::default());
             true
@@ -3000,7 +3087,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             t.add(1, NearestTarget::player(false).interval(10));
             t.add(
                 2,
-                NearestTarget::new(Prey::Filter(filter_67), false).interval(10),
+                NearestTarget::new(Prey::Filter(filter_68), false).interval(10),
             );
             true
         }
@@ -3053,7 +3140,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             t.add(3, crate::mobs::tame::OwnerHurt::default());
             t.add(
                 4,
-                NearestTarget::new(Prey::Filter(filter_68), false).interval(50),
+                NearestTarget::new(Prey::Filter(filter_69), false).interval(50),
             );
             t.add(5, HurtByTarget::new());
             true
@@ -3128,36 +3215,22 @@ pub const SIMPLIFIED_CUSTOM_GOALS: &[(&str, &[&str])] = &[
 
 /// Java goals with no Horizon engine equivalent yet (reported by Mod Port Studio).
 pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
-    ("AIBurrow", &["rain_frog"]),
-    ("AIBury", &["tarantula_hawk"]),
     ("AIChargeFurthest", &["bison"]),
-    ("AICirclePerch", &["soul_vulture"]),
     ("AIDepositChests", &["crow"]),
     ("AIEnterPortal", &["void_worm"]),
-    ("AIFlee", &["mimic_octopus"]),
     ("AIFollowFeederOrRaccoon", &["blue_jay"]),
     ("AILandOnGlove", &["bald_eagle"]),
     ("AIMimicNearbyMobs", &["mimic_octopus"]),
-    ("AIPerch", &["potoo"]),
     ("AIPickupOwner", &["cosmaw"]),
     ("AIPlantTrees", &["toucan"]),
     ("AIStealFromVillagers", &["raccoon"]),
-    ("AITackle", &["bald_eagle"]),
-    ("AIUpsideDownWander", &["dropbear"]),
     ("AnimalAILootChests", &["raccoon"]),
-    ("AnnoyZombieGoal", &["fly"]),
-    ("AnteaterAIRaidNest", &["anteater"]),
     ("AvoidCircleAI", &["sea_bear"]),
-    ("BoneSerpentAIFindLava", &["bone_serpent"]),
-    ("BunfungusAIBeg", &["bunfungus"]),
     ("CaimanAIBellow", &["caiman"]),
     ("CapuchinAITargetBalloons", &["capuchin_monkey"]),
     ("ChaseGoal", &["devils_hole_pupfish"]),
     ("CirclePreyGoal", &["hammerhead_shark"]),
-    ("CosmicCodAIFollowLeader", &["cosmic_cod"]),
     ("CrowAICircleCrops", &["crow"]),
-    ("DefendTrustedTargetGoal", &["rhinoceros"]),
-    ("EatMossGoal", &["devils_hole_pupfish"]),
     ("ElephantAIFollowCaravan", &["elephant"]),
     ("ElephantAIForageLeaves", &["elephant"]),
     ("ElephantAIVillagerRide", &["elephant"]),

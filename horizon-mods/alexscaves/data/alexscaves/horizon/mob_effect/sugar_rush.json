@@ -1,4 +1,12 @@
 {
   "category": "beneficial",
-  "color": 16742344
+  "color": 16753899,
+  "attribute_modifiers": [
+    {
+      "attribute": "minecraft:movement_speed",
+      "id": "alexscaves:effect.sugar_rush.movement_speed",
+      "amount": 0.7,
+      "operation": "add_multiplied_total"
+    }
+  ]
 }

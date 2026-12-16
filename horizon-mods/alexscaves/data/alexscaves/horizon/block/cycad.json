@@ -13,5 +13,8 @@
     "explosion_resistance": 2.0,
     "occludes": false,
     "sounds": "minecraft:oak_planks"
+  },
+  "collision_shapes": {
+    "default": []
   }
 }
