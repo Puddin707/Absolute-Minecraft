@@ -19,7 +19,8 @@
     "minecraft:knockback_resistance": 0.9,
     "minecraft:follow_range": 48.0,
     "minecraft:attack_damage": 10.0,
-    "minecraft:attack_knockback": 1.5
+    "minecraft:attack_knockback": 1.5,
+    "minecraft:step_height": 1.0
   },
   "sounds": {
     "ambient": "ec_ad:mob.coralosaur.idle",

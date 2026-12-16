@@ -4,7 +4,8 @@
   "attributes": {
     "minecraft:max_health": 6.0,
     "minecraft:movement_speed": 0.25,
-    "minecraft:follow_range": 32.0
+    "minecraft:follow_range": 32.0,
+    "minecraft:step_height": 0.75
   },
   "sounds": {
     "ambient": "dawnera:entity.dodo.idle",

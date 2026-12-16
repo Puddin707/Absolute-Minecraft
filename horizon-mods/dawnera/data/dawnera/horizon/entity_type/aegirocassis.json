@@ -4,7 +4,8 @@
   "attributes": {
     "minecraft:max_health": 8.0,
     "minecraft:movement_speed": 1.0,
-    "minecraft:follow_range": 16.0
+    "minecraft:follow_range": 16.0,
+    "minecraft:gravity": 0.06
   },
   "passenger_attachments": [
     [

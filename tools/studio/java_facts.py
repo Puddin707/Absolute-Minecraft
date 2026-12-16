@@ -226,6 +226,10 @@ def _extract_ac_render_scales(cp: str) -> dict[str, float]:
         for sig, body in meths.items():
             if not re.search(r"void\s+scale\(", sig) or "m_85841_" not in body:
                 continue
+            # Skip conditional scales (e.g. `if (entity.isElder()) poseStack.scale(1.1f)`)
+            pre_scale = body.split("m_85841_", 1)[0]
+            if re.search(r"\b(?:ifeq|ifne|if_icmp\w+|lookupswitch|tableswitch)\b", pre_scale):
+                continue
             fls = [floats_in(l) for l in body.splitlines()]
             fls = [x for x in fls if x is not None]
             # Uniform constant scale(s, s, s): first three floats equal and != 1.0
@@ -433,13 +437,13 @@ def get_entity_facts(ns: str) -> dict | None:
     if cache.is_file():
         try:
             data = json.loads(cache.read_text("utf-8"))
-            if data.get("_stamp") == stamp and data.get("_v") == 3:
+            if data.get("_stamp") == stamp and data.get("_v") == 4:
                 return data["facts"]
         except Exception:
             pass
     facts = spec[1]()
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"_stamp": stamp, "_v": 3, "facts": facts}), "utf-8")
+    cache.write_text(json.dumps({"_stamp": stamp, "_v": 4, "facts": facts}), "utf-8")
     return facts
 
 

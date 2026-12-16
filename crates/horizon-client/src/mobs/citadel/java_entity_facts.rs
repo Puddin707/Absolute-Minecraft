@@ -290,11 +290,11 @@ pub fn java_render_scale(id: &str) -> Option<f32> {
         "alexscaves:mine_guardian" => 1.5,
         "alexscaves:radgill" => 0.9,
         "alexscaves:teletor" => 0.9,
-        "alexscaves:vallumraptor" => 1.1,
         "alexsmobs:banana_slug" => 0.9,
         "alexsmobs:blue_jay" => 0.9,
         "alexsmobs:capuchin_monkey" => 0.8,
         "alexsmobs:cockroach" => 0.85,
+        "alexsmobs:crimson_mosquito" => 1.2,
         "alexsmobs:crocodile" => 0.9,
         "alexsmobs:emu" => 0.85,
         "alexsmobs:endergrade" => 1.2,
@@ -593,5 +593,240 @@ pub fn java_spawn_heightmap(id: &str) -> Option<&'static str> {
         | "alexsmobs:warped_toad"
         | "dawnera:dimorphodon" => Some("MOTION_BLOCKING"),
         _ => None,
+    }
+}
+
+/// Exact 1:1 `ItemDinoArmor.getProtection()` from Dawn Era `TDEItems.class`
+/// (`BaseAnimal.setArmorEquipment` adds this to `Attributes.ARMOR` with `Operation.ADDITION`).
+pub fn java_dawnera_dino_armor_protection(id: &str) -> f64 {
+    match id {
+        "dawnera:ceratosaurus" => 8.0,
+        "dawnera:diabloceratops" => 10.0,
+        "dawnera:triceratops" | "dawnera:tyrannosaurus" => 16.0,
+        _ => 0.0,
+    }
+}
+
+/// Exact Java dynamic render scale (`LivingEntityRenderer.scale`) combining constant renderer
+/// scales with state-dependent overrides from `VallumraptorRenderer`, `CaramelCubeRenderer`,
+/// `RenderElephant`, `RenderGorilla`, `RenderGeladaMonkey`, `RenderTarantulaHawk`,
+/// `RenderAnaconda`, `RenderDevilsHolePupfish`, `RenderTriops`, and Dawn Era `BaseAnimal.getAgeScale`.
+pub fn java_dynamic_render_scale(
+    id: &str,
+    is_baby: bool,
+    age: i32,
+    alpha: f32,
+    flag: bool,
+    size: i32,
+) -> f32 {
+    let mut s = java_render_scale(id).unwrap_or(1.0);
+    match id {
+        // `VallumraptorRenderer.scale`: only `isElder()` (`flag`) gets `1.1F`.
+        "alexscaves:vallumraptor" => {
+            if flag {
+                s *= 1.1;
+            }
+        }
+        // `CaramelCubeRenderer.scale`: size 2 -> 4.0F, size 1 -> 2.0F, size 0 -> 1.0F.
+        "alexscaves:caramel_cube" => {
+            s *= match size {
+                2 => 4.0,
+                1 => 2.0,
+                _ => 1.0,
+            };
+        }
+        // `RenderElephant.scale`: `isTusked()` (`flag`) -> `1.1F`.
+        "alexsmobs:elephant" => {
+            if flag {
+                s *= 1.1;
+            }
+        }
+        // `EntityGorilla.getGorillaScale`: `isBaby() ? 0.5F : isSilverback() ? 1.3F : 1.0F`.
+        "alexsmobs:gorilla" => {
+            return if is_baby {
+                0.5
+            } else if flag {
+                1.3
+            } else {
+                1.0
+            };
+        }
+        // `EntityGeladaMonkey.getGeladaScale`: `isBaby() ? 0.5F : isLeader() ? 1.15F : 1.0F`.
+        "alexsmobs:gelada_monkey" => {
+            return if is_baby {
+                0.5
+            } else if flag {
+                1.15
+            } else {
+                1.0
+            };
+        }
+        // `RenderTarantulaHawk.scale`: adult uses `0.9F`; baby uses `MODEL_BABY`.
+        "alexsmobs:tarantula_hawk" => {
+            return if is_baby { 0.5 } else { 0.9 };
+        }
+        // `EntityAnaconda.getScale`: `isBaby() ? 0.75F : 1.0F`.
+        "alexsmobs:anaconda" => {
+            return if is_baby { 0.75 } else { 1.0 };
+        }
+        // `RenderDevilsHolePupfish.scale` & `RenderTriops.scale`: `isBaby() -> scale *= 0.65F`.
+        "alexsmobs:devils_hole_pupfish" | "alexsmobs:triops" => {
+            return if is_baby { 0.65 } else { 1.0 };
+        }
+        _ => {}
+    }
+    if is_baby {
+        if id.starts_with("dawnera:") {
+            // `TDELivingRenderer.setupScale` -> `BaseAnimal.getAgeScale`:
+            // `clamp((24000 + age + partialTick) / 24000.0, 0.5, 1.0)`.
+            let age_scale = (((24000 + age) as f32 + alpha) / 24000.0).clamp(0.5, 1.0);
+            s *= age_scale;
+        } else if id.starts_with("alexsmobs:") || id.starts_with("alexscaves:") {
+            // Citadel `AdvancedEntityModel` default baby scale (`0.5` unless overridden above).
+            s *= 0.5;
+        }
+    }
+    s
+}
+
+/// True for modded `MONSTER` entities whose Java spawn predicate checks `Mob.checkMobSpawnRules`
+/// (Nether, End, Candy Cavity, Deep Dark, or desert-storm mobs) rather than overworld darkness.
+pub fn java_monster_ignores_darkness(id: &str) -> bool {
+    matches!(
+        id,
+        "alexsmobs:bone_serpent"
+            | "alexsmobs:crimson_mosquito"
+            | "alexsmobs:dropbear"
+            | "alexsmobs:farseer"
+            | "alexsmobs:guster"
+            | "alexsmobs:mimicube"
+            | "alexsmobs:soul_vulture"
+            | "alexsmobs:straddler"
+            | "alexsmobs:void_worm"
+            | "alexsmobs:warped_mosco"
+            | "alexscaves:caniac"
+            | "alexscaves:caramel_cube"
+            | "alexscaves:deep_one"
+            | "alexscaves:deep_one_knight"
+            | "alexscaves:deep_one_mage"
+            | "alexscaves:gingerbread_man"
+            | "alexscaves:gum_worm"
+            | "alexscaves:gumbeeper"
+            | "alexscaves:licowitch"
+            | "alexscaves:mine_guardian"
+            | "ec_ad:sculkraptor"
+            | "ec_ad:sculksaur"
+            | "ec_ad:guardian_minion"
+    )
+}
+
+/// True for overworld surface passive animals whose Java `SpawnPlacements` predicate requires
+/// bright daylight (`rawBrightness > 8`, e.g. `Animal.checkAnimalSpawnRules`).
+pub fn java_requires_daylight_surface(id: &str) -> bool {
+    matches!(
+        id,
+        "alexsmobs:anteater"
+            | "alexsmobs:bald_eagle"
+            | "alexsmobs:bison"
+            | "alexsmobs:crow"
+            | "alexsmobs:elephant"
+            | "alexsmobs:emu"
+            | "alexsmobs:gazelle"
+            | "alexsmobs:gelada_monkey"
+            | "alexsmobs:gorilla"
+            | "alexsmobs:grizzly_bear"
+            | "alexsmobs:hummingbird"
+            | "alexsmobs:kangaroo"
+            | "alexsmobs:maned_wolf"
+            | "alexsmobs:moose"
+            | "alexsmobs:raccoon"
+            | "alexsmobs:rhinoceros"
+            | "alexsmobs:shoebill"
+            | "alexsmobs:tasmanian_devil"
+            | "alexsmobs:tiger"
+            | "dawnera:ceratosaurus"
+            | "dawnera:deinonychus"
+            | "dawnera:diabloceratops"
+            | "dawnera:dimorphodon"
+            | "dawnera:dodo"
+            | "dawnera:psittacosaurus"
+            | "dawnera:struthiomimus"
+            | "dawnera:torvosaurus"
+            | "dawnera:triceratops"
+            | "dawnera:tyrannosaurus"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dynamic_render_scales_match_java_renderers() {
+        assert_eq!(
+            java_dynamic_render_scale("alexscaves:vallumraptor", false, 0, 0.0, false, 0),
+            1.0
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexscaves:vallumraptor", false, 0, 0.0, true, 0),
+            1.1
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexscaves:caramel_cube", false, 0, 0.0, false, 0),
+            1.0
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexscaves:caramel_cube", false, 0, 0.0, false, 1),
+            2.0
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexscaves:caramel_cube", false, 0, 0.0, false, 2),
+            4.0
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:crimson_mosquito", false, 0, 0.0, false, 0),
+            1.2
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:tarantula_hawk", false, 0, 0.0, false, 0),
+            0.9
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:elephant", false, 0, 0.0, false, 0),
+            1.0
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:elephant", false, 0, 0.0, true, 0),
+            1.1
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:gorilla", false, 0, 0.0, true, 0),
+            1.3
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:gelada_monkey", false, 0, 0.0, true, 0),
+            1.15
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:anaconda", true, -100, 0.0, false, 0),
+            0.75
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:devils_hole_pupfish", true, -100, 0.0, false, 0),
+            0.65
+        );
+        assert_eq!(
+            java_dynamic_render_scale("alexsmobs:triops", true, -100, 0.0, false, 0),
+            0.65
+        );
+    }
+
+    #[test]
+    fn dawnera_dino_armor_protection_matches_tde_items_bytecode() {
+        assert_eq!(java_dawnera_dino_armor_protection("dawnera:ceratosaurus"), 8.0);
+        assert_eq!(java_dawnera_dino_armor_protection("dawnera:diabloceratops"), 10.0);
+        assert_eq!(java_dawnera_dino_armor_protection("dawnera:triceratops"), 16.0);
+        assert_eq!(java_dawnera_dino_armor_protection("dawnera:tyrannosaurus"), 16.0);
+        assert_eq!(java_dawnera_dino_armor_protection("dawnera:dodo"), 0.0);
     }
 }

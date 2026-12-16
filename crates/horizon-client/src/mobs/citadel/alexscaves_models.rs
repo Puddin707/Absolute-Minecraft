@@ -17223,7 +17223,11 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
         "alexscaves:caniac" => Some(("alexscaves:caniac", "alexscaves:entity/caniac")),
         "alexscaves:caramel_cube" => Some((
             "alexscaves:caramel_cube",
-            "alexscaves:entity/caramel_cube/caramel_cube_small",
+            match m.extra.size {
+                2 => "alexscaves:entity/caramel_cube/caramel_cube_large",
+                1 => "alexscaves:entity/caramel_cube/caramel_cube_medium",
+                _ => "alexscaves:entity/caramel_cube/caramel_cube_small",
+            },
         )),
         "alexscaves:chest_boat" => Some(("alexscaves:chest_boat", "alexscaves:entity/boat/chest")),
         "alexscaves:cinder_brick" => {
@@ -17434,7 +17438,31 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             Some(("alexscaves:underzealot", "alexscaves:entity/underzealot"))
         }
         "alexscaves:vallumraptor" => {
-            Some(("alexscaves:vallumraptor", "alexscaves:entity/vallumraptor"))
+            // Exact `VallumraptorRenderer.getTextureLocation`:
+            // custom name "alan" (case-insensitive) -> alan[_elder];
+            // altSkin (`m.extra.variant`): 1 -> retro[_elder], 2 -> tectonic[_elder], else base[_elder].
+            let elder = m.extra.flag;
+            let is_alan = m
+                .custom_name
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case("alan"));
+            let tex = if is_alan {
+                if elder {
+                    "alexscaves:entity/vallumraptor_alan_elder"
+                } else {
+                    "alexscaves:entity/vallumraptor_alan"
+                }
+            } else {
+                match (m.extra.variant, elder) {
+                    (1, true) => "alexscaves:entity/vallumraptor_retro_elder",
+                    (1, false) => "alexscaves:entity/vallumraptor_retro",
+                    (2, true) => "alexscaves:entity/vallumraptor_tectonic_elder",
+                    (2, false) => "alexscaves:entity/vallumraptor_tectonic",
+                    (_, true) => "alexscaves:entity/vallumraptor_elder",
+                    (_, false) => "alexscaves:entity/vallumraptor",
+                }
+            };
+            Some(("alexscaves:vallumraptor", tex))
         }
         "alexscaves:vesper" => Some(("alexscaves:vesper", "alexscaves:entity/vesper")),
         "alexscaves:watcher" => Some(("alexscaves:watcher", "alexscaves:entity/watcher")),

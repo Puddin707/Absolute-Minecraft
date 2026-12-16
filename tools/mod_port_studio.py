@@ -5586,7 +5586,10 @@ def scan_mod_paths(
             attr_bad, sound_bad, dim_bad, fire_bad, scale_bad = [], [], [], [], []
             render_rs = REPO_ROOT / "crates" / "horizon-client" / "src" / "mobs" / "render.rs"
             render_txt = render_rs.read_text("utf-8", errors="replace") if render_rs.is_file() else ""
-            scale_wired = "java_entity_facts::java_render_scale" in render_txt
+            scale_wired = (
+                "java_entity_facts::java_render_scale" in render_txt
+                or "java_entity_facts::java_dynamic_render_scale" in render_txt
+            )
             scale_section = facts_txt.split("java_render_scale", 1)[-1] if "java_render_scale" in facts_txt else ""
             for name, fact in sorted(jf.items()):
                 ef = edir / f"{name}.json"
@@ -6589,6 +6592,22 @@ def scan_mod_paths(
                                 rust_val="Khớp 100%" if not gs_iss else f"Lỗi {len(gs_iss)} mục",
                                 detail="; ".join(gs_iss[:10]),
                                 suggestion="Đối chiếu bytecode/Java source gốc và sửa `data/<ns>/horizon/{item,block}/*.json` + `mobs/citadel.rs`.",
+                            ))
+                    if ns in ("alexsmobs", "alexscaves", "dawnera", "ec_ad") and hasattr(_ari2, "audit_entity_attrs_scales_and_spawning"):
+                        ea = _ari2.audit_entity_attrs_scales_and_spawning(ns)
+                        ea_iss = ea.get("issues") or []
+                        if ea.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:entity_attrs_scales_spawn:{ns}",
+                                category="entities",
+                                status="fail" if ea_iss else "pass",
+                                title=(f"[1:1 Java] Thuộc tính Mob (`flying_speed`/`step_height`/`gravity`), Dynamic Scale, Giáp khủng long & Quy tắc Spawn ({ea.get('checked', 0)}/{ea.get('checked', 0)}) chuẩn Java"
+                                       if not ea_iss else
+                                       f"[1:1 Java] Lệch {len(ea_iss)} thuộc tính mob/scale/spawn `{ns}` so với Java!"),
+                                java_val=f"Exact Java attributes, dynamic scale, dino armor & SpawnPlacements ({ns})",
+                                rust_val="Khớp 100%" if not ea_iss else f"Lỗi {len(ea_iss)} mục",
+                                detail="; ".join(ea_iss[:10]),
+                                suggestion="Kiểm tra `entity_type/*.json`, `mobs/citadel/java_entity_facts.rs`, `mobs/spawn_rules.rs`, `mobs/ai.rs` và `mobs/armor.rs`.",
                             ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
@@ -8523,6 +8542,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_57,
             "expected": "no FakeAccessor/IGuiInputLayer/IRecipeTransferHandler/EMIPlugin + jei_addons all ok",
             "detail": f"mix={[m['mixin'] for m in bp57['mixin_map']]}, layers={bp57['render_layers']}, menus={bp57['menus']}, plugs={bp57['mod_plugins']}",
+        })
+
+        # Case 58: Wave 39 entity attrs (flying_speed/step_height/gravity), dynamic scales, dino armor & ported-mod spawn rules
+        ea58 = {ns: _ari55.audit_entity_attrs_scales_and_spawning(ns) for ns in ("alexsmobs", "alexscaves", "dawnera", "ec_ad")}
+        ok_58 = all(r["ok"] and r["checked"] >= 2 for r in ea58.values())
+        cases.append({
+            "name": "58. [Wave 39] Audit thuộc tính Mob, Dynamic Scale, Giáp khủng long & SpawnPlacements chuẩn Java",
+            "ok": ok_58,
+            "expected": "alexsmobs, alexscaves, dawnera, ec_ad all ok=True & checked>=2",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in ea58.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

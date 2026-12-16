@@ -860,6 +860,118 @@ def audit_gear_weapon_and_block_stats(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_entity_attrs_scales_and_spawning(ns: str) -> dict:
+    """Wave 39 1:1 audit: exact Java entity attributes (`flying_speed`, `step_height`, `gravity`),
+    dynamic render scales & variant textures (`VallumraptorRenderer`, `CaramelCubeRenderer`,
+    `RenderCrimsonMosquito`, `RenderElephant`, `RenderGorilla`, `RenderGeladaMonkey`,
+    `RenderTarantulaHawk`, `RenderAnaconda`), Dawn Era `ItemDinoArmor` protection & egg/roe
+    block hardness, `Parrot`/`Cat` ambient sound isolation, and ported-mod `SpawnPlacements`."""
+    issues: list[str] = []
+    checked = 0
+
+    def _load(rel: str) -> dict:
+        p = ROOT / rel
+        if not p.exists():
+            return {}
+        try:
+            return json.loads(p.read_text("utf-8", errors="ignore"))
+        except Exception:
+            return {}
+
+    ai_rs = (ROOT / "crates/horizon-client/src/mobs/ai.rs").read_text("utf-8", errors="ignore")
+    sr_rs = (ROOT / "crates/horizon-client/src/mobs/spawn_rules.rs").read_text("utf-8", errors="ignore")
+    jf_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/java_entity_facts.rs").read_text("utf-8", errors="ignore")
+    mr_rs = (ROOT / "crates/horizon-client/src/mobs/render.rs").read_text("utf-8", errors="ignore")
+
+    if ns == "alexsmobs":
+        edir = "horizon-mods/alexsmobs/data/alexsmobs/horizon/entity_type"
+        checks = [
+            ("AM flying mobs (farseer=0.5, flutter=0.8, hummingbird=7.0) use parrot template with exact flying_speed",
+             all(_load(f"{edir}/{m}.json").get("template") == "minecraft:parrot"
+                 and (_load(f"{edir}/{m}.json").get("attributes") or {}).get("minecraft:flying_speed") == fs
+                 for m, fs in (("farseer", 0.5), ("flutter", 0.8), ("hummingbird", 7.0)))),
+            ("Species::Parrot & Species::Cat ambient sounds guarded to vanilla IDs in mobs/ai.rs",
+             'Species::Parrot if m.kind.id == "minecraft:parrot"' in ai_rs
+             and 'Species::Cat if m.kind.id == "minecraft:cat"' in ai_rs),
+            ("AM dynamic render scales (crimson_mosquito 1.2, tarantula_hawk 0.9, elephant tusked 1.1, gorilla 1.3, gelada 1.15, anaconda 0.75, pupfish/triops 0.65)",
+             '"alexsmobs:crimson_mosquito" => 1.2' in jf_rs
+             and "pub fn java_dynamic_render_scale" in jf_rs
+             and "java_dynamic_render_scale(" in mr_rs),
+            ("ported_mod_spawn_predicate isolates ported mods from Species::Wolf wolves_spawnable_on lockout",
+             "fn ported_mod_spawn_predicate" in sr_rs
+             and "ported_mod_spawn_predicate(entity, s, l, reason, random, x, y, z)" in sr_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "alexscaves":
+        edir = "horizon-mods/alexscaves/data/alexscaves/horizon/entity_type"
+        ac_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/alexscaves_models.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("AC flyers (subterranodon=1.0, teletor=1.0) use parrot template with exact flying_speed",
+             all(_load(f"{edir}/{m}.json").get("template") == "minecraft:parrot"
+                 and (_load(f"{edir}/{m}.json").get("attributes") or {}).get("minecraft:flying_speed") == 1.0
+                 for m in ("subterranodon", "teletor"))),
+            ("VallumraptorRenderer 1:1: elder-only 1.1x scale + alan/retro/tectonic/elder textures",
+             '"alexscaves:vallumraptor" => 1.1' not in jf_rs
+             and '"alexscaves:entity/vallumraptor_alan_elder"' in ac_rs
+             and '"alexscaves:entity/vallumraptor_tectonic_elder"' in ac_rs),
+            ("CaramelCubeRenderer 1:1: size 0/1/2 -> 1x/2x/4x scale + small/medium/large textures",
+             '"alexscaves:entity/caramel_cube/caramel_cube_large"' in ac_rs
+             and '"alexscaves:entity/caramel_cube/caramel_cube_medium"' in ac_rs
+             and '"alexscaves:caramel_cube" => {' in jf_rs),
+            ("ported_mod_spawn_predicate handles InAcid/InPurpleSoda/InWater/underground AC mobs",
+             "JP::InAcid =>" in sr_rs and "JP::InPurpleSoda =>" in sr_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "dawnera":
+        edir = "horizon-mods/dawnera/data/dawnera/horizon/entity_type"
+        bdir = "horizon-mods/dawnera/data/dawnera/horizon/block"
+        arm_rs = (ROOT / "crates/horizon-client/src/mobs/armor.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("Dawn Era exact StepHeight & Gravity from data/dawnera/configs/mobs/*.json",
+             (_load(f"{edir}/tyrannosaurus.json").get("attributes") or {}).get("minecraft:step_height") == 2.0
+             and (_load(f"{edir}/triceratops.json").get("attributes") or {}).get("minecraft:step_height") == 1.5
+             and (_load(f"{edir}/deinonychus.json").get("attributes") or {}).get("minecraft:step_height") == 0.8
+             and (_load(f"{edir}/aegirocassis.json").get("attributes") or {}).get("minecraft:gravity") == 0.06
+             and (_load(f"{edir}/alligator_gar.json").get("attributes") or {}).get("minecraft:gravity") == 0.07),
+            ("Dawn Era exact TDEBlockFishEgg (0.5) roe & BlockSeaGrassEggs instabreak (0.0) hardness",
+             all((_load(f"{bdir}/{b}.json").get("properties") or {}).get("hardness") == 0.5
+                 for b in ("alligator_gar_roe", "diplocaulus_roe", "sabertooth_salmon_roe", "sturgeon_roe"))
+             and all((_load(f"{bdir}/{b}.json").get("properties") or {}).get("hardness") == 0.0
+                     for b in ("seagrass_eggs", "tall_seagrass_eggs"))),
+            ("Dawn Era ItemDinoArmor (8/10/16/16) wired into mobs/armor.rs damage reduction",
+             "java_dawnera_dino_armor_protection" in arm_rs
+             and "java_dawnera_dino_armor_protection" in jf_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "ec_ad":
+        edir = "horizon-mods/archies_dinosaurs/data/ec_ad/horizon/entity_type"
+        checks = [
+            ("AD large dinosaurs (lushsaur, obsidiceratops, therimoss, coralosaur) have exact step_height=1.0",
+             all((_load(f"{edir}/{m}.json").get("attributes") or {}).get("minecraft:step_height") == 1.0
+                 for m in ("lushsaur", "obsidiceratops", "therimoss", "coralosaur"))),
+            ("Species::Parrot ambient guard keeps ec_ad:chorusoatl from squawking like vanilla parrots",
+             'Species::Parrot if m.kind.id == "minecraft:parrot"' in ai_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -901,6 +1013,9 @@ def main() -> None:
     for ns in ("ec_ad", "alexsmobs", "alexscaves", "dawnera"):
         gs = audit_gear_weapon_and_block_stats(ns)
         print(f"gear_block_stats[{ns}]: ok={gs['ok']} checked={gs['checked']} issues={gs['issues']}")
+    for ns in ("alexsmobs", "alexscaves", "dawnera", "ec_ad"):
+        ea = audit_entity_attrs_scales_and_spawning(ns)
+        print(f"entity_attrs_scales_spawn[{ns}]: ok={ea['ok']} checked={ea['checked']} issues={ea['issues']}")
 
 
 if __name__ == "__main__":

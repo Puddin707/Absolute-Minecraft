@@ -6,7 +6,8 @@
     "minecraft:movement_speed": 0.25,
     "minecraft:follow_range": 32.0,
     "minecraft:attack_damage": 2.0,
-    "minecraft:knockback_resistance": 0.1
+    "minecraft:knockback_resistance": 0.1,
+    "minecraft:step_height": 0.75
   },
   "sounds": {
     "ambient": "dawnera:entity.psittacosaurus.idle",

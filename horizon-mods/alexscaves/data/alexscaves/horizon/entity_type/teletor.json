@@ -1,10 +1,11 @@
 {
-  "template": "minecraft:wolf",
+  "template": "minecraft:parrot",
   "attributes": {
     "minecraft:attack_damage": 2.0,
     "minecraft:follow_range": 32.0,
     "minecraft:max_health": 18.0,
-    "minecraft:movement_speed": 0.2
+    "minecraft:movement_speed": 0.2,
+    "minecraft:flying_speed": 1.0
   },
   "sounds": {
     "ambient": "alexscaves:teletor_idle",

@@ -5,7 +5,8 @@
     "minecraft:max_health": 10.0,
     "minecraft:movement_speed": 1.0,
     "minecraft:follow_range": 16.0,
-    "minecraft:attack_damage": 1.0
+    "minecraft:attack_damage": 1.0,
+    "minecraft:gravity": 0.06
   },
   "sounds": {
     "ambient": "none",

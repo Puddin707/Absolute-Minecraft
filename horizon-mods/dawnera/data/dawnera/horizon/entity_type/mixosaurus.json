@@ -5,7 +5,8 @@
     "minecraft:max_health": 9.0,
     "minecraft:movement_speed": 1.0,
     "minecraft:follow_range": 16.0,
-    "minecraft:attack_damage": 2.0
+    "minecraft:attack_damage": 2.0,
+    "minecraft:gravity": 0.06
   },
   "sounds": {
     "ambient": "dawnera:entity.mixosaurus.idle",

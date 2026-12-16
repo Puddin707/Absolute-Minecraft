@@ -6,7 +6,8 @@
     "minecraft:movement_speed": 0.3,
     "minecraft:follow_range": 32.0,
     "minecraft:attack_damage": 5.5,
-    "minecraft:knockback_resistance": 0.15
+    "minecraft:knockback_resistance": 0.15,
+    "minecraft:step_height": 1.0
   },
   "sounds": {
     "ambient": "dawnera:entity.struthiomimus.idle",

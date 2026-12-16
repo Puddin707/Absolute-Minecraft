@@ -2,7 +2,11 @@
   "template": "minecraft:wolf",
   "shadow_radius": 1.35,
   "passenger_attachments": [
-    [0.0, 2.25, 0.0]
+    [
+      0.0,
+      2.25,
+      0.0
+    ]
   ],
   "attributes": {
     "minecraft:max_health": 120.0,
@@ -11,7 +15,8 @@
     "minecraft:knockback_resistance": 0.9,
     "minecraft:follow_range": 48.0,
     "minecraft:attack_damage": 6.0,
-    "minecraft:attack_knockback": 1.0
+    "minecraft:attack_knockback": 1.0,
+    "minecraft:step_height": 1.0
   },
   "sounds": {
     "ambient": "ec_ad:mob.lushsaur.idle",

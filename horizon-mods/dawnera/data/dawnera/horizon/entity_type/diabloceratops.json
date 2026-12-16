@@ -8,7 +8,8 @@
     "minecraft:attack_damage": 6.0,
     "minecraft:knockback_resistance": 1.0,
     "minecraft:armor": 10.0,
-    "minecraft:attack_knockback": 1.65
+    "minecraft:attack_knockback": 1.65,
+    "minecraft:step_height": 1.0
   },
   "passenger_attachments": [
     [

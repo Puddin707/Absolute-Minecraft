@@ -2294,15 +2294,19 @@ pub(super) fn play_ambient(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>
             let kind = if hurt { "whine" } else { "pant" };
             super::finalize::variant_sound(m, kind).unwrap_or("entity.wolf.pant")
         }
-        Species::Parrot => super::parrot::ambient(m, w),
+        Species::Parrot if m.kind.id == "minecraft:parrot" => super::parrot::ambient(m, w),
         // Cat.getAmbientSound: purr in love, purreow one time in four, else ambient.
-        Species::Cat if m.extra.tame && m.extra.in_love > 0 => {
+        Species::Cat if m.kind.id == "minecraft:cat" && m.extra.tame && m.extra.in_love > 0 => {
             super::finalize::variant_sound(m, "purr").unwrap_or("entity.cat.purr")
         }
-        Species::Cat if m.extra.tame && m.random.next_int_bound(4).unwrap_or(1) == 0 => {
+        Species::Cat
+            if m.kind.id == "minecraft:cat"
+                && m.extra.tame
+                && m.random.next_int_bound(4).unwrap_or(1) == 0 =>
+        {
             super::finalize::variant_sound(m, "purreow").unwrap_or("entity.cat.purreow")
         }
-        Species::Cat if !m.extra.tame => {
+        Species::Cat if m.kind.id == "minecraft:cat" && !m.extra.tame => {
             super::finalize::variant_sound(m, "stray_ambient").unwrap_or("entity.cat.stray_ambient")
         }
         // Fox.getAmbientSound: a sleeping fox makes its sleep sound.

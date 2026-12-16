@@ -66,6 +66,13 @@ fn effective(map: Option<&EntityAttributes>, name: &str, base: f64, bonus: f64) 
 /// (nothing equipped, nothing written), the type's own armor fields and the
 /// `/attribute` armor map answer, as before.
 pub fn values(mob: &Mob) -> (f32, f32) {
+    // Dawn Era `BaseAnimal.setArmorEquipment`: wearing `ItemDinoArmor` (`extra.ints[1] > 0`)
+    // applies an additive `Attributes.ARMOR` modifier equal to `ItemDinoArmor.getProtection()`.
+    let dino_armor_bonus = if mob.extra.ints[1] > 0 {
+        super::citadel::java_entity_facts::java_dawnera_dino_armor_protection(&mob.kind.id)
+    } else {
+        0.0
+    };
     if let Some(live) = mob.extra.live.built() {
         let toughness = live.key("minecraft:armor_toughness").and_then(|key| {
             live.value(Some(key), horizon_world::attribute_map::ValueKind::Computed)
@@ -77,14 +84,23 @@ pub fn values(mob: &Mob) -> (f32, f32) {
         });
         // The computed values are already inside the catalog's bounds.
         if let (Some(armor), Some(toughness)) = (armor, toughness) {
-            return (armor.floor() as i32 as f32, toughness as f32);
+            let total = mob
+                .kind
+                .attribute_bounds
+                .sanitize(Attr::Armor, armor + dino_armor_bonus);
+            return (total.floor() as i32 as f32, toughness as f32);
         }
     }
     let map = mob.extra.armor_attributes.as_deref();
     let armor_base =
         finalize::base_value_with(mob, Attr::Armor, || Some(f64::from(mob.kind.armor)));
-    let armor = effective(map, "minecraft:armor", armor_base, 0.0)
-        .unwrap_or_else(|| mob.kind.attribute_bounds.sanitize(Attr::Armor, armor_base));
+    let armor = effective(map, "minecraft:armor", armor_base, dino_armor_bonus).unwrap_or_else(
+        || {
+            mob.kind
+                .attribute_bounds
+                .sanitize(Attr::Armor, armor_base + dino_armor_bonus)
+        },
+    );
     // Without a map, the type's own toughness: its row's value, which nothing
     // writes past the bounds.
     let toughness_base = f64::from(mob.kind.armor_toughness);
@@ -340,5 +356,26 @@ mod tests {
             big_before - big.health,
             small_before - small.health
         );
+    }
+
+    #[test]
+    fn dawnera_dino_armor_adds_exact_java_protection() {
+        for (id, base, expected_armored) in [
+            ("dawnera:ceratosaurus", 0.0_f32, 8.0_f32),
+            ("dawnera:diabloceratops", 10.0_f32, 20.0_f32),
+            ("dawnera:triceratops", 14.0_f32, 30.0_f32),
+            ("dawnera:tyrannosaurus", 10.0_f32, 26.0_f32),
+        ] {
+            let mut kind = crate::mobs::sensor_scan_tests::kind();
+            let ty = Arc::make_mut(&mut kind);
+            ty.id = id.into();
+            ty.armor = base;
+            let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+            assert_eq!(values(&mob).0, base, "{id} unarmored");
+            mob.extra.ints[1] = 1;
+            assert_eq!(values(&mob).0, expected_armored, "{id} armored");
+            mob.extra.ints[1] = 0;
+            assert_eq!(values(&mob).0, base, "{id} unequipped");
+        }
     }
 }

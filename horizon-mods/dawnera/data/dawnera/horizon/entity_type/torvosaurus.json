@@ -6,7 +6,8 @@
     "minecraft:movement_speed": 0.175,
     "minecraft:follow_range": 32.0,
     "minecraft:attack_damage": 7.0,
-    "minecraft:knockback_resistance": 1.0
+    "minecraft:knockback_resistance": 1.0,
+    "minecraft:step_height": 1.0
   },
   "passenger_attachments": [
     [

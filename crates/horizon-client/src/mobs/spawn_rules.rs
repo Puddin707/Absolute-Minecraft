@@ -346,9 +346,54 @@ pub fn check_spawn_rules<L: SpawnLevel>(
     let [x, y, z] = at;
     let vanilla = match l.mob_data().mod_spawns.get(entity) {
         Some(rule) => mod_predicate(rule, l, reason, random, x, y, z),
+        None if super::citadel::java_entity_facts::is_ported_mod_entity(entity) => {
+            ported_mod_spawn_predicate(entity, s, l, reason, random, x, y, z)
+        }
         None => placement_predicate(s, l, reason, random, x, y, z),
     };
     l.placement_check(entity, reason, at, vanilla)
+}
+
+/// Java 1:1 `SpawnPlacements` predicate for ported mod entities (`AMEntityRegistry`,
+/// `ACEntityRegistry`, `TDEEntities`, `ADEntityTypes`, `ModEntityTypes`) so aquatic, lava,
+/// acid, soda, cave, Nether, End, and nocturnal modded mobs never inherit their vanilla
+/// template's `wolves_spawnable_on && bright > 8` restriction.
+fn ported_mod_spawn_predicate<L: SpawnLevel>(
+    entity: &str,
+    s: Species,
+    l: &L,
+    reason: Reason,
+    random: &mut impl RandomSource,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> bool {
+    use super::citadel::java_entity_facts::{self as jf, JavaSpawnPlacement as JP};
+    match jf::java_spawn_placement(entity).unwrap_or(JP::OnGround) {
+        JP::InWater => fluid(l, x, y, z) == Fluid::Water,
+        JP::InLava => fluid(l, x, y, z) == Fluid::Lava,
+        JP::InAcid => name(l, x, y, z) == "alexscaves:acid",
+        JP::InPurpleSoda => name(l, x, y, z) == "alexscaves:purple_soda",
+        JP::OnLeaves => {
+            is_spawner(reason)
+                || is_valid_spawn(s, l, x, y - 1, z)
+                || tag(l, "minecraft:leaves", x, y - 1, z)
+        }
+        JP::NoRestrictions => true,
+        JP::OnGround => {
+            if jf::java_is_monster(entity) {
+                if jf::java_monster_ignores_darkness(entity) {
+                    mob_rules(s, l, reason, x, y, z)
+                } else {
+                    monster_rules(s, l, reason, random, x, y, z)
+                }
+            } else if jf::java_requires_daylight_surface(entity) {
+                mob_rules(s, l, reason, x, y, z) && (ignores_light(reason) || bright(l, x, y, z))
+            } else {
+                mob_rules(s, l, reason, x, y, z)
+            }
+        }
+    }
 }
 /// A mod type's spawn predicate (`SpawnPlacements.Data.predicate`): the ground
 /// tag, the biome tag, then the light, which draws last as vanilla's do.
@@ -1100,5 +1145,50 @@ mod mod_spawn_rule_tests {
             level.data.heightmap("ruby:undeclared"),
             "MOTION_BLOCKING_NO_LEAVES"
         );
+    }
+
+    #[test]
+    fn ported_mod_entities_use_java_spawn_predicates_not_wolf_template() {
+        let level = Flat::new(&[]);
+        // Flat has stone/valid ground at y=0 (not wolves_spawnable_on) and sky light 15 at [0,1,0],
+        // and dark at [5,2,0] (not bright).
+        // Underground/cave creatures (alexscaves:tremorsaurus) must pass on solid non-grass blocks
+        // even without wolves_spawnable_on tag!
+        let mut rng = horizon_core::random::LegacyRandom::new(42);
+        assert!(check_spawn_rules(
+            "alexscaves:tremorsaurus",
+            Species::Wolf,
+            &level,
+            Reason::Natural,
+            &mut rng,
+            [0, 1, 0],
+        ));
+        // A vanilla wolf fails when wolves_spawnable_on is absent, proving modded mobs are isolated.
+        assert!(!check_spawn_rules(
+            "minecraft:wolf",
+            Species::Wolf,
+            &level,
+            Reason::Natural,
+            &mut rng,
+            [0, 1, 0],
+        ));
+        // An aquatic modded mob on Wolf template fails on dry land (requires Fluid::Water).
+        assert!(!check_spawn_rules(
+            "alexsmobs:orca",
+            Species::Wolf,
+            &level,
+            Reason::Natural,
+            &mut rng,
+            [0, 1, 0],
+        ));
+        // A dark cave monster fails in bright light (15) but passes in darkness? Verify bright fails:
+        assert!(!check_spawn_rules(
+            "alexscaves:forsaken",
+            Species::Wolf,
+            &level,
+            Reason::Natural,
+            &mut rng,
+            [0, 1, 0],
+        ));
     }
 }

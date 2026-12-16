@@ -1,11 +1,12 @@
 {
-  "template": "minecraft:wolf",
+  "template": "minecraft:parrot",
   "shadow_radius": 0.3,
   "attributes": {
     "minecraft:max_health": 4.0,
     "minecraft:movement_speed": 0.45,
     "minecraft:attack_damage": 0.0,
-    "minecraft:follow_range": 16.0
+    "minecraft:follow_range": 16.0,
+    "minecraft:flying_speed": 7.0
   },
   "sounds": {
     "hurt": "alexsmobs:hummingbird_hurt",
