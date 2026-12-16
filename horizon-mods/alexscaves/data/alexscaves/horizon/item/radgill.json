@@ -4,6 +4,20 @@
     "minecraft:food": {
       "nutrition": 2,
       "saturation": 0.8
+    },
+    "minecraft:consumable": {
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "alexscaves:irradiated",
+              "duration": 2000,
+              "amplifier": 0
+            }
+          ]
+        }
+      ]
     }
   }
 }

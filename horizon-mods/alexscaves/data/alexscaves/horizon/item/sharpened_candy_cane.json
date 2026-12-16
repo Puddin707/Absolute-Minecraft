@@ -20,6 +20,21 @@
         "operation": "add_value",
         "slot": "mainhand"
       }
-    ]
+    ],
+    "minecraft:consumable": {
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "alexscaves:sugar_rush",
+              "duration": 200,
+              "amplifier": 0
+            }
+          ],
+          "probability": 0.01
+        }
+      ]
+    }
   }
 }

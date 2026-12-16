@@ -211,6 +211,77 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             .effects
             .add(horizon_client::effects::EffectInstance::new("speed", 60, 1));
     }
+    // 1:1 `StunnedEffect.class`: `-1.0 MULTIPLY_BASE` speed & blocks upward jumping.
+    if game.potions.effects.get("alexscaves:stunned").is_some() {
+        if let Some(p) = game.player.as_mut() {
+            p.velocity.x = 0.0;
+            p.velocity.z = 0.0;
+            if p.velocity.y > 0.0 {
+                p.velocity.y = 0.0;
+            }
+        }
+        if gt % 10 == 0 {
+            game.spawn_mob_particles(
+                horizon_client::particles::ParticleType::Crit,
+                [at[0], at[1] + 1.1, at[2]],
+                0.35,
+                3,
+            );
+        }
+    }
+    // 1:1 `BubbledEffect.class`: floats non-aquatic living entity upward inside a bubble.
+    if game.potions.effects.get("alexscaves:bubbled").is_some() {
+        if let Some(p) = game.player.as_mut() {
+            p.velocity.y = (p.velocity.y + 0.045).min(0.16);
+            p.fall_distance = 0.0;
+        }
+        if gt % 6 == 0 {
+            game.spawn_mob_particles(
+                horizon_client::particles::ParticleType::Bubble,
+                [at[0], at[1] + 0.4, at[2]],
+                0.45,
+                4,
+            );
+        }
+    }
+    // 1:1 `RageEffect.class`: attack damage bonus scales with missing HP `(1 - hp/max_hp) * 2.5 * (amp + 1)`.
+    if let Some(rage) = game.potions.effects.get("alexscaves:rage").cloned()
+        && gt % 15 == 0
+    {
+        let missing_frac = game
+            .player
+            .as_mut()
+            .map(|p| {
+                let max_hp = p.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+                (1.0 - p.health.health() / max_hp.max(1.0)).clamp(0.0, 1.0)
+            })
+            .unwrap_or(0.0);
+        let bonus_lvl = ((missing_frac * 2.5 * (rage.amplifier + 1) as f32) / 3.0)
+            .floor()
+            .clamp(0.0, 4.0) as i32;
+        if missing_frac > 0.1 {
+            game.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "strength", 40, bonus_lvl,
+                ));
+            game.spawn_mob_particles(
+                horizon_client::particles::ParticleType::Flame,
+                [at[0], at[1] + 0.6, at[2]],
+                0.35,
+                3,
+            );
+        }
+    }
+    let has_magnetizing = game.potions.effects.get("alexscaves:magnetizing").is_some();
+    if has_magnetizing && gt % 16 == 0 {
+        game.spawn_mob_particles(
+            horizon_client::particles::ParticleType::ElectricSpark,
+            [at[0], at[1] + 0.5, at[2]],
+            0.4,
+            3,
+        );
+    }
 
     // 3. Environmental blocks around player: Acid, Purple Soda, Geothermal Vents, Magnets
     let bx = ppos.x.floor() as i32;
@@ -287,8 +358,8 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         }
     }
 
-    // Nearby Scarlet (attract) / Azure (repel) Magnet physics when wearing metal armor
-    if has_metal_armor && gt % 4 == 0 {
+    // Nearby Scarlet (attract) / Azure (repel) Magnet physics when wearing metal armor OR `alexscaves:magnetizing`
+    if (has_metal_armor || has_magnetizing) && gt % 4 == 0 {
         for dx in -4..=4 {
             for dy in -2..=2 {
                 for dz in -4..=4 {

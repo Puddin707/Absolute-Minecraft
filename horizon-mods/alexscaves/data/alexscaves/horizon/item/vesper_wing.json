@@ -4,6 +4,20 @@
     "minecraft:food": {
       "nutrition": 3,
       "saturation": 1.2
+    },
+    "minecraft:consumable": {
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "minecraft:hunger",
+              "duration": 1200,
+              "amplifier": 0
+            }
+          ]
+        }
+      ]
     }
   }
 }

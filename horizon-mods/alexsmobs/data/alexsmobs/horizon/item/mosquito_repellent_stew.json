@@ -5,6 +5,20 @@
       "nutrition": 4,
       "saturation": 2.4,
       "can_always_eat": true
+    },
+    "minecraft:consumable": {
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "alexsmobs:mosquito_repellent",
+              "duration": 24000,
+              "amplifier": 0
+            }
+          ]
+        }
+      ]
     }
   },
   "max_stack_size": 1

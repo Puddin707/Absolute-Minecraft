@@ -6673,6 +6673,22 @@ def scan_mod_paths(
                                 detail="; ".join(xsu_iss[:10]),
                                 suggestion="Kiểm tra `java_entity_facts.rs::java_mod_xp_reward`, `drops.rs`, `builtin_carry_on.rs`, `builtin_waystones.rs`, `builtin_field_guide.rs` và `.desc` trong `lang/*.json`.",
                             ))
+                    if ns in ("alexsmobs", "alexscaves", "dawnera") and hasattr(_ari2, "audit_food_consume_effects_and_custom_mob_effects"):
+                        fce = _ari2.audit_food_consume_effects_and_custom_mob_effects(ns)
+                        fce_iss = fce.get("issues") or []
+                        if fce.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:food_and_custom_effects:{ns}",
+                                category="logic",
+                                status="fail" if fce_iss else "pass",
+                                title=(f"[1:1 Java] Hiệu ứng đồ ăn (on_consume_effects) & Custom MobEffect Tick ({fce.get('checked', 0)}/{fce.get('checked', 0)}) chuẩn Java"
+                                       if not fce_iss else
+                                       f"[1:1 Java] Lệch {len(fce_iss)} hiệu ứng đồ ăn / custom MobEffect `{ns}` so với Java!"),
+                                java_val=f"Exact Java FoodProperties.effect + runtime custom MobEffect ticks ({ns})",
+                                rust_val="Khớp 100%" if not fce_iss else f"Lỗi {len(fce_iss)} mục",
+                                detail="; ".join(fce_iss[:10]),
+                                suggestion="Kiểm tra `use_hand.rs::apply_consume_effect`, `minecraft:consumable.on_consume_effects` trong `horizon/item/*.json` và các hook tick trong `builtin_*.rs`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8656,6 +8672,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_62,
             "expected": "alexscaves, alexsmobs, dawnera, artifacts, carryon, waystones, fieldguide, enchdesc all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in xsu62.items()),
+        })
+
+        # Case 63: Wave 44 Food on_consume_effects (use_hand modded effects + 38 AM/AC/Dawn Era foods) & 11 custom MobEffect ticks
+        fce63 = {ns: _ari55.audit_food_consume_effects_and_custom_mob_effects(ns) for ns in ("alexsmobs", "alexscaves", "dawnera")}
+        ok_63 = all(r["ok"] and r["checked"] >= 1 for r in fce63.values())
+        cases.append({
+            "name": "63. [Wave 44] Audit Hiệu ứng Đồ ăn (on_consume_effects) & Custom MobEffect Runtime Tick chuẩn Java",
+            "ok": ok_63,
+            "expected": "alexsmobs, alexscaves, dawnera all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in fce63.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

@@ -5,6 +5,21 @@
       "nutrition": 8,
       "saturation": 8.0,
       "can_always_eat": true
+    },
+    "minecraft:consumable": {
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "minecraft:water_breathing",
+              "duration": 100,
+              "amplifier": 0
+            }
+          ],
+          "probability": 0.5
+        }
+      ]
     }
   },
   "max_stack_size": 1

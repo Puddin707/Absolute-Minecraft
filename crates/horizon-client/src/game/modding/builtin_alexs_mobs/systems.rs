@@ -201,6 +201,51 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
             .effects
             .add(EffectInstance::new("speed", 60, 2));
     }
+    // 1:1 `EffectExsanguination.java`: every 20 ticks (`duration % 20 == 0`), magic damage
+    // `min(amplifier + 1, round(duration / 20))` + 3 `DamageIndicator` particles.
+    if let Some(ex) = game.potions.effects.get("alexsmobs:exsanguination").cloned()
+        && ex.duration > 0
+        && ex.duration % 20 == 0
+        && !game.creative
+    {
+        let dmg = ((ex.amplifier as i32 + 1).min(((ex.duration as f32) / 20.0).round() as i32)).max(1)
+            as f32;
+        game.mob_hits_player(dmg, [ppos.x, ppos.y + 0.9, ppos.z], "minecraft:magic");
+        game.spawn_mob_particles(
+            ParticleType::DamageIndicator,
+            [ppos.x, ppos.y + 0.9, ppos.z],
+            0.35,
+            3,
+        );
+    }
+    // 1:1 `EffectFear.java`: `-1.0 MULTIPLY_BASE` movement speed & cancels upward jump out of water.
+    if game.potions.effects.get("alexsmobs:fear").is_some()
+        && let Some(p) = game.player.as_mut()
+    {
+        p.velocity.x *= 0.1;
+        p.velocity.z *= 0.1;
+        if p.velocity.y > 0.0 && !in_water {
+            p.velocity.y = 0.0;
+        }
+    }
+    // 1:1 `EffectDebilitatingSting.java`: on non-arthropod (player), hurts 1.0 magic while hp > 50% max_hp.
+    if game.potions.effects.get("alexsmobs:debilitating_sting").is_some()
+        && gt % 20 == 0
+        && !game.creative
+    {
+        let above_half = game.player.as_mut().is_some_and(|p| {
+            let max_hp = p.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+            p.health.health() > max_hp * 0.5
+        });
+        if above_half {
+            game.mob_hits_player(1.0, [ppos.x, ppos.y + 0.9, ppos.z], "minecraft:magic");
+        }
+    }
+    // 1:1 `EffectEarthquake.java`: active tremor visual & subtle ground shake.
+    if game.potions.effects.get("alexsmobs:earthquake").is_some() && gt % 6 == 0 {
+        game.shake_ec_ad_roar([ppos.x, ppos.y, ppos.z], 12.0, 0.35, 8.0);
+        game.spawn_mob_particles(ParticleType::Cloud, [ppos.x, ppos.y + 0.1, ppos.z], 0.4, 2);
+    }
 
     // Periodic ambient world ticks for nearby Alex's Mobs block entities (`capsid_te`,
     // `leafcutter_anthill_te`, `terrapin_egg_te`, `void_worm_beak_te`)

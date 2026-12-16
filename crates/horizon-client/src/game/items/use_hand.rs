@@ -922,23 +922,54 @@ impl Game<'_> {
                 }
                 let mut changed = false;
                 for eff in effects {
-                    let Some(def) = horizon_client::brewing::effect(&eff.id) else {
-                        continue;
-                    };
-                    if let Some(living) = mob {
-                        let effect = mod_api::ActiveEffect::new(
-                            mod_api::__private::effect_key_by_index(def.index)
-                                .expect("effects resolved at load"),
-                            eff.duration,
-                            eff.amplifier,
-                            eff.ambient,
-                            eff.show_particles,
-                            eff.show_icon,
-                        );
-                        changed |= self.living_add_effect(living, &effect);
-                    } else {
+                    if let Some(def) = horizon_client::brewing::effect(&eff.id) {
+                        if let Some(living) = mob {
+                            let effect = mod_api::ActiveEffect::new(
+                                mod_api::__private::effect_key_by_index(def.index)
+                                    .expect("effects resolved at load"),
+                                eff.duration,
+                                eff.amplifier,
+                                eff.ambient,
+                                eff.show_particles,
+                                eff.show_icon,
+                            );
+                            changed |= self.living_add_effect(living, &effect);
+                        } else {
+                            let mut instance = horizon_client::effects::EffectInstance::new(
+                                def.id,
+                                eff.duration,
+                                eff.amplifier,
+                            );
+                            instance.ambient = eff.ambient;
+                            instance.visible = eff.show_particles;
+                            instance.show_icon = eff.show_icon;
+                            changed |= self.add_player_effect(instance);
+                        }
+                    } else if mob.is_none()
+                        && eff.id.contains(':')
+                        && !eff.id.starts_with("minecraft:")
+                    {
+                        // Custom modded `MobEffect` fallback if not in static vanilla registry
+                        // (e.g. `alexsmobs:oiled`, `alexsmobs:mosquito_repellent`, `alexscaves:rage`,
+                        // `alexscaves:irradiated`, `alexscaves:stunned`, `alexscaves:sugar_rush`).
+                        static INTERNED_MOD_EFFECTS: std::sync::OnceLock<
+                            std::sync::Mutex<std::collections::HashMap<String, &'static str>>,
+                        > = std::sync::OnceLock::new();
+                        let interned: &'static str = {
+                            let map = INTERNED_MOD_EFFECTS
+                                .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+                            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(&s) = guard.get(&eff.id) {
+                                s
+                            } else {
+                                let leaked: &'static str =
+                                    Box::leak(eff.id.clone().into_boxed_str());
+                                guard.insert(eff.id.clone(), leaked);
+                                leaked
+                            }
+                        };
                         let mut instance = horizon_client::effects::EffectInstance::new(
-                            def.id,
+                            interned,
                             eff.duration,
                             eff.amplifier,
                         );

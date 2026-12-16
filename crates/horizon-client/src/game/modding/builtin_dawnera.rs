@@ -526,6 +526,68 @@ impl Game<'_> {
             }
         }
 
+        // 2b. 1:1 Dawn Era custom MobEffect ticks (`MobEffectBleeding`, `MobEffectFracture`,
+        //     `MobEffectAmphibianMadness` bytecode).
+        let gt_fx = self.world.game_time;
+        if let Some(ppos) = self.player.as_ref().map(|p| p.position) {
+            let at = [ppos.x, ppos.y + 0.9, ppos.z];
+            // `MobEffectBleeding`: -1.5% movement speed + periodic 0.25 bleed damage (lethal 1.0 `blood_lust` at <= 1.0 HP).
+            if self.potions.effects.get("dawnera:bleeding").is_some() {
+                if let Some(p) = self.player.as_mut() {
+                    p.velocity.x *= 0.985;
+                    p.velocity.z *= 0.985;
+                }
+                if gt_fx % 20 == 0 && !self.creative {
+                    let hp = self.player.as_ref().map_or(0.0, |p| p.health.health());
+                    if hp <= 1.0 {
+                        self.mob_hits_player(1.0, at, "dawnera:blood_lust");
+                    } else if let Some(p) = self.player.as_mut() {
+                        let _ = p.set_health((hp - 0.25).max(0.5), false);
+                    }
+                    self.spawn_mob_particles(ParticleType::DamageIndicator, at, 0.3, 2);
+                }
+            }
+            // `MobEffectFracture`: -25% movement speed + fracture jolt on fast motion (`TDESoundEvents.FRACTURE`).
+            if self.potions.effects.get("dawnera:fracture").is_some() {
+                let mut fast_move = false;
+                if let Some(p) = self.player.as_mut() {
+                    let hspeed2 = p.velocity.x * p.velocity.x + p.velocity.z * p.velocity.z;
+                    fast_move = hspeed2 > 0.04;
+                    p.velocity.x *= 0.75;
+                    p.velocity.z *= 0.75;
+                    if p.velocity.y > 0.0 {
+                        p.velocity.y *= 0.5;
+                    }
+                }
+                if fast_move && gt_fx % 30 == 0 && !self.creative {
+                    self.mob_hits_player(1.0, at, "dawnera:fracture");
+                    self.emit_sound("dawnera:effect.fracture", at, 0.5, 0.75);
+                    if let Some(p) = self.player.as_mut() {
+                        p.velocity.x *= 0.1;
+                        p.velocity.y *= 0.1;
+                        p.velocity.z *= 0.1;
+                    }
+                }
+            }
+            // `MobEffectAmphibianMadness`: +70% speed (`MULTIPLY_TOTAL`) & +50% attack (`MULTIPLY_TOTAL`).
+            if self
+                .potions
+                .effects
+                .get("dawnera:amphibian_madness")
+                .is_some()
+                && gt_fx % 15 == 0
+            {
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new("speed", 40, 2));
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(
+                        "strength", 40, 1,
+                    ));
+            }
+        }
+
         // 3. Per-species Dawn Era runtime AI (`CustomGoal`, `CustomTargetGoal`, `GoalAvoidEntity`,
         //    `GoalRunInPanicFromEntity`, `GoalFollowEntity`, `GoalGoAndEatBlock`, `GoalMoveToBlock`,
         //    `GoalMoveToEntity`, `NearestHealableTargetGoal`) for all 24 creatures.

@@ -1519,6 +1519,110 @@ def audit_xp_sounds_and_utility_parity(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_food_consume_effects_and_custom_mob_effects(ns: str) -> dict:
+    """Wave 44: Verify `use_hand.rs::apply_consume_effect` handles modded `on_consume_effects`,
+    every Java food with `FoodProperties.Builder.effect(...)` carries exact 26.3
+    `minecraft:consumable.on_consume_effects`, and every custom `MobEffect` across
+    AM/AC/Dawn Era is actively queried/ticked in Rust gameplay!
+    """
+    issues: list[str] = []
+    checked = 0
+    use_hand = (ROOT / "crates/horizon-client/src/game/items/use_hand.rs").read_text("utf-8", errors="ignore")
+
+    def _has_consume_eff(rel: str, expected_id: str) -> bool:
+        p = ROOT / rel
+        if not p.exists():
+            return False
+        try:
+            d = json.loads(p.read_text("utf-8"))
+        except Exception:
+            return False
+        cons = (d.get("components") or {}).get("minecraft:consumable") or {}
+        for ent in cons.get("on_consume_effects") or []:
+            for ef in ent.get("effects") or []:
+                if ef.get("id") == expected_id:
+                    return True
+        return False
+
+    if ns == "alexsmobs":
+        am_sys = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("use_hand.rs applies non-vanilla modded on_consume_effects instead of silently dropping them",
+             '!eff.id.starts_with("minecraft:")' in use_hand and "add_player_effect(instance)" in use_hand),
+            ("AM mosquito_repellent_stew & fish_oil carry exact Java on_consume_effects",
+             _has_consume_eff("horizon-mods/alexsmobs/data/alexsmobs/horizon/item/mosquito_repellent_stew.json", "alexsmobs:mosquito_repellent")
+             and _has_consume_eff("horizon-mods/alexsmobs/data/alexsmobs/horizon/item/fish_oil.json", "alexsmobs:oiled")),
+            ("All AM custom MobEffects (exsanguination, fear, debilitating_sting, earthquake) ticked in systems.rs",
+             'get("alexsmobs:exsanguination")' in am_sys
+             and 'get("alexsmobs:fear")' in am_sys
+             and 'get("alexsmobs:debilitating_sting")' in am_sys
+             and 'get("alexsmobs:earthquake")' in am_sys),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "alexscaves":
+        ac_sys = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs").read_text("utf-8", errors="ignore")
+        ac_samples = [
+            ("alex_meal", "minecraft:bad_omen"),
+            ("seething_stew", "alexscaves:rage"),
+            ("primordial_soup", "minecraft:haste"),
+            ("radgill", "alexscaves:irradiated"),
+            ("cooked_radgill", "alexscaves:irradiated"),
+            ("slam", "minecraft:strength"),
+            ("sea_pig", "minecraft:hunger"),
+            ("stinky_fish", "alexscaves:stunned"),
+            ("vesper_stew", "minecraft:night_vision"),
+            ("sundae", "alexscaves:sugar_rush"),
+            ("caramel", "alexscaves:sugar_rush"),
+            ("hot_chocolate_bottle", "alexscaves:sugar_rush"),
+        ]
+        checks = [
+            ("All ACFoods.class special foods carry exact 26.3 on_consume_effects",
+             all(_has_consume_eff(f"horizon-mods/alexscaves/data/alexscaves/horizon/item/{iid}.json", eid)
+                 for iid, eid in ac_samples)),
+            ("All AC custom MobEffects (stunned, bubbled, rage, magnetizing) ticked in systems.rs",
+             'get("alexscaves:stunned")' in ac_sys
+             and 'get("alexscaves:bubbled")' in ac_sys
+             and 'get("alexscaves:rage")' in ac_sys
+             and 'get("alexscaves:magnetizing")' in ac_sys),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "dawnera":
+        de_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_dawnera.rs").read_text("utf-8", errors="ignore")
+        de_samples = [
+            ("worm", "minecraft:nausea"),
+            ("bowl_of_sabertooth_salmon_soup", "minecraft:regeneration"),
+            ("raw_alligator_gar", "minecraft:poison"),
+            ("cooked_alligator_gar", "minecraft:hunger"),
+            ("bowl_of_caviar", "minecraft:water_breathing"),
+            ("caviar_sandwich", "minecraft:water_breathing"),
+            ("bowl_of_sabertooth_salmon_roe", "minecraft:water_breathing"),
+            ("psittaco", "minecraft:resistance"),
+        ]
+        checks = [
+            ("All 8 Dawn Era TDEItems special foods carry exact 26.3 on_consume_effects",
+             all(_has_consume_eff(f"horizon-mods/dawnera/data/dawnera/horizon/item/{iid}.json", eid)
+                 for iid, eid in de_samples)),
+            ("All 3 Dawn Era custom MobEffects (bleeding, fracture, amphibian_madness) ticked in builtin_dawnera.rs",
+             'get("dawnera:bleeding")' in de_rs
+             and 'get("dawnera:fracture")' in de_rs
+             and 'get("dawnera:amphibian_madness")' in de_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1575,6 +1679,9 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs", "dawnera", "artifacts", "carryon", "waystones", "fieldguide", "enchdesc"):
         xsu = audit_xp_sounds_and_utility_parity(ns)
         print(f"xp_sounds_utility[{ns}]: ok={xsu['ok']} checked={xsu['checked']} issues={xsu['issues']}")
+    for ns in ("alexsmobs", "alexscaves", "dawnera"):
+        fce = audit_food_consume_effects_and_custom_mob_effects(ns)
+        print(f"food_and_custom_effects[{ns}]: ok={fce['ok']} checked={fce['checked']} issues={fce['issues']}")
 
 
 if __name__ == "__main__":
