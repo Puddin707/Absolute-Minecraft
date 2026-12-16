@@ -187,12 +187,74 @@ def audit_template_isolation() -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
 
 
+def audit_interactive_items(ns: str) -> dict[str, Any]:
+    """Verify every interactive custom Java item (`use`/`useOn`/`finishUsingItem`) is wired in Rust."""
+    if ns not in ("alexscaves", "alexsmobs"):
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    if ns == "alexscaves":
+        rust_blob = "\n".join(
+            p.read_text("utf-8", errors="ignore")
+            for p in (ROOT / "crates/horizon-client/src/game/modding").rglob("*alexscaves*.rs")
+        )
+        rust_blob += "\n" + (ROOT / "crates/horizon-client/src/game/items/consume.rs").read_text("utf-8", errors="ignore")
+        required = [
+            "alexscaves:cave_book", "alexscaves:cave_map", "alexscaves:raygun", "alexscaves:shotgum",
+            "alexscaves:candy_cane_hook", "alexscaves:purple_soda_bottle_rocket", "alexscaves:primitive_club",
+            "alexscaves:extinction_spear", "alexscaves:frostmint_spear", "alexscaves:limestone_spear",
+            "alexscaves:ortholance", "alexscaves:dreadbow", "alexscaves:sea_staff", "alexscaves:sugar_staff",
+            "alexscaves:desolate_dagger", "alexscaves:galena_gauntlet", "alexscaves:magic_conch",
+            "alexscaves:totem_of_possession", "alexscaves:remote_detonator", "alexscaves:depth_charge",
+            "alexscaves:resistor_shield", "alexscaves:holocoder", "alexscaves:gazing_pearl",
+            "alexscaves:moth_dust", "alexscaves:occult_gem", "alexscaves:quarry_smasher",
+            "alexscaves:radiant_essence", "alexscaves:sack_of_sating", "alexscaves:sundrop",
+            "alexscaves:pewen_boat", "alexscaves:thornwood_boat", "alexscaves:cinder_brick",
+            "alexscaves:darkened_apple", "alexscaves:spelunkie", "alexscaves:slam", "alexscaves:green_soylent",
+            "alexscaves:serene_salad", "alexscaves:hot_chocolate_bottle", "alexscaves:jelly_bean",
+            "alexscaves:acid_bucket", "alexscaves:purple_soda_bucket", "alexscaves:submarine",
+        ]
+        for iid in required:
+            if f'"{iid}"' not in rust_blob:
+                issues.append(f"unwired interactive item `{iid}`")
+        return {"ok": len(issues) == 0, "checked": len(required), "issues": issues}
+
+    # Alex's Mobs: dynamically check all Java Item*.java with use/useOn/hurtEnemy/releaseUsing/finishUsingItem
+    am_dir = ROOT / ".local/alexsmobs-java/src/main/java/com/github/alexthe666/alexsmobs/item"
+    am_reg = am_dir / "AMItemRegistry.java"
+    if not am_reg.exists():
+        return {"ok": True, "checked": 0, "issues": []}
+    rust_blob = "\n".join(
+        p.read_text("utf-8", errors="ignore")
+        for p in (ROOT / "crates/horizon-client/src/game/modding").rglob("*alexs_mobs*.rs")
+    )
+    rust_blob += "\n" + (ROOT / "crates/horizon-client/src/game/blocks/stations.rs").read_text("utf-8", errors="ignore")
+    reg_txt = am_reg.read_text("utf-8", errors="ignore")
+    cls_to_ids: dict[str, list[str]] = {}
+    for m in re.finditer(r'DEF_REG\.register\("([^"]+)",\s*\(\)\s*->\s*new\s+([A-Za-z0-9_]+)', reg_txt):
+        cls_to_ids.setdefault(m.group(2), []).append(m.group(1))
+    checked = 0
+    for jf in sorted(am_dir.glob("Item*.java")):
+        t = jf.read_text("utf-8", errors="ignore")
+        if not any(h in t for h in ("use(", "useOn(", "hurtEnemy(", "releaseUsing(", "interactLivingEntity(", "finishUsingItem(")):
+            continue
+        for iid in cls_to_ids.get(jf.stem, []):
+            if iid == "tarantula_hawk_elytra":  # vanilla equippable elytra use()
+                continue
+            checked += 1
+            if f'"alexsmobs:{iid}"' not in rust_blob:
+                issues.append(f"unwired AM interactive item `alexsmobs:{iid}` ({jf.stem})")
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
     for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad"):
         ml = audit_mob_layers(ns)
         print(f"mob_layers[{ns}]: ok={ml['ok']} checked={ml['checked']} issues={ml['issues']}")
+    for ns in ("alexscaves", "alexsmobs"):
+        ii = audit_interactive_items(ns)
+        print(f"interactive_items[{ns}]: ok={ii['ok']} checked={ii['checked']} issues={ii['issues']}")
 
 
 if __name__ == "__main__":

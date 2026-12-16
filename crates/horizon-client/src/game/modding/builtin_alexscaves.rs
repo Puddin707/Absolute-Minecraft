@@ -50,6 +50,8 @@ pub(crate) struct AlexsCavesState {
     pub spelunkery_ui: Option<SpelunkeryTableUi>,
     pub hologram_index: usize,
     pub beholder_biome_index: usize,
+    pub bound_beholder: Option<[i32; 3]>,
+    pub sack_hunger: i32,
 }
 
 pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
@@ -1059,21 +1061,22 @@ impl Game<'_> {
         }
 
         let bucket_mob = match item_id {
-            "alexscaves:lanternfish_bucket" => Some("alexscaves:lanternfish"),
-            "alexscaves:radgill_bucket" => Some("alexscaves:radgill"),
-            "alexscaves:sweetish_fish_red_bucket"
-            | "alexscaves:sweetish_fish_blue_bucket"
-            | "alexscaves:sweetish_fish_green_bucket"
-            | "alexscaves:sweetish_fish_pink_bucket"
-            | "alexscaves:sweetish_fish_yellow_bucket" => Some("alexscaves:sweetish_fish"),
-            "alexscaves:tripodfish_bucket" => Some("alexscaves:tripodfish"),
-            "alexscaves:trilocaris_bucket" => Some("alexscaves:trilocaris"),
-            "alexscaves:sea_pig_bucket" => Some("alexscaves:sea_pig"),
-            "alexscaves:gossamer_worm_bucket" => Some("alexscaves:gossamer_worm"),
-            "alexscaves:submarine" => Some("alexscaves:submarine"),
+            "alexscaves:lanternfish_bucket" => Some(("alexscaves:lanternfish", None, true)),
+            "alexscaves:radgill_bucket" => Some(("alexscaves:radgill", None, true)),
+            "alexscaves:sweetish_fish_red_bucket" => Some(("alexscaves:sweetish_fish", Some(0), true)),
+            "alexscaves:sweetish_fish_green_bucket" => Some(("alexscaves:sweetish_fish", Some(1), true)),
+            "alexscaves:sweetish_fish_yellow_bucket" => Some(("alexscaves:sweetish_fish", Some(2), true)),
+            "alexscaves:sweetish_fish_blue_bucket" => Some(("alexscaves:sweetish_fish", Some(3), true)),
+            "alexscaves:sweetish_fish_pink_bucket" => Some(("alexscaves:sweetish_fish", Some(4), true)),
+            "alexscaves:tripodfish_bucket" => Some(("alexscaves:tripodfish", None, true)),
+            "alexscaves:trilocaris_bucket" => Some(("alexscaves:trilocaris", None, true)),
+            "alexscaves:sea_pig_bucket" => Some(("alexscaves:sea_pig", None, true)),
+            "alexscaves:gossamer_worm_bucket" => Some(("alexscaves:gossamer_worm", None, true)),
+            "alexscaves:submarine" => Some(("alexscaves:submarine", None, false)),
+            "alexscaves:quarry_smasher" => Some(("alexscaves:quarry_smasher", None, false)),
             _ => None,
         };
-        if let Some(mob_id) = bucket_mob {
+        if let Some((mob_id, variant_opt, is_bucket)) = bucket_mob {
             let Some(hit) = block_hit else {
                 return false;
             };
@@ -1082,19 +1085,64 @@ impl Game<'_> {
             }
             let sp = hit.beside();
             let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.05, sp[2] as f64 + 0.5);
+            if is_bucket
+                && let Some(water) = self.pack.assets.registry.default_state("minecraft:water")
+            {
+                self.with_level(|b, level, ticks| {
+                    b.set_block(
+                        level,
+                        ticks,
+                        horizon_core::position::BlockPos::new(sp[0], sp[1], sp[2]),
+                        water,
+                        3,
+                    );
+                });
+            }
             if self.spawn_alexs_mob_at(mob_id, pos, false) {
+                if let Some(var) = variant_opt
+                    && let Some(m) = self.mobs.last_mut()
+                {
+                    m.extra.variant = var;
+                }
                 self.emit_sound(
-                    "minecraft:item.bucket.empty_fish",
+                    if is_bucket {
+                        "minecraft:item.bucket.empty_fish"
+                    } else {
+                        "minecraft:block.metal.place"
+                    },
                     [pos.x, pos.y, pos.z],
                     0.9,
                     1.0,
                 );
                 if !self.creative {
                     self.consume_held();
+                    if is_bucket
+                        && let Some(rest) =
+                            self.add_stack_to_inventory(ItemStack::new("minecraft:bucket", 1))
+                    {
+                        self.spawn_item(
+                            rest,
+                            [pos.x, pos.y + 0.3, pos.z],
+                            [0.0, 0.2, 0.0],
+                            10,
+                        );
+                    }
                 }
                 self.swing_arm();
             }
             return true;
+        }
+        // CaveBoatItem (`pewen_boat`, `pewen_chest_boat`, `thornwood_boat`, `thornwood_chest_boat`)
+        let cave_boat = match item_id {
+            "alexscaves:pewen_boat" => Some("minecraft:spruce_boat"),
+            "alexscaves:pewen_chest_boat" => Some("minecraft:spruce_chest_boat"),
+            "alexscaves:thornwood_boat" => Some("minecraft:dark_oak_boat"),
+            "alexscaves:thornwood_chest_boat" => Some("minecraft:dark_oak_chest_boat"),
+            _ => None,
+        };
+        if let Some(vanilla_boat) = cave_boat {
+            let proxy = ItemStack::new(vanilla_boat, 1);
+            return self.place_boat(&proxy);
         }
 
         let Some(eye) = self.eye_position() else {
@@ -1941,12 +1989,28 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexscaves:ink_bomb" | "alexscaves:glowing_ink_bomb" | "alexscaves:gumball" => {
+            "alexscaves:ink_bomb"
+            | "alexscaves:glowing_ink_bomb"
+            | "alexscaves:gumball"
+            | "alexscaves:cinder_brick"
+            | "alexscaves:vanilla_ice_cream_scoop"
+            | "alexscaves:chocolate_ice_cream_scoop"
+            | "alexscaves:sweetberry_ice_cream_scoop" => {
                 self.alexscaves.item_cooldown = 12;
+                let (dmg, ptype, burn) = match item_id {
+                    "alexscaves:cinder_brick" => (4.0, ParticleType::Flame, true),
+                    "alexscaves:vanilla_ice_cream_scoop"
+                    | "alexscaves:chocolate_ice_cream_scoop"
+                    | "alexscaves:sweetberry_ice_cream_scoop" => (2.0, ParticleType::Snowflake, false),
+                    _ => (5.0, ParticleType::Smoke, false),
+                };
                 let at = if let Some((idx, _)) = raycast_mob(&self.mobs, 18.0, 0.6) {
                     let mp = self.mobs[idx].position;
                     let source = self.attack_source(eye);
-                    let _ = self.hurt_by_player(idx, 5.0, source);
+                    let _ = self.hurt_by_player(idx, dmg, source);
+                    if burn && let Some(m) = self.mobs.get_mut(idx) {
+                        m.fire_ticks = m.fire_ticks.max(60);
+                    }
                     [mp.x, mp.y + 0.8, mp.z]
                 } else {
                     [
@@ -1955,13 +2019,151 @@ impl Game<'_> {
                         eye[2] + dir[2] * 10.0,
                     ]
                 };
-                self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 14);
+                self.spawn_mob_particles(ptype, at, 0.5, 14);
                 self.emit_sound("minecraft:entity.snowball.throw", eye, 0.9, 1.0);
                 if !self.creative {
                     self.consume_held();
                 }
                 self.swing_arm();
                 true
+            }
+            "alexscaves:moth_dust" => {
+                // `MothDustItem.releaseUsing`: 5-block moth dust cloud luring & calming Gloomoths
+                self.alexscaves.item_cooldown = 12;
+                let cloud = [
+                    eye[0] + dir[0] * 5.0,
+                    eye[1] + dir[1] * 5.0,
+                    eye[2] + dir[2] * 5.0,
+                ];
+                for m in &mut self.mobs {
+                    if m.kind.id == "alexscaves:gloomoth" && m.alive() && !m.removed {
+                        let d2 = (m.position.x - cloud[0]).powi(2)
+                            + (m.position.y - cloud[1]).powi(2)
+                            + (m.position.z - cloud[2]).powi(2);
+                        if d2 <= 256.0 {
+                            m.ai.target = None;
+                            m.extra.point = Some(cloud);
+                        }
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Glow, cloud, 1.2, 20);
+                self.emit_sound("minecraft:entity.snowball.throw", eye, 0.7, 1.3);
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.swing_arm();
+                true
+            }
+            "alexscaves:occult_gem" => {
+                // `OccultGemItem`: bind to `alexscaves:beholder` block or scry remotely
+                self.alexscaves.item_cooldown = 16;
+                if let Some(hit) = block_hit {
+                    let b = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+                    let bname = self.res.facts().get(b).name.clone();
+                    if &*bname == "alexscaves:beholder" {
+                        self.alexscaves.bound_beholder = Some(hit.pos);
+                        let at = [
+                            hit.pos[0] as f64 + 0.5,
+                            hit.pos[1] as f64 + 0.5,
+                            hit.pos[2] as f64 + 0.5,
+                        ];
+                        self.spawn_mob_particles(ParticleType::Enchant, at, 0.6, 18);
+                        self.emit_sound("minecraft:item.lodestone_compass.lock", at, 1.0, 1.0);
+                        self.swing_arm();
+                        return true;
+                    }
+                }
+                if let Some(bp) = self.alexscaves.bound_beholder {
+                    let dx = bp[0] as f64 + 0.5 - eye[0];
+                    let dz = bp[2] as f64 + 0.5 - eye[2];
+                    let dist = (dx * dx + dz * dz).sqrt();
+                    self.spawn_mob_particles(ParticleType::Witch, eye, 0.6, 16);
+                    self.emit_sound("minecraft:block.beacon.activate", eye, 0.85, 1.25);
+                    if dist >= 1000.0 {
+                        self.award_stat("custom", "alexscaves:beholder_far_away", 1);
+                    }
+                    self.swing_arm();
+                    return true;
+                }
+                false
+            }
+            "alexscaves:radiant_essence" => {
+                // `RadiantEssenceItem`: dispels darkness/blindness and sears Forsaken/Underzealot/Vesper/Watcher
+                self.alexscaves.item_cooldown = 18;
+                self.potions
+                    .effects
+                    .list
+                    .retain(|e| e.id != "blindness" && e.id != "darkness");
+                let mut targets = Vec::new();
+                for (i, m) in self.mobs.iter().enumerate() {
+                    if !m.alive() || m.removed {
+                        continue;
+                    }
+                    if matches!(
+                        m.kind.id.as_str(),
+                        "alexscaves:forsaken"
+                            | "alexscaves:underzealot"
+                            | "alexscaves:vesper"
+                            | "alexscaves:watcher"
+                    ) {
+                        let d2 = (m.position.x - eye[0]).powi(2)
+                            + (m.position.y - eye[1]).powi(2)
+                            + (m.position.z - eye[2]).powi(2);
+                        if d2 <= 36.0 {
+                            targets.push(i);
+                        }
+                    }
+                }
+                let src = self.attack_source(eye);
+                for idx in targets {
+                    let _ = self.hurt_by_player(idx, 6.0, src);
+                }
+                self.spawn_mob_particles(ParticleType::Glow, eye, 1.2, 24);
+                self.emit_sound("minecraft:block.amethyst_block.chime", eye, 1.0, 1.25);
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.swing_arm();
+                true
+            }
+            "alexscaves:sack_of_sating" => {
+                // `SackOfSatingItem`: absorbs edible inventory food into `sack_hunger` and feeds player
+                self.alexscaves.item_cooldown = 10;
+                if self.alexscaves.sack_hunger < 100 {
+                    let items = self.res.items().clone();
+                    for slot in &mut self.inventory {
+                        let Some(st) = slot.as_mut() else { continue };
+                        if st.item.as_ref() == "alexscaves:sack_of_sating" || st.count == 0 {
+                            continue;
+                        }
+                        if let Some((nut, _)) =
+                            items.get(&st.item).and_then(|info| info.food)
+                            && nut > 0
+                        {
+                            self.alexscaves.sack_hunger += nut as i32;
+                            if st.count <= 1 {
+                                *slot = None;
+                            } else {
+                                st.count -= 1;
+                            }
+                            break;
+                        }
+                    }
+                }
+                if let Some(p) = self.player.as_mut()
+                    && p.health.food.food < 20
+                    && self.alexscaves.sack_hunger > 0
+                {
+                    let need = (20 - p.health.food.food).min(self.alexscaves.sack_hunger);
+                    self.alexscaves.sack_hunger -= need;
+                    p.health.food.food = (p.health.food.food + need).clamp(0, 20);
+                    p.health.food.saturation =
+                        (p.health.food.saturation + need as f32 * 0.6).clamp(0.0, p.health.food.food as f32);
+                    self.emit_sound("minecraft:entity.generic.eat", eye, 0.7, 1.0);
+                    self.swing_arm();
+                    return true;
+                }
+                false
             }
             "alexscaves:sundrop" => {
                 // `SundropRainbowMessage`: emits a glowing rainbow arc & heals nearby tamed allies
@@ -1995,6 +2197,70 @@ impl Game<'_> {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// 1:1 `finishUsingItem` hooks for Alex's Caves custom foods & drinks:
+    /// - `DarkenedAppleItem`: extends `alexscaves:darkness_incarnate` by +600 ticks
+    /// - `RadiationRemovingFoodItem` (`spelunkie`, `slam`, `green_soylent`): heals `ceil(nutrition * 1.5 + 1)` while irradiated
+    /// - `PrehistoricMixtureItem` (`serene_salad`): cures `alexscaves:stunned`
+    /// - `HotChocolateBottleItem`: resets `minecraft:time_since_rest` (insomnia cure)
+    /// - `JellyBeanItem`: grants a short random candy buff (`speed`/`jump_boost`/`regeneration`/`sugar_rush`/`haste`/`night_vision`)
+    pub(crate) fn on_alexscaves_item_consumed(&mut self, nutrition: i32, item_id: &str) {
+        if !item_id.starts_with("alexscaves:") {
+            return;
+        }
+        match item_id {
+            "alexscaves:darkened_apple" => {
+                if let Some(existing) = self.potions.effects.get("alexscaves:darkness_incarnate") {
+                    let dur = existing.duration.saturating_add(600);
+                    let amp = existing.amplifier;
+                    self.potions
+                        .effects
+                        .add(horizon_client::effects::EffectInstance::new(
+                            "alexscaves:darkness_incarnate",
+                            dur,
+                            amp,
+                        ));
+                }
+            }
+            "alexscaves:spelunkie" | "alexscaves:slam" | "alexscaves:green_soylent" => {
+                if self.potions.effects.get("alexscaves:irradiated").is_some()
+                    && let Some(p) = self.player.as_mut()
+                {
+                    let heal = (f64::from(nutrition) * 1.5 + 1.0).ceil() as f32;
+                    let max_hp = 20.0_f32.max(p.health.health());
+                    let next_hp = (p.health.health() + heal).min(max_hp);
+                    let _ = p.set_health(next_hp, false);
+                }
+            }
+            "alexscaves:serene_salad" => {
+                self.potions
+                    .effects
+                    .list
+                    .retain(|e| e.id != "alexscaves:stunned");
+            }
+            "alexscaves:hot_chocolate_bottle" => {
+                self.stats.reset("custom", "minecraft:time_since_rest");
+            }
+            "alexscaves:jelly_bean" => {
+                let pool = [
+                    "speed",
+                    "jump_boost",
+                    "regeneration",
+                    "alexscaves:sugar_rush",
+                    "haste",
+                    "night_vision",
+                ];
+                let idx = (self.world.random.next_int_bound(pool.len() as i32).unwrap_or(0) as usize)
+                    % pool.len();
+                self.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(
+                        pool[idx], 200, 0,
+                    ));
+            }
+            _ => {}
         }
     }
 

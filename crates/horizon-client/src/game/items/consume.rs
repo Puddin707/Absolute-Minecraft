@@ -87,6 +87,7 @@ impl Game<'_> {
                 .play("minecraft:entity.player.burp", self.feet(), 0.5, pitch);
             self.on_artifacts_food_consumed(nutrition as i32, &stack.item);
             self.on_field_guide_item_consumed(&stack.item);
+            self.on_alexscaves_item_consumed(nutrition as i32, &stack.item);
         }
         // SuspiciousStewEffects.onConsume, a ConsumableListener: each entry is
         // added as a `MobEffectInstance(effect, duration)` (amplifier 0).

@@ -4,6 +4,15 @@
     "minecraft:food": {
       "nutrition": 2,
       "saturation": 0.4
+    },
+    "minecraft:use_remainder": {
+      "id": "minecraft:glass_bottle",
+      "count": 1
+    },
+    "minecraft:consumable": {
+      "animation": "drink",
+      "sound": "minecraft:entity.generic.drink",
+      "has_consume_particles": false
     }
   },
   "max_stack_size": 16

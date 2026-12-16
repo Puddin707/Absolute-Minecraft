@@ -4,6 +4,10 @@
     "minecraft:food": {
       "nutrition": 5,
       "saturation": 3.5
+    },
+    "minecraft:use_remainder": {
+      "id": "minecraft:bowl",
+      "count": 1
     }
   },
   "max_stack_size": 1

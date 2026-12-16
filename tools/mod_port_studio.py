@@ -6295,6 +6295,21 @@ def scan_mod_paths(
                         detail="; ".join(ti_iss[:10]),
                         suggestion="Chặn `m.kind.id.starts_with(\"minecraft:\")` trong `crates/horizon-client/src/mobs/ai.rs`.",
                     ))
+                    if ns in ("alexscaves", "alexsmobs"):
+                        ii = _ari.audit_interactive_items(ns)
+                        ii_iss = ii.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:interactive_items:{ns}",
+                            category="behaviors",
+                            status="fail" if ii_iss else "pass",
+                            title=(f"[1:1 Java] Toàn bộ {ii.get('checked', 0)} vật phẩm tương tác / đồ ăn / vũ khí đặc thù `{ns}` đã nối handler thật trong Rust"
+                                   if not ii_iss else
+                                   f"[1:1 Java] Còn {len(ii_iss)} vật phẩm tương tác `{ns}` chưa nối handler trong Rust!"),
+                            java_val=f"{ii.get('checked', 0)} custom interactive items ({ns})",
+                            rust_val="Đã nối 100%" if not ii_iss else f"Thiếu {len(ii_iss)} vật phẩm",
+                            detail="; ".join(ii_iss[:10]),
+                            suggestion="Nối handler trong `builtin_alexscaves.rs` / `builtin_alexs_mobs/` và `consume.rs`.",
+                        ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
