@@ -1505,7 +1505,8 @@ impl Game<'_> {
             }
         }
         if item_id == "dawnera:bone_whistle" && self.dawnera.whistle_cooldown == 0 {
-            self.dawnera.whistle_cooldown = 18;
+            // 1:1 `ItemBoneWhistle.use`: 60-tick cooldown (`getCooldowns().addCooldown(this, 60)`).
+            self.dawnera.whistle_cooldown = 60;
             // Cycle real whistle orders: 0=Follow, 1=Stay/Sit, 2=Wander
             self.dawnera.radial_menu.selected_command =
                 (self.dawnera.radial_menu.selected_command + 1) % 3;

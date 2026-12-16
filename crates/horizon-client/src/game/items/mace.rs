@@ -386,6 +386,9 @@ impl Game<'_> {
             crate::game::builtin_alexs_mobs::systems::alexsmobs_on_player_attack_mob(
                 self, index, amount,
             );
+            // 1:1 Alex's Caves `PrimitiveClubItem.hurtEnemy` & `DesolateDaggerItem.hurtEnemy`:
+            // Primitive Club 80% Stunned (150..299t) + Dazing Sweep; Desolate Dagger spectral stab(s).
+            self.alexscaves_on_player_attack_mob(index);
             if self.mobs[index].health != old_health {
                 self.mob_damage_event(self.mobs[index].id);
             }

@@ -589,10 +589,14 @@ impl Game<'_> {
                 true
             }
             "alexsmobs:hemolymph_blaster" | "alexsmobs:stink_ray" | "alexsmobs:pocket_sand" => {
-                let (range, dmg_amt, particle, snd) = match item {
-                    "alexsmobs:hemolymph_blaster" => (22.0, 7.0, ParticleType::DamageIndicator, "alexsmobs:mosquito_die"),
-                    "alexsmobs:stink_ray" => (10.0, 4.0, ParticleType::Smoke, "alexsmobs:stink_ray"),
-                    _ => (7.0, 2.0, ParticleType::Cloud, "alexsmobs:guster_idle"),
+                // 1:1 Java:
+                // - `EntityHemolymph` + `ItemHemolymphBlaster`: 7.0 dmg, 20t cooldown
+                // - `EntityFart` + `ItemStinkRay`: 0.0 dmg, Nausea 300t (15s), knockback
+                // - `EntitySandShot` + `ItemPocketSand`: 2.5 dmg, Blindness 100t (5s), 2t cooldown
+                let (range, dmg_amt, cd, particle, snd) = match item {
+                    "alexsmobs:hemolymph_blaster" => (22.0, 7.0_f32, 20u32, ParticleType::DamageIndicator, "alexsmobs:mosquito_die"),
+                    "alexsmobs:stink_ray" => (10.0, 0.0_f32, 10u32, ParticleType::Smoke, "alexsmobs:stink_ray"),
+                    _ => (7.0, 2.5_f32, 2u32, ParticleType::Cloud, "alexsmobs:guster_idle"),
                 };
                 for step in 1..=((range as i32).min(12)) {
                     let t = f64::from(step) * (range / 12.0);
@@ -605,12 +609,19 @@ impl Game<'_> {
                 }
                 if let Some((idx, _)) = raycast_mob(&self.mobs, range, 0.6) {
                     let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 0.8, self.mobs[idx].position.z];
-                    let source = self.attack_source(eye);
-                    let _ = self.hurt_by_player(idx, dmg_amt, source);
+                    if dmg_amt > 0.0 {
+                        let source = self.attack_source(eye);
+                        let _ = self.hurt_by_player(idx, dmg_amt, source);
+                    }
                     if let Some(m) = self.mobs.get_mut(idx) {
                         m.velocity.x += dir[0] * 0.45;
                         m.velocity.y += 0.22;
                         m.velocity.z += dir[2] * 0.45;
+                        if item == "alexsmobs:pocket_sand" {
+                            m.add_effect("blindness", 100, 0);
+                        } else if item == "alexsmobs:stink_ray" {
+                            m.add_effect("nausea", 300, 0);
+                        }
                     }
                     self.spawn_mob_particles(particle, at, 0.35, 10);
                 }
@@ -618,7 +629,7 @@ impl Game<'_> {
                 if item == "alexsmobs:pocket_sand" && !self.creative {
                     self.consume_held();
                 }
-                self.add_cooldown(item.into(), 10);
+                self.add_cooldown(item.into(), cd as i32);
                 self.swing_arm();
                 true
             }
@@ -697,6 +708,7 @@ impl Game<'_> {
                 true
             }
             "alexsmobs:blood_sprayer" => {
+                // 1:1 `EntityMosquitoSpit` + `ItemBloodSprayer`: 4.0 dmg, 20t cooldown.
                 for step in 1..=8 {
                     let t = f64::from(step) * 1.4;
                     self.spawn_mob_particles(
@@ -708,10 +720,10 @@ impl Game<'_> {
                 }
                 if let Some((idx, _)) = raycast_mob(&self.mobs, 12.0, 0.5) {
                     let source = self.attack_source(eye);
-                    let _ = self.hurt_by_player(idx, 5.0, source);
+                    let _ = self.hurt_by_player(idx, 4.0, source);
                 }
                 self.emit_sound("alexsmobs:mosquito_hurt", eye, 0.85, 0.95);
-                self.add_cooldown(item.into(), 6);
+                self.add_cooldown(item.into(), 20);
                 self.swing_arm();
                 true
             }

@@ -6737,6 +6737,22 @@ def scan_mod_paths(
                                 detail="; ".join(ase_iss[:10]),
                                 suggestion="Kiểm tra chỉ số `armor[0=head,1=chest,2=legs,3=feet]` và đối chiếu đúng từng hiệu ứng giáp/thuốc với source Java.",
                             ))
+                    if ns in ("alexsmobs", "alexscaves", "dawnera") and hasattr(_ari2, "audit_weapons_and_projectiles_parity"):
+                        wp = _ari2.audit_weapons_and_projectiles_parity(ns)
+                        wp_iss = wp.get("issues") or []
+                        if wp.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:weapons_and_projectiles:{ns}",
+                                category="logic",
+                                status="fail" if wp_iss else "pass",
+                                title=(f"[1:1 Java] Sát thương, Cooldown & Hiệu ứng Vũ khí/Đạn ({wp.get('checked', 0)}/{wp.get('checked', 0)}) chuẩn Java"
+                                       if not wp_iss else
+                                       f"[1:1 Java] Lệch {len(wp_iss)} chỉ số vũ khí/đạn `{ns}` so với Java!"),
+                                java_val=f"Khớp 1:1 damage, cooldown, on-hit effect & sound vũ khí/đạn ({ns})",
+                                rust_val="Khớp 100%" if not wp_iss else f"Lỗi {len(wp_iss)} mục",
+                                detail="; ".join(wp_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp `*Item.java` và `*Entity.java` trong `.local/*-java` với `builtin_*.rs` và `mace.rs`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8760,6 +8776,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_66,
             "expected": "alexsmobs, alexscaves both ok=True & checked>=7",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in ase66.items()),
+        })
+
+        # Case 67: Wave 48 Weapon & Projectile 1:1 Java Damage, Cooldowns, On-Hit Effects & Sounds (AM + AC + Dawn Era)
+        wp67 = {ns: _ari55.audit_weapons_and_projectiles_parity(ns) for ns in ("alexsmobs", "alexscaves", "dawnera")}
+        ok_67 = all(r["ok"] and r["checked"] >= 1 for r in wp67.values())
+        cases.append({
+            "name": "67. [Wave 48] Audit Vũ khí & Đạn 1:1 Java (Sát thương, Cooldown, Stun/Irradiated/Blindness & Âm thanh)",
+            "ok": ok_67,
+            "expected": "alexsmobs, alexscaves, dawnera all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in wp67.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

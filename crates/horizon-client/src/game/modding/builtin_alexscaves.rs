@@ -1788,12 +1788,26 @@ impl Game<'_> {
                         self.mobs[idx].position.z,
                     ];
                     let target_id = self.mobs[idx].id;
+                    let resists_rad = matches!(
+                        self.mobs[idx].kind.id.as_str(),
+                        "alexscaves:nucleeper"
+                            | "alexscaves:radgill"
+                            | "alexscaves:brainiac"
+                            | "alexscaves:gammaroach"
+                            | "alexscaves:raycat"
+                            | "alexscaves:tremorzilla"
+                    );
                     let source = self.attack_source(eye);
-                    let dmg = 6.5 + if gamma > 0 { 4.0 } else { 0.0 };
+                    // 1:1 `RaygunItem.onUseTick`: 1.5F normal / 2.0F `gamma_ray` + `Irradiated` 800t (skip `#resists_radiation`).
+                    let dmg = if gamma > 0 { 2.0_f32 } else { 1.5_f32 };
                     let _ = self.hurt_by_player(idx, dmg, source);
+                    if !resists_rad && let Some(m) = self.mobs.get_mut(idx) {
+                        m.add_effect("alexscaves:irradiated", 800, gamma as i32);
+                    }
                     self.update_alexscaves_effect_visuality(target_id, 0, 120, false);
                     self.spawn_mob_particles(ParticleType::Crit, at, 0.3, 8);
                 }
+                self.alexscaves.item_cooldown = 4;
                 self.emit_sound(
                     "alexscaves:raygun_start",
                     eye,
@@ -1804,7 +1818,7 @@ impl Game<'_> {
                 true
             }
             "alexscaves:shot_gum" => {
-                // Cone scatter blast hitting up to 5 mobs (+ Shotgum enchantments: bouncy_ball, explosive_flavor, triple_split)
+                // 1:1 `ShotGumItem` + `GumballEntity`: each gumball deals 4.0F (`8.0` twin shot, +`2.5 * explosive`) + `gumball_hit`.
                 let held = self.held().cloned();
                 let bouncy = held
                     .as_ref()
@@ -1839,7 +1853,8 @@ impl Game<'_> {
                     }
                 }
                 let src = self.attack_source(eye);
-                let dmg = 7.0 + f32::from(explosive as u16) * 2.5;
+                let dmg = 4.0 * if split > 0 { 3.0 } else { 2.0 } + f32::from(explosive as u16) * 2.5;
+                let had_hits = !hits.is_empty();
                 for idx in hits {
                     let _ = self.hurt_by_player(idx, dmg, src);
                     if let Some(m) = self.mobs.get_mut(idx) {
@@ -1848,6 +1863,9 @@ impl Game<'_> {
                         m.velocity.y += 0.25 + f64::from(explosive) * 0.12;
                         m.velocity.z += dir[2] * kb;
                     }
+                }
+                if had_hits {
+                    self.emit_sound("alexscaves:gumball_hit", eye, 0.85, 1.0);
                 }
                 if explosive > 0 {
                     self.archies_dinosaurs.shockwaves.push(
@@ -1946,6 +1964,7 @@ impl Game<'_> {
                 true
             }
             "alexscaves:primitive_club" => {
+                // 1:1 `PrimitiveClubItem.hurtEnemy`: 80% Stunned (150..299t) + `dazing_sweep` (80..159t) + hit/miss sound.
                 let held = self.held().cloned();
                 let bonk = held
                     .as_ref()
@@ -1974,10 +1993,10 @@ impl Game<'_> {
                         m.nav_stop();
                     }
                     self.spawn_mob_particles(ParticleType::Crit, at, 0.45, 14);
-                    self.emit_sound("alexscaves:primitive_club_hit", at, 1.0, 0.95);
                     self.swing_arm();
                     return true;
                 }
+                self.emit_sound("alexscaves:primitive_club_miss", eye, 1.0, 1.0);
                 false
             }
             "alexscaves:floater" => {
@@ -1993,6 +2012,7 @@ impl Game<'_> {
             "alexscaves:extinction_spear"
             | "alexscaves:frostmint_spear"
             | "alexscaves:limestone_spear" => {
+                // 1:1 `*SpearEntity.onHitEntity`: Extinction = 10.0F (+5s fire), Frostmint = 6.0F (+200t freeze), Limestone = 4.0F.
                 let held = self.held().cloned();
                 let plummet = held
                     .as_ref()
@@ -2007,10 +2027,10 @@ impl Game<'_> {
                     .as_ref()
                     .map_or(0, |s| s.enchantment_level("alexscaves:swiftwood"));
                 self.alexscaves.item_cooldown = 16u32.saturating_sub(swift * 2).max(6);
-                let (base_dmg, ptype, base_r) = match item_id {
-                    "alexscaves:extinction_spear" => (10.0, ParticleType::Flame, 3.5),
-                    "alexscaves:frostmint_spear" => (7.0, ParticleType::Snowflake, 2.0),
-                    _ => (5.5, ParticleType::Crit, 1.5),
+                let (base_dmg, ptype, base_r, hit_snd) = match item_id {
+                    "alexscaves:extinction_spear" => (10.0_f32, ParticleType::Flame, 3.5, "alexscaves:extinction_spear_hit"),
+                    "alexscaves:frostmint_spear" => (6.0_f32, ParticleType::Snowflake, 2.0, "alexscaves:frostmint_spear_hit"),
+                    _ => (4.0_f32, ParticleType::Crit, 1.5, "alexscaves:limestone_spear_hit"),
                 };
                 let dmg_amt = base_dmg + f32::from((plummet + chomp) as u16) * 2.5;
                 let radius = base_r + f64::from(herd) * 1.5;
@@ -2024,7 +2044,12 @@ impl Game<'_> {
                         && let Some(m) = self.mobs.get_mut(idx)
                     {
                         m.fire_ticks = m.fire_ticks.max(100);
+                    } else if item_id == "alexscaves:frostmint_spear"
+                        && let Some(m) = self.mobs.get_mut(idx)
+                    {
+                        m.add_effect("slowness", 200, 1);
                     }
+                    self.emit_sound(hit_snd, [mp.x, mp.y + 0.8, mp.z], 1.0, 1.0);
                     [mp.x, mp.y + 0.8, mp.z]
                 } else if let Some(h) = block_hit {
                     [
@@ -2127,8 +2152,9 @@ impl Game<'_> {
                 let volley = e_lvl("alexscaves:precise_volley")
                     + e_lvl("alexscaves:twilight_perfection")
                     + e_lvl("alexscaves:targeted_ricochet");
+                let enveloping_bubble = e_lvl("alexscaves:enveloping_bubble");
                 let sea_e = e_lvl("alexscaves:soak_seeking")
-                    + e_lvl("alexscaves:enveloping_bubble")
+                    + enveloping_bubble
                     + e_lvl("alexscaves:triple_splash")
                     + e_lvl("alexscaves:bouncing_bolt")
                     + e_lvl("alexscaves:seapairing");
@@ -2144,6 +2170,8 @@ impl Game<'_> {
                     + e_lvl("alexscaves:sated_blade")
                     + e_lvl("alexscaves:detonating_death");
                 self.alexscaves.item_cooldown = 14;
+                // 1:1 `WaterBoltEntity` = 3.0F (+ `enveloping_bubble` -> Bubbled 200t);
+                // `SugarStaffHexEntity` = 6.0F; `DesolateDaggerEntity` uses `desolate_dagger_hit`.
                 let (base_dmg, base_r, ptype, snd) = match item_id {
                     "alexscaves:dreadbow" => (
                         8.0 + f32::from(dark_nock as u16) * 2.0,
@@ -2152,22 +2180,22 @@ impl Game<'_> {
                         "alexscaves:seeking_arrow_hit",
                     ),
                     "alexscaves:sea_staff" => (
-                        6.5 + f32::from(sea_e as u16) * 1.8,
+                        3.0 + f32::from(sea_e as u16) * 1.5,
                         2.2 + f64::from(sea_e) * 1.0,
                         ParticleType::Splash,
                         "alexscaves:sea_staff_cast",
                     ),
                     "alexscaves:sugar_staff" => (
-                        5.5 + f32::from(sugar_e as u16) * 1.5,
+                        6.0 + f32::from(sugar_e as u16) * 1.5,
                         4.0 + f64::from(sugar_e) * 1.2,
                         ParticleType::Heart,
                         "alexscaves:sugar_staff_cast_hex",
                     ),
                     _ => (
-                        8.5 + f32::from(dagger_e as u16) * 2.2,
+                        2.0 + f32::from(e_lvl("alexscaves:impending_stab") as u16) * 2.0 + f32::from(dagger_e as u16),
                         1.5 + f64::from(dagger_e) * 0.5,
                         ParticleType::Crit,
-                        "alexscaves:forsaken_bite",
+                        "alexscaves:desolate_dagger_hit",
                     ),
                 };
                 let impact = if let Some((idx, _)) =
@@ -2204,6 +2232,12 @@ impl Game<'_> {
                 let hit_count = hits.len();
                 for &idx in &hits {
                     let _ = self.hurt_by_player(idx, base_dmg, source);
+                    if item_id == "alexscaves:sea_staff"
+                        && enveloping_bubble > 0
+                        && let Some(m) = self.mobs.get_mut(idx)
+                    {
+                        m.add_effect("alexscaves:bubbled", 200, 0);
+                    }
                 }
                 // `alexscaves:targeted_ricochet`: chains a secondary bolt to a nearby hostile within 8 blocks
                 if ricochet > 0
@@ -2530,18 +2564,26 @@ impl Game<'_> {
             | "alexscaves:vanilla_ice_cream_scoop"
             | "alexscaves:chocolate_ice_cream_scoop"
             | "alexscaves:sweetberry_ice_cream_scoop" => {
+                // 1:1 `InkBombEntity`: 0.0 dmg, Blindness 100t (+ Glowing 300t for glow_ink_bomb) in impact cloud.
                 self.alexscaves.item_cooldown = 12;
                 let (dmg, ptype, burn) = match item_id {
-                    "alexscaves:cinder_brick" => (4.0, ParticleType::Flame, true),
+                    "alexscaves:ink_bomb" | "alexscaves:glow_ink_bomb" => {
+                        (0.0_f32, ParticleType::Smoke, false)
+                    }
+                    "alexscaves:cinder_brick" => (4.0_f32, ParticleType::Flame, true),
                     "alexscaves:vanilla_ice_cream_scoop"
                     | "alexscaves:chocolate_ice_cream_scoop"
-                    | "alexscaves:sweetberry_ice_cream_scoop" => (2.0, ParticleType::Snowflake, false),
-                    _ => (5.0, ParticleType::Smoke, false),
+                    | "alexscaves:sweetberry_ice_cream_scoop" => {
+                        (2.0_f32, ParticleType::Snowflake, false)
+                    }
+                    _ => (4.0_f32, ParticleType::Smoke, false),
                 };
                 let at = if let Some((idx, _)) = raycast_mob(&self.mobs, 18.0, 0.6) {
                     let mp = self.mobs[idx].position;
-                    let source = self.attack_source(eye);
-                    let _ = self.hurt_by_player(idx, dmg, source);
+                    if dmg > 0.0 {
+                        let source = self.attack_source(eye);
+                        let _ = self.hurt_by_player(idx, dmg, source);
+                    }
                     if burn && let Some(m) = self.mobs.get_mut(idx) {
                         m.fire_ticks = m.fire_ticks.max(60);
                     }
@@ -2553,6 +2595,23 @@ impl Game<'_> {
                         eye[2] + dir[2] * 10.0,
                     ]
                 };
+                if matches!(item_id, "alexscaves:ink_bomb" | "alexscaves:glow_ink_bomb") {
+                    let is_glow = item_id == "alexscaves:glow_ink_bomb";
+                    for m in &mut self.mobs {
+                        if !m.alive() || m.removed {
+                            continue;
+                        }
+                        let d2 = (m.position.x - at[0]).powi(2)
+                            + (m.position.y - at[1]).powi(2)
+                            + (m.position.z - at[2]).powi(2);
+                        if d2 <= 12.25 {
+                            m.add_effect("blindness", 100, 0);
+                            if is_glow {
+                                m.add_effect("glowing", 300, 0);
+                            }
+                        }
+                    }
+                }
                 self.spawn_mob_particles(ptype, at, 0.5, 14);
                 self.emit_sound("minecraft:entity.snowball.throw", eye, 0.9, 1.0);
                 if !self.creative {
@@ -3725,6 +3784,112 @@ impl Game<'_> {
             }
             _ => false,
         }
+    }
+
+    /// 1:1 Java `PrimitiveClubItem.hurtEnemy` (`m_7579_`) & `DesolateDaggerItem.hurtEnemy` (`m_7579_`):
+    /// - `alexscaves:primitive_club`: 80% chance inflicts `alexscaves:stunned` for `150 + rng(150)` ticks
+    ///   (`alexscaves:primitive_club_hit`, else `alexscaves:primitive_club_miss`); with `alexscaves:dazing_sweep`,
+    ///   sweeps nearby living mobs within `1.2 + level` blocks dealing `1.0` dmg + `Stunned` `80 + rng(80)` ticks.
+    /// - `alexscaves:desolate_dagger`: summons `1 + double_stab` spectral strikes dealing `2.0 + 2.0 * impending_stab`
+    ///   (`alexscaves:desolate_dagger_summon` & `alexscaves:desolate_dagger_hit`), healing `2.0` HP per stab with `sated_blade`.
+    pub(in crate::game) fn alexscaves_on_player_attack_mob(&mut self, index: usize) {
+        thread_local! {
+            static IN_AC_ON_HIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        if IN_AC_ON_HIT.with(std::cell::Cell::get) {
+            return;
+        }
+        let Some(held) = self.held().cloned() else {
+            return;
+        };
+        let item_id = held.item.as_ref();
+        if !matches!(
+            item_id,
+            "alexscaves:primitive_club" | "alexscaves:desolate_dagger"
+        ) {
+            return;
+        }
+        let Some(target) = self.mobs.get(index) else {
+            return;
+        };
+        let target_pos = [
+            target.position.x,
+            target.position.y + f64::from(target.kind.height) * 0.5,
+            target.position.z,
+        ];
+        let target_id = target.id;
+
+        IN_AC_ON_HIT.with(|flag| flag.set(true));
+        match item_id {
+            "alexscaves:primitive_club" => {
+                let daze = held.enchantment_level("alexscaves:dazing_sweep");
+                if self.world.random.next_float() < 0.8 {
+                    let dur = 150 + self.world.random.next_int_bound(150).unwrap_or(0);
+                    if let Some(m) = self.mobs.get_mut(index) {
+                        m.add_effect("alexscaves:stunned", dur, 0);
+                        m.nav_stop();
+                    }
+                    self.update_alexscaves_effect_visuality(target_id, 2, dur, false);
+                    self.emit_sound("alexscaves:primitive_club_hit", target_pos, 1.0, 1.0);
+                    if daze > 0 {
+                        let sweep_r = 1.2 + f64::from(daze);
+                        let sweep_r2 = sweep_r * sweep_r;
+                        let sweep_targets: Vec<(usize, u32)> = self
+                            .mobs
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, m)| {
+                                if i == index || !m.alive() || m.removed || m.extra.tame {
+                                    return None;
+                                }
+                                let dx = m.position.x - target_pos[0];
+                                let dy = (m.position.y + f64::from(m.kind.height) * 0.5)
+                                    - target_pos[1];
+                                let dz = m.position.z - target_pos[2];
+                                (dx * dx + dy * dy + dz * dz <= sweep_r2).then_some((i, m.id))
+                            })
+                            .collect();
+                        let src = self.attack_source(target_pos);
+                        for (si, sid) in sweep_targets {
+                            let _ = self.hurt_by_player(si, 1.0, src);
+                            let sdur = 80 + self.world.random.next_int_bound(80).unwrap_or(0);
+                            if let Some(sm) = self.mobs.get_mut(si) {
+                                sm.add_effect("alexscaves:stunned", sdur, 0);
+                                sm.nav_stop();
+                            }
+                            self.update_alexscaves_effect_visuality(sid, 2, sdur, false);
+                        }
+                    }
+                } else {
+                    self.emit_sound("alexscaves:primitive_club_miss", target_pos, 1.0, 1.0);
+                }
+            }
+            "alexscaves:desolate_dagger" => {
+                let double_stab = held.enchantment_level("alexscaves:double_stab");
+                let impending = held.enchantment_level("alexscaves:impending_stab");
+                let sated = held.enchantment_level("alexscaves:sated_blade");
+                let stabs = 1 + (double_stab as usize);
+                let stab_dmg = 2.0 + f32::from(impending as u16) * 2.0;
+                self.emit_sound("alexscaves:desolate_dagger_summon", target_pos, 0.9, 1.05);
+                let src = self.attack_source(target_pos);
+                for _ in 0..stabs {
+                    if self.mobs.get(index).is_some_and(|m| m.alive() && !m.removed) {
+                        let _ = self.hurt_by_player(index, stab_dmg, src);
+                        self.emit_sound("alexscaves:desolate_dagger_hit", target_pos, 0.9, 1.0);
+                        if sated > 0
+                            && let Some(p) = self.player.as_mut()
+                        {
+                            let max_hp = p.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+                            if p.health.health() < max_hp {
+                                let _ = p.set_health((p.health.health() + 2.0).min(max_hp), false);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        IN_AC_ON_HIT.with(|flag| flag.set(false));
     }
 }
 

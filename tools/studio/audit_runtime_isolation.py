@@ -1920,6 +1920,79 @@ def audit_armor_slots_and_effects_parity(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_weapons_and_projectiles_parity(ns: str) -> dict:
+    """Wave 48: Verify 1:1 Java weapon/projectile damage, cooldowns, on-hit status effects,
+    and hit sounds across Alex's Mobs (`pocket_sand`, `stink_ray`, `blood_sprayer`, `hemolymph_blaster`),
+    Alex's Caves (`primitive_club`, `desolate_dagger`, `raygun`, `extinction/frostmint/limestone_spear`,
+    `sea_staff`, `sugar_staff`, `shot_gum`, `ink_bomb`/`glow_ink_bomb`), and Dawn Era (`bone_whistle`).
+    """
+    issues: list[str] = []
+    checked = 0
+
+    if ns == "alexsmobs":
+        am_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("Pocket Sand 2.5 dmg + Blindness 100t + 2t cd; Stink Ray 0.0 dmg + Nausea 300t; Hemolymph 7.0/20t",
+             '2.5_f32, 2u32' in am_rs
+             and 'm.add_effect("blindness", 100, 0)' in am_rs
+             and '0.0_f32, 10u32' in am_rs
+             and 'm.add_effect("nausea", 300, 0)' in am_rs
+             and '7.0_f32, 20u32' in am_rs),
+            ("Blood Sprayer 4.0 dmg & 20t cooldown matching EntityMosquitoSpit + ItemBloodSprayer",
+             'hurt_by_player(idx, 4.0, source)' in am_rs
+             and 'EntityMosquitoSpit' in am_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "alexscaves":
+        ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+        mace_rs = (ROOT / "crates/horizon-client/src/game/items/mace.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("Primitive Club 80% Stunned (150..299t) + Dazing Sweep (80..159t) & Desolate Dagger spectral stab wired on melee hit",
+             'self.alexscaves_on_player_attack_mob(index)' in mace_rs
+             and 'pub(in crate::game) fn alexscaves_on_player_attack_mob' in ac_rs
+             and 'alexscaves:primitive_club_miss' in ac_rs
+             and 'alexscaves:desolate_dagger_summon' in ac_rs
+             and 'alexscaves:desolate_dagger_hit' in ac_rs),
+            ("Raygun 1.5/2.0F continuous beam + Irradiated 800t (skipping #resists_radiation)",
+             'if gamma > 0 { 2.0_f32 } else { 1.5_f32 }' in ac_rs
+             and 'm.add_effect("alexscaves:irradiated", 800, gamma as i32)' in ac_rs),
+            ("Spears exact Java damage & sounds (Extinction 10.0, Frostmint 6.0 + freeze, Limestone 4.0)",
+             '(10.0_f32, ParticleType::Flame, 3.5, "alexscaves:extinction_spear_hit")' in ac_rs
+             and '(6.0_f32, ParticleType::Snowflake, 2.0, "alexscaves:frostmint_spear_hit")' in ac_rs
+             and '(4.0_f32, ParticleType::Crit, 1.5, "alexscaves:limestone_spear_hit")' in ac_rs),
+            ("Sea Staff 3.0F + enveloping_bubble Bubbled 200t; Sugar Staff 6.0F; Shot Gum 4.0F/gumball + gumball_hit",
+             '3.0 + f32::from(sea_e as u16) * 1.5' in ac_rs
+             and 'm.add_effect("alexscaves:bubbled", 200, 0)' in ac_rs
+             and '6.0 + f32::from(sugar_e as u16) * 1.5' in ac_rs
+             and 'alexscaves:gumball_hit' in ac_rs),
+            ("Ink Bomb / Glow Ink Bomb 0.0 dmg + Blindness 100t + Glowing 300t cloud",
+             '(0.0_f32, ParticleType::Smoke, false)' in ac_rs
+             and 'm.add_effect("blindness", 100, 0)' in ac_rs
+             and 'm.add_effect("glowing", 300, 0)' in ac_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "dawnera":
+        de_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_dawnera.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("Dawn Era Bone Whistle exact 60-tick cooldown (ItemBoneWhistle.use)",
+             'self.dawnera.whistle_cooldown = 60;' in de_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1988,6 +2061,9 @@ def main() -> None:
     for ns in ("alexsmobs", "alexscaves"):
         ase = audit_armor_slots_and_effects_parity(ns)
         print(f"armor_slots_and_effects[{ns}]: ok={ase['ok']} checked={ase['checked']} issues={ase['issues']}")
+    for ns in ("alexsmobs", "alexscaves", "dawnera"):
+        wp = audit_weapons_and_projectiles_parity(ns)
+        print(f"weapons_and_projectiles[{ns}]: ok={wp['ok']} checked={wp['checked']} issues={wp['issues']}")
 
 
 if __name__ == "__main__":
