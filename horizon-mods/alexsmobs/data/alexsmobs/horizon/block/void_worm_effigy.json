@@ -3,7 +3,8 @@
   "properties": {
     "hardness": 1.5,
     "explosion_resistance": 1.5,
-    "requires_tool": true
+    "requires_tool": true,
+    "occludes": false
   },
   "state_properties": {
     "facing": {

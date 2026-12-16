@@ -27,7 +27,8 @@
     "hardness": 2.0,
     "explosion_resistance": 2.0,
     "requires_tool": true,
-    "sounds": "minecraft:tube_coral_block"
+    "sounds": "minecraft:tube_coral_block",
+    "occludes": false
   },
   "shapes": {
     "default": [

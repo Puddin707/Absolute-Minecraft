@@ -2845,6 +2845,219 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs", "artifacts", "dawnera", "ec_ad", "fieldguide", "relics", "waystones"):
         dp60 = audit_world_entry_datapacks_and_mcmeta(ns)
         print(f"world_entry_datapacks[{ns}]: ok={dp60['ok']} checked={dp60['checked']} issues={dp60['issues'][:3]}")
+    for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "relics", "waystones"):
+        xr61 = audit_block_xray_and_zero_quad_models(ns)
+        print(f"block_xray_invis[{ns}]: ok={xr61['ok']} checked={xr61['checked']} issues={xr61['issues'][:3]}")
+
+
+_VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
+_VANILLA_MODEL_CACHE: dict[str, dict | None] = {}
+_PNG_ALPHA_CACHE: dict[str, bool] = {}
+
+
+def _get_vanilla_can_occlude() -> dict[str, bool]:
+    global _VANILLA_CAN_OCCLUDE_CACHE
+    if _VANILLA_CAN_OCCLUDE_CACHE is not None:
+        return _VANILLA_CAN_OCCLUDE_CACHE
+    fp = ROOT / ".local/horizon-client/26.3/facts.json"
+    gp = ROOT / ".local/horizon-client/26.3/gameplay-facts.json"
+    if fp.exists() and gp.exists():
+        fj = json.loads(fp.read_text("utf-8"))
+        gj = json.loads(gp.read_text("utf-8"))
+        _VANILLA_CAN_OCCLUDE_CACHE = {
+            bname: bool(gj["states"][idx].get("can_occlude", False))
+            for bname, idx in fj.get("defaults", {}).items()
+        }
+    else:
+        _VANILLA_CAN_OCCLUDE_CACHE = {"minecraft:stone": True, "minecraft:quartz_pillar": True, "minecraft:glass": False}
+    return _VANILLA_CAN_OCCLUDE_CACHE
+
+
+def _png_has_alpha(p: Path) -> bool:
+    import struct as _struct
+    import zlib as _zlib
+    sp = str(p)
+    if sp in _PNG_ALPHA_CACHE:
+        return _PNG_ALPHA_CACHE[sp]
+    res = False
+    try:
+        data = p.read_bytes()
+        if data[:8] == b"\x89PNG\r\n\x1a\n":
+            w, h, bd, ct = _struct.unpack(">IIBB", data[16:26])
+            if ct in (0, 2, 3):
+                pos = 8
+                while pos < len(data):
+                    clen = _struct.unpack(">I", data[pos:pos + 4])[0]
+                    ctype = data[pos + 4:pos + 8]
+                    if ctype == b"tRNS":
+                        res = True if ct != 3 else any(b < 255 for b in data[pos + 8:pos + 8 + clen])
+                        break
+                    pos += 12 + clen
+            elif ct in (4, 6) and bd == 8:
+                idat = bytearray()
+                pos = 8
+                while pos < len(data):
+                    clen = _struct.unpack(">I", data[pos:pos + 4])[0]
+                    if data[pos + 4:pos + 8] == b"IDAT":
+                        idat.extend(data[pos + 8:pos + 8 + clen])
+                    pos += 12 + clen
+                raw = _zlib.decompress(bytes(idat))
+                bpp = 4 if ct == 6 else 2
+                stride = w * bpp
+                prev = bytearray(stride)
+                idx = 0
+                for _ in range(h):
+                    ftype = raw[idx]; idx += 1
+                    row = bytearray(raw[idx:idx + stride]); idx += stride
+                    if ftype == 1:
+                        for i in range(bpp, stride):
+                            row[i] = (row[i] + row[i - bpp]) & 0xFF
+                    elif ftype == 2:
+                        for i in range(stride):
+                            row[i] = (row[i] + prev[i]) & 0xFF
+                    elif ftype == 3:
+                        for i in range(stride):
+                            a = row[i - bpp] if i >= bpp else 0
+                            row[i] = (row[i] + ((a + prev[i]) >> 1)) & 0xFF
+                    elif ftype == 4:
+                        for i in range(stride):
+                            a = row[i - bpp] if i >= bpp else 0
+                            b = prev[i]
+                            c = prev[i - bpp] if i >= bpp else 0
+                            pv = a + b - c
+                            pa, pb, pc = abs(pv - a), abs(pv - b), abs(pv - c)
+                            row[i] = (row[i] + (a if (pa <= pb and pa <= pc) else (b if pb <= pc else c))) & 0xFF
+                    if any(row[i] < 255 for i in range(bpp - 1, stride, bpp)):
+                        res = True
+                        break
+                    prev = row
+    except Exception:
+        res = False
+    _PNG_ALPHA_CACHE[sp] = res
+    return res
+
+
+def audit_block_xray_and_zero_quad_models(ns: str) -> dict:
+    """Wave 61: Detect placed-block rendering defects across every blockstate variant:
+    1. ZERO_QUAD_INVISIBLE: blockstate variant points to a particle-only/empty model (0 elements).
+    2. XRAY_NONCUBE: block inherits `can_occlude=true` from its vanilla template without
+       `properties.occludes=false`, yet its baked geometry/textures do NOT form a solid opaque
+       16x16x16 cube -> culls neighbor chunk faces and lets the player see X-ray through the world!
+    """
+    mod_dir = None
+    for d in (ROOT / "horizon-mods").iterdir():
+        if d.is_dir() and (d / "horizon-mod.toml").exists() and (d / "data" / ns / "horizon" / "block").is_dir():
+            mod_dir = d
+            break
+    if mod_dir is None:
+        return {"ok": True, "checked": 0, "issues": []}
+
+    vanilla_occ = _get_vanilla_can_occlude()
+    vanilla_models_dir = ROOT / ".local/horizon-client/26.3/assets/minecraft/models"
+
+    def _load_model(mns: str, ref: str):
+        if mns == "minecraft":
+            if ref in _VANILLA_MODEL_CACHE:
+                return _VANILLA_MODEL_CACHE[ref]
+            p = vanilla_models_dir / f"{ref}.json"
+            val = json.loads(p.read_text("utf-8-sig")) if p.exists() else None
+            _VANILLA_MODEL_CACHE[ref] = val
+            return val
+        p = mod_dir / "assets" / mns / "models" / f"{ref}.json"
+        return json.loads(p.read_text("utf-8-sig")) if p.exists() else None
+
+    def _resolve_model(mref: str, seen=None):
+        if seen is None:
+            seen = set()
+        mns, ref = mref.split(":", 1) if ":" in mref else ("minecraft", mref)
+        if (mns, ref) in seen:
+            return None, {}
+        seen.add((mns, ref))
+        d = _load_model(mns, ref)
+        if not isinstance(d, dict):
+            return None, {}
+        textures = dict(d.get("textures") or {})
+        elems = d.get("elements")
+        par = d.get("parent")
+        if par:
+            pe, pt = _resolve_model(par, seen)
+            merged = dict(pt)
+            merged.update(textures)
+            textures = merged
+            if elems is None:
+                elems = pe
+        return elems, textures
+
+    def _resolve_tex(val, textures, depth=0):
+        if not isinstance(val, str) or depth > 6:
+            return None
+        if val.startswith("#"):
+            return _resolve_tex(textures.get(val[1:]), textures, depth + 1)
+        return val
+
+    issues: list[str] = []
+    checked = 0
+    partial_tmpls = ("_slab", "_stairs", "_wall", "_fence", "_fence_gate", "_door", "_trapdoor", "_button", "_pressure_plate", "_sign", "_carpet")
+
+    for bp in sorted((mod_dir / "data" / ns / "horizon" / "block").glob("*.json")):
+        bid = bp.stem
+        bdata = json.loads(bp.read_text("utf-8-sig"))
+        tmpl = bdata.get("template", "minecraft:stone")
+        props = bdata.get("properties") or {}
+        occ = props.get("occludes")
+        rshape = props.get("render_shape")
+        if rshape == "INVISIBLE" or tmpl in ("minecraft:water", "minecraft:lava"):
+            continue
+        checked += 1
+        effective_occ = (occ is not False) and vanilla_occ.get(tmpl, True)
+        is_vanilla_partial = any(tmpl.endswith(suf) for suf in partial_tmpls)
+        bs_p = mod_dir / "assets" / ns / "blockstates" / f"{bid}.json"
+        if not bs_p.exists():
+            issues.append(f"{ns}:{bid}: missing blockstate JSON")
+            continue
+        bs = json.loads(bs_p.read_text("utf-8-sig"))
+        mrefs: list[str] = []
+        if "variants" in bs and isinstance(bs["variants"], dict):
+            for v in bs["variants"].values():
+                v0 = v[0] if isinstance(v, list) else v
+                if isinstance(v0, dict) and v0.get("model"):
+                    mrefs.append(v0["model"])
+        elif "multipart" in bs and isinstance(bs["multipart"], list):
+            for part in bs["multipart"]:
+                ap = part.get("apply")
+                v0 = ap[0] if isinstance(ap, list) else ap
+                if isinstance(v0, dict) and v0.get("model"):
+                    mrefs.append(v0["model"])
+        zero_quad_model = None
+        xray_model = None
+        for mref in dict.fromkeys(mrefs):
+            elems, textures = _resolve_model(mref)
+            if not elems:
+                zero_quad_model = mref
+                break
+            if effective_occ and not is_vanilla_partial:
+                full_opaque = set()
+                for e in elems:
+                    if e.get("from") == [0, 0, 0] and e.get("to") == [16, 16, 16]:
+                        for fn, fobj in (e.get("faces") or {}).items():
+                            rt = _resolve_tex(fobj.get("texture", ""), textures)
+                            trans = False
+                            if rt:
+                                tns, tpath = rt.split(":", 1) if ":" in rt else ("minecraft", rt)
+                                if tns != "minecraft":
+                                    tp = mod_dir / "assets" / tns / "textures" / f"{tpath}.png"
+                                    if tp.exists() and _png_has_alpha(tp):
+                                        trans = True
+                            if not trans:
+                                full_opaque.add(fn)
+                if len(full_opaque) < 6:
+                    xray_model = mref
+        if zero_quad_model:
+            issues.append(f"{ns}:{bid}: ZERO_QUAD_INVISIBLE model={zero_quad_model} (đặt ra bị tàng hình!)")
+        elif xray_model:
+            issues.append(f"{ns}:{bid}: XRAY_NONCUBE tmpl={tmpl} thiếu `properties.occludes: false` (model={xray_model}, gây nhìn xuyên thế giới!)")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
 def audit_world_entry_datapacks_and_mcmeta(ns: str) -> dict:

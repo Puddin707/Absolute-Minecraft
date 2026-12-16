@@ -6953,6 +6953,22 @@ def scan_mod_paths(
                                 detail="; ".join(dp60_iss[:10]),
                                 suggestion="Bọc entity predicate trong `minecraft:entity_properties`, bọc list condition trong `minecraft:all_of`, và khai báo `width`/`height` đúng trong `.png.mcmeta`.",
                             ))
+                    if hasattr(_ari2, "audit_block_xray_and_zero_quad_models"):
+                        xr61 = _ari2.audit_block_xray_and_zero_quad_models(ns)
+                        xr61_iss = xr61.get("issues") or []
+                        if xr61.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="runtime:block_xray_invisible",
+                                category="runtime",
+                                status="fail" if xr61_iss else "pass",
+                                title=(f"[Block Render] Toàn bộ {xr61.get('checked', 0)} block đặt ra có model 3D & không gây X-Ray xuyên map"
+                                       if not xr61_iss else
+                                       f"[Block Render] Phát hiện {len(xr61_iss)} block bị tàng hình (0 quad) hoặc gây X-Ray xuyên thế giới!"),
+                                java_val="Mọi biến thể blockstate có elements > 0; mọi block non-cube/trong suốt có `occludes: false`",
+                                rust_val="0 lỗi X-Ray / tàng hình" if not xr61_iss else f"Lỗi {len(xr61_iss)} block",
+                                detail="; ".join(xr61_iss[:10]),
+                                suggestion="Đổi blockstate từ `*_particle`/0-quad sang model 3D thật và thêm `\"occludes\": false` vào `horizon/block/<id>.json` cho mọi block non-cube hoặc trong suốt.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9109,6 +9125,18 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(dp79_ok and dp79_tot >= 400),
             "expected": "0 predicate/parent/mcmeta errors across all mods (>=400 files checked)",
             "detail": f"checked={dp79_tot} bad={dp79_bad[:3]}",
+        })
+
+        # Case 80: Wave 61 Block X-Ray Occlusion & Zero-Quad Invisible Block Audit
+        xr80_res = {ns: _ari55.audit_block_xray_and_zero_quad_models(ns) for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "relics", "waystones")}
+        xr80_ok = all(r["ok"] for r in xr80_res.values())
+        xr80_tot = sum(r["checked"] for r in xr80_res.values())
+        xr80_bad = [f"{k}:{r['issues'][:1]}" for k, r in xr80_res.items() if not r["ok"]]
+        cases.append({
+            "name": "80. [Wave 61] Audit Block Rendering (0-Quad Invisible & X-Ray Non-Cube Occlusion across all mods)",
+            "ok": bool(xr80_ok and xr80_tot >= 450),
+            "expected": "0 invisible/X-ray blocks across all 6 block-bearing mods (>=450 blocks checked)",
+            "detail": f"checked={xr80_tot} bad={xr80_bad[:3]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

@@ -17,7 +17,8 @@
     "hardness": 3.0,
     "explosion_resistance": 3.0,
     "requires_tool": true,
-    "sounds": "minecraft:slime_block"
+    "sounds": "minecraft:slime_block",
+    "occludes": false
   },
   "components": {
     "minecraft:food": {

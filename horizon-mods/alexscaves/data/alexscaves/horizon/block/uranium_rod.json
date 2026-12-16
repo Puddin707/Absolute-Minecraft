@@ -4,7 +4,8 @@
     "hardness": 1.5,
     "explosion_resistance": 1.5,
     "light": 9,
-    "sounds": "minecraft:amethyst_block"
+    "sounds": "minecraft:amethyst_block",
+    "occludes": false
   },
   "shapes": {
     "default": [

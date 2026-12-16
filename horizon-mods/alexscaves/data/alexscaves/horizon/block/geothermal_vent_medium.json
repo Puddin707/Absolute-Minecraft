@@ -4,6 +4,7 @@
     "hardness": 2.0,
     "explosion_resistance": 5.0,
     "requires_tool": true,
-    "sounds": "minecraft:dripstone_block"
+    "sounds": "minecraft:dripstone_block",
+    "occludes": false
   }
 }

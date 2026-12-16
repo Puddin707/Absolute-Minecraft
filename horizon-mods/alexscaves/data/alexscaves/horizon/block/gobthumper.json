@@ -3,7 +3,8 @@
   "properties": {
     "hardness": 1.0,
     "explosion_resistance": 12.0,
-    "sounds": "minecraft:slime_block"
+    "sounds": "minecraft:slime_block",
+    "occludes": false
   },
   "shapes": {
     "default": [

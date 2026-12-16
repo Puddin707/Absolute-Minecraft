@@ -25,7 +25,8 @@
   "properties": {
     "hardness": 1.0,
     "explosion_resistance": 1.0,
-    "sounds": "minecraft:cherry_leaves"
+    "sounds": "minecraft:cherry_leaves",
+    "occludes": false
   },
   "components": {
     "minecraft:compostable": {

@@ -16,7 +16,8 @@
   "properties": {
     "hardness": 0.5,
     "explosion_resistance": 0.5,
-    "sounds": "minecraft:iron_block"
+    "sounds": "minecraft:iron_block",
+    "occludes": false
   },
   "shapes": {
     "default": [
