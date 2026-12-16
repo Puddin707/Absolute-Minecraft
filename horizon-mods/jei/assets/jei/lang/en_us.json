@@ -1,5 +1,8 @@
 {
   "tag.item.jei.shield_decoration_targets.diamond": "Diamond Shield Decoration Targets",
   "tag.item.jei.shield_decoration_targets.gold": "Gold Shield Decoration Targets",
-  "jei.shapeless": "Shapeless"
+  "jei.shapeless": "Shapeless",
+  "jei.category.grindstone": "Grindstone",
+  "jei.category.information": "Information",
+  "jei.category.tags": "Item Tags"
 }

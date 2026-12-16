@@ -146,5 +146,8 @@
   "jei.alias.villager.spawn.egg": "HMMM",
   "jei.shapeless": "Không theo khuôn",
   "tag.item.jei.shield_decoration_targets.diamond": "Vật Liệu Trang Trí Khiên Kim Cương",
-  "tag.item.jei.shield_decoration_targets.gold": "Vật Liệu Trang Trí Khiên Vàng"
+  "tag.item.jei.shield_decoration_targets.gold": "Vật Liệu Trang Trí Khiên Vàng",
+  "jei.category.grindstone": "Đá mài",
+  "jei.category.information": "Thông tin",
+  "jei.category.tags": "Thẻ vật phẩm"
 }

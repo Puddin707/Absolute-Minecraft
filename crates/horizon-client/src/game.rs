@@ -6300,6 +6300,7 @@ impl Game<'_> {
         self.tick_artifacts()?;
         self.tick_relics()?;
         self.tick_field_guide();
+        self.tick_jei_structures_tracker();
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();
         }

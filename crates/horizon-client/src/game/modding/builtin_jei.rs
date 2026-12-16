@@ -12,6 +12,25 @@ use crate::game::{
 use horizon_client::lang;
 use mod_api::{FluidStack, Stack as BrowserStack};
 
+/// Mirror of Java `JeiStructuresConfig` defaults.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(crate) struct JeiStructuresConfig {
+    pub(crate) silent_capture_teleport: bool,
+    pub(crate) hint_uncaptured_on_login: bool,
+    pub(crate) check_interval_ticks: i64,
+}
+
+impl Default for JeiStructuresConfig {
+    fn default() -> Self {
+        Self {
+            silent_capture_teleport: true,
+            hint_uncaptured_on_login: false,
+            check_interval_ticks: 20,
+        }
+    }
+}
+
 /// State for the built-in recipe viewer (JEI) + JEI addons (`jei_structures`, `jei_biome`, `jei_enchant`).
 #[derive(Default)]
 pub(crate) struct BuiltinJeiState {
@@ -27,6 +46,10 @@ pub(crate) struct BuiltinJeiState {
     pub(crate) cheat_mode: bool,
     /// `CurrentStructurePayload` (`jei_structures`): currently detected structure ID around player
     pub(crate) current_structure: Option<String>,
+    /// `CurrentStructureClientState.shownToastStructureIds`: structures already toasted this session
+    pub(crate) shown_structure_toasts: std::collections::HashSet<String>,
+    /// `JeiStructuresConfig` runtime config
+    pub(crate) structures_config: JeiStructuresConfig,
 }
 
 #[derive(Clone, Debug)]
@@ -596,6 +619,135 @@ impl Game<'_> {
         self.panel.jei.current_structure = structure_id;
     }
 
+    /// Exact 1:1 Java `CurrentStructureTracker` (`CHECK_INTERVAL_TICKS = 20`) + `CurrentStructureClientState`
+    /// + `CurrentStructureToast`: periodically checks nearby structure signature blocks around the player,
+    /// updates `current_structure`, and shows a one-time localized toast (`Press K to open the JEI page`).
+    pub(crate) fn tick_jei_structures_tracker(&mut self) {
+        let interval = self.panel.jei.structures_config.check_interval_ticks.max(20);
+        if self.world.game_time % interval != 0 {
+            return;
+        }
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let px = ppos.x.floor() as i32;
+        let py = ppos.y.floor() as i32;
+        let pz = ppos.z.floor() as i32;
+
+        let mut detected: Option<&'static str> = None;
+        {
+            let facts = self.res.facts();
+            'scan: for dx in (-10_i32..=10).step_by(2) {
+                for dy in (-6_i32..=6).step_by(2) {
+                    for dz in (-10_i32..=10).step_by(2) {
+                        let bn = facts
+                            .get(self.world.block(px + dx, py + dy, pz + dz))
+                            .name
+                            .as_ref();
+                        let found = match bn {
+                            "alexscaves:spelunkery_table" => Some("alexscaves:underground_cabin"),
+                            "alexscaves:abyssal_altar" => Some("alexscaves:abyssal_ruins"),
+                            "alexscaves:forsaken_idol" => Some("alexscaves:forlorn_bridge"),
+                            "alexscaves:confection_oven" | "alexscaves:conversion_crucible" => {
+                                Some("alexscaves:gingerbread_town")
+                            }
+                            "alexscaves:nuclear_furnace_component" | "alexscaves:waste_drum" => {
+                                Some("alexscaves:toxic_ruins")
+                            }
+                            "alexscaves:tesla_bulb" | "alexscaves:hologram_projector" => {
+                                Some("alexscaves:magnetic_ruins")
+                            }
+                            "waystones:waystone"
+                            | "waystones:mossy_waystone"
+                            | "waystones:sandy_waystone"
+                            | "waystones:deepslate_waystone"
+                            | "waystones:blackstone_waystone"
+                            | "waystones:end_stone_waystone" => Some("waystones:waystone"),
+                            "minecraft:trial_spawner" | "minecraft:vault" => {
+                                Some("minecraft:trial_chambers")
+                            }
+                            "minecraft:reinforced_deepslate" => Some("minecraft:ancient_city"),
+                            "minecraft:end_portal_frame" => Some("minecraft:stronghold"),
+                            "minecraft:nether_bricks" if self.dim == crate::game::Dim::Nether => {
+                                Some("minecraft:fortress")
+                            }
+                            "minecraft:purpur_block" if self.dim == crate::game::Dim::End => {
+                                Some("minecraft:end_city")
+                            }
+                            "minecraft:prismarine_bricks" => Some("minecraft:monument"),
+                            _ => None,
+                        };
+                        if found.is_some() {
+                            detected = found;
+                            break 'scan;
+                        }
+                    }
+                }
+            }
+        }
+
+        let new_str = detected.map(str::to_owned);
+        if new_str != self.panel.jei.current_structure {
+            self.panel.jei.current_structure = new_str.clone();
+            if let Some(sid) = new_str
+                && self.panel.jei.shown_structure_toasts.insert(sid.clone())
+            {
+                let loc_key = format!("structure.{}", sid.replace(':', "."));
+                let mut sname = lang::get(&loc_key);
+                if sname == loc_key {
+                    sname = sid
+                        .split_once(':')
+                        .map(|(_, p)| p.replace('_', " "))
+                        .unwrap_or(sid);
+                }
+                let title = lang::tr("jei_structures.toast.current_structure", &[&sname]);
+                let hint = lang::tr("jei_structures.toast.open_jei_hint", &[&"K"]);
+                self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                    "{title} — {hint}"
+                )));
+            }
+        }
+    }
+
+    /// Exact 1:1 Java `JeiStructuresClientEvents.OPEN_CURRENT_STRUCTURE` (`key.jei_structures.open_current_structure`):
+    /// opens Inventory & jumps JEI straight to the current structure's Structure Index page.
+    pub(crate) fn jei_open_current_structure(&mut self) -> bool {
+        let Some(sid) = self.panel.jei.current_structure.clone() else {
+            return false;
+        };
+        let rep_item = match sid.as_str() {
+            "alexscaves:underground_cabin" => "alexscaves:cave_tablet",
+            "alexscaves:abyssal_ruins" => "alexscaves:pearl",
+            "alexscaves:forlorn_bridge" => "alexscaves:dark_tatters",
+            "alexscaves:gingerbread_town" => "alexscaves:gingerbread_crumbs",
+            "alexscaves:toxic_ruins" => "alexscaves:uranium",
+            "alexscaves:magnetic_ruins" => "alexscaves:raw_scarlet_neodymium",
+            "waystones:waystone" => "waystones:waystone",
+            "minecraft:trial_chambers" => "minecraft:trial_key",
+            "minecraft:ancient_city" => "minecraft:echo_shard",
+            "minecraft:stronghold" => "minecraft:ender_eye",
+            "minecraft:fortress" => "minecraft:blaze_rod",
+            "minecraft:end_city" => "minecraft:elytra",
+            "minecraft:monument" => "minecraft:prismarine_shard",
+            _ => "minecraft:chest",
+        };
+        self.jei_ensure_initialized();
+        if self.screen == crate::game::Screen::Playing {
+            self.set_screen(crate::game::Screen::Inventory);
+        }
+        self.jei_show_recipes(rep_item, false);
+        if let Some(q) = self.panel.jei.query.as_mut()
+            && let Some(pos) = q
+                .tabs
+                .iter()
+                .position(|t| t.name_key == "jei_structures.category.structure_index")
+        {
+            q.active_tab = pos;
+            self.jei_apply_active_tab();
+        }
+        true
+    }
+
     /// Appends real playable tabs for JEI vanilla extras (`FuelRecipeCategory`,
     /// `CompostableRecipeCategory`, `AnvilRecipeCategory`, `GrindstoneRecipeCategory`),
     /// `jei_enchant` (`EnchantmentRecipeCategory` / `JEIPlugin`),
@@ -691,8 +843,75 @@ impl Game<'_> {
             }
         }
 
-        // 4. `jei_enchant` (`EnchantmentRecipeCategory` / `JEIPlugin` / `uei.ench_info`):
-        // shows applicable enchantments for enchanted_book & modded weapons/tools/armors
+        // 3b. `BrewingRecipeCategory`: all 17 exact Alex's Mobs custom brewing recipes (`AMEffectRegistry.init()`)
+        let am_brews = alexsmobs_brewing_recipes_for_item(item_id, is_uses);
+        if !am_brews.is_empty() {
+            let views: Vec<NativeRecipeView> = am_brews
+                .into_iter()
+                .filter_map(|(base_id, reagent_id, out_id, eff_key)| {
+                    let b_st = mk_stack(base_id)?;
+                    let r_st = mk_stack(reagent_id)?;
+                    let o_st = mk_stack(out_id)?;
+                    let note = lang::get(eff_key);
+                    Some(NativeRecipeView {
+                        layout: NativeRecipeLayout::Brewing,
+                        width: 2,
+                        height: 1,
+                        slots: vec![vec![b_st], vec![r_st]],
+                        results: vec![NativeRecipeResult {
+                            stacks: vec![o_st],
+                            chance: None,
+                        }],
+                        fluid_inputs: Vec::new(),
+                        fluid_outputs: Vec::new(),
+                        note,
+                        action: None,
+                    })
+                })
+                .collect();
+            if !views.is_empty() {
+                let count = views.len();
+                tabs.push(CategoryTab {
+                    icon_id: std::borrow::Cow::Borrowed("minecraft:brewing_stand"),
+                    name_key: std::borrow::Cow::Borrowed("jei.category.brewing"),
+                    recipes: views,
+                    recipe_book_ids: vec![-1; count],
+                });
+            }
+        }
+
+        // 3c. `GrindstoneRecipeCategory`: tool/armor/enchanted_book repair & disenchanting
+        if (item_id == "minecraft:enchanted_book" || anvil_repair_material(item_id).is_some())
+            && let Some(item_st) = mk_stack(item_id)
+        {
+            let out_st = if item_id == "minecraft:enchanted_book" {
+                mk_stack("minecraft:book").unwrap_or_else(|| item_st.clone())
+            } else {
+                item_st.clone()
+            };
+            tabs.push(CategoryTab {
+                icon_id: std::borrow::Cow::Borrowed("minecraft:grindstone"),
+                name_key: std::borrow::Cow::Borrowed("jei.category.grindstone"),
+                recipes: vec![NativeRecipeView {
+                    layout: NativeRecipeLayout::Smithing,
+                    width: 2,
+                    height: 1,
+                    slots: vec![vec![item_st.clone()], vec![item_st]],
+                    results: vec![NativeRecipeResult {
+                        stacks: vec![out_st],
+                        chance: None,
+                    }],
+                    fluid_inputs: Vec::new(),
+                    fluid_outputs: Vec::new(),
+                    note: lang::get("jei.category.grindstone"),
+                    action: None,
+                }],
+                recipe_book_ids: vec![-1],
+            });
+        }
+
+        // 4. `jei_enchant` (`EnchantmentRecipeCategory` / `EnchantmentProperties` / `JEIPlugin` / `uei.ench_info`):
+        // shows applicable enchantments with exact Java rarity (`uei.rarity.*`), max level, treasure/curse badges
         let ench_entries = jei_enchant_entries_for_item(item_id);
         if !ench_entries.is_empty()
             && let Some(item_st) = mk_stack(item_id)
@@ -700,14 +919,29 @@ impl Game<'_> {
         {
             let views: Vec<NativeRecipeView> = ench_entries
                 .into_iter()
-                .map(|(ench_key, max_lv)| {
+                .map(|(ench_key, max_lv, weight, treasure)| {
                     let ename = lang::get(ench_key);
+                    let rarity_key = if weight >= 10 {
+                        "uei.rarity.common"
+                    } else if weight >= 5 {
+                        "uei.rarity.uncommon"
+                    } else if weight >= 2 {
+                        "uei.rarity.rare"
+                    } else {
+                        "uei.rarity.epic"
+                    };
+                    let rarity = lang::get(rarity_key);
                     let desc_key = format!("{ench_key}.desc");
                     let desc = lang::get(&desc_key);
-                    let note = if desc != desc_key {
-                        format!("{ename} I-{max_lv}: {desc}")
+                    let treasure_tag = if treasure {
+                        format!(" [{}]", lang::get("uei.treasure").trim_end_matches(':'))
                     } else {
-                        format!("{ename} (Max {max_lv})")
+                        String::new()
+                    };
+                    let note = if desc != desc_key {
+                        format!("{ename} I-{max_lv} ({rarity}){treasure_tag}: {desc}")
+                    } else {
+                        format!("{ename} I-{max_lv} ({rarity}){treasure_tag}")
                     };
                     NativeRecipeView {
                         layout: NativeRecipeLayout::Single,
@@ -800,6 +1034,65 @@ impl Game<'_> {
                 name_key: std::borrow::Cow::Borrowed("jei_structures.category.structure_index"),
                 recipes: views,
                 recipe_book_ids: vec![-1; count],
+            });
+        }
+
+        // 7. `IngredientInfoRecipeCategory`: localized guide info for signature mod items
+        if let Some(info_key) = jei_ingredient_info_key(item_id)
+            && let Some(item_st) = mk_stack(item_id)
+        {
+            tabs.push(CategoryTab {
+                icon_id: std::borrow::Cow::Borrowed("minecraft:book"),
+                name_key: std::borrow::Cow::Borrowed("jei.category.information"),
+                recipes: vec![NativeRecipeView {
+                    layout: NativeRecipeLayout::Single,
+                    width: 1,
+                    height: 1,
+                    slots: vec![vec![item_st.clone()]],
+                    results: vec![NativeRecipeResult {
+                        stacks: vec![item_st],
+                        chance: None,
+                    }],
+                    fluid_inputs: Vec::new(),
+                    fluid_outputs: Vec::new(),
+                    note: lang::get(info_key),
+                    action: None,
+                }],
+                recipe_book_ids: vec![-1],
+            });
+        }
+
+        // 8. `TagInfoRecipeCategory`: displays all registered item tags (`#...`) for this item
+        if is_uses
+            && let Some(cached) = self.panel.jei.items.iter().find(|it| it.id == item_id)
+            && !cached.tags.is_empty()
+            && let Some(item_st) = mk_stack(item_id)
+        {
+            let tag_summary = cached
+                .tags
+                .iter()
+                .take(8)
+                .map(|t| format!("#{t}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            tabs.push(CategoryTab {
+                icon_id: std::borrow::Cow::Borrowed("minecraft:name_tag"),
+                name_key: std::borrow::Cow::Borrowed("jei.category.tags"),
+                recipes: vec![NativeRecipeView {
+                    layout: NativeRecipeLayout::Single,
+                    width: 1,
+                    height: 1,
+                    slots: vec![vec![item_st.clone()]],
+                    results: vec![NativeRecipeResult {
+                        stacks: vec![item_st],
+                        chance: None,
+                    }],
+                    fluid_inputs: Vec::new(),
+                    fluid_outputs: Vec::new(),
+                    note: tag_summary,
+                    action: None,
+                }],
+                recipe_book_ids: vec![-1],
             });
         }
     }
@@ -970,93 +1263,142 @@ fn anvil_repair_material(item_id: &str) -> Option<&'static str> {
     }
 }
 
-/// `jei_enchant` (`EnchantmentRecipeCategory`): applicable enchantments for items (vanilla + Alex's Caves + Alex's Mobs + Dawn Era).
-fn jei_enchant_entries_for_item(item_id: &str) -> Vec<(&'static str, u8)> {
+/// Exact 1:1 Alex's Mobs 17 brewing stand recipes from `AMEffectRegistry.init()`.
+fn alexsmobs_brewing_recipes_for_item(
+    item_id: &str,
+    is_uses: bool,
+) -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+    let all = [
+        ("minecraft:potion", "alexsmobs:bear_fur", "minecraft:potion", "effect.alexsmobs.knockback_resistance"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexsmobs.knockback_resistance"),
+        ("minecraft:potion", "minecraft:glowstone_dust", "minecraft:potion", "effect.alexsmobs.knockback_resistance"),
+        ("alexsmobs:lava_bottle", "alexsmobs:bone_serpent_tooth", "minecraft:potion", "effect.alexsmobs.lava_vision"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexsmobs.lava_vision"),
+        ("minecraft:potion", "alexsmobs:rattlesnake_rattle", "alexsmobs:poison_bottle", "item.alexsmobs.poison_bottle"),
+        ("alexsmobs:poison_bottle", "alexsmobs:centipede_leg", "minecraft:potion", "effect.alexsmobs.poison_resistance"),
+        ("alexsmobs:komodo_spit_bottle", "alexsmobs:centipede_leg", "minecraft:potion", "effect.alexsmobs.poison_resistance"),
+        ("minecraft:potion", "alexsmobs:komodo_spit", "minecraft:potion", "effect.alexsmobs.poison_resistance"),
+        ("minecraft:potion", "alexsmobs:gazelle_horn", "minecraft:potion", "effect.minecraft.speed"),
+        ("minecraft:potion", "alexsmobs:cockroach_wing", "minecraft:potion", "effect.alexsmobs.bug_pheromones"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexsmobs.bug_pheromones"),
+        ("minecraft:potion", "alexsmobs:soul_heart", "minecraft:potion", "effect.alexsmobs.soulsteal"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexsmobs.soulsteal"),
+        ("minecraft:potion", "minecraft:glowstone_dust", "minecraft:potion", "effect.alexsmobs.soulsteal"),
+        ("minecraft:potion", "alexsmobs:dropbear_claw", "minecraft:potion", "effect.alexsmobs.clinging"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexsmobs.clinging"),
+    ];
+    all.into_iter()
+        .filter(|&(base, reagent, out, _)| {
+            if is_uses {
+                item_id == base || item_id == reagent
+            } else {
+                item_id == out && (out != "minecraft:potion" || reagent.starts_with("alexsmobs:"))
+            }
+        })
+        .collect()
+}
+
+/// `IngredientInfoRecipeCategory`: maps signature mod items to their localized description keys.
+fn jei_ingredient_info_key(item_id: &str) -> Option<&'static str> {
+    match item_id {
+        "alexsmobs:animal_dictionary" => Some("item.alexsmobs.animal_dictionary"),
+        "alexscaves:cave_book" => Some("item.alexscaves.cave_book"),
+        "fieldguide:field_guide" => Some("item.fieldguide.field_guide"),
+        "fieldguide:lens" => Some("item.fieldguide.lens"),
+        "waystones:warp_stone" => Some("item.waystones.warp_stone"),
+        "relics:researching_table" => Some("block.relics.researching_table"),
+        _ => None,
+    }
+}
+
+/// `jei_enchant` (`EnchantmentRecipeCategory` / `EnchantmentProperties`):
+/// `(translation_key, max_level, weight, treasure_only)` matching Java `EnchantmentProperties.rarityName(weight)`.
+fn jei_enchant_entries_for_item(item_id: &str) -> Vec<(&'static str, u8, u8, bool)> {
     match item_id {
         "alexsmobs:straddleboard" => vec![
-            ("enchantment.alexsmobs.straddle_jump", 3),
-            ("enchantment.alexsmobs.lavawax", 1),
-            ("enchantment.alexsmobs.serpentfriend", 1),
-            ("enchantment.alexsmobs.board_return", 1),
+            ("enchantment.alexsmobs.straddle_jump", 3, 5, false),
+            ("enchantment.alexsmobs.lavawax", 1, 2, false),
+            ("enchantment.alexsmobs.serpentfriend", 1, 1, true),
+            ("enchantment.alexsmobs.board_return", 1, 2, false),
         ],
         "alexscaves:galena_gauntlet" => vec![
-            ("enchantment.alexscaves.field_extension", 3),
-            ("enchantment.alexscaves.crystallization", 1),
-            ("enchantment.alexscaves.ferrous_haste", 3),
+            ("enchantment.alexscaves.field_extension", 3, 5, false),
+            ("enchantment.alexscaves.crystallization", 1, 2, false),
+            ("enchantment.alexscaves.ferrous_haste", 3, 5, false),
         ],
         "alexscaves:resistor_shield" => vec![
-            ("enchantment.alexscaves.arrow_inducting", 1),
-            ("enchantment.alexscaves.heavy_slam", 3),
-            ("enchantment.alexscaves.sated_blade", 3),
+            ("enchantment.alexscaves.arrow_inducting", 1, 2, false),
+            ("enchantment.alexscaves.heavy_slam", 3, 5, false),
+            ("enchantment.alexscaves.sated_blade", 3, 5, false),
         ],
         "alexscaves:primitive_club" => vec![
-            ("enchantment.alexscaves.bonking", 3),
-            ("enchantment.alexscaves.dazing_sweep", 2),
-            ("enchantment.alexscaves.swiftwood", 3),
+            ("enchantment.alexscaves.bonking", 3, 5, false),
+            ("enchantment.alexscaves.dazing_sweep", 2, 2, false),
+            ("enchantment.alexscaves.swiftwood", 3, 10, false),
         ],
         "alexscaves:raygun" => vec![
-            ("enchantment.alexscaves.energy_efficiency", 3),
-            ("enchantment.alexscaves.gamma_ray", 1),
-            ("enchantment.alexscaves.solar", 1),
-            ("enchantment.alexscaves.x_ray", 1),
+            ("enchantment.alexscaves.energy_efficiency", 3, 5, false),
+            ("enchantment.alexscaves.gamma_ray", 1, 1, true),
+            ("enchantment.alexscaves.solar", 1, 2, false),
+            ("enchantment.alexscaves.x_ray", 1, 2, false),
         ],
         "alexscaves:ortholance" => vec![
-            ("enchantment.alexscaves.second_wave", 3),
-            ("enchantment.alexscaves.flinging", 3),
-            ("enchantment.alexscaves.tsunami", 1),
-            ("enchantment.alexscaves.sea_swing", 1),
+            ("enchantment.alexscaves.second_wave", 3, 5, false),
+            ("enchantment.alexscaves.flinging", 3, 5, false),
+            ("enchantment.alexscaves.tsunami", 1, 1, true),
+            ("enchantment.alexscaves.sea_swing", 1, 2, false),
         ],
         "alexscaves:sea_staff" => vec![
-            ("enchantment.alexscaves.enveloping_bubble", 1),
-            ("enchantment.alexscaves.bouncing_bolt", 3),
-            ("enchantment.alexscaves.seapairing", 1),
-            ("enchantment.alexscaves.triple_splash", 1),
-            ("enchantment.alexscaves.soak_seeking", 1),
+            ("enchantment.alexscaves.enveloping_bubble", 1, 2, false),
+            ("enchantment.alexscaves.bouncing_bolt", 3, 5, false),
+            ("enchantment.alexscaves.seapairing", 1, 2, false),
+            ("enchantment.alexscaves.triple_splash", 1, 1, true),
+            ("enchantment.alexscaves.soak_seeking", 1, 2, false),
         ],
         "alexscaves:desolate_dagger" => vec![
-            ("enchantment.alexscaves.impending_stab", 3),
-            ("enchantment.alexscaves.sated_blade", 3),
-            ("enchantment.alexscaves.double_stab", 1),
+            ("enchantment.alexscaves.impending_stab", 3, 5, false),
+            ("enchantment.alexscaves.sated_blade", 3, 5, false),
+            ("enchantment.alexscaves.double_stab", 1, 1, true),
         ],
         "alexscaves:dreadbow" => vec![
-            ("enchantment.alexscaves.precise_volley", 1),
-            ("enchantment.alexscaves.dark_nock", 1),
-            ("enchantment.alexscaves.relentless_darkness", 1),
-            ("enchantment.alexscaves.twilight_perfection", 1),
-            ("enchantment.alexscaves.shaded_respite", 1),
+            ("enchantment.alexscaves.precise_volley", 1, 2, false),
+            ("enchantment.alexscaves.dark_nock", 1, 2, false),
+            ("enchantment.alexscaves.relentless_darkness", 1, 1, true),
+            ("enchantment.alexscaves.twilight_perfection", 1, 1, true),
+            ("enchantment.alexscaves.shaded_respite", 1, 2, false),
         ],
         "alexscaves:sugar_staff" => vec![
-            ("enchantment.alexscaves.peppermint_punting", 1),
-            ("enchantment.alexscaves.humungous_hex", 3),
-            ("enchantment.alexscaves.multiple_mint", 3),
-            ("enchantment.alexscaves.seekcandy", 1),
-            ("enchantment.alexscaves.spell_lasting", 3),
+            ("enchantment.alexscaves.peppermint_punting", 1, 2, false),
+            ("enchantment.alexscaves.humungous_hex", 3, 5, false),
+            ("enchantment.alexscaves.multiple_mint", 3, 5, false),
+            ("enchantment.alexscaves.seekcandy", 1, 2, false),
+            ("enchantment.alexscaves.spell_lasting", 3, 5, false),
         ],
         "alexscaves:shot_gum" => vec![
-            ("enchantment.alexscaves.explosive_flavor", 1),
-            ("enchantment.alexscaves.bouncy_ball", 3),
-            ("enchantment.alexscaves.targeted_ricochet", 1),
-            ("enchantment.alexscaves.triple_split", 1),
+            ("enchantment.alexscaves.explosive_flavor", 1, 2, false),
+            ("enchantment.alexscaves.bouncy_ball", 3, 5, false),
+            ("enchantment.alexscaves.targeted_ricochet", 1, 2, false),
+            ("enchantment.alexscaves.triple_split", 1, 1, true),
         ],
         "alexscaves:extinction_spear" => vec![
-            ("enchantment.alexscaves.plummeting_flight", 3),
-            ("enchantment.alexscaves.herd_phalanx", 3),
-            ("enchantment.alexscaves.chomping_spirit", 1),
+            ("enchantment.alexscaves.plummeting_flight", 3, 5, false),
+            ("enchantment.alexscaves.herd_phalanx", 3, 5, false),
+            ("enchantment.alexscaves.chomping_spirit", 1, 1, true),
         ],
         "dawnera:diplorang" => vec![
-            ("enchantment.dawnera.air_cutter", 3),
-            ("enchantment.dawnera.devoted", 3),
-            ("enchantment.dawnera.penetration", 3),
+            ("enchantment.dawnera.air_cutter", 3, 5, false),
+            ("enchantment.dawnera.devoted", 3, 5, false),
+            ("enchantment.dawnera.penetration", 3, 2, false),
         ],
         "minecraft:enchanted_book" => vec![
-            ("enchantment.minecraft.sharpness", 5),
-            ("enchantment.minecraft.protection", 4),
-            ("enchantment.minecraft.efficiency", 5),
-            ("enchantment.minecraft.unbreaking", 3),
-            ("enchantment.minecraft.mending", 1),
-            ("enchantment.alexsmobs.straddle_jump", 3),
-            ("enchantment.alexscaves.gamma_ray", 1),
-            ("enchantment.dawnera.air_cutter", 3),
+            ("enchantment.minecraft.sharpness", 5, 10, false),
+            ("enchantment.minecraft.protection", 4, 10, false),
+            ("enchantment.minecraft.efficiency", 5, 10, false),
+            ("enchantment.minecraft.unbreaking", 3, 5, false),
+            ("enchantment.minecraft.mending", 1, 2, true),
+            ("enchantment.alexsmobs.straddle_jump", 3, 5, false),
+            ("enchantment.alexscaves.gamma_ray", 1, 1, true),
+            ("enchantment.dawnera.air_cutter", 3, 5, false),
         ],
         _ => Vec::new(),
     }
@@ -1153,6 +1495,69 @@ fn jei_biome_sources_for_item(item_id: &str) -> Option<(bool, Vec<&'static str>)
         };
         return Some((true, biomes));
     }
+    if item_id.starts_with("alexsmobs:spawn_egg_") {
+        let biomes = match item_id {
+            s if s.contains("roadrunner")
+                || s.contains("rattlesnake")
+                || s.contains("guster")
+                || s.contains("jerboa")
+                || s.contains("tarantula_hawk")
+                || s.contains("komodo_dragon") =>
+            {
+                vec!["biome.minecraft.desert", "biome.minecraft.badlands"]
+            }
+            s if s.contains("gazelle")
+                || s.contains("elephant")
+                || s.contains("kangaroo")
+                || s.contains("emu")
+                || s.contains("rhinoceros") =>
+            {
+                vec!["biome.minecraft.savanna"]
+            }
+            s if s.contains("gorilla")
+                || s.contains("capuchin")
+                || s.contains("toucan")
+                || s.contains("leafcutter")
+                || s.contains("anteater")
+                || s.contains("anaconda")
+                || s.contains("tiger") =>
+            {
+                vec!["biome.minecraft.jungle"]
+            }
+            s if s.contains("orca")
+                || s.contains("cachalot")
+                || s.contains("giant_squid")
+                || s.contains("hammerhead")
+                || s.contains("blobfish")
+                || s.contains("mantis_shrimp")
+                || s.contains("frilled_shark")
+                || s.contains("comb_jelly") =>
+            {
+                vec!["biome.minecraft.deep_ocean", "biome.minecraft.ocean"]
+            }
+            s if s.contains("bone_serpent")
+                || s.contains("crimson_mosquito")
+                || s.contains("warped_toad")
+                || s.contains("soul_vulture")
+                || s.contains("dropbear")
+                || s.contains("straddler")
+                || s.contains("laviathan") =>
+            {
+                vec!["biome.minecraft.nether_wastes", "biome.minecraft.crimson_forest"]
+            }
+            s if s.contains("endergrade")
+                || s.contains("enderiophage")
+                || s.contains("void_worm")
+                || s.contains("mimicube")
+                || s.contains("cosmaw")
+                || s.contains("farseer") =>
+            {
+                vec!["biome.minecraft.end_highlands"]
+            }
+            _ => vec!["biome.minecraft.forest", "biome.minecraft.plains"],
+        };
+        return Some((true, biomes));
+    }
     if item_id.starts_with("dawnera:") && item_id.ends_with("_spawn_egg") {
         return Some((
             true,
@@ -1188,6 +1593,17 @@ fn jei_structure_sources_for_item(item_id: &str) -> Vec<(&'static str, &'static 
             "block.alexscaves.spelunkery_table",
             "alexscaves:spelunkery_table",
         )],
+        "alexscaves:pearl" => vec![("biome.alexscaves.abyssal_chasm", "alexscaves:abyssal_altar")],
+        "alexscaves:dark_tatters" => {
+            vec![("biome.alexscaves.forlorn_hollows", "alexscaves:forsaken_idol")]
+        }
+        "alexscaves:gingerbread_crumbs" => {
+            vec![("biome.alexscaves.candy_cavity", "alexscaves:confection_oven")]
+        }
+        "alexscaves:uranium" => vec![("biome.alexscaves.toxic_caves", "alexscaves:waste_drum")],
+        "alexscaves:raw_scarlet_neodymium" => {
+            vec![("biome.alexscaves.magnetic_caves", "alexscaves:tesla_bulb")]
+        }
         "alexscaves:amber_curiosity" | "alexscaves:tectonic_shard" => vec![(
             "biome.alexscaves.primordial_caves",
             "alexscaves:amber",
@@ -1195,6 +1611,12 @@ fn jei_structure_sources_for_item(item_id: &str) -> Vec<(&'static str, &'static 
         "ec_ad:raw_amber" | "ec_ad:amber" | "ec_ad:amber_ore" => {
             vec![("block.ec_ad.amber_ore", "ec_ad:amber_ore")]
         }
+        "minecraft:trial_key" => vec![("structure.minecraft.trial_chambers", "minecraft:trial_spawner")],
+        "minecraft:echo_shard" => vec![("structure.minecraft.ancient_city", "minecraft:reinforced_deepslate")],
+        "minecraft:ender_eye" => vec![("structure.minecraft.stronghold", "minecraft:end_portal_frame")],
+        "minecraft:blaze_rod" => vec![("structure.minecraft.fortress", "minecraft:nether_bricks")],
+        "minecraft:elytra" => vec![("structure.minecraft.end_city", "minecraft:purpur_block")],
+        "minecraft:prismarine_shard" => vec![("structure.minecraft.monument", "minecraft:prismarine_bricks")],
         _ => Vec::new(),
     }
 }

@@ -278,19 +278,34 @@ def audit_block_containers(ns: str) -> dict:
 def audit_jei_addons(ns: str) -> dict:
     """Verify JEI and its addon mods (`jei`, `jei_structures`, `jei_biome`, `uei`) have real in-engine category wiring."""
     jei_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_jei.rs").read_text("utf-8", errors="ignore")
+    pk_rs = (ROOT / "crates/horizon-client/src/game/interface/play_keys.rs").read_text("utf-8", errors="ignore")
     req_by_ns = {
         "jei": [
-            ("FuelRecipeCategory", "vanilla_fuel_burn_ticks"),
-            ("CompostableRecipeCategory", "vanilla_compostable_percent"),
-            ("AnvilRecipeCategory", "anvil_repair_material"),
-            ("PacketGiveItemStack", "jei_packet_give_item_stack"),
+            ("FuelRecipeCategory", "vanilla_fuel_burn_ticks", jei_rs),
+            ("CompostableRecipeCategory", "vanilla_compostable_percent", jei_rs),
+            ("AnvilRecipeCategory", "anvil_repair_material", jei_rs),
+            ("BrewingRecipeCategory (17 Alex's Mobs potions)", "alexsmobs_brewing_recipes_for_item", jei_rs),
+            ("GrindstoneRecipeCategory", "jei.category.grindstone", jei_rs),
+            ("IngredientInfoRecipeCategory", "jei_ingredient_info_key", jei_rs),
+            ("TagInfoRecipeCategory", "jei.category.tags", jei_rs),
+            ("PacketGiveItemStack", "jei_packet_give_item_stack", jei_rs),
         ],
-        "jei_structures": [("JeiStructuresPlugin", "jei_structure_sources_for_item")],
-        "jei_biome": [("JeiBiomePlugin", "jei_biome_sources_for_item")],
-        "uei": [("EnchantmentRecipeCategory", "jei_enchant_entries_for_item")],
+        "jei_structures": [
+            ("JeiStructuresPlugin", "jei_structure_sources_for_item", jei_rs),
+            ("CurrentStructureTracker (20t) + Toast", "tick_jei_structures_tracker", jei_rs),
+            ("KeyK open_current_structure wired", "jei_open_current_structure", pk_rs),
+        ],
+        "jei_biome": [
+            ("JeiBiomePlugin", "jei_biome_sources_for_item", jei_rs),
+            ("Alex's Mobs biome lookup", "alexsmobs:spawn_egg_", jei_rs),
+        ],
+        "uei": [
+            ("EnchantmentRecipeCategory", "jei_enchant_entries_for_item", jei_rs),
+            ("EnchantmentProperties rarity", "uei.rarity.epic", jei_rs),
+        ],
     }
     reqs = req_by_ns.get(ns) or []
-    issues = [f"missing {label} (`{fn}`)" for label, fn in reqs if fn not in jei_rs]
+    issues = [f"missing {label} (`{needle}`)" for label, needle, hay in reqs if needle not in hay]
     return {"ok": len(issues) == 0, "checked": len(reqs), "issues": issues}
 
 

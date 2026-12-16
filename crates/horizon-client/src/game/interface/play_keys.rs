@@ -286,7 +286,12 @@ impl Game<'_> {
                 if matches!(self.screen, Screen::Inventory | Screen::Creative)
                     || (self.screen == Screen::Playing && self.remote.is_none()) =>
             {
-                self.toggle_curios_hotkey();
+                // `JeiStructuresClientEvents.OPEN_CURRENT_STRUCTURE` (`key.jei_structures.open_current_structure`):
+                // when walking inside a detected structure in `Screen::Playing`, `K` opens its JEI Structure page;
+                // otherwise `K` toggles the Curios equipment panel as usual.
+                if self.screen != Screen::Playing || !self.jei_open_current_structure() {
+                    self.toggle_curios_hotkey();
+                }
             }
             // key.swapOffhand: on a server, ServerboundPlayerActionPacket SWAP_ITEM_WITH_OFFHAND
             // (the server swaps the hands and sends both slots back; spectators can't).
