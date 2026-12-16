@@ -3,5 +3,6 @@
   "rarity": "epic",
   "components": {
     "minecraft:max_damage": 20
-  }
+  },
+  "max_stack_size": 1
 }

@@ -6574,6 +6574,22 @@ def scan_mod_paths(
                                 detail="; ".join(rp_iss[:10]),
                                 suggestion="Cập nhật `mobs/citadel/astemir.rs`, `mobs/citadel.rs`, `mobs/render.rs`, `frame_geometry.rs`, `builtin_curios.rs`.",
                             ))
+                    if ns in ("ec_ad", "alexsmobs", "alexscaves", "dawnera") and hasattr(_ari2, "audit_gear_weapon_and_block_stats"):
+                        gs = _ari2.audit_gear_weapon_and_block_stats(ns)
+                        gs_iss = gs.get("issues") or []
+                        if gs.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:gear_block_stats:{ns}",
+                                category="items",
+                                status="fail" if gs_iss else "pass",
+                                title=(f"[1:1 Java] Chỉ số Vũ khí/Công cụ/Giáp/Khối/Bát/Chống cháy ({gs.get('checked', 0)}/{gs.get('checked', 0)}) chuẩn Java"
+                                       if not gs_iss else
+                                       f"[1:1 Java] Lệch {len(gs_iss)} chỉ số vũ khí/item/khối `{ns}` so với Java!"),
+                                java_val=f"Exact Java ADBlocks/AMItemRegistry/ACItemRegistry/TDEItems stats ({ns})",
+                                rust_val="Khớp 100%" if not gs_iss else f"Lỗi {len(gs_iss)} mục",
+                                detail="; ".join(gs_iss[:10]),
+                                suggestion="Đối chiếu bytecode/Java source gốc và sửa `data/<ns>/horizon/{item,block}/*.json` + `mobs/citadel.rs`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8456,6 +8472,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_55,
             "expected": "ec_ad, dawnera, artifacts, relics all ok=True & checked>=3",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in rp55.items()),
+        })
+
+        # Case 56: Wave 37 exact Java block/weapon/tool/armor/bowl/fire-resistant stats & Citadel atlas UV safety
+        gs56 = {ns: _ari55.audit_gear_weapon_and_block_stats(ns) for ns in ("ec_ad", "alexsmobs", "alexscaves", "dawnera")}
+        ok_56 = all(r["ok"] and r["checked"] >= 2 for r in gs56.values())
+        cases.append({
+            "name": "56. [Wave 37] Audit chỉ số 1:1 Java (ADBlocks, AM/AC/TDE vũ khí/giáp/bát/chống cháy & Citadel UV)",
+            "ok": ok_56,
+            "expected": "ec_ad, alexsmobs, alexscaves, dawnera all ok=True & checked>=2",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in gs56.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

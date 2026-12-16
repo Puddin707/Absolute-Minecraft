@@ -1,5 +1,5 @@
 {
-  "template": "minecraft:wooden_axe",
+  "template": "minecraft:stick",
   "max_stack_size": 1,
   "components": {
     "minecraft:max_damage": 120,

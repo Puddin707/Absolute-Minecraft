@@ -6,11 +6,29 @@
     "minecraft:enchantable": {
       "value": 14
     },
+    "minecraft:repairable": {
+      "items": "minecraft:phantom_membrane"
+    },
+    "minecraft:tool": {
+      "rules": [
+        {
+          "blocks": "#minecraft:incorrect_for_iron_tool",
+          "correct_for_drops": false
+        },
+        {
+          "blocks": "#minecraft:mineable/pickaxe",
+          "speed": 20.0,
+          "correct_for_drops": true
+        }
+      ],
+      "default_mining_speed": 1.0,
+      "damage_per_block": 1
+    },
     "minecraft:attribute_modifiers": [
       {
         "id": "minecraft:base_attack_damage",
         "type": "minecraft:attack_damage",
-        "amount": 4.0,
+        "amount": 3.0,
         "operation": "add_value",
         "slot": "mainhand"
       },

@@ -7,6 +7,19 @@
       "slot": "chest",
       "equip_sound": "minecraft:item.armor.equip_elytra"
     },
-    "minecraft:glider": {}
-  }
+    "minecraft:glider": {},
+    "minecraft:enchantable": {
+      "value": 5
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:armor.tarantula_hawk_elytra",
+        "type": "minecraft:armor",
+        "amount": 3,
+        "operation": "add_value",
+        "slot": "chest"
+      }
+    ]
+  },
+  "max_stack_size": 1
 }

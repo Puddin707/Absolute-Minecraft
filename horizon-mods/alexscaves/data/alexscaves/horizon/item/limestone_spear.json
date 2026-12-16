@@ -2,9 +2,6 @@
   "template": "minecraft:stick",
   "max_stack_size": 16,
   "components": {
-    "minecraft:enchantable": {
-      "value": 10
-    },
     "minecraft:attribute_modifiers": [
       {
         "id": "minecraft:base_attack_damage",

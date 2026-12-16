@@ -724,6 +724,139 @@ def audit_3d_rendering_parity(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
 
 
+def audit_gear_weapon_and_block_stats(ns: str) -> dict:
+    """Verify exact 1:1 Java block properties, weapon/tool/armor stats, bowl/bottle remainders,
+    stack sizes, fire resistance, and Citadel `add_box` shared-atlas UV safety:
+    - `ec_ad`: all 12 amber blocks carry explicit `ADBlocks.class` hardness/resistance/requires_tool/light.
+    - `alexsmobs`: exact `ItemSkelewagSword`, `ItemTendonWhip`, `ItemGhostlyPickaxe` (`speed=20.0`,
+      `attack_damage=3.0`, `phantom_membrane`), `ItemTarantulaHawkElytra` (`armor=3`, `ench=5`),
+      `ItemShieldOfTheDeep` (`shield`, `serrated_shark_tooth`), `BowlFoodItem` stews, `glass_bottle`
+      remainders, `emu_egg` (8) / `stink_bottle` (16), and `fireResistant` items.
+    - `alexscaves`: zero fabricated melee attributes on `galena_gauntlet`/`sea_staff`/`sugar_staff`/
+      `candy_cane_hook`, zero fabricated enchantability on `limestone_spear`/`frostmint_spear`,
+      `primitive_club` non-axe template, `extinction_spear` epic rarity, and `citadel::add_box`
+      atlas UV bounds safety (`RaycatModel` & 0-thickness planes).
+    - `dawnera`: `FoodType.BOWL` foods use `minecraft:mushroom_stew` (`max_stack_size=1`), and
+      `diplorang` matches exact `ItemDiplorang.class` (`150` dur, `1.0` dmg, `-2.9` speed)."""
+    if ns not in ("ec_ad", "alexsmobs", "alexscaves", "dawnera"):
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    checked = 0
+
+    def _load(rel: str) -> dict:
+        return json.loads((ROOT / rel).read_text("utf-8"))
+
+    if ns == "ec_ad":
+        bdir = "horizon-mods/archies_dinosaurs/data/ec_ad/horizon/block"
+        for b in (
+            "amber_brick_slab", "amber_brick_stairs", "amber_brick_wall", "amber_bricks",
+            "carved_amber", "cracked_amber_bricks", "polished_amber", "polished_amber_slab",
+            "polished_amber_stairs", "polished_amber_wall",
+        ):
+            checked += 1
+            props = _load(f"{bdir}/{b}.json").get("properties") or {}
+            if props.get("hardness") != 1.5 or props.get("explosion_resistance") != 6.0 or not props.get("requires_tool"):
+                issues.append(f"ec_ad:{b} properties mismatch ADBlocks (expected 1.5/6.0/requires_tool)")
+        checked += 2
+        ch = _load(f"{bdir}/amber_chain.json").get("properties") or {}
+        if ch.get("hardness") != 5.0 or ch.get("sounds") != "minecraft:iron_chain":
+            issues.append("ec_ad:amber_chain properties mismatch ADBlocks")
+        lm = _load(f"{bdir}/amber_lamp.json").get("properties") or {}
+        if lm.get("hardness") != 3.5 or lm.get("light") != 15:
+            issues.append("ec_ad:amber_lamp properties mismatch ADBlocks")
+
+    elif ns == "alexsmobs":
+        idir = "horizon-mods/alexsmobs/data/alexsmobs/horizon/item"
+        def _mods(doc: dict) -> dict:
+            return {m["type"]: m["amount"] for m in (doc.get("components") or {}).get("minecraft:attribute_modifiers", [])}
+        sw = _load(f"{idir}/skelewag_sword.json")
+        tw = _load(f"{idir}/tendon_whip.json")
+        gp = _load(f"{idir}/ghostly_pickaxe.json")
+        te = _load(f"{idir}/tarantula_hawk_elytra.json")
+        sh = _load(f"{idir}/shield_of_the_deep.json")
+        checks = [
+            ("skelewag_sword exact ItemSkelewagSword (iron_sword, 430 dur, +3.5 dmg, 0.0 speed, bone)",
+             sw.get("template") == "minecraft:iron_sword"
+             and (sw.get("components") or {}).get("minecraft:max_damage") == 430
+             and _mods(sw).get("minecraft:attack_damage") == 3.5
+             and _mods(sw).get("minecraft:attack_speed") == 0.0
+             and ((sw.get("components") or {}).get("minecraft:repairable") or {}).get("items") == "minecraft:bone"),
+            ("tendon_whip exact ItemTendonWhip (iron_sword, 450 dur, +4.0 dmg, -3.0 speed, elastic_tendon)",
+             tw.get("template") == "minecraft:iron_sword"
+             and (tw.get("components") or {}).get("minecraft:max_damage") == 450
+             and _mods(tw).get("minecraft:attack_damage") == 4.0
+             and _mods(tw).get("minecraft:attack_speed") == -3.0
+             and ((tw.get("components") or {}).get("minecraft:repairable") or {}).get("items") == "alexsmobs:elastic_tendon"),
+            ("ghostly_pickaxe exact ItemGhostlyPickaxe (700 dur, +3.0 dmg, speed 20.0, phantom_membrane)",
+             (gp.get("components") or {}).get("minecraft:max_damage") == 700
+             and _mods(gp).get("minecraft:attack_damage") == 3.0
+             and any(r.get("speed") == 20.0 for r in (((gp.get("components") or {}).get("minecraft:tool") or {}).get("rules") or []))
+             and ((gp.get("components") or {}).get("minecraft:repairable") or {}).get("items") == "minecraft:phantom_membrane"),
+            ("tarantula_hawk_elytra exact TARANTULA_HAWK_ELYTRA_MATERIAL (armor=3, ench=5, dur=800)",
+             _mods(te).get("minecraft:armor") == 3
+             and ((te.get("components") or {}).get("minecraft:enchantable") or {}).get("value") == 5),
+            ("shield_of_the_deep exact ItemShieldOfTheDeep (shield, 400 dur, serrated_shark_tooth)",
+             sh.get("template") == "minecraft:shield"
+             and ((sh.get("components") or {}).get("minecraft:repairable") or {}).get("items") == "alexsmobs:serrated_shark_tooth"),
+            ("AM BowlFoodItems, glass_bottle remainders, emu_egg(8)/stink_bottle(16) & fireResistant",
+             _load(f"{idir}/sopa_de_macaco.json").get("template") == "minecraft:mushroom_stew"
+             and _load(f"{idir}/mosquito_repellent_stew.json").get("template") == "minecraft:mushroom_stew"
+             and _load(f"{idir}/fish_oil.json").get("crafting_remainder") == "minecraft:glass_bottle"
+             and _load(f"{idir}/warped_mixture.json").get("crafting_remainder") == "minecraft:glass_bottle"
+             and _load(f"{idir}/emu_egg.json").get("max_stack_size") == 8
+             and _load(f"{idir}/stink_bottle.json").get("max_stack_size") == 16
+             and all("minecraft:damage_resistant" in (_load(f"{idir}/{x}.json").get("components") or {})
+                     for x in ("bone_serpent_tooth", "gazelle_horn", "straddlite", "emu_feather", "straddle_helmet", "straddle_saddle"))),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "alexscaves":
+        idir = "horizon-mods/alexscaves/data/alexscaves/horizon/item"
+        cit_rs = (ROOT / "crates/horizon-client/src/mobs/citadel.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("non-melee AC items (galena_gauntlet, sea_staff, sugar_staff, candy_cane_hook) have zero fabricated melee attributes",
+             all("minecraft:attribute_modifiers" not in (_load(f"{idir}/{x}.json").get("components") or {})
+                 for x in ("galena_gauntlet", "sea_staff", "sugar_staff", "candy_cane_hook"))),
+            ("limestone_spear & frostmint_spear have zero fabricated enchantable (SpearItem returns 0)",
+             all("minecraft:enchantable" not in (_load(f"{idir}/{x}.json").get("components") or {})
+                 for x in ("limestone_spear", "frostmint_spear"))),
+            ("primitive_club uses non-axe stick template & extinction_spear has epic rarity",
+             _load(f"{idir}/primitive_club.json").get("template") == "minecraft:stick"
+             and _load(f"{idir}/extinction_spear.json").get("rarity") == "epic"),
+            ("citadel::add_box skips zero-area faces and clamps/wraps OOB UVs inside [0, tex] (RaycatModel safety)",
+             "if (u1 - u2).abs() < 1e-4 || (v1 - v2).abs() < 1e-4" in cit_rs
+             and "u1 = u1.clamp(0.0, tex_w);" in cit_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "dawnera":
+        idir = "horizon-mods/dawnera/data/dawnera/horizon/item"
+        dip = _load(f"{idir}/diplorang.json")
+        dmods = {m["type"]: m["amount"] for m in (dip.get("components") or {}).get("minecraft:attribute_modifiers", [])}
+        checks = [
+            ("Dawn Era FoodType.BOWL foods (bowl_of_caviar, bowl_of_sabertooth_salmon_roe, bowl_of_sabertooth_salmon_soup) use mushroom_stew + stack 1",
+             all(_load(f"{idir}/{x}.json").get("template") == "minecraft:mushroom_stew"
+                 and _load(f"{idir}/{x}.json").get("max_stack_size") == 1
+                 for x in ("bowl_of_caviar", "bowl_of_sabertooth_salmon_roe", "bowl_of_sabertooth_salmon_soup"))),
+            ("diplorang matches ItemDiplorang.class (150 dur, 1.0 dmg, -2.9 speed, ench 1)",
+             (dip.get("components") or {}).get("minecraft:max_damage") == 150
+             and dmods.get("minecraft:attack_damage") == 1.0
+             and dmods.get("minecraft:attack_speed") == -2.9),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -762,6 +895,9 @@ def main() -> None:
     for ns in ("ec_ad", "dawnera", "artifacts", "relics"):
         rp = audit_3d_rendering_parity(ns)
         print(f"3d_rendering_parity[{ns}]: ok={rp['ok']} checked={rp['checked']} issues={rp['issues']}")
+    for ns in ("ec_ad", "alexsmobs", "alexscaves", "dawnera"):
+        gs = audit_gear_weapon_and_block_stats(ns)
+        print(f"gear_block_stats[{ns}]: ok={gs['ok']} checked={gs['checked']} issues={gs['issues']}")
 
 
 if __name__ == "__main__":

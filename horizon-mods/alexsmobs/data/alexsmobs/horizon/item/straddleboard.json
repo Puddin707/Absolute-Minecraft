@@ -8,5 +8,6 @@
     "minecraft:enchantable": {
       "value": 1
     }
-  }
+  },
+  "max_stack_size": 1
 }

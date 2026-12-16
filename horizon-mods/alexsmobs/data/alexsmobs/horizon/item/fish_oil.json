@@ -28,5 +28,6 @@
         }
       ]
     }
-  }
+  },
+  "crafting_remainder": "minecraft:glass_bottle"
 }

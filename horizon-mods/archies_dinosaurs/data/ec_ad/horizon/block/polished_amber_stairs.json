@@ -1,1 +1,9 @@
-{ "template": "minecraft:polished_andesite_stairs" }
+{
+  "template": "minecraft:polished_andesite_stairs",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "requires_tool": true,
+    "sounds": "minecraft:stone"
+  }
+}

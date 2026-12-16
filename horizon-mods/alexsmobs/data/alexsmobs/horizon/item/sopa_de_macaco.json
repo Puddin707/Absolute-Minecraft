@@ -1,5 +1,5 @@
 {
-  "template": "minecraft:stick",
+  "template": "minecraft:mushroom_stew",
   "components": {
     "minecraft:food": {
       "nutrition": 5,

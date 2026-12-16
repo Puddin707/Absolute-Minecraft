@@ -1103,11 +1103,36 @@ fn add_box(
         std::array::from_fn(|a| if CORNER[i][a] { hi[a] } else { lo[a] })
     };
     let rects = box_rects(uv, dims);
-    for ((corners, base_normal), [u1, v1, u2, v2]) in FACES.iter().zip(rects) {
+    let tex_w = tex[0].max(1.0);
+    let tex_h = tex[1].max(1.0);
+    for ((corners, base_normal), [mut u1, mut v1, mut u2, mut v2]) in FACES.iter().zip(rects) {
+        if (u1 - u2).abs() < 1e-4 || (v1 - v2).abs() < 1e-4 {
+            continue;
+        }
+        // Keep every emitted UV inside `[0, tex_w] x [0, tex_h]` so shared entity-atlas packing
+        // never bleeds neighboring mob sprites (e.g. `RaycatModel` tail/paw UVs `[63..68]` on `64x64`).
+        let u_min = u1.min(u2);
+        let u_max = u1.max(u2);
+        if u_min >= tex_w || u_max <= 0.0 {
+            let shift = (u_min / tex_w).floor() * tex_w;
+            u1 -= shift;
+            u2 -= shift;
+        }
+        let v_min = v1.min(v2);
+        let v_max = v1.max(v2);
+        if v_min >= tex_h || v_max <= 0.0 {
+            let shift = (v_min / tex_h).floor() * tex_h;
+            v1 -= shift;
+            v2 -= shift;
+        }
+        u1 = u1.clamp(0.0, tex_w);
+        u2 = u2.clamp(0.0, tex_w);
+        v1 = v1.clamp(0.0, tex_h);
+        v2 = v2.clamp(0.0, tex_h);
         let uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
         let mut vertices: [[f32; 5]; 4] = std::array::from_fn(|k| {
             let [x, y, z] = corner(corners[k]);
-            [x, y, z, uvs[k].0 / tex[0], uvs[k].1 / tex[1]]
+            [x, y, z, uvs[k].0 / tex_w, uvs[k].1 / tex_h]
         });
         let mut normal = *base_normal;
         if mirror {
@@ -6438,5 +6463,53 @@ mod tests {
         obsidi.extra.ints[2] = 2; // EMPTY lava -> no bloom, non-emissive
         let empty_layers = layers(&obsidi);
         assert!(!empty_layers[0].bloom_pass && !empty_layers[0].full_bright);
+    }
+
+    #[test]
+    fn citadel_add_box_skips_degenerate_faces_and_keeps_uvs_inside_atlas() {
+        // 1. Zero-thickness plane with negative UV origin (`alexscaves_models.rs`: `[0, 5, 7], uv [0, -2]`):
+        // only the 2 non-degenerate east/west faces emit, and every UV stays inside [0.0, 1.0].
+        let mut flat = Vec::new();
+        add_box(
+            &mut flat,
+            [64.0, 64.0],
+            [0.0, -2.5, -3.5],
+            [0.0, 5.0, 7.0],
+            [0.0, -2.0],
+            0.0,
+            false,
+        );
+        assert_eq!(flat.len(), 2);
+        for poly in &flat {
+            for v in &poly.vertices {
+                assert!(
+                    (0.0..=1.0).contains(&v[3]) && (0.0..=1.0).contains(&v[4]),
+                    "flat-plane UV leaked outside [0, 1]: {:?}",
+                    v
+                );
+            }
+        }
+        // 2. `RaycatModel` tail/paw box `(48, 55, 2, 2, 8)` on `64x64` (`u_max=68, v_max=65`):
+        // must never emit UVs > 1.0 that bleed neighboring sprites in the shared entity atlas.
+        let mut raycat_box = Vec::new();
+        add_box(
+            &mut raycat_box,
+            [64.0, 64.0],
+            [-1.0, -1.0, 0.0],
+            [2.0, 2.0, 8.0],
+            [48.0, 55.0],
+            0.0,
+            false,
+        );
+        assert_eq!(raycat_box.len(), 6);
+        for poly in &raycat_box {
+            for v in &poly.vertices {
+                assert!(
+                    (0.0..=1.0).contains(&v[3]) && (0.0..=1.0).contains(&v[4]),
+                    "raycat box UV leaked outside [0, 1]: {:?}",
+                    v
+                );
+            }
+        }
     }
 }

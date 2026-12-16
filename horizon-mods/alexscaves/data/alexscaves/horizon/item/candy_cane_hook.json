@@ -5,22 +5,6 @@
     "minecraft:max_damage": 200,
     "minecraft:enchantable": {
       "value": 1
-    },
-    "minecraft:attribute_modifiers": [
-      {
-        "id": "minecraft:base_attack_damage",
-        "type": "minecraft:attack_damage",
-        "amount": 4.0,
-        "operation": "add_value",
-        "slot": "mainhand"
-      },
-      {
-        "id": "minecraft:base_attack_speed",
-        "type": "minecraft:attack_speed",
-        "amount": -2.2,
-        "operation": "add_value",
-        "slot": "mainhand"
-      }
-    ]
+    }
   }
 }

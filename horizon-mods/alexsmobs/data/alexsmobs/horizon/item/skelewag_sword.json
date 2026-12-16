@@ -1,7 +1,29 @@
 {
-  "template": "minecraft:stick",
+  "template": "minecraft:iron_sword",
+  "max_stack_size": 1,
   "components": {
-    "minecraft:max_damage": 430
-  },
-  "max_stack_size": 1
+    "minecraft:max_damage": 430,
+    "minecraft:enchantable": {
+      "value": 14
+    },
+    "minecraft:repairable": {
+      "items": "minecraft:bone"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "id": "minecraft:base_attack_damage",
+        "type": "minecraft:attack_damage",
+        "amount": 3.5,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "id": "minecraft:base_attack_speed",
+        "type": "minecraft:attack_speed",
+        "amount": 0.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
 }

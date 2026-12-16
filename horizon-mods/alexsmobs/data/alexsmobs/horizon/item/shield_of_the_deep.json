@@ -1,7 +1,11 @@
 {
-  "template": "minecraft:stick",
+  "template": "minecraft:shield",
+  "max_stack_size": 1,
   "rarity": "uncommon",
   "components": {
-    "minecraft:max_damage": 400
+    "minecraft:max_damage": 400,
+    "minecraft:repairable": {
+      "items": "alexsmobs:serrated_shark_tooth"
+    }
   }
 }
