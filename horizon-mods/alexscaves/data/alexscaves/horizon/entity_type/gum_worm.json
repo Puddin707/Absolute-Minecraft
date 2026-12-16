@@ -10,6 +10,7 @@
   "sounds": {
     "ambient": "alexscaves:gum_worm_idle",
     "hurt": "alexscaves:gum_worm_hurt",
-    "death": "alexscaves:gum_worm_death"
+    "death": "alexscaves:gum_worm_death",
+    "step": "none"
   }
 }

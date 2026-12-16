@@ -10,6 +10,7 @@
   "sounds": {
     "ambient": "alexscaves:atlatitan_idle",
     "hurt": "alexscaves:atlatitan_hurt",
-    "death": "alexscaves:atlatitan_death"
+    "death": "alexscaves:atlatitan_death",
+    "step": "none"
   }
 }

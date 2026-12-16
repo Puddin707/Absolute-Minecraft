@@ -84,13 +84,21 @@ pub fn ambient(m: &mut super::Mob, w: &super::MobWorld, events: &mut Vec<super::
         return;
     }
     match m.kind.sound_overrides.ambient {
-        Selection::Inherit => super::ai::play_ambient(m, w, events),
+        Selection::Inherit => {
+            if super::citadel::java_entity_facts::java_mob_category(&m.kind.id).is_none() {
+                super::ai::play_ambient(m, w, events);
+            }
+        }
         Selection::Id(id) => m.voice(id, events),
         Selection::Mute => {}
     }
 }
 pub fn voices(m: &super::Mob) -> [&'static str; 3] {
-    let inherited = super::ai::inherited_voice_sounds(m);
+    let inherited = if super::citadel::java_entity_facts::java_mob_category(&m.kind.id).is_some() {
+        ["", "entity.generic.hurt", "entity.generic.death"]
+    } else {
+        super::ai::inherited_voice_sounds(m)
+    };
     let slots = &m.kind.sound_overrides;
     [
         slots.ambient.select(inherited[0]),

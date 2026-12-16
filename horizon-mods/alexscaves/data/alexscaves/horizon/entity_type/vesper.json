@@ -9,6 +9,7 @@
   "sounds": {
     "ambient": "alexscaves:vesper_quiet_idle",
     "hurt": "alexscaves:vesper_hurt",
-    "death": "alexscaves:vesper_death"
+    "death": "alexscaves:vesper_death",
+    "step": "none"
   }
 }

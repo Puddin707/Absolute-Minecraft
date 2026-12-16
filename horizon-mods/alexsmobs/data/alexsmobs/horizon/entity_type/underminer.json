@@ -10,6 +10,7 @@
   "sounds": {
     "hurt": "alexsmobs:underminer_hurt",
     "ambient": "alexsmobs:underminer_idle",
-    "death": "alexsmobs:underminer_hurt"
+    "death": "alexsmobs:underminer_hurt",
+    "step": "none"
   }
 }

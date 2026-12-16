@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:terrapin_hurt",
-    "death": "alexsmobs:terrapin_hurt"
+    "death": "alexsmobs:terrapin_hurt",
+    "ambient": "none"
   }
 }

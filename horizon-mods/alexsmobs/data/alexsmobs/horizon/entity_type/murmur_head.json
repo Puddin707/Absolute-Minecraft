@@ -10,6 +10,7 @@
   "sounds": {
     "ambient": "alexsmobs:murmur_idle",
     "hurt": "alexsmobs:murmur_hurt",
-    "death": "alexsmobs:murmur_hurt"
+    "death": "alexsmobs:murmur_hurt",
+    "step": "none"
   }
 }

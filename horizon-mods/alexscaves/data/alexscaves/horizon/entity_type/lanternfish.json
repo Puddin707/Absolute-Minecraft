@@ -7,6 +7,8 @@
   },
   "sounds": {
     "hurt": "alexscaves:lanternfish_hurt",
-    "death": "alexscaves:lanternfish_hurt"
+    "death": "alexscaves:lanternfish_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

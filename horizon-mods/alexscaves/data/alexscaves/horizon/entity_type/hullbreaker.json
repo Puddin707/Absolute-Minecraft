@@ -9,6 +9,7 @@
   "sounds": {
     "ambient": "alexscaves:hullbreaker_idle",
     "hurt": "alexscaves:hullbreaker_hurt",
-    "death": "alexscaves:hullbreaker_death"
+    "death": "alexscaves:hullbreaker_death",
+    "step": "none"
   }
 }

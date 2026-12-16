@@ -13,6 +13,14 @@ pub fn inherited_step_sound(
     use Species as S;
     let baby = m.is_baby();
     let quiet = |s: &'static str| Some((Cow::Borrowed(s), 0.15, 1.0));
+    // Modded entities without an explicit `sounds.step` override inherit Java's
+    // `Entity.playStepSound` (the ground block's sound type), never their vanilla template's
+    // `wolf.step` / `zombie.step` / `parrot.step`.
+    if crate::mobs::citadel::java_entity_facts::java_mob_category(&m.kind.id).is_some() {
+        let sounds = w.block_sound_type(m, pos, state, mod_api::BlockSoundCause::Step);
+        let step = Cow::Owned(sounds.step.to_string());
+        return Some((step, sounds.volume * 0.15, sounds.pitch));
+    }
     match m.species() {
         // `playStepSound` overridden with an empty body: a fish, an allay, a bee,
         // a happy ghast and a nautilus have no footfall of their own, so the

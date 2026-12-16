@@ -10,6 +10,7 @@
   "sounds": {
     "ambient": "alexsmobs:grizzly_bear_idle",
     "hurt": "alexsmobs:grizzly_bear_hurt",
-    "death": "alexsmobs:grizzly_bear_die"
+    "death": "alexsmobs:grizzly_bear_die",
+    "step": "none"
   }
 }

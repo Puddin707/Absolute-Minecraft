@@ -7,5 +7,11 @@
     "minecraft:attack_damage": 5.0,
     "minecraft:knockback_resistance": 0.8,
     "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "artifacts:entity.mimic.hurt",
+    "death": "artifacts:entity.mimic.death",
+    "step": "none"
   }
 }

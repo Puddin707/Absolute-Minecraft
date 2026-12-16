@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:anteater_hurt",
-    "death": "alexsmobs:anteater_hurt"
+    "death": "alexsmobs:anteater_hurt",
+    "ambient": "none"
   }
 }

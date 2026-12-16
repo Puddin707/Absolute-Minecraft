@@ -10,6 +10,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:tarantula_hawk_hurt",
-    "death": "alexsmobs:tarantula_hawk_hurt"
+    "death": "alexsmobs:tarantula_hawk_hurt",
+    "ambient": "none"
   }
 }

@@ -10,6 +10,7 @@
   "sounds": {
     "hurt": "alexsmobs:skelewag_hurt",
     "ambient": "alexsmobs:skelewag_idle",
-    "death": "alexsmobs:skelewag_hurt"
+    "death": "alexsmobs:skelewag_hurt",
+    "step": "none"
   }
 }

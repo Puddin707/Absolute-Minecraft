@@ -9,6 +9,8 @@
   },
   "sounds": {
     "hurt": "alexsmobs:banana_slug_hurt",
-    "death": "alexsmobs:banana_slug_hurt"
+    "death": "alexsmobs:banana_slug_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

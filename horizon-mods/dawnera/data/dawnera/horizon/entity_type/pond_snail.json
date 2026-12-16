@@ -5,5 +5,11 @@
     "minecraft:max_health": 2.5,
     "minecraft:movement_speed": 0.1,
     "minecraft:follow_range": 8.0
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "minecraft:entity.slime.hurt",
+    "death": "minecraft:entity.slime.hurt",
+    "step": "none"
   }
 }

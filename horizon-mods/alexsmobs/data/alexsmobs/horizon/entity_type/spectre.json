@@ -10,6 +10,7 @@
   "sounds": {
     "hurt": "alexsmobs:spectre_hurt",
     "ambient": "alexsmobs:spectre_idle",
-    "death": "alexsmobs:spectre_hurt"
+    "death": "alexsmobs:spectre_hurt",
+    "step": "none"
   }
 }

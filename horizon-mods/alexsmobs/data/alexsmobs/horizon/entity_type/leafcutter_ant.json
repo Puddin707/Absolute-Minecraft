@@ -9,6 +9,8 @@
   },
   "sounds": {
     "hurt": "alexsmobs:leafcutter_ant_queen_hurt",
-    "death": "alexsmobs:leafcutter_ant_queen_hurt"
+    "death": "alexsmobs:leafcutter_ant_queen_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

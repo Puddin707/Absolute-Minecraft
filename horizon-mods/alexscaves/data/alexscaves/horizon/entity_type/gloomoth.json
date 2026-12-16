@@ -7,6 +7,8 @@
   },
   "sounds": {
     "hurt": "alexscaves:gloomoth_hurt",
-    "death": "alexscaves:gloomoth_death"
+    "death": "alexscaves:gloomoth_death",
+    "ambient": "none",
+    "step": "none"
   }
 }

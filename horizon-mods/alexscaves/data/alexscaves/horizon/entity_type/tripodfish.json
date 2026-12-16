@@ -7,6 +7,8 @@
   },
   "sounds": {
     "hurt": "alexscaves:tripodfish_hurt",
-    "death": "alexscaves:tripodfish_hurt"
+    "death": "alexscaves:tripodfish_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

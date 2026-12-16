@@ -8,6 +8,8 @@
   },
   "sounds": {
     "hurt": "alexsmobs:comb_jelly_hurt",
-    "death": "alexsmobs:comb_jelly_hurt"
+    "death": "alexsmobs:comb_jelly_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

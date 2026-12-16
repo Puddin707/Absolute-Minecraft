@@ -7,6 +7,8 @@
   },
   "sounds": {
     "hurt": "alexscaves:radgill_hurt",
-    "death": "alexscaves:radgill_hurt"
+    "death": "alexscaves:radgill_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

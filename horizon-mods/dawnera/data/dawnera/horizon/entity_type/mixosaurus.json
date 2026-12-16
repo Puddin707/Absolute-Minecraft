@@ -10,6 +10,7 @@
   "sounds": {
     "ambient": "dawnera:entity.mixosaurus.idle",
     "hurt": "dawnera:entity.mixosaurus.hurt",
-    "death": "dawnera:entity.mixosaurus.death"
+    "death": "dawnera:entity.mixosaurus.death",
+    "step": "none"
   }
 }

@@ -8,6 +8,7 @@
   "sounds": {
     "ambient": "alexscaves:gossamer_worm_idle",
     "hurt": "alexscaves:gossamer_worm_hurt",
-    "death": "alexscaves:gossamer_worm_death"
+    "death": "alexscaves:gossamer_worm_death",
+    "step": "none"
   }
 }

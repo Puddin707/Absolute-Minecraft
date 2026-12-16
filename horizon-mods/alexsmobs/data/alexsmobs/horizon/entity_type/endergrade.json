@@ -11,6 +11,7 @@
   "sounds": {
     "hurt": "alexsmobs:endergrade_hurt",
     "ambient": "alexsmobs:endergrade_idle",
-    "death": "alexsmobs:endergrade_hurt"
+    "death": "alexsmobs:endergrade_hurt",
+    "step": "none"
   }
 }

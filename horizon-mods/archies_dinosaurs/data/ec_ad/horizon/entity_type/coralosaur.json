@@ -1,8 +1,16 @@
 {
   "template": "minecraft:wolf",
   "passenger_attachments": [
-    [0.0, 2.0, 0.45],
-    [0.0, 2.0, -0.85]
+    [
+      0.0,
+      2.0,
+      0.45
+    ],
+    [
+      0.0,
+      2.0,
+      -0.85
+    ]
   ],
   "attributes": {
     "minecraft:max_health": 224.0,
@@ -16,7 +24,8 @@
   "sounds": {
     "ambient": "ec_ad:mob.coralosaur.idle",
     "hurt": "ec_ad:mob.coralosaur.hurt",
-    "death": "ec_ad:mob.coralosaur.death"
+    "death": "ec_ad:mob.coralosaur.death",
+    "step": "none"
   },
   "shadow_radius": 1.5
 }

@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:skreecher_hurt",
-    "death": "alexsmobs:skreecher_hurt"
+    "death": "alexsmobs:skreecher_hurt",
+    "ambient": "none"
   }
 }

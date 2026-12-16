@@ -11,6 +11,7 @@
   "sounds": {
     "hurt": "alexsmobs:cachalot_whale_hurt",
     "ambient": "alexsmobs:cachalot_whale_idle",
-    "death": "alexsmobs:cachalot_whale_hurt"
+    "death": "alexsmobs:cachalot_whale_hurt",
+    "step": "none"
   }
 }

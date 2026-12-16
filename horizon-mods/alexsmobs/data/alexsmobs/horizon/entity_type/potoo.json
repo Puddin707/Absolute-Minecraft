@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:potoo_hurt",
-    "death": "alexsmobs:potoo_hurt"
+    "death": "alexsmobs:potoo_hurt",
+    "ambient": "none"
   }
 }

@@ -9,6 +9,7 @@
   "sounds": {
     "ambient": "alexscaves:deep_one_idle",
     "hurt": "alexscaves:deep_one_hurt",
-    "death": "alexscaves:deep_one_death"
+    "death": "alexscaves:deep_one_death",
+    "step": "none"
   }
 }

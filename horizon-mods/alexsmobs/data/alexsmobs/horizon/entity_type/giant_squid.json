@@ -9,6 +9,8 @@
   },
   "sounds": {
     "hurt": "alexsmobs:giant_squid_hurt",
-    "death": "alexsmobs:giant_squid_hurt"
+    "death": "alexsmobs:giant_squid_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

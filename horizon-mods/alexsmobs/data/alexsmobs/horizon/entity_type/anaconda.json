@@ -9,6 +9,7 @@
   "sounds": {
     "hurt": "alexsmobs:anaconda_hurt",
     "death": "alexsmobs:anaconda_hurt",
-    "step": "alexsmobs:anaconda_slither"
+    "step": "alexsmobs:anaconda_slither",
+    "ambient": "none"
   }
 }

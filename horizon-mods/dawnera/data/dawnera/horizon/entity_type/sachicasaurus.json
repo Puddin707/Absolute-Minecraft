@@ -19,6 +19,7 @@
   "sounds": {
     "ambient": "dawnera:entity.sachicasaurus.idle_underwater",
     "hurt": "dawnera:entity.sachicasaurus.hurt_underwater",
-    "death": "dawnera:entity.sachicasaurus.death_underwater"
+    "death": "dawnera:entity.sachicasaurus.death_underwater",
+    "step": "none"
   }
 }

@@ -11,6 +11,7 @@
   "sounds": {
     "ambient": "alexscaves:tremorsaurus_idle",
     "hurt": "alexscaves:tremorsaurus_hurt",
-    "death": "alexscaves:tremorsaurus_death"
+    "death": "alexscaves:tremorsaurus_death",
+    "step": "none"
   }
 }

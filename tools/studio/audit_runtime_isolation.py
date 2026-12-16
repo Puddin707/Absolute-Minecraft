@@ -15,6 +15,7 @@ Prevents regressions of two critical engine-level bugs across all ported mods:
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -577,6 +578,54 @@ def audit_spawn_categories_placements_and_death_loot(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
 
 
+def audit_entity_sound_isolation_and_blocks(ns: str) -> dict:
+    """Verify ZERO wolf/zombie/parrot sound leaks on modded entities:
+    1. `mobs/ai/step.rs` routes un-overridden modded steps to block step sounds (never wolf/zombie step).
+    2. `mobs/entity_sounds.rs` isolates modded ambient/hurt/death from wolf/zombie defaults.
+    3. Every living entity_type JSON in `ns` explicitly declares `ambient`, `hurt`, and `death`
+       (either exact Java sound id or `"none"`), and key blocks have real non-empty properties."""
+    if ns not in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts", "relics"):
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    checked = 0
+    step_rs = (ROOT / "crates/horizon-client/src/mobs/ai/step.rs").read_text("utf-8", errors="ignore")
+    es_rs = (ROOT / "crates/horizon-client/src/mobs/entity_sounds.rs").read_text("utf-8", errors="ignore")
+    if "java_mob_category(&m.kind.id)" not in step_rs:
+        issues.append("mobs/ai/step.rs missing modded block-step isolation")
+    if "java_mob_category(&m.kind.id)" not in es_rs:
+        issues.append("mobs/entity_sounds.rs missing modded ambient/voice isolation")
+    checked += 2
+    for mod_dir in (ROOT / "horizon-mods").iterdir():
+        et_dir = mod_dir / "data" / ns / "horizon" / "entity_type"
+        if et_dir.is_dir():
+            for jf in sorted(et_dir.glob("*.json")):
+                doc = json.loads(jf.read_text("utf-8"))
+                if doc.get("template") == "minecraft:snowball":
+                    continue
+                checked += 1
+                s = doc.get("sounds") or {}
+                miss = [k for k in ("ambient", "hurt", "death") if k not in s]
+                if miss:
+                    issues.append(f"{ns}:{jf.stem} omits sounds.{','.join(miss)} (leaks template wolf/zombie voice)")
+    if ns == "artifacts":
+        mimic = json.loads((ROOT / "horizon-mods/artifacts/data/artifacts/horizon/entity_type/mimic.json").read_text("utf-8"))
+        if (mimic.get("sounds") or {}).get("hurt") != "artifacts:entity.mimic.hurt":
+            issues.append("artifacts:mimic missing artifacts:entity.mimic.hurt")
+    elif ns == "alexscaves":
+        cc = json.loads((ROOT / "horizon-mods/alexscaves/data/alexscaves/horizon/entity_type/caramel_cube.json").read_text("utf-8"))
+        if (cc.get("sounds") or {}).get("hurt") != "alexscaves:caramel_cube_small":
+            issues.append("alexscaves:caramel_cube missing alexscaves:caramel_cube_small")
+        for cp in ("cave_painting_friendship.json", "cave_painting_hunt.json"):
+            b = json.loads((ROOT / "horizon-mods/alexscaves/data/alexscaves/horizon/block" / cp).read_text("utf-8"))
+            if not (b.get("properties") or {}).get("sounds"):
+                issues.append(f"alexscaves:{cp} missing calcite properties")
+    elif ns == "alexsmobs":
+        rsc = json.loads((ROOT / "horizon-mods/alexsmobs/data/alexsmobs/horizon/block/red_sand_circle.json").read_text("utf-8"))
+        if (rsc.get("properties") or {}).get("sounds") != "minecraft:sand":
+            issues.append("alexsmobs:red_sand_circle missing minecraft:sand properties")
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -609,6 +658,9 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts"):
         sp = audit_spawn_categories_placements_and_death_loot(ns)
         print(f"spawn_death_loot[{ns}]: ok={sp['ok']} checked={sp['checked']} issues={sp['issues']}")
+    for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts", "relics"):
+        si = audit_entity_sound_isolation_and_blocks(ns)
+        print(f"sound_isolation[{ns}]: ok={si['ok']} checked={si['checked']} issues={si['issues']}")
 
 
 if __name__ == "__main__":

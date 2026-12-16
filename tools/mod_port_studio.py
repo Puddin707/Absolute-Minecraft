@@ -6527,6 +6527,22 @@ def scan_mod_paths(
                                 detail="; ".join(sp_iss[:10]),
                                 suggestion="Cập nhật `java_entity_facts.rs`, `entity_sounds.rs`, `data.rs`, `spawn_rules.rs`, `natural_spawning.rs`, `drops.rs`.",
                             ))
+                    if ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts", "relics") and hasattr(_ari2, "audit_entity_sound_isolation_and_blocks"):
+                        si = _ari2.audit_entity_sound_isolation_and_blocks(ns)
+                        si_iss = si.get("issues") or []
+                        if si.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:sound_isolation:{ns}",
+                                category="entities",
+                                status="fail" if si_iss else "pass",
+                                title=(f"[1:1 Java] Chống lọt tiếng sói/zombie & đủ âm thanh Java cho {si.get('checked', 0)} thực thể `{ns}`"
+                                       if not si_iss else
+                                       f"[1:1 Java] Lọt tiếng template sói/zombie ở {len(si_iss)} thực thể `{ns}`!"),
+                                java_val=f"Exact Java ambient/hurt/death/step + Entity.playStepSound ({ns})",
+                                rust_val="Khớp 100%" if not si_iss else f"Lỗi {len(si_iss)} mục",
+                                detail="; ".join(si_iss[:10]),
+                                suggestion="Khai báo rõ `sounds.{ambient,hurt,death,step}` (hoặc `\"none\"`) trong `horizon/entity_type/*.json`.",
+                            ))
                     if ns == "dawnera" and hasattr(_ari2, "audit_dawnera_mounts_and_eggs"):
                         dem = _ari2.audit_dawnera_mounts_and_eggs(ns)
                         dem_iss = dem.get("issues") or []

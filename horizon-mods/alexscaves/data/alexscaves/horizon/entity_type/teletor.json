@@ -9,6 +9,7 @@
   "sounds": {
     "ambient": "alexscaves:teletor_idle",
     "hurt": "alexscaves:teletor_hurt",
-    "death": "alexscaves:teletor_death"
+    "death": "alexscaves:teletor_death",
+    "step": "none"
   }
 }

@@ -11,6 +11,8 @@
   },
   "sounds": {
     "hurt": "alexsmobs:mantis_shrimp_hurt",
-    "death": "alexsmobs:mantis_shrimp_hurt"
+    "death": "alexsmobs:mantis_shrimp_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

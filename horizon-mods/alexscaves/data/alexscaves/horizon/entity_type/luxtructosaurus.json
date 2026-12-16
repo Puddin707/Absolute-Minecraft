@@ -11,6 +11,7 @@
   "sounds": {
     "ambient": "alexscaves:luxtructosaurus_idle",
     "hurt": "alexscaves:luxtructosaurus_hurt",
-    "death": "alexscaves:luxtructosaurus_death"
+    "death": "alexscaves:luxtructosaurus_death",
+    "step": "none"
   }
 }

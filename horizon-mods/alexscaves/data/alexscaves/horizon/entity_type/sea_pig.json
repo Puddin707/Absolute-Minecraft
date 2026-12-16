@@ -8,6 +8,7 @@
   "sounds": {
     "ambient": "alexscaves:sea_pig_idle",
     "hurt": "alexscaves:sea_pig_hurt",
-    "death": "alexscaves:sea_pig_death"
+    "death": "alexscaves:sea_pig_death",
+    "step": "none"
   }
 }

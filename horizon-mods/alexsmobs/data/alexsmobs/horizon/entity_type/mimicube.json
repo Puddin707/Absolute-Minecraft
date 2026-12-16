@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexsmobs:mimicube_hurt",
-    "death": "alexsmobs:mimicube_hurt"
+    "death": "alexsmobs:mimicube_hurt",
+    "ambient": "none"
   }
 }

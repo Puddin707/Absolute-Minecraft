@@ -11,6 +11,7 @@
   "sounds": {
     "hurt": "alexsmobs:bison_hurt",
     "ambient": "alexsmobs:bison_idle",
-    "death": "alexsmobs:bison_hurt"
+    "death": "alexsmobs:bison_hurt",
+    "step": "minecraft:entity.cow.step"
   }
 }

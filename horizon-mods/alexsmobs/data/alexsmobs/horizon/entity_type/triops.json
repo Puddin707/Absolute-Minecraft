@@ -8,6 +8,8 @@
   },
   "sounds": {
     "hurt": "alexsmobs:triops_hurt",
-    "death": "alexsmobs:triops_hurt"
+    "death": "alexsmobs:triops_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

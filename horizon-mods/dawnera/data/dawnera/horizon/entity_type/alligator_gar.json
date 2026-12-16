@@ -7,5 +7,11 @@
     "minecraft:follow_range": 24.0,
     "minecraft:attack_damage": 2.5,
     "minecraft:armor": 1.0
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "minecraft:entity.salmon.hurt",
+    "death": "minecraft:entity.salmon.death",
+    "step": "none"
   }
 }

@@ -9,6 +9,7 @@
   },
   "sounds": {
     "hurt": "alexscaves:gumbeeper_hurt",
-    "death": "alexscaves:gumbeeper_death"
+    "death": "alexscaves:gumbeeper_death",
+    "ambient": "none"
   }
 }

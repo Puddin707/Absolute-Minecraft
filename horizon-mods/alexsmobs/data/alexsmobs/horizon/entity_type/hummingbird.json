@@ -10,6 +10,7 @@
   "sounds": {
     "hurt": "alexsmobs:hummingbird_hurt",
     "ambient": "alexsmobs:hummingbird_idle",
-    "death": "alexsmobs:hummingbird_hurt"
+    "death": "alexsmobs:hummingbird_hurt",
+    "step": "none"
   }
 }

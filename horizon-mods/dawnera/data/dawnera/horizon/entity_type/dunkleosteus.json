@@ -19,6 +19,7 @@
   "sounds": {
     "ambient": "dawnera:entity.dunkleosteus.idle",
     "hurt": "dawnera:entity.dunkleosteus.hurt",
-    "death": "dawnera:entity.dunkleosteus.death"
+    "death": "dawnera:entity.dunkleosteus.death",
+    "step": "none"
   }
 }

@@ -1,4 +1,8 @@
 {
   "template": "minecraft:stone",
-  "properties": {}
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 0.5,
+    "sounds": "minecraft:sand"
+  }
 }

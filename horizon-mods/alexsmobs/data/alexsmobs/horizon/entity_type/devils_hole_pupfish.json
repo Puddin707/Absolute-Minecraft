@@ -8,6 +8,8 @@
   },
   "sounds": {
     "hurt": "alexsmobs:devils_hole_pupfish_hurt",
-    "death": "alexsmobs:devils_hole_pupfish_hurt"
+    "death": "alexsmobs:devils_hole_pupfish_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

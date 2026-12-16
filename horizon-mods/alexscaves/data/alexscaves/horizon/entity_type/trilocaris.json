@@ -8,6 +8,8 @@
   },
   "sounds": {
     "hurt": "alexscaves:trilocaris_hurt",
-    "death": "alexscaves:trilocaris_death"
+    "death": "alexscaves:trilocaris_death",
+    "ambient": "none",
+    "step": "none"
   }
 }

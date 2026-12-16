@@ -8,6 +8,8 @@
   },
   "sounds": {
     "hurt": "alexsmobs:cosmic_cod_hurt",
-    "death": "alexsmobs:cosmic_cod_hurt"
+    "death": "alexsmobs:cosmic_cod_hurt",
+    "ambient": "none",
+    "step": "none"
   }
 }

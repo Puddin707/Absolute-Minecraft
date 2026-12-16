@@ -8,5 +8,11 @@
     "minecraft:follow_range": 32.0,
     "minecraft:knockback_resistance": 0.5,
     "minecraft:armor": 6.0
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "none",
+    "death": "none",
+    "step": "none"
   }
 }

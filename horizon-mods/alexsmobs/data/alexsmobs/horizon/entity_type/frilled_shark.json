@@ -7,5 +7,11 @@
     "minecraft:attack_damage": 3.0,
     "minecraft:armor": 0.0,
     "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "minecraft:entity.cod.hurt",
+    "death": "minecraft:entity.cod.death",
+    "step": "none"
   }
 }

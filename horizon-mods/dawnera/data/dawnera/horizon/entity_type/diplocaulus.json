@@ -10,6 +10,7 @@
   "sounds": {
     "ambient": "dawnera:entity.diplocaulus.idle",
     "hurt": "dawnera:entity.diplocaulus.hurt",
-    "death": "dawnera:entity.diplocaulus.death"
+    "death": "dawnera:entity.diplocaulus.death",
+    "step": "none"
   }
 }

@@ -12,6 +12,7 @@
   "sounds": {
     "hurt": "alexsmobs:centipede_hurt",
     "death": "alexsmobs:centipede_hurt",
-    "step": "alexsmobs:centipede_walk"
+    "step": "alexsmobs:centipede_walk",
+    "ambient": "none"
   }
 }

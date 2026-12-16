@@ -11,6 +11,7 @@
   "sounds": {
     "hurt": "alexsmobs:mimic_octopus_hurt",
     "ambient": "alexsmobs:mimic_octopus_idle",
-    "death": "alexsmobs:mimic_octopus_hurt"
+    "death": "alexsmobs:mimic_octopus_hurt",
+    "step": "none"
   }
 }

@@ -12,6 +12,7 @@
   "sounds": {
     "hurt": "alexsmobs:laviathan_hurt",
     "ambient": "alexsmobs:laviathan_idle",
-    "death": "alexsmobs:laviathan_hurt"
+    "death": "alexsmobs:laviathan_hurt",
+    "step": "none"
   }
 }

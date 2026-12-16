@@ -11,6 +11,7 @@
   "sounds": {
     "hurt": "alexsmobs:murmur_hurt",
     "ambient": "alexsmobs:murmur_idle",
-    "death": "alexsmobs:murmur_hurt"
+    "death": "alexsmobs:murmur_hurt",
+    "step": "none"
   }
 }

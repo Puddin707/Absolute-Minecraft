@@ -11,6 +11,7 @@
   "sounds": {
     "ambient": "alexscaves:tremorzilla_idle",
     "hurt": "alexscaves:tremorzilla_hurt",
-    "death": "alexscaves:tremorzilla_death"
+    "death": "alexscaves:tremorzilla_death",
+    "step": "none"
   }
 }

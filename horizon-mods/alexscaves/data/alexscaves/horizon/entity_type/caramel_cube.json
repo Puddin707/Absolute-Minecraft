@@ -5,5 +5,11 @@
     "minecraft:max_health": 4.0,
     "minecraft:movement_speed": 0.25,
     "minecraft:follow_range": 16.0
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "alexscaves:caramel_cube_small",
+    "death": "alexscaves:caramel_cube_small",
+    "step": "none"
   }
 }

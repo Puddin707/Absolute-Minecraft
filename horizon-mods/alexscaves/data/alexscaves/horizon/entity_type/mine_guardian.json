@@ -9,6 +9,7 @@
   "sounds": {
     "ambient": "alexscaves:mine_guardian_idle",
     "hurt": "alexscaves:mine_guardian_hurt",
-    "death": "alexscaves:mine_guardian_death"
+    "death": "alexscaves:mine_guardian_death",
+    "step": "none"
   }
 }

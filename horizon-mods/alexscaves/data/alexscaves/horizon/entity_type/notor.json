@@ -8,6 +8,7 @@
   "sounds": {
     "ambient": "alexscaves:notor_idle",
     "hurt": "alexscaves:notor_hurt",
-    "death": "alexscaves:notor_death"
+    "death": "alexscaves:notor_death",
+    "step": "none"
   }
 }

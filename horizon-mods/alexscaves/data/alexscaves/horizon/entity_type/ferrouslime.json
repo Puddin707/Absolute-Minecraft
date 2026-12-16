@@ -8,6 +8,8 @@
   },
   "sounds": {
     "hurt": "alexscaves:ferrouslime_hurt",
-    "death": "alexscaves:ferrouslime_death"
+    "death": "alexscaves:ferrouslime_death",
+    "ambient": "none",
+    "step": "none"
   }
 }
