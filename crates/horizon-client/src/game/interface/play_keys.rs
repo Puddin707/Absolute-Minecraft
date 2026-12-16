@@ -209,6 +209,8 @@ impl Game<'_> {
                 });
                 if mount_matches && self.is_riding_ec_ad_mount() {
                     self.trigger_ec_ad_mount_attack(false);
+                } else if self.try_alexscaves_special_ability_key() {
+                    // `ACKeybindRegistry.KEY_SPECIAL_ABILITY` (`KeyG`): mount / Darkness Cloak ability
                 } else if quick_matches && self.has_quick_actions() {
                     self.open_quick_actions();
                 }

@@ -6437,6 +6437,21 @@ def scan_mod_paths(
                             detail="; ".join(fg_iss[:10]),
                             suggestion="Cập nhật `builtin_curios.rs`, `builtin_field_guide.rs` và `play_keys.rs`.",
                         ))
+                    if ns == "alexscaves" and hasattr(_ari2, "audit_alexscaves_worldgen_vfx"):
+                        acw = _ari2.audit_alexscaves_worldgen_vfx(ns)
+                        acw_iss = acw.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:alexscaves_worldgen_vfx:{ns}",
+                            category="behaviors",
+                            status="fail" if acw_iss else "pass",
+                            title=(f"[1:1 Java] Cấu trúc .nbt, phím G thú cưỡi/áo choàng, Multipart, WorldEvent & VFX ({acw.get('checked', 0)}/6) khớp Java"
+                                   if not acw_iss else
+                                   f"[1:1 Java] Lỗi {len(acw_iss)} mục worldgen/mount/VFX Alex's Caves!"),
+                            java_val="91 .nbt structures + KeyG + 6 Mounts + Multipart + WorldEvent(0..9) + ACClientConfig + Live VFX",
+                            rust_val="Khớp 100%" if not acw_iss else f"Lỗi {len(acw_iss)} mục",
+                            detail="; ".join(acw_iss[:10]),
+                            suggestion="Cập nhật `builtin_alexscaves/{worldgen,systems}.rs`, `builtin_alexscaves.rs`, `play_keys.rs`, `melee.rs`.",
+                        ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

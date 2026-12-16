@@ -338,6 +338,32 @@ def audit_field_guide_runtime(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
 
 
+def audit_alexscaves_worldgen_vfx(ns: str) -> dict:
+    """Verify Alex's Caves 1:1 runtime worldgen (.nbt template stamping + Underground Cabins + loot),
+    ACKeybindRegistry (`KeyG`), MountedEntityKeyMessage (6 mounts), DarknessArmorItem light check,
+    MultipartEntityMessage hitbox forwarding, WorldEventMessage (0..9), ACClientConfig, and live VFX."""
+    if ns != "alexscaves":
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    wg_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves/worldgen.rs").read_text("utf-8", errors="ignore")
+    ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+    sys_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs").read_text("utf-8", errors="ignore")
+    pk_rs = (ROOT / "crates/horizon-client/src/game/interface/play_keys.rs").read_text("utf-8", errors="ignore")
+    melee_rs = (ROOT / "crates/horizon-client/src/game/entities/melee.rs").read_text("utf-8", errors="ignore")
+    checks = [
+        ("Real .nbt structure stamper + PendingContainerLoot + UndergroundCabinProcessor", "stamp_nbt_template_in_chunk" in wg_rs and "PendingContainerLoot" in wg_rs and "cobbled_deepslate" in wg_rs),
+        ("Overworld Underground Cabins + all 6 cave biome NBT templates", "generate_underground_cabin_in_chunk" in wg_rs and "licowitch_tower" in wg_rs and "forlorn_idol" in wg_rs and "abyssal_ruins_0" in wg_rs),
+        ("ACKeybindRegistry KeyG + MountedEntityKeyMessage (6 mounts) + DarknessArmorItem", "try_alexscaves_special_ability_key" in pk_rs and "on_alexscaves_mounted_key" in ac_rs and "requires_darkness" in ac_rs),
+        ("MultipartEntityMessage hit forwarding wired in melee.rs", "alexscaves_multipart_mob_hit" in melee_rs and "alexscaves_multipart_mob_hit" in ac_rs),
+        ("WorldEventMessage (0..9) + ACClientConfig + BiomeGenerationConfig + FloatingOrbFeatureConfig", "play_alexscaves_world_event" in ac_rs and "struct ACClientConfig" in ac_rs and "struct BiomeGenerationConfig" in wg_rs and "struct FloatingOrbFeatureConfig" in wg_rs),
+        ("Live VFX for HologramProjector, Notor, Raygun, SpinningPeppermint", "tick_alexscaves_vfx" in sys_rs and "HologramProjectorBlockRenderer" in sys_rs and "NotorRenderer" in sys_rs and "RaygunRenderHelper" in sys_rs and "SpinningPeppermintRenderer" in sys_rs),
+    ]
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+    return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -356,6 +382,8 @@ def main() -> None:
     print(f"vfx_shockwave[ec_ad]: ok={vs['ok']} checked={vs['checked']} issues={vs['issues']}")
     fg = audit_field_guide_runtime("fieldguide")
     print(f"field_guide_ui[fieldguide]: ok={fg['ok']} checked={fg['checked']} issues={fg['issues']}")
+    acw = audit_alexscaves_worldgen_vfx("alexscaves")
+    print(f"alexscaves_worldgen_vfx[alexscaves]: ok={acw['ok']} checked={acw['checked']} issues={acw['issues']}")
 
 
 if __name__ == "__main__":

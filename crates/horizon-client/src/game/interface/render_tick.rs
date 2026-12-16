@@ -260,6 +260,7 @@ impl Game<'_> {
                     fog.render_distance_end = (fog.render_distance_end * 3.2).max(48.0);
                 }
                 if self.dim == crate::game::Dim::Overworld
+                    && self.alexscaves.client_config.biome_sky_fog_overrides
                     && let Some((kind, blend)) =
                         crate::game::builtin_alexscaves::worldgen::cave_biome_at_pos(
                             self.level.seed,
@@ -294,13 +295,24 @@ impl Game<'_> {
             time_sec: ((self.world.game_time as f64 + alpha) * 0.05) as f32,
             ..Default::default()
         };
-        if let Some(ir) = self.potions.effects.get("alexscaves:irradiated") {
-            let amp = (ir.amplifier as f32 + 1.0).clamp(1.0, 5.0);
-            fx.irradiated = (0.35 + amp * 0.14).clamp(0.0, 0.95);
-        } else if self.alexscaves.irradiated_ticks > 0 {
-            fx.irradiated = (self.alexscaves.irradiated_ticks as f32 / 80.0).clamp(0.0, 0.65);
+        if self.alexscaves.client_config.radiation_glow_effect {
+            if let Some(ir) = self.potions.effects.get("alexscaves:irradiated") {
+                let amp = (ir.amplifier as f32 + 1.0).clamp(1.0, 5.0);
+                fx.irradiated = (0.35 + amp * 0.14).clamp(0.0, 0.95);
+            } else if self.alexscaves.irradiated_ticks > 0 {
+                fx.irradiated = (self.alexscaves.irradiated_ticks as f32 / 80.0).clamp(0.0, 0.65);
+            }
         }
-        if self.potions.effects.get("alexscaves:sugar_rush").is_some() {
+        if self.alexscaves.client_config.nuclear_bomb_flash
+            && self.alexscaves.nuclear_flash_ticks > 0
+        {
+            fx.irradiated = fx
+                .irradiated
+                .max((self.alexscaves.nuclear_flash_ticks as f32 / 45.0).clamp(0.0, 0.95));
+        }
+        if self.alexscaves.client_config.sugar_rush_saturation_effect
+            && self.potions.effects.get("alexscaves:sugar_rush").is_some()
+        {
             fx.sugar_rush = 0.72;
         }
         if self.potions.effects.get("alexscaves:darkness_incarnate").is_some() {

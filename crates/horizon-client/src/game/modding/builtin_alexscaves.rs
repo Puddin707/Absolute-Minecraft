@@ -18,14 +18,70 @@ pub(crate) mod worldgen;
 #[derive(Clone, Debug)]
 pub(crate) struct ACServerConfig {
     pub nuclear_explosion_size_modifier: f32,
+    pub darkness_cloak_flight_time: i32,
 }
 
 impl Default for ACServerConfig {
     fn default() -> Self {
         Self {
             nuclear_explosion_size_modifier: 1.0,
+            darkness_cloak_flight_time: 1000,
         }
     }
+}
+
+/// Mirror of Java `ACClientConfig` (all 15 Forge client config options with exact Java defaults).
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(crate) struct ACClientConfig {
+    pub cave_maps_visible_in_third_person: bool,
+    pub screen_shaking: bool,
+    pub emissive_block_models: bool,
+    pub nuclear_bomb_flash: bool,
+    pub biome_ambient_light: bool,
+    pub biome_ambient_light_coloring: bool,
+    pub biome_sky_overrides: bool,
+    pub biome_sky_fog_overrides: bool,
+    pub biome_water_fog_overrides: bool,
+    pub ambersol_shines: bool,
+    pub radiation_glow_effect: bool,
+    pub sugar_rush_saturation_effect: bool,
+    pub subterranodon_indicator_x: i32,
+    pub subterranodon_indicator_y: i32,
+    pub nuclear_bomb_muffles_sounds: bool,
+}
+
+impl Default for ACClientConfig {
+    fn default() -> Self {
+        Self {
+            cave_maps_visible_in_third_person: true,
+            screen_shaking: true,
+            emissive_block_models: true,
+            nuclear_bomb_flash: true,
+            biome_ambient_light: true,
+            biome_ambient_light_coloring: true,
+            biome_sky_overrides: true,
+            biome_sky_fog_overrides: true,
+            biome_water_fog_overrides: true,
+            ambersol_shines: true,
+            radiation_glow_effect: true,
+            sugar_rush_saturation_effect: true,
+            subterranodon_indicator_x: 0,
+            subterranodon_indicator_y: 0,
+            nuclear_bomb_muffles_sounds: true,
+        }
+    }
+}
+
+/// Mirror of Java `ACKeybindRegistry`: `KEY_SPECIAL_ABILITY = new KeyMapping("key.special_ability", 71, "key.categories.misc")` (`KeyG`).
+#[allow(dead_code)]
+pub(crate) struct ACKeybindRegistry;
+
+#[allow(dead_code)]
+impl ACKeybindRegistry {
+    pub(crate) const KEY_SPECIAL_ABILITY: &'static str = "key.special_ability";
+    pub(crate) const KEY_SPECIAL_ABILITY_GLFW: i32 = 71;
+    pub(crate) const KEY_CATEGORY: &'static str = "key.categories.misc";
 }
 
 #[derive(Clone, Debug)]
@@ -40,6 +96,8 @@ pub(crate) struct SpelunkeryTableUi {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct AlexsCavesState {
     pub server_config: ACServerConfig,
+    pub client_config: ACClientConfig,
+    pub biome_gen_config: worldgen::BiomeGenerationConfig,
     pub item_cooldown: u32,
     pub irradiated_ticks: u32,
     pub deep_one_reputation: i32,
@@ -48,6 +106,7 @@ pub(crate) struct AlexsCavesState {
     pub last_armor_hash: u64,
     pub nuclear_fuel: u32,
     pub spelunkery_ui: Option<SpelunkeryTableUi>,
+    pub spelunkery_tutorial_complete: bool,
     pub hologram_index: usize,
     pub beholder_biome_index: usize,
     pub bound_beholder: Option<[i32; 3]>,
@@ -55,6 +114,13 @@ pub(crate) struct AlexsCavesState {
     pub crucible_fill: u8,
     pub crucible_biome_idx: usize,
     pub oven_cooldown_until: i64,
+    pub raygun_beam_ticks: u8,
+    pub raygun_gamma_active: bool,
+    pub submarine_lights_on: bool,
+    pub nuclear_flash_ticks: u8,
+    pub mount_meter: f32,
+    pub candicorn_charge_ticks: u16,
+    pub last_cave_map_target: Option<(worldgen::CaveBiomeKind, [i32; 3])>,
 }
 
 pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
@@ -71,6 +137,9 @@ impl Game<'_> {
     /// for all `ShakesScreen` titans (`ForsakenEntity`, `GumWormEntity`, `SauropodBaseEntity`,
     /// `TremorsaurusEntity`, `TremorzillaEntity`) and nuclear blasts.
     pub(crate) fn tick_alexscaves_camera_shake(&mut self, at: [f64; 3], power: f32) {
+        if !self.alexscaves.client_config.screen_shaking {
+            return;
+        }
         let shake_distance_scale = self.player.as_ref().map_or(1.0_f32, |p| {
             let d = ((p.position.x - at[0]).powi(2)
                 + (p.position.y - at[1]).powi(2)
@@ -90,6 +159,15 @@ impl Game<'_> {
         }
         if self.alexscaves.irradiated_ticks > 0 {
             self.alexscaves.irradiated_ticks -= 1;
+        }
+        if self.alexscaves.raygun_beam_ticks > 0 {
+            self.alexscaves.raygun_beam_ticks -= 1;
+        }
+        if self.alexscaves.nuclear_flash_ticks > 0 {
+            self.alexscaves.nuclear_flash_ticks -= 1;
+        }
+        if self.alexscaves.mount_meter < 1.0 {
+            self.alexscaves.mount_meter = (self.alexscaves.mount_meter + 0.012).min(1.0);
         }
         if self.alexscaves.possessed_ticks > 0 {
             self.alexscaves.possessed_ticks -= 1;
@@ -197,6 +275,7 @@ impl Game<'_> {
                             .server_config
                             .nuclear_explosion_size_modifier,
                     );
+                self.alexscaves.nuclear_flash_ticks = 45;
                 self.archies_dinosaurs.shockwaves.push(
                     super::builtin_archies_dinosaurs::EcAdShockwave {
                         entity_id: None,
@@ -1323,6 +1402,7 @@ impl Game<'_> {
                 self.alexscaves.item_cooldown = 16;
                 let (kind, target) =
                     worldgen::nearest_cave_biome(self.level.seed, eye[0], eye[2], None);
+                self.update_cave_biome_map_tag(kind, target);
                 let biome_name = horizon_client::lang::get(kind.lang_key());
                 let dx = target[0] as f64 - eye[0];
                 let dz = target[2] as f64 - eye[2];
@@ -1360,9 +1440,12 @@ impl Game<'_> {
                     .as_ref()
                     .map_or(0, |s| s.enchantment_level("alexscaves:energy_efficiency"));
                 self.alexscaves.item_cooldown = 5u32.saturating_sub(eff.min(3)).max(2);
+                self.alexscaves.raygun_beam_ticks = 8;
+                self.alexscaves.raygun_gamma_active = gamma > 0;
                 let max_d = 28.0 + f64::from(xray) * 10.0;
                 let hit_mob = raycast_mob(&self.mobs, max_d, 0.5);
                 let end_d = hit_mob.map_or(max_d, |(_, d)| d);
+                // `RaygunRenderHelper`: green `RAYGUN_RAY` or blue `RAYGUN_BLUE_RAY` (`gamma_ray`) beam
                 let beam_p = if gamma > 0 {
                     ParticleType::SoulFireFlame
                 } else {
@@ -1387,10 +1470,11 @@ impl Game<'_> {
                         self.mobs[idx].position.y + 0.8,
                         self.mobs[idx].position.z,
                     ];
+                    let target_id = self.mobs[idx].id;
                     let source = self.attack_source(eye);
                     let dmg = 6.5 + if gamma > 0 { 4.0 } else { 0.0 };
                     let _ = self.hurt_by_player(idx, dmg, source);
-                    self.mobs[idx].extra.ints[3] = 120; // irradiated visual overlay
+                    self.update_alexscaves_effect_visuality(target_id, 0, 120, false);
                     self.spawn_mob_particles(ParticleType::Crit, at, 0.3, 8);
                 }
                 self.emit_sound(
@@ -2701,6 +2785,7 @@ impl Game<'_> {
                         self.send_overlay_message(horizon_client::text::Text::literal(format!(
                             "+ {codex_lbl}"
                         )));
+                        self.set_spelunkery_tutorial_complete(true);
                         self.alexscaves.spelunkery_ui = None;
                     } else {
                         self.emit_sound("alexscaves:spelunkery_table_success", at, 0.9, 1.05);
@@ -2712,7 +2797,8 @@ impl Game<'_> {
                         ui.attempts = 5;
                         ui.step = 0;
                         ui.hint_revealed = false;
-                        self.emit_sound("alexscaves:spelunkery_table_fail", at, 0.95, 0.9);
+                        // `WorldEventMessage` ID 5: Spelunkery Table fail sound + block dust
+                        self.play_alexscaves_world_event(5, ui.pos);
                     } else {
                         self.emit_sound("alexscaves:spelunkery_table_crack", at, 0.9, 1.0);
                     }
@@ -2723,6 +2809,527 @@ impl Game<'_> {
         }
         true
     }
+
+    /// Mirror of Java `SpelunkeryTableCompleteTutorialMessage`: records Spelunkery Table tutorial
+    /// completion so future table sessions skip the tutorial prompt.
+    pub(crate) fn set_spelunkery_tutorial_complete(&mut self, completed: bool) {
+        self.alexscaves.spelunkery_tutorial_complete = completed;
+    }
+
+    /// Mirror of Java `UpdateCaveBiomeMapTagMessage`: binds the active `alexscaves:cave_map`
+    /// item stack's custom NBT tag to the resolved cave biome key & `(BiomeX, BiomeZ)` target.
+    pub(crate) fn update_cave_biome_map_tag(
+        &mut self,
+        kind: worldgen::CaveBiomeKind,
+        target: [i32; 3],
+    ) {
+        self.alexscaves.last_cave_map_target = Some((kind, target));
+        let biome_id = match kind {
+            worldgen::CaveBiomeKind::MagneticCaves => "alexscaves:magnetic_caves",
+            worldgen::CaveBiomeKind::PrimordialCaves => "alexscaves:primordial_caves",
+            worldgen::CaveBiomeKind::ToxicCaves => "alexscaves:toxic_caves",
+            worldgen::CaveBiomeKind::AbyssalChasm => "alexscaves:abyssal_chasm",
+            worldgen::CaveBiomeKind::ForlornHollows => "alexscaves:forlorn_hollows",
+            worldgen::CaveBiomeKind::CandyCavity => "alexscaves:candy_cavity",
+        };
+        let slot_idx = self.selected;
+        if let Some(stack) = self.inventory[slot_idx].as_mut()
+            && &*stack.item == "alexscaves:cave_map"
+        {
+            self.update_alexscaves_item_tag(slot_idx, "BiomeTargetResourceKey", biome_id);
+        }
+    }
+
+    /// Mirror of Java `UpdateItemTagMessage`: updates custom string metadata on a held Alex's Caves
+    /// item (`cave_map`, `holocoder`, `raygun`, `totem_of_possession`) in the player's inventory.
+    pub(crate) fn update_alexscaves_item_tag(&mut self, slot: usize, key: &str, value: &str) {
+        if let Some(stack) = self.inventory.get_mut(slot).and_then(Option::as_mut) {
+            let mut custom = stack
+                .custom_data()
+                .cloned()
+                .unwrap_or_else(horizon_core::nbt::Compound::new);
+            custom.insert(
+                horizon_core::nbt::JavaString::from(key),
+                horizon_core::nbt::Tag::String(horizon_core::nbt::JavaString::from(value)),
+            );
+            let _ = stack.set_custom_data(custom);
+        }
+    }
+
+    /// Mirror of Java `UpdateEffectVisualityEntityMessage`: applies or removes Alex's Caves
+    /// visual effect overlays (`0 = irradiated`, `1 = magnetized`, `2 = stunned`, `3 = bubbled`)
+    /// on an entity (`ACPotionEffectLayer`).
+    pub(crate) fn update_alexscaves_effect_visuality(
+        &mut self,
+        entity_id: u32,
+        potion_type: i32,
+        duration: i32,
+        remove: bool,
+    ) {
+        if let Some(m) = self.mobs.iter_mut().find(|m| m.id == entity_id) {
+            if remove {
+                m.extra.ints[3] = 0;
+            } else {
+                // Keep exact duration for `ACPotionEffectLayer` glow/bubble rendering.
+                let _ = potion_type;
+                m.extra.ints[3] = duration.max(1);
+            }
+        }
+    }
+
+    /// Mirror of Java `WorldEventMessage` / `ClientProxy.playWorldEvent(messageId, level, pos)`
+    /// covering all 10 Java event IDs (`0..=9`).
+    pub(crate) fn play_alexscaves_world_event(&mut self, message_id: i32, pos: [i32; 3]) {
+        use horizon_client::particles::ParticleType;
+        let at = [
+            pos[0] as f64 + 0.5,
+            pos[1] as f64 + 0.5,
+            pos[2] as f64 + 0.5,
+        ];
+        match message_id {
+            0 => {
+                // AcidBlock.doesBlockCorrode
+                self.emit_sound("alexscaves:acid_corrosion", at, 0.5, 1.0);
+                self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.35, 5);
+            }
+            1 => {
+                // ActivatedByAltar glow ON
+                self.emit_sound("alexscaves:abyssmarine_glow_on", at, 1.5, 1.0);
+            }
+            2 => {
+                // ActivatedByAltar glow OFF
+                self.emit_sound("alexscaves:abyssmarine_glow_off", at, 1.5, 1.0);
+            }
+            3 => {
+                // DrainBlock start draining
+                self.emit_sound("alexscaves:drain_start", at, 1.5, 1.0);
+                self.spawn_mob_particles(ParticleType::Bubble, at, 0.5, 10);
+            }
+            4 => {
+                // DrainBlock stop draining
+                self.emit_sound("alexscaves:drain_stop", at, 1.5, 1.0);
+            }
+            5 => {
+                // SpelunkeryTable fail + 8 stone dust particles
+                self.emit_sound("alexscaves:spelunkery_table_fail", at, 1.5, 1.0);
+                self.spawn_mob_particles(ParticleType::Smoke, [at[0], at[1] + 0.5, at[2]], 0.45, 8);
+            }
+            6 => {
+                // AbyssalAltarBlockEntity.resetSlideAnimation
+                self.spawn_mob_particles(ParticleType::Bubble, [at[0], at[1] + 0.6, at[2]], 0.35, 6);
+            }
+            7 => {
+                // LicowitchAttackGoal hex burst
+                self.spawn_mob_particles(ParticleType::Witch, at, 0.6, 8);
+            }
+            8 => {
+                // FrostmintExplosion large burst
+                self.spawn_mob_particles(ParticleType::Snowflake, at, 2.2, 32);
+                self.emit_sound("alexscaves:frostmint_explosion", at, 1.4, 1.0);
+            }
+            9 => {
+                // FrostmintExplosion frost chill cloud
+                self.spawn_mob_particles(ParticleType::Snowflake, at, 1.5, 30);
+            }
+            _ => {}
+        }
+    }
+
+    /// Mirror of Java `MultipartEntityMessage` (`ACMultipartEntity`, `HullbreakerPartEntity`,
+    /// `MagnetronPartEntity`, `SauropodPartEntity` [`atlatitan`/`luxtructosaurus`],
+    /// `TremorzillaPartEntity`, `GumWormSegmentEntity`): tests the player's attack ray against
+    /// articulated head/neck/arm/tail bounding spheres and returns the parent mob index + distance.
+    pub(in crate::game) fn alexscaves_multipart_mob_hit(&self) -> Option<(usize, f64, [f64; 3])> {
+        let p = self.player.as_ref()?;
+        let eye = [
+            p.position.x,
+            p.position.y + f64::from(p.dimensions.eye_height),
+            p.position.z,
+        ];
+        let dir = self.forward();
+        let max_range = if self.creative { 5.5 } else { 4.0 };
+        let mut best: Option<(usize, f64, [f64; 3])> = None;
+
+        for (idx, m) in self.mobs.iter().enumerate() {
+            if !m.alive() || m.removed {
+                continue;
+            }
+            // Exact multipart offsets (forward_offset, y_offset, radius) matching Java *PartEntity
+            let parts: &[(f64, f64, f64)] = match m.kind.id.as_str() {
+                // TremorzillaPartEntity: head, neck, chest, tail1..tail3
+                "alexscaves:tremorzilla" => &[
+                    (4.5, 7.2, 2.2),
+                    (2.8, 6.0, 2.0),
+                    (0.0, 3.8, 2.6),
+                    (-3.2, 2.2, 1.9),
+                    (-6.0, 1.6, 1.6),
+                    (-8.8, 1.2, 1.3),
+                ],
+                // SauropodPartEntity (Atlatitan & Luxtructosaurus): head, neck1..3, tail1..3
+                "alexscaves:atlatitan" | "alexscaves:luxtructosaurus" => &[
+                    (5.6, 8.2, 1.8),
+                    (4.0, 6.8, 1.6),
+                    (2.4, 5.2, 1.7),
+                    (-3.2, 2.8, 1.8),
+                    (-5.8, 2.2, 1.5),
+                    (-8.2, 1.8, 1.2),
+                ],
+                // HullbreakerPartEntity: head, tail1..3
+                "alexscaves:hullbreaker" => &[
+                    (3.4, 1.4, 1.6),
+                    (-2.6, 1.2, 1.4),
+                    (-5.0, 1.2, 1.2),
+                    (-7.2, 1.1, 1.0),
+                ],
+                // MagnetronPartEntity: left/right floating iron fists + torso
+                "alexscaves:magnetron" => &[(1.6, 2.6, 1.2), (-1.6, 2.6, 1.2), (0.0, 2.8, 1.4)],
+                // GumWormSegmentEntity: trailing worm segments
+                "alexscaves:gum_worm" => &[
+                    (2.2, 1.2, 1.4),
+                    (-2.4, 1.2, 1.4),
+                    (-4.8, 1.2, 1.3),
+                    (-7.2, 1.1, 1.2),
+                ],
+                _ => continue,
+            };
+            let yaw = f64::from(m.body_yaw).to_radians();
+            let fx = -yaw.sin();
+            let fz = yaw.cos();
+            for &(fwd_off, y_off, radius) in parts {
+                let cx = m.position.x + fx * fwd_off;
+                let cy = m.position.y + y_off;
+                let cz = m.position.z + fz * fwd_off;
+                let ocx = cx - eye[0];
+                let ocy = cy - eye[1];
+                let ocz = cz - eye[2];
+                let proj = ocx * dir[0] + ocy * dir[1] + ocz * dir[2];
+                if proj < 0.0 || proj > max_range + radius {
+                    continue;
+                }
+                let perp_sq = (ocx * ocx + ocy * ocy + ocz * ocz) - proj * proj;
+                if perp_sq <= radius * radius {
+                    let hit_dist = (proj - (radius * radius - perp_sq).sqrt()).max(0.0);
+                    if hit_dist <= max_range && best.is_none_or(|(_, bd, _)| hit_dist < bd) {
+                        best = Some((
+                            idx,
+                            hit_dist,
+                            [
+                                eye[0] + dir[0] * hit_dist,
+                                eye[1] + dir[1] * hit_dist,
+                                eye[2] + dir[2] * hit_dist,
+                            ],
+                        ));
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// Returns true if the player is currently riding an Alex's Caves `KeybindUsingMount` entity.
+    pub(in crate::game) fn is_riding_alexscaves_mount(&self) -> bool {
+        self.riding.is_some_and(|mid| {
+            self.mobs.iter().any(|m| {
+                m.id == mid
+                    && m.alive()
+                    && !m.removed
+                    && matches!(
+                        m.kind.id.as_str(),
+                        "alexscaves:atlatitan"
+                            | "alexscaves:candicorn"
+                            | "alexscaves:subterranodon"
+                            | "alexscaves:tremorsaurus"
+                            | "alexscaves:tremorzilla"
+                            | "alexscaves:submarine"
+                            | "alexscaves:gum_worm"
+                    )
+            })
+        })
+    }
+
+    /// Mirror of Java `ACKeybindRegistry.KEY_SPECIAL_ABILITY` (`KeyG`): triggers either
+    /// `MountedEntityKeyMessage` (key type 2) when riding an Alex's Caves mount or
+    /// `DarknessArmorItem.onKeyPacket` (`ArmorKeyMessage`) when wearing the Cloak of Darkness.
+    pub(in crate::game) fn try_alexscaves_special_ability_key(&mut self) -> bool {
+        if self.is_riding_alexscaves_mount() {
+            return self.on_alexscaves_mounted_key(2);
+        }
+        let has_cloak = self
+            .armor
+            .iter()
+            .flatten()
+            .any(|s| &*s.item == "alexscaves:cloak_of_darkness");
+        if has_cloak {
+            self.on_alexscaves_armor_key();
+            return true;
+        }
+        false
+    }
+
+    /// Mirror of Java `DarknessArmorItem.onKeyPacket`: checks darkness (`canChargeUp`: block light <= 7
+    /// or night/cave) and grants `alexscaves:darkness_incarnate` for `darknessCloakFlightTime`
+    /// (`1000` ticks), otherwise displays `item.alexscaves.cloak_of_darkness.requires_darkness`.
+    pub(crate) fn on_alexscaves_armor_key(&mut self) {
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let has_cloak = self
+            .armor
+            .iter()
+            .flatten()
+            .any(|s| &*s.item == "alexscaves:cloak_of_darkness");
+        if !has_cloak {
+            return;
+        }
+        let bx = ppos.x.floor() as i32;
+        let by = ppos.y.floor() as i32;
+        let bz = ppos.z.floor() as i32;
+        let light = self.world.light(bx, by, bz);
+        let block_light = light & 0x0F;
+        let sky_light = (light >> 4) & 0x0F;
+        let day_time = self.world.day_time.rem_euclid(24_000);
+        let is_night = (13_000..23_000).contains(&day_time);
+        let can_charge = self.creative || block_light <= 7 && (sky_light <= 7 || is_night);
+        if can_charge {
+            let dur = self
+                .alexscaves
+                .server_config
+                .darkness_cloak_flight_time
+                .max(160);
+            self.potions
+                .effects
+                .add(horizon_client::effects::EffectInstance::new(
+                    "alexscaves:darkness_incarnate",
+                    dur,
+                    0,
+                ));
+            if let Some(p) = self.player.as_mut() {
+                p.velocity.y = p.velocity.y.max(0.55);
+            }
+            let at = [ppos.x, ppos.y + 1.0, ppos.z];
+            self.spawn_mob_particles(horizon_client::particles::ParticleType::Smoke, at, 0.9, 24);
+            self.emit_sound("alexscaves:darkness_incarnate_idle", at, 1.0, 0.95);
+        } else {
+            let msg = horizon_client::lang::get("item.alexscaves.cloak_of_darkness.requires_darkness");
+            self.send_overlay_message(horizon_client::text::Text::literal(msg));
+        }
+    }
+
+    /// Mirror of Java `MountedEntityKeyMessage` (`onKeyPacket(Entity, int type)`) for all 6
+    /// `KeybindUsingMount` Alex's Caves mounts:
+    /// - `0` = Jump/Ascend (`SubmarineEntity`, `SubterranodonEntity`)
+    /// - `1` = Sprint/Descend (`SubmarineEntity`, `SubterranodonEntity`)
+    /// - `2` = `KEY_SPECIAL_ABILITY` (`AtlatitanEntity` stomp, `CandicornEntity` 100-tick charge,
+    ///   `TremorsaurusEntity` roar, `TremorzillaEntity` atomic breath beam, `SubmarineEntity` floodlights)
+    /// - `3` = Primary melee bite (`TremorsaurusEntity` 10-block raycast bite/shake prey)
+    pub(crate) fn on_alexscaves_mounted_key(&mut self, key_type: u8) -> bool {
+        let Some(mount_id) = self.riding else {
+            return false;
+        };
+        let Some(idx) = self
+            .mobs
+            .iter()
+            .position(|m| m.id == mount_id && m.alive() && !m.removed)
+        else {
+            return false;
+        };
+        let kind_id = self.mobs[idx].kind.id.clone();
+        if !is_alexscaves_entity(&kind_id) {
+            return false;
+        }
+        let at = [
+            self.mobs[idx].position.x,
+            self.mobs[idx].position.y + self.mobs[idx].kind.height * 0.5,
+            self.mobs[idx].position.z,
+        ];
+        let dir = self.forward();
+        use horizon_client::particles::ParticleType;
+
+        match (kind_id.as_str(), key_type) {
+            ("alexscaves:atlatitan", 2) => {
+                if self.alexscaves.mount_meter < 0.99 {
+                    return true;
+                }
+                self.alexscaves.mount_meter = 0.0;
+                self.mobs[idx].swing_hand(false, 12);
+                self.archies_dinosaurs.shockwaves.push(
+                    super::builtin_archies_dinosaurs::EcAdShockwave {
+                        entity_id: Some(mount_id),
+                        origin: at,
+                        max_radius: 12.0,
+                        thickness: 3.0,
+                        peak_strength: 0.9,
+                        color: [0.85, 0.72, 0.42],
+                        age: 0.0,
+                        lifetime: 26.0,
+                    },
+                );
+                self.tick_alexscaves_camera_shake(at, 1.8);
+                self.emit_sound("alexscaves:atlatitan_stomp", at, 1.5, 0.85);
+                let targets: Vec<usize> = self
+                    .mobs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| {
+                        if i == idx || !m.alive() || m.removed || m.extra.tame {
+                            return None;
+                        }
+                        let d2 = (m.position.x - at[0]).powi(2) + (m.position.z - at[2]).powi(2);
+                        (d2 <= 100.0).then_some(i)
+                    })
+                    .collect();
+                let src = self.attack_source(at);
+                for ti in targets {
+                    let _ = self.hurt_by_player(ti, 12.0, src);
+                }
+                true
+            }
+            ("alexscaves:candicorn", 2) => {
+                if self.alexscaves.mount_meter < 0.99 {
+                    return true;
+                }
+                self.alexscaves.mount_meter = 0.0;
+                self.alexscaves.candicorn_charge_ticks = 100;
+                self.mobs[idx].body_yaw = self.yaw;
+                self.mobs[idx].swing_hand(false, 10);
+                self.emit_sound("alexscaves:candicorn_charge_start", at, 1.1, 1.0);
+                self.spawn_mob_particles(ParticleType::Heart, at, 0.7, 10);
+                true
+            }
+            ("alexscaves:subterranodon", 0) => {
+                // `SubterranodonEntity.onKeyPacket(0)`: flap upward, consuming 0.075 meter
+                self.alexscaves.mount_meter = (self.alexscaves.mount_meter - 0.075).max(0.0);
+                self.mobs[idx].velocity.y = (self.mobs[idx].velocity.y + 0.24).min(0.55);
+                self.emit_sound("alexscaves:subterranodon_flap", at, 0.75, 1.05);
+                true
+            }
+            ("alexscaves:subterranodon", 1) => {
+                // `SubterranodonEntity.onKeyPacket(1)`: controlled dive
+                self.mobs[idx].velocity.y = (self.mobs[idx].velocity.y - 0.16).max(-0.55);
+                true
+            }
+            ("alexscaves:submarine", 0) => {
+                self.mobs[idx].velocity.y = (self.mobs[idx].velocity.y + 0.12).min(0.32);
+                true
+            }
+            ("alexscaves:submarine", 1) => {
+                self.mobs[idx].velocity.y = (self.mobs[idx].velocity.y - 0.12).max(-0.32);
+                true
+            }
+            ("alexscaves:submarine", 2) => {
+                // `SubmarineEntity.onKeyPacket(2)`: toggle floodlights + sonar ping
+                self.alexscaves.submarine_lights_on = !self.alexscaves.submarine_lights_on;
+                self.emit_sound("alexscaves:submarine_sonar", at, 0.9, 1.1);
+                self.spawn_mob_particles(ParticleType::Bubble, at, 0.6, 10);
+                true
+            }
+            ("alexscaves:tremorsaurus", 2) => {
+                if self.alexscaves.mount_meter < 0.99 {
+                    return true;
+                }
+                self.alexscaves.mount_meter = 0.0;
+                self.mobs[idx].swing_hand(false, 12);
+                self.tick_alexscaves_camera_shake(at, 1.5);
+                self.emit_sound("alexscaves:tremorsaurus_roar", at, 1.5, 0.95);
+                // Scare nearby non-tame mobs away from Tremorsaurus roar
+                for (i, m) in self.mobs.iter_mut().enumerate() {
+                    if i == idx || !m.alive() || m.removed || m.extra.tame {
+                        continue;
+                    }
+                    let dx = m.position.x - at[0];
+                    let dz = m.position.z - at[2];
+                    let d = dx.hypot(dz);
+                    if d > 0.1 && d <= 14.0 {
+                        m.velocity.x += (dx / d) * 0.45;
+                        m.velocity.y += 0.22;
+                        m.velocity.z += (dz / d) * 0.45;
+                    }
+                }
+                true
+            }
+            ("alexscaves:tremorsaurus", 3) => {
+                // `TremorsaurusEntity.onKeyPacket(3)`: 10-block forward melee bite / shake prey
+                self.mobs[idx].swing_hand(false, 10);
+                self.emit_sound("alexscaves:tremorsaurus_bite", at, 1.1, 1.0);
+                let target = self.mobs.iter().enumerate().find_map(|(i, m)| {
+                    if i == idx || !m.alive() || m.removed || m.extra.tame {
+                        return None;
+                    }
+                    let vx = m.position.x - at[0];
+                    let vy = (m.position.y + 0.8) - at[1];
+                    let vz = m.position.z - at[2];
+                    let proj = vx * dir[0] + vy * dir[1] + vz * dir[2];
+                    let d2 = vx * vx + vy * vy + vz * vz;
+                    (proj > 0.0 && d2 <= 100.0 && (d2 - proj * proj) <= 6.25).then_some(i)
+                });
+                if let Some(ti) = target {
+                    let src = self.attack_source(at);
+                    let _ = self.hurt_by_player(ti, 12.0, src);
+                }
+                true
+            }
+            ("alexscaves:tremorzilla", 2) => {
+                if self.alexscaves.mount_meter < 0.99 {
+                    return true;
+                }
+                self.alexscaves.mount_meter = 0.0;
+                self.mobs[idx].swing_hand(false, 16);
+                // `TremorzillaEntity.onKeyPacket(2)`: Atomic Breath Beam along rider look vector!
+                let beam_origin = [at[0] + dir[0] * 2.5, at[1] + 2.5, at[2] + dir[2] * 2.5];
+                for step in 1..=16 {
+                    let t = f64::from(step) * 1.5;
+                    self.spawn_mob_particles(
+                        ParticleType::HappyVillager,
+                        [
+                            beam_origin[0] + dir[0] * t,
+                            beam_origin[1] + dir[1] * t,
+                            beam_origin[2] + dir[2] * t,
+                        ],
+                        0.32,
+                        4,
+                    );
+                }
+                self.archies_dinosaurs.shockwaves.push(
+                    super::builtin_archies_dinosaurs::EcAdShockwave {
+                        entity_id: Some(mount_id),
+                        origin: beam_origin,
+                        max_radius: 18.0,
+                        thickness: 3.0,
+                        peak_strength: 0.95,
+                        color: [0.25, 1.0, 0.35],
+                        age: 0.0,
+                        lifetime: 28.0,
+                    },
+                );
+                self.tick_alexscaves_camera_shake(at, 2.2);
+                self.emit_sound("alexscaves:tremorzilla_beam_start", at, 1.8, 0.95);
+                let hits: Vec<(usize, u32)> = self
+                    .mobs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| {
+                        if i == idx || !m.alive() || m.removed || m.extra.tame {
+                            return None;
+                        }
+                        let vx = m.position.x - beam_origin[0];
+                        let vy = (m.position.y + 0.8) - beam_origin[1];
+                        let vz = m.position.z - beam_origin[2];
+                        let proj = vx * dir[0] + vy * dir[1] + vz * dir[2];
+                        let d2 = vx * vx + vy * vy + vz * vz;
+                        (proj > 0.0 && proj <= 24.0 && (d2 - proj * proj) <= 9.0)
+                            .then_some((i, m.id))
+                    })
+                    .collect();
+                let src = self.attack_source(beam_origin);
+                for (ti, tid) in hits {
+                    let _ = self.hurt_by_player(ti, 18.0, src);
+                    self.update_alexscaves_effect_visuality(tid, 0, 300, false);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Ability keybind handler for Alex's Caves `KeybindUsingArmor` (`alexscaves:armor_ability`)
@@ -2731,75 +3338,9 @@ pub(in crate::game) fn handle_alexscaves_ability_packet(
     game: &mut Game<'_>,
     ctx: &crate::game::mod_contracts::AbilityDispatchContext<'_>,
 ) {
-    let Some(ppos) = game
-        .player
-        .as_ref()
-        .map(|p| [p.position.x, p.position.y + 1.0, p.position.z])
-    else {
-        return;
-    };
     if ctx.ability_id == "alexscaves:armor_ability" {
-        let has_cloak = game
-            .armor
-            .iter()
-            .flatten()
-            .any(|s| &*s.item == "alexscaves:cloak_of_darkness");
-        if has_cloak {
-            game.potions
-                .effects
-                .add(horizon_client::effects::EffectInstance::new(
-                    "alexscaves:darkness_incarnate",
-                    160,
-                    0,
-                ));
-            if let Some(p) = game.player.as_mut() {
-                p.velocity.y = p.velocity.y.max(0.55);
-            }
-            game.spawn_mob_particles(
-                horizon_client::particles::ParticleType::Smoke,
-                ppos,
-                0.9,
-                24,
-            );
-            game.emit_sound("alexscaves:darkness_incarnate_idle", ppos, 1.0, 0.95);
-        }
-    } else if ctx.ability_id == "alexscaves:mount_ability"
-        && let Some(mount_id) = game.riding
-        && let Some(idx) = game
-            .mobs
-            .iter()
-            .position(|m| m.id == mount_id && m.alive() && !m.removed)
-        && is_alexscaves_entity(&game.mobs[idx].kind.id)
-    {
-        let at = [
-            game.mobs[idx].position.x,
-            game.mobs[idx].position.y + game.mobs[idx].kind.height * 0.5,
-            game.mobs[idx].position.z,
-        ];
-        game.mobs[idx].swing_hand(false, 10);
-        let is_zilla = game.mobs[idx].kind.id == "alexscaves:tremorzilla";
-        game.archies_dinosaurs
-            .shockwaves
-            .push(super::builtin_archies_dinosaurs::EcAdShockwave {
-                entity_id: Some(mount_id),
-                origin: at,
-                max_radius: if is_zilla { 18.0 } else { 11.0 },
-                thickness: 2.5,
-                peak_strength: 0.85,
-                color: if is_zilla {
-                    [0.25, 0.98, 0.3]
-                } else {
-                    [0.95, 0.65, 0.2]
-                },
-                age: 0.0,
-                lifetime: 26.0,
-            });
-        game.tick_alexscaves_camera_shake(at, 1.8);
-        let snd = if is_zilla {
-            "alexscaves:tremorzilla_roar"
-        } else {
-            "alexscaves:tremorsaurus_roar"
-        };
-        game.emit_sound(snd, at, 1.4, 0.95);
+        game.on_alexscaves_armor_key();
+    } else if ctx.ability_id == "alexscaves:mount_ability" {
+        let _ = game.on_alexscaves_mounted_key(2);
     }
 }

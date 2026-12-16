@@ -376,4 +376,200 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             game.spawn_mob_particles(ptype, [at[0], at[1] + 1.2, at[2]], 3.5, 3);
         }
     }
+
+    // 5. Mounted controls (`SubmarineEntity`, `SubterranodonEntity` Jump/Sprint vertical flight;
+    // `CandicornEntity` 100-tick `playerDrivenChargeTicks` horn charge)
+    tick_alexscaves_mount_controls(game);
+
+    // 6. Real-time Alex's Caves custom render/shader VFX (`HologramProjectorBlockRenderer`,
+    // `NotorRenderer`, `RaygunRenderHelper`, `SpinningPeppermintRenderer`, `ClientEvents`)
+    tick_alexscaves_vfx(game, ppos, gt);
+}
+
+fn tick_alexscaves_mount_controls(game: &mut Game<'_>) {
+    if let Some(mount_id) = game.riding {
+        let mount_kind = game
+            .mobs
+            .iter()
+            .find(|m| m.id == mount_id && m.alive() && !m.removed)
+            .map(|m| m.kind.id.clone());
+        if let Some(kind) = mount_kind {
+            match kind.as_str() {
+                "alexscaves:submarine" | "alexscaves:subterranodon" => {
+                    if game.keys.held(crate::game::Mapping::Jump) {
+                        let _ = game.on_alexscaves_mounted_key(0);
+                    } else if game.keys.held(crate::game::Mapping::Sprint)
+                        && !game.keys.held(crate::game::Mapping::Sneak)
+                    {
+                        let _ = game.on_alexscaves_mounted_key(1);
+                    }
+                    if kind == "alexscaves:submarine"
+                        && game.alexscaves.submarine_lights_on
+                        && game.world.game_time % 6 == 0
+                        && let Some(m) = game.mobs.iter().find(|m| m.id == mount_id)
+                    {
+                        let dir = game.forward();
+                        let beam = [
+                            m.position.x + dir[0] * 3.5,
+                            m.position.y + 1.2 + dir[1] * 2.0,
+                            m.position.z + dir[2] * 3.5,
+                        ];
+                        game.spawn_mob_particles(
+                            horizon_client::particles::ParticleType::Glow,
+                            beam,
+                            0.35,
+                            3,
+                        );
+                    }
+                }
+                "alexscaves:candicorn" if game.alexscaves.candicorn_charge_ticks > 0 => {
+                    game.alexscaves.candicorn_charge_ticks -= 1;
+                    let dir = game.forward();
+                    let mut charge_at = None;
+                    if let Some(m) = game.mobs.iter_mut().find(|m| m.id == mount_id) {
+                        m.velocity.x = dir[0] * 0.72;
+                        m.velocity.z = dir[2] * 0.72;
+                        charge_at = Some([m.position.x, m.position.y + 1.0, m.position.z]);
+                    }
+                    if let Some(at) = charge_at {
+                        if game.world.game_time % 4 == 0 {
+                            game.spawn_mob_particles(
+                                horizon_client::particles::ParticleType::Heart,
+                                at,
+                                0.5,
+                                3,
+                            );
+                        }
+                        if game.world.game_time % 8 == 0 {
+                            let hit_idxs: Vec<usize> = game
+                                .mobs
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(i, m)| {
+                                    if m.id == mount_id || !m.alive() || m.removed || m.extra.tame {
+                                        return None;
+                                    }
+                                    let d2 = (m.position.x - at[0]).powi(2)
+                                        + (m.position.z - at[2]).powi(2);
+                                    (d2 <= 9.0).then_some(i)
+                                })
+                                .collect();
+                            let src = game.attack_source(at);
+                            for hi in hit_idxs {
+                                let _ = game.hurt_by_player(hi, 9.0, src);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    } else if game.alexscaves.candicorn_charge_ticks > 0 {
+        game.alexscaves.candicorn_charge_ticks = 0;
+    }
+}
+
+/// Real-time VFX and HDR `ScreenPostEffect` / `vfx_post` feedback for Alex's Caves custom
+/// shader renderers (`ClientEvents`, `HologramProjectorBlockRenderer`, `NotorRenderer`,
+/// `RaygunRenderHelper`, `SpinningPeppermintRenderer`).
+fn tick_alexscaves_vfx(game: &mut Game<'_>, ppos: Vec3, gt: i64) {
+    use horizon_client::particles::ParticleType;
+
+    // 1. `HologramProjectorBlockRenderer`: cyan hologram projection cone above nearby projectors
+    if gt % 10 == 0 && game.alexscaves.client_config.emissive_block_models {
+        let px = ppos.x.floor() as i32;
+        let py = ppos.y.floor() as i32;
+        let pz = ppos.z.floor() as i32;
+        let mut holo_spots = Vec::new();
+        for dx in -6..=6 {
+            for dy in -3..=3 {
+                for dz in -6..=6 {
+                    let st = game.world.block(px + dx, py + dy, pz + dz);
+                    if game.res.facts().get(st).name.as_ref() == "alexscaves:hologram_projector" {
+                        holo_spots.push([
+                            (px + dx) as f64 + 0.5,
+                            (py + dy) as f64 + 1.15,
+                            (pz + dz) as f64 + 0.5,
+                        ]);
+                    }
+                }
+            }
+        }
+        for spot in holo_spots {
+            game.spawn_mob_particles(ParticleType::Glow, spot, 0.25, 3);
+            game.spawn_mob_particles(
+                ParticleType::Enchant,
+                [spot[0], spot[1] + 0.65, spot[2]],
+                0.35,
+                2,
+            );
+        }
+    }
+
+    // 2. `NotorRenderer`: holographic scan beam cone between active Notor drones and nearby targets
+    if gt % 8 == 0 {
+        let mut notor_beams = Vec::new();
+        for m in &game.mobs {
+            if !m.alive() || m.removed || m.kind.id != "alexscaves:notor" {
+                continue;
+            }
+            let d2 = (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2);
+            if d2 <= 196.0 {
+                notor_beams.push([m.position.x, m.position.y + 0.4, m.position.z]);
+            }
+        }
+        for origin in notor_beams {
+            for step in 1..=4 {
+                let f = f64::from(step) / 4.0;
+                game.spawn_mob_particles(
+                    ParticleType::Glow,
+                    [
+                        origin[0] + (ppos.x - origin[0]) * f,
+                        origin[1] + (ppos.y + 1.0 - origin[1]) * f,
+                        origin[2] + (ppos.z - origin[2]) * f,
+                    ],
+                    0.08,
+                    1,
+                );
+            }
+        }
+    }
+
+    // 3. `RaygunRenderHelper`: sustained green (`RAYGUN_RAY`) / blue (`RAYGUN_BLUE_RAY`) beam trail
+    if game.alexscaves.raygun_beam_ticks > 0 && gt % 2 == 0 {
+        let dir = game.forward();
+        let eye = [ppos.x, ppos.y + 1.45, ppos.z];
+        let pt = if game.alexscaves.raygun_gamma_active {
+            ParticleType::SoulFireFlame
+        } else {
+            ParticleType::HappyVillager
+        };
+        for step in 1..=6 {
+            let t = f64::from(step) * 2.5;
+            game.spawn_mob_particles(
+                pt,
+                [
+                    eye[0] + dir[0] * t,
+                    eye[1] + dir[1] * t,
+                    eye[2] + dir[2] * t,
+                ],
+                0.05,
+                1,
+            );
+        }
+    }
+
+    // 4. `SpinningPeppermintRenderer`: glowing candy swirl trail on active spinning peppermints
+    if gt % 4 == 0 {
+        let mut mint_spots = Vec::new();
+        for m in &game.mobs {
+            if m.alive() && !m.removed && m.kind.id == "alexscaves:spinning_peppermint" {
+                mint_spots.push([m.position.x, m.position.y + 0.4, m.position.z]);
+            }
+        }
+        for spot in mint_spots {
+            game.spawn_mob_particles(ParticleType::Heart, spot, 0.25, 2);
+            game.spawn_mob_particles(ParticleType::Snowflake, spot, 0.25, 2);
+        }
+    }
 }

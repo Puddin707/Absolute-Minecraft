@@ -224,7 +224,15 @@ impl Game<'_> {
         {
             return true;
         }
-        let Some((index, distance, _)) = self.mob_hit() else {
+        // `TremorsaurusEntity.onKeyPacket(3)`: left-clicking while riding Tremorsaurus bites prey.
+        if self.riding.is_some() && self.on_alexscaves_mounted_key(3) {
+            self.swing_arm();
+            return true;
+        }
+        let Some((index, distance, _)) = self
+            .mob_hit()
+            .or_else(|| self.alexscaves_multipart_mob_hit())
+        else {
             return false;
         };
         if !self.before_block(distance) || !self.held_range_allows(distance) {
