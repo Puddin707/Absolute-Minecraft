@@ -6370,6 +6370,43 @@ def scan_mod_paths(
                             detail="; ".join(aa_iss[:10]),
                             suggestion="Cập nhật `attribute_modifiers` trong `horizon-mods/alexsmobs/data/alexsmobs/horizon/item/*.json`.",
                         ))
+            # 1:1 Block Container storage (Barrel/Chest BlockEntity) & JEI Addon Category audits
+            if ns in ("alexscaves", "jei", "jei_structures", "jei_biome", "uei"):
+                try:
+                    import audit_runtime_isolation as _ari2
+                except Exception:
+                    _ari2 = None
+                if _ari2 is not None:
+                    if ns == "alexscaves":
+                        bc = _ari2.audit_block_containers(ns)
+                        bc_iss = bc.get("issues") or []
+                        checks.append(CheckItem(
+                            id="parity:block_containers:alexscaves",
+                            category="blocks",
+                            status="fail" if bc_iss else "pass",
+                            title=(f"[1:1 Java] Toàn bộ {bc.get('checked', 0)} khối thùng chứa (`gingerbarrel`, `metal_barrel`) dùng Container 27 ô thật"
+                                   if not bc_iss else
+                                   f"[1:1 Java] Lệch {len(bc_iss)} khối thùng chứa (chưa dùng template barrel hoặc bịa phát đồ)!"),
+                            java_val="RandomizableContainerBlockEntity (27 slots)",
+                            rust_val="Khớp 100%" if not bc_iss else f"Lỗi {len(bc_iss)} mục",
+                            detail="; ".join(bc_iss[:10]),
+                            suggestion="Đặt `template: minecraft:barrel` và nối `containers.rs` + `storage.rs`.",
+                        ))
+                    if ns in ("jei", "jei_structures", "jei_biome", "uei"):
+                        ja = _ari2.audit_jei_addons(ns)
+                        ja_iss = ja.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:jei_addons:{ns}",
+                            category="behaviors",
+                            status="fail" if ja_iss else "pass",
+                            title=(f"[1:1 Java] Đã nối đủ {ja.get('checked', 0)} danh mục/hành vi JEI `{ns}` trong `builtin_jei.rs`"
+                                   if not ja_iss else
+                                   f"[1:1 Java] Thiếu {len(ja_iss)} danh mục/hành vi JEI `{ns}` trong `builtin_jei.rs`!"),
+                            java_val=f"{ja.get('checked', 0)} JEI categories/handlers ({ns})",
+                            rust_val="Khớp 100%" if not ja_iss else f"Thiếu {len(ja_iss)} mục",
+                            detail="; ".join(ja_iss[:10]),
+                            suggestion="Nối category/handler trong `crates/horizon-client/src/game/modding/builtin_jei.rs`.",
+                        ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

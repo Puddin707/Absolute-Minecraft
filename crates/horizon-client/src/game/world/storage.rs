@@ -277,8 +277,10 @@ impl Game<'_> {
         if let Some((other, _)) = self.chest_partner(key) {
             at[0] = f64::from(key.0 + other.0) / 2.0 + 0.5;
             at[2] = f64::from(key.2 + other.2) / 2.0 + 0.5;
-        } else if name == "minecraft:barrel"
-            && let Some(state) = self
+        } else if matches!(
+            name,
+            "minecraft:barrel" | "alexscaves:metal_barrel" | "alexscaves:gingerbarrel"
+        ) && let Some(state) = self
                 .pack
                 .assets
                 .registry
@@ -326,7 +328,10 @@ impl Game<'_> {
             }
         } else if name.contains("chest") {
             horizon_client::mobs::transport_items::chest_hinge_sound(&name, open)
-        } else if &*name == "minecraft:barrel" {
+        } else if matches!(
+            &*name,
+            "minecraft:barrel" | "alexscaves:metal_barrel" | "alexscaves:gingerbarrel"
+        ) {
             if open {
                 "minecraft:block.barrel.open"
             } else {
@@ -493,7 +498,12 @@ impl Game<'_> {
             return None;
         }
         let generic = match self.container_block().as_deref() {
-            Some("minecraft:barrel" | "minecraft:ender_chest") => true,
+            Some(
+                "minecraft:barrel"
+                | "alexscaves:metal_barrel"
+                | "alexscaves:gingerbarrel"
+                | "minecraft:ender_chest",
+            ) => true,
             Some(n) if is_chest_block(n) => true,
             _ => self.open_cart_kind() == Some(super::minecarts::CartKind::Chest),
         };
@@ -513,6 +523,8 @@ impl Game<'_> {
         }
         let (key, fallback) = match self.container_block().as_deref() {
             Some("minecraft:barrel") => ("container.barrel", "Barrel"),
+            Some("alexscaves:metal_barrel") => ("block.alexscaves.metal_barrel", "Metal Barrel"),
+            Some("alexscaves:gingerbarrel") => ("block.alexscaves.gingerbarrel", "Gingerbarrel"),
             Some("minecraft:ender_chest") => ("container.enderchest", "Ender Chest"),
             _ if self.open_cart_kind().is_some() => {
                 ("entity.minecraft.chest_minecart", "Minecart with Chest")

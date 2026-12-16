@@ -246,6 +246,54 @@ def audit_interactive_items(ns: str) -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_block_containers(ns: str) -> dict:
+    """Verify modded `RandomizableContainerBlockEntity` barrel/chest blocks use native container templates
+    and are wired into `containers.rs` + `storage.rs` (never duping free items on right-click)."""
+    issues: list[str] = []
+    if ns != "alexscaves":
+        return {"ok": True, "checked": 0, "issues": []}
+    import json as _json
+    containers_rs = (ROOT / "crates/horizon-client-render/src/containers.rs").read_text("utf-8", errors="ignore")
+    storage_rs = (ROOT / "crates/horizon-client/src/game/world/storage.rs").read_text("utf-8", errors="ignore")
+    ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+    checked = 0
+    for bid in ("gingerbarrel", "metal_barrel"):
+        checked += 1
+        jp = ROOT / f"horizon-mods/alexscaves/data/alexscaves/horizon/block/{bid}.json"
+        if not jp.is_file():
+            issues.append(f"missing block JSON alexscaves:{bid}")
+            continue
+        doc = _json.loads(jp.read_text("utf-8"))
+        if doc.get("template") != "minecraft:barrel":
+            issues.append(f"alexscaves:{bid} uses template={doc.get('template')} instead of minecraft:barrel")
+        if f'"alexscaves:{bid}"' not in containers_rs:
+            issues.append(f"alexscaves:{bid} missing from containers.rs")
+        if f'"alexscaves:{bid}"' not in storage_rs:
+            issues.append(f"alexscaves:{bid} missing from storage.rs")
+    if '"alexscaves:gingerbarrel" | "alexscaves:metal_barrel"' in ac_rs:
+        issues.append("builtin_alexscaves.rs still intercepts barrel click instead of opening native 27-slot Barrel GUI")
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
+def audit_jei_addons(ns: str) -> dict:
+    """Verify JEI and its addon mods (`jei`, `jei_structures`, `jei_biome`, `uei`) have real in-engine category wiring."""
+    jei_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_jei.rs").read_text("utf-8", errors="ignore")
+    req_by_ns = {
+        "jei": [
+            ("FuelRecipeCategory", "vanilla_fuel_burn_ticks"),
+            ("CompostableRecipeCategory", "vanilla_compostable_percent"),
+            ("AnvilRecipeCategory", "anvil_repair_material"),
+            ("PacketGiveItemStack", "jei_packet_give_item_stack"),
+        ],
+        "jei_structures": [("JeiStructuresPlugin", "jei_structure_sources_for_item")],
+        "jei_biome": [("JeiBiomePlugin", "jei_biome_sources_for_item")],
+        "uei": [("EnchantmentRecipeCategory", "jei_enchant_entries_for_item")],
+    }
+    reqs = req_by_ns.get(ns) or []
+    issues = [f"missing {label} (`{fn}`)" for label, fn in reqs if fn not in jei_rs]
+    return {"ok": len(issues) == 0, "checked": len(reqs), "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -255,6 +303,11 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs"):
         ii = audit_interactive_items(ns)
         print(f"interactive_items[{ns}]: ok={ii['ok']} checked={ii['checked']} issues={ii['issues']}")
+    bc = audit_block_containers("alexscaves")
+    print(f"block_containers[alexscaves]: ok={bc['ok']} checked={bc['checked']} issues={bc['issues']}")
+    for ns in ("jei", "jei_structures", "jei_biome", "uei"):
+        ja = audit_jei_addons(ns)
+        print(f"jei_addons[{ns}]: ok={ja['ok']} checked={ja['checked']} issues={ja['issues']}")
 
 
 if __name__ == "__main__":

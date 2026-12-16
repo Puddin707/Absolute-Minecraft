@@ -134,13 +134,14 @@ impl Game<'_> {
                 }
                 edge
             }
-            _ if self
-                .res
-                .facts()
-                .get(self.world.block(pos[0], pos[1], pos[2]))
-                .name
-                .as_ref()
-                == "minecraft:barrel" =>
+            _ if matches!(
+                self.res
+                    .facts()
+                    .get(self.world.block(pos[0], pos[1], pos[2]))
+                    .name
+                    .as_ref(),
+                "minecraft:barrel" | "alexscaves:metal_barrel" | "alexscaves:gingerbarrel"
+            ) =>
             {
                 self.barrel_openers_changed(key, open)
             }

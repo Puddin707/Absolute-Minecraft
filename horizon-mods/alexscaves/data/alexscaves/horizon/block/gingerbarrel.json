@@ -1,25 +1,5 @@
 {
-  "template": "minecraft:stone",
-  "state_properties": {
-    "facing": {
-      "type": "enum",
-      "values": [
-        "down",
-        "east",
-        "north",
-        "south",
-        "up",
-        "west"
-      ]
-    },
-    "open": {
-      "type": "boolean"
-    }
-  },
-  "default_state": {
-    "facing": "north",
-    "open": "false"
-  },
+  "template": "minecraft:barrel",
   "properties": {
     "hardness": 1.5,
     "explosion_resistance": 1.5,

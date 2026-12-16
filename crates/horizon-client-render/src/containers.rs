@@ -159,6 +159,8 @@ pub fn default_name_key(block: &str) -> Option<&'static str> {
         "minecraft:chest" | "minecraft:trapped_chest" => "container.chest",
         n if n.ends_with("copper_chest") => "container.chest",
         "minecraft:barrel" => "container.barrel",
+        "alexscaves:metal_barrel" => "block.alexscaves.metal_barrel",
+        "alexscaves:gingerbarrel" => "block.alexscaves.gingerbarrel",
         n if n.ends_with("shulker_box") => "container.shulkerBox",
         "minecraft:dispenser" => "container.dispenser",
         "minecraft:dropper" => "container.dropper",
@@ -326,6 +328,8 @@ fn container_size(name: &str) -> Option<usize> {
         "minecraft:chest"
         | "minecraft:trapped_chest"
         | "minecraft:barrel"
+        | "alexscaves:metal_barrel"
+        | "alexscaves:gingerbarrel"
         | "minecraft:ender_chest" => Some(27),
         n if n.ends_with("copper_chest") => Some(27),
         "minecraft:hopper" => Some(HOPPER_SLOTS),
@@ -872,9 +876,11 @@ pub fn create_experience(
 /// and droppers, `HopperMenu` for hoppers. None for other blocks.
 pub fn block_menu_type(block: &str) -> Option<&'static str> {
     Some(match block {
-        "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" => {
-            "minecraft:generic_9x3"
-        }
+        "minecraft:chest"
+        | "minecraft:trapped_chest"
+        | "minecraft:barrel"
+        | "alexscaves:metal_barrel"
+        | "alexscaves:gingerbarrel" => "minecraft:generic_9x3",
         n if n.ends_with("copper_chest") => "minecraft:generic_9x3",
         n if n.ends_with("shulker_box") => "minecraft:shulker_box",
         "minecraft:dispenser" | "minecraft:dropper" => "minecraft:generic_3x3",

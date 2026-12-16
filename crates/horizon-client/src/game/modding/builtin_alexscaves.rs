@@ -52,6 +52,9 @@ pub(crate) struct AlexsCavesState {
     pub beholder_biome_index: usize,
     pub bound_beholder: Option<[i32; 3]>,
     pub sack_hunger: i32,
+    pub crucible_fill: u8,
+    pub crucible_biome_idx: usize,
+    pub oven_cooldown_until: i64,
 }
 
 pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
@@ -451,19 +454,145 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexscaves:conversion_crucible" if item_id == "alexscaves:biome_treat" => {
+            "alexscaves:conversion_crucible" => {
+                // 1:1 Java `ConversionCrucibleBlockEntity`: `MAX_FILL_AMOUNT = 10`, accepts
+                // `alexscaves:biome_treat` to charge and spread the target cave biome's terrain blocks!
+                const CRUCIBLE_BIOMES: [(&str, &str, &str, &str); 6] = [
+                    (
+                        "biome.alexscaves.candy_cavity",
+                        "alexscaves:block_of_frosting",
+                        "alexscaves:cake_layer",
+                        "alexscaves:cookie_block",
+                    ),
+                    (
+                        "biome.alexscaves.magnetic_caves",
+                        "alexscaves:galena",
+                        "alexscaves:galena",
+                        "alexscaves:galena",
+                    ),
+                    (
+                        "biome.alexscaves.primordial_caves",
+                        "alexscaves:limestone",
+                        "alexscaves:limestone",
+                        "alexscaves:limestone",
+                    ),
+                    (
+                        "biome.alexscaves.toxic_caves",
+                        "alexscaves:radrock",
+                        "alexscaves:radrock",
+                        "alexscaves:radrock",
+                    ),
+                    (
+                        "biome.alexscaves.abyssal_chasm",
+                        "alexscaves:abyssmarine",
+                        "alexscaves:abyssmarine",
+                        "alexscaves:abyssmarine",
+                    ),
+                    (
+                        "biome.alexscaves.forlorn_hollows",
+                        "alexscaves:guanostone",
+                        "alexscaves:guanostone",
+                        "alexscaves:guanostone",
+                    ),
+                ];
+                if item_id != "alexscaves:biome_treat" {
+                    // Empty-hand click cycles the target biome to convert toward
+                    self.alexscaves.crucible_biome_idx =
+                        (self.alexscaves.crucible_biome_idx + 1) % CRUCIBLE_BIOMES.len();
+                    let (bkey, _, _, _) = CRUCIBLE_BIOMES[self.alexscaves.crucible_biome_idx];
+                    let bname_lbl = horizon_client::lang::get(bkey);
+                    let cruc_lbl =
+                        horizon_client::lang::get("block.alexscaves.conversion_crucible");
+                    self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                        "{cruc_lbl}: {bname_lbl} ({}/10)",
+                        self.alexscaves.crucible_fill
+                    )));
+                    self.emit_sound("minecraft:block.brewing_stand.brew", at, 0.75, 1.2);
+                    self.swing_arm();
+                    return true;
+                }
                 if !self.creative {
                     self.consume_held();
                 }
-                self.potions
-                    .effects
-                    .add(horizon_client::effects::EffectInstance::new(
-                        "alexscaves:sugar_rush",
-                        600,
-                        0,
-                    ));
-                self.spawn_mob_particles(ParticleType::Witch, at, 0.8, 25);
-                self.emit_sound("alexscaves:sugar_rush_loop", at, 1.0, 1.05);
+                self.alexscaves.crucible_fill = (self.alexscaves.crucible_fill + 2).min(10);
+                let (bkey, top_id, mid_id, bot_id) =
+                    CRUCIBLE_BIOMES[self.alexscaves.crucible_biome_idx % CRUCIBLE_BIOMES.len()];
+                if self.alexscaves.crucible_fill >= 10 {
+                    self.alexscaves.crucible_fill = 0;
+                    let top_st = self.pack.assets.registry.default_state(top_id);
+                    let mid_st = self.pack.assets.registry.default_state(mid_id);
+                    let bot_st = self.pack.assets.registry.default_state(bot_id);
+                    let mut updates: Vec<([i32; 3], horizon_world::registry::BlockStateId)> =
+                        Vec::new();
+                    let facts = self.res.facts();
+                    for dx in -5i32..=5 {
+                        for dz in -5i32..=5 {
+                            if dx * dx + dz * dz > 25 {
+                                continue;
+                            }
+                            for dy in -2i32..=1 {
+                                let bx = pos[0] + dx;
+                                let by = pos[1] + dy;
+                                let bz = pos[2] + dz;
+                                if [bx, by, bz] == pos {
+                                    continue;
+                                }
+                                let st = self.world.block(bx, by, bz);
+                                let bn = &*facts.get(st).name;
+                                if facts.is_air(st)
+                                    || bn == "minecraft:bedrock"
+                                    || bn == "alexscaves:conversion_crucible"
+                                {
+                                    continue;
+                                }
+                                let above_air = facts.is_air(self.world.block(bx, by + 1, bz));
+                                let repl = if above_air {
+                                    top_st
+                                } else if dy == -1 {
+                                    mid_st
+                                } else {
+                                    bot_st
+                                };
+                                if let Some(rst) = repl {
+                                    updates.push(([bx, by, bz], rst));
+                                }
+                            }
+                        }
+                    }
+                    self.with_level(|b, level, ticks| {
+                        for (p, rst) in updates {
+                            b.set_block(
+                                level,
+                                ticks,
+                                horizon_core::position::BlockPos::new(p[0], p[1], p[2]),
+                                rst,
+                                3,
+                            );
+                        }
+                    });
+                    self.award_stat("custom", "alexscaves:convert_biome", 1);
+                    if self.dim == crate::game::Dim::Nether {
+                        self.award_stat("custom", "alexscaves:convert_nether_biome", 1);
+                    }
+                    let bname_lbl = horizon_client::lang::get(bkey);
+                    let cruc_lbl =
+                        horizon_client::lang::get("block.alexscaves.conversion_crucible");
+                    self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                        "{cruc_lbl}: {bname_lbl}"
+                    )));
+                    self.spawn_mob_particles(ParticleType::Witch, at, 2.2, 45);
+                    self.emit_sound("alexscaves:sugar_rush_loop", at, 1.1, 1.0);
+                } else {
+                    let bname_lbl = horizon_client::lang::get(bkey);
+                    let cruc_lbl =
+                        horizon_client::lang::get("block.alexscaves.conversion_crucible");
+                    self.send_overlay_message(horizon_client::text::Text::literal(format!(
+                        "{cruc_lbl}: {bname_lbl} ({}/10)",
+                        self.alexscaves.crucible_fill
+                    )));
+                    self.spawn_mob_particles(ParticleType::Witch, at, 0.8, 18);
+                    self.emit_sound("minecraft:block.brewing_stand.brew", at, 0.9, 1.1);
+                }
                 self.swing_arm();
                 true
             }
@@ -626,41 +755,53 @@ impl Game<'_> {
                 true
             }
             "alexscaves:confection_oven" => {
-                // `ConfectionOvenBlockEntity`: baking gingerbread dough spawns a Gingerbread Man.
-                if item_id == "alexscaves:gingerbread_dough_block" {
-                    if !self.creative {
-                        self.consume_held();
-                    }
-                    let _ = self.spawn_alexs_mob_at(
-                        "alexscaves:gingerbread_man",
-                        Vec3::new(at[0], at[1] + 0.7, at[2]),
-                        false,
-                    );
-                    self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 14);
-                    self.emit_sound("minecraft:block.furnace.fire_crackle", at, 0.9, 1.15);
-                    self.swing_arm();
+                // 1:1 Java `ConfectionOvenBlockEntity`: `COOKING_TIME = 100`, `ARMY_SIZE = 5`
+                // Gingerbread Men spawned with team color from adjacent `*_rock_candy` (`getDyeColorFromRockCandy`).
+                if self.world.game_time < self.alexscaves.oven_cooldown_until {
                     return true;
                 }
-                let baked = match item_id {
-                    "minecraft:wheat" | "minecraft:sugar" => Some(("minecraft:cookie", 4)),
-                    "minecraft:cocoa_beans" | "alexscaves:gingerbread_crumbs" => {
-                        Some(("alexscaves:sundae", 1))
-                    }
-                    _ => None,
-                };
-                if let Some((out_id, cnt)) = baked {
-                    if !self.creative {
-                        self.consume_held();
-                    }
-                    if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(out_id, cnt)) {
-                        self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
-                    }
-                    self.spawn_mob_particles(ParticleType::Smoke, at, 0.5, 12);
-                    self.emit_sound("minecraft:block.furnace.fire_crackle", at, 0.9, 1.15);
-                    self.swing_arm();
-                    return true;
+                if item_id == "alexscaves:gingerbread_dough_block" && !self.creative {
+                    self.consume_held();
                 }
-                false
+                self.alexscaves.oven_cooldown_until = self.world.game_time + 100;
+                // Detect adjacent rock candy dye variant for team color (0..=15)
+                let mut team_variant: u8 = 0;
+                let facts = self.res.facts();
+                for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0)] {
+                    let bn = &*facts
+                        .get(self.world.block(pos[0] + dx, pos[1] + dy, pos[2] + dz))
+                        .name;
+                    if bn.contains("rock_candy") {
+                        team_variant = match bn {
+                            n if n.contains("red") => 1,
+                            n if n.contains("orange") => 2,
+                            n if n.contains("yellow") => 3,
+                            n if n.contains("lime") => 4,
+                            n if n.contains("green") => 5,
+                            n if n.contains("cyan") => 6,
+                            n if n.contains("blue") => 7,
+                            n if n.contains("purple") => 8,
+                            n if n.contains("magenta") => 9,
+                            n if n.contains("pink") => 10,
+                            _ => 11,
+                        };
+                        break;
+                    }
+                }
+                // `ARMY_SIZE = 5` Gingerbread Men
+                for i in 0..5 {
+                    let ang = (i as f64) * std::f64::consts::TAU / 5.0;
+                    let sp = Vec3::new(at[0] + ang.cos() * 0.8, at[1] + 0.5, at[2] + ang.sin() * 0.8);
+                    if self.spawn_alexs_mob_at("alexscaves:gingerbread_man", sp, false)
+                        && let Some(m) = self.mobs.last_mut()
+                    {
+                        m.extra.variant = team_variant;
+                    }
+                }
+                self.spawn_mob_particles(ParticleType::Smoke, at, 0.7, 20);
+                self.emit_sound("minecraft:block.furnace.fire_crackle", at, 0.95, 1.15);
+                self.swing_arm();
+                true
             }
             "alexscaves:copper_valve" => {
                 for m in &mut self.mobs {
@@ -791,19 +932,8 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexscaves:gingerbarrel" | "alexscaves:metal_barrel" => {
-                let reward = if &*bname == "alexscaves:gingerbarrel" {
-                    "alexscaves:candy_cane"
-                } else {
-                    "alexscaves:scrap_metal"
-                };
-                if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(reward, 1)) {
-                    self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
-                }
-                self.emit_sound("minecraft:block.barrel.open", at, 0.85, 1.0);
-                self.swing_arm();
-                true
-            }
+            // `alexscaves:gingerbarrel` & `alexscaves:metal_barrel` use `template: "minecraft:barrel"`
+            // and open native 27-slot Barrel storage (`containers.rs` / `storage.rs`) — 1:1 with Java!
             _ => false,
         }
     }
