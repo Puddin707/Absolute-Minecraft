@@ -559,6 +559,10 @@ impl Game<'_> {
         let mut wearables =
             build_render_curios(&self.curios.slots, Some(&self.curios.hidden_cosmetics));
         let player_invisible = self.potions.effects.get("invisibility").is_some();
+        let player_gliding = self
+            .player
+            .as_ref()
+            .is_some_and(|p| !p.ground.on_ground && p.velocity.y < -0.05);
         wearables.retain(|w| {
             !w.item_id.starts_with("artifacts:")
                 || super::artifacts_abilities::CuriosRenderingHandler::should_render_worn_artifact(
@@ -567,6 +571,25 @@ impl Game<'_> {
                     &self.artifacts.config,
                 )
         });
+        for w in &mut wearables {
+            if let Some(prog) = self.relics.progress.get(&*w.item_id) {
+                w.flawless = prog.quality >= 10;
+            }
+            match &*w.item_id {
+                "relics:midnight_mantle" => {
+                    w.variant = self
+                        .relic_ability_mode("relics:midnight_mantle", "phase")
+                        .min(1);
+                }
+                "relics:jellyfish_necklace" => {
+                    w.active = self.relics.jellyfish_charges > 0;
+                }
+                "relics:kinetic_belt" => {
+                    w.active = player_gliding;
+                }
+                _ => {}
+            }
+        }
         for (slot_idx, cell) in self.armor.iter().enumerate() {
             let Some(stack) = cell.as_ref().filter(|s| s.count > 0) else {
                 continue;

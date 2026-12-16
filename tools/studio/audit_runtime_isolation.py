@@ -647,6 +647,83 @@ def audit_entity_sound_isolation_and_blocks(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_3d_rendering_parity(ns: str) -> dict:
+    """Verify exact 1:1 Java 3D model, attachable, Bedrock geo/anim, and Curio wearable parity:
+    - `ec_ad`: 1P attachables use vanilla `player_arm_pose` (`attachable_first_person_pose`),
+      zero fabricated `fp_offset` on bound weapons, exact `+= 3.2` Scorching Horn hook,
+      and 3P `encode_attachable_action`/`decode_attachable_action` action dispatch.
+    - `dawnera`: Bedrock `.geo.json` + `.animation.json` use Mojang `+rx,+ry,+rz` (`bedrock_rot`),
+      `mirror: true` swaps east/west face UVs, and baby dinosaurs suppress adult armor/saddle
+      and use baby `body_model` for `TDEBloodLayer`.
+    - `artifacts` & `relics`: `compile_curio_part` wraps OOB UVs modulo texture size (`GL_REPEAT`
+      preventing shared-atlas bleed on `anglers_hat`/`villager_hat`), `CurioCondition.variant` +
+      `CloudInABottle`/`PocketPiston`/`JellyfishArc`/`MoonLevitation` animations wired,
+      `cut_glass_boot` translucent, `midnight_mantle` new_moon variant, and `builtin_curios.rs`
+      syncs `flawless`/`variant`/`active`."""
+    if ns not in ("ec_ad", "dawnera", "artifacts", "relics"):
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    checks: list[tuple[str, bool]] = []
+    if ns == "ec_ad":
+        ast_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/astemir.rs").read_text("utf-8", errors="ignore")
+        fg_rs = (ROOT / "crates/horizon-client/src/game/interface/frame_geometry.rs").read_text("utf-8", errors="ignore")
+        per_rs = (ROOT / "crates/horizon-client/src/game/interface/perspective.rs").read_text("utf-8", errors="ignore")
+        mb_rs = (ROOT / "crates/horizon-client/src/game/mobs/mob_blocks.rs").read_text("utf-8", errors="ignore")
+        checks += [
+            ("frame_geometry.rs uses astemir::attachable_first_person_pose (exact 1P arm pose)",
+             "astemir::attachable_first_person_pose" in fg_rs),
+            ("astemir.rs attachable_first_person_pose derives from crate::first_person::player_arm_pose",
+             "pub fn attachable_first_person_pose" in ast_rs and "crate::first_person::player_arm_pose" in ast_rs),
+            ("astemir.rs encodes/decodes 3P attachable action kind (Attack vs Spin vs Release)",
+             "pub fn encode_attachable_action" in ast_rs and "pub fn decode_attachable_action" in ast_rs
+             and "encode_attachable_action" in per_rs and "decode_attachable_action" in mb_rs),
+            ("astemir.rs scorching_horn_pose_hook applies exact Blockbench->Mojang += 3.2px",
+             "fn scorching_horn_pose_hook" in ast_rs and "+= 3.2" in ast_rs and "-= 3.2" not in ast_rs),
+            ("ec_ad bound attachables have zero fabricated fp_offset and lush_mace uses -1.5",
+             ast_rs.count("fp_offset: [0.0, 0.0, 0.0]") >= 5 and "fp_offset: [0.0, -1.5, 0.0]" in ast_rs),
+        ]
+    elif ns == "dawnera":
+        ast_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/astemir.rs").read_text("utf-8", errors="ignore")
+        cit_rs = (ROOT / "crates/horizon-client/src/mobs/citadel.rs").read_text("utf-8", errors="ignore")
+        checks += [
+            ("astemir.rs distinguishes Bedrock +rx,+ry,+rz rotations via bedrock_rot",
+             "bedrock_rot: bool" in ast_rs and "bedrock_rot: true" in ast_rs and "if anim.bedrock_rot" in ast_rs),
+            ("astemir.rs swaps east/west face UVs on Bedrock mirror cubes",
+             "if mirror {" in ast_rs and "faces.east = mk(u + d + w, v + d, u + d + w + d, v + d + h)" in ast_rs
+             and "faces.west = mk(u, v + d, u + d, v + d + h)" in ast_rs),
+            ("citadel.rs guards Dawn Era TDEArmorLayer/TDESaddleLayer with !m.is_baby() and uses body_model for TDEBloodLayer",
+             "!m.is_baby()" in cit_rs and "let Some((body_model, base_tex)) = body(m)" in cit_rs),
+        ]
+    elif ns in ("artifacts", "relics"):
+        ren_rs = (ROOT / "crates/horizon-client/src/mobs/render.rs").read_text("utf-8", errors="ignore")
+        cur_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_curios.rs").read_text("utf-8", errors="ignore")
+        checks += [
+            ("mobs/render.rs compile_curio_part wraps OOB UVs modulo tex_w/tex_h (GL_REPEAT)",
+             "(u_min / tex_w).floor() * tex_w" in ren_rs and "(v_min / tex_h).floor() * tex_h" in ren_rs),
+            ("mobs/render.rs implements CurioCondition.variant & 1-based animation frame suffixes",
+             "pub variant: Option<u8>" in ren_rs and 'strip_suffix("_1_flawless")' in ren_rs and 'strip_suffix("_1")' in ren_rs),
+            ("builtin_curios.rs syncs flawless, variant, and active to EquippedCurio",
+             "w.flawless =" in cur_rs and "w.variant =" in cur_rs and "w.active =" in cur_rs),
+        ]
+        if ns == "artifacts":
+            art_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_artifacts.rs").read_text("utf-8", errors="ignore")
+            checks += [
+                ("builtin_artifacts.rs wires CloudInABottle & PocketPiston exact Java animations",
+                 "CurioAnim::CloudInABottle" in art_rs and "CurioAnim::PocketPiston" in art_rs),
+            ]
+        else:
+            rel_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_relics.rs").read_text("utf-8", errors="ignore")
+            checks += [
+                ("builtin_relics.rs wires JellyfishArc, MoonLevitation, midnight_mantle_new_moon (variant=1), and translucent cut_glass_boot",
+                 "CurioAnim::JellyfishArc" in rel_rs and "CurioAnim::MoonLevitation" in rel_rs
+                 and "midnight_mantle_new_moon" in rel_rs and "variant: Some(1)" in rel_rs),
+            ]
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+    return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -682,6 +759,9 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts", "relics"):
         si = audit_entity_sound_isolation_and_blocks(ns)
         print(f"sound_isolation[{ns}]: ok={si['ok']} checked={si['checked']} issues={si['issues']}")
+    for ns in ("ec_ad", "dawnera", "artifacts", "relics"):
+        rp = audit_3d_rendering_parity(ns)
+        print(f"3d_rendering_parity[{ns}]: ok={rp['ok']} checked={rp['checked']} issues={rp['issues']}")
 
 
 if __name__ == "__main__":

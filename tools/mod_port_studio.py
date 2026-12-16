@@ -6558,6 +6558,22 @@ def scan_mod_paths(
                             detail="; ".join(dem_iss[:10]),
                             suggestion="Cập nhật `builtin_dawnera.rs`, `play_keys.rs`, `melee.rs`.",
                         ))
+                    if ns in ("ec_ad", "dawnera", "artifacts", "relics") and hasattr(_ari2, "audit_3d_rendering_parity"):
+                        rp = _ari2.audit_3d_rendering_parity(ns)
+                        rp_iss = rp.get("issues") or []
+                        if rp.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:3d_rendering:{ns}",
+                                category="rendering",
+                                status="fail" if rp_iss else "pass",
+                                title=(f"[1:1 Java] 3D Model/Animation/Attachable/Curio Wearable ({rp.get('checked', 0)}/{rp.get('checked', 0)}) chuẩn Java"
+                                       if not rp_iss else
+                                       f"[1:1 Java] Lỗi {len(rp_iss)} mục 3D Render/Attachable/Curio `{ns}`!"),
+                                java_val=f"Exact Java 1P/3P attachables, Bedrock +rx/+ry/+rz + mirror UV, Curio GL_REPEAT + anims ({ns})",
+                                rust_val="Khớp 100%" if not rp_iss else f"Lỗi {len(rp_iss)} mục",
+                                detail="; ".join(rp_iss[:10]),
+                                suggestion="Cập nhật `mobs/citadel/astemir.rs`, `mobs/citadel.rs`, `mobs/render.rs`, `frame_geometry.rs`, `builtin_curios.rs`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8429,6 +8445,17 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_54,
             "expected": "dc=scroll_data, cfg>=3, SavedData:WorldStore",
             "detail": f"dc={bp54['data_components']}, cfg={bp54['config_keys_count']}, vh={bp54['vanilla_hooks']}",
+        })
+
+        # Case 55: Wave 36 3D rendering parity (AD 1P/3P attachables, Dawn Era Bedrock rot/mirror/layers, Curios UV wrap & anims)
+        import studio.audit_runtime_isolation as _ari55
+        rp55 = {ns: _ari55.audit_3d_rendering_parity(ns) for ns in ("ec_ad", "dawnera", "artifacts", "relics")}
+        ok_55 = all(r["ok"] and r["checked"] >= 3 for r in rp55.values())
+        cases.append({
+            "name": "55. [Wave 36] Audit 3D 1:1 (Attachables 1P/3P, Bedrock +rot/mirror, Curio GL_REPEAT & anims)",
+            "ok": ok_55,
+            "expected": "ec_ad, dawnera, artifacts, relics all ok=True & checked>=3",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in rp55.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

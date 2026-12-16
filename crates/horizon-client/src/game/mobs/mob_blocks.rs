@@ -665,6 +665,8 @@ impl Game<'_> {
                     render::posed_body(mob, alpha32, self.res.mob_data());
                 let st = horizon_client::mobs::anim::state(mob, alpha32);
                 let using_this = off_hand == mob.extra.using_off_hand && mob.extra.using_item > 0;
+                let (action_timer_sec, action_kind) =
+                    astemir::decode_attachable_action(mob.extra.ints[7], alpha32);
                 let ctx = astemir::AttachableCtx {
                     item_id: item,
                     off_hand,
@@ -680,12 +682,8 @@ impl Game<'_> {
                         0.0
                     },
                     use_duration: mob.extra.ints[5].max(1) as f32,
-                    action_timer_sec: if mob.extra.ints[7] >= 100 {
-                        ((mob.extra.ints[7] - 100) as f32 + alpha32) / 20.0
-                    } else {
-                        0.0
-                    },
-                    action_kind: astemir::AttachableActionKind::None,
+                    action_timer_sec,
+                    action_kind,
                     sliding: mob.extra.ints[7] == 2,
                     sneaking: mob.extra.crouching,
                     head_pitch: st.x_rot,

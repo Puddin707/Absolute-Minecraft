@@ -709,6 +709,11 @@ struct AstemirAnim {
     #[serde(default)]
     #[allow(dead_code)]
     effects: Option<serde_json::Value>,
+    /// True for Bedrock/GeckoLib `.animation.json` files (e.g. Dawn Era `BedrockEntityModel`),
+    /// whose bone rotation keyframes use Mojang `+rx, +ry, +rz` sign convention rather than
+    /// AstemirLib Re's right-handed `-rx, -ry, +rz`.
+    #[serde(default)]
+    bedrock_rot: bool,
 }
 
 impl AstemirAnim {
@@ -1003,9 +1008,16 @@ fn try_compile_geckolib(json_src: &str) -> Result<CompiledAstemir, String> {
                 };
                 faces.up = mk(u + d + w, v + d, u + d, v);
                 faces.down = mk(u + d + w + w, v, u + d + w, v + d);
-                faces.east = mk(u, v + d, u + d, v + d + h);
+                if mirror {
+                    // Bedrock/Mojang box mirroring swaps +X (`east`) and -X (`west`) face UVs
+                    // in addition to flipping horizontal U within every face.
+                    faces.east = mk(u + d + w, v + d, u + d + w + d, v + d + h);
+                    faces.west = mk(u, v + d, u + d, v + d + h);
+                } else {
+                    faces.east = mk(u, v + d, u + d, v + d + h);
+                    faces.west = mk(u + d + w, v + d, u + d + w + d, v + d + h);
+                }
                 faces.north = mk(u + d, v + d, u + d + w, v + d + h);
-                faces.west = mk(u + d + w, v + d, u + d + w + d, v + d + h);
                 faces.south = mk(u + d + w + d, v + d, u + 2.0 * (d + w), v + d + h);
             } else if let Some(uv_obj) = c.get("uv").and_then(|v| v.as_object()) {
                 let face_of = |key: &str| -> Option<AstemirFace> {
@@ -1051,13 +1063,16 @@ fn try_compile_geckolib(json_src: &str) -> Result<CompiledAstemir, String> {
             visible: true,
         });
     }
-    Ok(compile_astemir_file(AstemirFile {
-        texture_width: tex_w,
-        texture_height: tex_h,
-        bones,
-        locators: Vec::new(),
-        animations: AstemirAnims::default(),
-    }))
+    Ok(compile_astemir_file(
+        AstemirFile {
+            texture_width: tex_w,
+            texture_height: tex_h,
+            bones,
+            locators: Vec::new(),
+            animations: AstemirAnims::default(),
+        },
+        true,
+    ))
 }
 
 fn try_compile_astemir(json_src: &str) -> Result<CompiledAstemir, String> {
@@ -1069,10 +1084,10 @@ fn try_compile_astemir(json_src: &str) -> Result<CompiledAstemir, String> {
     if file.bones.is_empty() && file.texture_width <= 0.0 {
         return Err("not an Astemir model (vanilla block/particle JSON without bones)".to_owned());
     }
-    Ok(compile_astemir_file(file))
+    Ok(compile_astemir_file(file, false))
 }
 
-fn compile_astemir_file(mut file: AstemirFile) -> CompiledAstemir {
+fn compile_astemir_file(mut file: AstemirFile, bedrock_rot: bool) -> CompiledAstemir {
     // Materialize model locators (e.g. `passenger`, `beak_attack`) as zero-cube child parts
     // named `locator:<name>` so `render::part_transform` evaluates them with full parent
     // bone animation inheritance without colliding with bone names.
@@ -1116,6 +1131,7 @@ fn compile_astemir_file(mut file: AstemirFile) -> CompiledAstemir {
             tex,
             true,
             false,
+            bedrock_rot,
             &mut extra_hidden_cube_parts,
         ))
     } else {
@@ -1130,6 +1146,7 @@ fn compile_astemir_file(mut file: AstemirFile) -> CompiledAstemir {
                     tex,
                     false,
                     false,
+                    bedrock_rot,
                     &mut extra_hidden_cube_parts,
                 )
             })
@@ -1153,6 +1170,7 @@ fn compile_astemir_file(mut file: AstemirFile) -> CompiledAstemir {
                         r#loop: a.r#loop,
                         bones: a.bones,
                         effects: a.effects,
+                        bedrock_rot,
                     },
                 )
             })
@@ -1318,6 +1336,7 @@ fn try_compile_bedrock_anims(root: &serde_json::Value) -> Option<HashMap<String,
             r#loop,
             bones,
             effects: None,
+            bedrock_rot: true,
         };
         anim.normalize();
         map.insert(name.clone(), anim);
@@ -1346,6 +1365,7 @@ fn try_compile_player_anims(json_src: &str) -> Result<HashMap<String, AstemirAni
                         r#loop: na.r#loop,
                         bones: na.bones,
                         effects: na.effects,
+                        bedrock_rot: false,
                     },
                 )
             })
@@ -1688,6 +1708,7 @@ fn build_part_tree(
     tex: [f32; 2],
     is_root: bool,
     ancestor_hidden: bool,
+    bedrock_rot: bool,
     extra_hidden_cube_parts: &mut Vec<String>,
 ) -> Part {
     let bone = &bones[bone_idx];
@@ -1701,11 +1722,12 @@ fn build_part_tree(
             bone.pivot[2] - parent_pivot[2],
         ]
     };
-    // Under `S = diag(-1, -1, +1)` (180° about +Z), `S * (Rz(rz) * Ry(ry) * Rx(rx)) * S^-1`
-    // equals `Rz(+rz) * Ry(-ry) * Rx(-rx)`.
+    let rot_sign_xy = if bedrock_rot { 1.0 } else { -1.0 };
+    // Bedrock `.geo.json` (`BedrockEntityModel` / GeckoLib) uses Mojang ModelPart signs `[+rx, +ry, +rz]`,
+    // whereas AstemirLib Re `.astemirmodel` under `S = diag(-1, -1, +1)` maps to `[-rx, -ry, +rz]`.
     let rot = [
-        -bone.rotation[0].to_radians(),
-        -bone.rotation[1].to_radians(),
+        rot_sign_xy * bone.rotation[0].to_radians(),
+        rot_sign_xy * bone.rotation[1].to_radians(),
         bone.rotation[2].to_radians(),
     ];
     let mut polygons = Vec::new();
@@ -1726,8 +1748,8 @@ fn build_part_tree(
                     -(cp[0] - bone.pivot[0]),
                     -(cp[1] - bone.pivot[1]),
                     cp[2] - bone.pivot[2],
-                    -c_rot[0].to_radians(),
-                    -c_rot[1].to_radians(),
+                    rot_sign_xy * c_rot[0].to_radians(),
+                    rot_sign_xy * c_rot[1].to_radians(),
                     c_rot[2].to_radians(),
                     1.0,
                     1.0,
@@ -1761,6 +1783,7 @@ fn build_part_tree(
                 tex,
                 false,
                 chain_hidden,
+                bedrock_rot,
                 extra_hidden_cube_parts,
             ));
         }
@@ -1927,8 +1950,9 @@ fn apply_astemir_anim(
         if !ba.rotation.is_empty() {
             let r = sample_keyframes(&ba.rotation, t, &local_ctx);
             let pose = p.get(bone);
-            pose[3] -= r[0].to_radians() * weight;
-            pose[4] -= r[1].to_radians() * weight;
+            let rot_sign_xy = if anim.bedrock_rot { 1.0 } else { -1.0 };
+            pose[3] += rot_sign_xy * r[0].to_radians() * weight;
+            pose[4] += rot_sign_xy * r[1].to_radians() * weight;
             pose[5] += r[2].to_radians() * weight;
         }
         if !ba.position.is_empty() {
@@ -2268,7 +2292,7 @@ pub fn ensure_default_attachables() {
             player_spin: None,
             player_slide: Some("theri_claws.slide_third_person"),
         },
-        fp_offset: [0.15, 0.25, -0.35],
+        fp_offset: [0.0, 0.0, 0.0],
         fp_rotation: [0.0, 0.0, 0.0],
         tp_offset: [0.0, 0.55, 0.0],
         tp_rotation: [0.0, 0.0, 0.0],
@@ -2303,7 +2327,7 @@ pub fn ensure_default_attachables() {
                 player_spin: Some("chorus_scythe.spin"),
                 player_slide: None,
             },
-            fp_offset: [0.05, 0.05, -0.75],
+            fp_offset: [0.0, 0.0, 0.0],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2334,9 +2358,12 @@ pub fn ensure_default_attachables() {
                 player_spin: Some("lushsaur_mace.spin"),
                 player_slide: None,
             },
-            fp_offset: [0.05, -1.05, -0.55],
+            // `lushsaur_mace.json` has `rightItem` without Bedrock `binding` (`pivot = [0, 6, 0]`):
+            // `-1.5` blocks (`-24px`) cancels `Model$Root`'s `+24px` offset in 1P, and `-0.5` puts
+            // its `y = 1.125` grip exactly at the player's fist (`+0.625`) in 3P.
+            fp_offset: [0.0, -1.5, 0.0],
             fp_rotation: [0.0, 0.0, 0.0],
-            tp_offset: [0.0, -0.45, 0.0],
+            tp_offset: [0.0, -0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
             suppress_fp_vanilla_motion: true,
             hides_other_hand_on_use: false,
@@ -2365,7 +2392,7 @@ pub fn ensure_default_attachables() {
                 player_spin: None,
                 player_slide: None,
             },
-            fp_offset: [0.0, 0.25, -0.35],
+            fp_offset: [0.0, 0.0, 0.0],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2396,7 +2423,7 @@ pub fn ensure_default_attachables() {
                 player_spin: None,
                 player_slide: None,
             },
-            fp_offset: [0.10, 0.15, -0.35],
+            fp_offset: [0.0, 0.0, 0.0],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2427,7 +2454,7 @@ pub fn ensure_default_attachables() {
                 player_spin: None,
                 player_slide: None,
             },
-            fp_offset: [0.0, 0.35, -0.35],
+            fp_offset: [0.0, 0.0, 0.0],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2445,12 +2472,94 @@ pub fn ensure_default_attachables() {
 
 /// Exact Java `ScorchingHornAttachable.shouldShowRings` + `Modifier.Translate.y(-0.2f)`:
 /// rings are visible only while blowing the horn past tick 10 (`getTicksUsingItem() > 10`),
-/// with a `-0.2` block (`-3.2px`) Y translation in first-person.
+/// with a `-0.2` block (`+3.2px` in Mojang `+Y DOWN` ModelPart coords) Y translation in 1P.
 fn scorching_horn_pose_hook(ctx: &AttachableCtx<'_>, poses: &mut Poses) {
     let show_rings = ctx.using && ctx.ticks_used > 10.0;
     poses.visible("rings", show_rings);
     if show_rings && ctx.first_person {
-        poses.get("rings")[1] -= 3.2;
+        poses.get("rings")[1] += 3.2;
+    }
+}
+
+/// Exact AstemirLib Re first-person attachable transform in camera space (`ItemInHandRenderer.renderPlayerArm`
+/// + `PlayerRenderer.renderHand`: `player_arm_pose` followed by `rightArm`/`leftArm` pivot `(-/+5/16, +2/16, 0)`
+/// and outward `zRot = +/-0.1` rad). All `hold_first_person` / `attack_*` / `charge_*` / `use_*` keyframes in
+/// `ec_ad/models/attachable/*.json` are authored in this exact arm space.
+pub fn attachable_first_person_pose(
+    spec: &AttachableSpec,
+    left: bool,
+    eff_height: f32,
+    eff_attack: f32,
+) -> glam::Mat4 {
+    let offset_and_rot = glam::Mat4::from_translation(glam::Vec3::from_array(spec.fp_offset))
+        * glam::Mat4::from_rotation_y(spec.fp_rotation[1].to_radians())
+        * glam::Mat4::from_rotation_x(spec.fp_rotation[0].to_radians())
+        * glam::Mat4::from_rotation_z(spec.fp_rotation[2].to_radians());
+    match spec.mode {
+        AttachableMode::DualHand { .. } => {
+            // `TheriClawsAttachable`: `disableMirroring()` in Java — the model's
+            // `hold_first_person` already places both main and offhand claws symmetrically
+            // in the right-arm frame (`player_arm_pose(false, ...)`).
+            crate::first_person::player_arm_pose(false, eff_height, eff_attack)
+                * glam::Mat4::from_translation(glam::Vec3::new(-5.0 / 16.0, 2.0 / 16.0, 0.0))
+                * glam::Mat4::from_rotation_z(0.1)
+                * offset_and_rot
+        }
+        AttachableMode::SingleHand { mirror_left } => {
+            let arm_sign = if left { -1.0 } else { 1.0 };
+            let mut m = crate::first_person::player_arm_pose(left, eff_height, eff_attack)
+                * glam::Mat4::from_translation(glam::Vec3::new(
+                    -arm_sign * 5.0 / 16.0,
+                    2.0 / 16.0,
+                    0.0,
+                ))
+                * glam::Mat4::from_rotation_z(arm_sign * 0.1);
+            if left && mirror_left {
+                // `player_arm_pose(true) * T(+5/16, +2/16, 0) * Rz(-0.1) * S(-1, 1, 1)` equals
+                // `S(-1, 1, 1) * player_arm_pose(false) * T(-5/16, +2/16, 0) * Rz(+0.1)` —
+                // exact camera-space X mirror for left-handed / offhand SingleHand attachables.
+                m *= glam::Mat4::from_scale(glam::Vec3::new(-1.0, 1.0, 1.0));
+            }
+            m * offset_and_rot
+        }
+    }
+}
+
+/// Encodes `(AttachableActionKind, ticks)` into `MobExtra.ints[7]` for 3P rendering.
+pub fn encode_attachable_action(kind: AttachableActionKind, ticks: u16) -> i32 {
+    let clamped = i32::from(ticks.min(999));
+    match kind {
+        AttachableActionKind::Attack => 1000 + clamped,
+        AttachableActionKind::Spin => 2000 + clamped,
+        AttachableActionKind::Release => 3000 + clamped,
+        AttachableActionKind::None => 100 + clamped.min(99),
+    }
+}
+
+/// Decodes `(action_timer_sec, AttachableActionKind)` from `MobExtra.ints[7]`.
+pub fn decode_attachable_action(raw: i32, partial: f32) -> (f32, AttachableActionKind) {
+    if raw >= 3000 {
+        (
+            (((raw - 3000) as f32 + partial) / 20.0).max(0.001),
+            AttachableActionKind::Release,
+        )
+    } else if raw >= 2000 {
+        (
+            (((raw - 2000) as f32 + partial) / 20.0).max(0.001),
+            AttachableActionKind::Spin,
+        )
+    } else if raw >= 1000 {
+        (
+            (((raw - 1000) as f32 + partial) / 20.0).max(0.001),
+            AttachableActionKind::Attack,
+        )
+    } else if raw >= 100 {
+        (
+            (((raw - 100) as f32 + partial) / 20.0).max(0.001),
+            AttachableActionKind::None,
+        )
+    } else {
+        (0.0, AttachableActionKind::None)
     }
 }
 
@@ -2768,19 +2877,25 @@ pub fn anim_player_attachables(m: &Mob, s: &State, p: &mut Poses) {
         };
         let using_this = m.extra.using_item > 0 && m.extra.using_off_hand == off_hand;
         let swing_this = s.swing > 0.0 && (swing_right != left_arm);
-        let action_timer_sec = if m.extra.ints[7] >= 100 {
-            (m.extra.ints[7] - 100) as f32 / 20.0
-        } else {
-            0.0
-        };
+        let (action_timer_sec, action_kind) = decode_attachable_action(m.extra.ints[7], s.partial);
         let sliding = m.extra.ints[7] == 2
             || (m.extra.crouching
                 && !m.extra.passenger
                 && (m.velocity.x * m.velocity.x + m.velocity.z * m.velocity.z) > 0.01);
 
         if action_timer_sec > 0.0
+            && matches!(
+                action_kind,
+                AttachableActionKind::Spin | AttachableActionKind::None
+            )
             && let Some(spin_clip) = spec.anims.player_spin
             && let Some(anim) = anims.get(spin_clip)
+        {
+            apply_player_astemir_anim(anim, action_timer_sec, 1.0, mirror, true, &mctx, p);
+        } else if action_timer_sec > 0.0
+            && action_kind == AttachableActionKind::Attack
+            && !spec.anims.player_attack.is_empty()
+            && let Some(anim) = anims.get(spec.anims.player_attack[0])
         {
             apply_player_astemir_anim(anim, action_timer_sec, 1.0, mirror, true, &mctx, p);
         } else if using_this
@@ -2790,6 +2905,10 @@ pub fn anim_player_attachables(m: &Mob, s: &State, p: &mut Poses) {
             let time = (m.extra.using_item as f32 / 20.0).max(0.0);
             apply_player_astemir_anim(anim, time, 1.0, mirror, true, &mctx, p);
         } else if action_timer_sec > 0.0
+            && matches!(
+                action_kind,
+                AttachableActionKind::Release | AttachableActionKind::None
+            )
             && let Some(rel_clip) = spec.anims.player_release
             && let Some(anim) = anims.get(rel_clip)
         {
@@ -5429,5 +5548,134 @@ mod tests {
         let mut p_ch_sit = Poses::new(&ch_c.part);
         anim_chorusoatl(&ch, &state, &mut p_ch_sit);
         assert!((p_ch_sit.get("body")[1] - p_ground.get("body")[1] - 8.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn attachables_first_person_pose_places_all_six_weapons_and_mirrors_left() {
+        let bbox_center = |spec: &AttachableSpec, left: bool| -> glam::Vec3 {
+            let model = attachable_model(spec).expect("embedded AD attachable");
+            let ctx = AttachableCtx {
+                item_id: spec.items[0].0,
+                left_arm: left,
+                first_person: true,
+                ..AttachableCtx::default()
+            };
+            let mut poses = Poses::new(&model);
+            pose_attachable_first_person(spec, &ctx, &mut poses);
+            let mat = attachable_first_person_pose(spec, left, 0.0, 0.0);
+            let mut verts = Vec::new();
+            crate::mobs::render::draw(
+                &model,
+                mat,
+                &poses,
+                [0.0, 0.0, 1.0, 1.0],
+                0xFFFF_FFFF,
+                0x00F0,
+                0,
+                &mut verts,
+            );
+            assert!(!verts.is_empty(), "{} produced no vertices", spec.id);
+            let mut mn = glam::Vec3::splat(f32::INFINITY);
+            let mut mx = glam::Vec3::splat(f32::NEG_INFINITY);
+            for v in &verts {
+                let p = glam::Vec3::from_array(v.pos);
+                mn = mn.min(p);
+                mx = mx.max(p);
+            }
+            (mn + mx) * 0.5
+        };
+
+        for item in [
+            "ec_ad:chorus_scythe",
+            "ec_ad:lush_mace",
+            "ec_ad:rib_bow",
+            "ec_ad:sculk_bow",
+            "ec_ad:scorching_horn",
+        ] {
+            let (spec, _) = lookup_attachable(item).expect(item);
+            let right_c = bbox_center(&spec, false);
+            let left_c = bbox_center(&spec, true);
+            assert!(
+                right_c.x > 0.2 && right_c.z < -0.3 && right_c.y > -1.0 && right_c.y < 0.2,
+                "{item} right-hand 1P center out of expected camera view: {right_c:?}"
+            );
+            assert!(
+                (left_c.x + right_c.x).abs() < 1e-3
+                    && (left_c.y - right_c.y).abs() < 1e-3
+                    && (left_c.z - right_c.z).abs() < 1e-3,
+                "{item} left-hand 1P mirror mismatch: right={right_c:?} left={left_c:?}"
+            );
+        }
+
+        let (claws, _) = lookup_attachable("ec_ad:theri_claw_diamond").unwrap();
+        let claws_c = bbox_center(&claws, false);
+        assert!(
+            claws_c.x.abs() < 0.4 && claws_c.z < -0.3,
+            "DualHand therimoss_claws must frame both sides in front of camera: {claws_c:?}"
+        );
+
+        for kind in [
+            AttachableActionKind::Attack,
+            AttachableActionKind::Spin,
+            AttachableActionKind::Release,
+        ] {
+            let encoded = encode_attachable_action(kind, 12);
+            let (sec, decoded) = decode_attachable_action(encoded, 0.5);
+            assert_eq!(decoded, kind);
+            assert!((sec - 12.5 / 20.0).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn bedrock_geckolib_rotations_and_mirror_uvs_match_dawnera_convention() {
+        let geo = r#"{
+            "format_version": "1.12.0",
+            "minecraft:geometry": [{
+                "description": {"texture_width": 64, "texture_height": 64},
+                "bones": [{
+                    "name": "jaw",
+                    "pivot": [0, 12, -10],
+                    "rotation": [-30, 15, 10],
+                    "cubes": [{
+                        "origin": [-2, 10, -14],
+                        "size": [4, 2, 6],
+                        "uv": [0, 0],
+                        "mirror": true
+                    }]
+                }]
+            }]
+        }"#;
+        let compiled = try_compile_astemir(geo).expect("Bedrock geo compile");
+        let jaw = &compiled.part;
+        assert!((jaw.pose[3] - (-30.0_f32).to_radians()).abs() < 1e-5);
+        assert!((jaw.pose[4] - 15.0_f32.to_radians()).abs() < 1e-5);
+        assert!((jaw.pose[5] - 10.0_f32.to_radians()).abs() < 1e-5);
+        // On `mirror: true`, Mojang -X (`east`, face 2) carries the flipped `west` rect [u+d+w+d..u+d+w] = [16..10]/64.
+        let east_u0 = jaw.polygons[2].vertices[0][3] * 64.0;
+        let east_u1 = jaw.polygons[2].vertices[1][3] * 64.0;
+        assert!((east_u0 - 10.0).abs() < 1e-4 && (east_u1 - 16.0).abs() < 1e-4);
+
+        let anim_src = r#"{
+            "format_version": "1.8.0",
+            "animations": {
+                "animation.model.roar": {
+                    "animation_length": 1.0,
+                    "bones": {
+                        "jaw": {"rotation": {"0.0": [72.5, 0, 0]}}
+                    }
+                }
+            }
+        }"#;
+        let anims = try_compile_player_anims(anim_src).expect("Bedrock anim compile");
+        let roar = anims.get("animation.model.roar").unwrap();
+        assert!(roar.bedrock_rot);
+        let mut poses = Poses::new(jaw);
+        let before = poses.get("jaw")[3];
+        apply_astemir_anim(roar, 0.0, 1.0, &MolangContext::default(), &mut poses);
+        let delta = poses.get("jaw")[3] - before;
+        assert!(
+            (delta - 72.5_f32.to_radians()).abs() < 1e-4,
+            "Bedrock jaw roar +72.5 deg must open jaw DOWN (+72.5 deg in Mojang +Y down), got {delta}"
+        );
     }
 }

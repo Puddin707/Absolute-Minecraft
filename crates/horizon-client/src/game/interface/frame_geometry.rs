@@ -561,49 +561,13 @@ impl Game<'_> {
                         && (attack > 0.0 || using || action_timer_sec > 0.0);
                     let eff_height = if suppress { 0.0 } else { inverse_height };
                     let eff_attack = if suppress { 0.0 } else { attack };
-                    // Astemir first-person attachables are authored in Mojang ModelPart space
-                    // rotated +90° around Y (no upside-down scale(-1, -1, 1) flip!): right-hand
-                    // models stand upright (+Y up) and aim straight forward (-Z).
-                    let m_hand = match spec.mode {
-                        astemir::AttachableMode::DualHand { .. } => {
-                            // `TheriClawsAttachable`: `disableMirroring()` in Java — the model's
-                            // `hold_first_person` already places right & left claws symmetrically.
-                            to_world
-                                * glam::Mat4::from_translation(glam::Vec3::new(
-                                    0.56 + spec.fp_offset[0],
-                                    -0.52 - eff_height * 0.6 + spec.fp_offset[1],
-                                    -0.72 + spec.fp_offset[2],
-                                ))
-                                * glam::Mat4::from_rotation_y(spec.fp_rotation[1].to_radians())
-                                * glam::Mat4::from_rotation_x(spec.fp_rotation[0].to_radians())
-                                * glam::Mat4::from_rotation_z(spec.fp_rotation[2].to_radians())
-                                * glam::Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
-                        }
-                        astemir::AttachableMode::SingleHand { mirror_left } => {
-                            let mirror_x = if left && mirror_left { -1.0 } else { 1.0 };
-                            to_world
-                                * horizon_client::first_person::item_pose(
-                                    left,
-                                    eff_height,
-                                    eff_attack,
-                                    horizon_client::first_person::ItemPose::Swing,
-                                )
-                                * glam::Mat4::from_translation(glam::Vec3::new(
-                                    mirror_x * spec.fp_offset[0],
-                                    spec.fp_offset[1],
-                                    spec.fp_offset[2],
-                                ))
-                                * glam::Mat4::from_rotation_y(
-                                    (mirror_x * spec.fp_rotation[1]).to_radians(),
-                                )
-                                * glam::Mat4::from_rotation_x(spec.fp_rotation[0].to_radians())
-                                * glam::Mat4::from_rotation_z(
-                                    (mirror_x * spec.fp_rotation[2]).to_radians(),
-                                )
-                                * glam::Mat4::from_scale(glam::Vec3::new(mirror_x, 1.0, 1.0))
-                                * glam::Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
-                        }
-                    };
+                    // Exact vanilla `ItemInHandRenderer.renderPlayerArm` + `PlayerRenderer.renderHand`:
+                    // AstemirLib Re attaches 1P models directly to the player's arm (`player_arm_pose`
+                    // followed by `rightArm`/`leftArm` pivot and `+/-0.1` rad outward zRot).
+                    let m_hand = to_world
+                        * astemir::attachable_first_person_pose(
+                            &spec, left, eff_height, eff_attack,
+                        );
                     runs.push((out.len() as u32, item_id));
                     horizon_client::mobs::render::draw(
                         &model,

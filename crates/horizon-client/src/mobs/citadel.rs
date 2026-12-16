@@ -3807,10 +3807,12 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
         // Real `TDESaddleLayer`, `TDEArmorLayer`, `TDENightEyesLayer`, `TDEBloodLayer`, `TDEPassengerLayer`
         if let Some(mob) = m.kind.id.strip_prefix("dawnera:") {
             let model_key = format!("dawnera:{mob}#main");
-            if matches!(
-                mob,
-                "ceratosaurus" | "diabloceratops" | "triceratops" | "tyrannosaurus"
-            ) {
+            if !m.is_baby()
+                && matches!(
+                    mob,
+                    "ceratosaurus" | "diabloceratops" | "triceratops" | "tyrannosaurus"
+                )
+            {
                 if m.extra.saddled() {
                     out.push(super::render::Layer {
                         model: model_key.clone().into(),
@@ -3859,14 +3861,14 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
             }
             // `TDEBloodLayer` (`bright_translucent_transparency`): wounded dinos render pulsing crimson blood tint
             if (m.hurt_time > 0 || (m.health > 0.0 && m.health < m.attrs.max_health * 0.45))
-                && let Some((_, base_tex)) = body(m)
+                && let Some((body_model, base_tex)) = body(m)
             {
                 let wound_ratio =
                     (1.0 - (m.health / m.attrs.max_health.max(1.0))).clamp(0.25, 0.85);
                 let alpha = (wound_ratio * 130.0) as u32;
                 let bright_translucent_transparency = (alpha << 24) | 0x001A_1AA8;
                 out.push(super::render::Layer {
-                    model: model_key.into(),
+                    model: body_model.into(),
                     texture: base_tex.into(),
                     color: bright_translucent_transparency,
                     full_bright: false,

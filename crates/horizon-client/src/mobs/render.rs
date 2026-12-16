@@ -4865,9 +4865,29 @@ pub fn compile_curio_part(tex: [f32; 2], spec: &CurioPartSpec) -> Part {
             std::array::from_fn(|a| if CURIO_CORNER[i][a] { hi[a] } else { lo[a] })
         };
         let rects = curio_box_rects(b.uv, b.dims);
-        for ((corners, base_normal), [u1, v1, u2, v2]) in CURIO_FACES.iter().zip(rects) {
+        for ((corners, base_normal), [mut u1, mut v1, mut u2, mut v2]) in
+            CURIO_FACES.iter().zip(rects)
+        {
             if (u1 - u2).abs() < 1e-4 || (v1 - v2).abs() < 1e-4 {
                 continue;
+            }
+            // Exact OpenGL `GL_REPEAT` wrap into `[0, tex_w] x [0, tex_h]` when a box face's
+            // UV rect falls outside the texture bounds (e.g. `artifacts:anglers_hat` and
+            // `artifacts:villager_hat` brim bottom face `[32..48]` on a `32x32` PNG), so
+            // shared HUD-atlas packing never bleeds neighboring sprites onto the wearable.
+            let u_min = u1.min(u2);
+            let u_max = u1.max(u2);
+            if u_min >= tex_w || u_max <= 0.0 {
+                let shift = (u_min / tex_w).floor() * tex_w;
+                u1 -= shift;
+                u2 -= shift;
+            }
+            let v_min = v1.min(v2);
+            let v_max = v1.max(v2);
+            if v_min >= tex_h || v_max <= 0.0 {
+                let shift = (v_min / tex_h).floor() * tex_h;
+                v1 -= shift;
+                v2 -= shift;
             }
             let uvs = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)];
             let mut vertices: [[f32; 5]; 4] = std::array::from_fn(|k| {
@@ -4947,9 +4967,29 @@ pub enum CurioAnim {
         inner: &'static str,
         left: bool,
     },
+    /// `CloudInABottleModel`: belt charm pose plus rotating/bobbing inner cloud (`age/50`, `cos(age/30)/2`).
+    CloudInABottle {
+        child: &'static str,
+        x_offset: f32,
+        z_offset: f32,
+        y_rot: f32,
+        cloud: &'static str,
+    },
+    /// `PocketPistonModel`: extends `piston_head` along `+Y` during arm swing.
+    PocketPiston {
+        child: &'static str,
+    },
+    /// `JellyfishNecklaceRenderer`: spins electric arc at 15°/tick with shake, pulse scale, and 1..4 frame cycle.
+    JellyfishArc,
+    /// `MidnightMantleRenderer`: levitates moon (`sin(t*speed)*amp_y`) with gentle X/Z tilt (`tilt_deg`).
+    MoonLevitation {
+        amp_y: f32,
+        tilt_deg: f32,
+        speed: f32,
+    },
 }
 
-/// Conditional predicates for variant layers (slim arms, boots armor, hand parity, active state, flawless).
+/// Conditional predicates for variant layers (slim arms, boots armor, hand parity, active state, flawless, variant).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CurioCondition {
     /// `Some(true)` = slim only, `Some(false)` = wide only, `None` = both.
@@ -4962,6 +5002,8 @@ pub struct CurioCondition {
     pub active_only: Option<bool>,
     /// `Some(true)` = only when `EquippedCurio.flawless == true` (or `Some(false)` for non-flawless).
     pub flawless: Option<bool>,
+    /// `Some(v)` = only when `EquippedCurio.variant == v` (e.g. `MidnightMantle` `0 = full_moon`, `1 = new_moon`).
+    pub variant: Option<u8>,
 }
 
 impl CurioCondition {
@@ -4994,6 +5036,11 @@ impl CurioCondition {
         }
         if let Some(req_flawless) = self.flawless
             && eq.flawless != req_flawless
+        {
+            return false;
+        }
+        if let Some(req_variant) = self.variant
+            && eq.variant != req_variant
         {
             return false;
         }
@@ -5266,6 +5313,63 @@ fn apply_curio_anim(
                 curio_poses.get(inner)[4] = 0.5672 + fly2;
             }
         }
+        CurioAnim::CloudInABottle {
+            child,
+            x_offset,
+            z_offset,
+            y_rot,
+            cloud,
+        } => {
+            let slot = eq.slot_index % 4;
+            let x = if slot.is_multiple_of(2) {
+                x_offset
+            } else {
+                -x_offset
+            };
+            let z = if slot < 2 { z_offset } else { -z_offset };
+            let mut rot = if slot < 2 { 0.0 } else { -PI };
+            rot += if slot.is_multiple_of(2) ^ (slot >= 2) {
+                y_rot
+            } else {
+                -y_rot
+            };
+            let p = curio_poses.get(child);
+            p[0] = x;
+            p[1] = 9.0;
+            p[2] = z;
+            p[4] = rot;
+            let cp = curio_poses.get(cloud);
+            cp[4] = s.age / 50.0;
+            cp[1] = (s.age / 30.0).mcos() * 0.5;
+        }
+        CurioAnim::PocketPiston { child } => {
+            let ext = (s.swing * PI).msin().max(0.0);
+            curio_poses.get(child)[1] = ext * 2.0;
+        }
+        CurioAnim::JellyfishArc => {
+            let t = s.age;
+            let p = curio_poses.get(&pass.part.name);
+            p[4] += (t * 15.0).to_radians();
+            p[3] += ((t * 1.5).msin() * 2.5).to_radians();
+            p[5] += ((t * 2.0).mcos() * 2.5).to_radians();
+            let sc = 1.0 + (t * 0.75).msin() * 0.075;
+            p[6] *= sc;
+            p[7] *= sc;
+            p[8] *= sc;
+            flicker_frame_idx = Some(((t.max(0.0) as u32 % 4) + 1) as u8);
+        }
+        CurioAnim::MoonLevitation {
+            amp_y,
+            tilt_deg,
+            speed,
+        } => {
+            let t = s.age * speed;
+            let p = curio_poses.get(&pass.part.name);
+            p[1] += t.msin() * amp_y;
+            let tilt_amp = tilt_deg.to_radians();
+            p[3] += t.msin() * tilt_amp;
+            p[5] += t.mcos() * tilt_amp;
+        }
     }
     Some(flicker_frame_idx)
 }
@@ -5290,12 +5394,20 @@ fn draw_curio_pass(
     } else {
         &pass.texture
     };
-    let uv = if let Some(frame) = flicker_frame_idx
-        && frame > 0
-        && let Some(stem) = base_tex.strip_suffix('0')
-    {
-        let framed = format!("{stem}{frame}");
-        atlas(&framed).or_else(|| atlas(base_tex))
+    let uv = if let Some(frame) = flicker_frame_idx {
+        let framed = if let Some(stem) = base_tex.strip_suffix("_1_flawless") {
+            Some(format!("{stem}_{frame}_flawless"))
+        } else if let Some(stem) = base_tex.strip_suffix("_1") {
+            Some(format!("{stem}_{frame}"))
+        } else if frame > 0 {
+            base_tex.strip_suffix('0').map(|stem| format!("{stem}{frame}"))
+        } else {
+            None
+        };
+        framed
+            .as_deref()
+            .and_then(atlas)
+            .or_else(|| atlas(base_tex))
     } else {
         atlas(base_tex)
     };
@@ -5994,5 +6106,54 @@ mod curio_wearable_tests {
             &mut off_right_out,
         );
         assert!(off_right_out.is_empty());
+    }
+
+    #[test]
+    fn curio_uv_oob_wraps_inside_unit_atlas_rect_and_variant_filters_passes() {
+        // Exact `artifacts:anglers_hat` / `villager_hat` brim (`dims=[16,0,16], uv=[0,16]` on 32x32):
+        // Down face `[32..48]` must wrap modulo `tex_w=32` into `[0..16]` (`[0.0..0.5]`), never `> 1.0`.
+        let brim = compile_curio_part(
+            [32.0, 32.0],
+            &CurioPartSpec {
+                name: "brim",
+                pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                boxes: vec![CurioBox {
+                    origin: [-8.0, -5.0, -8.0],
+                    dims: [16.0, 0.0, 16.0],
+                    uv: [0.0, 16.0],
+                    inflate: [0.0; 3],
+                    mirror: false,
+                }],
+                children: vec![],
+            },
+        );
+        assert_eq!(brim.polygons.len(), 2);
+        for poly in &brim.polygons {
+            for v in &poly.vertices {
+                assert!(
+                    (0.0..=1.0).contains(&v[3]) && (0.0..=1.0).contains(&v[4]),
+                    "curio UV leaked outside [0, 1]: {:?}",
+                    v
+                );
+            }
+        }
+        // `CurioCondition.variant` gates phase passes (`0 = full_moon`, `1 = new_moon`).
+        let cond_v1 = CurioCondition {
+            variant: Some(1),
+            ..CurioCondition::default()
+        };
+        let mut eq = EquippedCurio {
+            item_id: Arc::from("relics:midnight_mantle"),
+            slot: CurioSlot::Back,
+            slot_index: 0,
+            enchanted: false,
+            flawless: false,
+            active: true,
+            variant: 0,
+            color: None,
+        };
+        assert!(!cond_v1.matches(false, false, false, &eq));
+        eq.variant = 1;
+        assert!(cond_v1.matches(false, false, false, &eq));
     }
 }
