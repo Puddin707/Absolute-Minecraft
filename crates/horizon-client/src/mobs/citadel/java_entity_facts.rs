@@ -323,3 +323,269 @@ pub fn java_render_scale(id: &str) -> Option<f32> {
         _ => return None,
     })
 }
+
+/// Exact `SpawnPlacements.Type` (plus Alex's Mobs `am_leaves` and Alex's Caves `in_acid` / `in_soda`)
+/// extracted directly from `AMEntityRegistry.java`, `ACEntityRegistry.class`, `TDEEntities.class`,
+/// `ADEntityTypes.class`, and `ModEntityTypes.java`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JavaSpawnPlacement {
+    OnGround,
+    OnLeaves,
+    InWater,
+    InLava,
+    InAcid,
+    InPurpleSoda,
+    NoRestrictions,
+}
+
+/// Exact Java `MobCategory` for modded entities (`AMEntityRegistry.java`, `ACEntityRegistry.class`,
+/// `TDEEntities.class`, `ADEntityTypes.class`, `ModEntityTypes.java`).
+/// Custom Forge categories map to their equivalent vanilla category (`CAVE_CREATURE` -> `"creature"`,
+/// `DEEP_SEA_CREATURE` -> `"water_ambient"`, Dawn Era `SMALL_WATER_MOB` -> `"water_ambient"`,
+/// `AVERAGE_WATER_MOB` / `sachicasaurus` -> `"water_creature"`, Dawn Era land dinos -> `"creature"`).
+pub fn java_mob_category(id: &str) -> Option<&'static str> {
+    Some(match id {
+        // --- Alex's Mobs (AMEntityRegistry.java) ---
+        "alexsmobs:bone_serpent"
+        | "alexsmobs:bone_serpent_part"
+        | "alexsmobs:centipede_head"
+        | "alexsmobs:crimson_mosquito"
+        | "alexsmobs:dropbear"
+        | "alexsmobs:farseer"
+        | "alexsmobs:guster"
+        | "alexsmobs:mimicube"
+        | "alexsmobs:murmur"
+        | "alexsmobs:murmur_head"
+        | "alexsmobs:rocky_roller"
+        | "alexsmobs:skelewag"
+        | "alexsmobs:soul_vulture"
+        | "alexsmobs:straddler"
+        | "alexsmobs:void_worm"
+        | "alexsmobs:void_worm_part"
+        | "alexsmobs:warped_mosco" => "monster",
+        "alexsmobs:cachalot_whale"
+        | "alexsmobs:frilled_shark"
+        | "alexsmobs:giant_squid"
+        | "alexsmobs:hammerhead_shark"
+        | "alexsmobs:mantis_shrimp"
+        | "alexsmobs:mimic_octopus"
+        | "alexsmobs:orca"
+        | "alexsmobs:sea_bear" => "water_creature",
+        "alexsmobs:blobfish"
+        | "alexsmobs:catfish"
+        | "alexsmobs:comb_jelly"
+        | "alexsmobs:devils_hole_pupfish"
+        | "alexsmobs:flying_fish"
+        | "alexsmobs:lobster"
+        | "alexsmobs:stradpole"
+        | "alexsmobs:terrapin"
+        | "alexsmobs:triops" => "water_ambient",
+        "alexsmobs:cockroach"
+        | "alexsmobs:cosmic_cod"
+        | "alexsmobs:flutter"
+        | "alexsmobs:fly"
+        | "alexsmobs:jerboa"
+        | "alexsmobs:rain_frog"
+        | "alexsmobs:underminer" => "ambient",
+        "alexsmobs:anaconda_part"
+        | "alexsmobs:cachalot_echo"
+        | "alexsmobs:centipede_body"
+        | "alexsmobs:centipede_tail"
+        | "alexsmobs:cockroach_egg"
+        | "alexsmobs:emu_egg"
+        | "alexsmobs:enderiophage_rocket"
+        | "alexsmobs:fart"
+        | "alexsmobs:gust"
+        | "alexsmobs:hemolymph"
+        | "alexsmobs:ice_shard"
+        | "alexsmobs:mosquito_spit"
+        | "alexsmobs:mud_ball"
+        | "alexsmobs:pollen_ball"
+        | "alexsmobs:sand_shot"
+        | "alexsmobs:shark_tooth_arrow"
+        | "alexsmobs:squid_grapple"
+        | "alexsmobs:straddleboard"
+        | "alexsmobs:tendon_segment"
+        | "alexsmobs:tossed_item"
+        | "alexsmobs:vine_lasso"
+        | "alexsmobs:void_portal"
+        | "alexsmobs:void_worm_shot" => "misc",
+        s if s.starts_with("alexsmobs:") => "creature",
+
+        // --- Alex's Caves (ACEntityRegistry.class) ---
+        "alexscaves:boundroid"
+        | "alexscaves:boundroid_winch"
+        | "alexscaves:brainiac"
+        | "alexscaves:caniac"
+        | "alexscaves:caramel_cube"
+        | "alexscaves:corrodent"
+        | "alexscaves:deep_one"
+        | "alexscaves:deep_one_knight"
+        | "alexscaves:deep_one_mage"
+        | "alexscaves:ferrouslime"
+        | "alexscaves:forsaken"
+        | "alexscaves:gingerbread_man"
+        | "alexscaves:gum_worm"
+        | "alexscaves:gumbeeper"
+        | "alexscaves:licowitch"
+        | "alexscaves:luxtructosaurus"
+        | "alexscaves:magnetron"
+        | "alexscaves:mine_guardian"
+        | "alexscaves:nucleeper"
+        | "alexscaves:teletor"
+        | "alexscaves:underzealot"
+        | "alexscaves:vesper"
+        | "alexscaves:watcher" => "monster",
+        "alexscaves:hullbreaker" => "underground_water_creature",
+        "alexscaves:lanternfish"
+        | "alexscaves:radgill"
+        | "alexscaves:sweetish_fish"
+        | "alexscaves:trilocaris"
+        | "alexscaves:sea_pig"
+        | "alexscaves:gossamer_worm"
+        | "alexscaves:tripodfish" => "water_ambient",
+        "alexscaves:gammaroach" | "alexscaves:gloomoth" | "alexscaves:notor" => "ambient",
+        "alexscaves:atlatitan"
+        | "alexscaves:candicorn"
+        | "alexscaves:grottoceratops"
+        | "alexscaves:gummy_bear"
+        | "alexscaves:raycat"
+        | "alexscaves:relicheirus"
+        | "alexscaves:subterranodon"
+        | "alexscaves:tremorsaurus"
+        | "alexscaves:tremorzilla"
+        | "alexscaves:vallumraptor" => "creature",
+        s if s.starts_with("alexscaves:") => "misc",
+
+        // --- The Dawn Era (TDEEntities.class) ---
+        "dawnera:aegirocassis"
+        | "dawnera:alligator_gar"
+        | "dawnera:coelacanth"
+        | "dawnera:mixosaurus"
+        | "dawnera:sabertooth_salmon"
+        | "dawnera:sturgeon"
+        | "dawnera:pond_snail"
+        | "dawnera:snail"
+        | "dawnera:diplocaulus" => "water_ambient",
+        "dawnera:dunkleosteus" | "dawnera:sachicasaurus" => "water_creature",
+        "dawnera:diplorang" | "dawnera:falling_tree" => "misc",
+        s if s.starts_with("dawnera:") => "creature",
+
+        // --- Archie's Dinosaurs (ADEntityTypes.class) ---
+        "ec_ad:sculkraptor" | "ec_ad:sculksaur" | "ec_ad:guardian_minion" => "monster",
+        "ec_ad:coralosaur" => "water_creature",
+        "ec_ad:chorusoatl_spit"
+        | "ec_ad:therimoss_projectile"
+        | "ec_ad:pus_tipped_arrow"
+        | "ec_ad:sculkraptor_spit"
+        | "ec_ad:sculkraptor_nest" => "misc",
+        s if s.starts_with("ec_ad:") => "creature",
+
+        // --- Artifacts (ModEntityTypes.java) ---
+        "artifacts:mimic" => "monster",
+
+        _ => return None,
+    })
+}
+
+/// True for modded entities whose original Java `MobCategory` is `MONSTER`.
+pub fn java_is_monster(id: &str) -> bool {
+    matches!(java_mob_category(id), Some("monster"))
+}
+
+/// Exact Java `SpawnPlacements.Type` for modded entities.
+pub fn java_spawn_placement(id: &str) -> Option<JavaSpawnPlacement> {
+    use JavaSpawnPlacement as P;
+    Some(match id {
+        // --- Alex's Mobs (AMEntityRegistry.java) ---
+        "alexsmobs:capuchin_monkey"
+        | "alexsmobs:toucan"
+        | "alexsmobs:potoo"
+        | "alexsmobs:sugar_glider"
+        | "alexsmobs:blue_jay" => P::OnLeaves,
+        "alexsmobs:bone_serpent" | "alexsmobs:laviathan" | "alexsmobs:stradpole" => P::InLava,
+        "alexsmobs:blobfish"
+        | "alexsmobs:cachalot_whale"
+        | "alexsmobs:catfish"
+        | "alexsmobs:comb_jelly"
+        | "alexsmobs:devils_hole_pupfish"
+        | "alexsmobs:flying_fish"
+        | "alexsmobs:frilled_shark"
+        | "alexsmobs:giant_squid"
+        | "alexsmobs:hammerhead_shark"
+        | "alexsmobs:lobster"
+        | "alexsmobs:mantis_shrimp"
+        | "alexsmobs:mimic_octopus"
+        | "alexsmobs:orca"
+        | "alexsmobs:skelewag"
+        | "alexsmobs:terrapin"
+        | "alexsmobs:triops" => P::InWater,
+        "alexsmobs:cosmaw"
+        | "alexsmobs:cosmic_cod"
+        | "alexsmobs:endergrade"
+        | "alexsmobs:enderiophage"
+        | "alexsmobs:sea_bear"
+        | "alexsmobs:seal"
+        | "alexsmobs:spectre"
+        | "alexsmobs:sunbird"
+        | "alexsmobs:void_worm" => P::NoRestrictions,
+        s if s.starts_with("alexsmobs:") => P::OnGround,
+
+        // --- Alex's Caves (ACEntityRegistry.class) ---
+        "alexscaves:radgill" => P::InAcid,
+        "alexscaves:sweetish_fish" => P::InPurpleSoda,
+        "alexscaves:trilocaris"
+        | "alexscaves:lanternfish"
+        | "alexscaves:sea_pig"
+        | "alexscaves:hullbreaker"
+        | "alexscaves:gossamer_worm"
+        | "alexscaves:tripodfish"
+        | "alexscaves:deep_one"
+        | "alexscaves:deep_one_knight"
+        | "alexscaves:deep_one_mage"
+        | "alexscaves:mine_guardian" => P::InWater,
+        s if s.starts_with("alexscaves:") => P::OnGround,
+
+        // --- The Dawn Era (TDEEntities.class) ---
+        "dawnera:aegirocassis"
+        | "dawnera:alligator_gar"
+        | "dawnera:coelacanth"
+        | "dawnera:diplocaulus"
+        | "dawnera:dunkleosteus"
+        | "dawnera:mixosaurus"
+        | "dawnera:pond_snail"
+        | "dawnera:snail"
+        | "dawnera:sabertooth_salmon"
+        | "dawnera:sachicasaurus"
+        | "dawnera:sturgeon" => P::InWater,
+        s if s.starts_with("dawnera:") => P::OnGround,
+
+        // --- Archie's Dinosaurs (ADEntityTypes.class) ---
+        "ec_ad:coralosaur" => P::InWater,
+        s if s.starts_with("ec_ad:") => P::OnGround,
+
+        // --- Artifacts ---
+        "artifacts:mimic" => P::OnGround,
+
+        _ => return None,
+    })
+}
+
+/// Exact Java `Heightmap.Types` for modded entities whose heightmap differs from
+/// `MOTION_BLOCKING_NO_LEAVES`.
+pub fn java_spawn_heightmap(id: &str) -> Option<&'static str> {
+    match id {
+        "alexsmobs:bald_eagle"
+        | "alexsmobs:blue_jay"
+        | "alexsmobs:capuchin_monkey"
+        | "alexsmobs:crow"
+        | "alexsmobs:gorilla"
+        | "alexsmobs:hummingbird"
+        | "alexsmobs:potoo"
+        | "alexsmobs:sugar_glider"
+        | "alexsmobs:toucan"
+        | "alexsmobs:warped_toad"
+        | "dawnera:dimorphodon" => Some("MOTION_BLOCKING"),
+        _ => None,
+    }
+}

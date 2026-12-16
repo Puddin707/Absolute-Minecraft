@@ -18,7 +18,7 @@ use horizon_core::position::BlockPos;
 use horizon_core::random::RandomSource;
 use std::collections::HashSet;
 
-const WOOL_CARPET_ITEMS: [&str; 16] = [
+pub(super) const WOOL_CARPET_ITEMS: [&str; 16] = [
     "minecraft:white_carpet",
     "minecraft:orange_carpet",
     "minecraft:magenta_carpet",
@@ -847,70 +847,6 @@ impl Game<'_> {
                 Ok(true)
             }
             _ => Ok(false),
-        }
-    }
-
-    /// Server death drops for Pack 1 mobs (exact Java loot table rates + Looting bonus).
-    pub(super) fn collect_pack1_death_drops(
-        &mut self,
-        id_kind: &str,
-        pos: [f64; 3],
-        variant: u8,
-        bonus: i32,
-        drops: &mut Vec<(ItemStack, [f64; 3])>,
-    ) {
-        match id_kind {
-            "alexsmobs:rattlesnake" => {
-                if self.world.random.next_float() < 0.7 + 0.08 * bonus as f32 {
-                    drops.push((ItemStack::new("alexsmobs:rattlesnake_rattle", 1), pos));
-                }
-            }
-            "alexsmobs:fly" => {
-                let c = self.world.random.next_int_bound(3).unwrap_or(0) + bonus;
-                if c > 0 {
-                    drops.push((ItemStack::new("alexsmobs:maggot", c.min(64) as u32), pos));
-                }
-            }
-            "alexsmobs:raccoon" => {
-                if self.world.random.next_float() < 0.4 + 0.08 * bonus as f32 {
-                    drops.push((ItemStack::new("alexsmobs:raccoon_tail", 1), pos));
-                }
-                if variant > 0 {
-                    let ci = usize::from(variant - 1).min(15);
-                    drops.push((ItemStack::new(WOOL_CARPET_ITEMS[ci], 1), pos));
-                }
-            }
-            "alexsmobs:bald_eagle" | "alexsmobs:blue_jay" => {
-                let c = 1 + self.world.random.next_int_bound(2).unwrap_or(0) + bonus;
-                drops.push((ItemStack::new("minecraft:feather", c.min(64) as u32), pos));
-            }
-            "alexsmobs:cockroach" => {
-                if (variant & 1) != 0 {
-                    drops.push((ItemStack::new("alexsmobs:maraca", 1), pos));
-                }
-                if self.world.random.next_float() < 0.25 + 0.05 * bonus as f32 {
-                    drops.push((
-                        ItemStack::new("alexsmobs:cockroach_wing_fragment", 1),
-                        pos,
-                    ));
-                }
-            }
-            "alexsmobs:blobfish" => {
-                drops.push((ItemStack::new("alexsmobs:blobfish", 1), pos));
-                if self.world.random.next_float() < 0.05 + 0.02 * bonus as f32 {
-                    drops.push((ItemStack::new("minecraft:bone_meal", 1), pos));
-                }
-            }
-            "alexsmobs:crimson_mosquito" => {
-                if self.world.random.next_float() < 0.10 + 0.01 * bonus as f32 {
-                    drops.push((ItemStack::new("alexsmobs:mosquito_proboscis", 1), pos));
-                }
-                if variant > 0 {
-                    let c = 1 + bonus;
-                    drops.push((ItemStack::new("alexsmobs:blood_sac", c.min(64) as u32), pos));
-                }
-            }
-            _ => {}
         }
     }
 

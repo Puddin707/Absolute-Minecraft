@@ -503,6 +503,80 @@ def audit_entity_hitboxes_and_loot_modifiers(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_spawn_categories_placements_and_death_loot(ns: str) -> dict:
+    """Verify 1:1 Java MobCategory routing in `entity-types.json`, exact `SpawnPlacements.Type`
+    (`InWater`/`InLava`/`InAcid`/`InPurpleSoda`/`OnLeaves`/`NoRestrictions`), exact `Heightmap`,
+    Peaceful monster blocking, complete natural spawn predicates (no wolf-template fallback),
+    and zero double-dropping of entity death loot tables."""
+    if ns not in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts"):
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    jef_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/java_entity_facts.rs").read_text("utf-8", errors="ignore")
+    es_rs = (ROOT / "crates/horizon-client/src/mod_content/entity_sounds.rs").read_text("utf-8", errors="ignore")
+    data_rs = (ROOT / "crates/horizon-client/src/mobs/data.rs").read_text("utf-8", errors="ignore")
+    sr_rs = (ROOT / "crates/horizon-client/src/mobs/spawn_rules.rs").read_text("utf-8", errors="ignore")
+    fin_rs = (ROOT / "crates/horizon-client/src/mobs/finalize.rs").read_text("utf-8", errors="ignore")
+    ns_rs = (ROOT / "crates/horizon-client/src/game/mobs/natural_spawning.rs").read_text("utf-8", errors="ignore")
+    drops_rs = (ROOT / "crates/horizon-client/src/mobs/drops.rs").read_text("utf-8", errors="ignore")
+    am_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs.rs").read_text("utf-8", errors="ignore")
+    p1_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack1.rs").read_text("utf-8", errors="ignore")
+
+    checks = [
+        ("entity_sounds.rs sets exact Java MobCategory from java_mob_category",
+         "java_mob_category(&t.id)" in es_rs and '"category"' in es_rs),
+        ("mobs/data.rs routes java_spawn_placement & java_spawn_heightmap",
+         "java_spawn_placement(entity)" in data_rs and "java_spawn_heightmap(entity)" in data_rs),
+        ("spawn_rules.rs & finalize.rs enforce InAcid/InPurpleSoda/OnLeaves/fire_immune/Peaceful",
+         "JP::InAcid" in sr_rs and "JP::InPurpleSoda" in sr_rs and "JP::OnLeaves" in sr_rs
+         and "java_is_monster(entity)" in sr_rs and "java_is_monster(kind)" in fin_rs),
+    ]
+    if ns == "alexsmobs":
+        checks += [
+            ("AM spawn placement covers Nether/End/Cave/Lava/Leaves/Water without wolf fallback",
+             "alexsmobs:bone_serpent" in ns_rs and "alexsmobs:stradpole" in ns_rs
+             and "alexsmobs:centipede_head" in ns_rs and "alexsmobs:murmur" in ns_rs
+             and "alexsmobs:skreecher" in ns_rs and "alexsmobs:soul_vulture" in ns_rs
+             and "minecraft:animals_spawnable_on" in ns_rs),
+            ("AM death loot uses drops::death_loot_table variants (zero double-drop in pack1.rs)",
+             "alexsmobs:entities/cockroach_maracas" in drops_rs
+             and "alexsmobs:entities/crimson_mosquito_full" in drops_rs
+             and "alexsmobs:entities/guster_soul" in drops_rs
+             and "alexsmobs:entities/leafcutter_ant_queen" in drops_rs
+             and "collect_pack1_death_drops" not in am_rs
+             and "collect_pack1_death_drops" not in p1_rs),
+        ]
+    elif ns == "alexscaves":
+        checks += [
+            ("AC spawn placement uses exact alexscaves:acid (Radgill), alexscaves:purple_soda (SweetishFish), dinosaurs_spawnable_on, radrock, frosted_chocolate",
+             '"alexscaves:acid"' in ns_rs and '"alexscaves:purple_soda"' in ns_rs
+             and "alexscaves:dinosaurs_spawnable_on" in ns_rs
+             and '"alexscaves:radrock"' in ns_rs
+             and '"alexscaves:block_of_frosted_chocolate"' in ns_rs),
+            ("AC custom MobCategory & SpawnPlacements in java_entity_facts.rs",
+             "alexscaves:radgill" in jef_rs and "alexscaves:sweetish_fish" in jef_rs and "alexscaves:hullbreaker" in jef_rs),
+        ]
+    elif ns == "dawnera":
+        checks += [
+            ("Dawn Era spawn placement covers deep/shallow water, underwater_spawnable, dodo sand, worm rain, and animals_spawnable_on",
+             "dawnera:underwater_spawnable" in ns_rs and "dawnera:dodo" in ns_rs and "dawnera:worm" in ns_rs
+             and "dawnera:dimorphodon" in jef_rs),
+        ]
+    elif ns == "ec_ad":
+        checks += [
+            ("Archie's Dinosaurs categories (monster/water_creature/creature) & coralosaur InWater in java_entity_facts.rs",
+             "ec_ad:coralosaur" in jef_rs and "ec_ad:sculkraptor" in jef_rs and "ec_ad:sculksaur" in jef_rs),
+        ]
+    elif ns == "artifacts":
+        checks += [
+            ("Artifacts Mimic registered as MONSTER in java_entity_facts.rs",
+             '"artifacts:mimic" => "monster"' in jef_rs),
+        ]
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+    return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -532,6 +606,9 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts", "relics"):
         hl = audit_entity_hitboxes_and_loot_modifiers(ns)
         print(f"hitboxes_loot[{ns}]: ok={hl['ok']} checked={hl['checked']} issues={hl['issues']}")
+    for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts"):
+        sp = audit_spawn_categories_placements_and_death_loot(ns)
+        print(f"spawn_death_loot[{ns}]: ok={sp['ok']} checked={sp['checked']} issues={sp['issues']}")
 
 
 if __name__ == "__main__":

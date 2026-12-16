@@ -228,13 +228,39 @@ pub fn is_spawn_position_ok<L: SpawnLevel>(
     y: i32,
     z: i32,
 ) -> bool {
+    // Exact Java custom `SpawnPlacements.Type`s (Alex's Mobs `am_leaves`, Alex's Caves
+    // `in_acid` / `in_soda`) when no native mod overrode `mod_spawns`.
+    if !l.mob_data().mod_spawns.contains_key(entity)
+        && let Some(jp) = super::citadel::java_entity_facts::java_spawn_placement(entity)
+    {
+        use super::citadel::java_entity_facts::JavaSpawnPlacement as JP;
+        match jp {
+            JP::InAcid => {
+                return l.within_world_border(x, z) && name(l, x, y, z) == "alexscaves:acid";
+            }
+            JP::InPurpleSoda => {
+                return l.within_world_border(x, z) && name(l, x, y, z) == "alexscaves:purple_soda";
+            }
+            JP::OnLeaves => {
+                return l.within_world_border(x, z)
+                    && (is_valid_spawn(s, l, x, y - 1, z)
+                        || tag(l, "minecraft:leaves", x, y - 1, z))
+                    && is_valid_empty_spawn(s, l, x, y, z)
+                    && is_valid_empty_spawn(s, l, x, y + 1, z);
+            }
+            _ => {}
+        }
+    }
     let placement = l.mob_data().entity_placement(entity, s);
     if placement != data::Placement::NoRestrictions && !l.within_world_border(x, z) {
         return false;
     }
     match placement {
         data::Placement::OnGround => {
-            is_valid_spawn(s, l, x, y - 1, z)
+            let below_ok = is_valid_spawn(s, l, x, y - 1, z)
+                || (super::citadel::java_entity_facts::java_fire_immune(entity)
+                    && name(l, x, y - 1, z) == "minecraft:magma_block");
+            below_ok
                 && is_valid_empty_spawn(s, l, x, y, z)
                 && is_valid_empty_spawn(s, l, x, y + 1, z)
         }
@@ -312,7 +338,9 @@ pub fn check_spawn_rules<L: SpawnLevel>(
     random: &mut impl RandomSource,
     at: [i32; 3],
 ) -> bool {
-    if !allowed_in_peaceful(s) && l.peaceful() {
+    if (!allowed_in_peaceful(s) || super::citadel::java_entity_facts::java_is_monster(entity))
+        && l.peaceful()
+    {
         return false;
     }
     let [x, y, z] = at;

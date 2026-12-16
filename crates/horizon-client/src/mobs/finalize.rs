@@ -1097,7 +1097,7 @@ pub fn allowed_in_peaceful(kind: &str) -> bool {
             | "zombie"
             | "zombie_villager"
             | "zombified_piglin"
-    )
+    ) && !super::citadel::java_entity_facts::java_is_monster(kind)
 }
 /// `AgeableMob.getBabyStartAge` (a sniffer's is -48000).
 pub fn baby_start_age(s: Species) -> i32 {

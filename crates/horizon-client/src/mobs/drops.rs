@@ -742,12 +742,47 @@ fn slot_chance(
 /// The loot table `die` rolls for `m` (`LivingEntity.getLootTable`), when it
 /// rolls one: none with `doMobLoot` off, nor for a baby that isn't a monster.
 pub fn death_loot_table(m: &Mob, mob_drops: bool) -> Option<String> {
-    // Mob.getLootTable: the mob's own `DeathLootTable`, else its type's
-    // (`EntityType.getDefaultLootTable`: `entities/` before the type's path,
-    // in its namespace, so a content mod's type rolls its own table).
-    (mob_drops && (is_monster(m.species()) || !m.is_baby())).then(|| {
+    // Mob.getLootTable: the mob's own `DeathLootTable`, else Java mod `getDefaultLootTable()`
+    // variant overrides, else its type's (`EntityType.getDefaultLootTable`: `entities/` before
+    // the type's path, in its namespace, so a content mod's type rolls its own table).
+    (mob_drops && (is_monster(m.species()) || super::citadel::java_entity_facts::java_is_monster(&m.kind.id) || !m.is_baby())).then(|| {
         m.extra.death_loot_table.clone().unwrap_or_else(|| {
             let id = m.kind.id.as_str();
+            let v = m.extra.variant;
+            match id {
+                // Exact Java `getDefaultLootTable()` overrides in Alex's Mobs:
+                "alexsmobs:cockroach" if (v & 1) != 0 && (v & 2) != 0 => {
+                    return "alexsmobs:entities/cockroach_maracas_headless".to_owned();
+                }
+                "alexsmobs:cockroach" if (v & 1) != 0 => {
+                    return "alexsmobs:entities/cockroach_maracas".to_owned();
+                }
+                "alexsmobs:crimson_mosquito" if v > 0 => {
+                    return "alexsmobs:entities/crimson_mosquito_full".to_owned();
+                }
+                "alexsmobs:guster" if v == 2 => {
+                    return "alexsmobs:entities/guster_soul".to_owned();
+                }
+                "alexsmobs:guster" if v == 1 => {
+                    return "alexsmobs:entities/guster_red".to_owned();
+                }
+                "alexsmobs:catfish" if v == 2 => {
+                    return "alexsmobs:entities/catfish_large".to_owned();
+                }
+                "alexsmobs:leafcutter_ant" if v == 1 => {
+                    return "alexsmobs:entities/leafcutter_ant_queen".to_owned();
+                }
+                "alexsmobs:soul_vulture" if v > 0 => {
+                    return "alexsmobs:entities/soul_vulture_heart".to_owned();
+                }
+                "alexsmobs:laviathan" if v > 0 => {
+                    return "alexsmobs:entities/laviathan_obsidian".to_owned();
+                }
+                "alexsmobs:void_worm" if v > 0 => {
+                    return "alexsmobs:entities/void_worm_splitter".to_owned();
+                }
+                _ => {}
+            }
             let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
             format!("{namespace}:entities/{path}")
         })

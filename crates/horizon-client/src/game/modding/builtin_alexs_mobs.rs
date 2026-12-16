@@ -173,7 +173,6 @@ pub(crate) struct LivePlayerInfo {
     pub(crate) survival: bool,
     riding: Option<u32>,
     last_hurt_mob: Option<(u32, i64)>,
-    looting: i32,
 }
 
 fn is_grizzly_honey(item: &str) -> bool {
@@ -219,17 +218,6 @@ fn is_crow_edible_stack(stack: &ItemStack, items: &horizon_client::items::Items)
         || horizon_client::item_sync::food(stack, None).is_some()
 }
 
-fn roll_looting_bonus<R: RandomSource>(rng: &mut R, looting: i32) -> i32 {
-    if looting <= 0 {
-        return 0;
-    }
-    let mut bonus = 0;
-    for _ in 0..looting {
-        bonus += rng.next_int_bound(2).unwrap_or(0);
-    }
-    bonus
-}
-
 impl Game<'_> {
     fn acting_owner_uuid(&self) -> [i32; 4] {
         self.lan_acting_uuid
@@ -241,9 +229,6 @@ impl Game<'_> {
     pub(crate) fn collect_live_players(&self) -> Vec<LivePlayerInfo> {
         let mut out = Vec::new();
         if let Some(p) = self.player.as_ref() {
-            let looting = self
-                .held()
-                .map_or(0, |s| s.enchantment_level("minecraft:looting") as i32);
             out.push(LivePlayerInfo {
                 conn: None,
                 uuid: self.level.player_uuid.unwrap_or([0, 0, 0, 1]),
@@ -253,7 +238,6 @@ impl Game<'_> {
                 survival: !self.creative && !self.spectator() && !p.health.dead_or_dying(),
                 riding: self.riding,
                 last_hurt_mob: self.combat.last_hurt_mob,
-                looting,
             });
         }
         if let Some(host) = self.lan.as_ref() {
@@ -271,11 +255,6 @@ impl Game<'_> {
                     .guest_combat
                     .get(&g.conn)
                     .and_then(|c| c.last_hurt_mob);
-                let looting = g
-                    .inventory
-                    .get(g.selected)
-                    .and_then(|s| s.as_ref())
-                    .map_or(0, |s| s.enchantment_level("minecraft:looting") as i32);
                 out.push(LivePlayerInfo {
                     conn: Some(g.conn),
                     uuid: horizon_client::lan::playerdata::uuid_ints(g.uuid),
@@ -285,7 +264,6 @@ impl Game<'_> {
                     survival,
                     riding: g.vehicle,
                     last_hurt_mob,
-                    looting,
                 });
             }
         }
@@ -1366,7 +1344,6 @@ impl Game<'_> {
         let mut bred_babies: Vec<(&'static str, Vec3)> = Vec::new();
         let mut freddy_jumpscares: Vec<([f64; 3], Option<u32>)> = Vec::new();
         let mut power_down_grants: Vec<(i32, [f64; 3], Option<u32>)> = Vec::new();
-        let mut pack1_deaths: Vec<(String, [f64; 3], u8, i32)> = Vec::new();
         let mut pack1_indices: Vec<usize> = Vec::new();
 
         // Snapshots for cross-entity queries without aliasing `self.mobs`.
@@ -1447,47 +1424,42 @@ impl Game<'_> {
                     && self.remote.is_none()
                     && self.alexs_mobs.death_looted.insert(m.id)
                 {
+                    // Base & variant loot tables (`alexsmobs:entities/<mob>` plus
+                    // `cockroach_maracas`, `crimson_mosquito_full`, `guster_{red,soul}`, etc.)
+                    // are rolled once by `drops::roll_death` with exact Looting & gamerule parity.
+                    // Here we only drop Java `dropEquipment()` items not in JSON loot tables.
                     let pos = [m.position.x, m.position.y + 0.5, m.position.z];
-                    if !m.is_baby() {
-                        let looting = if m.ai.last_hurt_by == Some(Who::Player) {
-                            live_players.iter().map(|p| p.looting).max().unwrap_or(0)
-                        } else {
-                            0
-                        };
-                        let bonus = roll_looting_bonus(&mut self.world.random, looting);
-                        match m.kind.id.as_str() {
-                            "alexsmobs:grizzly_bear" => {
-                                let base = self.world.random.next_int_bound(4).unwrap_or(1) - 1;
-                                let count = (base + bonus).max(0);
-                                if count > 0 {
-                                    drops.push((ItemStack::new("alexsmobs:bear_fur", count as u32), pos));
-                                }
-                                let dust_chance = 0.01 + 0.01 * (looting.max(0) as f32);
-                                if self.world.random.next_float() < dust_chance {
-                                    drops.push((ItemStack::new("alexsmobs:bear_dust", 1), pos));
-                                }
-                            }
-                            "alexsmobs:roadrunner" => {
-                                let rr_base = self.world.random.next_int_bound(4).unwrap_or(0) - 2;
-                                let rr_count = (rr_base + bonus).max(0);
-                                if rr_count > 0 {
-                                    drops.push((ItemStack::new("alexsmobs:roadrunner_feather", rr_count as u32), pos));
-                                }
-                                let f_count = self.world.random.next_int_bound(3).unwrap_or(0) + bonus;
-                                if f_count > 0 {
-                                    drops.push((ItemStack::new("minecraft:feather", f_count as u32), pos));
-                                }
-                            }
-                            "alexsmobs:crow" => {
-                                let f_count = self.world.random.next_int_bound(2).unwrap_or(0) + bonus;
-                                if f_count > 0 {
-                                    drops.push((ItemStack::new("minecraft:feather", f_count as u32), pos));
-                                }
-                            }
-                            other => {
-                                pack1_deaths.push((other.to_owned(), pos, m.extra.variant, bonus));
-                            }
+                    match m.kind.id.as_str() {
+                        "alexsmobs:raccoon" if m.extra.variant > 0 => {
+                            let ci = usize::from(m.extra.variant - 1).min(15);
+                            drops.push((ItemStack::new(pack1::WOOL_CARPET_ITEMS[ci], 1), pos));
                         }
+                        "alexsmobs:bald_eagle" if m.extra.variant > 0 => {
+                            drops.push((ItemStack::new("alexsmobs:falconry_hood", 1), pos));
+                        }
+                        "alexsmobs:platypus" if m.extra.variant > 0 => {
+                            drops.push((ItemStack::new("alexsmobs:fedora", 1), pos));
+                        }
+                        "alexsmobs:capuchin_monkey" if m.extra.variant > 0 => {
+                            drops.push((ItemStack::new("alexsmobs:ancient_dart", 1), pos));
+                        }
+                        "alexsmobs:endergrade"
+                        | "alexsmobs:komodo_dragon"
+                        | "alexsmobs:tusklin"
+                            if m.extra.saddled() =>
+                        {
+                            drops.push((ItemStack::new("minecraft:saddle", 1), pos));
+                        }
+                        "alexsmobs:laviathan" if m.extra.saddled() => {
+                            drops.push((ItemStack::new("alexsmobs:straddle_saddle", 1), pos));
+                        }
+                        "alexsmobs:elephant" if m.extra.chested => {
+                            drops.push((ItemStack::new("minecraft:chest", 1), pos));
+                        }
+                        "alexsmobs:flutter" if m.extra.variant > 0 => {
+                            drops.push((ItemStack::new("minecraft:flower_pot", 1), pos));
+                        }
+                        _ => {}
                     }
                     if let Some(beak) = m.extra.slot_stack(horizon_items::equipment::MAINHAND).cloned() {
                         drops.push((beak, pos));
@@ -2881,9 +2853,6 @@ impl Game<'_> {
             citadel::set_anim_progress(m.id, *st);
         }
 
-        for (id_kind, pos, variant, bonus) in pack1_deaths {
-            self.collect_pack1_death_drops(&id_kind, pos, variant, bonus, &mut drops);
-        }
         if self.remote.is_none() {
             for pi in pack1_indices {
                 self.tick_pack1_mob_server(

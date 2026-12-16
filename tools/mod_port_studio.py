@@ -6511,6 +6511,22 @@ def scan_mod_paths(
                                 detail="; ".join(hl_iss[:10]),
                                 suggestion="Cập nhật `java_entity_facts.rs`, `mod_contracts.rs`, `spill.rs`, `container_loot_filled.rs`, `piglins.rs`.",
                             ))
+                    if ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts") and hasattr(_ari2, "audit_spawn_categories_placements_and_death_loot"):
+                        sp = _ari2.audit_spawn_categories_placements_and_death_loot(ns)
+                        sp_iss = sp.get("issues") or []
+                        if sp.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:spawn_death_loot:{ns}",
+                                category="entities",
+                                status="fail" if sp_iss else "pass",
+                                title=(f"[1:1 Java] Phân loại Spawn (MobCategory/InWater/InLava/InAcid/InSoda/OnLeaves), quy tắc spawn & loot chết ({sp.get('checked', 0)}/{sp.get('checked', 0)}) khớp Java"
+                                       if not sp_iss else
+                                       f"[1:1 Java] Lỗi {len(sp_iss)} mục Spawn Category/Placement/Death Loot `{ns}`!"),
+                                java_val=f"Exact Java MobCategory + SpawnPlacements + getDefaultLootTable ({ns})",
+                                rust_val="Khớp 100%" if not sp_iss else f"Lỗi {len(sp_iss)} mục",
+                                detail="; ".join(sp_iss[:10]),
+                                suggestion="Cập nhật `java_entity_facts.rs`, `entity_sounds.rs`, `data.rs`, `spawn_rules.rs`, `natural_spawning.rs`, `drops.rs`.",
+                            ))
                     if ns == "dawnera" and hasattr(_ari2, "audit_dawnera_mounts_and_eggs"):
                         dem = _ari2.audit_dawnera_mounts_and_eggs(ns)
                         dem_iss = dem.get("issues") or []

@@ -410,7 +410,9 @@ impl MobData {
     pub fn heightmap(&self, entity: &str) -> &str {
         self.heightmaps
             .get(entity)
-            .map_or("MOTION_BLOCKING_NO_LEAVES", String::as_str)
+            .map(String::as_str)
+            .or_else(|| super::citadel::java_entity_facts::java_spawn_heightmap(entity))
+            .unwrap_or("MOTION_BLOCKING_NO_LEAVES")
     }
     pub fn placement(&self, entity: &str) -> Placement {
         self.placements
@@ -419,10 +421,19 @@ impl MobData {
             .unwrap_or(Placement::OnGround)
     }
     /// `SpawnPlacements.isSpawnPositionOk`'s placement type for `entity`, a type
-    /// of species `s`: a mod type's declared one, else the species'.
+    /// of species `s`: a mod type's declared one, else the Java mod's exact placement,
+    /// else the species'.
     pub fn entity_placement(&self, entity: &str, s: super::Species) -> Placement {
         if self.mod_spawns.contains_key(entity) {
             self.placement(entity)
+        } else if let Some(jp) = super::citadel::java_entity_facts::java_spawn_placement(entity) {
+            use super::citadel::java_entity_facts::JavaSpawnPlacement as JP;
+            match jp {
+                JP::OnGround | JP::OnLeaves => Placement::OnGround,
+                JP::InWater | JP::InAcid | JP::InPurpleSoda => Placement::InWater,
+                JP::InLava => Placement::InLava,
+                JP::NoRestrictions => Placement::NoRestrictions,
+            }
         } else {
             self.species_placement(s)
         }

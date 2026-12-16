@@ -386,69 +386,247 @@ fn alexs_mobs_placement_check(
     level: &Level<'_, &Game<'_>>,
     entity: &str,
     at: [i32; 3],
-    vanilla: bool,
+    _vanilla: bool,
 ) -> bool {
+    use horizon_client::blocks::Fluid;
     let [x, y, z] = at;
     let facts = level.facts();
+    let at_state = level.state(x, y, z);
+    let above_state = level.state(x, y + 1, z);
     let below_state = level.state(x, y - 1, z);
+    let at_facts = facts.get(at_state);
+    let above_facts = facts.get(above_state);
     let below_facts = facts.get(below_state);
-    let below_name = &below_facts.name;
+    let below_is_air = facts.is_air(below_state);
+    let above_is_air = facts.is_air(above_state);
+    let below_name = &*below_facts.name;
     let block_light = level.block_light(x, y, z);
+    let raw_brightness_day = level.sky_light(x, y, z).max(block_light);
     let raw_brightness = (level.sky_light(x, y, z) - level.sky_darken()).max(block_light);
     let can_see_sky = y >= level.world_surface(x, z);
+    let sea = level.sea_level();
+    let dark = block_light == 0 && raw_brightness <= 7;
+    let raining = level.game.world.weather.rain_level.1 > 0.2 || level.thundering();
+    let in_nether = level.game.dim.id() == "minecraft:the_nether";
+    let not_peaceful = !level.peaceful();
 
     match entity {
-        "alexsmobs:blobfish" => {
-            y <= 25
-                && facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
-                && facts.get(level.state(x, y + 1, z)).fluid == horizon_client::blocks::Fluid::Water
+        // Exact Java `AMEntityRegistry.java` + `Entity*.can*Spawn` / `check*SpawnRules`:
+        "alexsmobs:alligator_snapping_turtle" => {
+            level.block_tag("alexsmobs:alligator_snapping_turtle_spawns", below_name) && y < sea + 4
         }
-        "alexsmobs:cockroach" => {
+        "alexsmobs:anaconda" => {
+            level.block_tag("alexsmobs:anaconda_spawns", below_name) && y < sea + 4
+        }
+        "alexsmobs:anteater"
+        | "alexsmobs:bald_eagle"
+        | "alexsmobs:blue_jay"
+        | "alexsmobs:crow"
+        | "alexsmobs:potoo"
+        | "alexsmobs:sugar_glider"
+        | "alexsmobs:tiger" => raw_brightness_day > 8,
+        "alexsmobs:banana_slug" | "alexsmobs:cosmaw" | "alexsmobs:endergrade" => {
+            !below_is_air
+        }
+        "alexsmobs:blobfish" => {
+            y <= 25 && at_facts.fluid == Fluid::Water && above_facts.fluid == Fluid::Water
+        }
+        "alexsmobs:bone_serpent" | "alexsmobs:laviathan" => {
+            let mut yy = y + 1;
+            while yy < y + 48 && facts.get(level.state(x, yy, z)).fluid == Fluid::Lava {
+                yy += 1;
+            }
+            facts.is_air(level.state(x, yy, z))
+        }
+        "alexsmobs:bunfungus" | "alexsmobs:mungus" => below_facts.can_occlude,
+        "alexsmobs:cachalot_whale" => {
+            let mut yy = y;
+            while yy < sea + 16 && facts.get(level.state(x, yy, z)).fluid == Fluid::Water {
+                yy += 1;
+            }
+            facts.get(level.state(x, yy - 1, z)).fluid == Fluid::Water
+                && yy < sea + 15
+                && yy >= level.world_surface(x, z)
+        }
+        "alexsmobs:caiman" => {
+            below_name == "minecraft:mud"
+                || below_name == "minecraft:muddy_mangrove_roots"
+                || level.block_tag("alexsmobs:caiman_spawns", below_name)
+        }
+        "alexsmobs:capuchin_monkey" => {
+            (level.block_tag("alexsmobs:capuchin_monkey_spawns", below_name) || below_is_air)
+                && raw_brightness_day > 8
+        }
+        "alexsmobs:catfish" | "alexsmobs:terrapin" => at_facts.fluid == Fluid::Water,
+        "alexsmobs:centipede_head" => {
+            not_peaceful && !can_see_sky && y <= 0 && dark && below_facts.can_occlude
+        }
+        "alexsmobs:cockroach" => !can_see_sky && y <= 64 && dark && below_facts.can_occlude,
+        "alexsmobs:comb_jelly" | "alexsmobs:frilled_shark" | "alexsmobs:giant_squid" => {
+            at_facts.fluid == Fluid::Water && above_facts.fluid == Fluid::Water
+        }
+        "alexsmobs:crimson_mosquito" => not_peaceful && below_facts.can_occlude && dark,
+        "alexsmobs:crocodile" => {
+            level.block_tag("alexsmobs:crocodile_spawns", below_name) && y < sea + 4
+        }
+        "alexsmobs:devils_hole_pupfish" => at_facts.fluid == Fluid::Water && !can_see_sky,
+        "alexsmobs:dropbear" | "alexsmobs:warped_mosco" => {
+            not_peaceful && below_facts.can_occlude
+        }
+        "alexsmobs:emu" => {
+            level.block_tag("alexsmobs:emu_spawns", below_name) && raw_brightness_day > 8
+        }
+        "alexsmobs:enderiophage"
+        | "alexsmobs:sunbird"
+        | "alexsmobs:toucan"
+        | "alexsmobs:void_worm"
+        | "alexsmobs:cosmic_cod"
+        | "alexsmobs:spectre" => true,
+        "alexsmobs:farseer" => not_peaceful && dark && below_facts.can_occlude,
+        "alexsmobs:flutter" => {
             !can_see_sky
                 && y <= 64
-                && block_light == 0
-                && raw_brightness <= 7
-                && below_facts.can_occlude
+                && level.block_tag("alexsmobs:flutter_spawns", below_name)
         }
         "alexsmobs:fly" => {
             y > 63
-                && raw_brightness > 8
+                && raw_brightness_day > 8
                 && block_light == 0
-                && below_facts.can_occlude
-                && (level.block_tag("alexsmobs:am_spawns", below_name)
-                    || level.block_tag("minecraft:dirt", below_name))
+                && level.block_tag("alexsmobs:fly_spawns", below_name)
                 && alexs_mobs_spawn_roll(level, at, entity, 4)
         }
+        "alexsmobs:flying_fish" | "alexsmobs:triops" => {
+            y >= sea - 13
+                && y <= sea
+                && below_facts.fluid == Fluid::Water
+                && &*above_facts.name == "minecraft:water"
+        }
+        "alexsmobs:froststalker" => {
+            raw_brightness_day > 8
+                && (level.block_tag("alexsmobs:froststalker_spawns", below_name)
+                    || below_facts.legacy_solid)
+        }
+        "alexsmobs:gorilla" => {
+            (level.block_tag("alexsmobs:gorilla_spawns", below_name) || below_is_air)
+                && raw_brightness_day > 8
+        }
+        "alexsmobs:guster" => {
+            not_peaceful
+                && level.block_tag("minecraft:sand", below_name)
+                && (raining || in_nether)
+        }
+        "alexsmobs:hammerhead_shark" | "alexsmobs:orca" => {
+            y > 45 && y < sea && at_facts.fluid == Fluid::Water
+        }
+        "alexsmobs:hummingbird" => {
+            (level.block_tag("alexsmobs:hummingbird_spawns", below_name) || below_is_air)
+                && raw_brightness_day > 8
+        }
         "alexsmobs:jerboa" => {
-            can_see_sky
-                && block_light == 0
-                && raw_brightness <= 7
+            (y + 1) >= level.world_surface(x, z)
+                && dark
                 && below_facts.can_occlude
                 && alexs_mobs_spawn_roll(level, at, entity, 2)
         }
-        "alexsmobs:roadrunner" | "alexsmobs:rattlesnake" => {
-            raw_brightness > 8
-                && (level.block_tag("alexsmobs:am_spawns", below_name)
-                    || level.block_tag("minecraft:sand", below_name)
-                    || level.block_tag("minecraft:terracotta", below_name))
+        "alexsmobs:kangaroo" => {
+            level.block_tag("alexsmobs:kangaroo_spawns", below_name) && raw_brightness_day > 8
         }
-        "alexsmobs:crow" | "alexsmobs:bald_eagle" => vanilla && raw_brightness > 8,
-        "alexsmobs:catfish"
-        | "alexsmobs:comb_jelly"
-        | "alexsmobs:devils_hole_pupfish"
-        | "alexsmobs:flying_fish"
-        | "alexsmobs:frilled_shark"
-        | "alexsmobs:giant_squid"
-        | "alexsmobs:hammerhead_shark"
-        | "alexsmobs:lobster"
-        | "alexsmobs:mantis_shrimp"
-        | "alexsmobs:mimic_octopus"
-        | "alexsmobs:orca"
-        | "alexsmobs:cachalot_whale"
-        | "alexsmobs:triops" => {
-            facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
+        "alexsmobs:komodo_dragon" => {
+            level.block_tag("alexsmobs:komodo_dragon_spawns", below_name) && raw_brightness_day > 8
         }
-        _ => vanilla,
+        "alexsmobs:lobster" => {
+            level.block_tag("alexsmobs:lobster_spawns", below_name)
+                || at_facts.fluid == Fluid::Water
+        }
+        "alexsmobs:mantis_shrimp" | "alexsmobs:mimic_octopus" => {
+            let mut dy = y;
+            while dy > 1 && facts.get(level.state(x, dy, z)).fluid != Fluid::None {
+                dy -= 1;
+            }
+            let floor = &*facts.get(level.state(x, dy, z)).name;
+            let tag = if entity == "alexsmobs:mantis_shrimp" {
+                "alexsmobs:mantis_shrimp_spawns"
+            } else {
+                "alexsmobs:mimic_octopus_spawns"
+            };
+            level.block_tag(tag, floor) && dy < sea + 1
+        }
+        "alexsmobs:mimicube" => not_peaceful && below_facts.can_occlude,
+        "alexsmobs:moose" => {
+            (below_name == "minecraft:grass_block"
+                || below_name == "minecraft:snow"
+                || below_name == "minecraft:snow_block")
+                && raw_brightness_day > 8
+        }
+        "alexsmobs:mudskipper" => {
+            below_name == "minecraft:mud" || below_name == "minecraft:muddy_mangrove_roots"
+        }
+        "alexsmobs:murmur" => {
+            not_peaceful && !can_see_sky && y <= -30 && dark && below_facts.can_occlude
+        }
+        "alexsmobs:platypus" => {
+            level.block_tag("alexsmobs:platypus_spawns", below_name) && y < sea + 4
+        }
+        "alexsmobs:rain_frog" => {
+            level.block_tag("alexsmobs:rain_frog_spawns", below_name) && raining
+        }
+        "alexsmobs:rattlesnake" => {
+            level.block_tag("alexsmobs:rattlesnake_spawns", below_name) && raw_brightness_day > 8
+        }
+        "alexsmobs:roadrunner" => {
+            level.block_tag("alexsmobs:roadrunner_spawns", below_name) && raw_brightness_day > 8
+        }
+        "alexsmobs:rocky_roller" => {
+            not_peaceful
+                && dark
+                && (level.block_tag("alexsmobs:rocky_roller_spawns", below_name)
+                    || below_facts.legacy_solid)
+        }
+        "alexsmobs:seagull" => raw_brightness_day > 8 && below_facts.fluid == Fluid::None,
+        "alexsmobs:seal" => {
+            raw_brightness_day > 8
+                && (level.block_tag("alexsmobs:seal_spawns", below_name)
+                    || below_name == "minecraft:ice")
+        }
+        "alexsmobs:skelewag" => {
+            not_peaceful
+                && dark
+                && below_facts.fluid == Fluid::Water
+                && at_facts.fluid == Fluid::Water
+                && alexs_mobs_spawn_roll(level, at, entity, 40)
+        }
+        "alexsmobs:skreecher" => not_peaceful && dark && below_name == "minecraft:sculk",
+        "alexsmobs:snow_leopard" => {
+            level.block_tag("alexsmobs:snow_leopard_spawns", below_name) && raw_brightness_day > 8
+        }
+        "alexsmobs:soul_vulture" => {
+            not_peaceful
+                && level.block_tag("alexsmobs:soul_vulture_spawns", below_name)
+                && below_facts.can_occlude
+        }
+        "alexsmobs:straddler" => {
+            not_peaceful && level.block_tag("minecraft:base_stone_nether", below_name)
+        }
+        "alexsmobs:stradpole" => {
+            at_facts.fluid == Fluid::Lava && below_facts.fluid != Fluid::Lava && above_is_air
+        }
+        "alexsmobs:tarantula_hawk" => {
+            (level.block_tag("alexsmobs:tarantula_hawk_spawns", below_name)
+                && raw_brightness_day > 8)
+                || in_nether
+        }
+        "alexsmobs:tusklin" => {
+            raw_brightness_day > 8
+                && (below_facts.legacy_solid || level.block_tag("alexsmobs:tusklin_spawns", below_name))
+        }
+        "alexsmobs:underminer" => {
+            y < sea && raw_brightness <= 3 && below_facts.can_occlude
+        }
+        "alexsmobs:warped_toad" => below_facts.fluid == Fluid::Lava || below_facts.can_occlude,
+        // Standard `Animal::checkAnimalSpawnRules` (bison, elephant, gazelle, gelada_monkey,
+        // grizzly_bear, leafcutter_ant, maned_wolf, raccoon, rhinoceros, shoebill, skunk,
+        // tasmanian_devil): `minecraft:animals_spawnable_on` + bright > 8.
+        _ => level.block_tag("minecraft:animals_spawnable_on", below_name) && raw_brightness_day > 8,
     }
 }
 
@@ -456,22 +634,53 @@ fn dawnera_placement_check(
     level: &Level<'_, &Game<'_>>,
     entity: &str,
     at: [i32; 3],
-    vanilla: bool,
+    _vanilla: bool,
 ) -> bool {
+    use horizon_client::blocks::Fluid;
     let [x, y, z] = at;
     let facts = level.facts();
+    let below_facts = facts.get(level.state(x, y - 1, z));
+    let below_name = &*below_facts.name;
+    let above_name = &*facts.get(level.state(x, y + 1, z)).name;
+    let sea = level.sea_level();
+    let raw_brightness_day = level.sky_light(x, y, z).max(level.block_light(x, y, z));
+    let raining = level.game.world.weather.rain_level.1 > 0.2 || level.thundering();
     match entity {
-        "dawnera:aegirocassis"
-        | "dawnera:alligator_gar"
-        | "dawnera:coelacanth"
-        | "dawnera:dunkleosteus"
-        | "dawnera:mixosaurus"
-        | "dawnera:sabertooth_salmon"
-        | "dawnera:sachicasaurus"
-        | "dawnera:sturgeon" => {
-            facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
+        // Exact Java `TDEEntities.onRegisterSpawnPlacements`:
+        "dawnera:sturgeon" | "dawnera:alligator_gar" | "dawnera:sabertooth_salmon" => {
+            y >= sea - 13
+                && y <= sea
+                && below_facts.fluid == Fluid::Water
+                && above_name == "minecraft:water"
         }
-        _ => vanilla,
+        "dawnera:dunkleosteus"
+        | "dawnera:aegirocassis"
+        | "dawnera:coelacanth"
+        | "dawnera:mixosaurus"
+        | "dawnera:sachicasaurus" => {
+            y <= sea - 8 && below_facts.fluid == Fluid::Water && above_name == "minecraft:water"
+        }
+        "dawnera:pond_snail" | "dawnera:snail" | "dawnera:diplocaulus" => {
+            let below2 = &*facts.get(level.state(x, y - 2, z)).name;
+            level.block_tag("dawnera:underwater_spawnable", below2)
+                && y > sea - 13
+                && below_facts.fluid == Fluid::Water
+                && above_name == "minecraft:water"
+        }
+        "dawnera:ceratosaurus"
+        | "dawnera:tyrannosaurus"
+        | "dawnera:deinonychus"
+        | "dawnera:torvosaurus" => y > sea && below_facts.can_occlude,
+        "dawnera:dodo" => {
+            y < sea + 4
+                && (level.block_tag("minecraft:sand", below_name)
+                    || level.block_tag("minecraft:animals_spawnable_on", below_name))
+                && raw_brightness_day > 8
+        }
+        "dawnera:worm" => y > sea && raining && below_facts.can_occlude,
+        // Diabloceratops, Triceratops, Dimorphodon, Struthiomimus, Psittacosaurus:
+        // exact Java `Animal.checkAnimalSpawnRules`.
+        _ => level.block_tag("minecraft:animals_spawnable_on", below_name) && raw_brightness_day > 8,
     }
 }
 
@@ -479,11 +688,14 @@ fn alexscaves_placement_check(
     level: &Level<'_, &Game<'_>>,
     entity: &str,
     at: [i32; 3],
-    vanilla: bool,
+    _vanilla: bool,
 ) -> bool {
+    use horizon_client::blocks::Fluid;
     let [x, y, z] = at;
     let facts = level.facts();
+    let at_facts = facts.get(level.state(x, y, z));
     let below_facts = facts.get(level.state(x, y - 1, z));
+    let below_name = &*below_facts.name;
     // Java spawns Alex's Caves mobs only from their cave biome's `spawners`; Horizon carves
     // those biomes as pockets, so the position must sit inside one of the mob's home biomes.
     let homes = crate::game::builtin_alexscaves::java_spawners::java_home_biomes(entity);
@@ -499,37 +711,83 @@ fn alexscaves_placement_check(
         }
     }
     let can_see_sky = y >= level.world_surface(x, z);
+    let sea = level.sea_level();
+    let block_light = level.block_light(x, y, z);
+    let raw_brightness = (level.sky_light(x, y, z) - level.sky_darken()).max(block_light);
+    let dark = block_light == 0 && raw_brightness <= 7;
+    let not_peaceful = !level.peaceful();
     match entity {
-        "alexscaves:lanternfish"
-        | "alexscaves:radgill"
-        | "alexscaves:sweetish_fish"
-        | "alexscaves:tripodfish"
-        | "alexscaves:sea_pig"
-        | "alexscaves:gossamer_worm"
-        | "alexscaves:hullbreaker"
-        | "alexscaves:deep_one"
+        // Exact Java `ACEntityRegistry.spawnPlacements`:
+        "alexscaves:radgill" => &*at_facts.name == "alexscaves:acid",
+        "alexscaves:sweetish_fish" => &*at_facts.name == "alexscaves:purple_soda",
+        "alexscaves:trilocaris" => at_facts.fluid == Fluid::Water && !can_see_sky,
+        "alexscaves:lanternfish" | "alexscaves:tripodfish" => {
+            at_facts.fluid == Fluid::Water && y < sea - 30
+        }
+        "alexscaves:sea_pig" | "alexscaves:hullbreaker" | "alexscaves:gossamer_worm" => {
+            at_facts.fluid == Fluid::Water && y < sea - 25
+        }
+        "alexscaves:deep_one"
         | "alexscaves:deep_one_knight"
         | "alexscaves:deep_one_mage"
         | "alexscaves:mine_guardian" => {
-            facts.get(level.state(x, y, z)).fluid == horizon_client::blocks::Fluid::Water
+            not_peaceful
+                && dark
+                && at_facts.fluid == Fluid::Water
+                && below_facts.fluid == Fluid::Water
+        }
+        "alexscaves:subterranodon" => {
+            (level.block_tag("alexscaves:dinosaurs_spawnable_on", below_name)
+                || below_name == "alexscaves:pewen_branch"
+                || level.block_tag("minecraft:leaves", below_name))
+                && at_facts.fluid == Fluid::None
+                && below_facts.fluid == Fluid::None
+        }
+        "alexscaves:vallumraptor"
+        | "alexscaves:grottoceratops"
+        | "alexscaves:tremorsaurus"
+        | "alexscaves:relicheirus"
+        | "alexscaves:luxtructosaurus"
+        | "alexscaves:atlatitan" => {
+            level.block_tag("alexscaves:dinosaurs_spawnable_on", below_name)
+                && at_facts.fluid == Fluid::None
+                && below_facts.fluid == Fluid::None
+        }
+        "alexscaves:raycat" => {
+            below_name == "alexscaves:radrock"
+                && at_facts.fluid == Fluid::None
+                && below_facts.fluid == Fluid::None
+        }
+        "alexscaves:candicorn" | "alexscaves:gummy_bear" => {
+            below_name == "alexscaves:block_of_frosted_chocolate"
+                && at_facts.fluid == Fluid::None
+                && below_facts.fluid == Fluid::None
+        }
+        "alexscaves:notor" | "alexscaves:gloomoth" | "alexscaves:gammaroach" => {
+            !can_see_sky && y < sea && below_facts.can_occlude
+        }
+        "alexscaves:gingerbread_man" => not_peaceful && !can_see_sky && below_facts.can_occlude,
+        "alexscaves:licowitch" => {
+            not_peaceful && !can_see_sky && below_facts.can_occlude
         }
         "alexscaves:teletor"
         | "alexscaves:magnetron"
         | "alexscaves:boundroid"
         | "alexscaves:ferrouslime"
-        | "alexscaves:notor"
         | "alexscaves:nucleeper"
         | "alexscaves:brainiac"
-        | "alexscaves:gammaroach"
-        | "alexscaves:raycat"
-        | "alexscaves:tremorzilla"
-        | "alexscaves:gloomoth"
         | "alexscaves:underzealot"
         | "alexscaves:watcher"
         | "alexscaves:corrodent"
         | "alexscaves:vesper"
-        | "alexscaves:forsaken" => !can_see_sky && y < 56 && below_facts.can_occlude,
-        _ => below_facts.can_occlude || vanilla,
+        | "alexscaves:forsaken"
+        | "alexscaves:caniac"
+        | "alexscaves:gumbeeper"
+        | "alexscaves:gum_worm"
+        | "alexscaves:caramel_cube" => {
+            not_peaceful && !can_see_sky && y < sea && dark && below_facts.can_occlude
+        }
+        _ => below_facts.can_occlude,
     }
 }
 
