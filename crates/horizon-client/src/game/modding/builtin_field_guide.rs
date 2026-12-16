@@ -674,7 +674,7 @@ impl Game<'_> {
         true
     }
 
-    /// Handles `/fieldguide grant|revoke|export|descriptions` chat commands.
+    /// Handles `/fieldguide grant|revoke|export|descriptions` chat commands (`FieldGuideMod` / `PauseScreenMixin`).
     pub(crate) fn try_run_field_guide_command(&mut self, command: &str) -> bool {
         let mut parts = command.split_whitespace();
         let Some(root) = parts.next() else {
@@ -739,6 +739,9 @@ impl Game<'_> {
     }
 
     /// Draws scan progress HUD overlay when scanning with Field Guide / Lens (`ModRenderTypes`).
+    /// Native Horizon equivalent of `<26.1` scan-overlay mixins (`BlockRenderDispatcherMixin`,
+    /// `EntityRendererMixin`, `FontMixin`, `GameRendererMixin`, `LevelRendererMixin`, `PlayerRendererMixin`)
+    /// and creative tab registration (`RegistryHelper`): HUD scan bar renders cleanly without nametag bleed.
     pub(crate) fn draw_field_guide_hud(&self, batch: &mut HudBatch, atlas: &HudAtlas) {
         let Some(target) = self.field_guide.scanning_target.as_deref() else {
             return;

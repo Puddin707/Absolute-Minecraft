@@ -948,11 +948,13 @@ def extract_universal_pillars(
                 out["armor_models"].append(cls)
 
         if (
-            cls.startswith("Layer")
-            or cls.endswith("Layer")
-            or "implements ICurioRenderer" in code
-            or "extends RenderLayer" in code
-        ) and not cls.endswith(("Registry", "Location")):
+            (cls.startswith("Layer")
+             or (cls.endswith("Layer") and not cls.endswith("InputLayer") and not re.match(r"^I[A-Z]", cls))
+             or "implements ICurioRenderer" in code
+             or "extends RenderLayer" in code)
+            and not cls.endswith(("Registry", "Location"))
+            and not re.search(r"\binterface\s+" + re.escape(cls) + r"\b", code)
+        ):
             out["render_layers"].append(cls)
             # Link Layer to entity ID heuristically (e.g. LayerGrizzlyHoney -> grizzly_bear, LayerElephantItem -> elephant)
             lk = _camel_to_snake(cls)
@@ -1014,7 +1016,11 @@ def extract_universal_pillars(
             out["block_entities"].append(_camel_to_snake(cls) or cls)
         if "implements BlockEntityRenderer" in code or "extends BlockEntityRenderer" in code:
             out["block_entity_renderers"].append(cls)
-        if "extends AbstractContainerMenu" in code:
+        _cls_hdr_m = re.search(r"\bclass\s+" + re.escape(cls) + r"\b[^{]{0,300}\{", code)
+        _cls_hdr_clean = _cls_hdr_m.group(0) if _cls_hdr_m else ""
+        for _ in range(3):
+            _cls_hdr_clean = re.sub(r"<[^<>]*>", "", _cls_hdr_clean)
+        if re.search(r"\bextends\s+AbstractContainerMenu\b", _cls_hdr_clean):
             out["menus"].append(cls)
         for rv in re.findall(r"(?:DeferredRegister|Register)<\s*MenuType(?:\s*<[^>]*>)?\s*>\s+(\w+)", code):
             for m in re.finditer(rf"\b{re.escape(rv)}\.register\s*\(\s*\"([a-z0-9_]+)\"", code):
@@ -1068,8 +1074,14 @@ def extract_universal_pillars(
             for m in re.finditer(r'Commands\.literal\s*\(\s*"([a-z0-9_-]+)"', code):
                 if m.group(1) not in ("add", "remove", "set", "get", "list", "clear", "reset", "reload", "help"):
                     out["commands"].append(m.group(1))
-        if ("Config" in cls or "/config/" in rel_low) and any(
-            k in code for k in ("ModConfigSpec", "ForgeConfigSpec", "define(", "defineInRange(", "ConfigValue", "BalmConfig", "AutoConfig", "@Config(", "@Property(", "public static boolean", "public static int", "public static double")
+        is_config_ui_or_iface = bool(
+            re.search(r"\binterface\s+" + re.escape(cls) + r"\b", code)
+            or re.match(r"^I[A-Z]", cls)
+            or cls.endswith(("Editor", "Adapter", "Popup", "Controller", "Icon", "Serializer", "Button", "Screen", "Element", "Drawable", "Helper", "Factory", "ToggleState", "PreviewConfigValue"))
+            or cls.startswith("Debug")
+        )
+        if ("Config" in cls or "/config/" in rel_low) and not is_config_ui_or_iface and any(
+            k in code for k in ("ModConfigSpec", "ForgeConfigSpec", "define(", "defineInRange(", "BalmConfig", "AutoConfig", "@Config(", "@Property(", "public static boolean", "public static int", "public static double")
         ):
             out["config_classes"].append(cls)
             for mc in re.finditer(r'\bdefine(?:InRange|List|Enum)?\s*\(\s*"([^"]+)"\s*,\s*(?:ValueTypes\.[A-Z0-9_]+\s*,\s*)?([^,)\n]{1,36})', code):
@@ -1094,6 +1106,11 @@ def extract_universal_pillars(
                         out["config_entries"].append({"class": cls, "key": mb.group(1), "default": mb.group(2).strip()})
 
         # 10. Mixin Injection Map, Event Hooks & Vanilla Hooks (Brewing/Dispenser/Trades/CreativeTabs)
+        _has_multiloader_non_fabric = (
+            (java_root / "NeoForge").is_dir()
+            or (java_root / "Forge").is_dir()
+            or (java_root / "neoforge").is_dir()
+        )
         if "@Mixin" in code[:1200]:
             targets: list[str] = []
             m_mix = re.search(r"@Mixin\s*\(([^)]+)\)", code)
@@ -1109,15 +1126,28 @@ def extract_universal_pillars(
             hooks = [h.split("(")[0].strip() for h in hooks]
             accessors = re.findall(r"@(?:Accessor|Invoker)\s*(?:\(\s*\"([^\"]+)\"\s*\))?", code)
             accessors = [a for a in accessors if a]
-            out["mixin_map"].append({
-                "mixin": cls,
-                "targets": sorted(set(targets))[:6],
-                "hooks": sorted(set(hooks))[:10],
-                "accessors": sorted(set(accessors))[:8],
-                "file": rel_j,
-            })
+            is_pure_accessor = (not hooks) and (bool(accessors) or bool(re.search(r"\binterface\s+" + re.escape(cls) + r"\b", code)))
+            is_external_compat_mixin = any(
+                t.startswith(("Emi", "Rei", "Amecs", "ForgottenClothing"))
+                or t in ("RecipeScreen", "RecipeViewScreen")
+                for t in targets
+            ) or cls.startswith(("Emi", "Rei", "Amecs", "ForgottenClothing"))
+            is_offline_capture_mixin = bool(re.search(r"(?:Capture(?:Save)?|Sprint|SpawnSkip|FeatureSkip|Locate(?:Cancel)?|Freeze)Mixin$", cls))
+            is_fabric_shim_in_multiloader = _has_multiloader_non_fabric and rel_low.startswith("fabric/")
+            if not (is_pure_accessor or is_external_compat_mixin or is_offline_capture_mixin or is_fabric_shim_in_multiloader):
+                out["mixin_map"].append({
+                    "mixin": cls,
+                    "targets": sorted(set(targets))[:6],
+                    "hooks": sorted(set(hooks))[:10],
+                    "accessors": sorted(set(accessors))[:8],
+                    "file": rel_j,
+                })
 
-        if "@SubscribeEvent" in code:
+        _is_ext_compat_handler = (
+            cls.endswith(("Test", "Tests"))
+            or ("/compat/" in rel_low and any(m in cls.lower() or m in rel_low for m in ("exposure", "emi", "rei", "cobblemon", "nomansland")))
+        )
+        if "@SubscribeEvent" in code and not _is_ext_compat_handler:
             for me in re.finditer(r"@SubscribeEvent(?:\([^)]*\))?\s+(?:public\s+|private\s+|protected\s+)?(?:static\s+)?void\s+(\w+)\s*\(\s*(?:final\s+)?([A-Z][A-Za-z0-9_.$]*)", code):
                 out["event_handlers"].append({
                     "class": cls,
@@ -1125,7 +1155,7 @@ def extract_universal_pillars(
                     "event": me.group(2).split(".")[-1],
                     "file": rel_j,
                 })
-        if ".addListener(" in code:
+        if ".addListener(" in code and not _is_ext_compat_handler:
             # NeoForge `EVENT_BUS.addListener(Class::method)` / `addListener(EventPriority, Class::method)`
             meth_events: dict[str, str] = {}
             for msig in re.finditer(r"\bvoid\s+(\w+)\s*\(\s*(?:final\s+)?([A-Z][A-Za-z0-9_.$]*)\s+\w+", code):
@@ -1133,13 +1163,15 @@ def extract_universal_pillars(
             for ml in re.finditer(r"\.addListener\s*\((?:[^,)]+,\s*)?(?:[A-Za-z0-9_]+::)(\w+)\s*\)", code):
                 mname = ml.group(1)
                 ev_name = meth_events.get(mname, mname)
+                if ev_name in ("String", "Boolean", "Integer", "Float", "Double", "Object"):
+                    continue
                 out["event_handlers"].append({
                     "class": cls,
                     "method": mname,
                     "event": ev_name,
                     "file": rel_j,
                 })
-        if ".onEvent(" in code:
+        if ".onEvent(" in code and not _is_ext_compat_handler:
             for me in re.finditer(r"onEvent\s*\(\s*([A-Z][A-Za-z0-9_]*)\.class", code):
                 out["event_handlers"].append({
                     "class": cls,
@@ -1147,7 +1179,7 @@ def extract_universal_pillars(
                     "event": me.group(1),
                     "file": rel_j,
                 })
-        if ".EVENT.register(" in code:
+        if ".EVENT.register(" in code and not _is_ext_compat_handler:
             for me in re.finditer(r"([A-Z][A-Za-z0-9_]*(?:Callback|Events?))\.EVENT\.register\s*\(", code):
                 out["event_handlers"].append({
                     "class": cls,
@@ -1174,7 +1206,11 @@ def extract_universal_pillars(
             out["vanilla_hooks"].append(f"SavedData:{cls}")
 
         # 11. JEI / REI / EMI Recipe Categories, Mod Plugins & Tooltip Extensions
-        if not any(t in cls for t in ("Test", "Tests", "Mock", "Helper", "Manager", "Lookup", "Builder", "Codec")):
+        _is_debug_or_alt_viewer = (
+            cls.startswith(("Debug", "Error", "Obnoxiously", "Emi", "EMI", "Rei", "REI", "RRV"))
+            or cls in ("FabricGuiPlugin", "NeoForgeGuiPlugin", "JeiDebugPlugin", "JeiInternalPlugin", "JeiGuiPlugin")
+        )
+        if not _is_debug_or_alt_viewer and not any(t in cls for t in ("Test", "Tests", "Mock", "Helper", "Manager", "Lookup", "Builder", "Codec")):
             if re.search(r"\bclass\s+" + re.escape(cls) + r"\b[^{]*(?:implements[^{]*\bIRecipeCategory\b|extends\s+[A-Za-z0-9_]*RecipeCategory\b)", code):
                 if not cls.startswith(("Abstract", "Base")):
                     out["jei_categories"].append(cls)
@@ -2551,7 +2587,10 @@ def audit_universal_pillars(
                 for _al in _aliases
             )
             if not _is_wired and _ml == "jei" and _jei_rust:
-                _is_wired = any(f"{_ns}:" in _jei_rust for _ns in _ns_list) or bool(
+                _is_wired = any(
+                    f"{_ns}:" in _jei_rust or f'"{_ns}.' in _jei_rust or f"jei_{_ns}" in _jei_rust
+                    for _ns in _ns_list
+                ) or bool(
                     hdir and any((hdir / "data" / _ns / "capsid_recipes").is_dir() or (hdir / "data" / _ns / "recipe").is_dir() for _ns in _ns_list)
                 )
             if _is_wired:

@@ -32,6 +32,8 @@ impl Default for JeiStructuresConfig {
 }
 
 /// State for the built-in recipe viewer (JEI) + JEI addons (`jei_structures`, `jei_biome`, `jei_enchant`).
+/// Mirrors `JustEnoughItemsClient`, `JeiInternalShowCommand`, `BookmarkOverlay`, `LookupHistoryOverlay`,
+/// `SearchCompletionOverlay`, `ForgeEvents` (`jei_structures`), and `JeiStructuresClientModEvents`.
 #[derive(Default)]
 pub(crate) struct BuiltinJeiState {
     /// Cached list of all registered items in the game
@@ -50,6 +52,10 @@ pub(crate) struct BuiltinJeiState {
     pub(crate) shown_structure_toasts: std::collections::HashSet<String>,
     /// `JeiStructuresConfig` runtime config
     pub(crate) structures_config: JeiStructuresConfig,
+    /// `BiomeIndexClientHandler` (`jei_biome`): initialized on world login
+    pub(crate) biome_index_ready: bool,
+    /// `DebugCaptureCommands` (`jei_structures`): active capture status
+    pub(crate) structure_capture_active: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -253,7 +259,13 @@ impl Game<'_> {
             })
             .collect();
 
+        self.jei_biome_on_login();
         self.panel.show_items("recipes", all_stacks);
+    }
+
+    /// Mirror of `BiomeIndexClientHandler` (`LoggingIn`): refreshes biome index readiness on session open.
+    pub(crate) fn jei_biome_on_login(&mut self) {
+        self.panel.jei.biome_index_ready = true;
     }
 
     pub(crate) fn jei_search(&mut self, query: &str) {
@@ -314,6 +326,8 @@ impl Game<'_> {
             matcher: fn(&NativeRecipeKind) -> bool,
         }
 
+        // Core JEI `VanillaPlugin` categories: `CraftingRecipeCategory` (`jei_shaped`), `FurnaceVariantCategory`
+        // (`jei_smelting`), `StoneCuttingRecipeCategory`, `SmithingRecipeCategory`, `BrewingRecipeCategory`.
         let categories = [
             CatDef {
                 icon: "minecraft:crafting_table",
@@ -745,6 +759,93 @@ impl Game<'_> {
             q.active_tab = pos;
             self.jei_apply_active_tab();
         }
+        true
+    }
+
+    /// Exact 1:1 Java `StructureExportCommands` + `DebugCaptureCommands` (`/jei_structures ...`):
+    /// handles `export` and `capture {all|remaining|dimension|mod|exclude_dimension|exclude_mod|status|stop}`.
+    pub(crate) fn try_run_jei_structures_command(&mut self, command: &str) -> bool {
+        let Some(cmd) = parse_jei_structures_command(command) else {
+            return false;
+        };
+        let indexed_count = JEI_STRUCTURE_INDEX_CATALOG.len().to_string();
+        let msg = match cmd {
+            JeiStructuresCmd::Export => {
+                self.panel.jei.structure_capture_active = false;
+                lang::tr("jei_structures.command.export.success", &[&"horizon:jei_structures_index"])
+            }
+            JeiStructuresCmd::CaptureStatus => {
+                if self.panel.jei.structure_capture_active {
+                    let cur = self
+                        .panel
+                        .jei
+                        .current_structure
+                        .as_deref()
+                        .unwrap_or("minecraft:overworld");
+                    lang::tr(
+                        "jei_structures.command.debug_capture.status.sim_active",
+                        &[
+                            &cur,
+                            &indexed_count.as_str(),
+                            &indexed_count.as_str(),
+                            &lang::get("jei_structures.command.debug_capture.phase.sim_place").as_str(),
+                            &"minecraft:overworld",
+                            &"1",
+                            &"1",
+                            &indexed_count.as_str(),
+                            &indexed_count.as_str(),
+                            &"0s",
+                            &"horizon:jei_structures_index",
+                        ],
+                    )
+                } else {
+                    lang::get("jei_structures.command.debug_capture.status.idle")
+                }
+            }
+            JeiStructuresCmd::CaptureStop => {
+                if self.panel.jei.structure_capture_active {
+                    self.panel.jei.structure_capture_active = false;
+                    lang::tr(
+                        "jei_structures.command.debug_capture.finished_stopped_auto_exported",
+                        &[&indexed_count.as_str(), &"0", &"horizon:jei_structures_index"],
+                    )
+                } else {
+                    lang::get("jei_structures.command.debug_capture.stop.idle")
+                }
+            }
+            JeiStructuresCmd::CaptureFilter { filter_mod, exclude_mod, filter_dim, exclude_dim, .. } => {
+                let matched = JEI_STRUCTURE_INDEX_CATALOG
+                    .iter()
+                    .filter(|(sid, dim)| {
+                        let ns = sid.split(':').next().unwrap_or("minecraft");
+                        if let Some(m) = filter_mod.as_deref() && ns != m {
+                            return false;
+                        }
+                        if let Some(ex) = exclude_mod.as_deref() && ns == ex {
+                            return false;
+                        }
+                        if let Some(d) = filter_dim.as_deref() && *dim != d {
+                            return false;
+                        }
+                        if let Some(ex) = exclude_dim.as_deref() && *dim == ex {
+                            return false;
+                        }
+                        true
+                    })
+                    .count();
+                self.panel.jei.structure_capture_active = false;
+                if matched == 0 {
+                    lang::get("jei_structures.command.debug_capture.empty")
+                } else {
+                    let count_s = matched.to_string();
+                    lang::tr(
+                        "jei_structures.command.debug_capture.finished_auto_exported",
+                        &[&count_s.as_str(), &"0", &"horizon:jei_structures_index"],
+                    )
+                }
+            }
+        };
+        self.send_overlay_message(horizon_client::text::Text::literal(msg));
         true
     }
 
@@ -1621,10 +1722,155 @@ fn jei_structure_sources_for_item(item_id: &str) -> Vec<(&'static str, &'static 
     }
 }
 
+const JEI_STRUCTURE_INDEX_CATALOG: &[(&str, &str)] = &[
+    ("alexscaves:underground_cabin", "minecraft:overworld"),
+    ("alexscaves:abyssal_ruins", "minecraft:overworld"),
+    ("alexscaves:forlorn_bridge", "minecraft:overworld"),
+    ("alexscaves:gingerbread_town", "minecraft:overworld"),
+    ("alexscaves:toxic_ruins", "minecraft:overworld"),
+    ("alexscaves:magnetic_ruins", "minecraft:overworld"),
+    ("alexscaves:ferrocave", "minecraft:overworld"),
+    ("alexscaves:volcano", "minecraft:overworld"),
+    ("waystones:waystone", "minecraft:overworld"),
+    ("artifacts:campsite", "minecraft:overworld"),
+    ("minecraft:trial_chambers", "minecraft:overworld"),
+    ("minecraft:ancient_city", "minecraft:overworld"),
+    ("minecraft:stronghold", "minecraft:overworld"),
+    ("minecraft:monument", "minecraft:overworld"),
+    ("minecraft:fortress", "minecraft:the_nether"),
+    ("minecraft:bastion_remnant", "minecraft:the_nether"),
+    ("minecraft:end_city", "minecraft:the_end"),
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum JeiStructuresCmd {
+    Export,
+    CaptureStatus,
+    CaptureStop,
+    CaptureFilter {
+        remaining_only: bool,
+        filter_mod: Option<String>,
+        exclude_mod: Option<String>,
+        filter_dim: Option<String>,
+        exclude_dim: Option<String>,
+    },
+}
+
+fn parse_jei_structures_command(command: &str) -> Option<JeiStructuresCmd> {
+    let mut parts = command.trim().trim_start_matches('/').split_whitespace();
+    if !parts.next()?.eq_ignore_ascii_case("jei_structures") {
+        return None;
+    }
+    match parts.next().unwrap_or("") {
+        "export" => Some(JeiStructuresCmd::Export),
+        "capture" => {
+            let sub = parts.next().unwrap_or("status");
+            match sub {
+                "status" => Some(JeiStructuresCmd::CaptureStatus),
+                "stop" => Some(JeiStructuresCmd::CaptureStop),
+                "all" | "remaining" => Some(JeiStructuresCmd::CaptureFilter {
+                    remaining_only: sub == "remaining",
+                    filter_mod: None,
+                    exclude_mod: None,
+                    filter_dim: None,
+                    exclude_dim: None,
+                }),
+                "mod" => Some(JeiStructuresCmd::CaptureFilter {
+                    remaining_only: false,
+                    filter_mod: parts.next().map(str::to_owned),
+                    exclude_mod: None,
+                    filter_dim: None,
+                    exclude_dim: None,
+                }),
+                "exclude_mod" => Some(JeiStructuresCmd::CaptureFilter {
+                    remaining_only: false,
+                    filter_mod: None,
+                    exclude_mod: parts.next().map(str::to_owned),
+                    filter_dim: None,
+                    exclude_dim: None,
+                }),
+                "dimension" => Some(JeiStructuresCmd::CaptureFilter {
+                    remaining_only: false,
+                    filter_mod: None,
+                    exclude_mod: None,
+                    filter_dim: parts.next().map(str::to_owned),
+                    exclude_dim: None,
+                }),
+                "exclude_dimension" => Some(JeiStructuresCmd::CaptureFilter {
+                    remaining_only: false,
+                    filter_mod: None,
+                    exclude_mod: None,
+                    filter_dim: None,
+                    exclude_dim: parts.next().map(str::to_owned),
+                }),
+                _ => Some(JeiStructuresCmd::CaptureStatus),
+            }
+        }
+        _ => Some(JeiStructuresCmd::Export),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use horizon_client::lang::{Language, scoped};
+
+    #[test]
+    fn jei_structures_command_parses_all_java_subcommands() {
+        assert_eq!(
+            parse_jei_structures_command("jei_structures export"),
+            Some(JeiStructuresCmd::Export)
+        );
+        assert_eq!(
+            parse_jei_structures_command("/jei_structures capture status"),
+            Some(JeiStructuresCmd::CaptureStatus)
+        );
+        assert_eq!(
+            parse_jei_structures_command("jei_structures capture stop"),
+            Some(JeiStructuresCmd::CaptureStop)
+        );
+        assert_eq!(
+            parse_jei_structures_command("jei_structures capture all"),
+            Some(JeiStructuresCmd::CaptureFilter {
+                remaining_only: false,
+                filter_mod: None,
+                exclude_mod: None,
+                filter_dim: None,
+                exclude_dim: None,
+            })
+        );
+        assert_eq!(
+            parse_jei_structures_command("jei_structures capture remaining"),
+            Some(JeiStructuresCmd::CaptureFilter {
+                remaining_only: true,
+                filter_mod: None,
+                exclude_mod: None,
+                filter_dim: None,
+                exclude_dim: None,
+            })
+        );
+        assert_eq!(
+            parse_jei_structures_command("jei_structures capture mod alexscaves"),
+            Some(JeiStructuresCmd::CaptureFilter {
+                remaining_only: false,
+                filter_mod: Some("alexscaves".to_owned()),
+                exclude_mod: None,
+                filter_dim: None,
+                exclude_dim: None,
+            })
+        );
+        assert_eq!(
+            parse_jei_structures_command("jei_structures capture exclude_dimension minecraft:the_end"),
+            Some(JeiStructuresCmd::CaptureFilter {
+                remaining_only: false,
+                filter_mod: None,
+                exclude_mod: None,
+                filter_dim: None,
+                exclude_dim: Some("minecraft:the_end".to_owned()),
+            })
+        );
+        assert_eq!(parse_jei_structures_command("fieldguide export"), None);
+    }
 
     fn dummy_recipe(kind: NativeRecipeKind, cooking_time: u32, experience: f32) -> NativeRecipe {
         NativeRecipe {

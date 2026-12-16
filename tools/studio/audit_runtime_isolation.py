@@ -301,6 +301,7 @@ def audit_jei_addons(ns: str) -> dict:
     """Verify JEI and its addon mods (`jei`, `jei_structures`, `jei_biome`, `uei`) have real in-engine category wiring."""
     jei_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_jei.rs").read_text("utf-8", errors="ignore")
     pk_rs = (ROOT / "crates/horizon-client/src/game/interface/play_keys.rs").read_text("utf-8", errors="ignore")
+    sh_rs = (ROOT / "crates/horizon-client/src/game/native_hooks/shared.rs").read_text("utf-8", errors="ignore")
     req_by_ns = {
         "jei": [
             ("FuelRecipeCategory", "vanilla_fuel_burn_ticks", jei_rs),
@@ -316,10 +317,12 @@ def audit_jei_addons(ns: str) -> dict:
             ("JeiStructuresPlugin", "jei_structure_sources_for_item", jei_rs),
             ("CurrentStructureTracker (20t) + Toast", "tick_jei_structures_tracker", jei_rs),
             ("KeyK open_current_structure wired", "jei_open_current_structure", pk_rs),
+            ("/jei_structures export & capture commands wired", "try_run_jei_structures_command", sh_rs),
         ],
         "jei_biome": [
             ("JeiBiomePlugin", "jei_biome_sources_for_item", jei_rs),
             ("Alex's Mobs biome lookup", "alexsmobs:spawn_egg_", jei_rs),
+            ("BiomeIndexClientHandler login init", "jei_biome_on_login", jei_rs),
         ],
         "uei": [
             ("EnchantmentRecipeCategory", "jei_enchant_entries_for_item", jei_rs),

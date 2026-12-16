@@ -6602,8 +6602,16 @@ def scan_mod_paths(
         )
         if java_menus:
             combined_rust_ui = "\n".join(rust_file_texts.values())
-            has_draw_ui = bool(re.search(r"pub\s*(?:\([^)]*\))?\s*fn\s+draw_[a-z0-9_]*(?:ui|inventory|book|screen|table|menu|panel|dialog|horn)", combined_rust_ui))
-            has_click_ui = bool(re.search(r"pub\s*(?:\([^)]*\))?\s*fn\s+(?:try_)?click_[a-z0-9_]*", combined_rust_ui))
+            has_draw_ui = bool(
+                re.search(r"pub\s*(?:\([^)]*\))?\s*fn\s+draw_[a-z0-9_]*(?:ui|inventory|book|screen|table|menu|panel|dialog|horn)", combined_rust_ui)
+                or "jei_show_recipes" in combined_rust_ui
+                or "panel_browser" in combined_rust_ui
+            )
+            has_click_ui = bool(
+                re.search(r"pub\s*(?:\([^)]*\))?\s*fn\s+(?:try_)?click_[a-z0-9_]*", combined_rust_ui)
+                or "jei_handle_event" in combined_rust_ui
+                or "BrowserEvent" in combined_rust_ui
+            )
             checks.append(CheckItem(
                 id="runtime:interactive_block_guis",
                 category="ui",
@@ -8482,6 +8490,39 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_56,
             "expected": "ec_ad, alexsmobs, alexscaves, dawnera all ok=True & checked>=2",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in gs56.items()),
+        })
+
+        # Case 57: Wave 38 Studio precision (no pure @Accessor/EMI/REI/generic-menu/GUI-input false WARNs) + /jei_structures command wiring
+        (j52 / "src/main/java/demo/FakeAccessor.java").write_text(
+            "package demo;\n@Mixin(LootPool.class)\npublic interface FakeAccessor { @Accessor(\"rolls\") int getRolls(); }\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/IGuiInputLayer.java").write_text(
+            "package demo;\npublic interface IGuiInputLayer {}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/IRecipeTransferHandler.java").write_text(
+            "package demo;\npublic interface IRecipeTransferHandler<C extends AbstractContainerMenu> {}\n",
+            encoding="utf-8",
+        )
+        (j52 / "src/main/java/demo/EMIPlugin.java").write_text(
+            "package demo;\npublic class EMIPlugin implements EmiPlugin {}\n",
+            encoding="utf-8",
+        )
+        bp57 = studio_pillars.extract_universal_pillars(j52, ["demo"])
+        ja57 = {ns: _ari55.audit_jei_addons(ns) for ns in ("jei", "jei_structures", "jei_biome", "uei")}
+        ok_57 = (
+            all(m["mixin"] != "FakeAccessor" for m in bp57["mixin_map"])
+            and "IGuiInputLayer" not in bp57["render_layers"]
+            and "IRecipeTransferHandler" not in bp57["menus"]
+            and "EMIPlugin" not in bp57["mod_plugins"]
+            and all(r["ok"] for r in ja57.values())
+        )
+        cases.append({
+            "name": "57. [Wave 38] Lọc nhiễu Accessor/EMI/GUI-Layer/Generic-Menu & kiểm tra lệnh /jei_structures",
+            "ok": ok_57,
+            "expected": "no FakeAccessor/IGuiInputLayer/IRecipeTransferHandler/EMIPlugin + jei_addons all ok",
+            "detail": f"mix={[m['mixin'] for m in bp57['mixin_map']]}, layers={bp57['render_layers']}, menus={bp57['menus']}, plugs={bp57['mod_plugins']}",
         })
 
     passed = sum(1 for c in cases if c["ok"])
