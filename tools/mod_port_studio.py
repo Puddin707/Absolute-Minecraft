@@ -6969,6 +6969,22 @@ def scan_mod_paths(
                                 detail="; ".join(xr61_iss[:10]),
                                 suggestion="Đổi blockstate từ `*_particle`/0-quad sang model 3D thật và thêm `\"occludes\": false` vào `horizon/block/<id>.json` cho mọi block non-cube hoặc trong suốt.",
                             ))
+                    if hasattr(_ari2, "audit_ui_textures_and_hud_atlas_keys"):
+                        ui62 = _ari2.audit_ui_textures_and_hud_atlas_keys(ns)
+                        ui62_iss = ui62.get("issues") or []
+                        if ui62.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="runtime:ui_textures_hud_atlas",
+                                category="runtime",
+                                status="fail" if ui62_iss else "pass",
+                                title=(f"[UI Textures] Toàn bộ {ui62.get('checked', 0)} sprite GUI & màn hình 1:1 khớp HudAtlas (<=1024x512)"
+                                       if not ui62_iss else
+                                       f"[UI Textures] Phát hiện {len(ui62_iss)} sprite GUI bị lệch key HudAtlas / vượt 512px / thiếu texture 1:1!"),
+                                java_val="Mọi key `<ns>:gui/...` có PNG thật, frame <= 1024x512 (hoặc .mcmeta cắt frame), UI dùng đúng texture gốc",
+                                rust_val="100% khớp HudAtlas" if not ui62_iss else f"Lỗi {len(ui62_iss)} mục",
+                                detail="; ".join(ui62_iss[:10]),
+                                suggestion="Dùng đúng đường dẫn tương đối trong `textures/gui/...` (kể cả `gui/sprites/...`) và thêm `.png.mcmeta` cắt khung cho ảnh strip cao >512px.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9137,6 +9153,18 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(xr80_ok and xr80_tot >= 450),
             "expected": "0 invisible/X-ray blocks across all 6 block-bearing mods (>=450 blocks checked)",
             "detail": f"checked={xr80_tot} bad={xr80_bad[:3]}",
+        })
+
+        # Case 81: Wave 62 Authentic 1:1 UI Textures & HudAtlas Key / <=1024x512 Limit Audit
+        ui81_res = {ns: _ari55.audit_ui_textures_and_hud_atlas_keys(ns) for ns in ("fieldguide", "relics", "curios", "waystones", "ec_ad", "alexsmobs")}
+        ui81_ok = all(r["ok"] for r in ui81_res.values())
+        ui81_tot = sum(r["checked"] for r in ui81_res.values())
+        ui81_bad = [f"{k}:{r['issues'][:1]}" for k, r in ui81_res.items() if not r["ok"]]
+        cases.append({
+            "name": "81. [Wave 62] Audit Authentic 1:1 Mod UI Textures & HudAtlas Key/Size Limits (Field Guide, Relics, Curios, Waystones, Archie, Alex)",
+            "ok": bool(ui81_ok and ui81_tot >= 90),
+            "expected": "0 missing/oversized GUI sprites & 100% 1:1 Field Guide + Relics UI textures (>=90 checks)",
+            "detail": f"checked={ui81_tot} bad={ui81_bad[:3]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

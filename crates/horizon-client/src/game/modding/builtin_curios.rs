@@ -1042,12 +1042,22 @@ impl Game<'_> {
             batch.fill(atlas, btn[0] + 5.0, btn[1] + 5.0, 4.0, 4.0, bg_col);
         }
 
-        // Always render Relics Research [*] and Field Guide [G] buttons in the inventory bar
+        // Always render Relics Research and Field Guide buttons in the inventory bar
         // even when the Curios drawer itself is closed!
         if let Some(rbtn) = self.relic_research_button_rect(batch) {
             let hov_r = point_in_rect(self.cursor.0, self.cursor.1, rbtn);
             draw_mini_button(batch, &self.gui.atlas, rbtn, self.relics.ui.open_item.is_some(), hov_r);
-            batch.text(&self.gui.atlas, "*", rbtn[0] + 4.0, rbtn[1] + 3.0, rgba(220, 150, 24, 255), false);
+            if let Some(r) = self
+                .gui
+                .atlas
+                .sprites
+                .get("relics:gui/description/ability/icons/research")
+                .copied()
+            {
+                batch.rect_uv(rbtn[0] + 1.0, rbtn[1] + 1.0, rbtn[2] - 2.0, rbtn[3] - 2.0, r, u32::MAX);
+            } else {
+                batch.text(&self.gui.atlas, "*", rbtn[0] + 4.0, rbtn[1] + 3.0, rgba(220, 150, 24, 255), false);
+            }
             if hov_r && self.relics.ui.open_item.is_none() && self.field_guide.book_ui.is_none() {
                 let label = horizon_client::lang::get("tooltip.relics.research.title");
                 let text = if label.is_empty() || label == "tooltip.relics.research.title" {
@@ -1061,9 +1071,9 @@ impl Game<'_> {
         if let Some(fbtn) = self.field_guide_button_rect(batch) {
             let hov_f = point_in_rect(self.cursor.0, self.cursor.1, fbtn);
             let fg_sprite = if self.field_guide.book_ui.is_some() || hov_f {
-                "fieldguide:widget/fieldguide_inventory_button_highlighted"
+                "fieldguide:gui/sprites/widget/fieldguide_inventory_button_highlighted"
             } else {
-                "fieldguide:widget/fieldguide_inventory_button"
+                "fieldguide:gui/sprites/widget/fieldguide_inventory_button"
             };
             if let Some(r) = self.gui.atlas.sprites.get(fg_sprite).copied() {
                 batch.rect_uv(fbtn[0], fbtn[1], fbtn[2], fbtn[3], r, u32::MAX);
@@ -1215,17 +1225,32 @@ impl Game<'_> {
             );
         }
 
-        // Header button 2: Relic Research & Abilities [*]
+        // Header button 2: Relic Research & Abilities
         let hovered_star = point_in_rect(self.cursor.0, self.cursor.1, layout.star_btn);
         draw_mini_button(batch, atlas, layout.star_btn, false, hovered_star);
-        batch.text(
-            atlas,
-            "*",
-            layout.star_btn[0] + 3.0,
-            layout.star_btn[1] + 2.0,
-            rgba(185, 120, 12, 255),
-            false,
-        );
+        if let Some(r) = atlas
+            .sprites
+            .get("relics:gui/description/ability/icons/research")
+            .copied()
+        {
+            batch.rect_uv(
+                layout.star_btn[0] + 1.0,
+                layout.star_btn[1] + 1.0,
+                layout.star_btn[2] - 2.0,
+                layout.star_btn[3] - 2.0,
+                r,
+                u32::MAX,
+            );
+        } else {
+            batch.text(
+                atlas,
+                "*",
+                layout.star_btn[0] + 3.0,
+                layout.star_btn[1] + 2.0,
+                rgba(185, 120, 12, 255),
+                false,
+            );
+        }
 
         // Scrollable 2-column typed slot grid
         let held_curio = self.active_held_curio_item();
@@ -1527,20 +1552,33 @@ impl Game<'_> {
         if let Some(rbtn) = self.relic_research_button_rect(batch)
             && point_in_rect(self.cursor.0, self.cursor.1, rbtn)
         {
-            let target = self
-                .held()
-                .map(|s| s.item.to_string())
-                .filter(|id| super::builtin_relics_ui::is_relic_item(id))
-                .or_else(|| {
-                    self.curios
-                        .slots
-                        .iter()
-                        .flatten()
-                        .map(|s| s.item.to_string())
-                        .find(|id| super::builtin_relics_ui::is_relic_item(id))
-                })
-                .unwrap_or_else(|| "relics:infinity_ham".to_owned());
-            self.open_relic_ui(&target);
+            if self.relics.ui.open_item.is_some() {
+                self.relics.ui.open_item = None;
+                self.relics.ui.research = None;
+            } else {
+                let target = self
+                    .held()
+                    .map(|s| s.item.to_string())
+                    .filter(|id| super::builtin_relics_ui::is_relic_item(id))
+                    .or_else(|| {
+                        self.curios
+                            .slots
+                            .iter()
+                            .flatten()
+                            .map(|s| s.item.to_string())
+                            .find(|id| super::builtin_relics_ui::is_relic_item(id))
+                    })
+                    .or_else(|| {
+                        self.inventory
+                            .iter()
+                            .flatten()
+                            .map(|s| s.item.to_string())
+                            .find(|id| super::builtin_relics_ui::is_relic_item(id))
+                    })
+                    .unwrap_or_else(|| "relics:infinity_ham".to_owned());
+                self.field_guide.book_ui = None;
+                self.open_relic_ui(&target);
+            }
             self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.1);
             return true;
         }
@@ -1550,6 +1588,9 @@ impl Game<'_> {
             if self.field_guide.book_ui.is_some() {
                 self.field_guide.book_ui = None;
             } else {
+                self.relics.ui.open_item = None;
+                self.relics.ui.research = None;
+                self.ensure_field_guide_loaded();
                 self.field_guide.book_ui = Some(super::builtin_field_guide::FieldGuideBookUi::default());
             }
             self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 1.0);

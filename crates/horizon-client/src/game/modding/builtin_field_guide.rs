@@ -65,7 +65,6 @@ impl Default for FieldGuideBookUi {
 /// `spyglassScanDistance = 64.0`, `lensScanDistance = 6.0` / discovery `24.0`,
 /// `fieldGuideScanDistance = 4.0`, `defaultCategoryXpAmounts`).
 const FIELD_GUIDE_SCAN_TICKS: u32 = 20;
-const FIELD_GUIDE_ENTRIES_PER_PAGE: usize = 8;
 
 fn field_guide_category_xp(category: &str) -> i32 {
     match category {
@@ -298,7 +297,7 @@ impl Game<'_> {
         (!root.as_os_str().is_empty()).then(|| root.join("fieldguide_journal.json"))
     }
 
-    fn ensure_field_guide_loaded(&mut self) {
+    pub(crate) fn ensure_field_guide_loaded(&mut self) {
         if self.field_guide.loaded || self.remote.is_some() {
             return;
         }
@@ -550,6 +549,8 @@ impl Game<'_> {
             }
             FieldGuideAction::OpenGuidePacket { category } => {
                 self.ensure_field_guide_loaded();
+                self.relics.ui.open_item = None;
+                self.relics.ui.research = None;
                 self.field_guide.book_ui = Some(FieldGuideBookUi {
                     selected_category: category.to_owned(),
                     selected_entry: None,
@@ -831,292 +832,660 @@ impl Game<'_> {
         batch.fill(atlas, cx, cy, 72.0, 5.0, rgba(20, 24, 28, 210));
         batch.fill(atlas, cx + 1.0, cy + 1.0, 70.0 * frac, 3.0, ModRenderTypes::scan_highlight_color(frac, target.starts_with("block:")));
     }
+}
 
-    fn field_guide_ui_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
+fn fg_sub_uv(
+    r: horizon_client::hud::Rect,
+    u: f32,
+    v: f32,
+    w: f32,
+    h: f32,
+    tw: f32,
+    th: f32,
+) -> horizon_client::hud::Rect {
+    let du = r.u1 - r.u0;
+    let dv = r.v1 - r.v0;
+    horizon_client::hud::Rect {
+        u0: r.u0 + du * (u / tw),
+        v0: r.v0 + dv * (v / th),
+        u1: r.u0 + du * ((u + w) / tw),
+        v1: r.v0 + dv * ((v + h) / th),
+        w: w.max(1.0) as u32,
+        h: h.max(1.0) as u32,
+    }
+}
+
+const FG_CATS: [(&str, &str, &str); 5] = [
+    ("fieldguide:intro", "gui.fieldguide.main.default", "fieldguide:gui/icons/info"),
+    ("fieldguide:animals", "category.fieldguide.fieldguide.animals", "fieldguide:gui/icons/cow"),
+    ("fieldguide:monsters", "category.fieldguide.fieldguide.monsters", "fieldguide:gui/icons/creeper"),
+    ("fieldguide:plants", "category.fieldguide.fieldguide.plants", "fieldguide:gui/icons/azalea"),
+    ("fieldguide:bosses", "category.fieldguide.fieldguide.bosses", "fieldguide:gui/icons/wither"),
+];
+
+const FG_GRID_PER_PAGE: usize = 9;
+const FG_GRID_PER_SPREAD: usize = 18;
+
+const FG_DEFAULT_PLANTS: &[&str] = &[
+    "block:minecraft:oak_sapling",
+    "block:minecraft:birch_sapling",
+    "block:minecraft:spruce_sapling",
+    "block:minecraft:jungle_sapling",
+    "block:minecraft:acacia_sapling",
+    "block:minecraft:dark_oak_sapling",
+    "block:minecraft:cherry_sapling",
+    "block:minecraft:azalea",
+    "block:minecraft:flowering_azalea",
+    "block:minecraft:dandelion",
+    "block:minecraft:poppy",
+    "block:minecraft:blue_orchid",
+    "block:minecraft:allium",
+    "block:minecraft:cornflower",
+    "block:minecraft:lily_of_the_valley",
+    "block:minecraft:sunflower",
+    "block:minecraft:rose_bush",
+    "block:minecraft:peony",
+    "block:minecraft:red_mushroom",
+    "block:minecraft:brown_mushroom",
+    "block:minecraft:sweet_berry_bush",
+    "block:minecraft:cactus",
+    "block:minecraft:sugar_cane",
+    "block:minecraft:bamboo",
+    "block:minecraft:pumpkin",
+    "block:minecraft:melon",
+    "block:alexscaves:ancient_sapling",
+    "block:alexscaves:pewen_sapling",
+    "block:alexscaves:thornwood_sapling",
+    "block:alexscaves:cycad",
+    "block:alexscaves:flytrap",
+    "block:alexscaves:fiddlehead",
+    "block:alexscaves:curly_fern",
+];
+
+impl Game<'_> {
+    fn field_guide_ui_layout(&self, batch: &HudBatch) -> Option<([f32; 4], f32)> {
         self.field_guide.book_ui.as_ref()?;
-        let w = 260.0_f32.min(batch.width - 16.0);
-        let h = 172.0_f32.min(batch.height - 16.0);
-        let x = ((batch.width - w) * 0.5).floor();
+        let s = ((batch.width - 48.0) / 300.0)
+            .min((batch.height - 24.0) / 200.0)
+            .clamp(0.65, 1.0);
+        let w = (300.0 * s).floor();
+        let h = (200.0 * s).floor();
+        let x = ((batch.width - w) * 0.5 + 8.0 * s).floor();
         let y = ((batch.height - h) * 0.5).floor();
-        Some([x, y, w, h])
+        Some(([x, y, w, h], s))
+    }
+
+    fn field_guide_entry_icon_item(&self, entry_id: &str) -> String {
+        if let Some(bid) = entry_id.strip_prefix("block:") {
+            if self.res.items().get(bid).is_some() {
+                return bid.to_owned();
+            }
+            return "minecraft:oak_sapling".to_owned();
+        }
+        if let Some((ns, mob)) = entry_id.split_once(':') {
+            let c1 = format!("{ns}:{mob}_spawn_egg");
+            if self.res.items().get(&c1).is_some() {
+                return c1;
+            }
+            let c2 = format!("{ns}:spawn_egg_{mob}");
+            if self.res.items().get(&c2).is_some() {
+                return c2;
+            }
+        }
+        "fieldguide:field_guide".to_owned()
+    }
+
+    /// Collects all catalog entries for a Field Guide category (unlocked entries first, then locked),
+    /// matching Java `FieldGuideCategoryScreen` so categories always display a rich encyclopedia grid.
+    fn collect_field_guide_catalog(&self, category: &str, filter_mod_only: bool) -> Vec<(String, bool)> {
+        let mut seen = HashSet::new();
+        let mut unlocked_list = Vec::new();
+        let mut locked_list = Vec::new();
+
+        for eid in &self.field_guide.unlocked_entries {
+            if (category == "fieldguide:intro" || classify_field_guide_entry(eid) == category)
+                && (!filter_mod_only || !eid.trim_start_matches("block:").starts_with("minecraft:"))
+                && seen.insert(eid.clone())
+            {
+                unlocked_list.push(eid.clone());
+            }
+        }
+        if category == "fieldguide:plants" {
+            for &pid in FG_DEFAULT_PLANTS {
+                if (!filter_mod_only || !pid.starts_with("block:minecraft:"))
+                    && seen.insert(pid.to_owned())
+                {
+                    locked_list.push(pid.to_owned());
+                }
+            }
+        } else if category != "fieldguide:intro" {
+            for mid in self.res.mob_types().keys() {
+                let id: &str = mid.as_ref();
+                if id == "minecraft:player"
+                    || id == "minecraft:armor_stand"
+                    || (filter_mod_only && id.starts_with("minecraft:"))
+                {
+                    continue;
+                }
+                if classify_field_guide_entry(id) == category && seen.insert(id.to_owned()) {
+                    locked_list.push(id.to_owned());
+                }
+            }
+        }
+        unlocked_list.sort_unstable();
+        locked_list.sort_unstable();
+        let mut out = Vec::with_capacity(unlocked_list.len() + locked_list.len());
+        for id in unlocked_list {
+            out.push((id, true));
+        }
+        for id in locked_list {
+            out.push((id, false));
+        }
+        out
     }
 
     pub(crate) fn draw_field_guide_ui(&mut self, batch: &mut HudBatch) {
-        let Some(rect) = self.field_guide_ui_rect(batch) else {
+        let Some((rect, s)) = self.field_guide_ui_layout(batch) else {
             return;
         };
         let Some(ui_state) = self.field_guide.book_ui.clone() else {
             return;
         };
-        let atlas = &self.gui.atlas;
-        batch.fill(atlas, 0.0, 0.0, batch.width, batch.height, rgba(0, 0, 0, 110));
-        batch.fill(atlas, rect[0] - 2.0, rect[1] - 2.0, rect[2] + 4.0, rect[3] + 4.0, rgba(92, 68, 42, 255));
-        batch.fill(atlas, rect[0], rect[1], rect[2], rect[3], rgba(242, 228, 198, 255));
+        let (cx, cy) = self.cursor;
+        let mut hover_tip: Option<(String, u32)> = None;
 
-        let title = fg_tr("title.fieldguide.field_guide");
-        batch.text(atlas, &title, rect[0] + 10.0, rect[1] + 8.0, rgba(48, 34, 20, 255), false);
+        // Dim background behind the open Field Guide book
+        batch.fill(&self.gui.atlas, 0.0, 0.0, batch.width, batch.height, rgba(0, 0, 0, 130));
 
-        let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
-        let close_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect);
-        batch.fill(atlas, close_rect[0], close_rect[1], close_rect[2], close_rect[3], if close_hov { rgba(190, 60, 60, 255) } else { rgba(140, 50, 50, 255) });
-        batch.text(atlas, "X", close_rect[0] + 3.5, close_rect[1] + 2.5, rgba(255, 255, 255, 255), false);
-
-        let cats = [
-            ("fieldguide:intro", "gui.fieldguide.main.default"),
-            ("fieldguide:animals", "category.fieldguide.fieldguide.animals"),
-            ("fieldguide:monsters", "category.fieldguide.fieldguide.monsters"),
-            ("fieldguide:plants", "category.fieldguide.fieldguide.plants"),
-            ("fieldguide:bosses", "category.fieldguide.fieldguide.bosses"),
-        ];
-        for (i, (cid, ckey)) in cats.iter().enumerate() {
-            let cy = rect[1] + 26.0 + i as f32 * 22.0;
-            let crect = [rect[0] + 10.0, cy, 86.0, 18.0];
-            let active = ui_state.selected_category == *cid;
-            let hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, crect);
-            batch.fill(atlas, crect[0], crect[1], crect[2], crect[3], if active { rgba(168, 130, 82, 255) } else if hov { rgba(214, 194, 156, 255) } else { rgba(226, 210, 178, 255) });
-            let label = fg_tr(ckey);
-            batch.text(atlas, &label, crect[0] + 5.0, crect[1] + 5.0, rgba(42, 30, 18, 255), false);
+        // 1. Left-edge Category Tabs (`BookScreen.java`: x = bounds.left - 8, 24x24, y_offset = 32)
+        let tab_x = rect[0] - 12.0 * s;
+        let tab_w = 24.0 * s;
+        let tab_h = 24.0 * s;
+        for (i, &(cid, ckey, icon_sp)) in FG_CATS.iter().enumerate() {
+            let ty = rect[1] + (32.0 + i as f32 * 23.0) * s;
+            let trect = [tab_x, ty, tab_w, tab_h];
+            let active = ui_state.selected_category == cid;
+            let hov = super::builtin_curios::point_in_rect(cx, cy, trect);
+            if let Some(wr) = self.gui.atlas.sprites.get("fieldguide:gui/widgets").copied() {
+                let v = if active { 168.0 } else { 144.0 };
+                let sub = fg_sub_uv(wr, 0.0, v, 24.0, 24.0, 256.0, 256.0);
+                let tint = if hov && !active { rgba(255, 250, 232, 255) } else { u32::MAX };
+                batch.rect_uv(trect[0], trect[1], trect[2], trect[3], sub, tint);
+            } else {
+                batch.fill(
+                    &self.gui.atlas,
+                    trect[0],
+                    trect[1],
+                    trect[2],
+                    trect[3],
+                    if active { rgba(176, 136, 86, 255) } else { rgba(132, 100, 62, 255) },
+                );
+            }
+            if let Some(ir) = self.gui.atlas.sprites.get(icon_sp).copied() {
+                let ix = trect[0] + (if active { 4.0 } else { 3.0 }) * s;
+                let iy = trect[1] + 4.0 * s;
+                batch.rect_uv(ix, iy, 16.0 * s, 16.0 * s, ir, u32::MAX);
+            }
+            if hov {
+                hover_tip = Some((fg_tr(ckey), 0xFFFF_F2D0));
+            }
         }
 
-        batch.fill(atlas, rect[0] + 104.0, rect[1] + 24.0, 1.0, rect[3] - 34.0, rgba(176, 152, 118, 255));
-        let mut entries: Vec<String> = self
-            .field_guide
-            .unlocked_entries
-            .iter()
-            .filter(|eid| {
-                (ui_state.selected_category == "fieldguide:intro"
-                    || classify_field_guide_entry(eid) == ui_state.selected_category)
-                    && (!ui_state.filter_mod_only
-                        || !eid.trim_start_matches("block:").starts_with("minecraft:"))
-            })
-            .cloned()
-            .collect();
-        entries.sort_unstable();
-        let filter_rect = [rect[0] + rect[2] - 96.0, rect[1] + 5.0, 50.0, 13.0];
-        let filter_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, filter_rect);
-        batch.fill(
-            atlas,
-            filter_rect[0],
-            filter_rect[1],
-            filter_rect[2],
-            filter_rect[3],
-            if ui_state.filter_mod_only {
-                rgba(138, 168, 114, 255)
-            } else if filter_hov {
-                rgba(204, 184, 148, 255)
-            } else {
-                rgba(218, 200, 166, 255)
-            },
-        );
-        let mod_lbl = fg_tr("gui.fieldguide.searching_mod");
-        let short_lbl: String = mod_lbl.chars().take(7).collect();
-        batch.text(atlas, &short_lbl, filter_rect[0] + 3.0, filter_rect[1] + 2.5, rgba(42, 30, 18, 255), false);
-        let count_str = format!("({})", entries.len());
-        batch.text(atlas, &count_str, rect[0] + rect[2] - 42.0, rect[1] + 8.0, rgba(92, 72, 48, 255), false);
+        // 2. Authentic 300x200 Leather-Bound Open Book + Page Overlay Sprite (`BookScreen.java`)
+        if let Some(book_r) = self.gui.atlas.sprites.get("fieldguide:gui/book").copied() {
+            batch.rect_uv(rect[0], rect[1], rect[2], rect[3], book_r, u32::MAX);
+        } else {
+            batch.fill(&self.gui.atlas, rect[0] - 2.0, rect[1] - 2.0, rect[2] + 4.0, rect[3] + 4.0, rgba(92, 68, 42, 255));
+            batch.fill(&self.gui.atlas, rect[0], rect[1], rect[2], rect[3], rgba(242, 228, 198, 255));
+        }
+        let page_overlay = if ui_state.selected_entry.is_some() {
+            "fieldguide:gui/page_details"
+        } else if ui_state.selected_category == "fieldguide:intro" {
+            "fieldguide:gui/page_journal"
+        } else {
+            "fieldguide:gui/page_list"
+        };
+        if let Some(pr) = self.gui.atlas.sprites.get(page_overlay).copied() {
+            batch.rect_uv(rect[0], rect[1], rect[2], rect[3], pr, u32::MAX);
+        }
 
+        let left_x = rect[0] + 16.0 * s;
+        let right_x = rect[0] + 151.0 * s;
+        let page_y = rect[1] + 19.0 * s;
+        let page_w = 134.0 * s;
+        let page_h = 164.0 * s;
+        let ink = rgba(58, 40, 24, 255);
+        let ink_muted = rgba(108, 82, 54, 255);
+
+        // Top-right subtle Mod-Only filter toggle + Close [X]
+        let close_rect = [rect[0] + rect[2] - 18.0 * s, rect[1] + 6.0 * s, 12.0 * s, 12.0 * s];
+        let close_hov = super::builtin_curios::point_in_rect(cx, cy, close_rect);
+        batch.fill(
+            &self.gui.atlas,
+            close_rect[0],
+            close_rect[1],
+            close_rect[2],
+            close_rect[3],
+            if close_hov { rgba(176, 56, 48, 235) } else { rgba(118, 68, 44, 210) },
+        );
+        batch.text(&self.gui.atlas, "X", close_rect[0] + 3.0 * s, close_rect[1] + 2.0 * s, rgba(255, 248, 236, 255), false);
+
+        if ui_state.selected_entry.is_none() && ui_state.selected_category != "fieldguide:intro" {
+            let filter_rect = [rect[0] + rect[2] - 78.0 * s, rect[1] + 6.0 * s, 56.0 * s, 12.0 * s];
+            let f_hov = super::builtin_curios::point_in_rect(cx, cy, filter_rect);
+            batch.fill(
+                &self.gui.atlas,
+                filter_rect[0],
+                filter_rect[1],
+                filter_rect[2],
+                filter_rect[3],
+                if ui_state.filter_mod_only {
+                    rgba(96, 146, 84, 235)
+                } else if f_hov {
+                    rgba(176, 146, 104, 225)
+                } else {
+                    rgba(148, 118, 82, 200)
+                },
+            );
+            let mod_lbl = fg_tr("gui.fieldguide.searching_mod");
+            let short_lbl: String = mod_lbl.chars().take(8).collect();
+            batch.text(&self.gui.atlas, &short_lbl, filter_rect[0] + 3.0 * s, filter_rect[1] + 2.0 * s, rgba(255, 248, 232, 255), false);
+            if f_hov {
+                hover_tip = Some((mod_lbl, 0xFFE8_F5C8));
+            }
+        }
+
+        // 3A. ENTRY DETAILS TWO-PAGE SPREAD (`FieldGuideEntryScreen.java`)
         if let Some(ref sel_id) = ui_state.selected_entry {
-            // Interactive Entry Detail View
-            let rec = self.field_guide.records.get(sel_id);
+            let rec = self.field_guide.records.get(sel_id).cloned();
             let name = rec
+                .as_ref()
                 .and_then(|r| r.custom_name.clone())
                 .unwrap_or_else(|| field_guide_localized_name(sel_id));
-            batch.text(atlas, &name, rect[0] + 112.0, rect[1] + 28.0, rgba(38, 24, 12, 255), false);
-            let align = fg_tr(field_guide_alignment_key(sel_id));
-            let day_badge = rec
-                .map(|r| format!("{align} · D{}", (r.discovery_game_time / 24_000).max(0) + 1))
-                .unwrap_or(align);
-            batch.text(atlas, &day_badge, rect[0] + 112.0, rect[1] + 41.0, rgba(108, 76, 44, 255), false);
-            batch.fill(atlas, rect[0] + 112.0, rect[1] + 53.0, rect[2] - 122.0, 1.0, rgba(190, 168, 134, 255));
-            // `EntityAttributesRenderer` (`DefaultAttributeProvider`): live HP / ATK / ARM stats
-            let mut body_y = rect[1] + 58.0;
+            let name_trim: String = name.chars().take(20).collect();
+            let nw = HudBatch::text_width(&self.gui.atlas, &name_trim);
+            batch.text(
+                &self.gui.atlas,
+                &name_trim,
+                left_x + ((page_w - nw) * 0.5).max(2.0),
+                page_y + 6.0 * s,
+                ink,
+                false,
+            );
+
+            // Large centered creature/block preview box on Left Page
+            let preview_x = left_x + 42.0 * s;
+            let preview_y = page_y + 24.0 * s;
+            let icon_item = self.field_guide_entry_icon_item(sel_id);
+            let stack = horizon_client::items::ItemStack::new(&icon_item, 1);
+            self.draw_item(batch, &stack, preview_x + 17.0 * s, preview_y + 18.0 * s);
+
+            // Real Attribute Icons Row (`attributes/{health,armor,passive/neutral/hostile}.png`)
+            let attr_y = page_y + 92.0 * s;
+            let align_key = field_guide_alignment_key(sel_id);
+            let align_icon = match align_key {
+                "fieldguide.alignment.hostile" => "fieldguide:gui/attributes/hostile",
+                "fieldguide.alignment.neutral" => "fieldguide:gui/attributes/neutral",
+                _ => "fieldguide:gui/attributes/passive",
+            };
+            let mut ax = left_x + 10.0 * s;
+            if let Some(ar) = self.gui.atlas.sprites.get(align_icon).copied() {
+                batch.rect_uv(ax, attr_y, 9.0 * s, 9.0 * s, ar, u32::MAX);
+                ax += 12.0 * s;
+            }
+            let align_lbl = fg_tr(align_key);
+            batch.text(&self.gui.atlas, &align_lbl, ax, attr_y + 1.0 * s, ink_muted, false);
+
             if !sel_id.starts_with("block:")
                 && let Some(mt) = self.res.mob_types().get(sel_id.as_str())
             {
-                let stats = if mt.attack_damage > 0.0 {
-                    format!(
-                        "HP:{:.0} ATK:{:.0} ARM:{:.0}",
-                        mt.max_health, mt.attack_damage, mt.armor
-                    )
-                } else {
-                    format!("HP:{:.0} ARM:{:.0}", mt.max_health, mt.armor)
-                };
-                batch.text(atlas, &stats, rect[0] + 112.0, body_y, rgba(96, 56, 32, 255), false);
-                body_y += 11.0;
+                let stat_y = attr_y + 15.0 * s;
+                let mut sx = left_x + 10.0 * s;
+                if let Some(hr) = self.gui.atlas.sprites.get("fieldguide:gui/attributes/health").copied() {
+                    batch.rect_uv(sx, stat_y, 9.0 * s, 9.0 * s, hr, u32::MAX);
+                    sx += 11.0 * s;
+                }
+                let hp_txt = format!("{:.0}", mt.max_health);
+                batch.text(&self.gui.atlas, &hp_txt, sx, stat_y + 1.0 * s, ink, false);
+                sx += HudBatch::text_width(&self.gui.atlas, &hp_txt) + 10.0 * s;
+
+                if let Some(amr) = self.gui.atlas.sprites.get("fieldguide:gui/attributes/armor").copied() {
+                    batch.rect_uv(sx, stat_y, 9.0 * s, 9.0 * s, amr, u32::MAX);
+                    sx += 11.0 * s;
+                }
+                let arm_txt = format!("{:.0}", mt.armor);
+                batch.text(&self.gui.atlas, &arm_txt, sx, stat_y + 1.0 * s, ink, false);
+                if mt.attack_damage > 0.0 {
+                    let atk_txt = format!("ATK {:.0}", mt.attack_damage);
+                    batch.text(&self.gui.atlas, &atk_txt, left_x + 10.0 * s, stat_y + 13.0 * s, rgba(132, 46, 32, 255), false);
+                }
             }
+
+            // Discovery Day + Variant Switcher on bottom of Left Page
+            if let Some(ref r) = rec {
+                let day = (r.discovery_game_time / 24_000).max(0) + 1;
+                let day_txt = format!("Day {day}");
+                batch.text(&self.gui.atlas, &day_txt, left_x + 10.0 * s, page_y + 132.0 * s, ink_muted, false);
+            }
+            let var_rect = [left_x + 8.0 * s, page_y + 144.0 * s, page_w - 16.0 * s, 14.0 * s];
+            let var_hov = super::builtin_curios::point_in_rect(cx, cy, var_rect);
+            batch.fill(
+                &self.gui.atlas,
+                var_rect[0],
+                var_rect[1],
+                var_rect[2],
+                var_rect[3],
+                if var_hov { rgba(206, 186, 146, 210) } else { rgba(224, 208, 174, 180) },
+            );
+            let var_list = rec.as_ref().map(|r| r.variants.as_slice()).unwrap_or(&[]);
+            let cur_var = var_list
+                .get(ui_state.variant_idx % var_list.len().max(1))
+                .map(String::as_str)
+                .unwrap_or("default");
+            let var_lbl = format!("{}: {cur_var}", fg_tr("gui.fieldguide.variants"));
+            batch.text(&self.gui.atlas, &var_lbl.chars().take(20).collect::<String>(), var_rect[0] + 4.0 * s, var_rect[1] + 3.0 * s, ink, false);
+
+            // Right Page: Full wrapped Description + Real Loot Drop Icons
             let desc = rec
+                .as_ref()
                 .and_then(|r| r.custom_description.clone())
                 .unwrap_or_else(|| field_guide_entry_description(sel_id));
-            let max_desc_lines = if rec.is_some_and(|r| !r.drops.is_empty()) { 2 } else { 3 };
-            for (li, line) in wrap_field_guide_text(&desc, 26).iter().take(max_desc_lines).enumerate() {
-                batch.text(atlas, line, rect[0] + 112.0, body_y + li as f32 * 10.5, rgba(54, 40, 26, 255), false);
-            }
-            // `StaticLootParser` / `SyncLootPacket`: real dropped items from loot tables
-            if let Some(drops) = rec.map(|r| r.drops.as_slice()).filter(|d| !d.is_empty()) {
-                let mut names: Vec<String> = drops
-                    .iter()
-                    .take(3)
-                    .map(|id| {
-                        let k = format!("item.{}", id.replace(':', "."));
-                        let tr = horizon_client::lang::get(&k);
-                        if !tr.is_empty() && tr != k {
-                            tr
-                        } else {
-                            id.split(':').next_back().unwrap_or(id).replace('_', " ")
-                        }
-                    })
-                    .collect();
-                let joined = names.drain(..).collect::<Vec<_>>().join(", ");
-                let drops_y = (body_y + max_desc_lines as f32 * 10.5 + 2.0).min(rect[1] + rect[3] - 56.0);
+            let desc_lines = wrap_field_guide_text(&desc, 22);
+            for (li, line) in desc_lines.iter().take(9).enumerate() {
                 batch.text(
-                    atlas,
-                    &joined.chars().take(28).collect::<String>(),
-                    rect[0] + 112.0,
-                    drops_y,
-                    rgba(72, 92, 48, 255),
+                    &self.gui.atlas,
+                    line,
+                    right_x + 6.0 * s,
+                    page_y + 10.0 * s + li as f32 * 10.5 * s,
+                    ink,
                     false,
                 );
             }
-            let var_rect = [rect[0] + 112.0, rect[1] + rect[3] - 44.0, 138.0, 15.0];
-            let var_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, var_rect);
-            batch.fill(atlas, var_rect[0], var_rect[1], var_rect[2], var_rect[3], if var_hov { rgba(208, 188, 150, 255) } else { rgba(222, 206, 174, 255) });
-            let var_list = rec.map(|r| r.variants.as_slice()).unwrap_or(&[]);
-            let cur_var = var_list.get(ui_state.variant_idx % var_list.len().max(1)).map(String::as_str).unwrap_or("default");
-            let var_title = fg_tr("gui.fieldguide.variants");
-            batch.text(atlas, &format!("{var_title}: {cur_var}"), var_rect[0] + 4.0, var_rect[1] + 3.5, rgba(64, 44, 24, 255), false);
-            let back_rect = [rect[0] + 112.0, rect[1] + rect[3] - 24.0, 58.0, 16.0];
-            let back_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, back_rect);
-            batch.fill(atlas, back_rect[0], back_rect[1], back_rect[2], back_rect[3], if back_hov { rgba(176, 144, 98, 255) } else { rgba(206, 184, 148, 255) });
-            batch.text(atlas, &fg_tr("gui.fieldguide.back"), back_rect[0] + 6.0, back_rect[1] + 4.0, rgba(42, 30, 18, 255), false);
+            if let Some(drops) = rec.as_ref().map(|r| r.drops.as_slice()).filter(|d| !d.is_empty()) {
+                let drop_y = page_y + 114.0 * s;
+                batch.fill(&self.gui.atlas, right_x + 6.0 * s, drop_y - 4.0 * s, page_w - 14.0 * s, 1.0, rgba(180, 156, 122, 200));
+                for (di, did) in drops.iter().take(5).enumerate() {
+                    let dx = right_x + 8.0 * s + di as f32 * 22.0 * s;
+                    let drect = [dx, drop_y, 18.0 * s, 18.0 * s];
+                    batch.fill(&self.gui.atlas, drect[0], drect[1], drect[2], drect[3], rgba(212, 194, 158, 200));
+                    let dstack = horizon_client::items::ItemStack::new(did, 1);
+                    self.draw_item(batch, &dstack, dx + 1.0 * s, drop_y + 1.0 * s);
+                    if super::builtin_curios::point_in_rect(cx, cy, drect) {
+                        let k = format!("item.{}", did.replace(':', "."));
+                        let tr = horizon_client::lang::get(&k);
+                        let lbl = if !tr.is_empty() && tr != k { tr } else { did.split(':').next_back().unwrap_or(did).replace('_', " ") };
+                        hover_tip = Some((lbl, 0xFFFF_FFFF));
+                    }
+                }
+            }
 
-            let copy_rect = [rect[0] + 176.0, rect[1] + rect[3] - 24.0, 74.0, 16.0];
-            let copy_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, copy_rect);
-            batch.fill(atlas, copy_rect[0], copy_rect[1], copy_rect[2], copy_rect[3], if copy_hov { rgba(132, 168, 122, 255) } else { rgba(170, 194, 156, 255) });
-            batch.text(atlas, &fg_tr("gui.fieldguide.copy.tooltip"), copy_rect[0] + 5.0, copy_rect[1] + 4.0, rgba(30, 44, 24, 255), false);
-        } else if entries.is_empty() {
-            let msg = fg_tr("gui.fieldguide.no_results");
-            batch.text(atlas, &msg, rect[0] + 114.0, rect[1] + 32.0, rgba(96, 76, 54, 255), false);
-        } else {
-            let total_pages = entries.len().div_ceil(FIELD_GUIDE_ENTRIES_PER_PAGE).max(1);
-            let page = ui_state.page.min(total_pages - 1);
-            let start = page * FIELD_GUIDE_ENTRIES_PER_PAGE;
-            for (idx, eid) in entries
+            // Real Sprite Back Button & Copy Page Button (`FieldGuideEntryScreen.java`: right edge bookmarks)
+            let back_rect = [rect[0] + rect[2] - 13.0 * s, rect[1] + 26.0 * s, 24.0 * s, 24.0 * s];
+            let back_hov = super::builtin_curios::point_in_rect(cx, cy, back_rect);
+            let back_sp = if back_hov {
+                "fieldguide:gui/sprites/widget/back_button_highlighted"
+            } else {
+                "fieldguide:gui/sprites/widget/back_button"
+            };
+            if let Some(br) = self.gui.atlas.sprites.get(back_sp).copied() {
+                batch.rect_uv(back_rect[0], back_rect[1], back_rect[2], back_rect[3], br, u32::MAX);
+            } else {
+                batch.fill(&self.gui.atlas, back_rect[0], back_rect[1], back_rect[2], back_rect[3], rgba(176, 144, 98, 255));
+                batch.text(&self.gui.atlas, "<", back_rect[0] + 8.0 * s, back_rect[1] + 7.0 * s, ink, false);
+            }
+            if back_hov {
+                hover_tip = Some((fg_tr("gui.fieldguide.back"), 0xFFFF_F2D0));
+            }
+
+            let copy_rect = [rect[0] + rect[2] - 13.0 * s, rect[1] + 54.0 * s, 24.0 * s, 24.0 * s];
+            let copy_hov = super::builtin_curios::point_in_rect(cx, cy, copy_rect);
+            let copy_sp = if copy_hov {
+                "fieldguide:gui/sprites/widget/copy_button_highlighted"
+            } else {
+                "fieldguide:gui/sprites/widget/copy_button"
+            };
+            if let Some(cr) = self.gui.atlas.sprites.get(copy_sp).copied() {
+                batch.rect_uv(copy_rect[0], copy_rect[1], copy_rect[2], copy_rect[3], cr, u32::MAX);
+            } else {
+                batch.fill(&self.gui.atlas, copy_rect[0], copy_rect[1], copy_rect[2], copy_rect[3], rgba(146, 178, 134, 255));
+                batch.text(&self.gui.atlas, "+", copy_rect[0] + 8.0 * s, copy_rect[1] + 7.0 * s, ink, false);
+            }
+            if copy_hov {
+                hover_tip = Some((fg_tr("gui.fieldguide.copy.tooltip"), 0xFFC8_F5C8));
+            }
+        }
+        // 3B. JOURNAL INTRO SPREAD (`FieldGuideJournalScreen.java`)
+        else if ui_state.selected_category == "fieldguide:intro" {
+            let title = fg_tr("title.fieldguide.field_guide");
+            let tw = HudBatch::text_width(&self.gui.atlas, &title);
+            batch.text(&self.gui.atlas, &title, left_x + ((page_w - tw) * 0.5).max(4.0), page_y + 10.0 * s, ink, false);
+
+            // Real Discovery Progress Bar across all categories
+            let total_known = self.res.mob_types().len().saturating_sub(2) + FG_DEFAULT_PLANTS.len();
+            let unlocked_n = self.field_guide.unlocked_entries.len();
+            let frac = if total_known > 0 {
+                (unlocked_n as f32 / total_known as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let bar_x = left_x + 18.0 * s;
+            let bar_y = page_y + 34.0 * s;
+            let bar_w = 96.0 * s;
+            let bar_h = 8.0 * s;
+            if let Some(bg_r) = self.gui.atlas.sprites.get("fieldguide:gui/sprites/widget/grid_bar_bg").copied() {
+                batch.rect_uv(bar_x, bar_y, bar_w, bar_h, bg_r, u32::MAX);
+            } else {
+                batch.fill(&self.gui.atlas, bar_x, bar_y, bar_w, bar_h, rgba(160, 136, 104, 255));
+            }
+            if frac > 0.0 {
+                if let Some(fl_r) = self.gui.atlas.sprites.get("fieldguide:gui/sprites/widget/grid_bar_fill").copied() {
+                    let sub = fg_sub_uv(fl_r, 0.0, 0.0, 32.0 * frac, 5.0, 32.0, 5.0);
+                    batch.rect_uv(bar_x, bar_y, bar_w * frac, bar_h, sub, u32::MAX);
+                } else {
+                    batch.fill(&self.gui.atlas, bar_x, bar_y, bar_w * frac, bar_h, rgba(82, 168, 92, 255));
+                }
+            }
+            let prog_txt = format!("{unlocked_n} / {total_known}");
+            let pw = HudBatch::text_width(&self.gui.atlas, &prog_txt);
+            batch.text(&self.gui.atlas, &prog_txt, left_x + ((page_w - pw) * 0.5).max(4.0), bar_y + 12.0 * s, ink_muted, false);
+
+            // Category summary rows on Left Page
+            for (ci, &(cid, ckey, icon_sp)) in FG_CATS.iter().skip(1).enumerate() {
+                let ry = page_y + 66.0 * s + ci as f32 * 22.0 * s;
+                let cat_all = self.collect_field_guide_catalog(cid, false);
+                let cat_un = cat_all.iter().filter(|(_, u)| *u).count();
+                if let Some(ir) = self.gui.atlas.sprites.get(icon_sp).copied() {
+                    batch.rect_uv(left_x + 10.0 * s, ry, 14.0 * s, 14.0 * s, ir, u32::MAX);
+                }
+                let clbl = fg_tr(ckey);
+                batch.text(&self.gui.atlas, &clbl, left_x + 28.0 * s, ry + 3.0 * s, ink, false);
+                let cnt = format!("{cat_un}/{}", cat_all.len());
+                let cw = HudBatch::text_width(&self.gui.atlas, &cnt);
+                batch.text(&self.gui.atlas, &cnt, left_x + page_w - cw - 8.0 * s, ry + 3.0 * s, ink_muted, false);
+            }
+
+            // Right Page: Recent Discoveries or Scan Hint
+            let rec_hdr = fg_tr("gui.fieldguide.journal.title");
+            let rhw = HudBatch::text_width(&self.gui.atlas, &rec_hdr);
+            batch.text(&self.gui.atlas, &rec_hdr, right_x + ((page_w - rhw) * 0.5).max(4.0), page_y + 10.0 * s, ink, false);
+
+            let mut recent: Vec<String> = self.field_guide.unlocked_entries.iter().cloned().collect();
+            recent.sort_unstable();
+            if recent.is_empty() {
+                let hint = fg_tr("gui.fieldguide.no_results");
+                for (li, line) in wrap_field_guide_text(&hint, 21).iter().take(6).enumerate() {
+                    batch.text(&self.gui.atlas, line, right_x + 8.0 * s, page_y + 34.0 * s + li as f32 * 11.0 * s, ink_muted, false);
+                }
+            } else {
+                let cell = 40.0 * s;
+                let gap = 1.0 * s;
+                let gx0 = right_x + 5.0 * s;
+                let gy0 = page_y + 26.0 * s;
+                for (idx, eid) in recent.iter().take(FG_GRID_PER_PAGE).enumerate() {
+                    let col = idx % 3;
+                    let row = idx / 3;
+                    let cx0 = gx0 + col as f32 * (cell + gap);
+                    let cy0 = gy0 + row as f32 * (cell + gap);
+                    let crect = [cx0, cy0, cell, cell];
+                    let hov = super::builtin_curios::point_in_rect(cx, cy, crect);
+                    if let Some(bg) = self.gui.atlas.sprites.get("fieldguide:gui/list_entry_background").copied() {
+                        let sub = fg_sub_uv(bg, 0.0, if hov { 40.0 } else { 0.0 }, 40.0, 40.0, 40.0, 80.0);
+                        batch.rect_uv(cx0, cy0, cell, cell, sub, u32::MAX);
+                    }
+                    let icon_item = self.field_guide_entry_icon_item(eid);
+                    let st = horizon_client::items::ItemStack::new(&icon_item, 1);
+                    self.draw_item(batch, &st, cx0 + (cell - 16.0) * 0.5, cy0 + (cell - 16.0) * 0.5);
+                    if !self.field_guide.seen_entries.contains(eid)
+                        && let Some(nr) = self.gui.atlas.sprites.get("fieldguide:gui/list_entry_new").copied()
+                    {
+                        batch.rect_uv(cx0, cy0, cell, cell, nr, u32::MAX);
+                    }
+                    if hov {
+                        hover_tip = Some((field_guide_localized_name(eid), 0xFFFF_F2D0));
+                    }
+                }
+            }
+        }
+        // 3C. TWO-PAGE 3x3 CATEGORY GRID (`FieldGuideCategoryScreen.java`: 9 left + 9 right = 18/spread)
+        else {
+            let entries = self.collect_field_guide_catalog(&ui_state.selected_category, ui_state.filter_mod_only);
+            let total_spreads = entries.len().div_ceil(FG_GRID_PER_SPREAD).max(1);
+            let spread = ui_state.page.min(total_spreads - 1);
+            let start = spread * FG_GRID_PER_SPREAD;
+
+            let cat_key = FG_CATS
+                .iter()
+                .find(|(id, _, _)| *id == ui_state.selected_category)
+                .map(|(_, k, _)| *k)
+                .unwrap_or("title.fieldguide.field_guide");
+            let cat_title = fg_tr(cat_key);
+            let ctw = HudBatch::text_width(&self.gui.atlas, &cat_title);
+            batch.text(&self.gui.atlas, &cat_title, left_x + ((page_w - ctw) * 0.5).max(4.0), page_y + 4.0 * s, ink, false);
+
+            let cell = 40.0 * s;
+            let gap = 1.0 * s;
+            for (slot_i, (eid, unlocked)) in entries
                 .iter()
                 .skip(start)
-                .take(FIELD_GUIDE_ENTRIES_PER_PAGE)
+                .take(FG_GRID_PER_SPREAD)
                 .enumerate()
             {
-                let row_rect = [rect[0] + 110.0, rect[1] + 26.0 + idx as f32 * 15.0, rect[2] - 118.0, 13.0];
-                let hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row_rect);
-                if hov {
-                    batch.fill(atlas, row_rect[0], row_rect[1], row_rect[2], row_rect[3], rgba(218, 198, 162, 255));
+                let on_right = slot_i >= FG_GRID_PER_PAGE;
+                let local_i = slot_i % FG_GRID_PER_PAGE;
+                let col = local_i % 3;
+                let row = local_i / 3;
+                let base_x = if on_right { right_x + 5.0 * s } else { left_x + 5.0 * s };
+                let base_y = page_y + 18.0 * s;
+                let cx0 = base_x + col as f32 * (cell + gap);
+                let cy0 = base_y + row as f32 * (cell + gap);
+                let crect = [cx0, cy0, cell, cell];
+                let hov = super::builtin_curios::point_in_rect(cx, cy, crect);
+
+                if let Some(bg) = self.gui.atlas.sprites.get("fieldguide:gui/list_entry_background").copied() {
+                    let sub = fg_sub_uv(bg, 0.0, if hov { 40.0 } else { 0.0 }, 40.0, 40.0, 40.0, 80.0);
+                    let tint = if *unlocked { u32::MAX } else { rgba(176, 166, 148, 220) };
+                    batch.rect_uv(cx0, cy0, cell, cell, sub, tint);
+                } else {
+                    batch.fill(&self.gui.atlas, cx0, cy0, cell, cell, if hov { rgba(212, 192, 156, 230) } else { rgba(226, 210, 178, 210) });
                 }
-                let seen = self.field_guide.seen_entries.contains(eid);
-                let label = field_guide_localized_name(eid);
-                let marker = if seen { "• " } else { "★ " };
-                batch.text(atlas, &format!("{marker}{label}"), row_rect[0] + 3.0, row_rect[1] + 2.5, rgba(42, 30, 18, 255), false);
+
+                if *unlocked {
+                    let icon_item = self.field_guide_entry_icon_item(eid);
+                    let st = horizon_client::items::ItemStack::new(&icon_item, 1);
+                    self.draw_item(batch, &st, cx0 + (cell - 16.0) * 0.5, cy0 + (cell - 16.0) * 0.5);
+                    if !self.field_guide.seen_entries.contains(eid)
+                        && let Some(nr) = self.gui.atlas.sprites.get("fieldguide:gui/list_entry_new").copied()
+                    {
+                        batch.rect_uv(cx0, cy0, cell, cell, nr, u32::MAX);
+                    }
+                    if hov {
+                        hover_tip = Some((field_guide_localized_name(eid), 0xFFFF_F2D0));
+                    }
+                } else {
+                    let q = "???";
+                    let qw = HudBatch::text_width(&self.gui.atlas, q);
+                    batch.text(&self.gui.atlas, q, cx0 + (cell - qw) * 0.5, cy0 + (cell - 8.0) * 0.5, rgba(118, 96, 70, 210), false);
+                    if hov {
+                        hover_tip = Some((fg_tr("fieldguide.undiscovered"), 0xFFCC_BBAA));
+                    }
+                }
             }
-            if total_pages > 1 {
-                let prev_rect = [rect[0] + 112.0, rect[1] + rect[3] - 20.0, 23.0, 13.0];
-                let next_rect = [rect[0] + rect[2] - 32.0, rect[1] + rect[3] - 20.0, 23.0, 13.0];
-                let prev_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, prev_rect);
-                let next_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, next_rect);
-                if page > 0 {
+
+            // Authentic Page Turn Sprite Buttons (`FieldGuideCategoryScreen.java:184-200`)
+            if total_spreads > 1 {
+                let prev_rect = [rect[0] + 15.0 * s, page_y + page_h - 15.0 * s, 16.0 * s, 16.0 * s];
+                let next_rect = [rect[0] + rect[2] - 30.0 * s, page_y + page_h - 15.0 * s, 16.0 * s, 16.0 * s];
+                let prev_hov = super::builtin_curios::point_in_rect(cx, cy, prev_rect);
+                let next_hov = super::builtin_curios::point_in_rect(cx, cy, next_rect);
+                if spread > 0 {
                     let sp = if prev_hov {
-                        "fieldguide:widget/page_prev_highlighted"
+                        "fieldguide:gui/sprites/widget/page_prev_highlighted"
                     } else {
-                        "fieldguide:widget/page_prev"
+                        "fieldguide:gui/sprites/widget/page_prev"
                     };
-                    if let Some(r) = atlas.sprites.get(sp).copied() {
+                    if let Some(r) = self.gui.atlas.sprites.get(sp).copied() {
                         batch.rect_uv(prev_rect[0], prev_rect[1], prev_rect[2], prev_rect[3], r, u32::MAX);
                     } else {
-                        batch.fill(atlas, prev_rect[0], prev_rect[1], prev_rect[2], prev_rect[3], rgba(196, 174, 138, 255));
-                        batch.text(atlas, "<", prev_rect[0] + 8.0, prev_rect[1] + 2.5, rgba(42, 30, 18, 255), false);
+                        batch.text(&self.gui.atlas, "<", prev_rect[0] + 4.0 * s, prev_rect[1] + 4.0 * s, ink, false);
                     }
                 }
-                if page + 1 < total_pages {
+                if spread + 1 < total_spreads {
                     let sp = if next_hov {
-                        "fieldguide:widget/page_next_highlighted"
+                        "fieldguide:gui/sprites/widget/page_next_highlighted"
                     } else {
-                        "fieldguide:widget/page_next"
+                        "fieldguide:gui/sprites/widget/page_next"
                     };
-                    if let Some(r) = atlas.sprites.get(sp).copied() {
+                    if let Some(r) = self.gui.atlas.sprites.get(sp).copied() {
                         batch.rect_uv(next_rect[0], next_rect[1], next_rect[2], next_rect[3], r, u32::MAX);
                     } else {
-                        batch.fill(atlas, next_rect[0], next_rect[1], next_rect[2], next_rect[3], rgba(196, 174, 138, 255));
-                        batch.text(atlas, ">", next_rect[0] + 8.0, next_rect[1] + 2.5, rgba(42, 30, 18, 255), false);
+                        batch.text(&self.gui.atlas, ">", next_rect[0] + 4.0 * s, next_rect[1] + 4.0 * s, ink, false);
                     }
                 }
-                let pg_txt = format!("{}/{total_pages}", page + 1);
-                let pw = HudBatch::text_width(atlas, &pg_txt);
-                batch.text(
-                    atlas,
-                    &pg_txt,
-                    rect[0] + 110.0 + ((rect[2] - 118.0 - pw) * 0.5).floor(),
-                    rect[1] + rect[3] - 17.5,
-                    rgba(92, 72, 48, 255),
-                    false,
-                );
+                let pg_txt = format!("{}/{total_spreads}", spread + 1);
+                let pw = HudBatch::text_width(&self.gui.atlas, &pg_txt);
+                batch.text(&self.gui.atlas, &pg_txt, right_x + ((page_w - pw) * 0.5), page_y + page_h - 11.0 * s, ink_muted, false);
             }
+        }
+
+        if let Some((tip, col)) = hover_tip {
+            self.draw_tooltip_lines(batch, &[(horizon_client::text::Text::literal(tip), col)], cx, cy);
         }
     }
 
     pub(crate) fn try_click_field_guide(&mut self, batch: &HudBatch) -> bool {
-        let Some(rect) = self.field_guide_ui_rect(batch) else {
+        let Some((rect, s)) = self.field_guide_ui_layout(batch) else {
             return false;
         };
-        let close_rect = [rect[0] + rect[2] - 18.0, rect[1] + 5.0, 13.0, 13.0];
-        if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, close_rect)
-            || !super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, rect)
-        {
-            self.apply_field_guide_action(FieldGuideAction::UpdateJournalPacket);
-            return true;
-        }
-        let cats = [
-            "fieldguide:intro",
-            "fieldguide:animals",
-            "fieldguide:monsters",
-            "fieldguide:plants",
-            "fieldguide:bosses",
-        ];
-        for (i, cid) in cats.iter().enumerate() {
-            let crect = [rect[0] + 10.0, rect[1] + 26.0 + i as f32 * 22.0, 86.0, 18.0];
-            if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, crect) {
+        let (cx, cy) = self.cursor;
+
+        // 1. Left-edge Category Tabs
+        let tab_x = rect[0] - 12.0 * s;
+        let tab_w = 24.0 * s;
+        let tab_h = 24.0 * s;
+        for (i, &(cid, _, _)) in FG_CATS.iter().enumerate() {
+            let trect = [tab_x, rect[1] + (32.0 + i as f32 * 23.0) * s, tab_w, tab_h];
+            if super::builtin_curios::point_in_rect(cx, cy, trect) {
                 self.apply_field_guide_action(FieldGuideAction::SyncCategoriesPacket { category: cid });
                 return true;
             }
         }
-        let filter_rect = [rect[0] + rect[2] - 96.0, rect[1] + 5.0, 50.0, 13.0];
-        if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, filter_rect) {
-            if let Some(ui) = self.field_guide.book_ui.as_mut() {
-                ui.filter_mod_only = !ui.filter_mod_only;
-                ui.selected_entry = None;
-                ui.page = 0;
-            }
-            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.55, 1.1);
-            return true;
-        }
+
         let Some(ui_state) = self.field_guide.book_ui.clone() else {
             return true;
         };
+
+        // Right-edge Back & Copy buttons when in Entry Detail View
         if ui_state.selected_entry.is_some() {
-            let var_rect = [rect[0] + 112.0, rect[1] + rect[3] - 44.0, 138.0, 15.0];
-            if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, var_rect) {
-                if let Some(ui) = self.field_guide.book_ui.as_mut() {
-                    ui.variant_idx = ui.variant_idx.wrapping_add(1);
-                }
-                self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 1.2);
-                return true;
-            }
-            let back_rect = [rect[0] + 112.0, rect[1] + rect[3] - 24.0, 58.0, 16.0];
-            if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, back_rect) {
+            let back_rect = [rect[0] + rect[2] - 13.0 * s, rect[1] + 26.0 * s, 24.0 * s, 24.0 * s];
+            if super::builtin_curios::point_in_rect(cx, cy, back_rect) {
                 if let Some(ui) = self.field_guide.book_ui.as_mut() {
                     ui.selected_entry = None;
                 }
                 self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 0.95);
                 return true;
             }
-            let copy_rect = [rect[0] + 176.0, rect[1] + rect[3] - 24.0, 74.0, 16.0];
-            if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, copy_rect) {
+            let copy_rect = [rect[0] + rect[2] - 13.0 * s, rect[1] + 54.0 * s, 24.0 * s, 24.0 * s];
+            if super::builtin_curios::point_in_rect(cx, cy, copy_rect) {
                 let has_paper = self.creative
                     || self.inventory.iter().any(|s| s.as_ref().is_some_and(|st| &*st.item == "minecraft:paper"));
                 if has_paper {
@@ -1154,52 +1523,121 @@ impl Game<'_> {
                 }
                 return true;
             }
+        }
+
+        // Close button or click outside book bounds
+        let close_rect = [rect[0] + rect[2] - 18.0 * s, rect[1] + 6.0 * s, 12.0 * s, 12.0 * s];
+        if super::builtin_curios::point_in_rect(cx, cy, close_rect)
+            || !super::builtin_curios::point_in_rect(cx, cy, rect)
+        {
+            self.apply_field_guide_action(FieldGuideAction::UpdateJournalPacket);
             return true;
         }
-        let mut entries: Vec<String> = self
-            .field_guide
-            .unlocked_entries
-            .iter()
-            .filter(|eid| {
-                (ui_state.selected_category == "fieldguide:intro"
-                    || classify_field_guide_entry(eid) == ui_state.selected_category)
-                    && (!ui_state.filter_mod_only
-                        || !eid.trim_start_matches("block:").starts_with("minecraft:"))
-            })
-            .cloned()
-            .collect();
-        entries.sort_unstable();
-        let total_pages = entries.len().div_ceil(FIELD_GUIDE_ENTRIES_PER_PAGE).max(1);
-        let page = ui_state.page.min(total_pages - 1);
-        if total_pages > 1 {
-            let prev_rect = [rect[0] + 112.0, rect[1] + rect[3] - 20.0, 23.0, 13.0];
-            let next_rect = [rect[0] + rect[2] - 32.0, rect[1] + rect[3] - 20.0, 23.0, 13.0];
-            if page > 0 && super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, prev_rect) {
+
+        let left_x = rect[0] + 16.0 * s;
+        let right_x = rect[0] + 151.0 * s;
+        let page_y = rect[1] + 19.0 * s;
+        let page_w = 134.0 * s;
+        let page_h = 164.0 * s;
+
+        if ui_state.selected_entry.is_some() {
+            let var_rect = [left_x + 8.0 * s, page_y + 144.0 * s, page_w - 16.0 * s, 14.0 * s];
+            if super::builtin_curios::point_in_rect(cx, cy, var_rect) {
                 if let Some(ui) = self.field_guide.book_ui.as_mut() {
-                    ui.page = page.saturating_sub(1);
+                    ui.variant_idx = ui.variant_idx.wrapping_add(1);
+                }
+                self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 1.2);
+                return true;
+            }
+            return true;
+        }
+
+        if ui_state.selected_category == "fieldguide:intro" {
+            // Clicking category rows on Left Page opens that category
+            for (ci, &(cid, _, _)) in FG_CATS.iter().skip(1).enumerate() {
+                let ry = page_y + 66.0 * s + ci as f32 * 22.0 * s;
+                if super::builtin_curios::point_in_rect(cx, cy, [left_x + 8.0 * s, ry, page_w - 16.0 * s, 18.0 * s]) {
+                    self.apply_field_guide_action(FieldGuideAction::SyncCategoriesPacket { category: cid });
+                    return true;
+                }
+            }
+            // Clicking recent discovery cards on Right Page opens details
+            let mut recent: Vec<String> = self.field_guide.unlocked_entries.iter().cloned().collect();
+            recent.sort_unstable();
+            let cell = 40.0 * s;
+            let gap = 1.0 * s;
+            let gx0 = right_x + 5.0 * s;
+            let gy0 = page_y + 26.0 * s;
+            for (idx, eid) in recent.into_iter().take(FG_GRID_PER_PAGE).enumerate() {
+                let cx0 = gx0 + (idx % 3) as f32 * (cell + gap);
+                let cy0 = gy0 + (idx / 3) as f32 * (cell + gap);
+                if super::builtin_curios::point_in_rect(cx, cy, [cx0, cy0, cell, cell]) {
+                    self.apply_field_guide_action(FieldGuideAction::MarkSeenPacket { entry_id: eid.clone() });
+                    self.apply_field_guide_action(FieldGuideAction::SyncLootPacket { entry_id: eid.clone() });
+                    if let Some(ui) = self.field_guide.book_ui.as_mut() {
+                        ui.selected_entry = Some(eid);
+                        ui.variant_idx = 0;
+                    }
+                    self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.65, 1.05);
+                    return true;
+                }
+            }
+            return true;
+        }
+
+        // Mod-only filter button
+        let filter_rect = [rect[0] + rect[2] - 78.0 * s, rect[1] + 6.0 * s, 56.0 * s, 12.0 * s];
+        if super::builtin_curios::point_in_rect(cx, cy, filter_rect) {
+            if let Some(ui) = self.field_guide.book_ui.as_mut() {
+                ui.filter_mod_only = !ui.filter_mod_only;
+                ui.selected_entry = None;
+                ui.page = 0;
+            }
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.55, 1.1);
+            return true;
+        }
+
+        let entries = self.collect_field_guide_catalog(&ui_state.selected_category, ui_state.filter_mod_only);
+        let total_spreads = entries.len().div_ceil(FG_GRID_PER_SPREAD).max(1);
+        let spread = ui_state.page.min(total_spreads - 1);
+        if total_spreads > 1 {
+            let prev_rect = [rect[0] + 15.0 * s, page_y + page_h - 15.0 * s, 16.0 * s, 16.0 * s];
+            let next_rect = [rect[0] + rect[2] - 30.0 * s, page_y + page_h - 15.0 * s, 16.0 * s, 16.0 * s];
+            if spread > 0 && super::builtin_curios::point_in_rect(cx, cy, prev_rect) {
+                if let Some(ui) = self.field_guide.book_ui.as_mut() {
+                    ui.page = spread.saturating_sub(1);
                 }
                 self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.65, 0.95);
                 return true;
             }
-            if page + 1 < total_pages
-                && super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, next_rect)
-            {
+            if spread + 1 < total_spreads && super::builtin_curios::point_in_rect(cx, cy, next_rect) {
                 if let Some(ui) = self.field_guide.book_ui.as_mut() {
-                    ui.page = (page + 1).min(total_pages - 1);
+                    ui.page = (spread + 1).min(total_spreads - 1);
                 }
                 self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.65, 1.05);
                 return true;
             }
         }
-        let start = page * FIELD_GUIDE_ENTRIES_PER_PAGE;
-        for (idx, eid) in entries
+
+        let start = spread * FG_GRID_PER_SPREAD;
+        let cell = 40.0 * s;
+        let gap = 1.0 * s;
+        for (slot_i, (eid, unlocked)) in entries
             .into_iter()
             .skip(start)
-            .take(FIELD_GUIDE_ENTRIES_PER_PAGE)
+            .take(FG_GRID_PER_SPREAD)
             .enumerate()
         {
-            let row_rect = [rect[0] + 110.0, rect[1] + 26.0 + idx as f32 * 15.0, rect[2] - 118.0, 13.0];
-            if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row_rect) {
+            if !unlocked {
+                continue;
+            }
+            let on_right = slot_i >= FG_GRID_PER_PAGE;
+            let local_i = slot_i % FG_GRID_PER_PAGE;
+            let base_x = if on_right { right_x + 5.0 * s } else { left_x + 5.0 * s };
+            let base_y = page_y + 18.0 * s;
+            let cx0 = base_x + (local_i % 3) as f32 * (cell + gap);
+            let cy0 = base_y + (local_i / 3) as f32 * (cell + gap);
+            if super::builtin_curios::point_in_rect(cx, cy, [cx0, cy0, cell, cell]) {
                 self.apply_field_guide_action(FieldGuideAction::MarkSeenPacket { entry_id: eid.clone() });
                 self.apply_field_guide_action(FieldGuideAction::SyncLootPacket { entry_id: eid.clone() });
                 if let Some(ui) = self.field_guide.book_ui.as_mut() {

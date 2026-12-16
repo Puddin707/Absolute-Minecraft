@@ -639,23 +639,45 @@ impl Game<'_> {
 
     pub(crate) fn open_relic_ui(&mut self, item_id: &str) {
         self.ensure_relic_progress(item_id);
+        self.field_guide.book_ui = None;
         self.relics.ui.open_item = Some(item_id.to_owned());
         self.relics.ui.research = None;
         self.relics.ui.ability_page = 0;
         self.relics.ui.selected_ability = relic_abilities(item_id).first().map(|s| (*s).to_owned());
     }
 
-    fn relic_ui_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
+    fn relic_ui_layout(&self, batch: &HudBatch) -> Option<([f32; 4], f32)> {
         self.relics.ui.open_item.as_ref()?;
-        let w = 268.0f32.min(batch.width - 16.0);
-        let h = 208.0f32.min(batch.height - 16.0);
-        let x = ((batch.width - w) * 0.5).max(8.0);
-        let y = ((batch.height - h) * 0.5).max(8.0);
-        Some([x, y, w, h])
+        let s = ((batch.width - 16.0) / 418.0)
+            .min((batch.height - 16.0) / 256.0)
+            .clamp(0.55, 1.0);
+        let w = (418.0 * s).floor();
+        let h = (256.0 * s).floor();
+        let x = ((batch.width - w) * 0.5).floor();
+        let y = ((batch.height - h) * 0.5).floor();
+        Some(([x, y, w, h], s))
+    }
+
+    fn collect_owned_relics(&self, active_id: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut push_unique = |id: &str| {
+            if is_relic_item(id) && !out.iter().any(|x: &String| x == id) {
+                out.push(id.to_owned());
+            }
+        };
+        push_unique(active_id);
+        for st in self.curios.slots.iter().flatten() {
+            push_unique(&st.item);
+        }
+        for st in self.inventory.iter().flatten() {
+            push_unique(&st.item);
+        }
+        out.truncate(10);
+        out
     }
 
     pub(crate) fn draw_relic_ui(&mut self, batch: &mut HudBatch) {
-        let Some(rect) = self.relic_ui_rect(batch) else {
+        let Some((rect, s)) = self.relic_ui_layout(batch) else {
             return;
         };
         let Some(item_id) = self.relics.ui.open_item.clone() else {
@@ -663,123 +685,385 @@ impl Game<'_> {
         };
         self.ensure_relic_progress(&item_id);
         let (cx, cy) = self.cursor;
+        let x = rect[0];
+        let y = rect[1];
+        let mut hover_tip: Option<(String, u32)> = None;
 
-        // Backdrop & golden frame
-        batch.fill(
-            &self.gui.atlas,
-            rect[0],
-            rect[1],
-            rect[2],
-            rect[3],
-            rgba(16, 14, 24, 246),
-        );
-        let gold = rgba(212, 175, 55, 255);
-        batch.fill(&self.gui.atlas, rect[0], rect[1], rect[2], 1.5, gold);
-        batch.fill(
-            &self.gui.atlas,
-            rect[0],
-            rect[1] + rect[3] - 1.5,
-            rect[2],
-            1.5,
-            gold,
-        );
-        batch.fill(&self.gui.atlas, rect[0], rect[1], 1.5, rect[3], gold);
-        batch.fill(
-            &self.gui.atlas,
-            rect[0] + rect[2] - 1.5,
-            rect[1],
-            1.5,
-            rect[3],
-            gold,
-        );
+        // Dim overlay + Authentic Relics Cosmic Space Backdrop (`DescriptionTextures.SPACE_BACKGROUND`)
+        batch.fill(&self.gui.atlas, 0.0, 0.0, batch.width, batch.height, rgba(0, 0, 0, 145));
+        if let Some(bg) = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/general/background")
+            .copied()
+        {
+            batch.rect_uv(x, y, rect[2], rect[3], bg, u32::MAX);
+        } else {
+            batch.fill(&self.gui.atlas, x, y, rect[2], rect[3], rgba(16, 12, 28, 248));
+            let gold = rgba(212, 175, 55, 255);
+            batch.fill(&self.gui.atlas, x, y, rect[2], 1.5, gold);
+            batch.fill(&self.gui.atlas, x, y + rect[3] - 1.5, rect[2], 1.5, gold);
+            batch.fill(&self.gui.atlas, x, y, 1.5, rect[3], gold);
+            batch.fill(&self.gui.atlas, x + rect[2] - 1.5, y, 1.5, rect[3], gold);
+        }
 
-        // Close button (registered via ui::button for controller navigation)
-        let close_x = rect[0] + rect[2] - 20.0;
-        let close_y = rect[1] + 5.0;
+        // Close [X] button (registered via ui::button for controller navigation)
+        let close_x = x + rect[2] - 24.0 * s;
+        let close_y = y + 10.0 * s;
+        let close_sz = 15.0 * s;
         let close_lbl = lang::get("tooltip.relics.close");
+        let close_txt = if close_lbl == "tooltip.relics.close" || close_lbl.is_empty() {
+            "X".to_owned()
+        } else {
+            close_lbl
+        };
         ui::button(
             batch,
             &self.gui.atlas,
             close_x,
             close_y,
-            15.0,
-            15.0,
-            &Text::literal(close_lbl),
+            close_sz,
+            close_sz,
+            &Text::literal(close_txt),
             true,
-            hit(cx, cy, close_x, close_y, 15.0, 15.0),
+            hit(cx, cy, close_x, close_y, close_sz, close_sz),
         );
 
         let short = relic_short_id(&item_id);
+        let parchment_ink = rgba(68, 46, 26, 255);
+        let parchment_muted = rgba(108, 76, 44, 255);
 
-        // Star Constellation Research mini-game
+        // === CONSTELLATION RESEARCH SCREEN (`AbilityResearchScreen.java`) ===
         if let Some(res) = self.relics.ui.research.clone() {
+            let board_x = x + 86.0 * s;
+            let board_y = y + 26.0 * s;
+            let board_w = 246.0 * s;
+            let board_h = 176.0 * s;
+            if let Some(rb) = self
+                .gui
+                .atlas
+                .sprites
+                .get("relics:gui/description/research/research_background")
+                .copied()
+            {
+                batch.rect_uv(board_x, board_y, board_w, board_h, rb, u32::MAX);
+            } else {
+                batch.fill(&self.gui.atlas, board_x, board_y, board_w, board_h, rgba(24, 20, 40, 245));
+            }
+
             let header = ability_title(relic_short_id(&res.item_id), &res.ability_id);
+            let hw = HudBatch::text_width(&self.gui.atlas, &header);
             batch.text(
                 &self.gui.atlas,
                 &header,
-                rect[0] + 10.0,
-                rect[1] + 8.0,
-                rgba(255, 215, 90, 255),
-                false,
+                board_x + ((board_w - hw) * 0.5).max(8.0),
+                y + 12.0 * s,
+                rgba(255, 224, 118, 255),
+                true,
             );
 
-            let hint = lang::get("tooltip.relics.research.hint");
-            batch.text(
-                &self.gui.atlas,
-                &hint,
-                rect[0] + 10.0,
-                rect[1] + 22.0,
-                rgba(185, 205, 230, 255),
-                false,
-            );
+            // Map constellation coordinates cleanly inside `research_background` (`246x176`)
+            let map_star = |p: [f32; 2]| -> [f32; 2] {
+                let nx = ((p[0] - 20.0) / 228.0).clamp(0.08, 0.92);
+                let ny = ((p[1] - 34.0) / 154.0).clamp(0.12, 0.88);
+                [board_x + nx * board_w, board_y + ny * board_h]
+            };
 
+            // Constellation links
             for &(ia, ib) in &res.links {
-                let (Some(&a), Some(&b)) = (res.stars.get(ia), res.stars.get(ib)) else {
+                let (Some(&a_raw), Some(&b_raw)) = (res.stars.get(ia), res.stars.get(ib)) else {
                     continue;
                 };
+                let a = map_star(a_raw);
+                let b = map_star(b_raw);
                 let lit = ia < res.next_idx && ib < res.next_idx;
                 let col = if lit {
-                    rgba(255, 218, 80, 255)
+                    rgba(255, 222, 92, 255)
                 } else {
-                    rgba(90, 100, 130, 160)
+                    rgba(128, 140, 176, 155)
                 };
-                let steps = 14;
-                for s in 0..=steps {
-                    let t = s as f32 / steps as f32;
-                    let px = rect[0] + a[0] + (b[0] - a[0]) * t;
-                    let py = rect[1] + a[1] + (b[1] - a[1]) * t;
-                    batch.fill(&self.gui.atlas, px - 1.0, py - 1.0, 2.0, 2.0, col);
+                let steps = 18;
+                for st_i in 0..=steps {
+                    let t = st_i as f32 / steps as f32;
+                    let px = a[0] + (b[0] - a[0]) * t;
+                    let py = a[1] + (b[1] - a[1]) * t;
+                    let sz = if lit { 2.5 * s } else { 1.6 * s };
+                    batch.fill(&self.gui.atlas, px - sz * 0.5, py - sz * 0.5, sz, sz, col);
                 }
             }
-            for (idx, pos) in res.stars.iter().enumerate() {
-                let sx = rect[0] + pos[0] - 10.0;
-                let sy = rect[1] + pos[1] - 10.0;
+
+            // Real Star Sprites (`relics:gui/description/research/star`)
+            let star_sz = 19.0 * s;
+            let star_sp = self
+                .gui
+                .atlas
+                .sprites
+                .get("relics:gui/description/research/star")
+                .copied();
+            for (idx, &raw_pos) in res.stars.iter().enumerate() {
+                let pos = map_star(raw_pos);
+                let sx = pos[0] - star_sz * 0.5;
+                let sy = pos[1] - star_sz * 0.5;
+                let done = idx < res.next_idx;
                 let active = idx == res.next_idx;
-                let num = format!("{}", idx + 1);
-                ui::button(
-                    batch,
-                    &self.gui.atlas,
-                    sx,
-                    sy,
-                    20.0,
-                    20.0,
-                    &Text::literal(num),
-                    active || idx < res.next_idx,
-                    hit(cx, cy, sx, sy, 20.0, 20.0),
-                );
-                if idx < res.next_idx {
-                    batch.fill(&self.gui.atlas, sx, sy, 20.0, 2.0, rgba(80, 235, 130, 255));
+                let hov = hit(cx, cy, sx, sy, star_sz, star_sz);
+                let tint = if done {
+                    rgba(110, 255, 165, 255)
                 } else if active {
-                    batch.fill(&self.gui.atlas, sx, sy, 20.0, 2.0, rgba(255, 220, 70, 255));
+                    if hov { rgba(255, 248, 170, 255) } else { rgba(255, 220, 90, 255) }
+                } else {
+                    rgba(155, 165, 195, 200)
+                };
+                if let Some(sr) = star_sp {
+                    let draw_sz = if active && hov { star_sz * 1.15 } else { star_sz };
+                    let off = (draw_sz - star_sz) * 0.5;
+                    batch.rect_uv(sx - off, sy - off, draw_sz, draw_sz, sr, tint);
+                } else {
+                    batch.fill(&self.gui.atlas, sx, sy, star_sz, star_sz, tint);
                 }
+                let num = format!("{}", idx + 1);
+                let nw = HudBatch::text_width(&self.gui.atlas, &num);
+                batch.text(
+                    &self.gui.atlas,
+                    &num,
+                    pos[0] - nw * 0.5,
+                    pos[1] - 4.0,
+                    if active || done { rgba(32, 24, 12, 255) } else { rgba(235, 240, 255, 255) },
+                    false,
+                );
             }
+
+            // Real Hint Widget (`HintWidget.java`: `hint_background` + `bulb_glowing`)
+            let hint_w = 180.0 * s;
+            let hint_h = 30.0 * s;
+            let hint_x = x + (rect[2] - hint_w) * 0.5;
+            let hint_y = y + 206.0 * s;
+            if let Some(hb) = self
+                .gui
+                .atlas
+                .sprites
+                .get("relics:gui/description/research/hint_background")
+                .copied()
+            {
+                batch.rect_uv(hint_x, hint_y, hint_w, hint_h, hb, u32::MAX);
+            }
+            if let Some(bulb) = self
+                .gui
+                .atlas
+                .sprites
+                .get("relics:gui/description/research/bulb_glowing")
+                .copied()
+            {
+                batch.rect_uv(hint_x + 8.0 * s, hint_y + 4.0 * s, 18.0 * s, 22.0 * s, bulb, u32::MAX);
+            }
+            let hint = lang::get("tooltip.relics.research.hint");
+            let prog_lbl = format!("{}/{} - {}", res.next_idx, res.stars.len(), hint);
+            batch.text(
+                &self.gui.atlas,
+                &prog_lbl.chars().take(34).collect::<String>(),
+                hint_x + 30.0 * s,
+                hint_y + 11.0 * s,
+                rgba(248, 232, 176, 255),
+                true,
+            );
             return;
         }
 
-        // Item icon + localized name
-        let stack = ItemStack::new(&item_id, 1);
-        self.draw_item(batch, &stack, rect[0] + 8.0, rect[1] + 6.0);
+        // === OWNED RELIC SWITCHER STRIP (top edge when player owns multiple relics) ===
+        let owned = self.collect_owned_relics(&item_id);
+        if owned.len() > 1 {
+            let sw_x0 = x + 59.0 * s;
+            let sw_y = y + 14.0 * s;
+            for (oi, oid) in owned.iter().enumerate() {
+                let ox = sw_x0 + oi as f32 * 22.0 * s;
+                let orect = [ox, sw_y, 20.0 * s, 20.0 * s];
+                let sel = oid == &item_id;
+                let hov = hit(cx, cy, orect[0], orect[1], orect[2], orect[3]);
+                batch.fill(
+                    &self.gui.atlas,
+                    orect[0],
+                    orect[1],
+                    orect[2],
+                    orect[3],
+                    if sel {
+                        rgba(218, 178, 66, 230)
+                    } else if hov {
+                        rgba(110, 96, 148, 210)
+                    } else {
+                        rgba(36, 30, 56, 200)
+                    },
+                );
+                let ost = ItemStack::new(oid, 1);
+                self.draw_item(batch, &ost, ox + 2.0 * s, sw_y + 2.0 * s);
+                if hov {
+                    let os = relic_short_id(oid);
+                    let ons = if oid.starts_with("artifacts:") {
+                        "artifacts"
+                    } else if oid.starts_with("ramcompat:") {
+                        "ramcompat"
+                    } else {
+                        "relics"
+                    };
+                    let ok = format!("item.{ons}.{os}");
+                    let oname = lang::get(&ok);
+                    hover_tip = Some((if oname == ok { os.to_owned() } else { oname }, 0xFFFF_E080));
+                }
+            }
+        }
 
+        // === 1. TOP PARCHMENT SCROLL (`DescriptionScreen.java:133`: x+105, y+45, 201x92) ===
+        let top_x = x + 105.0 * s;
+        let top_y = y + 45.0 * s;
+        let top_w = 201.0 * s;
+        let top_h = 92.0 * s;
+        if let Some(tb) = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/general/top_background")
+            .copied()
+        {
+            batch.rect_uv(top_x, top_y, top_w, top_h, tb, u32::MAX);
+        } else {
+            batch.fill(&self.gui.atlas, top_x, top_y, top_w, top_h, rgba(226, 206, 170, 250));
+        }
+
+        // === 2. BOTTOM PARCHMENT SCROLL (`DescriptionScreen.java:142`: x+59, y+144, 247x86) ===
+        let bot_x = x + 59.0 * s;
+        let bot_y = y + 144.0 * s;
+        let bot_w = 247.0 * s;
+        let bot_h = 86.0 * s;
+        if let Some(bb) = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/general/bottom_background")
+            .copied()
+        {
+            batch.rect_uv(bot_x, bot_y, bot_w, bot_h, bb, u32::MAX);
+        } else {
+            batch.fill(&self.gui.atlas, bot_x, bot_y, bot_w, bot_h, rgba(222, 200, 162, 250));
+        }
+
+        let prog = self
+            .relics
+            .progress
+            .get(&item_id)
+            .cloned()
+            .unwrap_or_default();
+        let max_lv = max_level_for_item(&item_id, prog.rank);
+        let lv = xp_to_level_for_item(&item_id, prog.xp, prog.rank);
+
+        // === 3. BIG RELIC CARD (`RelicDescriptionScreen.java:88`: x+59, y+43) ===
+        let card_x = x + 59.0 * s;
+        let card_y = y + 43.0 * s;
+        let card_w = 48.0 * s;
+        let card_h = 74.0 * s;
+        if let Some(cb) = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/general/backgrounds/purple")
+            .copied()
+        {
+            batch.rect_uv(card_x + 3.0 * s, card_y + 3.0 * s, card_w - 6.0 * s, card_h - 14.0 * s, cb, u32::MAX);
+        }
+        let stack = ItemStack::new(&item_id, 1);
+        self.draw_item(batch, &stack, card_x + (card_w - 16.0) * 0.5, card_y + 20.0 * s);
+        if let Some(cf) = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/general/big_card_frame_active")
+            .copied()
+        {
+            batch.rect_uv(card_x, card_y, card_w, card_h, cf, u32::MAX);
+        }
+        // 5 Real Quality Stars (`big_star_active` / `big_star_inactive`)
+        let star_on = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/general/big_star_active")
+            .copied();
+        let star_off = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/general/big_star_inactive")
+            .copied();
+        let st_sz = 7.0 * s;
+        let st_y = card_y + card_h - 12.0 * s;
+        let st_x0 = card_x + (card_w - 5.0 * (st_sz + 1.0 * s)) * 0.5;
+        for i in 0..5u8 {
+            let sx = st_x0 + i as f32 * (st_sz + 1.0 * s);
+            if let Some(sr) = if i < prog.quality { star_on } else { star_off } {
+                batch.rect_uv(sx, st_y, st_sz, st_sz, sr, u32::MAX);
+            } else {
+                batch.fill(
+                    &self.gui.atlas,
+                    sx,
+                    st_y,
+                    st_sz,
+                    st_sz,
+                    if i < prog.quality { rgba(246, 206, 62, 255) } else { rgba(92, 82, 74, 180) },
+                );
+            }
+        }
+
+        // === 4. RELIC EXPERIENCE BAR (`DescriptionScreen.java:96`: x+142, y+133, 141x26) ===
+        let exp_x = x + 142.0 * s;
+        let exp_y = y + 131.0 * s;
+        let exp_w = 141.0 * s;
+        let exp_h = 22.0 * s;
+        if let Some(eb) = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/relic/relic_experience_background")
+            .copied()
+        {
+            batch.rect_uv(exp_x, exp_y, exp_w, exp_h, eb, u32::MAX);
+        }
+        let cur_floor = xp_for_level_of_item(&item_id, lv);
+        let next_cap = xp_for_level_of_item(&item_id, (lv + 1).min(max_lv)).max(cur_floor + 1);
+        let exp_frac = if lv >= max_lv {
+            1.0
+        } else {
+            ((prog.xp.saturating_sub(cur_floor)) as f32 / (next_cap - cur_floor) as f32).clamp(0.0, 1.0)
+        };
+        if exp_frac > 0.0
+            && let Some(ef) = self
+                .gui
+                .atlas
+                .sprites
+                .get("relics:gui/description/relic/relic_experience_filler")
+                .copied()
+        {
+            let du = ef.u1 - ef.u0;
+            let cropped = horizon_client::hud::Rect {
+                u0: ef.u0,
+                v0: ef.v0,
+                u1: ef.u0 + du * exp_frac,
+                v1: ef.v1,
+                w: (ef.w as f32 * exp_frac).max(1.0) as u32,
+                h: ef.h,
+            };
+            batch.rect_uv(exp_x + 8.0 * s, exp_y + 6.0 * s, 125.0 * s * exp_frac, 9.0 * s, cropped, u32::MAX);
+        }
+        let lv_badge = format!("Lv.{lv}/{max_lv} ({} XP)", prog.xp);
+        let lbw = HudBatch::text_width(&self.gui.atlas, &lv_badge);
+        batch.text(
+            &self.gui.atlas,
+            &lv_badge,
+            exp_x + (exp_w - lbw) * 0.5,
+            exp_y + 6.5 * s,
+            rgba(255, 248, 210, 255),
+            true,
+        );
+
+        // === 5. TOP SCROLL CONTENT: RELIC NAME + SELECTED ABILITY DETAILS + TOGGLE ===
         let ns = if item_id.starts_with("artifacts:") {
             "artifacts"
         } else if item_id.starts_with("ramcompat:") {
@@ -790,281 +1074,353 @@ impl Game<'_> {
         let title_key = format!("item.{ns}.{short}");
         let title = lang::get(&title_key);
         let title_str = if title == title_key { short } else { &title };
+        let sel_ab = self.relics.ui.selected_ability.clone();
+        let header_line = if let Some(ref ab) = sel_ab {
+            let ab_name = ability_title(short, ab);
+            let ab_lv = prog.abilities.get(ab).map_or(0, |a| a.level);
+            let max_ab = max_ability_level_for_item(&item_id, ab, prog.rank);
+            format!("{title_str} · {ab_name} ({ab_lv}/{max_ab})")
+        } else {
+            title_str.to_owned()
+        };
         batch.text(
             &self.gui.atlas,
-            title_str,
-            rect[0] + 28.0,
-            rect[1] + 9.0,
-            rgba(255, 224, 120, 255),
+            &header_line.chars().take(31).collect::<String>(),
+            top_x + 10.0 * s,
+            top_y + 12.0 * s,
+            parchment_ink,
             false,
         );
+        if let Some(dl) = self
+            .gui
+            .atlas
+            .sprites
+            .get("relics:gui/description/general/top_background_delimiter")
+            .copied()
+        {
+            batch.rect_uv(top_x + 6.0 * s, top_y + 23.0 * s, 143.0 * s, 4.0 * s, dl, u32::MAX);
+        }
 
-        let prog = self
-            .relics
-            .progress
-            .get(&item_id)
-            .cloned()
-            .unwrap_or_default();
-        let max_lv = max_level_for_item(&item_id, prog.rank);
-        let lv = xp_to_level_for_item(&item_id, prog.xp, prog.rank);
-        let stars: String = (0..5)
-            .map(|i| if i < prog.quality { '*' } else { '.' })
-            .collect();
-        let lv_s = lv.to_string();
-        let max_lv_s = max_lv.to_string();
-        let rank_s = prog.rank.to_string();
-        let xp_s = prog.xp.to_string();
-        let pts_s = prog.points.to_string();
-        let rp_s = prog.rank_points.to_string();
-        let info_line = tr_relics_fmt(
-            "tooltip.relics.stats_line",
-            &[&lv_s, &max_lv_s, &rank_s, &xp_s, &pts_s, &rp_s, &stars],
-        );
-        batch.text(
-            &self.gui.atlas,
-            &info_line,
-            rect[0] + 10.0,
-            rect[1] + 25.0,
-            rgba(200, 220, 245, 255),
-            false,
-        );
+        // Toggle ON/OFF or Phase Mode button for selected researched ability
+        if let Some(ref ab) = sel_ab
+            && let Some(st) = prog.abilities.get(ab)
+            && st.researched
+        {
+            let tx = top_x + top_w - 56.0 * s;
+            let ty = top_y + 8.0 * s;
+            let tw = 44.0 * s;
+            let th = 14.0 * s;
+            let toggle_lbl = if is_mode_ability(&item_id, ab) {
+                phase_mode_label(st.mode)
+            } else if st.enabled {
+                lang::get("tooltip.relics.on")
+            } else {
+                lang::get("tooltip.relics.off")
+            };
+            ui::button(
+                batch,
+                &self.gui.atlas,
+                tx,
+                ty,
+                tw,
+                th,
+                &Text::literal(toggle_lbl),
+                true,
+                hit(cx, cy, tx, ty, tw, th),
+            );
+        }
 
-        // Action bar: Reroll, Rank Up, Shatter (all ui::button)
-        let btn_y = rect[1] + 38.0;
-        let btn_w = (rect[2] - 28.0) / 3.0;
-        let reroll_x = rect[0] + 10.0;
-        ui::button(
-            batch,
-            &self.gui.atlas,
-            reroll_x,
-            btn_y,
-            btn_w,
-            16.0,
-            &Text::literal(lang::get("tooltip.relics.reroll")),
-            prog.points > 0,
-            hit(cx, cy, reroll_x, btn_y, btn_w, 16.0),
-        );
+        let sel_mode = sel_ab
+            .as_deref()
+            .and_then(|ab| prog.abilities.get(ab))
+            .map_or(0, |a| a.mode);
+        let desc = ability_or_relic_description(&item_id, short, sel_ab.as_deref(), sel_mode, &prog);
+        let max_chars = ((172.0 * s) / 5.4).floor().max(22.0) as usize;
+        for (li, line) in wrap_lines(&desc, max_chars, 5).iter().enumerate() {
+            batch.text(
+                &self.gui.atlas,
+                line,
+                top_x + 10.0 * s,
+                top_y + 30.0 * s + li as f32 * 10.5 * s,
+                parchment_muted,
+                false,
+            );
+        }
 
-        let rank_x = reroll_x + btn_w + 4.0;
+        // === 6. REAL ACTION SPRITE BUTTONS (`RelicDescriptionScreen.java:100-101` + `AbilityDescriptionScreen.java:186`) ===
+        let act_x = x + 289.0 * s;
+        let act_sz = 14.0 * s;
+        let sel_ab_can_up = sel_ab.as_deref().is_some_and(|ab| {
+            let max_ab = max_ability_level_for_item(&item_id, ab, prog.rank);
+            prog.points > 0
+                && prog
+                    .abilities
+                    .get(ab)
+                    .is_some_and(|a| a.researched && a.level < max_ab)
+        });
         let can_rank = prog.rank < max_rank_for_item(&item_id) && prog.rank_points > 0;
-        ui::button(
-            batch,
-            &self.gui.atlas,
-            rank_x,
-            btn_y,
-            btn_w,
-            16.0,
-            &Text::literal(lang::get("tooltip.relics.rank_up")),
-            can_rank,
-            hit(cx, cy, rank_x, btn_y, btn_w, 16.0),
-        );
+        let can_reroll = prog.points > 0;
+        let action_defs = [
+            (
+                y + 52.0 * s,
+                sel_ab_can_up,
+                "relics:gui/description/ability/upgrade_button_active",
+                "relics:gui/description/ability/upgrade_button_inactive",
+                lang::get("tooltip.relics.upgrade"),
+            ),
+            (
+                y + 70.0 * s,
+                can_rank,
+                "relics:gui/description/relic/rankup_button_active",
+                "relics:gui/description/relic/rankup_button_inactive",
+                lang::get("tooltip.relics.rank_up"),
+            ),
+            (
+                y + 88.0 * s,
+                can_reroll,
+                "relics:gui/description/ability/reroll_button_active",
+                "relics:gui/description/ability/reroll_button_inactive",
+                lang::get("tooltip.relics.reroll"),
+            ),
+            (
+                y + 106.0 * s,
+                true,
+                "relics:gui/description/relic/dismantle_button_active",
+                "relics:gui/description/relic/dismantle_button_inactive",
+                lang::get("tooltip.relics.shatter"),
+            ),
+        ];
+        for (ay, enabled, sp_on, sp_off, tip_lbl) in action_defs {
+            let hov = hit(cx, cy, act_x, ay, act_sz, act_sz);
+            if hov
+                && let Some(ol) = self
+                    .gui
+                    .atlas
+                    .sprites
+                    .get("relics:gui/description/ability/action_button_outline")
+                    .copied()
+            {
+                batch.rect_uv(act_x - 1.0 * s, ay - 1.0 * s, act_sz + 2.0 * s, act_sz + 2.0 * s, ol, u32::MAX);
+            }
+            let sp = if enabled { sp_on } else { sp_off };
+            if let Some(r) = self.gui.atlas.sprites.get(sp).copied() {
+                batch.rect_uv(act_x, ay, act_sz, act_sz, r, u32::MAX);
+            } else {
+                batch.fill(&self.gui.atlas, act_x, ay, act_sz, act_sz, if enabled { rgba(180, 148, 68, 255) } else { rgba(92, 86, 98, 210) });
+            }
+            if hov {
+                hover_tip = Some((tip_lbl, 0xFFFF_E288));
+            }
+        }
 
-        let shatter_x = rank_x + btn_w + 4.0;
-        ui::button(
-            batch,
-            &self.gui.atlas,
-            shatter_x,
-            btn_y,
-            btn_w,
-            16.0,
-            &Text::literal(lang::get("tooltip.relics.shatter")),
-            true,
-            hit(cx, cy, shatter_x, btn_y, btn_w, 16.0),
-        );
+        // === 7. RIGHT SIDEBAR STAT PLATES (`DescriptionScreen.java:65-68`: x+313, y+77/102/127/152) ===
+        let plates = [
+            (y + 77.0 * s, "relics:gui/description/general/icons/progress", format!("{lv}/{max_lv}"), "Level"),
+            (y + 102.0 * s, "relics:gui/description/general/icons/rank", format!("R{}", prog.rank), "Rank"),
+            (y + 127.0 * s, "relics:gui/description/general/icons/rank_point", format!("{}", prog.rank_points), "Rank Points"),
+            (y + 152.0 * s, "relics:gui/description/general/icons/player_experience", format!("{}", prog.points), "Ability Points"),
+        ];
+        let pl_x = x + 313.0 * s;
+        let pl_w = 55.0 * s;
+        let pl_h = 20.0 * s;
+        for (py, ic_sp, val_txt, tip_name) in plates {
+            if let Some(pb) = self
+                .gui
+                .atlas
+                .sprites
+                .get("relics:gui/description/general/plate_background")
+                .copied()
+            {
+                batch.rect_uv(pl_x, py, pl_w, pl_h, pb, u32::MAX);
+            } else {
+                batch.fill(&self.gui.atlas, pl_x, py, pl_w, pl_h, rgba(44, 36, 62, 230));
+            }
+            if let Some(ir) = self.gui.atlas.sprites.get(ic_sp).copied() {
+                batch.rect_uv(pl_x + 3.0 * s, py + 2.0 * s, 16.0 * s, 16.0 * s, ir, u32::MAX);
+            }
+            batch.text(&self.gui.atlas, &val_txt, pl_x + 21.0 * s, py + 6.0 * s, rgba(255, 240, 192, 255), true);
+            if hit(cx, cy, pl_x, py, pl_w, pl_h) {
+                hover_tip = Some((format!("{tip_name}: {val_txt}"), 0xFFD8_E8FF));
+            }
+        }
 
-        // Paged Ability Rows
+        // === 8. BOTTOM SCROLL ABILITY CARDS (`AbilityDescriptionScreen.java:167-184`: 4 cards of 38x51) ===
         let abilities = relic_abilities(&item_id);
         let page_count = abilities.len().div_ceil(ABILITIES_PER_PAGE).max(1);
         let page = self.relics.ui.ability_page.min(page_count - 1);
         self.relics.ui.ability_page = page;
         let start = page * ABILITIES_PER_PAGE;
         let end = (start + ABILITIES_PER_PAGE).min(abilities.len());
-        let mut y = rect[1] + 58.0;
-        for &ab in &abilities[start..end] {
-            let max_ab_lv = max_ability_level_for_item(&item_id, ab, prog.rank);
-            let st = prog.abilities.get(ab).cloned().unwrap_or_default();
-            let selected = self.relics.ui.selected_ability.as_deref() == Some(ab);
-            let row_bg = if selected {
-                rgba(48, 44, 72, 240)
-            } else {
-                rgba(30, 28, 44, 232)
-            };
-            batch.fill(
-                &self.gui.atlas,
-                rect[0] + 8.0,
-                y,
-                rect[2] - 16.0,
-                22.0,
-                row_bg,
-            );
+        let slice = &abilities[start..end];
+        let count = slice.len();
+        if count > 0 {
+            let cw = 38.0 * s;
+            let ch = 51.0 * s;
+            let container_w = 209.0 * s;
+            let spacing = (38.0 + 8.0 + 3.0 * (ABILITIES_PER_PAGE.saturating_sub(count)) as f32) * s;
+            let total_w = cw * count as f32 + (spacing - cw) * (count.saturating_sub(1)) as f32;
+            let mut card_x0 = x + 77.0 * s + (container_w - total_w) * 0.5;
+            let card_y0 = y + 160.0 * s;
 
-            // Real 16x16 ability icon sprite
-            if let Some(sprite) = ability_sprite_key(
-                &self.gui.atlas,
-                short,
-                ab,
-                st.enabled && st.researched,
-                st.mode,
-            ) {
-                batch.sprite_scaled(
-                    &self.gui.atlas,
-                    &sprite,
-                    rect[0] + 11.0,
-                    y + 3.0,
-                    16.0,
-                    16.0,
-                    u32::MAX,
-                );
-            }
+            for &ab in slice {
+                let st = prog.abilities.get(ab).cloned().unwrap_or_default();
+                let max_ab_lv = max_ability_level_for_item(&item_id, ab, prog.rank);
+                let selected = self.relics.ui.selected_ability.as_deref() == Some(ab);
+                let hov = hit(cx, cy, card_x0, card_y0, cw, ch);
 
-            let ab_txt = ability_title(short, ab);
-            let lv_str = st.level.to_string();
-            let max_ab_s = max_ab_lv.to_string();
-            let row_txt = tr_relics_fmt(
-                "tooltip.relics.ability_level",
-                &[&ab_txt, &lv_str, &max_ab_s],
-            );
-            batch.text(
-                &self.gui.atlas,
-                &row_txt,
-                rect[0] + 31.0,
-                y + 7.0,
-                rgba(235, 235, 245, 255),
-                false,
-            );
-
-            if !st.researched {
-                let rx = rect[0] + rect[2] - 72.0;
-                ui::button(
-                    batch,
-                    &self.gui.atlas,
-                    rx,
-                    y + 3.0,
-                    60.0,
-                    16.0,
-                    &Text::literal(lang::get("tooltip.relics.research")),
-                    true,
-                    hit(cx, cy, rx, y + 3.0, 60.0, 16.0),
-                );
-            } else {
-                let can_up = prog.points > 0 && st.level < max_ab_lv;
-                let ux = rect[0] + rect[2] - 88.0;
-                ui::button(
-                    batch,
-                    &self.gui.atlas,
-                    ux,
-                    y + 3.0,
-                    24.0,
-                    16.0,
-                    &Text::literal(lang::get("tooltip.relics.upgrade")),
-                    can_up,
-                    hit(cx, cy, ux, y + 3.0, 24.0, 16.0),
-                );
-
-                let tx = rect[0] + rect[2] - 60.0;
-                let toggle_lbl = if is_mode_ability(&item_id, ab) {
-                    phase_mode_label(st.mode)
-                } else if st.enabled {
-                    lang::get("tooltip.relics.on")
+                if !st.researched {
+                    if let Some(lb) = self
+                        .gui
+                        .atlas
+                        .sprites
+                        .get("relics:gui/description/ability/small_card_research_background")
+                        .copied()
+                    {
+                        batch.rect_uv(card_x0, card_y0, cw, ch, lb, u32::MAX);
+                    }
+                    if let Some(ic) = self
+                        .gui
+                        .atlas
+                        .sprites
+                        .get("relics:gui/description/ability/icons/research")
+                        .copied()
+                    {
+                        batch.rect_uv(card_x0 + 11.0 * s, card_y0 + 15.0 * s, 16.0 * s, 16.0 * s, ic, u32::MAX);
+                    }
+                    if let Some(fr) = self
+                        .gui
+                        .atlas
+                        .sprites
+                        .get("relics:gui/description/ability/small_card_frame_inactive")
+                        .copied()
+                    {
+                        batch.rect_uv(card_x0, card_y0, cw, ch, fr, u32::MAX);
+                    }
                 } else {
-                    lang::get("tooltip.relics.off")
-                };
-                ui::button(
-                    batch,
-                    &self.gui.atlas,
-                    tx,
-                    y + 3.0,
-                    48.0,
-                    16.0,
-                    &Text::literal(toggle_lbl),
-                    true,
-                    hit(cx, cy, tx, y + 3.0, 48.0, 16.0),
-                );
+                    if let Some(fl) = self
+                        .gui
+                        .atlas
+                        .sprites
+                        .get("relics:gui/description/ability/small_card_filler")
+                        .copied()
+                    {
+                        batch.rect_uv(card_x0, card_y0, cw, ch, fl, u32::MAX);
+                    }
+                    if let Some(sp) = ability_sprite_key(&self.gui.atlas, short, ab, st.enabled, st.mode) {
+                        batch.sprite_scaled(
+                            &self.gui.atlas,
+                            &sp,
+                            card_x0 + 7.0 * s,
+                            card_y0 + 10.0 * s,
+                            24.0 * s,
+                            24.0 * s,
+                            u32::MAX,
+                        );
+                    }
+                    let fr_key = if st.enabled {
+                        "relics:gui/description/ability/small_card_frame_active"
+                    } else {
+                        "relics:gui/description/ability/small_card_frame_inactive"
+                    };
+                    if let Some(fr) = self.gui.atlas.sprites.get(fr_key).copied() {
+                        batch.rect_uv(card_x0, card_y0, cw, ch, fr, u32::MAX);
+                    }
+                    let lv_t = format!("{}", st.level);
+                    let lw = HudBatch::text_width(&self.gui.atlas, &lv_t);
+                    batch.text(
+                        &self.gui.atlas,
+                        &lv_t,
+                        card_x0 + (cw - lw) * 0.5,
+                        card_y0 + ch - 11.0 * s,
+                        rgba(255, 240, 178, 255),
+                        true,
+                    );
+                }
+
+                if (selected || hov)
+                    && let Some(sel_fr) = self
+                        .gui
+                        .atlas
+                        .sprites
+                        .get("relics:gui/description/ability/small_card_frame_selection")
+                        .copied()
+                {
+                    batch.rect_uv(card_x0 - 1.0 * s, card_y0 - 1.0 * s, cw + 2.0 * s, ch + 2.0 * s, sel_fr, u32::MAX);
+                }
+
+                if hov {
+                    let ab_t = ability_title(short, ab);
+                    let tip = if !st.researched {
+                        format!("{ab_t} — {}", lang::get("tooltip.relics.research"))
+                    } else {
+                        format!("{ab_t} ({}/{})", st.level, max_ab_lv)
+                    };
+                    hover_tip = Some((tip, 0xFFFF_E48C));
+                }
+
+                card_x0 += spacing;
             }
-            y += 24.0;
         }
 
-        // Pager controls if > 4 abilities (e.g., Ring of the Seven Deadly Sins)
-        let foot_y = rect[1] + rect[3] - 46.0;
+        // Pager arrows if > 4 abilities (`AbilityPageScrollbarWidget`: x+282, y+164/198)
         if page_count > 1 {
-            let px = rect[0] + 10.0;
-            ui::button(
-                batch,
-                &self.gui.atlas,
-                px,
-                foot_y - 16.0,
-                22.0,
-                14.0,
-                &Text::literal(lang::get("tooltip.relics.prev_page")),
-                page > 0,
-                hit(cx, cy, px, foot_y - 16.0, 22.0, 14.0),
-            );
-            let page_txt = format!("{}/{}", page + 1, page_count);
-            batch.text(
-                &self.gui.atlas,
-                &page_txt,
-                px + 28.0,
-                foot_y - 13.0,
-                rgba(210, 210, 230, 255),
-                false,
-            );
-            let nx = px + 56.0;
-            ui::button(
-                batch,
-                &self.gui.atlas,
-                nx,
-                foot_y - 16.0,
-                22.0,
-                14.0,
-                &Text::literal(lang::get("tooltip.relics.next_page")),
-                page + 1 < page_count,
-                hit(cx, cy, nx, foot_y - 16.0, 22.0, 14.0),
-            );
+            let px = x + 282.0 * s;
+            let up_y = y + 164.0 * s;
+            let dn_y = y + 196.0 * s;
+            let arr_sz = 14.0 * s;
+            if page > 0 {
+                if let Some(ar) = self
+                    .gui
+                    .atlas
+                    .sprites
+                    .get("relics:gui/description/ability/page_arrow_up")
+                    .copied()
+                {
+                    batch.rect_uv(px, up_y, arr_sz, arr_sz, ar, u32::MAX);
+                }
+            }
+            let pg_t = format!("{}/{}", page + 1, page_count);
+            batch.text(&self.gui.atlas, &pg_t, px, y + 181.0 * s, parchment_ink, false);
+            if page + 1 < page_count {
+                if let Some(ar) = self
+                    .gui
+                    .atlas
+                    .sprites
+                    .get("relics:gui/description/ability/page_arrow_down")
+                    .copied()
+                {
+                    batch.rect_uv(px, dn_y, arr_sz, arr_sz, ar, u32::MAX);
+                }
+            }
         }
 
-        // Description box at bottom
-        batch.fill(
-            &self.gui.atlas,
-            rect[0] + 8.0,
-            foot_y,
-            rect[2] - 16.0,
-            38.0,
-            rgba(22, 20, 34, 240),
-        );
-        let sel_ab = self.relics.ui.selected_ability.as_deref();
-        let sel_mode = sel_ab
-            .and_then(|ab| prog.abilities.get(ab))
-            .map_or(0, |a| a.mode);
-        let desc = ability_or_relic_description(&item_id, short, sel_ab, sel_mode, &prog);
-        let max_chars = ((rect[2] - 24.0) / 5.4).floor().max(24.0) as usize;
-        for (idx, line) in wrap_lines(&desc, max_chars, 3).iter().enumerate() {
-            batch.text(
-                &self.gui.atlas,
-                line,
-                rect[0] + 12.0,
-                foot_y + 4.0 + idx as f32 * 11.0,
-                rgba(195, 205, 225, 255),
-                false,
-            );
+        if let Some((tip, col)) = hover_tip {
+            self.draw_tooltip_lines(batch, &[(Text::literal(tip), col)], cx, cy);
         }
     }
 
     pub(crate) fn try_click_relic_ui(&mut self, batch: &HudBatch) -> bool {
-        let Some(rect) = self.relic_ui_rect(batch) else {
+        let Some((rect, s)) = self.relic_ui_layout(batch) else {
             return false;
         };
         let Some(item_id) = self.relics.ui.open_item.clone() else {
             return false;
         };
         let (cx, cy) = self.cursor;
-        if !hit(cx, cy, rect[0], rect[1], rect[2], rect[3]) {
-            return false;
+        let x = rect[0];
+        let y = rect[1];
+        if !hit(cx, cy, x, y, rect[2], rect[3]) {
+            self.relics.ui.open_item = None;
+            self.relics.ui.research = None;
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.45, 0.95);
+            return true;
         }
 
         // Close [X]
-        let close_x = rect[0] + rect[2] - 20.0;
-        let close_y = rect[1] + 5.0;
-        if hit(cx, cy, close_x, close_y, 15.0, 15.0) {
+        let close_x = x + rect[2] - 24.0 * s;
+        let close_y = y + 10.0 * s;
+        let close_sz = 15.0 * s;
+        if hit(cx, cy, close_x, close_y, close_sz, close_sz) {
             if self.relics.ui.research.is_some() {
                 self.relics.ui.research = None;
             } else {
@@ -1074,12 +1430,19 @@ impl Game<'_> {
             return true;
         }
 
-        // Star Constellation mini-game click
+        // Star Constellation mini-game click (`AbilityResearchScreen`)
         if let Some(mut res) = self.relics.ui.research.take() {
-            if let Some(pos) = res.stars.get(res.next_idx).copied() {
-                let sx = rect[0] + pos[0] - 10.0;
-                let sy = rect[1] + pos[1] - 10.0;
-                if hit(cx, cy, sx, sy, 20.0, 20.0) {
+            let board_x = x + 86.0 * s;
+            let board_y = y + 26.0 * s;
+            let board_w = 246.0 * s;
+            let board_h = 176.0 * s;
+            let star_sz = 22.0 * s;
+            if let Some(raw_pos) = res.stars.get(res.next_idx).copied() {
+                let nx = ((raw_pos[0] - 20.0) / 228.0).clamp(0.08, 0.92);
+                let ny = ((raw_pos[1] - 34.0) / 154.0).clamp(0.12, 0.88);
+                let px = board_x + nx * board_w;
+                let py = board_y + ny * board_h;
+                if hit(cx, cy, px - star_sz * 0.5, py - star_sz * 0.5, star_sz, star_sz) {
                     res.next_idx += 1;
                     self.emit_sound(
                         "relics:connect_stars",
@@ -1105,28 +1468,93 @@ impl Game<'_> {
             return true;
         }
 
-        // Action bar buttons
-        let btn_y = rect[1] + 38.0;
-        let btn_w = (rect[2] - 28.0) / 3.0;
-        let reroll_x = rect[0] + 10.0;
-        let rank_x = reroll_x + btn_w + 4.0;
-        let shatter_x = rank_x + btn_w + 4.0;
+        // Owned Relic Switcher clicks
+        let owned = self.collect_owned_relics(&item_id);
+        if owned.len() > 1 {
+            let sw_x0 = x + 59.0 * s;
+            let sw_y = y + 14.0 * s;
+            for (oi, oid) in owned.iter().enumerate() {
+                let ox = sw_x0 + oi as f32 * 22.0 * s;
+                if hit(cx, cy, ox, sw_y, 20.0 * s, 20.0 * s) {
+                    self.open_relic_ui(oid);
+                    self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.1);
+                    return true;
+                }
+            }
+        }
 
-        // Reroll Quality (costs 1 ability point)
-        if hit(cx, cy, reroll_x, btn_y, btn_w, 16.0) {
-            let roll = (self.world.random.next_int_bound(6).unwrap_or(3) as u8).min(5);
-            let prog = self.ensure_relic_progress(&item_id);
-            if prog.points > 0 {
-                prog.points -= 1;
-                prog.quality = roll;
-                self.save_curios_to_disk();
-                self.emit_sound("relics:table_reroll", [0.0, 0.0, 0.0], 0.85, 1.0);
+        // Toggle / Mode button on top scroll for selected researched ability
+        let top_x = x + 105.0 * s;
+        let top_y = y + 45.0 * s;
+        let top_w = 201.0 * s;
+        if let Some(ab) = self.relics.ui.selected_ability.clone() {
+            let tx = top_x + top_w - 56.0 * s;
+            let ty = top_y + 8.0 * s;
+            if hit(cx, cy, tx, ty, 44.0 * s, 14.0 * s) {
+                let researched = self
+                    .relics
+                    .progress
+                    .get(&item_id)
+                    .and_then(|p| p.abilities.get(&ab))
+                    .is_some_and(|a| a.researched);
+                if researched {
+                    let is_mode = is_mode_ability(&item_id, &ab);
+                    {
+                        let prog = self.ensure_relic_progress(&item_id);
+                        if let Some(a) = prog.abilities.get_mut(&ab) {
+                            if is_mode {
+                                a.mode = (a.mode + 1) % 2;
+                                a.enabled = true;
+                            } else {
+                                a.enabled = !a.enabled;
+                            }
+                        }
+                    }
+                    if is_mode {
+                        self.relics.midnight_phase_switch_ticks = 200;
+                        self.emit_sound("relics:table_reroll", [0.0, 0.0, 0.0], 0.75, 1.1);
+                    } else {
+                        self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
+                    }
+                    self.save_curios_to_disk();
+                    return true;
+                }
+            }
+        }
+
+        // 4 Action Sprite Buttons (x+289, y+52/70/88/106)
+        let act_x = x + 289.0 * s;
+        let act_sz = 14.0 * s;
+        // 1) Upgrade selected ability
+        if hit(cx, cy, act_x, y + 52.0 * s, act_sz, act_sz) {
+            if let Some(ab) = self.relics.ui.selected_ability.clone() {
+                let upgraded = {
+                    let prog = self.ensure_relic_progress(&item_id);
+                    let max_ab_lv = max_ability_level_for_item(&item_id, &ab, prog.rank);
+                    let can_up = prog.points > 0
+                        && prog
+                            .abilities
+                            .get(&ab)
+                            .is_some_and(|a| a.researched && a.level < max_ab_lv);
+                    if can_up {
+                        prog.points -= 1;
+                        if let Some(a) = prog.abilities.get_mut(&ab) {
+                            a.level += 1;
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if upgraded {
+                    self.save_curios_to_disk();
+                    self.emit_sound("relics:table_upgrade", [0.0, 0.0, 0.0], 0.85, 1.2);
+                }
             }
             return true;
         }
-
-        // Rank Up (consumes 1 rank point, scales max level & ability caps per Java `AbilityTemplate`)
-        if hit(cx, cy, rank_x, btn_y, btn_w, 16.0) {
+        // 2) Rank Up
+        if hit(cx, cy, act_x, y + 70.0 * s, act_sz, act_sz) {
             let rank_cap = max_rank_for_item(&item_id);
             let upgraded = {
                 let prog = self.ensure_relic_progress(&item_id);
@@ -1145,9 +1573,20 @@ impl Game<'_> {
             }
             return true;
         }
-
-        // Shatter / Dismantle: removes 1 relic from Curios or inventory -> awards +1 rank_point + 2 XP bottles
-        if hit(cx, cy, shatter_x, btn_y, btn_w, 16.0) {
+        // 3) Reroll Quality
+        if hit(cx, cy, act_x, y + 88.0 * s, act_sz, act_sz) {
+            let roll = (self.world.random.next_int_bound(6).unwrap_or(3) as u8).min(5);
+            let prog = self.ensure_relic_progress(&item_id);
+            if prog.points > 0 {
+                prog.points -= 1;
+                prog.quality = roll;
+                self.save_curios_to_disk();
+                self.emit_sound("relics:table_reroll", [0.0, 0.0, 0.0], 0.85, 1.0);
+            }
+            return true;
+        }
+        // 4) Dismantle / Shatter
+        if hit(cx, cy, act_x, y + 106.0 * s, act_sz, act_sz) {
             let mut removed = false;
             if let Some(slot) = self
                 .curios
@@ -1183,98 +1622,64 @@ impl Game<'_> {
             return true;
         }
 
-        // Pager clicks
+        // Pager arrows
         let abilities = relic_abilities(&item_id);
         let page_count = abilities.len().div_ceil(ABILITIES_PER_PAGE).max(1);
         let page = self.relics.ui.ability_page.min(page_count - 1);
-        let foot_y = rect[1] + rect[3] - 46.0;
         if page_count > 1 {
-            let px = rect[0] + 10.0;
-            let nx = px + 56.0;
-            if page > 0 && hit(cx, cy, px, foot_y - 16.0, 22.0, 14.0) {
+            let px = x + 282.0 * s;
+            if page > 0 && hit(cx, cy, px, y + 164.0 * s, 14.0 * s, 14.0 * s) {
                 self.relics.ui.ability_page = page - 1;
                 self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
                 return true;
             }
-            if page + 1 < page_count && hit(cx, cy, nx, foot_y - 16.0, 22.0, 14.0) {
+            if page + 1 < page_count && hit(cx, cy, px, y + 196.0 * s, 14.0 * s, 14.0 * s) {
                 self.relics.ui.ability_page = page + 1;
                 self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
                 return true;
             }
         }
 
-        // Ability rows
+        // Bottom Scroll Ability Card clicks (`38x51` cards)
         let start = page * ABILITIES_PER_PAGE;
         let end = (start + ABILITIES_PER_PAGE).min(abilities.len());
-        let mut y = rect[1] + 58.0;
-        for &ab in &abilities[start..end] {
-            if cy >= y && cy < y + 22.0 {
-                self.relics.ui.selected_ability = Some(ab.to_owned());
-                let researched = self
-                    .relics
-                    .progress
-                    .get(&item_id)
-                    .and_then(|p| p.abilities.get(ab))
-                    .is_some_and(|a| a.researched);
-                if !researched && hit(cx, cy, rect[0] + rect[2] - 72.0, y + 3.0, 60.0, 16.0) {
-                    let (stars, links) = build_constellation_for(&item_id, ab);
-                    self.relics.ui.research = Some(StarResearchState {
-                        item_id: item_id.clone(),
-                        ability_id: ab.to_owned(),
-                        stars,
-                        links,
-                        next_idx: 0,
-                    });
-                    self.emit_sound("relics:connect_stars", [0.0, 0.0, 0.0], 0.6, 1.0);
-                    return true;
-                }
-                if researched && hit(cx, cy, rect[0] + rect[2] - 88.0, y + 3.0, 24.0, 16.0) {
-                    let upgraded = {
-                        let prog = self.ensure_relic_progress(&item_id);
-                        let max_ab_lv = max_ability_level_for_item(&item_id, ab, prog.rank);
-                        let can_up = prog.points > 0
-                            && prog.abilities.get(ab).is_some_and(|a| a.level < max_ab_lv);
-                        if can_up {
-                            prog.points -= 1;
-                            if let Some(a) = prog.abilities.get_mut(ab) {
-                                a.level += 1;
-                            }
-                            true
-                        } else {
-                            false
-                        }
-                    };
-                    if upgraded {
-                        self.save_curios_to_disk();
-                        self.emit_sound("relics:table_upgrade", [0.0, 0.0, 0.0], 0.8, 1.2);
-                    }
-                    return true;
-                }
-                if researched && hit(cx, cy, rect[0] + rect[2] - 60.0, y + 3.0, 48.0, 16.0) {
-                    let is_mode = is_mode_ability(&item_id, ab);
-                    {
-                        let prog = self.ensure_relic_progress(&item_id);
-                        if let Some(a) = prog.abilities.get_mut(ab) {
-                            if is_mode {
-                                a.mode = (a.mode + 1) % 2;
-                                a.enabled = true;
-                            } else {
-                                a.enabled = !a.enabled;
-                            }
-                        }
-                    }
-                    if is_mode {
-                        self.relics.midnight_phase_switch_ticks = 200;
-                        self.emit_sound("relics:table_reroll", [0.0, 0.0, 0.0], 0.75, 1.1);
+        let slice = &abilities[start..end];
+        let count = slice.len();
+        if count > 0 {
+            let cw = 38.0 * s;
+            let ch = 51.0 * s;
+            let container_w = 209.0 * s;
+            let spacing = (38.0 + 8.0 + 3.0 * (ABILITIES_PER_PAGE.saturating_sub(count)) as f32) * s;
+            let total_w = cw * count as f32 + (spacing - cw) * (count.saturating_sub(1)) as f32;
+            let mut card_x0 = x + 77.0 * s + (container_w - total_w) * 0.5;
+            let card_y0 = y + 160.0 * s;
+
+            for &ab in slice {
+                if hit(cx, cy, card_x0, card_y0, cw, ch) {
+                    self.relics.ui.selected_ability = Some(ab.to_owned());
+                    let researched = self
+                        .relics
+                        .progress
+                        .get(&item_id)
+                        .and_then(|p| p.abilities.get(ab))
+                        .is_some_and(|a| a.researched);
+                    if !researched {
+                        let (stars, links) = build_constellation_for(&item_id, ab);
+                        self.relics.ui.research = Some(StarResearchState {
+                            item_id: item_id.clone(),
+                            ability_id: ab.to_owned(),
+                            stars,
+                            links,
+                            next_idx: 0,
+                        });
+                        self.emit_sound("relics:connect_stars", [0.0, 0.0, 0.0], 0.65, 1.0);
                     } else {
-                        self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
+                        self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.45, 1.05);
                     }
-                    self.save_curios_to_disk();
                     return true;
                 }
-                return true;
+                card_x0 += spacing;
             }
-            y += 24.0;
         }
         true
     }

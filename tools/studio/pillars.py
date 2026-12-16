@@ -2111,14 +2111,19 @@ def audit_universal_pillars(
                 _sprite_refs.add(_ref)
         for _ref in sorted(_sprite_refs):
             _rns, _rpath = _ref.split(":", 1)
-            _rpath_clean = _rpath[len("gui/sprites/"):] if _rpath.startswith("gui/sprites/") else _rpath
-            _gui_sp = hdir / "assets" / _rns / "textures" / "gui" / "sprites" / f"{_rpath_clean}.png"
-            _raw_sp = hdir / "assets" / _rns / "textures" / f"{_rpath_clean}.png"
-            if not _gui_sp.is_file():
-                _hint = f" (file đang nằm ở textures/{_rpath_clean}.png nhưng GUI atlas đọc textures/gui/sprites/{_rpath_clean}.png)" if _raw_sp.is_file() else ""
+            # `HudAtlas` (`crates/horizon-client-render/src/hud.rs:1977`) packs ALL PNGs under
+            # `assets/<ns>/textures/gui/**` as `<ns>:<relative_without_png>` (including both
+            # `textures/gui/...` and `textures/gui/sprites/...`), NOT `textures/slot/...`!
+            _exact_sp = hdir / "assets" / _rns / "textures" / f"{_rpath}.png"
+            if not _rpath.startswith("gui/"):
+                _in_sprites = hdir / "assets" / _rns / "textures" / "gui" / "sprites" / f"{_rpath}.png"
+                _hint = f" (HudAtlas chỉ nạp `textures/gui/**`; hãy dùng `{_rns}:gui/sprites/{_rpath}`)" if _in_sprites.is_file() else " (HudAtlas chỉ nạp `textures/gui/**`)"
                 _missing_gui_sprites.append(f"{_ref}{_hint}")
-            elif not _rpath.startswith("gui/sprites/"):
-                _missing_gui_sprites.append(f"{_ref} (thiếu tiền tố `gui/sprites/` -> phải là `{_rns}:gui/sprites/{_rpath_clean}`)")
+            elif not _exact_sp.is_file():
+                _rpath_clean = _rpath[len("gui/sprites/"):] if _rpath.startswith("gui/sprites/") else _rpath
+                _alt_sp = hdir / "assets" / _rns / "textures" / "gui" / "sprites" / f"{_rpath_clean}.png"
+                _hint = f" (file đang ở `textures/gui/sprites/{_rpath_clean}.png` -> đổi key sang `{_rns}:gui/sprites/{_rpath_clean}`)" if _alt_sp.is_file() else ""
+                _missing_gui_sprites.append(f"{_ref}{_hint}")
         if _missing_gui_sprites:
             checks.append({
                 "id": "runtime:gui_sprite_paths",

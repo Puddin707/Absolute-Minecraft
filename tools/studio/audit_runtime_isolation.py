@@ -368,13 +368,13 @@ def audit_field_guide_runtime(ns: str) -> dict:
     fg_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_field_guide.rs").read_text("utf-8", errors="ignore")
     pk_rs = (ROOT / "crates/horizon-client/src/game/interface/play_keys.rs").read_text("utf-8", errors="ignore")
     checks = [
-        ("fieldguide_inventory_button 20x18 sprite", "fieldguide:widget/fieldguide_inventory_button" in cur_rs),
+        ("fieldguide_inventory_button 20x18 sprite", "fieldguide:gui/sprites/widget/fieldguide_inventory_button" in cur_rs),
         ("curios_touch_target_is_slot blocks taps when Field Guide open", "self.field_guide.book_ui.is_some()" in cur_rs.split("fn curios_touch_target_is_slot")[1][:260] if "fn curios_touch_target_is_slot" in cur_rs else False),
         ("KeyCode::KeyB opens Field Guide & KeyX triggers scan", "open_field_guide_keybind" in pk_rs and "trigger_field_guide_scan_key" in pk_rs),
         ("Curios wears_lens + 20t ServerConfig scan speed", "wears_lens" in fg_rs and "FIELD_GUIDE_SCAN_TICKS: u32 = 20" in fg_rs),
-        ("Journal page_prev / page_next pagination", "fieldguide:widget/page_prev" in fg_rs and "fieldguide:widget/page_next" in fg_rs),
+        ("Journal page_prev / page_next pagination", "fieldguide:gui/sprites/widget/page_prev" in fg_rs and "fieldguide:gui/sprites/widget/page_next" in fg_rs),
         ("CopyPage binds entry_id custom_data & unlocks specific entry on use", '"entry_id"' in fg_rs and "set_custom_data" in fg_rs),
-        ("EntityAttributesRenderer live mob HP/ATK/ARM stats in entry view", "EntityAttributesRenderer" in fg_rs and "mt.max_health" in fg_rs),
+        ("EntityAttributesRenderer live mob HP/ATK/ARM stats in entry view", "fieldguide:gui/attributes/health" in fg_rs and "mt.max_health" in fg_rs),
         ("StaticLootParser real loot table drops in entry view", "extract_static_loot_drops" in fg_rs and "loot_table/{folder}/{path}.json" in fg_rs),
     ]
     for label, ok in checks:
@@ -2848,6 +2848,9 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "relics", "waystones"):
         xr61 = audit_block_xray_and_zero_quad_models(ns)
         print(f"block_xray_invis[{ns}]: ok={xr61['ok']} checked={xr61['checked']} issues={xr61['issues'][:3]}")
+    for ns in ("fieldguide", "relics", "curios", "waystones", "ec_ad", "alexsmobs"):
+        ui62 = audit_ui_textures_and_hud_atlas_keys(ns)
+        print(f"ui_textures_hud_atlas[{ns}]: ok={ui62['ok']} checked={ui62['checked']} issues={ui62['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
@@ -2904,10 +2907,18 @@ def _png_has_alpha(p: Path) -> bool:
                 raw = _zlib.decompress(bytes(idat))
                 bpp = 4 if ct == 6 else 2
                 stride = w * bpp
+                opaque_line = b"\xff" * w
                 prev = bytearray(stride)
                 idx = 0
                 for _ in range(h):
                     ftype = raw[idx]; idx += 1
+                    if ftype == 0:
+                        sl = raw[idx:idx + stride]; idx += stride
+                        if sl[bpp - 1::bpp] != opaque_line:
+                            res = True
+                            break
+                        prev = bytearray(sl)
+                        continue
                     row = bytearray(raw[idx:idx + stride]); idx += stride
                     if ftype == 1:
                         for i in range(bpp, stride):
@@ -2927,7 +2938,7 @@ def _png_has_alpha(p: Path) -> bool:
                             pv = a + b - c
                             pa, pb, pc = abs(pv - a), abs(pv - b), abs(pv - c)
                             row[i] = (row[i] + (a if (pa <= pb and pa <= pc) else (b if pb <= pc else c))) & 0xFF
-                    if any(row[i] < 255 for i in range(bpp - 1, stride, bpp)):
+                    if bytes(row[bpp - 1::bpp]) != opaque_line:
                         res = True
                         break
                     prev = row
@@ -3286,6 +3297,150 @@ def audit_alexsmobs_pack1_and_items_parity(ns: str) -> dict:
         if not ok:
             issues.append(label)
     return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
+
+
+_UI_RUST_FILES = {
+    "fieldguide": [
+        "crates/horizon-client/src/game/modding/builtin_field_guide.rs",
+        "crates/horizon-client/src/game/modding/builtin_curios.rs",
+    ],
+    "relics": [
+        "crates/horizon-client/src/game/modding/builtin_relics_ui.rs",
+        "crates/horizon-client/src/game/modding/builtin_curios.rs",
+    ],
+    "curios": [
+        "crates/horizon-client/src/game/modding/builtin_curios.rs",
+    ],
+    "waystones": [
+        "crates/horizon-client/src/game/modding/builtin_waystones.rs",
+    ],
+    "ec_ad": [
+        "crates/horizon-client/src/game/modding/archies_guidebook.rs",
+        "crates/horizon-client/src/game/modding/builtin_archies_dinosaurs.rs",
+    ],
+    "alexsmobs": [
+        "crates/horizon-client/src/game/modding/citadel_book.rs",
+    ],
+}
+
+_UI_REQUIRED_1TO1_SPRITES = {
+    "fieldguide": [
+        "fieldguide:gui/book",
+        "fieldguide:gui/page_journal",
+        "fieldguide:gui/page_list",
+        "fieldguide:gui/page_details",
+        "fieldguide:gui/widgets",
+        "fieldguide:gui/list_entry_background",
+        "fieldguide:gui/attributes/health",
+        "fieldguide:gui/attributes/armor",
+        "fieldguide:gui/sprites/widget/fieldguide_inventory_button",
+        "fieldguide:gui/sprites/widget/grid_bar_bg",
+        "fieldguide:gui/sprites/widget/grid_bar_fill",
+    ],
+    "relics": [
+        "relics:gui/description/general/background",
+        "relics:gui/description/general/top_background",
+        "relics:gui/description/general/bottom_background",
+        "relics:gui/description/general/backgrounds/purple",
+        "relics:gui/description/general/big_card_frame_active",
+        "relics:gui/description/general/big_star_active",
+        "relics:gui/description/general/plate_background",
+        "relics:gui/description/relic/relic_experience_background",
+        "relics:gui/description/relic/relic_experience_filler",
+        "relics:gui/description/ability/small_card_frame_active",
+        "relics:gui/description/ability/small_card_research_background",
+        "relics:gui/description/ability/icons/research",
+        "relics:gui/description/research/research_background",
+        "relics:gui/description/research/star",
+    ],
+}
+
+
+def audit_ui_textures_and_hud_atlas_keys(ns: str) -> dict:
+    """Wave 62: Verify every `<ns>:gui/...` sprite key referenced by Rust mod UIs exists on disk
+    under `assets/<ns>/textures/<rel>.png`, fits inside `HudAtlas` packing limits (`w <= 1024`,
+    `h <= 512` after `.png.mcmeta` `first_frame()` slicing in `hud.rs:2034`), and that Field Guide
+    & Relics render authentic 1:1 mod textures (never flat-box placeholders)."""
+    import struct as _struct
+
+    files = _UI_RUST_FILES.get(ns)
+    if not files:
+        return {"ok": True, "checked": 0, "issues": []}
+
+    mod_dir = None
+    for d in (ROOT / "horizon-mods").iterdir():
+        if d.is_dir() and (d / "assets" / ns / "textures").is_dir():
+            mod_dir = d
+            break
+    if mod_dir is None:
+        return {"ok": True, "checked": 0, "issues": []}
+
+    tex_root = mod_dir / "assets" / ns / "textures"
+    issues: list[str] = []
+    refs: set[str] = set()
+    combined_code = ""
+    pat = re.compile(rf'"({re.escape(ns)}:gui/[a-zA-Z0-9_./-]+)"')
+    for rel_rs in files:
+        p = ROOT / rel_rs
+        if not p.exists():
+            continue
+        lines = []
+        for raw_line in p.read_text("utf-8", errors="ignore").splitlines():
+            code_part = raw_line.split("//", 1)[0]
+            lines.append(code_part)
+            for m in pat.finditer(code_part):
+                refs.add(m.group(1))
+        combined_code += "\n".join(lines) + "\n"
+
+    # Also catch broken Field Guide shorthand `"fieldguide:widget/..."` (missing `gui/sprites/`).
+    if ns == "fieldguide" and '"fieldguide:widget/' in combined_code:
+        issues.append('broken sprite key prefix `"fieldguide:widget/..."` (must be `"fieldguide:gui/sprites/widget/..."`)')
+
+    checked = 0
+    for key in sorted(refs):
+        rel = key.split(":", 1)[1]
+        if rel.endswith("/"):
+            continue
+        checked += 1
+        png = tex_root / f"{rel}.png"
+        if not png.exists():
+            issues.append(f"missing GUI PNG for HudAtlas key `{key}` (expected `textures/{rel}.png`)")
+            continue
+        try:
+            raw = png.read_bytes()
+            if raw[:8] != b"\x89PNG\r\n\x1a\n":
+                continue
+            w, h = _struct.unpack(">II", raw[16:24])
+            fw, fh = w, h
+            mc = png.with_suffix(".png.mcmeta")
+            if mc.exists():
+                meta = json.loads(mc.read_text("utf-8-sig"))
+                anim = meta.get("animation") if isinstance(meta, dict) else None
+                if isinstance(anim, dict):
+                    aw = anim.get("width")
+                    ah = anim.get("height")
+                    if aw and ah:
+                        fw, fh = int(aw), int(ah)
+                    elif aw:
+                        fw, fh = int(aw), h
+                    elif ah:
+                        fw, fh = w, int(ah)
+                    else:
+                        s = min(w, h)
+                        fw, fh = s, s
+            if fw > 1024 or fh > 512:
+                issues.append(
+                    f"`{key}` frame {fw}x{fh} exceeds HudAtlas 1024x512 limit (`hud.rs:2034`) — add `.png.mcmeta` with frame width/height!"
+                )
+        except Exception as exc:
+            issues.append(f"`{key}` unreadable PNG/mcmeta: {exc}")
+
+    for req_key in _UI_REQUIRED_1TO1_SPRITES.get(ns, ()):
+        checked += 1
+        if req_key not in refs:
+            issues.append(f"missing required 1:1 UI texture `{req_key}` in Rust renderer (flat-box placeholder regression!)")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
 if __name__ == "__main__":
