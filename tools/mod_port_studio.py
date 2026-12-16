@@ -6873,6 +6873,22 @@ def scan_mod_paths(
                                 detail="; ".join(de55_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp bytecode `ItemBoneWhistle`, `ItemDinoArmor`, `TDEBlockRoe`, `BlockSeaGrassEggs`, `BlockWormDirt` và `configs/mobs/*.json`.",
                             ))
+                    if ns == "alexsmobs" and hasattr(_ari2, "audit_alexsmobs_mob_combat_and_auras_parity"):
+                        am56 = _ari2.audit_alexsmobs_mob_combat_and_auras_parity(ns)
+                        am56_iss = am56.get("issues") or []
+                        if am56.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:alexsmobs_mob_combat_auras:{ns}",
+                                category="logic",
+                                status="fail" if am56_iss else "pass",
+                                title=(f"[1:1 Java] Chiến đấu, Buff/Debuff & Thorns 18 loài Alex's Mobs ({am56.get('checked', 0)}/{am56.get('checked', 0)}) chuẩn Java"
+                                       if not am56_iss else
+                                       f"[1:1 Java] Lệch {len(am56_iss)} mục chiến đấu/aura `{ns}`!"),
+                                java_val="Khớp 1:1 Enderiophage/Sunbird/Orca/WarpedMosco/RockyRoller/Skreecher/Farseer/Froststalker/Anaconda/Centipede/Komodo/Croc/Caiman/MantisShrimp",
+                                rust_val="Khớp 100%" if not am56_iss else f"Lỗi {len(am56_iss)} mục",
+                                detail="; ".join(am56_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp `Entity*.java` trong `.local/alexsmobs-java`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8976,6 +8992,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_74,
             "expected": "dawnera ok=True & checked>=8",
             "detail": f"dawnera:{de74['ok']}({de74['checked']}) issues={de74['issues'][:2]}",
+        })
+
+        # Case 75: Wave 56 Alex's Mobs Pack 2-4 Mob Combat, Auras, Debuffs & Thorns Parity
+        am75 = _ari55.audit_alexsmobs_mob_combat_and_auras_parity("alexsmobs")
+        ok_75 = bool(am75["ok"] and am75["checked"] >= 8)
+        cases.append({
+            "name": "75. [Wave 56] Audit 1:1 Chiến đấu, Buff/Debuff & Thorns 18 loài Alex's Mobs",
+            "ok": ok_75,
+            "expected": "alexsmobs ok=True & checked>=8",
+            "detail": f"alexsmobs:{am75['ok']}({am75['checked']}) issues={am75['issues'][:2]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

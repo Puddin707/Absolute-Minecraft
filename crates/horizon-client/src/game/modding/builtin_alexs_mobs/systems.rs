@@ -616,7 +616,34 @@ pub(crate) fn alexsmobs_on_player_attack_mob(game: &mut Game, target_index: usiz
         return;
     };
     let target_id = target.id;
-    let target_is_tiger = target.kind.id == "alexsmobs:tiger";
+    let target_kind_id = target.kind.id.clone();
+    let target_pos = [
+        target.position.x,
+        target.position.y + target.kind.height * 0.5,
+        target.position.z,
+    ];
+    let target_is_tiger = target_kind_id == "alexsmobs:tiger";
+
+    // 0. Exact Java per-mob hurt reactions (`EntitySunbird.hurt`, `EntityOrca`, `EntityRockyRoller.hurt`):
+    //    - Hurting a Sunbird removes `sunbird_blessing` and inflicts `sunbird_curse` (600t).
+    //    - Hurting an Orca removes `orcas_might`.
+    //    - Hurting a Rocky Roller reflects 2.0 `minecraft:thorns` damage back to the attacker.
+    if target_kind_id == "alexsmobs:sunbird" {
+        game.potions
+            .effects
+            .list
+            .retain(|e| e.id != "alexsmobs:sunbird_blessing");
+        game.potions
+            .effects
+            .add(EffectInstance::new("alexsmobs:sunbird_curse", 600, 0));
+    } else if target_kind_id == "alexsmobs:orca" {
+        game.potions
+            .effects
+            .list
+            .retain(|e| e.id != "alexsmobs:orcas_might");
+    } else if target_kind_id == "alexsmobs:rocky_roller" && !game.creative {
+        game.mob_hits_player(2.0, target_pos, "minecraft:thorns");
+    }
 
     // 1. Moose Headgear knockback (`ServerEvents.java:546-549`)
     if game.armor[0]
@@ -758,18 +785,38 @@ pub(crate) fn alexsmobs_on_player_hurt(
 /// Real per-tick special combat, flight, and aura AI for Alex's Mobs Pack 2–4 mobs & bosses!
 pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
     let gt = game.world.game_time;
-    let Some(player_pos) = game.player.as_ref().map(|p| p.position) else {
+    let Some((player_pos, player_hp, player_in_water)) = game
+        .player
+        .as_ref()
+        .map(|p| (p.position, p.health.health(), p.fluids.was_touching_water))
+    else {
         return;
     };
-    let mut hits: Vec<(f32, [f64; 3], &'static str, Option<(&'static str, i32)>)> = Vec::new();
+    let mut hits: Vec<(f32, [f64; 3], &'static str, Option<(&'static str, i32, i32)>)> = Vec::new();
     let mut particles: Vec<(ParticleType, [f64; 3], f64, usize)> = Vec::new();
     let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
-    let mut player_buffs: Vec<(&'static str, i32)> = Vec::new();
+    let mut player_buffs: Vec<(&'static str, i32, i32)> = Vec::new();
     let mut player_launch_y: Option<f64> = None;
+    let mut player_ignite_ticks: i32 = 0;
+    let mut ender_flu_hit = false;
     let mut mungus_spread: Vec<[i32; 3]> = Vec::new();
     let mut trig_skunk_spray = false;
     let mut trig_laviathan_four = false;
     let mut seagull_stole_food = false;
+    let wearing_froststalker_helmet = game.armor[0]
+        .as_ref()
+        .is_some_and(|s| &*s.item == "alexsmobs:froststalker_helmet");
+    let has_sunbird_blessing = game
+        .potions
+        .effects
+        .get("alexsmobs:sunbird_blessing")
+        .is_some();
+    let has_sunbird_curse = game
+        .potions
+        .effects
+        .get("alexsmobs:sunbird_curse")
+        .is_some();
+    let diff = game.ui.difficulty & 3; // 0=Peaceful, 1=Easy, 2=Normal, 3=Hard
     let held_is_food = !game.creative
         && game.held().is_some_and(|st| {
             game.res.items().get(&st.item).is_some_and(|d| d.food.is_some())
@@ -830,6 +877,7 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                 if dist_sq < 2304.0 && phase % 360 == 0 {
                     sounds.push(("alexsmobs:music_wormboss", mp, 0.85, 1.0));
                 }
+                // Exact `EntityVoidWormShot.onEntityHit` (L144): `voidWormDamageModifier * 4.0F` (`4.0`).
                 if hostile && dist_sq < 625.0 && phase % 70 == 0 {
                     m.swing_hand(false, 10);
                     particles.push((
@@ -839,50 +887,70 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                         18,
                     ));
                     sounds.push(("alexsmobs:void_worm_idle", mp, 1.3, 0.9));
-                    hits.push((8.5, mp, "minecraft:magic", None));
+                    hits.push((4.0, mp, "minecraft:mob_projectile", None));
                 }
             }
             "alexsmobs:warped_mosco" => {
+                // Exact `EntityWarpedMosco.java` (L78, L229, L406): slam `10.0 + next_float()*8.0`,
+                // self-heals Regeneration II (`100`t, amp `1`), NO fabricated poison on player.
                 if hostile && dist_sq < 144.0 && phase % 55 == 0 {
                     m.velocity.x += (dx / dist) * 0.6;
                     m.velocity.y = 0.42;
                     m.velocity.z += (dz / dist) * 0.6;
                     m.swing_hand(false, 10);
                     if dist_sq < 25.0 {
-                        hits.push((9.0, mp, "minecraft:mob_attack", Some(("poison", 100))));
+                        let dmg = 10.0 + game.world.random.next_float() * 8.0;
+                        m.add_effect("regeneration", 100, 1);
+                        hits.push((dmg, mp, "minecraft:mob_attack", None));
                         sounds.push(("alexsmobs:warped_mosco_idle", mp, 1.2, 0.9));
                     }
                 }
             }
             "alexsmobs:farseer" => {
+                // Exact `EntityFarseer.java` (L639): `random.nextInt(2) + max(6, health/10)`
+                // with `AMDamageTypes.causeFarseerDamage` (`alexsmobs:farseer`), NO darkness!
                 m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.12).sin() * 0.04;
                 if hostile && dist_sq < 256.0 && phase % 65 == 0 {
                     m.swing_hand(false, 10);
                     particles.push((ParticleType::Portal, mp, 0.5, 14));
                     sounds.push(("alexsmobs:farseer_beam", mp, 1.05, 0.95));
-                    hits.push((6.0, mp, "minecraft:magic", Some(("darkness", 100))));
+                    let bonus = game.world.random.next_int_bound(2).unwrap_or(0) as f32;
+                    let dmg = (player_hp * 0.1).max(6.0) + bonus;
+                    hits.push((dmg, mp, "alexsmobs:farseer", None));
                 }
             }
             "alexsmobs:guster" | "alexsmobs:gust" => {
+                // Exact `EntitySandShot.onEntityHit` (L132): `2.5F` `mobProjectile` damage.
                 if hostile && dist_sq < 36.0 && phase % 25 == 0 {
                     player_launch_y = Some(0.65);
                     particles.push((ParticleType::Cloud, mp, 0.8, 12));
                     sounds.push(("alexsmobs:guster_idle", mp, 1.0, 0.95));
-                    hits.push((3.5, mp, "minecraft:mob_attack", None));
+                    hits.push((2.5, mp, "minecraft:mob_projectile", None));
                 }
             }
             "alexsmobs:rocky_roller" => {
+                // Exact `EntityRockyRoller.java` (L139, L172): rolling impact `5.0 + rng*2.0`
+                // + `alexsmobs:earthquake` (20t, amp 0).
                 if hostile && dist_sq < 144.0 && m.on_ground && phase % 40 == 0 {
                     m.velocity.x += (dx / dist) * 0.72;
                     m.velocity.z += (dz / dist) * 0.72;
                     if dist_sq < 16.0 {
+                        let dmg = 5.0 + game.world.random.next_float() * 2.0;
                         sounds.push(("alexsmobs:rocky_roller_earthquake", mp, 1.0, 1.0));
-                        hits.push((7.0, mp, "minecraft:mob_attack", None));
+                        hits.push((
+                            dmg,
+                            mp,
+                            "minecraft:mob_attack",
+                            Some(("alexsmobs:earthquake", 20, 0)),
+                        ));
                     }
                 }
             }
             "alexsmobs:froststalker" => {
-                if hostile && dist_sq < 196.0 && phase % 60 == 0 {
+                // Exact `EntityFroststalker.java` (L122, L365, L379) & `EntityIceShard.java` (L110):
+                // pack leader wearing `froststalker_helmet` is never attacked; melee `4.5` mobAttack
+                // or Ice Shard `2.0 + rng*3.0` mobProjectile, NO fabricated slowness.
+                if hostile && !wearing_froststalker_helmet && dist_sq < 196.0 && phase % 60 == 0 {
                     m.swing_hand(false, 10);
                     particles.push((
                         ParticleType::Snowflake,
@@ -891,22 +959,25 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                         12,
                     ));
                     sounds.push(("alexsmobs:froststalker_idle", mp, 0.9, 1.1));
-                    hits.push((5.0, mp, "minecraft:freeze", Some(("slowness", 100))));
+                    if dist_sq <= 16.0 {
+                        hits.push((4.5, mp, "minecraft:mob_attack", None));
+                    } else {
+                        let dmg = 2.0 + game.world.random.next_float() * 3.0;
+                        hits.push((dmg, mp, "minecraft:mob_projectile", None));
+                    }
                 }
             }
             "alexsmobs:enderiophage" => {
+                // Exact `EntityEnderiophage.java` (L94, L252-263): `2.0` damage + `alexsmobs:ender_flu`
+                // `12000` ticks, stacking amplifier `min(amp + 1, 4)` on repeat infection.
                 if hostile && dist_sq < 64.0 && phase % 45 == 0 {
                     m.velocity.x += (dx / dist) * 0.45;
                     m.velocity.y = 0.35;
                     m.velocity.z += (dz / dist) * 0.45;
                     if dist_sq < 9.0 {
                         sounds.push(("alexsmobs:enderiophage_hurt", mp, 0.9, 1.1));
-                        hits.push((
-                            4.5,
-                            mp,
-                            "minecraft:mob_attack",
-                            Some(("alexsmobs:ender_flu", 300)),
-                        ));
+                        hits.push((2.0, mp, "minecraft:mob_attack", None));
+                        ender_flu_hit = true;
                     }
                 }
             }
@@ -916,11 +987,13 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                 if hostile && dist_sq < 25.0 && phase % 80 == 0 {
                     particles.push((ParticleType::Smoke, mp, 1.2, 24));
                     sounds.push(("alexsmobs:skunk_spray", mp, 1.0, 1.0));
-                    player_buffs.push(("nausea", 300));
+                    player_buffs.push(("nausea", 300, 0));
                     trig_skunk_spray = true;
                 }
             }
             "alexsmobs:mantis_shrimp" => {
+                // Exact `EntityMantisShrimp.java` (L148, L443-447): `3.0` damage + `0.8` vertical launch
+                // + `setSecondsOnFire(2)` (`40` ticks) when target is NOT in water!
                 if hostile && dist_sq < 16.0 && phase % 45 == 0 {
                     m.swing_hand(false, 10);
                     particles.push((
@@ -930,32 +1003,52 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                         4,
                     ));
                     sounds.push(("alexsmobs:mantis_shrimp_snap", mp, 1.0, 1.0));
-                    hits.push((7.5, mp, "minecraft:mob_attack", None));
+                    player_launch_y = Some(player_launch_y.unwrap_or(0.0).max(0.8));
+                    if !player_in_water {
+                        player_ignite_ticks = player_ignite_ticks.max(40);
+                    }
+                    hits.push((3.0, mp, "minecraft:mob_attack", None));
                 }
             }
-            "alexsmobs:crocodile" | "alexsmobs:caiman" => {
+            "alexsmobs:crocodile" => {
+                // Exact `EntityCrocodile.java` (L106, L325): `ATTACK_DAMAGE = 10.0`.
                 if hostile && dist_sq < 49.0 && phase % 48 == 0 {
                     m.velocity.x += (dx / dist) * 0.52;
                     m.velocity.z += (dz / dist) * 0.52;
                     m.swing_hand(false, 10);
                     if dist_sq < 12.25 {
                         sounds.push(("alexsmobs:crocodile_bite", mp, 1.0, 0.95));
-                        hits.push((6.5, mp, "minecraft:mob_attack", None));
+                        hits.push((10.0, mp, "minecraft:mob_attack", None));
+                    }
+                }
+            }
+            "alexsmobs:caiman" => {
+                // Exact `EntityCaiman.java` (L289): `ATTACK_DAMAGE = 3.0`.
+                if hostile && dist_sq < 49.0 && phase % 48 == 0 {
+                    m.velocity.x += (dx / dist) * 0.52;
+                    m.velocity.z += (dz / dist) * 0.52;
+                    m.swing_hand(false, 10);
+                    if dist_sq < 12.25 {
+                        sounds.push(("alexsmobs:caiman_idle", mp, 0.9, 1.0));
+                        hits.push((3.0, mp, "minecraft:mob_attack", None));
                     }
                 }
             }
             "alexsmobs:anaconda" => {
+                // Exact `EntityAnaconda.java` (L299): `max(4.0, 0.25 * target_health)`, NO slowness.
                 if hostile && dist_sq < 36.0 && phase % 50 == 0 {
                     m.velocity.x += (dx / dist) * 0.42;
                     m.velocity.z += (dz / dist) * 0.42;
                     m.swing_hand(false, 10);
                     if dist_sq < 9.0 {
                         sounds.push(("alexsmobs:anaconda_attack", mp, 0.95, 1.0));
-                        hits.push((5.5, mp, "minecraft:mob_attack", Some(("slowness", 80))));
+                        let dmg = (player_hp * 0.25).max(4.0);
+                        hits.push((dmg, mp, "minecraft:mob_attack", None));
                     }
                 }
             }
             "alexsmobs:bunfungus" => {
+                // Exact `EntityBunfungus.java` (L76, L231): `ATTACK_DAMAGE = 8.0`.
                 if m.on_ground && dist_sq < 100.0 && phase % 55 == 0 {
                     m.velocity.y = 0.72;
                     if hostile {
@@ -964,29 +1057,56 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                     }
                     sounds.push(("alexsmobs:bunfungus_attack", mp, 0.95, 1.0));
                     if hostile && dist_sq < 20.0 {
-                        hits.push((6.0, mp, "minecraft:mob_attack", None));
+                        hits.push((8.0, mp, "minecraft:mob_attack", None));
                     }
                 }
             }
             "alexsmobs:centipede_head" => {
+                // Exact `EntityCentipedeHead.java` (L59, L124-131): `ATTACK_DAMAGE = 8.0`,
+                // Poison II (`amp = 1`), Easy `60`t / Normal `200`t / Hard `400`t.
                 if hostile && dist_sq < 25.0 && phase % 45 == 0 {
                     m.swing_hand(false, 10);
                     sounds.push(("alexsmobs:centipede_attack", mp, 0.95, 1.0));
-                    hits.push((5.5, mp, "minecraft:mob_attack", Some(("poison", 100))));
+                    let poison_ticks = match diff {
+                        3 => 400,
+                        2 => 200,
+                        _ => 60,
+                    };
+                    hits.push((
+                        8.0,
+                        mp,
+                        "minecraft:mob_attack",
+                        Some(("poison", poison_ticks, 1)),
+                    ));
                 }
             }
             "alexsmobs:komodo_dragon" => {
+                // Exact `EntityKomodoDragon.java` (L300-306, L423): `ATTACK_DAMAGE = 4.0`,
+                // Poison I (`amp = 0`), Easy `100`t / Normal `200`t / Hard `400`t.
                 if hostile && dist_sq < 25.0 && phase % 55 == 0 {
                     m.swing_hand(false, 10);
                     sounds.push(("alexsmobs:komodo_dragon_idle", mp, 0.9, 0.95));
-                    hits.push((5.0, mp, "minecraft:mob_attack", Some(("poison", 120))));
+                    let poison_ticks = match diff {
+                        3 => 400,
+                        2 => 200,
+                        _ => 100,
+                    };
+                    hits.push((
+                        4.0,
+                        mp,
+                        "minecraft:mob_attack",
+                        Some(("poison", poison_ticks, 0)),
+                    ));
                 }
             }
             "alexsmobs:skreecher" => {
+                // Exact `EntitySkreecher.java` (L225-232): emits `skreecher_clap` (vol 3.0) +
+                // `skreecher_call` (vol 4.0) to alert nearby Wardens — ZERO direct sonic_boom damage
+                // and ZERO fabricated darkness!
                 if hostile && dist_sq < 144.0 && phase % 75 == 0 {
                     particles.push((ParticleType::SonicBoom, mp, 0.6, 2));
-                    sounds.push(("alexsmobs:skreecher_call", mp, 1.1, 1.0));
-                    hits.push((3.0, mp, "minecraft:sonic_boom", Some(("darkness", 120))));
+                    sounds.push(("alexsmobs:skreecher_clap", mp, 3.0, 1.0));
+                    sounds.push(("alexsmobs:skreecher_call", mp, 4.0, 1.0));
                 }
             }
             "alexsmobs:tasmanian_devil" => {
@@ -1034,8 +1154,9 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                         "alexsmobs:laviathan_idle"
                     };
                     sounds.push((snd, mp, 0.95, 0.95));
+                    // Exact `EntityBoneSerpent.java` (L94): `ATTACK_DAMAGE = 5.0` `mob_attack`.
                     if hostile && m.kind.id == "alexsmobs:bone_serpent" && dist_sq < 49.0 {
-                        hits.push((6.0, mp, "minecraft:in_fire", None));
+                        hits.push((5.0, mp, "minecraft:mob_attack", None));
                     }
                 }
                 // Exact 1:1 `EntityLaviathan.tick` (L718-724): triggers `laviathan_four_passengers`
@@ -1066,17 +1187,22 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
                         );
                     }
                 }
+                // Exact `EntitySunbird.java` (L202-203): grants `sunbird_blessing` (`600`t)
+                // ONLY if player has neither `sunbird_blessing` nor `sunbird_curse`.
                 if dist_sq < 256.0 && phase % 60 == 0 {
-                    player_buffs.push(("alexsmobs:sunbird_blessing", 200));
+                    if !has_sunbird_blessing && !has_sunbird_curse {
+                        player_buffs.push(("alexsmobs:sunbird_blessing", 600, 0));
+                    }
                     if phase % 180 == 0 {
                         sounds.push(("alexsmobs:sunbird_idle", mp, 0.9, 1.0));
                     }
                 }
             }
             "alexsmobs:orca" | "alexsmobs:cachalot_whale" | "alexsmobs:giant_squid" => {
+                // Exact `EntityOrca.java` (L469): grants `alexsmobs:orcas_might` for `1000` ticks!
                 if m.fluids.in_water && dist_sq < 256.0 && phase % 80 == 0 {
                     if m.kind.id == "alexsmobs:orca" {
-                        player_buffs.push(("alexsmobs:orcas_might", 200));
+                        player_buffs.push(("alexsmobs:orcas_might", 1000, 0));
                         sounds.push(("alexsmobs:orca_idle", mp, 0.95, 1.0));
                     } else if m.kind.id == "alexsmobs:cachalot_whale" {
                         sounds.push(("alexsmobs:cachalot_whale_idle", mp, 1.2, 0.9));
@@ -1085,16 +1211,21 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             }
             "alexsmobs:elephant" | "alexsmobs:gorilla" | "alexsmobs:kangaroo"
             | "alexsmobs:tusklin" => {
+                // Exact per-species `ATTACK_DAMAGE`: Elephant `10.0` (tusked `15.0`),
+                // Gorilla `7.0`, Kangaroo `4.0`, Tusklin `9.0`.
                 if hostile && m.ai.target.is_some() && dist_sq < 36.0 && phase % 55 == 0 {
                     m.swing_hand(false, 10);
-                    let snd = match m.kind.id.as_str() {
-                        "alexsmobs:elephant" => "alexsmobs:elephant_idle",
-                        "alexsmobs:gorilla" => "alexsmobs:gorilla_idle",
-                        "alexsmobs:kangaroo" => "alexsmobs:kangaroo_idle",
-                        _ => "alexsmobs:tusklin_idle",
+                    let (snd, dmg) = match m.kind.id.as_str() {
+                        "alexsmobs:elephant" => (
+                            "alexsmobs:elephant_idle",
+                            if m.extra.ints[1] > 0 { 15.0 } else { 10.0 },
+                        ),
+                        "alexsmobs:gorilla" => ("alexsmobs:gorilla_idle", 7.0),
+                        "alexsmobs:kangaroo" => ("alexsmobs:kangaroo_idle", 4.0),
+                        _ => ("alexsmobs:tusklin_idle", 9.0),
                     };
                     sounds.push((snd, mp, 1.0, 0.95));
-                    hits.push((6.5, mp, "minecraft:mob_attack", None));
+                    hits.push((dmg, mp, "minecraft:mob_attack", None));
                 }
             }
             "alexsmobs:underminer" => {
@@ -1224,8 +1355,33 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
     {
         p.velocity.y = p.velocity.y.max(vy);
     }
-    for (eff, dur) in player_buffs {
-        game.potions.effects.add(EffectInstance::new(eff, dur, 0));
+    if player_ignite_ticks > 0
+        && !game.creative
+        && let Some(p) = game.player.as_mut()
+    {
+        p.fire_ticks = p.fire_ticks.max(player_ignite_ticks);
+    }
+    if ender_flu_hit && !game.creative {
+        // Exact `EntityEnderiophage.java` (L252-263): initial `12000`t amp 0;
+        // repeat infection upgrades amplifier `min(level + 1, 4)`.
+        if let Some(cur) = game.potions.effects.get("alexsmobs:ender_flu").cloned() {
+            let next_amp = (cur.amplifier + 1).min(4);
+            let dur = cur.duration.max(12000);
+            game.potions
+                .effects
+                .list
+                .retain(|e| e.id != "alexsmobs:ender_flu");
+            game.potions
+                .effects
+                .add(EffectInstance::new("alexsmobs:ender_flu", dur, next_amp));
+        } else {
+            game.potions
+                .effects
+                .add(EffectInstance::new("alexsmobs:ender_flu", 12000, 0));
+        }
+    }
+    for (eff, dur, amp) in player_buffs {
+        game.potions.effects.add(EffectInstance::new(eff, dur, amp));
     }
     for (pt, at, spread, count) in particles {
         game.spawn_mob_particles(pt, at, spread, count);
@@ -1235,8 +1391,10 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
     }
     for (dmg, at, dtype, eff) in hits {
         game.mob_hits_player(dmg, at, dtype);
-        if let Some((ename, dur)) = eff {
-            game.potions.effects.add(EffectInstance::new(ename, dur, 0));
+        if let Some((ename, dur, amp)) = eff {
+            game.potions
+                .effects
+                .add(EffectInstance::new(ename, dur, amp));
         }
     }
     if !mungus_spread.is_empty()

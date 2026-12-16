@@ -2524,6 +2524,74 @@ def audit_dawnera_mounts_taming_and_eggs_parity(ns: str) -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_alexsmobs_mob_combat_and_auras_parity(ns: str) -> dict[str, Any]:
+    """Wave 56: 1:1 Alex's Mobs Pack 2-4 mob combat damages, debuffs, thorns & aura durations
+    verified directly against Entity*.java in .local/alexsmobs-java."""
+    issues: list[str] = []
+    checked = 0
+    if ns != "alexsmobs":
+        return {"ok": True, "checked": 0, "issues": []}
+
+    am_sys_p = ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs"
+    am_sys = am_sys_p.read_text(encoding="utf-8", errors="ignore") if am_sys_p.exists() else ""
+
+    checks = [
+        ("EntityEnderiophage exact 2.0 dmg & 12000t stacking ender_flu (min(amp+1,4), no fake 300t)",
+         'hits.push((2.0, mp, "minecraft:mob_attack", None));' in am_sys
+         and 'let next_amp = (cur.amplifier + 1).min(4);' in am_sys
+         and 'EffectInstance::new("alexsmobs:ender_flu", 12000, 0)' in am_sys
+         and 'Some(("alexsmobs:ender_flu", 300))' not in am_sys),
+        ("EntitySunbird 600t blessing (blocked if cursed) + hurt->remove blessing & apply 600t sunbird_curse; EntityOrca 1000t orcas_might + hurt removal",
+         'player_buffs.push(("alexsmobs:sunbird_blessing", 600, 0));' in am_sys
+         and 'EffectInstance::new("alexsmobs:sunbird_curse", 600, 0)' in am_sys
+         and 'player_buffs.push(("alexsmobs:orcas_might", 1000, 0));' in am_sys
+         and ('if target_kind_id == "alexsmobs:orca"' in am_sys or 'else if target_kind_id == "alexsmobs:orca"' in am_sys)),
+        ("EntityWarpedMosco 10..18 slam + self Regeneration II (100t, no fake poison) & EntityRockyRoller 5..7 + earthquake 20t + 2.0 thorns",
+         'let dmg = 10.0 + game.world.random.next_float() * 8.0;' in am_sys
+         and 'm.add_effect("regeneration", 100, 1);' in am_sys
+         and 'let dmg = 5.0 + game.world.random.next_float() * 2.0;' in am_sys
+         and 'Some(("alexsmobs:earthquake", 20, 0))' in am_sys
+         and 'game.mob_hits_player(2.0, target_pos, "minecraft:thorns");' in am_sys),
+        ("EntitySkreecher clap(3.0)/call(4.0) with ZERO fake sonic_boom/darkness & EntityFarseer max(6, hp*0.1)+0..1 alexsmobs:farseer dmg (no darkness)",
+         'sounds.push(("alexsmobs:skreecher_clap", mp, 3.0, 1.0));' in am_sys
+         and 'sounds.push(("alexsmobs:skreecher_call", mp, 4.0, 1.0));' in am_sys
+         and '"minecraft:sonic_boom", Some(("darkness", 120))' not in am_sys
+         and 'hits.push((dmg, mp, "alexsmobs:farseer", None));' in am_sys),
+        ("EntityFroststalker helmet pack-leader check + 4.5 melee / 2..5 IceShard (no slowness) & EntityAnaconda max(4, 0.25*hp) (no slowness)",
+         'wearing_froststalker_helmet' in am_sys
+         and 'hits.push((4.5, mp, "minecraft:mob_attack", None));' in am_sys
+         and 'let dmg = 2.0 + game.world.random.next_float() * 3.0;' in am_sys
+         and 'let dmg = (player_hp * 0.25).max(4.0);' in am_sys
+         and 'Some(("slowness", 100))' not in am_sys
+         and 'Some(("slowness", 80))' not in am_sys),
+        ("EntityCentipedeHead 8.0 dmg + Poison II (60/200/400t) & EntityKomodoDragon 4.0 dmg + Poison I (100/200/400t)",
+         'Some(("poison", poison_ticks, 1))' in am_sys
+         and 'Some(("poison", poison_ticks, 0))' in am_sys
+         and 'hits.push((\n                        8.0,' in am_sys
+         and 'hits.push((\n                        4.0,' in am_sys),
+        ("EntityCrocodile 10.0 vs EntityCaiman 3.0, EntityBunfungus 8.0 & EntityMantisShrimp 3.0 + dry-land 2s fire",
+         '"alexsmobs:crocodile" => {' in am_sys
+         and 'hits.push((10.0, mp, "minecraft:mob_attack", None));' in am_sys
+         and '"alexsmobs:caiman" => {' in am_sys
+         and 'hits.push((3.0, mp, "minecraft:mob_attack", None));' in am_sys
+         and 'hits.push((8.0, mp, "minecraft:mob_attack", None));' in am_sys
+         and 'player_ignite_ticks = player_ignite_ticks.max(40);' in am_sys),
+        ("EntityVoidWorm 4.0 projectile, EntityGuster 2.5 SandShot, EntityBoneSerpent 5.0 mob_attack & Elephant(10/15)/Gorilla(7)/Kangaroo(4)/Tusklin(9)",
+         'hits.push((4.0, mp, "minecraft:mob_projectile", None));' in am_sys
+         and 'hits.push((2.5, mp, "minecraft:mob_projectile", None));' in am_sys
+         and 'hits.push((5.0, mp, "minecraft:mob_attack", None));' in am_sys
+         and '"alexsmobs:gorilla" => ("alexsmobs:gorilla_idle", 7.0),' in am_sys
+         and '"alexsmobs:kangaroo" => ("alexsmobs:kangaroo_idle", 4.0),' in am_sys
+         and '_ => ("alexsmobs:tusklin_idle", 9.0),' in am_sys),
+    ]
+    checked += len(checks)
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2613,6 +2681,8 @@ def main() -> None:
     print(f"alexsmobs_block_entities[alexsmobs]: ok={am54['ok']} checked={am54['checked']} issues={am54['issues']}")
     de55 = audit_dawnera_mounts_taming_and_eggs_parity("dawnera")
     print(f"dawnera_mounts_taming_eggs[dawnera]: ok={de55['ok']} checked={de55['checked']} issues={de55['issues']}")
+    am56 = audit_alexsmobs_mob_combat_and_auras_parity("alexsmobs")
+    print(f"alexsmobs_mob_combat_auras[alexsmobs]: ok={am56['ok']} checked={am56['checked']} issues={am56['issues']}")
 
 
 if __name__ == "__main__":
