@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:diamond_boots",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 468,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:armor_copper_boots_armor",
+        "amount": 5.0,
+        "operation": "add_value",
+        "slot": "feet"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:armor_copper_boots_toughness",
+        "amount": 2.0,
+        "operation": "add_value",
+        "slot": "feet"
+      }
+    ]
+  }
+}

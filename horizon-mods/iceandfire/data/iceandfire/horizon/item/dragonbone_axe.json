@@ -1,0 +1,24 @@
+{
+  "template": "minecraft:diamond_axe",
+  "max_stack_size": 1,
+  "rarity": "uncommon",
+  "components": {
+    "minecraft:max_damage": 1660,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:dragonbone_axe_damage",
+        "amount": 9.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:dragonbone_axe_speed",
+        "amount": -3.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

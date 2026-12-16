@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_hoe",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 300,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:copper_hoe_damage",
+        "amount": 0.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:copper_hoe_speed",
+        "amount": -1.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

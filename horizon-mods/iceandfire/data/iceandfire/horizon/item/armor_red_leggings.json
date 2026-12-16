@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:diamond_leggings",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 540,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:armor_red_leggings_armor",
+        "amount": 7.0,
+        "operation": "add_value",
+        "slot": "legs"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:armor_red_leggings_toughness",
+        "amount": 2.0,
+        "operation": "add_value",
+        "slot": "legs"
+      }
+    ]
+  }
+}

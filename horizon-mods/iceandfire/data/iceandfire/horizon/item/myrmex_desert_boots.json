@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:iron_boots",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 260,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:myrmex_desert_boots_armor",
+        "amount": 3.0,
+        "operation": "add_value",
+        "slot": "feet"
+      }
+    ]
+  }
+}

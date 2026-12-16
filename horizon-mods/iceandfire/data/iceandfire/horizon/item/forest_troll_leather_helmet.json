@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_helmet",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 220,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:forest_troll_leather_helmet_armor",
+        "amount": 3.0,
+        "operation": "add_value",
+        "slot": "head"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:forest_troll_leather_helmet_toughness",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "head"
+      }
+    ]
+  }
+}

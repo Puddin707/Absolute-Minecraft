@@ -1,0 +1,24 @@
+{
+  "template": "minecraft:iron_axe",
+  "max_stack_size": 1,
+  "rarity": "uncommon",
+  "components": {
+    "minecraft:max_damage": 300,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:troll_weapon_column_frost_damage",
+        "amount": 14.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:troll_weapon_column_frost_speed",
+        "amount": -3.5,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

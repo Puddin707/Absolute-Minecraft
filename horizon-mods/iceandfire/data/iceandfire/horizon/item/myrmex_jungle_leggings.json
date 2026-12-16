@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:iron_leggings",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 300,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:myrmex_jungle_leggings_armor",
+        "amount": 5.0,
+        "operation": "add_value",
+        "slot": "legs"
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:max_health": 24.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:armor": 4.0
+  },
+  "sounds": {
+    "step": "none",
+    "ambient": "iceandfire:stymphalian_bird_idle",
+    "hurt": "iceandfire:stymphalian_bird_hurt",
+    "death": "iceandfire:stymphalian_bird_die"
+  }
+}

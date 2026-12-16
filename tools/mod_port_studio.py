@@ -1308,14 +1308,15 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
 
         # 2a. Block registrations (keep ALL registered block IDs, and extract inline properties if present)
         block_reg_hits: list[tuple[str, str]] = []
+        is_fabric_blocks = "Registries.BLOCK" in code and "Registries.ENTITY_TYPE" not in code
         for bv in block_vars:
             for m in re.finditer(rf"\b{re.escape(bv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
                 block_reg_hits.append((m.group(1), m.group(2)))
-        if block_vars or "BlockBehaviour.Properties" in code or "BalmBlockRegistrar" in code or "ForgeRegistries.BLOCKS" in code or "Registries.BLOCK" in code:
+        if block_vars or "BlockBehaviour.Properties" in code or "BalmBlockRegistrar" in code or "ForgeRegistries.BLOCKS" in code or is_fabric_blocks:
             for m in re.finditer(r'registerBlock(?:AndItem)?\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
                 block_reg_hits.append((m.group(1), m.group(2)))
-            if block_vars and not item_vars and not entity_vars and not effect_vars:
-                for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+            if (block_vars or is_fabric_blocks) and not item_vars and not entity_vars and not effect_vars:
+                for m in re.finditer(r'(?:=\s*)?register(?:WallBlock|WallTorch)?\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
                     block_reg_hits.append((m.group(1), m.group(2)))
         for bid, expr in block_reg_hits:
             binfo = dict(bp["blocks"].get(bid) or {})
@@ -1327,37 +1328,38 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
             elif m_str1:
                 binfo["hardness"] = float(m_str1.group(1))
                 binfo["explosion_resistance"] = float(m_str1.group(1))
-            if ".requiresCorrectToolForDrops()" in expr:
+            if ".requiresCorrectToolForDrops()" in expr or ".requiresTool()" in expr:
                 binfo["requires_tool"] = True
-            m_lt = re.search(r"\.lightLevel\([^)]*->[^)]*?(\d+)\s*\)", expr)
+            m_lt = re.search(r"\.(?:lightLevel|luminance)\([^)]*->[^)]*?(\d+)\s*\)", expr)
             if m_lt:
                 binfo["light"] = int(m_lt.group(1))
             bp["blocks"][bid] = binfo
 
         # 2b. Item registrations (keep ALL registered item IDs, plus inline rarity/durability/stacksTo)
         item_reg_hits: list[tuple[str, str]] = []
+        is_fabric_items = bool(re.search(r"\bRegistries\.ITEM\b", code)) and not re.search(r"\bRegistries\.(?:BLOCK|ENTITY_TYPE)\b", code)
         for iv in item_vars:
             for m in re.finditer(rf"\b{re.escape(iv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
                 item_reg_hits.append((m.group(1), m.group(2)))
         for m in re.finditer(r'registerItem\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
             item_reg_hits.append((m.group(1), m.group(2)))
-        if item_vars and not block_vars and not entity_vars and not effect_vars:
-            for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
+        if (item_vars or is_fabric_items) and not block_vars and not entity_vars and not effect_vars:
+            for m in re.finditer(r'(?:=\s*|\b)register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
                 item_reg_hits.append((m.group(1), m.group(2)))
         for iid, expr in item_reg_hits:
             iinfo: dict[str, Any] = dict(bp["items"].get(iid) or {"class": cls})
             m_rar = re.search(r"\.rarity\(\s*Rarity\.([A-Z]+)\s*\)", expr)
             if m_rar:
                 iinfo["rarity"] = m_rar.group(1).lower()
-            m_dur = re.search(r"\.durability\(\s*(\d+)\s*\)", expr)
+            m_dur = re.search(r"\.(?:durability|maxDamage)\(\s*(\d+)\s*\)", expr)
             if m_dur:
                 iinfo["durability"] = int(m_dur.group(1))
-            m_stk = re.search(r"\.stacksTo\(\s*(\d+)\s*\)", expr)
+            m_stk = re.search(r"\.(?:stacksTo|maxCount)\(\s*(\d+)\s*\)", expr)
             if m_stk:
                 iinfo["max_stack_size"] = int(m_stk.group(1))
             bp["items"][iid] = iinfo
             # Spawn Egg colors (`SpawnEggItem` / `ForgeSpawnEggItem` / `DeferredSpawnEggItem` / `ItemModSpawnEgg`)
-            if "SpawnEgg" in expr or iid.endswith("_spawn_egg"):
+            if "SpawnEgg" in expr or iid.endswith("_spawn_egg") or iid.startswith("spawn_egg_"):
                 cols = re.findall(r"(0[xX][0-9a-fA-F]{4,8})", expr)
                 if len(cols) >= 2:
                     mob_key = iid.replace("spawn_egg_", "").replace("_spawn_egg", "")
@@ -1365,8 +1367,8 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
                         f"#{int(cols[0], 16) & 0xFFFFFF:06x}",
                         f"#{int(cols[1], 16) & 0xFFFFFF:06x}",
                     ]
-            # Inline FoodProperties (`nutrition(N)` + `saturationMod(S)` / `saturationModifier(S)`)
-            m_nut = re.search(r"\.nutrition\(\s*(\d+)\s*\)", expr)
+            # Inline FoodProperties (`nutrition(N)` / Yarn `hunger(N)` + `saturationMod(S)` / `saturationModifier(S)`)
+            m_nut = re.search(r"\.(?:nutrition|hunger)\(\s*(\d+)\s*\)", expr)
             if m_nut:
                 m_sat = re.search(r"\.saturationMod(?:ifier)?\(\s*([0-9.]+)[fFdD]?\s*\)", expr)
                 bp["food_items"][iid] = {
@@ -1374,28 +1376,33 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
                     "saturation": float(m_sat.group(1)) if m_sat else 0.6,
                 }
 
-        # 2c. EntityType registrations + hitbox `.sized(w, h)`
+        # 2c. EntityType registrations + hitbox `.sized(w, h)` / Fabric `build(..., w, h)`
         ent_reg_hits: list[tuple[str, str]] = []
+        is_fabric_entities = "Registries.ENTITY_TYPE" in code and "Registries.BLOCK" not in code
         for ev in entity_vars:
             for m in re.finditer(rf"\b{re.escape(ev)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
                 ent_reg_hits.append((m.group(1), m.group(2)))
-        if entity_vars and not block_vars and not item_vars and not effect_vars:
+        if (entity_vars or is_fabric_entities) and not block_vars and not item_vars and not effect_vars:
             for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
                 ent_reg_hits.append((m.group(1), m.group(2)))
         for eid, expr in ent_reg_hits:
             if eid not in bp["registered_entities"]:
                 bp["registered_entities"].append(eid)
             bp["entities"].setdefault(eid, {"class": cls})
-            m_sz = re.search(r"\.sized\(\s*([0-9.]+)[fFdD]?\s*,\s*([0-9.]+)[fFdD]?\s*\)", expr)
+            m_sz = (
+                re.search(r"\.sized\(\s*([0-9.]+)[fFdD]?\s*,\s*([0-9.]+)[fFdD]?\s*\)", expr)
+                or re.search(r"\bbuild\s*\([^,]+,[^,]+,\s*(?:true|false)\s*,\s*([0-9.]+)[fFdD]?\s*,\s*([0-9.]+)[fFdD]?", expr)
+            )
             if m_sz:
                 bp["entity_hitboxes"][eid] = [float(m_sz.group(1)), float(m_sz.group(2))]
 
         # 2d. MobEffect registrations (link class -> exact registry ID to avoid duplicates like orca_might vs orcas_might)
         eff_reg_hits: list[tuple[str, str]] = []
+        is_fabric_effects = "Registries.STATUS_EFFECT" in code
         for fv in effect_vars:
             for m in re.finditer(rf"\b{re.escape(fv)}\.register\s*\(\s*\"([a-z0-9_]+)\"\s*,([^;]*)", code):
                 eff_reg_hits.append((m.group(1), m.group(2)))
-        if effect_vars and not block_vars and not item_vars and not entity_vars:
+        if (effect_vars or is_fabric_effects) and not block_vars and not item_vars and not entity_vars:
             for m in re.finditer(r'=\s*register\s*\(\s*"([a-z0-9_]+)"\s*,([^;]*)', code):
                 eff_reg_hits.append((m.group(1), m.group(2)))
         for eff_id, expr in eff_reg_hits:
@@ -1405,29 +1412,30 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
                 effect_class_to_id[m_ec.group(1)] = eff_id
                 effect_id_to_class[eff_id] = m_ec.group(1)
 
-        # 4. Entity classes: Attributes + fireImmune + behavioral methods + AI goals (exclude Mixin / BlockEntity / TileEntity / Goal)
+        # 4. Entity classes: Attributes + fireImmune + behavioral methods + AI goals (exclude Mixin / BlockEntity / TileEntity / Layer / Model / Render / Goal)
         is_entity_cls = bool(
-            not cls.endswith(("Mixin", "BlockEntity", "TileEntity"))
+            not cls.endswith(("Mixin", "BlockEntity", "TileEntity", "Renderer", "Layer", "Model", "Base"))
+            and not cls.startswith(("BlockEntity", "TileEntity", "Layer", "Render", "Model", "Abstract"))
             and "@Mixin" not in code[:600]
             and re.search(
                 r"\bclass\s+" + re.escape(cls) + r"\b[^{]*\bextends\s+[A-Za-z0-9_]*(?:Entity|Monster|Animal|Mob|PathfinderMob|TamableAnimal|AbstractGolem|WaterAnimal|FlyingMob|Projectile)\b",
                 code,
             )
             and not re.search(
-                r"\bclass\s+" + re.escape(cls) + r"\b[^{]*\bextends\s+[A-Za-z0-9_]*(?:BlockEntity|TileEntity|Goal|AI)\b",
+                r"\bclass\s+" + re.escape(cls) + r"\b[^{]*\bextends\s+[A-Za-z0-9_]*(?:BlockEntity|TileEntity|Goal|AI|Renderer|Layer|Model)\b",
                 code,
             )
         )
         if is_entity_cls:
             eid = _camel_to_snake(cls) or cls.lower()
             ent_entry = bp["entities"].setdefault(eid, {"class": cls})
-            if re.search(r"boolean\s+fireImmune\s*\(\s*\)\s*\{\s*return\s+true\s*;", code):
+            if re.search(r"boolean\s+(?:fireImmune|isFireImmune)\s*\(\s*\)\s*\{\s*return\s+true\s*;", code):
                 ent_entry["fire_immune"] = True
             bp["entity_behaviors"][eid] = {
-                "tameable": bool(re.search(r"TamableAnimal|setTame\(|isTame\(|setOrderedToSit", code)),
-                "breedable": bool(re.search(r"\bgetBreedOffspring\s*\(|\bisFood\s*\(", code)),
+                "tameable": bool(re.search(r"TamableAnimal|TameableEntity|setTame\(|isTame\(|setOrderedToSit", code)),
+                "breedable": bool(re.search(r"\bgetBreedOffspring\s*\(|\bisFood\s*\(|\bisBreedingItem\s*\(", code)),
                 "rideable": bool(re.search(r"Saddleable|isSaddled\(|getControllingPassenger|startRiding", code)),
-                "boss": bool(re.search(r"ServerBossEvent|BossEvent", code)),
+                "boss": bool(re.search(r"ServerBossEvent|BossEvent|ServerBossBar", code)),
                 "projectile": bool(re.search(r"\bextends\s+[A-Za-z0-9_]*(?:Projectile|Arrow|Throwable)\b", code)),
             }
             stats: dict[str, float] = {}
@@ -1442,7 +1450,7 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
             }
             for java_attr, rust_key in attr_map.items():
                 m_a = re.search(
-                    r"\.add\(\s*Attributes\." + java_attr + r"\s*,\s*([0-9.]+)[dDfF]?\s*\)",
+                    r"\.add\(\s*(?:Attributes\.|EntityAttributes\.GENERIC_)" + java_attr + r"\s*,\s*([0-9.]+)[dDfF]?\s*\)",
                     code,
                 )
                 if m_a:

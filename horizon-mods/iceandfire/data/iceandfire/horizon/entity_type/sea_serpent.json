@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 1.0,
+    "minecraft:movement_speed": 0.15,
+    "minecraft:armor": 3.0,
+    "minecraft:max_health": 20.0
+  },
+  "sounds": {
+    "step": "none",
+    "ambient": "iceandfire:sea_serpent_idle",
+    "hurt": "iceandfire:sea_serpent_hurt",
+    "death": "iceandfire:sea_serpent_die"
+  }
+}

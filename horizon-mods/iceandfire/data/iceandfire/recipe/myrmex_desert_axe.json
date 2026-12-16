@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "H": "#c:bones/wither",
+    "M": "iceandfire:myrmex_desert_chitin"
+  },
+  "pattern": [
+    "MM",
+    "MH",
+    " H"
+  ],
+  "result": {
+    "id": "iceandfire:myrmex_desert_axe"
+  },
+  "show_notification": true
+}

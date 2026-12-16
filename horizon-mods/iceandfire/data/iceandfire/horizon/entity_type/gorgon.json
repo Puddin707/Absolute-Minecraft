@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:attack_damage": 3.0,
+    "minecraft:movement_speed": 0.25,
+    "minecraft:armor": 1.0,
+    "minecraft:max_health": 100.0
+  },
+  "sounds": {
+    "step": "none",
+    "ambient": "iceandfire:gorgon_idle",
+    "hurt": "iceandfire:gorgon_hurt",
+    "death": "iceandfire:gorgon_die"
+  }
+}

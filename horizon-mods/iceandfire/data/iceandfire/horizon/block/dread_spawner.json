@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:spawner",
+  "properties": {
+    "hardness": 10.0,
+    "explosion_resistance": 10000.0,
+    "requires_tool": true,
+    "sounds": "minecraft:iron_block",
+    "occludes": false
+  }
+}

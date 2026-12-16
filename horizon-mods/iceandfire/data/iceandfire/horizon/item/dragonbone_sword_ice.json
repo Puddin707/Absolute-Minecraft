@@ -1,0 +1,24 @@
+{
+  "template": "minecraft:diamond_sword",
+  "max_stack_size": 1,
+  "rarity": "rare",
+  "components": {
+    "minecraft:max_damage": 2000,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:dragonbone_sword_ice_damage",
+        "amount": 8.5,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:dragonbone_sword_ice_speed",
+        "amount": -2.4,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

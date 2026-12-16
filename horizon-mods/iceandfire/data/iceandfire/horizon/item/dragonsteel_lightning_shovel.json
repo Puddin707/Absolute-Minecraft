@@ -1,0 +1,24 @@
+{
+  "template": "minecraft:netherite_shovel",
+  "max_stack_size": 1,
+  "rarity": "epic",
+  "components": {
+    "minecraft:max_damage": 8000,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:dragonsteel_lightning_shovel_damage",
+        "amount": 21.5,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:dragonsteel_lightning_shovel_speed",
+        "amount": -3.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

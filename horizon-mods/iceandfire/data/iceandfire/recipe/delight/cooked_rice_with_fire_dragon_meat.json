@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:wheat",
+    "iceandfire:fire_dragon_flesh",
+    "minecraft:potato",
+    "minecraft:carrot",
+    "minecraft:bowl"
+  ],
+  "result": {
+    "id": "iceandfire:cooked_rice_with_fire_dragon_meat",
+    "count": 1
+  }
+}

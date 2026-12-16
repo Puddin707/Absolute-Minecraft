@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_shovel",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 600,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:myrmex_desert_shovel_damage",
+        "amount": 1.5,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:myrmex_desert_shovel_speed",
+        "amount": -3.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

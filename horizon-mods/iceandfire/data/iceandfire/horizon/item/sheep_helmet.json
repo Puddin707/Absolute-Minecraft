@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:leather_helmet",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 55,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:sheep_helmet_armor",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "head"
+      }
+    ]
+  }
+}

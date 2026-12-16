@@ -1258,14 +1258,15 @@ def extract_universal_pillars(
             cls_hdr = re.sub(r"<[^<>]*>", "", cls_hdr)
         is_mob_cls = bool(
             cls_hdr
-            and not cls.endswith(("Mixin", "BlockEntity", "TileEntity", "Part", "PartEntity", "Layer", "Renderer", "Model", "Screen", "Menu", "Event", "Category"))
+            and not cls.endswith(("Mixin", "BlockEntity", "TileEntity", "Part", "PartEntity", "Layer", "Renderer", "Model", "Screen", "Menu", "Event", "Category", "Base"))
+            and not cls.startswith(("Block", "TileEntity", "Layer", "Render", "Model", "Abstract"))
             and "@Mixin" not in code[:600]
             and re.search(
                 r"\bextends\s+[A-Za-z0-9_]*(?:Entity|Monster|Animal|Mob|PathfinderMob|TamableAnimal|AbstractGolem|WaterAnimal|FlyingMob|SchoolingFish)\b",
                 cls_hdr,
             )
             and not re.search(
-                r"\bextends\s+[A-Za-z0-9_]*(?:BlockEntity|TileEntity|Goal|AI|Projectile|Arrow|Layer|Renderer|Model|Event)\b",
+                r"\bextends\s+[A-Za-z0-9_]*(?:BlockWithEntity|BlockEntity|TileEntity|Goal|AI|Projectile|Arrow|Layer|Renderer|Model|Event)\b",
                 cls_hdr,
             )
         )

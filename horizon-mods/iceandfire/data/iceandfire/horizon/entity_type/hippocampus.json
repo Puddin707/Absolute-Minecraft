@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:max_health": 40.0,
+    "minecraft:attack_damage": 1.0,
+    "minecraft:movement_speed": 0.3
+  },
+  "sounds": {
+    "step": "none",
+    "ambient": "iceandfire:hippocampus_idle",
+    "hurt": "iceandfire:hippocampus_hurt",
+    "death": "iceandfire:hippocampus_die"
+  }
+}

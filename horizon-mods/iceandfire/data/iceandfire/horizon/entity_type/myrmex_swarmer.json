@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:max_health": 5.0,
+    "minecraft:movement_speed": 0.35,
+    "minecraft:armor": 0.0,
+    "minecraft:follow_range": 64.0,
+    "minecraft:attack_damage": 2.0
+  },
+  "sounds": {
+    "step": "none",
+    "ambient": "iceandfire:myrmex_idle",
+    "hurt": "iceandfire:myrmex_hurt",
+    "death": "iceandfire:myrmex_die"
+  }
+}

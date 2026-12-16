@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:cooked_beef",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:food": {
+      "nutrition": 1,
+      "saturation": 0.3,
+      "can_always_eat": true
+    }
+  }
+}

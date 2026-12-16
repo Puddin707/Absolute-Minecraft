@@ -1,0 +1,8 @@
+{
+  "template": "minecraft:bedrock",
+  "properties": {
+    "hardness": -1.0,
+    "explosion_resistance": 1000000.0,
+    "sounds": "minecraft:oak_planks"
+  }
+}

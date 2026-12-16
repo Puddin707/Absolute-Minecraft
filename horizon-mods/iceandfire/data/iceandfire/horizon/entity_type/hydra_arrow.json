@@ -1,0 +1,6 @@
+{
+  "template": "minecraft:wolf",
+  "sounds": {
+    "step": "none"
+  }
+}

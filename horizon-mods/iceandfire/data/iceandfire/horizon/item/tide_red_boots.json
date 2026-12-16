@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:diamond_boots",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 390,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:tide_red_boots_armor",
+        "amount": 4.0,
+        "operation": "add_value",
+        "slot": "feet"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:tide_red_boots_toughness",
+        "amount": 2.5,
+        "operation": "add_value",
+        "slot": "feet"
+      }
+    ]
+  }
+}

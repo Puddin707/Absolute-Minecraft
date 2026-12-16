@@ -1,0 +1,24 @@
+{
+  "template": "minecraft:netherite_helmet",
+  "max_stack_size": 1,
+  "rarity": "epic",
+  "components": {
+    "minecraft:max_damage": 1760,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:dragonsteel_lightning_helmet_armor",
+        "amount": 7.0,
+        "operation": "add_value",
+        "slot": "head"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:dragonsteel_lightning_helmet_toughness",
+        "amount": 6.0,
+        "operation": "add_value",
+        "slot": "head"
+      }
+    ]
+  }
+}

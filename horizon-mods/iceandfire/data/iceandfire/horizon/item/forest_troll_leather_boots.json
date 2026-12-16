@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_boots",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 260,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:forest_troll_leather_boots_armor",
+        "amount": 2.0,
+        "operation": "add_value",
+        "slot": "feet"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:forest_troll_leather_boots_toughness",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "feet"
+      }
+    ]
+  }
+}

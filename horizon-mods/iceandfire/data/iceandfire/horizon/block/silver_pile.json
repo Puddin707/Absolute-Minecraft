@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:snow",
+  "properties": {
+    "hardness": 0.3,
+    "explosion_resistance": 1.0,
+    "sounds": "minecraft:iron_block",
+    "occludes": false
+  }
+}

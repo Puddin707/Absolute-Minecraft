@@ -1,0 +1,147 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "name": "gold_pile",
+      "rolls": 1.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_nugget",
+          "condition": {
+            "block": "iceandfire:gold_pile",
+            "properties": {
+              "layers": "1"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "count": 2,
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_nugget",
+          "condition": {
+            "block": "iceandfire:gold_pile",
+            "properties": {
+              "layers": "2"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "count": 4,
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_nugget",
+          "condition": {
+            "block": "iceandfire:gold_pile",
+            "properties": {
+              "layers": "3"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "count": 6,
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_nugget",
+          "condition": {
+            "block": "iceandfire:gold_pile",
+            "properties": {
+              "layers": "4"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "count": 8,
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_nugget",
+          "condition": {
+            "block": "iceandfire:gold_pile",
+            "properties": {
+              "layers": "5"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "count": 10,
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_nugget",
+          "condition": {
+            "block": "iceandfire:gold_pile",
+            "properties": {
+              "layers": "6"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "count": 12,
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_nugget",
+          "condition": {
+            "block": "iceandfire:gold_pile",
+            "properties": {
+              "layers": "7"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "count": 14,
+              "type": "minecraft:set_count"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_nugget",
+          "condition": {
+            "block": "iceandfire:gold_pile",
+            "properties": {
+              "layers": "8"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "count": 16,
+              "type": "minecraft:set_count"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "template": "minecraft:netherite_chestplate",
+  "max_stack_size": 1,
+  "rarity": "epic",
+  "components": {
+    "minecraft:max_damage": 2560,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:dragonsteel_fire_chestplate_armor",
+        "amount": 12.0,
+        "operation": "add_value",
+        "slot": "chest"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:dragonsteel_fire_chestplate_toughness",
+        "amount": 6.0,
+        "operation": "add_value",
+        "slot": "chest"
+      }
+    ]
+  }
+}

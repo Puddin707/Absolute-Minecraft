@@ -1,0 +1,24 @@
+{
+  "template": "minecraft:netherite_boots",
+  "max_stack_size": 1,
+  "rarity": "epic",
+  "components": {
+    "minecraft:max_damage": 2080,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:dragonsteel_fire_boots_armor",
+        "amount": 6.0,
+        "operation": "add_value",
+        "slot": "feet"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:dragonsteel_fire_boots_toughness",
+        "amount": 6.0,
+        "operation": "add_value",
+        "slot": "feet"
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:iron_leggings",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 150,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:armor_copper_metal_leggings_armor",
+        "amount": 3.0,
+        "operation": "add_value",
+        "slot": "legs"
+      }
+    ]
+  }
+}

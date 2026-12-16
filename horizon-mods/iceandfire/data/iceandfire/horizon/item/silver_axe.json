@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_axe",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 460,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:silver_axe_damage",
+        "amount": 6.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:silver_axe_speed",
+        "amount": -3.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

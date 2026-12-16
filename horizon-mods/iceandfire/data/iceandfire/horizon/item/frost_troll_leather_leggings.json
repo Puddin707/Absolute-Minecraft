@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_leggings",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 300,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "iceandfire:frost_troll_leather_leggings_armor",
+        "amount": 5.0,
+        "operation": "add_value",
+        "slot": "legs"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "iceandfire:frost_troll_leather_leggings_toughness",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "legs"
+      }
+    ]
+  }
+}

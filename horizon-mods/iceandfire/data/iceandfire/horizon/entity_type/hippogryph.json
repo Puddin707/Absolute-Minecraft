@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:wolf",
+  "attributes": {
+    "minecraft:max_health": 40.0,
+    "minecraft:attack_damage": 5.0,
+    "minecraft:movement_speed": 0.3,
+    "minecraft:follow_range": 32.0
+  },
+  "sounds": {
+    "step": "none",
+    "ambient": "iceandfire:hippogryph_idle",
+    "hurt": "iceandfire:hippogryph_hurt",
+    "death": "iceandfire:hippogryph_die"
+  }
+}

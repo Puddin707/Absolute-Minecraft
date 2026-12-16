@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:bedrock",
+  "properties": {
+    "hardness": -1.0,
+    "explosion_resistance": 100000.0,
+    "light": 11,
+    "sounds": "minecraft:glass",
+    "occludes": false
+  }
+}

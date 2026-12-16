@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_sword",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 64,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:fishing_spear_damage",
+        "amount": 3.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:fishing_spear_speed",
+        "amount": -2.4,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

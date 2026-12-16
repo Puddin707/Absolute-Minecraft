@@ -1,0 +1,23 @@
+{
+  "template": "minecraft:iron_pickaxe",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:max_damage": 600,
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:attack_damage",
+        "id": "iceandfire:myrmex_jungle_pickaxe_damage",
+        "amount": 2.0,
+        "operation": "add_value",
+        "slot": "mainhand"
+      },
+      {
+        "type": "minecraft:attack_speed",
+        "id": "iceandfire:myrmex_jungle_pickaxe_speed",
+        "amount": -2.8,
+        "operation": "add_value",
+        "slot": "mainhand"
+      }
+    ]
+  }
+}

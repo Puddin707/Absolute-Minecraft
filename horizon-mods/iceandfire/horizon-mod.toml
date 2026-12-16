@@ -1,0 +1,5 @@
+id = "iceandfire"
+name = "Ice and Fire"
+version = "2.1.13-1.20.1"
+description = "Dragons, mythical beasts, dragonforges, bestiary, and ancient dungeons ported 1:1 from Ice and Fire Fabric."
+authors = ["Alexthe666", "Raptorfarian", "IAFEnvoy"]

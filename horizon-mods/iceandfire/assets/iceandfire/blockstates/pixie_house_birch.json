@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "iceandfire:block/pixie_house_birch"
+    },
+    "facing=south": {
+      "model": "iceandfire:block/pixie_house_birch",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "iceandfire:block/pixie_house_birch",
+      "y": 270
+    },
+    "facing=east": {
+      "model": "iceandfire:block/pixie_house_birch",
+      "y": 90
+    }
+  }
+}

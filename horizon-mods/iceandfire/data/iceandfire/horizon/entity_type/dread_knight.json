@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:zombie",
+  "attributes": {
+    "minecraft:max_health": 40.0,
+    "minecraft:attack_damage": 2.0,
+    "minecraft:movement_speed": 0.25,
+    "minecraft:armor": 20.0,
+    "minecraft:follow_range": 128.0
+  },
+  "sounds": {
+    "step": "none",
+    "ambient": "iceandfire:dread_ghoul_idle"
+  }
+}
