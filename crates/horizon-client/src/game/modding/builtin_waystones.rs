@@ -1508,62 +1508,70 @@ impl Game<'_> {
         true
     }
 
-    /// Applies all status/arrival effects from installed `warp_modifiers/*` items.
+    /// Applies all status/arrival effects from installed `warp_modifiers/*` items,
+    /// matching `WaystonesRules.afterWarpEffects` (L166-218) 1:1:
+    /// - `potency = min(4, 1 + amplifies_count)`
+    /// - `sets_on_fire` / `poisons` / `blinds` / `withers`: `count * 20` ticks (amp `potency`)
+    /// - `feather_falls` / `resists_fire`: `min(8, count) * 20` ticks (amp `potency`)
+    /// - `cures`: clears all active effects (`removeAllEffects()`).
     pub(in crate::game) fn apply_waystone_modifiers(&mut self, modifiers: &[String]) {
         if modifiers.is_empty() {
             return;
         }
-        let has = |tag: &str| {
-            modifiers
-                .iter()
-                .any(|m| classify_warp_modifier(m) == Some(tag))
-        };
-        let amp: i32 = if has("amplifies") { 1 } else { 0 };
+        let mut fire_secs: i32 = 0;
+        let mut poison_secs: i32 = 0;
+        let mut blind_secs: i32 = 0;
+        let mut feather_secs: i32 = 0;
+        let mut fire_res_secs: i32 = 0;
+        let mut wither_secs: i32 = 0;
+        let mut potency: i32 = 1;
+        let mut has_cure = false;
 
-        if has("cures") {
-            let before = self.potions.effects.list.len();
-            self.potions.effects.list.retain(|e| {
-                !matches!(
-                    e.id,
-                    "blindness"
-                        | "poison"
-                        | "wither"
-                        | "weakness"
-                        | "slowness"
-                        | "mining_fatigue"
-                        | "hunger"
-                        | "nausea"
-                        | "darkness"
-                        | "levitation"
-                        | "oozing"
-                        | "weaving"
-                        | "wind_charged"
-                        | "infested"
-                )
-            });
-            if self.potions.effects.list.len() != before {
-                self.apply_effect_status();
+        for m in modifiers {
+            match classify_warp_modifier(m) {
+                Some("sets_on_fire") => fire_secs += 1,
+                Some("poisons") => poison_secs += 1,
+                Some("blinds") => blind_secs += 1,
+                Some("cures") => has_cure = true,
+                Some("amplifies") => potency = (potency + 1).min(4),
+                Some("feather_falls") => feather_secs = (feather_secs + 1).min(8),
+                Some("resists_fire") => fire_res_secs = (fire_res_secs + 1).min(8),
+                Some("withers") => wither_secs += 1,
+                _ => {}
             }
         }
-        if has("feather_falls") {
-            self.add_player_effect(EffectInstance::new("slow_falling", 200, amp));
-        }
-        if has("resists_fire") {
-            self.add_player_effect(EffectInstance::new("fire_resistance", 300, amp));
-        }
-        if has("blinds") {
-            self.add_player_effect(EffectInstance::new("blindness", 100, amp));
-        }
-        if has("poisons") {
-            self.add_player_effect(EffectInstance::new("poison", 100, amp));
-        }
-        if has("withers") {
-            self.add_player_effect(EffectInstance::new("wither", 100, amp));
-        }
-        if has("sets_on_fire")
+
+        if fire_secs > 0
             && let Some(p) = self.player.as_mut()
         {
-            p.set_remaining_fire_ticks(p.fire_ticks.max(100));
+            p.set_remaining_fire_ticks(p.fire_ticks.max(fire_secs * 20));
+        }
+        if poison_secs > 0 {
+            self.add_player_effect(EffectInstance::new("poison", poison_secs * 20, potency));
+        }
+        if blind_secs > 0 {
+            self.add_player_effect(EffectInstance::new("blindness", blind_secs * 20, potency));
+        }
+        if feather_secs > 0 {
+            self.add_player_effect(EffectInstance::new(
+                "slow_falling",
+                feather_secs * 20,
+                potency,
+            ));
+        }
+        if fire_res_secs > 0 {
+            self.add_player_effect(EffectInstance::new(
+                "fire_resistance",
+                fire_res_secs * 20,
+                potency,
+            ));
+        }
+        if wither_secs > 0 {
+            self.add_player_effect(EffectInstance::new("wither", wither_secs * 20, potency));
+        }
+        if has_cure && !self.potions.effects.list.is_empty() {
+            self.potions.effects.list.clear();
+            self.apply_effect_status();
         }
     }
 
@@ -2084,10 +2092,11 @@ impl Game<'_> {
         let same_dim = dest.dimension == self.dim.id();
 
         if let Some(cp) = curr_pos {
+            // Exact `WaystoneTeleportManager.performTeleport` (L167): `PORTAL_TRAVEL` vol 0.01, pitch 1.0.
             self.audio.play(
-                "minecraft:entity.enderman.teleport",
+                "minecraft:block.portal.travel",
                 Some([cp.x, cp.y, cp.z]),
-                0.9,
+                0.01,
                 1.0,
             );
             self.enderman_teleport_particles([cp.x as i32, cp.y as i32, cp.z as i32], 0);
@@ -2140,10 +2149,13 @@ impl Game<'_> {
                 carried_mob_ids.push(mount_id);
             }
             if let Some(origin) = curr_pos {
+                // Exact `WaystoneTeleportManager.findLeashedAnimals` (L55): `AABB.inflate(10)` (`100.0`),
+                // skipping `WaystonesConfig.Rules.entityDenyList` (`minecraft:wither`).
                 for m in &self.mobs {
                     if m.alive()
+                        && m.kind.id != "minecraft:wither"
                         && m.extra.leash == Some(LeashHolder::Player)
-                        && m.position.distance_squared(origin) <= 256.0
+                        && m.position.distance_squared(origin) <= 100.0
                         && !carried_mob_ids.contains(&m.id)
                     {
                         carried_mob_ids.push(m.id);
@@ -2242,9 +2254,9 @@ impl Game<'_> {
             }
         }
 
-        // Play arrival sound cleanly at listener (at: None) so teleport is clearly heard
+        // Exact `WaystoneTeleportManager.performTeleport` (L168): `PORTAL_TRAVEL` vol 0.05, pitch 1.0.
         self.audio
-            .play("minecraft:entity.enderman.teleport", None, 0.85, 1.0);
+            .play("minecraft:block.portal.travel", None, 0.05, 1.0);
         self.enderman_teleport_particles(dest.pos, 0);
     }
 
@@ -2362,17 +2374,9 @@ impl Game<'_> {
                 return;
             }
         } else {
-            let source_modifiers = from_pos.and_then(|fp| {
-                self.waystone_state
-                    .waystones
-                    .iter()
-                    .find(|w| w.pos == fp)
-                    .map(|w| w.modifiers.clone())
-            });
+            // Exact `WaystoneTeleportManager.performTeleport` (L177): destination modifiers
+            // (`dest.modifiers`) are applied inside `teleport_to_waystone_direct`.
             self.teleport_to_waystone_direct(dest.clone());
-            if let Some(mods) = source_modifiers {
-                self.apply_waystone_modifiers(&mods);
-            }
         }
 
         if from_item {
@@ -2386,7 +2390,29 @@ impl Game<'_> {
             });
 
             if is_stone {
-                self.waystone_state.warp_stone_cooldown = 200; // 10s cooldown
+                // Exact Java `WaystonesConfig.DEFAULT_WARP_REQUIREMENTS` (L35) & `WarpStoneItem` (L40):
+                // `is_warp_stone -> damage_item(80)` out of `durability(10000)` in Survival (NO 10s cooldown).
+                if !self.creative {
+                    let damage_stone = |g: &mut Game<'_>, offhand: bool| {
+                        let slot = if offhand {
+                            &mut g.offhand
+                        } else {
+                            &mut g.inventory[g.selected]
+                        };
+                        if let Some(s) = slot.as_mut() {
+                            s.damage = s.damage.saturating_add(80);
+                            if s.damage >= 10_000 {
+                                *slot = None;
+                            }
+                        }
+                    };
+                    damage_stone(self, item_offhand);
+                    if let Some(server) = self.integrated.as_ref() {
+                        server.post(move |g| {
+                            damage_stone(g, item_offhand);
+                        });
+                    }
+                }
             } else if !self.creative {
                 // Consume 1 scroll on both client & integrated server
                 let consume_slot = |g: &mut Game<'_>, offhand: bool| {
@@ -4314,7 +4340,10 @@ impl Game<'_> {
                             dest.pos[2] as f64 + 1.5,
                         ];
                         for (mi, m) in self.mobs.iter().enumerate() {
-                            if !m.alive() || self.riding == Some(m.id) {
+                            if !m.alive()
+                                || self.riding == Some(m.id)
+                                || m.kind.id == "minecraft:wither"
+                            {
                                 continue;
                             }
                             let mf = [
@@ -4478,13 +4507,17 @@ impl Game<'_> {
             return;
         };
 
-        let charge_needed: u32 = if plate_has_mod("speeds_up_warp_plate") {
-            10
-        } else if plate_has_mod("slows_down_warp_plate") {
-            60
-        } else {
-            20
-        };
+        // Exact Java `WaystonesRules.warpPlateUseTimeMultiplier` & `warpPlateUseTime` (L221-237):
+        // base `15` ticks, `-0.016f` per speed modifier, `+0.016f` per slow modifier, clamped `1..=30`.
+        let mut use_time_mult = 1.0_f32;
+        for m in &plate.modifiers {
+            match classify_warp_modifier(m) {
+                Some("speeds_up_warp_plate") => use_time_mult -= 0.016,
+                Some("slows_down_warp_plate") => use_time_mult += 0.016,
+                _ => {}
+            }
+        }
+        let charge_needed: u32 = (15.0 * use_time_mult).clamp(1.0, 30.0) as u32;
 
         if self.waystone_state.warp_plate_charge_ticks == 0 {
             self.set_warp_plate_status(plate_pos, "warping");

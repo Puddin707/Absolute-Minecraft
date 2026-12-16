@@ -268,30 +268,62 @@ fn default_key_for_id(id: &str) -> String {
     }
 }
 
-/// Resolve the localized description for `ench_id` matching `DescriptionManager.getDescription`:
-/// 1. Check active language resource-pack overrides for `<desc_key>.desc` or `<desc_key>.description`.
+/// Exact Java `EnchantmentDescriptionsMod.KEY_TYPES` (`{"desc", "description", "info"}`).
+const KEY_TYPES: &[&str] = &["desc", "description", "info"];
+
+/// Resolve the localized description for `ench_id` matching `EnchantmentDescriptionsMod.getDescription`:
+/// 1. Check active language resource-pack keys for `enchantment.<ns>.<path>.<type>` (and `.level`)
+///    across all 3 exact `KEY_TYPES` (`desc`, `description`, `info`), then `entry.description_key`.
 /// 2. Fall back to the built-in Vietnamese / English table for vanilla enchantments.
 pub(in crate::game) fn resolve_description(game: &Game<'_>, ench_id: &str) -> Option<String> {
-    let e: Option<&Enchantment> = game.active_enchantment_definitions().get(ench_id);
-    let base_key = e
-        .map(|entry| entry.description_key.clone())
-        .unwrap_or_else(|| default_key_for_id(ench_id));
+    resolve_description_for_level(game, ench_id, None)
+}
 
-    for suffix in [".desc", ".description"] {
-        let key = format!("{base_key}{suffix}");
-        if let Some(found) = game.pack.names.display_get(&key) {
-            return Some(found);
+pub(in crate::game) fn resolve_description_for_level(
+    game: &Game<'_>,
+    ench_id: &str,
+    level: Option<u32>,
+) -> Option<String> {
+    let id_key = default_key_for_id(ench_id);
+    let e: Option<&Enchantment> = game.active_enchantment_definitions().get(ench_id);
+    let def_key = e.map(|entry| entry.description_key.clone());
+
+    let mut bases = vec![id_key.clone()];
+    if let Some(dk) = def_key
+        && dk != id_key
+    {
+        bases.push(dk);
+    }
+
+    for base in &bases {
+        for kt in KEY_TYPES {
+            let key = format!("{base}.{kt}");
+            if let Some(found) = game.pack.names.display_get(&key) {
+                return Some(found);
+            }
+            if let Some(lvl) = level {
+                let lvl_key = format!("{key}.{lvl}");
+                if let Some(found) = game.pack.names.display_get(&lvl_key) {
+                    return Some(found);
+                }
+            }
         }
     }
 
     let t = tables();
     let code = horizon_client::lang::code();
     let prefer_vi = code.starts_with("vi");
-    if prefer_vi
-        && let Some(vi) = t.vi_vn.get(base_key.as_str()) {
+    for base in &bases {
+        if prefer_vi
+            && let Some(vi) = t.vi_vn.get(base.as_str())
+        {
             return Some((*vi).to_owned());
         }
-    t.en_us.get(base_key.as_str()).map(|s| (*s).to_owned())
+        if let Some(en) = t.en_us.get(base.as_str()) {
+            return Some((*en).to_owned());
+        }
+    }
+    None
 }
 
 /// Append the enchantment's wrapped description lines directly under the enchantment line

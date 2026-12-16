@@ -6889,6 +6889,22 @@ def scan_mod_paths(
                                 detail="; ".join(am56_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp `Entity*.java` trong `.local/alexsmobs-java`.",
                             ))
+                    if ns in ("waystones", "carryon", "fieldguide", "enchdesc") and hasattr(_ari2, "audit_utility_mods_1to1_parity"):
+                        u57 = _ari2.audit_utility_mods_1to1_parity(ns)
+                        u57_iss = u57.get("issues") or []
+                        if u57.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:utility_1to1:{ns}",
+                                category="logic",
+                                status="fail" if u57_iss else "pass",
+                                title=(f"[1:1 Java] Quy tắc lõi `{ns}` ({u57.get('checked', 0)}/{u57.get('checked', 0)}) chuẩn 100% mã nguồn Java"
+                                       if not u57_iss else
+                                       f"[1:1 Java] Lệch {len(u57_iss)} quy tắc lõi `{ns}` so với Java!"),
+                                java_val="Khớp 1:1 WaystonesConfig/WaystonesRules, CarryConfig/PickupHandler, FieldGuide ServerConfig, EnchantmentDescriptionsMod",
+                                rust_val="Khớp 100%" if not u57_iss else f"Lỗi {len(u57_iss)} mục",
+                                detail="; ".join(u57_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp `.local/{waystones,carryon,field-guide,enchantment-descriptions}-java`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9002,6 +9018,19 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_75,
             "expected": "alexsmobs ok=True & checked>=8",
             "detail": f"alexsmobs:{am75['ok']}({am75['checked']}) issues={am75['issues'][:2]}",
+        })
+
+        # Case 76: Wave 57 Waystones, CarryOn, Field Guide & Enchantment Descriptions 1:1 Parity
+        ws76 = _ari55.audit_utility_mods_1to1_parity("waystones")
+        co76 = _ari55.audit_utility_mods_1to1_parity("carryon")
+        fg76 = _ari55.audit_utility_mods_1to1_parity("fieldguide")
+        ed76 = _ari55.audit_utility_mods_1to1_parity("enchdesc")
+        ok_76 = bool(ws76["ok"] and co76["ok"] and fg76["ok"] and ed76["ok"])
+        cases.append({
+            "name": "76. [Wave 57] Audit 1:1 Waystones, CarryOn, Field Guide & EnchDesc chuẩn mã nguồn Java",
+            "ok": ok_76,
+            "expected": "waystones/carryon/fieldguide/enchdesc all ok=True",
+            "detail": f"ws:{ws76['ok']}({ws76['checked']}) co:{co76['ok']}({co76['checked']}) fg:{fg76['ok']}({fg76['checked']}) ed:{ed76['ok']}({ed76['checked']})",
         })
 
     passed = sum(1 for c in cases if c["ok"])

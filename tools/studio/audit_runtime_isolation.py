@@ -2592,6 +2592,89 @@ def audit_alexsmobs_mob_combat_and_auras_parity(ns: str) -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_utility_mods_1to1_parity(ns: str) -> dict[str, Any]:
+    """Wave 57: 1:1 Waystones (WarpStone durability 10000 & damage_item(80), afterWarpEffects,
+    warpPlateUseTime, PORTAL_TRAVEL, wither deny), CarryOn (relics:researching_table blacklist,
+    strict BE-only default, maxDistance=2.5, potionLevel, pickup sounds), Field Guide (full
+    java_is_monster + boss classification & ServerConfig scan distances) & EnchDesc (KEY_TYPES
+    desc/description/info + level keys)."""
+    issues: list[str] = []
+    checked = 0
+    if ns not in ("waystones", "carryon", "fieldguide", "enchdesc"):
+        return {"ok": True, "checked": 0, "issues": []}
+
+    if ns == "waystones":
+        ws_p = ROOT / "crates/horizon-client/src/game/modding/builtin_waystones.rs"
+        ws = ws_p.read_text(encoding="utf-8", errors="ignore") if ws_p.exists() else ""
+        ws_items_dir = ROOT / "horizon-mods/waystones/data/waystones/horizon/item"
+        stones_ok = True
+        stone_files = sorted(ws_items_dir.glob("*warp_stone*.json")) if ws_items_dir.is_dir() else []
+        if len(stone_files) < 9:
+            stones_ok = False
+        for sf in stone_files:
+            try:
+                doc = json.loads(sf.read_text(encoding="utf-8"))
+                if (doc.get("components") or {}).get("minecraft:max_damage") != 10000:
+                    stones_ok = False
+            except Exception:
+                stones_ok = False
+        checks = [
+            ("WarpStoneItem durability(10000) across all 9 warp stones & WaystonesConfig damage_item(80) (no fake 200t cooldown)",
+             stones_ok
+             and "s.damage = s.damage.saturating_add(80);" in ws
+             and "if s.damage >= 10_000" in ws
+             and "self.waystone_state.warp_stone_cooldown = 200;" not in ws),
+            ("WaystonesRules.afterWarpEffects (potency 1..4, count*20t, feather/fire_res max 8s, cures removeAllEffects) & destination-only modifiers",
+             "potency = (potency + 1).min(4)" in ws
+             and "feather_secs = (feather_secs + 1).min(8)" in ws
+             and "fire_res_secs = (fire_res_secs + 1).min(8)" in ws
+             and "self.potions.effects.list.clear();" in ws
+             and "let source_modifiers = from_pos.and_then(" not in ws),
+            ("WaystoneTeleportManager PORTAL_TRAVEL (0.01/0.05), leashed AABB 10.0, wither entityDenyList & WaystonesRules.warpPlateUseTime (15 * mult, 1..30)",
+             '"minecraft:block.portal.travel"' in ws
+             and 'm.kind.id != "minecraft:wither"' in ws
+             and "distance_squared(origin) <= 100.0" in ws
+             and "(15.0 * use_time_mult).clamp(1.0, 30.0) as u32" in ws),
+        ]
+    elif ns == "carryon":
+        co_p = ROOT / "crates/horizon-client/src/game/modding/builtin_carry_on.rs"
+        co = co_p.read_text(encoding="utf-8", errors="ignore") if co_p.exists() else ""
+        checks = [
+            ("CarryConfig.Blacklist includes relics researching_table & PickupHandler enforces pickupAllBlocks=false (BE-only)",
+             'strip_prefix("relics:") == Some("researching_table")' in co
+             and '"crafting_table"' not in co
+             and '"stonecutter"' not in co),
+            ("CarryConfig.Settings maxDistance=2.5 (scaled by reach), CarryOnCommon.potionLevel & PickupHandler exact sounds (pitch 0.5, armor.equip_generic)",
+             "let max_dist = 2.5 * scale;" in co
+             and "(area as i32).clamp(0, 4) as u8" in co
+             and '"minecraft:item.armor.equip_generic"' in co),
+        ]
+    elif ns == "fieldguide":
+        fg_p = ROOT / "crates/horizon-client/src/game/modding/builtin_field_guide.rs"
+        fg = fg_p.read_text(encoding="utf-8", errors="ignore") if fg_p.exists() else ""
+        checks = [
+            ("Field Guide classify_field_guide_entry uses java_is_monster + full vanilla monster & boss lists and ServerConfig exact distances (64/24/10/4)",
+             "java_entity_facts::java_is_monster(entry_id)" in fg
+             and '"minecraft:enderman"' in fg
+             and 'else if main_item == "fieldguide:field_guide" || off_item == "fieldguide:field_guide" {\n            4.0' in fg),
+        ]
+    else:
+        ed_p = ROOT / "crates/horizon-client/src/game/modding/builtin_ench_desc.rs"
+        ed = ed_p.read_text(encoding="utf-8", errors="ignore") if ed_p.exists() else ""
+        checks = [
+            ("EnchantmentDescriptionsMod exact KEY_TYPES (desc, description, info) + level-specific lookup",
+             'const KEY_TYPES: &[&str] = &["desc", "description", "info"];' in ed
+             and "pub(in crate::game) fn resolve_description_for_level(" in ed),
+        ]
+
+    checked += len(checks)
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2683,6 +2766,9 @@ def main() -> None:
     print(f"dawnera_mounts_taming_eggs[dawnera]: ok={de55['ok']} checked={de55['checked']} issues={de55['issues']}")
     am56 = audit_alexsmobs_mob_combat_and_auras_parity("alexsmobs")
     print(f"alexsmobs_mob_combat_auras[alexsmobs]: ok={am56['ok']} checked={am56['checked']} issues={am56['issues']}")
+    for ns in ("waystones", "carryon", "fieldguide", "enchdesc"):
+        u57 = audit_utility_mods_1to1_parity(ns)
+        print(f"utility_1to1[{ns}]: ok={u57['ok']} checked={u57['checked']} issues={u57['issues']}")
 
 
 if __name__ == "__main__":

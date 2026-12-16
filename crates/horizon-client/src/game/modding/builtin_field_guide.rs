@@ -156,24 +156,59 @@ fn classify_field_guide_entry(entry_id: &str) -> &'static str {
     }
     let lower = entry_id.to_ascii_lowercase();
     if lower.contains("warden")
-        || lower.contains("wither")
+        || lower.contains("wither") && !lower.contains("skeleton")
         || lower.contains("ender_dragon")
+        || lower.contains("elder_guardian")
         || lower.contains("sculksaur")
         || lower.contains("luxtructosaurus")
         || lower.contains("tremorzilla")
+        || lower.contains("hullbreaker")
         || lower.contains("void_worm")
         || lower.contains("warped_mosco")
+        || lower.contains("forsaken")
     {
         "fieldguide:bosses"
-    } else if lower.contains("zombie")
-        || lower.contains("skeleton")
-        || lower.contains("creeper")
-        || lower.contains("spider")
-        || lower.contains("mimic")
-        || lower.contains("forsaken")
-        || lower.contains("watcher")
-        || lower.contains("murmur")
-        || lower.contains("tyrannosaurus")
+    } else if horizon_client::mobs::citadel::java_entity_facts::java_is_monster(entry_id)
+        || matches!(
+            lower.as_str(),
+            "minecraft:zombie"
+                | "minecraft:husk"
+                | "minecraft:drowned"
+                | "minecraft:zombie_villager"
+                | "minecraft:zombified_piglin"
+                | "minecraft:skeleton"
+                | "minecraft:stray"
+                | "minecraft:bogged"
+                | "minecraft:wither_skeleton"
+                | "minecraft:creeper"
+                | "minecraft:spider"
+                | "minecraft:cave_spider"
+                | "minecraft:enderman"
+                | "minecraft:endermite"
+                | "minecraft:silverfish"
+                | "minecraft:blaze"
+                | "minecraft:ghast"
+                | "minecraft:slime"
+                | "minecraft:magma_cube"
+                | "minecraft:witch"
+                | "minecraft:guardian"
+                | "minecraft:shulker"
+                | "minecraft:phantom"
+                | "minecraft:pillager"
+                | "minecraft:vindicator"
+                | "minecraft:evoker"
+                | "minecraft:illusioner"
+                | "minecraft:vex"
+                | "minecraft:ravager"
+                | "minecraft:piglin"
+                | "minecraft:piglin_brute"
+                | "minecraft:hoglin"
+                | "minecraft:zoglin"
+                | "minecraft:breeze"
+                | "minecraft:creaking"
+                | "artifacts:mimic"
+                | "dawnera:tyrannosaurus"
+        )
     {
         "fieldguide:monsters"
     } else {
@@ -349,10 +384,12 @@ impl Game<'_> {
             || off_item == "fieldguide:lens";
         let scan_dist: f64 = if main_item == "minecraft:spyglass" || off_item == "minecraft:spyglass" {
             64.0
-        } else if main_item == "fieldguide:lens" || wears_lens || self.field_guide.scan_key_ticks > 0 {
+        } else if main_item == "fieldguide:lens" || wears_lens {
             24.0
-        } else if main_item == "fieldguide:field_guide" || off_item == "fieldguide:field_guide" {
+        } else if self.field_guide.scan_key_ticks > 0 {
             10.0
+        } else if main_item == "fieldguide:field_guide" || off_item == "fieldguide:field_guide" {
+            4.0
         } else {
             0.0
         };

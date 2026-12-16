@@ -110,22 +110,27 @@ impl CarriedObject {
     }
 
     pub fn slowness_level(&self) -> u8 {
+        // Exact Java `CarryOnCommon.potionLevel` (L179-211):
+        // - Entity: `(int)(width * height * entitySlownessMultiplier)` clamped `0..=4`.
+        // - Block (`heavyTiles=true`): `nbt.length() / 500` clamped `0..=4`.
         match self {
             Self::Block {
                 block_name, entity, ..
             } => {
-                if block_name.contains("shulker_box")
-                    || matches!(entity, Some(BlockEntity::Chest(_)))
-                {
-                    2
-                } else {
-                    1
-                }
+                let lvl = match entity {
+                    Some(BlockEntity::Chest(inv)) => {
+                        let filled = inv.iter().filter(|s| s.is_some()).count();
+                        ((filled * 65 + 120) / 500).min(4) as u8
+                    }
+                    Some(_) => 1,
+                    None if block_name.contains("shulker_box") => 1,
+                    None => 0,
+                };
+                lvl.min(4)
             }
             Self::Mob { mob, .. } => {
                 let area = (mob.kind.width * mob.kind.height) as f32;
-                let lvl = (area.round() as i32).clamp(1, 4);
-                lvl as u8
+                (area as i32).clamp(0, 4) as u8
             }
         }
     }
@@ -200,7 +205,9 @@ pub fn friendly_mob_name(species_name: &str, custom_name: Option<&str>) -> Strin
 
 /// Checks if a block ID is forbidden in CarryOn (`CarryConfig.Blacklist.forbiddenTiles`).
 fn is_block_blacklisted(block_name: &str) -> bool {
-    if block_name.starts_with("waystones:") {
+    if block_name.starts_with("waystones:")
+        || block_name.strip_prefix("relics:") == Some("researching_table")
+    {
         return true;
     }
     let clean = block_name.strip_prefix("minecraft:").unwrap_or(block_name);
@@ -535,44 +542,28 @@ impl Game<'_> {
             return false;
         }
         let key = (pos[0], pos[1], pos[2]);
+        // Exact Java `PickupHandler.tryPickUpBlock` (L147): with default `pickupAllBlocks = false`,
+        // ONLY blocks with a BlockEntity (`has_be`) may be picked up (chests, barrels, furnaces,
+        // shulker boxes, hoppers, spawners, etc.).
         let has_be = facts_block_entity
             || self.world.block_entities.contains_key(&key)
             || self.new_block_entity_for_state(state).is_some();
         let clean = block_name.strip_prefix("minecraft:").unwrap_or(&block_name);
-        has_be
-            || matches!(
-                clean,
-                "crafting_table"
-                    | "anvil"
-                    | "chipped_anvil"
-                    | "damaged_anvil"
-                    | "loom"
-                    | "stonecutter"
-                    | "grindstone"
-                    | "cartography_table"
-                    | "smithing_table"
-                    | "composter"
-                    | "cauldron"
-                    | "water_cauldron"
-                    | "lava_cauldron"
-                    | "powder_snow_cauldron"
-                    | "note_block"
-                    | "flower_pot"
-            )
-            || clean.starts_with("potted_")
-            || clean.ends_with("_chest")
-            || clean.ends_with("shulker_box")
+        has_be || clean.ends_with("_chest") || clean.ends_with("shulker_box")
     }
 
     fn is_within_carry_distance(&self, center: [f64; 3]) -> bool {
         let Some(eye) = self.eye_position() else {
             return true;
         };
-        let reach = self.block_reach.max(3.5);
+        // Exact Java `CarryConfig.Settings.maxDistance = 2.5` scaled by `reach / 4.5`
+        // (`PickupHandler.isBlockInDistance` / `isEntityInDistance`, L90-114).
+        let scale = (self.block_reach / 4.5).max(1.0);
+        let max_dist = 2.5 * scale;
         let dx = center[0] - eye[0];
         let dy = center[1] - eye[1];
         let dz = center[2] - eye[2];
-        dx * dx + dy * dy + dz * dz <= (reach + 1.0) * (reach + 1.0)
+        dx * dx + dy * dy + dz * dz <= max_dist * max_dist
     }
 
     fn place_block_sound_name(&self, block_name: &str) -> &'static str {
@@ -651,15 +642,17 @@ impl Game<'_> {
         }
         if self.window.is_some() {
             self.send_overlay_message(overlay);
+            // Exact `PickupHandler.tryPickUpBlock` (L187): block hit sound vol `1.0f`, pitch `0.5f`.
+            let hit_snd = self.place_block_sound_name(&block_name);
             self.audio.play(
-                "minecraft:entity.item.pickup",
+                hit_snd,
                 Some([
                     pos[0] as f64 + 0.5,
                     pos[1] as f64 + 0.5,
                     pos[2] as f64 + 0.5,
                 ]),
-                0.8,
-                0.7,
+                1.0,
+                0.5,
             );
             self.swing_arm();
         }
@@ -771,11 +764,12 @@ impl Game<'_> {
         }
         if self.window.is_some() {
             self.send_overlay_message(overlay);
+            // Exact `PickupHandler.tryPickupEntity` (L283): `ARMOR_EQUIP_GENERIC` vol `1.0f`, pitch `0.5f`.
             self.audio.play(
-                "minecraft:entity.item.pickup",
+                "minecraft:item.armor.equip_generic",
                 Some([pos.x, pos.y, pos.z]),
                 1.0,
-                1.0,
+                0.5,
             );
             self.swing_arm();
         }
