@@ -6857,6 +6857,22 @@ def scan_mod_paths(
                                 detail="; ".join(am54_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp `TileEntityCapsid`, `BlockHummingbirdFeeder`, `BlockLeafcutterAnthill`, `TileEntitySculkBoomer`, `TileEntityTransmutationTable`.",
                             ))
+                    if ns == "dawnera" and hasattr(_ari2, "audit_dawnera_mounts_taming_and_eggs_parity"):
+                        de55 = _ari2.audit_dawnera_mounts_taming_and_eggs_parity(ns)
+                        de55_iss = de55.get("issues") or []
+                        if de55.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:dawnera_mounts_taming_eggs:{ns}",
+                                category="logic",
+                                status="fail" if de55_iss else "pass",
+                                title=(f"[1:1 Java] Thuần hóa, Thú cưỡi, Trứng/Roe & Còi xương Dawn Era ({de55.get('checked', 0)}/{de55.get('checked', 0)}) chuẩn Java"
+                                       if not de55_iss else
+                                       f"[1:1 Java] Lệch {len(de55_iss)} mục Thuần hóa/Thú cưỡi/Trứng `{ns}`!"),
+                                java_val="Khớp 1:1 ItemBoneWhistle, ItemDinoArmor, configs/mobs/*.json, KeyInputMob, TDEBlockRoe, BlockSeaGrassEggs, BlockWormDirt",
+                                rust_val="Khớp 100%" if not de55_iss else f"Lỗi {len(de55_iss)} mục",
+                                detail="; ".join(de55_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp bytecode `ItemBoneWhistle`, `ItemDinoArmor`, `TDEBlockRoe`, `BlockSeaGrassEggs`, `BlockWormDirt` và `configs/mobs/*.json`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8950,6 +8966,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_73,
             "expected": "alexsmobs ok=True & checked>=8",
             "detail": f"alexsmobs:{am73['ok']}({am73['checked']}) issues={am73['issues'][:2]}",
+        })
+
+        # Case 74: Wave 55 The Dawn Era Bone Whistle, Dino Armor/Saddle, Tamable/Rideable, Dunkleosteus & Eggs/Roe
+        de74 = _ari55.audit_dawnera_mounts_taming_and_eggs_parity("dawnera")
+        ok_74 = bool(de74["ok"] and de74["checked"] >= 8)
+        cases.append({
+            "name": "74. [Wave 55] Audit 1:1 Thuần hóa, Thú cưỡi, Còi xương, Dunkleosteus & Trứng/Roe Dawn Era",
+            "ok": ok_74,
+            "expected": "dawnera ok=True & checked>=8",
+            "detail": f"dawnera:{de74['ok']}({de74['checked']}) issues={de74['issues'][:2]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

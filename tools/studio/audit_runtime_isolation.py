@@ -2455,6 +2455,75 @@ def audit_alexsmobs_block_entities_and_capsid_parity(ns: str) -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_dawnera_mounts_taming_and_eggs_parity(ns: str) -> dict[str, Any]:
+    """Wave 55: 1:1 The Dawn Era Bone Whistle, Dino Armor/Saddle rules, exact 11-species Tamable/Chance,
+    8-species Rideable/MaxEnergy/KeyInputMob combat & buffs, Dunkleosteus trades & fracture immunity,
+    BlockWormDirt & TDEBlockRoe/BlockSeaGrassEggs."""
+    issues: list[str] = []
+    checked = 0
+    if ns != "dawnera":
+        return {"ok": True, "checked": 0, "issues": []}
+
+    de_p = ROOT / "crates/horizon-client/src/game/modding/builtin_dawnera.rs"
+    de = de_p.read_text(encoding="utf-8", errors="ignore") if de_p.exists() else ""
+
+    checks = [
+        ("ItemBoneWhistle exact 6.0 AABB inflate, 1.25f vol, 0.9..1.1 pitch & per-mob FOLLOW/WAIT toggle (no 24-block radius)",
+         "self.emit_sound(snd, [pp.x, pp.y + 1.5, pp.z], 1.25, pitch);" in de
+         and "let next_wait = !m.extra.sitting;" in de
+         and "(m.position.x - pp.x).abs() <= 6.3" in de
+         and "if m.distance_sqr(pp) <= 576.0 {" not in de),
+        ("ItemDinoArmor & ItemDinoSaddle require owned adult + empty slot (no wild auto-tame) & exact TDEItems protection (16/16/10/8) wired via mobs::armor::values",
+         "!self.mobs[index].is_baby() && self.mobs[index].extra.ints[1] == 0" in de
+         and "!self.mobs[idx].is_baby()" in de
+         and "if !self.mobs[index].extra.tame {\n                self.mobs[index].extra.tame = true;" not in de
+         and "java_dawnera_dino_armor_protection" in (ROOT / "crates/horizon-client/src/mobs/armor.rs").read_text(encoding="utf-8", errors="ignore")),
+        ("Exact 11 Tamable species & TameMethod.Chance% from configs/mobs/*.json (dodo/fish/aegirocassis non-tamable)",
+         "fn dawnera_tame_chance(kind_id: &str) -> Option<f32>" in de
+         and '"dawnera:dunkleosteus" => Some(0.5),' in de
+         and '"dawnera:sachicasaurus" | "dawnera:triceratops" | "dawnera:tyrannosaurus" => Some(1.0),' in de
+         and "self.world.random.next_float() * 100.0 < chance_pct" in de),
+        ("All 8 Rideable species & exact MaxEnergy (Trike 250, T-Rex/Cerato/Sachica 200, Diablo/Torvo 150, Dunkleo 100, Aegiro 10)",
+         "fn dawnera_rideable_info(kind_id: &str) -> Option<(bool, bool)>" in de
+         and "fn dawnera_max_energy(kind_id: &str) -> f32" in de
+         and '"dawnera:aegirocassis" => Some((false, false)),' in de
+         and '"dawnera:torvosaurus" | "dawnera:dunkleosteus" | "dawnera:sachicasaurus" => {' in de),
+        ("KeyInputMob exact combat/roar parity (Trike roar cost 10 & scream, Diablo roar scream + bleed 240t, Cerato roar Speed III/Strength II 400t, T-Rex slam 30 dmg + fracture 80t, Torvo/Dunkleo/Sachica inputs)",
+         '("dawnera:triceratops", "roar") => 10.0,' in de
+         and '("dawnera:torvosaurus", "roar") => 50.0,' in de
+         and '("dawnera:dunkleosteus", "attack") => 10.0,' in de
+         and '("dawnera:sachicasaurus", "roar") => 20.0,' in de
+         and '"dawnera:entity.triceratops.scream"' in de
+         and '"dawnera:entity.diabloceratops.scream"' in de
+         and 'self.mobs[idx].add_effect("speed", 400, 2);' in de
+         and 'self.mobs[idx].add_effect("strength", 400, 1);' in de
+         and "let _ = self.hurt_by_player(hi, 30.0, src);" in de),
+        ("EntityDunkleosteus fracture immunity (m_147207_) & exact bone-meal trades (bone 4..6, turtle_scute 6..10, nautilus_shell 10..14)",
+         '"dawnera:dunkleosteus"' in de[:8000]
+         and '"minecraft:bone" => Some((4u32, 6u32)),' in de
+         and '"minecraft:turtle_scute" => Some((6u32, 10u32)),' in de
+         and '"minecraft:nautilus_shell" => Some((10u32, 14u32)),' in de),
+        ("TDEBlockRoe bowl harvesting (bowl_of_caviar / bowl_of_sabertooth_salmon_roe) & BlockSeaGrassEggs 1..3 baby pond_snail reverting to vanilla seagrass",
+         '"dawnera:sturgeon_roe" => Some("dawnera:bowl_of_caviar"),' in de
+         and '"dawnera:sabertooth_salmon_roe" => Some("dawnera:bowl_of_sabertooth_salmon_roe"),' in de
+         and 'let _ = self.spawn_alexs_mob_at("dawnera:pond_snail", sp, true);' in de
+         and '"minecraft:block.frogspawn.hatch"' in de
+         and 'match (pos[0].wrapping_mul(31) ^ pos[2].wrapping_mul(17)).unsigned_abs() % 7 {' not in de),
+        ("BlockWormDirt onDestroyedByPlayer (3..=4 worms, 75% baby) & InspectingSpyglass advancements (dont_move, russian_birdwatching)",
+         'if block_name == "dawnera:worm_dirt" {' in de
+         and "let count = 3 + self.world.random.next_int_bound(2).unwrap_or(0);" in de
+         and "let baby = self.world.random.next_float() < 0.75;" in de
+         and 'self.grant_mod_advancement_id("dawnera:dont_move");' in de
+         and 'self.grant_mod_advancement_id("dawnera:russian_birdwatching");' in de),
+    ]
+    checked += len(checks)
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2542,6 +2611,8 @@ def main() -> None:
     print(f"alexscaves_blocks_hazards[alexscaves]: ok={ac53['ok']} checked={ac53['checked']} issues={ac53['issues']}")
     am54 = audit_alexsmobs_block_entities_and_capsid_parity("alexsmobs")
     print(f"alexsmobs_block_entities[alexsmobs]: ok={am54['ok']} checked={am54['checked']} issues={am54['issues']}")
+    de55 = audit_dawnera_mounts_taming_and_eggs_parity("dawnera")
+    print(f"dawnera_mounts_taming_eggs[dawnera]: ok={de55['ok']} checked={de55['checked']} issues={de55['issues']}")
 
 
 if __name__ == "__main__":

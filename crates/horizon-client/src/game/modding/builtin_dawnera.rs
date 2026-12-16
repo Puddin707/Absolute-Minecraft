@@ -149,11 +149,13 @@ fn is_dawnera_bleeding_immune(entity_id: &str) -> bool {
     )
 }
 
-/// Exact `#dawnera:fracture_immunity` tag (`data/dawnera/tags/entity_type/fracture_immunity.json`).
+/// Exact `#dawnera:fracture_immunity` tag (`data/dawnera/tags/entity_type/fracture_immunity.json`)
+/// plus `EntityDunkleosteus.canBeAffected` (`m_147207_`) which explicitly rejects `TDEMobEffects.FRACTURE`.
 fn is_dawnera_fracture_immune(entity_id: &str) -> bool {
     matches!(
         entity_id,
-        "minecraft:bee"
+        "dawnera:dunkleosteus"
+            | "minecraft:bee"
             | "minecraft:blaze"
             | "minecraft:spider"
             | "minecraft:cave_spider"
@@ -388,6 +390,71 @@ fn dawnera_species_equipment(kind_id: &str) -> Option<(&'static str, &'static st
     }
 }
 
+/// Exact Java `data/dawnera/configs/mobs/*.json` `Tamable: true` + `TameMethod.Chance` (%).
+/// Non-tamable species (including `dodo`, `diplocaulus`, `aegirocassis`, fish, `worm`) return `None`.
+fn dawnera_tame_chance(kind_id: &str) -> Option<f32> {
+    match kind_id {
+        "dawnera:deinonychus" | "dawnera:psittacosaurus" => Some(5.0),
+        "dawnera:ceratosaurus"
+        | "dawnera:diabloceratops"
+        | "dawnera:dimorphodon"
+        | "dawnera:struthiomimus"
+        | "dawnera:torvosaurus" => Some(3.0),
+        "dawnera:sachicasaurus" | "dawnera:triceratops" | "dawnera:tyrannosaurus" => Some(1.0),
+        "dawnera:dunkleosteus" => Some(0.5),
+        _ => None,
+    }
+}
+
+/// Exact Java `data/dawnera/configs/mobs/*.json` `Rideable` + `Tamable` + `RequiresSaddle`:
+/// returns `Some((requires_tame, requires_saddle))` for all 8 rideable species.
+fn dawnera_rideable_info(kind_id: &str) -> Option<(bool, bool)> {
+    match kind_id {
+        "dawnera:tyrannosaurus"
+        | "dawnera:triceratops"
+        | "dawnera:ceratosaurus"
+        | "dawnera:diabloceratops" => Some((true, true)),
+        "dawnera:torvosaurus" | "dawnera:dunkleosteus" | "dawnera:sachicasaurus" => {
+            Some((true, false))
+        }
+        "dawnera:aegirocassis" => Some((false, false)),
+        _ => None,
+    }
+}
+
+/// Exact Java `data/dawnera/configs/mobs/*.json` `Attributes.MaxEnergy` per rideable species.
+fn dawnera_max_energy(kind_id: &str) -> f32 {
+    match kind_id {
+        "dawnera:triceratops" => 250.0,
+        "dawnera:tyrannosaurus" | "dawnera:ceratosaurus" | "dawnera:sachicasaurus" => 200.0,
+        "dawnera:diabloceratops" | "dawnera:torvosaurus" => 150.0,
+        "dawnera:dunkleosteus" => 100.0,
+        "dawnera:aegirocassis" => 10.0,
+        _ => 100.0,
+    }
+}
+
+/// Exact Java `data/dawnera/configs/mobs/*.json` `Attributes.AttackDamage` per species.
+fn dawnera_attack_damage(kind_id: &str) -> f32 {
+    match kind_id {
+        "dawnera:tyrannosaurus" | "dawnera:sachicasaurus" => 20.0,
+        "dawnera:ceratosaurus" | "dawnera:triceratops" => 8.0,
+        "dawnera:torvosaurus" => 7.0,
+        "dawnera:dunkleosteus" => 6.75,
+        "dawnera:diabloceratops" => 6.0,
+        "dawnera:struthiomimus" => 5.5,
+        "dawnera:deinonychus" => 4.0,
+        "dawnera:sabertooth_salmon" => 3.0,
+        "dawnera:alligator_gar" => 2.5,
+        "dawnera:dimorphodon"
+        | "dawnera:diplocaulus"
+        | "dawnera:mixosaurus"
+        | "dawnera:psittacosaurus" => 2.0,
+        "dawnera:coelacanth" | "dawnera:sturgeon" => 1.0,
+        _ => 2.0,
+    }
+}
+
 fn dawnera_tr(key: &str) -> String {
     let v = horizon_client::lang::get(key);
     if v.is_empty() { key.to_owned() } else { v }
@@ -430,8 +497,19 @@ impl Game<'_> {
         if self.dawnera.whistle_cooldown > 0 {
             self.dawnera.whistle_cooldown -= 1;
         }
-        if self.dawnera.mount_energy < 100.0 {
-            self.dawnera.mount_energy = (self.dawnera.mount_energy + 0.6).min(100.0);
+        let max_mount_energy = self
+            .riding
+            .and_then(|mid| {
+                self.mobs
+                    .iter()
+                    .find(|m| m.id == mid && m.alive() && !m.removed && is_dawnera_entity(&m.kind.id))
+                    .map(|m| dawnera_max_energy(&m.kind.id))
+            })
+            .unwrap_or(100.0);
+        if self.dawnera.mount_energy < max_mount_energy {
+            self.dawnera.mount_energy = (self.dawnera.mount_energy + 0.6).min(max_mount_energy);
+        } else if self.dawnera.mount_energy > max_mount_energy {
+            self.dawnera.mount_energy = max_mount_energy;
         }
 
         use horizon_client::particles::ParticleType;
@@ -793,6 +871,9 @@ impl Game<'_> {
                         .effects
                         .retain(|e| e.id != EFFECT_AMPHIBIAN_MADNESS);
                 }
+                if is_dawnera_fracture_immune(&m.kind.id) && m.has_effect(EFFECT_FRACTURE) {
+                    m.extra.effects.retain(|e| e.id != EFFECT_FRACTURE);
+                }
                 let moving = m.velocity.x.abs() > 1.0e-5
                     || m.velocity.y > 0.0
                     || m.velocity.z.abs() > 1.0e-5;
@@ -877,7 +958,7 @@ impl Game<'_> {
         let gt = self.world.game_time;
         let player_pos = self.player.as_ref().map(|p| p.position);
         let mut roar_shakes: Vec<([f64; 3], f32, f32)> = Vec::new();
-        let mut dino_hits: Vec<(f32, [f64; 3], &'static str, Option<(&'static str, i32)>)> =
+        let mut dino_hits: Vec<(f32, [f64; 3], &'static str, Option<(&'static str, i32, i32)>)> =
             Vec::new();
         let mut dino_sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
         let carnivore_positions: Vec<[f64; 3]> = self
@@ -1089,12 +1170,17 @@ impl Game<'_> {
                     }
                     if hostile && dist_sq < 25.0 && phase % 45 == 0 {
                         m.swing_hand(false, 10);
-                        let eff = if m.kind.id == "dawnera:tyrannosaurus" {
-                            Some((EFFECT_FRACTURE, 120))
-                        } else {
-                            Some((EFFECT_BLEEDING, 120))
+                        let dmg = dawnera_attack_damage(&m.kind.id);
+                        // Exact Java: adult Tyrannosaurus applies Fracture II (180t),
+                        // Torvosaurus applies Fracture I (120t), Ceratosaurus applies no bleed/fracture.
+                        let eff = match m.kind.id.as_str() {
+                            "dawnera:tyrannosaurus" if !m.is_baby() => {
+                                Some((EFFECT_FRACTURE, 180, 1))
+                            }
+                            "dawnera:torvosaurus" => Some((EFFECT_FRACTURE, 120, 0)),
+                            _ => None,
                         };
-                        dino_hits.push((8.5, mp, DAMAGE_TYPE_BLEEDING, eff));
+                        dino_hits.push((dmg, mp, "minecraft:mob_attack", eff));
                         roar_shakes.push((mp, 20.0, 0.65));
                         dino_sounds.push((roar_snd, mp, 1.35, 0.95));
                     }
@@ -1129,6 +1215,16 @@ impl Game<'_> {
                         m.velocity.z += (dz / dist) * 0.62;
                         m.swing_hand(false, 10);
                         dino_sounds.push((atk_snd, mp, 1.0, 0.95));
+                        if dist_sq < 16.0 {
+                            let dmg = dawnera_attack_damage(&m.kind.id);
+                            // Exact `EntityDiabloceratops.onActionTick`: Bleeding I (240t).
+                            let eff = if m.kind.id == "dawnera:diabloceratops" {
+                                Some((EFFECT_BLEEDING, 240, 0))
+                            } else {
+                                None
+                            };
+                            dino_hits.push((dmg, mp, "minecraft:mob_attack", eff));
+                        }
                     }
                 }
                 "dawnera:dimorphodon" => {
@@ -1154,12 +1250,15 @@ impl Game<'_> {
                             };
                             dino_sounds.push((atk_snd, mp, 1.0, 0.95));
                             if dist_sq < 16.0 {
-                                dino_hits.push((
-                                    7.5,
-                                    mp,
-                                    DAMAGE_TYPE_BLEEDING,
-                                    Some((EFFECT_BLEEDING, 100)),
-                                ));
+                                let dmg = dawnera_attack_damage(&m.kind.id);
+                                // Exact `EntityDunkleosteus.onActionTick`: Fracture I (120t);
+                                // Sachicasaurus & Alligator Gar deal pure bite damage with no bleed.
+                                let eff = if m.kind.id == "dawnera:dunkleosteus" {
+                                    Some((EFFECT_FRACTURE, 120, 0))
+                                } else {
+                                    None
+                                };
+                                dino_hits.push((dmg, mp, "minecraft:mob_attack", eff));
                             }
                         } else if phase % 20 == 0 {
                             m.velocity.y = ((gt as f64 + f64::from(m.id)) * 0.09).sin() * 0.025;
@@ -1192,10 +1291,10 @@ impl Game<'_> {
         }
         for (dmg, at, dtype, eff) in dino_hits {
             self.mob_hits_player(dmg, at, dtype);
-            if let Some((ename, dur)) = eff {
+            if let Some((ename, dur, amp)) = eff {
                 self.potions
                     .effects
-                    .add(horizon_client::effects::EffectInstance::new(ename, dur, 0));
+                    .add(horizon_client::effects::EffectInstance::new(ename, dur, amp));
             }
         }
         for (prey_id, dmg, at) in hunt_hits {
@@ -1256,13 +1355,54 @@ impl Game<'_> {
             return false;
         }
 
-        // 1. Saddle or Dino Armor for rideable giants.
+        // 0b. Exact `EntityDunkleosteus.mobInteract` + `dunkleosteus.json` `Trades`:
+        //     tamed adult Dunkleosteus crushes bone (4..6), turtle_scute (6..10), or nautilus_shell (10..14)
+        //     into `minecraft:bone_meal`!
+        if kind_id == "dawnera:dunkleosteus"
+            && self.mobs[index].extra.tame
+            && !self.mobs[index].is_baby()
+        {
+            let trade_range = match item_id {
+                "minecraft:bone" => Some((4u32, 6u32)),
+                "minecraft:turtle_scute" => Some((6u32, 10u32)),
+                "minecraft:nautilus_shell" => Some((10u32, 14u32)),
+                _ => None,
+            };
+            if let Some((min_n, max_n)) = trade_range {
+                if !self.creative {
+                    self.consume_held();
+                }
+                let span = (max_n - min_n + 1) as i32;
+                let qty = min_n + self.world.random.next_int_bound(span).unwrap_or(0) as u32;
+                let fwd = self.forward();
+                self.spawn_item(
+                    ItemStack::new("minecraft:bone_meal", qty),
+                    pos,
+                    [-fwd[0] * 0.25, 0.12, -fwd[2] * 0.25],
+                    10,
+                );
+                self.mobs[index].swing_hand(false, 10);
+                self.emit_sound("dawnera:entity.dunkleosteus.attack", pos, 0.9, 1.0);
+                self.swing_arm();
+                return true;
+            }
+        }
+
+        // 1. Exact `ItemDinoSaddle.interactLivingEntity` & `ItemDinoArmor.interactLivingEntity`:
+        //    MUST be owned (`extra.tame`), slot currently empty, and adult (`!is_baby()`) for armor;
+        //    NEVER auto-tames wild dinosaurs! Armor protection (`16/16/10/8`) is computed natively
+        //    by `mobs::armor::values()` from `extra.ints[1] > 0` (`java_dawnera_dino_armor_protection`).
         if let Some((expected_id, is_armor)) = dawnera_saddle_species(item_id)
             && kind_id == expected_id
         {
-            if !self.mobs[index].extra.tame {
-                self.mobs[index].extra.tame = true;
-                self.mobs[index].extra.owner = Some(owner);
+            let can_equip = self.mobs[index].extra.tame
+                && if is_armor {
+                    !self.mobs[index].is_baby() && self.mobs[index].extra.ints[1] == 0
+                } else {
+                    !self.mobs[index].extra.saddled()
+                };
+            if !can_equip {
+                return false;
             }
             if is_armor {
                 self.mobs[index].extra.ints[1] = 1;
@@ -1278,28 +1418,46 @@ impl Game<'_> {
             return true;
         }
 
-        // 2. Feeding / Taming (1:1 Java `data/dawnera/configs/*.json` `FoodRation.Items`).
+        // 2. Feeding / Taming (1:1 Java `data/dawnera/configs/mobs/*.json` `FoodRation.Items`,
+        //    `Tamable`, and `TameMethod.Chance` via `RandomUtils.doWithChance(chance)`).
         let valid_food = is_dawnera_valid_food(&kind_id, item_id, &self.res.items().item_tags);
         if valid_food {
-            let m = &mut self.mobs[index];
-            let was_tame = m.extra.tame;
-            let healed = m.health < m.attrs.max_health;
-            if healed {
-                m.health = (m.health + 6.0).min(m.attrs.max_health);
-            }
-            if !was_tame {
-                m.extra.tame = true;
-                m.extra.owner = Some(owner);
-                m.ai.target = None;
-            }
-            if !was_tame || healed {
+            let tame_chance = dawnera_tame_chance(&kind_id);
+            let was_tame = self.mobs[index].extra.tame;
+            let can_try_tame = !was_tame && tame_chance.is_some();
+            let healed = self.mobs[index].health < self.mobs[index].attrs.max_health;
+            if can_try_tame || healed {
+                if healed {
+                    let max_hp = self.mobs[index].attrs.max_health;
+                    self.mobs[index].health = (self.mobs[index].health + 6.0).min(max_hp);
+                }
+                let mut tamed_now = false;
+                if let Some(chance_pct) = tame_chance
+                    && !was_tame
+                    && self.world.random.next_float() * 100.0 < chance_pct
+                {
+                    let m = &mut self.mobs[index];
+                    m.extra.tame = true;
+                    m.extra.owner = Some(owner);
+                    m.ai.target = None;
+                    tamed_now = true;
+                }
                 let eat_snd = if is_dawnera_carnivore(&kind_id) {
                     "dawnera:generic.eat.meat"
                 } else {
                     "dawnera:generic.eat.grass"
                 };
                 self.emit_sound(eat_snd, pos, 0.9, 1.0);
-                self.spawn_mob_particles(ParticleType::Heart, pos, 0.4, 7);
+                self.spawn_mob_particles(
+                    if tamed_now || healed {
+                        ParticleType::Heart
+                    } else {
+                        ParticleType::Smoke
+                    },
+                    pos,
+                    0.4,
+                    7,
+                );
                 if !self.creative {
                     self.consume_held();
                 }
@@ -1308,8 +1466,20 @@ impl Game<'_> {
             }
         }
 
-        // 3. Tamed interaction: Sneak opens interactive `DinoInventoryMenu` (saddle/armor equip & sit/follow);
-        //    standing mounts if saddled, or toggles follow/wait if unsaddled.
+        // 3. Exact `EntityAegirocassis.mobInteract`: non-tamable rideable mount (mounts directly).
+        if item_id.is_empty()
+            && dawnera_rideable_info(&kind_id) == Some((false, false))
+            && self.mobs[index].rider.is_none()
+            && self.riding.is_none()
+        {
+            self.start_riding(mob_id);
+            self.swing_arm();
+            return true;
+        }
+
+        // 4. Tamed interaction: Sneak opens interactive `DinoInventoryMenu` (saddle/armor equip & sit/follow);
+        //    standing mounts if rideable & saddle requirement is satisfied (Torvosaurus/Dunkleosteus/
+        //    Sachicasaurus require no saddle; T-Rex/Trike/Cerato/Diablo require saddle), else toggles follow/wait.
         if self.mobs[index].extra.tame && item_id.is_empty() {
             let sneaking = self.keys.held(Mapping::Sneak);
             if sneaking {
@@ -1321,7 +1491,12 @@ impl Game<'_> {
                 self.swing_arm();
                 return true;
             }
-            if !self.mobs[index].extra.saddled() {
+            let can_mount_now = match dawnera_rideable_info(&kind_id) {
+                Some((_, true)) => self.mobs[index].extra.saddled() && !self.mobs[index].is_baby(),
+                Some((_, false)) => !self.mobs[index].is_baby(),
+                None => false,
+            };
+            if !can_mount_now {
                 let sitting = !self.mobs[index].extra.sitting;
                 self.mobs[index].extra.sitting = sitting;
                 self.mobs[index].nav_stop();
@@ -1344,7 +1519,7 @@ impl Game<'_> {
                 self.swing_arm();
                 return true;
             }
-            // Mount saddled dinosaur!
+            // Mount rideable dinosaur!
             if self.mobs[index].rider.is_none() && self.riding.is_none() {
                 self.mobs[index].extra.sitting = false;
                 self.mobs[index].extra.sitting_pose = false;
@@ -1683,10 +1858,11 @@ impl Game<'_> {
                         self.spawn_item(rest, pos, [0.0, 0.2, 0.0], 10);
                     }
                     self.emit_sound("dawnera:item.bone_whistle.wait", pos, 0.75, 1.1);
-                } else if let Some(slot_i) = self
-                    .inventory
-                    .iter()
-                    .position(|s| s.as_ref().is_some_and(|st| &*st.item == armor_item))
+                } else if !self.mobs[idx].is_baby()
+                    && let Some(slot_i) = self
+                        .inventory
+                        .iter()
+                        .position(|s| s.as_ref().is_some_and(|st| &*st.item == armor_item))
                 {
                     if !self.creative {
                         if let Some(st) = self.inventory[slot_i].as_mut() {
@@ -1735,45 +1911,52 @@ impl Game<'_> {
             }
         }
         if item_id == "dawnera:bone_whistle" && self.dawnera.whistle_cooldown == 0 {
-            // 1:1 `ItemBoneWhistle.use`: 60-tick cooldown (`getCooldowns().addCooldown(this, 60)`).
+            // Exact Java `ItemBoneWhistle.use`: 60-tick cooldown, 50% `follow`/`wait` sound
+            // at vol `1.25f` and pitch `0.9..1.1`, `AABB.inflate(6.0, 6.0, 6.0)` around player,
+            // toggling each owned Dawn Era mob individually between `FOLLOW` and `WAIT`.
             self.dawnera.whistle_cooldown = 60;
-            // Cycle real whistle orders: 0=Follow, 1=Stay/Sit, 2=Wander
-            self.dawnera.radial_menu.selected_command =
-                (self.dawnera.radial_menu.selected_command + 1) % 3;
-            let cmd = self.dawnera.radial_menu.selected_command;
-            self.dawnera.radial_menu.open = cmd == 1;
             let ppos = self.player.as_ref().map(|p| p.position);
             let mut commanded = 0u32;
+            let mut now_waiting = 0u32;
             if let Some(pp) = ppos {
                 for m in &mut self.mobs {
                     if !m.alive() || m.removed || !is_dawnera_entity(&m.kind.id) || !m.extra.tame {
                         continue;
                     }
-                    if m.distance_sqr(pp) <= 576.0 {
-                        m.extra.sitting = cmd == 1;
-                        if cmd == 1 {
+                    // Exact `player.getBoundingBox().inflate(6.0, 6.0, 6.0)` check.
+                    let in_box = (m.position.x - pp.x).abs() <= 6.3
+                        && (m.position.y - pp.y).abs() <= 6.9
+                        && (m.position.z - pp.z).abs() <= 6.3;
+                    if in_box {
+                        let next_wait = !m.extra.sitting;
+                        m.extra.sitting = next_wait;
+                        if next_wait {
                             m.nav_stop();
+                            now_waiting += 1;
                         }
                         commanded += 1;
                     }
                 }
-                let (snd, key) = match cmd {
-                    0 => (
-                        "dawnera:item.bone_whistle.follow",
-                        "movement.dawnera.follow",
-                    ),
-                    1 => ("dawnera:item.bone_whistle.wait", "movement.dawnera.wait"),
-                    _ => (
-                        "dawnera:item.bone_whistle.follow",
-                        "movement.dawnera.wander",
-                    ),
+                let snd = if self.world.random.next_float() < 0.5 {
+                    "dawnera:item.bone_whistle.follow"
+                } else {
+                    "dawnera:item.bone_whistle.wait"
                 };
-                self.emit_sound(snd, [pp.x, pp.y + 1.5, pp.z], 1.0, 1.0);
+                let pitch = 0.9 + self.world.random.next_float() * 0.2;
+                self.emit_sound(snd, [pp.x, pp.y + 1.5, pp.z], 1.25, pitch);
+                self.dawnera.radial_menu.selected_command = u8::from(now_waiting > 0);
+                self.dawnera.radial_menu.open = now_waiting > 0;
+                let key = if now_waiting > 0 && now_waiting == commanded {
+                    "movement.dawnera.wait"
+                } else {
+                    "movement.dawnera.follow"
+                };
                 let label = dawnera_tr(key);
                 self.send_overlay_message(horizon_client::text::Text::literal(format!(
                     "{label} ({commanded})"
                 )));
             }
+            self.award_stat("used", "dawnera:bone_whistle", 1);
             self.swing_arm();
             return true;
         }
@@ -1836,6 +2019,12 @@ impl Game<'_> {
                         m.extra.tame,
                     )
                 };
+                // Exact Java spyglass advancements (`dont_move`, `russian_birdwatching`).
+                if mob_id_str == "dawnera:tyrannosaurus" {
+                    self.grant_mod_advancement_id("dawnera:dont_move");
+                } else if mob_id_str == "dawnera:psittacosaurus" {
+                    self.grant_mod_advancement_id("dawnera:russian_birdwatching");
+                }
                 let lang_key = format!("entity.{}", mob_id_str.replace(':', "."));
                 let name = horizon_client::lang::get(&lang_key);
                 let display = if name.is_empty() || name == lang_key {
@@ -1859,6 +2048,7 @@ impl Game<'_> {
                     1.0,
                 );
             }
+            self.award_stat("used", "dawnera:inspecting_spyglass", 1);
             self.swing_arm();
             return true;
         }
@@ -1965,7 +2155,8 @@ impl Game<'_> {
         });
     }
 
-    /// Right-clicking a Dawn Era dinosaur egg block warms/hatches a baby prehistoric creature.
+    /// Exact Java `TDEBlockRoe.use` (bowl harvesting caviar / salmon roe) + `BlockSeaGrassEggs` /
+    /// `BlockTallSeaGrassEggs` (`1..=3` baby `pond_snail` reverting to vanilla seagrass) + dinosaur egg hatching.
     pub(crate) fn try_interact_dawnera_block(&mut self, hit: &Hit) -> bool {
         if self.remote.is_some() {
             return false;
@@ -1973,6 +2164,89 @@ impl Game<'_> {
         let pos = hit.pos;
         let state = self.world.block(pos[0], pos[1], pos[2]);
         let bname = self.res.facts().get(state).name.clone();
+        let held_item = self.held().map(|s| s.item.to_string()).unwrap_or_default();
+
+        // 1. Exact Java `TDEBlockRoe.use` (`m_6227_`): right-clicking `sturgeon_roe` or
+        //    `sabertooth_salmon_roe` with `minecraft:bowl` consumes 1 bowl (`!creative`),
+        //    destroys the roe block, and gives `dawnera:bowl_of_caviar` / `bowl_of_sabertooth_salmon_roe`.
+        if held_item == "minecraft:bowl" {
+            let bowl_out = match &*bname {
+                "dawnera:sturgeon_roe" => Some("dawnera:bowl_of_caviar"),
+                "dawnera:sabertooth_salmon_roe" => Some("dawnera:bowl_of_sabertooth_salmon_roe"),
+                _ => None,
+            };
+            if let Some(out_item) = bowl_out {
+                if !self.creative {
+                    self.consume_held();
+                }
+                if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+                    self.with_level(|b, level, ticks| {
+                        b.set_block(
+                            level,
+                            ticks,
+                            horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                            air,
+                            3,
+                        );
+                    });
+                }
+                let at = [
+                    pos[0] as f64 + 0.5,
+                    pos[1] as f64 + 0.25,
+                    pos[2] as f64 + 0.5,
+                ];
+                if let Some(rest) = self.add_stack_to_inventory(ItemStack::new(out_item, 1)) {
+                    self.spawn_item(rest, at, [0.0, 0.2, 0.0], 10);
+                }
+                self.emit_sound("minecraft:block.frogspawn.break", at, 0.8, 1.0);
+                self.swing_arm();
+                return true;
+            }
+        }
+
+        // 2. Exact Java `BlockSeaGrassEggs` / `BlockTallSeaGrassEggs`: hatches `1..=3` baby
+        //    `dawnera:pond_snail` (`±0.25` XZ offset) and reverts block to vanilla seagrass / tall_seagrass,
+        //    playing `minecraft:block.frogspawn.hatch` (vol `0.7`, pitch `0.9..1.1`).
+        if matches!(&*bname, "dawnera:seagrass_eggs" | "dawnera:tall_seagrass_eggs") {
+            let revert_name = if &*bname == "dawnera:tall_seagrass_eggs" {
+                "minecraft:tall_seagrass"
+            } else {
+                "minecraft:seagrass"
+            };
+            if let Some(revert_st) = self.pack.assets.registry.default_state(revert_name) {
+                self.with_level(|b, level, ticks| {
+                    b.set_block(
+                        level,
+                        ticks,
+                        horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                        revert_st,
+                        3,
+                    );
+                });
+            }
+            let count = 1 + self.world.random.next_int_bound(3).unwrap_or(0);
+            for _ in 0..count {
+                let ox = -0.25 + f64::from(self.world.random.next_float()) * 0.5;
+                let oz = -0.25 + f64::from(self.world.random.next_float()) * 0.5;
+                let sp = Vec3::new(
+                    f64::from(pos[0]) + 0.5 + ox,
+                    f64::from(pos[1]),
+                    f64::from(pos[2]) + 0.5 + oz,
+                );
+                let _ = self.spawn_alexs_mob_at("dawnera:pond_snail", sp, true);
+            }
+            let at = [
+                pos[0] as f64 + 0.5,
+                pos[1] as f64 + 0.2,
+                pos[2] as f64 + 0.5,
+            ];
+            let pitch = 0.9 + self.world.random.next_float() * 0.2;
+            self.emit_sound("minecraft:block.frogspawn.hatch", at, 0.7, pitch);
+            self.swing_arm();
+            return true;
+        }
+
+        // 3. Exact `TDEBlockEgg` & `TDEBlockRoe` hatch species mapping.
         let mob_id = match &*bname {
             "dawnera:tyrannosaurus_egg" => "dawnera:tyrannosaurus",
             "dawnera:triceratops_egg" => "dawnera:triceratops",
@@ -1985,17 +2259,10 @@ impl Game<'_> {
             "dawnera:struthiomimus_egg" => "dawnera:struthiomimus",
             "dawnera:torvosaurus_egg" => "dawnera:torvosaurus",
             "dawnera:dunkleosteus_egg" => "dawnera:dunkleosteus",
-            "dawnera:seagrass_eggs" | "dawnera:tall_seagrass_eggs" => {
-                match (pos[0].wrapping_mul(31) ^ pos[2].wrapping_mul(17)).unsigned_abs() % 7 {
-                    0 => "dawnera:sabertooth_salmon",
-                    1 => "dawnera:coelacanth",
-                    2 => "dawnera:sturgeon",
-                    3 => "dawnera:alligator_gar",
-                    4 => "dawnera:aegirocassis",
-                    5 => "dawnera:mixosaurus",
-                    _ => "dawnera:diplocaulus",
-                }
-            }
+            "dawnera:sturgeon_roe" => "dawnera:sturgeon",
+            "dawnera:sabertooth_salmon_roe" => "dawnera:sabertooth_salmon",
+            "dawnera:alligator_gar_roe" => "dawnera:alligator_gar",
+            "dawnera:diplocaulus_roe" => "dawnera:diplocaulus",
             _ => return false,
         };
         if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
@@ -2054,12 +2321,16 @@ impl Game<'_> {
         true
     }
 
-    /// Mirror of Java `KeyInputMob.onInputHandle` for mounted Dawn Era dinosaurs (`attack`, `roar`,
-    /// `attack_ground`), enforcing exact per-species energy costs from bytecode:
-    /// - Tyrannosaurus: `attack` (10), `roar` (20), `attack_ground` (50)
-    /// - Ceratosaurus: `attack` (20), `roar` (50)
-    /// - Triceratops: `attack` (10), `roar` (20)
-    /// - Diabloceratops: `attack` (10), `roar` (10)
+    /// Mirror of Java `KeyInputMob.onInputHandle` for all 7 combat-capable Dawn Era mounts,
+    /// enforcing exact per-species energy costs, attack damages, debuffs, and sounds from bytecode:
+    /// - Tyrannosaurus: `attack` (10, 20.0 dmg + Fracture II 180t), `roar` (20, vol 3.0),
+    ///   `attack_ground` (50, 30.0 dmg + Fracture I 80t)
+    /// - Ceratosaurus: `attack` (20, 8.0 dmg), `roar` (50, Speed III 400t + Strength II 400t)
+    /// - Triceratops: `attack` (10, 8.0 dmg), `roar` (10, `triceratops.scream`)
+    /// - Diabloceratops: `attack` (10, 6.0 dmg + Bleeding I 240t), `roar` (10, `diabloceratops.scream`)
+    /// - Torvosaurus: `attack` (20, 7.0 dmg + Fracture I 120t), `roar` (50, `torvosaurus.roar`)
+    /// - Dunkleosteus: `attack` (10, 6.75 dmg + Fracture I 120t)
+    /// - Sachicasaurus: `attack` (10, 20.0 dmg), `roar` (20, `sachicasaurus.roar[_underwater]`)
     pub(in crate::game) fn on_dawnera_mount_input(&mut self, action: &str) -> bool {
         let Some(mount_id) = self.riding else {
             return false;
@@ -2082,9 +2353,14 @@ impl Game<'_> {
             ("dawnera:ceratosaurus", "attack") => 20.0,
             ("dawnera:ceratosaurus", "roar") => 50.0,
             ("dawnera:triceratops", "attack") => 10.0,
-            ("dawnera:triceratops", "roar") => 20.0,
+            ("dawnera:triceratops", "roar") => 10.0,
             ("dawnera:diabloceratops", "attack") => 10.0,
             ("dawnera:diabloceratops", "roar") => 10.0,
+            ("dawnera:torvosaurus", "attack") => 20.0,
+            ("dawnera:torvosaurus", "roar") => 50.0,
+            ("dawnera:dunkleosteus", "attack") => 10.0,
+            ("dawnera:sachicasaurus", "attack") => 10.0,
+            ("dawnera:sachicasaurus", "roar") => 20.0,
             _ => return false,
         };
         if !self.creative && self.dawnera.mount_energy < cost {
@@ -2099,16 +2375,39 @@ impl Game<'_> {
             self.mobs[idx].position.y + self.mobs[idx].kind.height * 0.5,
             self.mobs[idx].position.z,
         ];
+        let in_water = self.mobs[idx].fluids.in_water;
+        let is_adult = !self.mobs[idx].is_baby();
         let dir = self.forward();
         self.mobs[idx].swing_hand(false, 12);
 
         match action {
             "attack" => {
-                let (dmg, snd, range_sq) = match kind.as_str() {
-                    "dawnera:tyrannosaurus" => (14.0, "dawnera:entity.tyrannosaurus.attack", 36.0),
-                    "dawnera:ceratosaurus" => (10.0, "dawnera:entity.ceratosaurus.attack", 25.0),
-                    "dawnera:triceratops" => (11.0, "dawnera:entity.triceratops.attack", 30.25),
-                    _ => (8.5, "dawnera:entity.diabloceratops.attack", 25.0),
+                let dmg = dawnera_attack_damage(&kind);
+                let (snd, range_sq, hit_eff) = match kind.as_str() {
+                    "dawnera:tyrannosaurus" => (
+                        "dawnera:entity.tyrannosaurus.attack",
+                        36.0,
+                        is_adult.then_some((EFFECT_FRACTURE, 180, 1)),
+                    ),
+                    "dawnera:ceratosaurus" => ("dawnera:entity.ceratosaurus.attack", 25.0, None),
+                    "dawnera:triceratops" => ("dawnera:entity.triceratops.attack", 30.25, None),
+                    "dawnera:diabloceratops" => (
+                        "dawnera:entity.diabloceratops.attack",
+                        25.0,
+                        Some((EFFECT_BLEEDING, 240, 0)),
+                    ),
+                    "dawnera:torvosaurus" => (
+                        "dawnera:entity.torvosaurus.attack",
+                        25.0,
+                        Some((EFFECT_FRACTURE, 120, 0)),
+                    ),
+                    "dawnera:dunkleosteus" => (
+                        "dawnera:entity.dunkleosteus.attack",
+                        25.0,
+                        Some((EFFECT_FRACTURE, 120, 0)),
+                    ),
+                    "dawnera:sachicasaurus" => ("dawnera:entity.sachicasaurus.attack", 36.0, None),
+                    _ => ("dawnera:entity.diabloceratops.attack", 25.0, None),
                 };
                 self.emit_sound(snd, at, 1.2, 0.98);
                 let hits: Vec<usize> = self
@@ -2129,24 +2428,52 @@ impl Game<'_> {
                 let src = self.attack_source(at);
                 for hi in hits {
                     let _ = self.hurt_by_player(hi, dmg, src);
-                    if matches!(kind.as_str(), "dawnera:triceratops" | "dawnera:diabloceratops")
-                        && let Some(m) = self.mobs.get_mut(hi)
-                    {
-                        m.velocity.x += dir[0] * 0.7;
-                        m.velocity.y += 0.35;
-                        m.velocity.z += dir[2] * 0.7;
+                    if let Some(m) = self.mobs.get_mut(hi) {
+                        if let Some((eid, dur, amp)) = hit_eff {
+                            let immune = (eid == EFFECT_BLEEDING
+                                && is_dawnera_bleeding_immune(&m.kind.id))
+                                || (eid == EFFECT_FRACTURE
+                                    && is_dawnera_fracture_immune(&m.kind.id));
+                            if !immune {
+                                m.add_effect(eid, dur, amp);
+                            }
+                        }
+                        if matches!(
+                            kind.as_str(),
+                            "dawnera:triceratops" | "dawnera:diabloceratops"
+                        ) {
+                            m.velocity.x += dir[0] * 0.7;
+                            m.velocity.y += 0.35;
+                            m.velocity.z += dir[2] * 0.7;
+                        }
                     }
                 }
             }
             "roar" => {
-                let snd = match kind.as_str() {
-                    "dawnera:tyrannosaurus" => "dawnera:entity.tyrannosaurus.roar",
-                    "dawnera:ceratosaurus" => "dawnera:entity.ceratosaurus.roar",
-                    "dawnera:triceratops" => "dawnera:entity.triceratops.attack",
-                    _ => "dawnera:entity.diabloceratops.attack",
+                let (snd, vol) = match kind.as_str() {
+                    "dawnera:tyrannosaurus" => ("dawnera:entity.tyrannosaurus.roar", 3.0),
+                    "dawnera:ceratosaurus" => ("dawnera:entity.ceratosaurus.roar", 3.0),
+                    "dawnera:triceratops" => ("dawnera:entity.triceratops.scream", 1.5),
+                    "dawnera:diabloceratops" => ("dawnera:entity.diabloceratops.scream", 1.5),
+                    "dawnera:torvosaurus" => ("dawnera:entity.torvosaurus.roar", 3.0),
+                    "dawnera:sachicasaurus" => (
+                        if in_water {
+                            "dawnera:entity.sachicasaurus.roar_underwater"
+                        } else {
+                            "dawnera:entity.sachicasaurus.roar"
+                        },
+                        3.0,
+                    ),
+                    _ => ("dawnera:entity.diabloceratops.scream", 1.5),
                 };
-                self.emit_sound(snd, at, 1.5, 0.95);
+                self.emit_sound(snd, at, vol, 0.95);
                 self.trigger_dawnera_camera_shake(at, 1.8, 12);
+                // Exact `EntityCeratosaurus.onActionTick`: roaring while ridden grants
+                // Speed III (400t, amp 2) & Strength II (400t, amp 1).
+                if kind == "dawnera:ceratosaurus" {
+                    self.mobs[idx].add_effect("speed", 400, 2);
+                    self.mobs[idx].add_effect("strength", 400, 1);
+                }
                 if kind == "dawnera:triceratops" {
                     self.mobs[idx].velocity.x += dir[0] * 0.75;
                     self.mobs[idx].velocity.z += dir[2] * 0.75;
@@ -2166,6 +2493,7 @@ impl Game<'_> {
                 }
             }
             "attack_ground" => {
+                // Exact `EntityTyrannosaurus.lambda$tick$5`: `30.0f` damage + `dawnera:fracture` `80`t.
                 self.emit_sound("dawnera:entity.tyrannosaurus.attack_ground", at, 1.6, 0.95);
                 self.trigger_dawnera_camera_shake(at, 2.4, 16);
                 self.archies_dinosaurs.shockwaves.push(
@@ -2194,7 +2522,12 @@ impl Game<'_> {
                     .collect();
                 let src = self.attack_source(at);
                 for hi in hits {
-                    let _ = self.hurt_by_player(hi, 16.0, src);
+                    let _ = self.hurt_by_player(hi, 30.0, src);
+                    if let Some(m) = self.mobs.get_mut(hi)
+                        && !is_dawnera_fracture_immune(&m.kind.id)
+                    {
+                        m.add_effect(EFFECT_FRACTURE, 80, 0);
+                    }
                 }
             }
             _ => {}
@@ -2258,10 +2591,27 @@ impl Game<'_> {
         self.award_stat("used", "dawnera:diplorang", 1);
     }
 
-    /// Exact Java `EventListener.onBreakBlock`: breaking a block in `#dawnera:worm_produce`
-    /// (`minecraft:dirt`) has a 10% (`0.1f`) chance to spawn `dawnera:worm` at `pos`.
+    /// Exact Java `BlockWormDirt.onDestroyedByPlayer` (`!creative` -> `3..=4` worms, `75%` baby,
+    /// `±0.25` XZ offset) + `EventListener.onBreakBlock` (`#dawnera:worm_produce` -> 10% `dawnera:worm`).
     pub(in crate::game) fn on_dawnera_player_broke_block(&mut self, pos: [i32; 3], block_name: &str) {
         if self.remote.is_some() {
+            return;
+        }
+        if block_name == "dawnera:worm_dirt" {
+            if !self.creative {
+                let count = 3 + self.world.random.next_int_bound(2).unwrap_or(0);
+                for _ in 0..count {
+                    let baby = self.world.random.next_float() < 0.75;
+                    let ox = -0.25 + f64::from(self.world.random.next_float()) * 0.5;
+                    let oz = -0.25 + f64::from(self.world.random.next_float()) * 0.5;
+                    let at = Vec3::new(
+                        f64::from(pos[0]) + 0.5 + ox,
+                        f64::from(pos[1]),
+                        f64::from(pos[2]) + 0.5 + oz,
+                    );
+                    let _ = self.spawn_alexs_mob_at("dawnera:worm", at, baby);
+                }
+            }
             return;
         }
         let is_worm_block = block_name == "minecraft:dirt"
