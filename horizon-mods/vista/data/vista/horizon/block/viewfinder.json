@@ -1,0 +1,52 @@
+{
+  "template": "minecraft:stone",
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "down",
+        "up",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "rotate_tile": {
+      "type": "enum",
+      "values": [
+        "none",
+        "clockwise_90",
+        "clockwise_180",
+        "counterclockwise_90"
+      ]
+    },
+    "waterlogged": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "up",
+    "rotate_tile": "none",
+    "waterlogged": "false"
+  },
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 1.5,
+    "light": 0,
+    "sounds": "minecraft:iron_block",
+    "occludes": false
+  },
+  "shapes": {
+    "default": [
+      [
+        0.125,
+        0.0,
+        0.125,
+        0.875,
+        0.875,
+        0.875
+      ]
+    ]
+  }
+}

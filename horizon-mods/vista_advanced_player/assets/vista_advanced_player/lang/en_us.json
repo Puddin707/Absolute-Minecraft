@@ -1,0 +1,12 @@
+{
+  "screen.vista_advanced_player.title": "Vista: Advanced Player",
+  "screen.vista_advanced_player.resolving": "Resolving URL...",
+  "screen.vista_advanced_player.loading": "Loading...",
+  "screen.vista_advanced_player.failed": "Failed to load",
+  "screen.vista_advanced_player.radio": "Radio",
+  "screen.vista_advanced_player.live_stream": "Live Stream",
+  "screen.vista_advanced_player.volume": "Volume: %s%%",
+  "screen.vista_advanced_player.rewind": "Rewind 10s",
+  "screen.vista_advanced_player.play_pause": "Play / Pause",
+  "screen.vista_advanced_player.forward": "Forward 10s"
+}

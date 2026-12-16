@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "111",
+    "121",
+    "000"
+  ],
+  "key": {
+    "0": "#minecraft:planks",
+    "1": "minecraft:iron_ingot",
+    "2": "minecraft:spyglass"
+  },
+  "result": {
+    "id": "vista:viewfinder",
+    "count": 1
+  }
+}

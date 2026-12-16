@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "vista:cassette",
+    "minecraft:echo_shard"
+  ],
+  "result": {
+    "id": "vista:hollow_cassette",
+    "count": 1
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "template": "minecraft:oak_planks",
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "east",
+        "west"
+      ]
+    },
+    "powered": {
+      "type": "enum",
+      "values": [
+        "off",
+        "direct",
+        "indirect"
+      ]
+    },
+    "connection": {
+      "type": "enum",
+      "values": [
+        "single",
+        "center",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right",
+        "h_left",
+        "h_right",
+        "h_middle",
+        "v_top",
+        "v_middle",
+        "v_bottom"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "powered": "off",
+    "connection": "single"
+  },
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 1.5,
+    "light": 0,
+    "sounds": "minecraft:oak_planks",
+    "occludes": true
+  }
+}

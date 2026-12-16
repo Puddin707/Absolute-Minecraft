@@ -368,6 +368,8 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "java_path": ".local/vista-java/src_repo/cameramod-master",
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_vista.rs",
+            "crates/horizon-client-render/src/gfx/vista_screen.rs",
+            "crates/horizon-client-render/src/gfx/vista_screen.wgsl",
         ],
     },
     "vista_advanced_player": {
@@ -774,7 +776,7 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                 dd = rr / "data" / ns
                 if dd.is_dir():
                     for p in dd.rglob("*"):
-                        if p.is_file():
+                        if p.is_file() and not p.name.endswith(".disabled"):
                             rel = p.relative_to(dd).as_posix()
                             blueprint["data_files"][f"{ns}/{rel}"] = True
                 ad = rr / "assets" / ns
@@ -7139,6 +7141,22 @@ def scan_mod_paths(
                                 detail="; ".join(gg66_iss[:10]),
                                 suggestion="Đối chiếu `.local/grassier-grass-java/extracted` (shaders/core & bytecode).",
                             ))
+                    if hasattr(_ari2, "audit_vista_and_advanced_player_1to1"):
+                        vp67 = _ari2.audit_vista_and_advanced_player_1to1(ns)
+                        vp67_iss = vp67.get("issues") or []
+                        if vp67.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:{ns}_1to1",
+                                category="logic",
+                                status="fail" if vp67_iss else "pass",
+                                title=(f"[1:1 Java] {ns} assets, HDR WGSL shaders, cassettes/screens & runtime ({vp67.get('checked', 0)}/{vp67.get('checked', 0)}) chuẩn Java"
+                                       if not vp67_iss else
+                                       f"[1:1 Java] {ns} lệch {len(vp67_iss)} mục so với bản Java gốc!"),
+                                java_val="Khớp 1:1 blockstates/3D geometry, HDR WGSL shaders, 18 cassette tapes, 94 baked sprites, AdvancedPlayerScreen & vi_vn",
+                                rust_val="Khớp 100%" if not vp67_iss else f"Lỗi {len(vp67_iss)} mục",
+                                detail="; ".join(vp67_iss[:10]),
+                                suggestion="Đối chiếu `.local/vista-java` và `.local/vista-advanced-player-java`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9358,6 +9376,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(gg84["ok"] and gg84["checked"] >= 40),
             "expected": "0 defects across Grassier Grass assets, HDR WGSL shaders, and runtime systems (>=40 checks)",
             "detail": f"checked={gg84['checked']} issues={gg84['issues'][:3]}",
+        })
+
+        # Case 85: Wave 67-68 Vista + Vista: Advanced Player 1:1 Parity
+        vi85 = _ari55.audit_vista_and_advanced_player_1to1("vista")
+        vap85 = _ari55.audit_vista_and_advanced_player_1to1("vista_advanced_player")
+        cases.append({
+            "name": "85. [Wave 67-68] Vista + Vista: Advanced Player 1:1 Parity (Blocks, 18 Tapes, 94 Sprites, HDR WGSL, AdvancedPlayerScreen)",
+            "ok": bool(vi85["ok"] and vap85["ok"] and vi85["checked"] >= 45 and vap85["checked"] >= 15),
+            "expected": "0 defects across Vista (>=45 checks) & Vista: Advanced Player (>=15 checks)",
+            "detail": f"vista={vi85['checked']}({len(vi85['issues'])}) vap={vap85['checked']}({len(vap85['issues'])}) issues={(vi85['issues']+vap85['issues'])[:3]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

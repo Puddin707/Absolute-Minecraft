@@ -1,0 +1,16 @@
+{
+  "title": "Vista",
+  "icon": "vista:television",
+  "items": [
+    "vista:television",
+    "vista:viewfinder",
+    "vista:projector",
+    "vista:mirror",
+    "vista:wave_gate",
+    "vista:cassette",
+    "vista:hollow_cassette",
+    "vista:picture_tape",
+    "vista:music_disc_sojourn",
+    "vista:crystalline"
+  ]
+}

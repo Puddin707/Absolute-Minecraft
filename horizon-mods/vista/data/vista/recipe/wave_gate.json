@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "212",
+    "101"
+  ],
+  "key": {
+    "0": "#minecraft:planks",
+    "1": "minecraft:obsidian",
+    "2": "minecraft:end_rod"
+  },
+  "result": {
+    "id": "vista:wave_gate",
+    "count": 1
+  }
+}

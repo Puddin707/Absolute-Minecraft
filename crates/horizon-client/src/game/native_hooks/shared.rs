@@ -3366,6 +3366,9 @@ impl Game<'_> {
         if self.try_run_grassier_grass_command(command) {
             return true;
         }
+        if self.try_run_vista_command(command) {
+            return true;
+        }
         if self.try_run_jei_structures_command(command) {
             return true;
         }

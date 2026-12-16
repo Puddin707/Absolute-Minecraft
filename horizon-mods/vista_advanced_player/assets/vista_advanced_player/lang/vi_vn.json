@@ -1,0 +1,12 @@
+{
+  "screen.vista_advanced_player.title": "Vista: Trình Phát Nâng Cao",
+  "screen.vista_advanced_player.resolving": "Đang phân giải URL...",
+  "screen.vista_advanced_player.loading": "Đang tải...",
+  "screen.vista_advanced_player.failed": "Tải thất bại",
+  "screen.vista_advanced_player.radio": "Đài Phát Thanh",
+  "screen.vista_advanced_player.live_stream": "Phát Trực Tiếp",
+  "screen.vista_advanced_player.volume": "Âm lượng: %s%%",
+  "screen.vista_advanced_player.rewind": "Tua lùi 10 giây",
+  "screen.vista_advanced_player.play_pause": "Phát / Tạm dừng",
+  "screen.vista_advanced_player.forward": "Tua tới 10 giây"
+}

@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "vista:viewfinder",
+    "vista:wave_gate",
+    "vista:projector"
+  ]
+}

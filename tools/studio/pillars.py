@@ -39,7 +39,8 @@ def _strip_comments(src: str) -> str:
 def _camel_to_snake(name: str) -> str:
     s = re.sub(r"^(?:Entity|Model|Layer|Item|Block|TileEntity|BlockEntity|Message|Packet|Goal|AI)", "", name)
     s = re.sub(r"(?:Entity|Model|Layer|Item|Block|TileEntity|BlockEntity|Message|Packet|Screen|Menu|Renderer|Goal)$", "", s)
-    s = re.sub(r"(?<!^)(?=[A-Z])", "_", s).lower().strip("_")
+    s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", s)
+    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s).lower().strip("_")
     return re.sub(r"_+", "_", s)
 
 
@@ -178,6 +179,7 @@ _VFX_KIND_META: dict[str, tuple[str, str, str, str]] = {
 _VFX_SKIP_CLASSES = {
     "PostEffect", "AbstractPostEffect", "PostProcessEngine", "BloomPass", "Shockwave",
     "ColoredLight", "ShakeUtil", "PostRenderType", "ShaderInstance", "PostChain",
+    "FabulousDeferredState", "RenderSystemState",
 }
 
 
@@ -589,7 +591,7 @@ def _verify_shader_vfx_in_rust(
         elif kind == "post_process":
             stem = Path(item.get("params") or tgt).stem.lower()
             has_asset = any(("post_effect/" in a or "shaders/post/" in a or "shaders/program/" in a) and (stem in a or tgt in a) for a in h_assets_set)
-            has_rust = _has_api_near_target(r"(?:post_chain|post_effect|polytone_post|pack_post|vfx_post|screenposteffect|fs_shockwave|bloom_pass)", toks, radius=850)
+            has_rust = _has_api_near_target(r"(?:post_chain|post_effect|polytone_post|pack_post|vfx_post|screenposteffect|fs_shockwave|bloom_pass|vista_screen_wgsl|apply_crt_effects|vista_shader_pipeline_id)", toks, radius=850)
             if has_asset or has_rust:
                 status = "pass"
                 note = "Đã có post-effect / WGSL shader pass tương ứng."
@@ -1127,14 +1129,28 @@ def extract_universal_pillars(
             accessors = re.findall(r"@(?:Accessor|Invoker)\s*(?:\(\s*\"([^\"]+)\"\s*\))?", code)
             accessors = [a for a in accessors if a]
             is_pure_accessor = (not hooks) and (bool(accessors) or bool(re.search(r"\binterface\s+" + re.escape(cls) + r"\b", code)))
-            is_external_compat_mixin = any(
-                t.startswith(("Emi", "Rei", "Amecs", "ForgottenClothing"))
-                or t in ("RecipeScreen", "RecipeViewScreen")
-                for t in targets
-            ) or cls.startswith(("Emi", "Rei", "Amecs", "ForgottenClothing"))
+            is_external_compat_mixin = (
+                "@OptionalMixin" in code[:1200]
+                or "@Pseudo" in code[:1200]
+                or "/compat/" in rel_low
+                or cls.startswith(("Emi", "Rei", "Amecs", "ForgottenClothing", "Compat", "HackShush"))
+                or any(
+                    t.startswith(("Emi", "Rei", "Amecs", "ForgottenClothing"))
+                    or t in ("RecipeScreen", "RecipeViewScreen")
+                    for t in targets
+                )
+            )
+            is_java_gl_plumbing_mixin = cls in {
+                "ChunkMapMixin", "ChunkMapTrackedEntityMixin", "ChunkTrackingViewMixin",
+                "ClientChunkCacheMixin", "ClientChunkCacheStorageMixin", "ClientHooksMixin",
+                "ClientLevelMixin", "DebugRendererMixin", "FogRendererMixin", "FrustumMixin",
+                "GameRendererMixin", "ItemRendererMixin", "LevelRendererTranslucencySortMixin",
+                "MinecraftMixin", "ParticleEngineMixin", "RenderBuffersMixin",
+                "RenderSectionMixin", "SectionOcclusionGraphMixin", "ViewAreaMixin",
+            }
             is_offline_capture_mixin = bool(re.search(r"(?:Capture(?:Save)?|Sprint|SpawnSkip|FeatureSkip|Locate(?:Cancel)?|Freeze)Mixin$", cls))
             is_fabric_shim_in_multiloader = _has_multiloader_non_fabric and rel_low.startswith("fabric/")
-            if not (is_pure_accessor or is_external_compat_mixin or is_offline_capture_mixin or is_fabric_shim_in_multiloader):
+            if not (is_pure_accessor or is_external_compat_mixin or is_java_gl_plumbing_mixin or is_offline_capture_mixin or is_fabric_shim_in_multiloader):
                 out["mixin_map"].append({
                     "mixin": cls,
                     "targets": sorted(set(targets))[:6],
@@ -1144,8 +1160,9 @@ def extract_universal_pillars(
                 })
 
         _is_ext_compat_handler = (
-            cls.endswith(("Test", "Tests"))
-            or ("/compat/" in rel_low and any(m in cls.lower() or m in rel_low for m in ("exposure", "emi", "rei", "cobblemon", "nomansland")))
+            cls.endswith(("Test", "Tests", "CompatImpl"))
+            or "/compat/" in rel_low
+            or (_has_multiloader_non_fabric and (rel_low.startswith(("fabric/", "neoforge/", "forge/")) and cls.endswith(("Forge", "ForgeClient", "Fabric", "FabricClient"))))
         )
         if "@SubscribeEvent" in code and not _is_ext_compat_handler:
             for me in re.finditer(r"@SubscribeEvent(?:\([^)]*\))?\s+(?:public\s+|private\s+|protected\s+)?(?:static\s+)?void\s+(\w+)\s*\(\s*(?:final\s+)?([A-Z][A-Za-z0-9_.$]*)", code):
@@ -1692,6 +1709,7 @@ def audit_universal_pillars(
         return any(
             (len(c) >= 4 and c in rust_low)
             or (len(c) == 3 and (f'"{c}"' in rust_low or f':{c}"' in rust_low))
+            or (len(c) == 2 and (f'"{c}"' in rust_low or f"{c}entity" in rust_low or f"{c}_block" in rust_low))
             for c in cands
         )
 

@@ -1,0 +1,4 @@
+id = "vista_advanced_player"
+name = "Vista: Advanced Player"
+version = "1.0.1"
+description = "Advanced playback controls (seek bar, volume slider, play/pause/rewind/forward, synced TV state & audio engine) for Vista Televisions (1:1 port)."

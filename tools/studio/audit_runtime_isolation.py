@@ -3692,5 +3692,178 @@ def audit_grassier_grass_1to1(ns: str) -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_vista_and_advanced_player_1to1(ns: str) -> dict[str, Any]:
+    """Wave 67-68: Deep 1:1 parity audit for Vista (`vista`) and Vista: Advanced Player
+    (`vista_advanced_player`) against Java sources/jars.
+    """
+    if ns not in ("vista", "vista_advanced_player"):
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    checked = 0
+
+    if ns == "vista":
+        mod_root = ROOT / "horizon-mods" / "vista"
+        # 1. Required 5 blocks, 5 items, 2 menus, creative tab
+        for rel in (
+            "horizon-mod.toml",
+            "data/vista/horizon/block/television.json",
+            "data/vista/horizon/block/viewfinder.json",
+            "data/vista/horizon/block/projector.json",
+            "data/vista/horizon/block/mirror.json",
+            "data/vista/horizon/block/wave_gate.json",
+            "data/vista/horizon/item/cassette.json",
+            "data/vista/horizon/item/hollow_cassette.json",
+            "data/vista/horizon/item/picture_tape.json",
+            "data/vista/horizon/item/crystalline.json",
+            "data/vista/horizon/item/music_disc_sojourn.json",
+            "data/vista/horizon/menu/viewfinder.json",
+            "data/vista/horizon/menu/picture_tape.json",
+            "data/vista/horizon/creative_tab/vista.json",
+            "assets/vista/lang/en_us.json",
+            "assets/vista/lang/vi_vn.json",
+        ):
+            checked += 1
+            if not (mod_root / rel).is_file():
+                issues.append(f"missing horizon-mods/vista/{rel}")
+
+        # 2. Zero-quad BER prevention & 3D item model check
+        vf_model = mod_root / "assets/vista/models/block/viewfinder.json"
+        checked += 1
+        if vf_model.is_file():
+            vfd = json.loads(vf_model.read_text("utf-8-sig"))
+            if len(vfd.get("elements") or []) < 4:
+                issues.append("viewfinder.json missing exact 4-box ViewFinderBlockEntityRenderer geometry")
+        tv_item = mod_root / "assets/vista/models/item/television.json"
+        checked += 1
+        if tv_item.is_file():
+            tvd = json.loads(tv_item.read_text("utf-8-sig"))
+            if tvd.get("parent") == "builtin/entity":
+                issues.append("models/item/television.json still uses empty builtin/entity parent")
+
+        # 3. 18 cassette tape definitions + >=90 baked HudAtlas-safe sprites
+        tapes_dir = mod_root / "data/vista/vista/cassette_tape"
+        tape_cnt = len(list(tapes_dir.glob("*.json"))) if tapes_dir.is_dir() else 0
+        checked += 1
+        if tape_cnt < 18:
+            issues.append(f"expected >=18 cassette_tape JSONs, got {tape_cnt}")
+        baked_dir = mod_root / "assets/vista/textures/entity/vista_tapes"
+        baked_cnt = len(list(baked_dir.glob("*.png"))) if baked_dir.is_dir() else 0
+        checked += 1
+        if baked_cnt < 90:
+            issues.append(f"expected >=90 baked HudAtlas sprites in textures/entity/vista_tapes, got {baked_cnt}")
+
+        # 4. Vietnamese localization coverage (>=180 keys)
+        vi_p = mod_root / "assets/vista/lang/vi_vn.json"
+        checked += 1
+        if vi_p.is_file():
+            vi_len = len(json.loads(vi_p.read_text("utf-8-sig")))
+            if vi_len < 180:
+                issues.append(f"vista vi_vn.json has only {vi_len} keys (expected >=180)")
+
+        # 5. HDR-safe WGSL shaders (`vista_screen.wgsl` & `vista_screen.rs`)
+        wgsl_p = ROOT / "crates/horizon-client-render/src/gfx/vista_screen.wgsl"
+        rs_gfx = ROOT / "crates/horizon-client-render/src/gfx/vista_screen.rs"
+        checked += 2
+        if not wgsl_p.is_file():
+            issues.append("missing crates/horizon-client-render/src/gfx/vista_screen.wgsl")
+        else:
+            wgsl = wgsl_p.read_text("utf-8", errors="ignore")
+            for tok in (
+                "struct VistaScreenUniform",
+                "fn crt_turn_on",
+                "fn vista_camera_view_fs",
+                "fn vista_mirror_material_fs",
+                "fn vista_projector_fs",
+                "fn vista_static_noise_fs",
+                "fn vista_wave_gate_fs",
+            ):
+                checked += 1
+                if tok not in wgsl:
+                    issues.append(f"vista_screen.wgsl missing `{tok}`")
+            checked += 1
+            if "vec3<f32>(0.0))" not in wgsl:
+                issues.append("vista_screen.wgsl must preserve HDR headroom with max(..., vec3<f32>(0.0))")
+        if not rs_gfx.is_file():
+            issues.append("missing crates/horizon-client-render/src/gfx/vista_screen.rs")
+
+        # 6. Runtime Rust systems + game hooks
+        rt_p = ROOT / "crates/horizon-client/src/game/modding/builtin_vista.rs"
+        checked += 1
+        if not rt_p.is_file():
+            issues.append("missing crates/horizon-client/src/game/modding/builtin_vista.rs")
+        else:
+            rt = rt_p.read_text("utf-8", errors="ignore")
+            for sym in (
+                "struct VistaConfig",
+                "CASSETTE_TAPES",
+                "fn try_use_vista",
+                "fn tick_vista",
+                "fn emit_vista_geometry",
+                "fn draw_vista_hud",
+                "fn draw_vista_screens",
+                "fn try_click_vista_ui",
+                "fn vista_key_input",
+                "fn try_run_vista_command",
+                "fn vista_assign_custom_cassette_by_name",
+                "fn vista_shader_pipeline_id",
+            ):
+                checked += 1
+                if sym not in rt:
+                    issues.append(f"builtin_vista.rs missing `{sym}`")
+
+        game_rs = (ROOT / "crates/horizon-client/src/game.rs").read_text("utf-8", errors="ignore")
+        use_rs = (ROOT / "crates/horizon-client/src/game/items/use_hand.rs").read_text("utf-8", errors="ignore")
+        shared_rs = (ROOT / "crates/horizon-client/src/game/native_hooks/shared.rs").read_text("utf-8", errors="ignore")
+        ptr_rs = (ROOT / "crates/horizon-client/src/game/interface/pointer_capture.rs").read_text("utf-8", errors="ignore")
+        for label, txt, needle in (
+            ("game.rs", game_rs, "self.tick_vista()"),
+            ("game.rs", game_rs, "self.emit_vista_geometry("),
+            ("game.rs", game_rs, "self.draw_vista_screens("),
+            ("use_hand.rs", use_rs, "self.try_use_vista("),
+            ("shared.rs", shared_rs, "self.try_run_vista_command("),
+            ("pointer_capture.rs", ptr_rs, "self.vista_ui_open()"),
+        ):
+            checked += 1
+            if needle not in txt:
+                issues.append(f"{label} missing hook `{needle}`")
+
+    else:  # vista_advanced_player
+        mod_root = ROOT / "horizon-mods" / "vista_advanced_player"
+        for rel in (
+            "horizon-mod.toml",
+            "assets/vista_advanced_player/textures/gui/play.png",
+            "assets/vista_advanced_player/textures/gui/pause.png",
+            "assets/vista_advanced_player/textures/gui/rewind.png",
+            "assets/vista_advanced_player/textures/gui/forward.png",
+            "assets/vista_advanced_player/textures/gui/note.png",
+            "assets/vista_advanced_player/lang/en_us.json",
+            "assets/vista_advanced_player/lang/vi_vn.json",
+        ):
+            checked += 1
+            if not (mod_root / rel).is_file():
+                issues.append(f"missing horizon-mods/vista_advanced_player/{rel}")
+
+        rt_p = ROOT / "crates/horizon-client/src/game/modding/builtin_vista_advanced_player.rs"
+        checked += 1
+        if not rt_p.is_file():
+            issues.append("missing crates/horizon-client/src/game/modding/builtin_vista_advanced_player.rs")
+        else:
+            rt = rt_p.read_text("utf-8", errors="ignore")
+            for sym in (
+                "BAR_W: f32 = 200.0",
+                "VOL_W: f32 = 100.0",
+                "SEEK_JUMP_MS: i64 = 10_000",
+                "fn open_vista_advanced_player_screen",
+                "fn draw_vista_advanced_player_screen",
+                "fn vista_advanced_player_mouse_input",
+                "fn tick_vista_advanced_player",
+            ):
+                checked += 1
+                if sym not in rt:
+                    issues.append(f"builtin_vista_advanced_player.rs missing `{sym}`")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 if __name__ == "__main__":
     main()

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "DDD",
+    "DID",
+    "DDD"
+  ],
+  "key": {
+    "D": "minecraft:dried_kelp",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "vista:picture_tape",
+    "count": 1
+  }
+}
