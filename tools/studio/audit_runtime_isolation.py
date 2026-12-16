@@ -3509,11 +3509,25 @@ def audit_creative_tabs_and_books_1to1(ns: str) -> dict:
 
     items = {f"{ns}:{p.stem}" for p in (mod_dir / "data" / ns / "horizon" / "item").glob("*.json")} if (mod_dir / "data" / ns / "horizon" / "item").is_dir() else set()
     blocks = {f"{ns}:{p.stem}" for p in (mod_dir / "data" / ns / "horizon" / "block").glob("*.json")} if (mod_dir / "data" / ns / "horizon" / "block").is_dir() else set()
-    all_reg = items | blocks
+    fluid_buckets: set[str] = set()
+    dup_fluid_buckets: list[str] = []
+    fl_dir = mod_dir / "data" / ns / "horizon" / "fluid"
+    if fl_dir.is_dir():
+        for fp in fl_dir.glob("*.json"):
+            try:
+                fobj = json.loads(fp.read_text("utf-8-sig"))
+                if isinstance(fobj.get("world"), dict) and fobj["world"].get("bucket") is True:
+                    bid = f"{ns}:{fp.stem}_bucket"
+                    fluid_buckets.add(bid)
+                    if bid in items:
+                        dup_fluid_buckets.append(f"{fp.name}: duplicate item `{bid}` in `horizon/item/` (fluid `bucket: true` already declares it -> crashes read_declaring!)")
+            except Exception:
+                pass
+    all_reg = items | blocks | fluid_buckets
     if not all_reg:
         return {"ok": True, "checked": 0, "issues": []}
 
-    issues: list[str] = []
+    issues: list[str] = list(dup_fluid_buckets)
     checked = 0
     ct_dir = mod_dir / "data" / ns / "horizon" / "creative_tab"
     tabs = sorted(ct_dir.glob("*.json")) if ct_dir.is_dir() else []

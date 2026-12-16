@@ -7707,6 +7707,20 @@ fn diagnose_all_mods_runtime() {
         "alexscaves:armor/rainbounce_boots",
         "ec_ad:gui/sprites/gui/back",
         "waystones:gui/sprites/waystone_selection/sort_name",
+        "fieldguide:gui/book",
+        "fieldguide:gui/page_journal",
+        "fieldguide:gui/page_list",
+        "fieldguide:gui/page_details",
+        "fieldguide:gui/sprites/widget/fieldguide_inventory_button",
+        "relics:gui/description/general/background",
+        "relics:gui/description/general/top_background",
+        "relics:gui/description/general/bottom_background",
+        "relics:gui/description/general/backgrounds/purple",
+        "relics:gui/description/ability/small_card_frame_active",
+        "relics:gui/description/ability/icons/research",
+        "relics:gui/description/research/research_background",
+        "relics:gui/description/research/star",
+        "alexscaves:gui/book/magnetic_chapter",
     ] {
         eprintln!("  atlas.sprites.contains({key:?}) = {}", atlas.sprites.contains_key(key));
     }
