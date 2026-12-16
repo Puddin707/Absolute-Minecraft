@@ -1018,6 +1018,22 @@ pub(in crate::game) fn ensure_builtin_contracts() {
             ("fieldguide".to_owned(), "*".to_owned()),
             crate::game::builtin_field_guide::handle_field_guide_ability_packet,
         );
+        guard.ability_handlers.insert(
+            ("relics".to_owned(), "*".to_owned()),
+            crate::game::builtin_relics::handle_relics_ability_packet,
+        );
+        guard.ability_handlers.insert(
+            ("ramcompat".to_owned(), "*".to_owned()),
+            crate::game::builtin_relics::handle_relics_ability_packet,
+        );
+        guard.ability_handlers.insert(
+            ("artifacts".to_owned(), "*".to_owned()),
+            crate::game::builtin_artifacts::handle_artifacts_ability_packet,
+        );
+        guard.ability_handlers.insert(
+            ("waystones".to_owned(), "*".to_owned()),
+            crate::game::builtin_waystones::handle_waystones_ability_packet,
+        );
         guard.mining_speed_hooks.push(artifacts_mining_speed_hook);
         guard.knockback_hooks.push(artifacts_knockback_hook);
         guard.jump_boost_hooks.push(alexsmobs_straddle_jump_hook);

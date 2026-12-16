@@ -5349,3 +5349,24 @@ pub(crate) mod waystones_java_parity {
         "waystones/unbreakables/rules/generated_waystones.json",
     ];
 }
+
+/// Dispatches `waystones:warp_stone` ability keybind packet (`key.waystones.warp_stone`):
+/// opens the Waystone selection UI whenever the player carries a Warp Stone in inventory/curios.
+pub(in crate::game) fn handle_waystones_ability_packet(
+    game: &mut Game<'_>,
+    ctx: &super::mod_contracts::AbilityDispatchContext<'_>,
+) {
+    if ctx.ability_id != "waystones:warp_stone" {
+        return;
+    }
+    let has_stone = game
+        .inventory
+        .iter()
+        .flatten()
+        .chain(game.offhand.iter())
+        .chain(game.curios.slots.iter().flatten())
+        .any(|s| &*s.item == "waystones:warp_stone" || s.item.ends_with("_warp_stone"));
+    if has_stone {
+        game.open_waystone_ui_filtered(None, None, false, WaystoneUiFilter::Waystones);
+    }
+}

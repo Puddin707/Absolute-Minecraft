@@ -173,9 +173,10 @@ pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
         | "relics:piglin_mask"
         | "relics:chef_hat" => &[Head],
 
-        // Necklace (and multi-slot necklace/charm)
+        // Necklace (and multi-slot necklace/charm) — matches Java `data/artifacts/tags/item/slot/necklace.json`
         "artifacts:charm_of_sinking" => &[Necklace, Charm],
-        "artifacts:cross_necklace"
+        "artifacts:charm_of_shrinking"
+        | "artifacts:cross_necklace"
         | "artifacts:flame_pendant"
         | "artifacts:lucky_scarf"
         | "artifacts:panic_necklace"
@@ -187,8 +188,9 @@ pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
         | "relics:jellyfish_necklace"
         | "relics:holy_locket" => &[Necklace],
 
-        // Back
-        "relics:midnight_mantle"
+        // Back — matches Java `data/curios/tags/item/back.json` (`relics` + `ramcompat`)
+        "ramcompat:frost_robe"
+        | "relics:midnight_mantle"
         | "relics:midnight_robe"
         | "relics:leafy_mantle"
         | "relics:glitchy_mantle"
@@ -202,10 +204,7 @@ pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
         | "relics:shield_of_retaliation"
         | "relics:sphere_of_self_sacrifice" => &[Body],
 
-        // Bracelet
-        "artifacts:withered_bracelet" => &[Bracelet],
-
-        // Hands
+        // Hands — matches Java `data/artifacts/tags/item/slot/hands.json` (includes `withered_bracelet`)
         "artifacts:digging_claws"
         | "artifacts:feral_claws"
         | "artifacts:fire_gauntlet"
@@ -214,15 +213,16 @@ pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
         | "artifacts:pocket_piston"
         | "artifacts:power_glove"
         | "artifacts:vampiric_glove"
+        | "artifacts:withered_bracelet"
         | "relics:enders_hand"
         | "relics:rage_glove"
         | "relics:wool_mitten" => &[Hands],
 
-        // Ring (Onion Ring fits Ring & Hands in Artifacts)
-        "artifacts:onion_ring" => &[Ring, Hands],
+        // Ring (Onion Ring fits Hands & Ring per `data/artifacts/tags/item/slot/hands.json`)
+        "artifacts:onion_ring" => &[Hands, Ring],
         "relics:bastion_ring" | "relics:ring_of_the_seven_deadly_sins" => &[Ring],
 
-        // Belt
+        // Belt — matches Java `data/artifacts/tags/item/slot/belt.json` + `relics` `belt.json`
         "artifacts:chorus_totem" => &[Belt, Charm],
         "artifacts:antidote_vessel"
         | "artifacts:cloud_in_a_bottle"
@@ -231,7 +231,6 @@ pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
         | "artifacts:obsidian_skull"
         | "artifacts:universal_attractor"
         | "artifacts:warp_drive"
-        | "artifacts:whoopee_cushion"
         | "relics:kinetic_belt"
         | "relics:hunting_belt"
         | "relics:hunter_belt"
@@ -240,7 +239,7 @@ pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
         | "relics:spore_sack"
         | "relics:blazing_flask" => &[Belt],
 
-        // Feet
+        // Feet — matches Java `data/artifacts/tags/item/slot/feet.json` + `relics` `feet.json`
         "artifacts:aqua_dashers"
         | "artifacts:bunny_hoppers"
         | "artifacts:flippers"
@@ -260,8 +259,9 @@ pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
         | "relics:ice_skates"
         | "relics:magma_walker" => &[Feet],
 
-        // Charm
-        "artifacts:charm_of_shrinking"
+        // Charm — matches Java `data/curios/tags/item/charm.json` (`relics` + `ramcompat`)
+        "ramcompat:stink_gland"
+        | "ramcompat:tendon_lump"
         | "artifacts:everlasting_beef"
         | "artifacts:eternal_steak"
         | "relics:experience_disperser"
@@ -272,6 +272,9 @@ pub(crate) fn item_curio_kinds(item: &str) -> &'static [CurioSlotKind] {
         | "relics:rider_flute"
         | "relics:chorus_staff"
         | "relics:shadow_glaive" => &[Charm],
+
+        // Universal slot (`data/artifacts/tags/item/slot/all.json`: `whoopee_cushion`)
+        "artifacts:whoopee_cushion" => &[Curio],
 
         _ => &[Curio],
     }
@@ -2122,5 +2125,18 @@ mod tests {
             first_compatible_curio_slot(&slots, "artifacts:warp_drive"),
             Some(24)
         );
+
+        // Exact Java slot tags: Artifacts `data/artifacts/tags/item/slot/*.json` + RAMCompat `data/curios/tags/item/*.json`
+        assert_eq!(item_curio_kinds("artifacts:withered_bracelet"), &[CurioSlotKind::Hands]);
+        assert_eq!(item_curio_kinds("artifacts:charm_of_shrinking"), &[CurioSlotKind::Necklace]);
+        assert_eq!(item_curio_kinds("artifacts:whoopee_cushion"), &[CurioSlotKind::Curio]);
+        assert_eq!(item_curio_kinds("ramcompat:frost_robe"), &[CurioSlotKind::Back]);
+        assert_eq!(item_curio_kinds("ramcompat:stink_gland"), &[CurioSlotKind::Charm]);
+        assert_eq!(item_curio_kinds("ramcompat:tendon_lump"), &[CurioSlotKind::Charm]);
+        assert!(curio_slot_accepts(10, "artifacts:withered_bracelet")); // Hands slot
+        assert!(curio_slot_accepts(2, "artifacts:charm_of_shrinking")); // Necklace slot
+        assert!(curio_slot_accepts(4, "ramcompat:frost_robe")); // Back slot
+        assert!(curio_slot_accepts(20, "ramcompat:stink_gland")); // Charm slot
+        assert!(curio_slot_accepts(20, "ramcompat:tendon_lump")); // Charm slot
     }
 }

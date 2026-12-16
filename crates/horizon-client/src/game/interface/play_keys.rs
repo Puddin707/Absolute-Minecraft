@@ -224,12 +224,15 @@ impl Game<'_> {
                     self.open_quick_actions();
                 }
             }
-            // Mounted special attack (`ec_ad.mount_special_attack` / Dawn Era `attack_ground`, default `V`).
+            // Mounted special attack (`ec_ad.mount_special_attack` / Dawn Era `attack_ground`),
+            // else `Relics` / `RAMCompat` active relic ability (`key.relics.active_ability`, default `V`).
             KeyCode::KeyV if self.screen == Screen::Playing => {
                 if self.is_riding_ec_ad_mount() {
                     self.trigger_ec_ad_mount_attack(true);
                 } else if self.is_riding_dawnera_mount() {
                     let _ = self.on_dawnera_mount_input("attack_ground");
+                } else {
+                    let _ = self.trigger_relics_active_ability_key();
                 }
             }
             KeyCode::Slash if self.screen == Screen::Playing => self.open_chat_method("/"),

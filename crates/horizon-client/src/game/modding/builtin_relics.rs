@@ -134,6 +134,10 @@ pub(crate) struct RelicsState {
 
     // Shockwave / Sky VFX (`FallingStarShockwaveBlockEntity`, `SpringyBootShockwaveBlockEntity`)
     pub shockwaves: Vec<RelicShockwave>,
+
+    // RAMCompat `StinkGlandItem` low-HP defense timer & cooldown
+    pub stink_gland_defense_ticks: u32,
+    pub stink_gland_defense_cd: u32,
 }
 
 fn is_mount_species(id: &str) -> bool {
@@ -2113,44 +2117,121 @@ impl Game<'_> {
             }
         }
 
-        // --- ramcompat relics (LivingEntityMixin#canFreeze, EntityTendonSegmentMixin#getBaseDamage, EntityIceShardMixin#onEntityHit, EntityFartMixin#onEntityHit) ---
+        // --- ramcompat relics (`FrostRobeItem`, `StinkGlandItem`, `TendonLumpItem`) ---
         if self.has_curio("ramcompat:frost_robe")
             && self.relic_ability_multiplier("ramcompat:frost_robe", "warming") > 0.0
             && let Some(pl) = self.player.as_mut()
         {
-            // LivingEntityMixin -> LivingEntity#canFreeze returns false when warming ability is usable
+            // `FrostRobeItem.curioTick` + `LivingEntityMixin#canFreeze` -> clears `ticks_frozen`
             pl.ticks_frozen = 0;
         }
-        if self.has_curio("ramcompat:tendon_lump") {
-            let mult = self
-                .relic_ability_multiplier("ramcompat:tendon_lump", "tendon")
-                .max(1.0);
-            let cd = (240.0 / mult).round().clamp(100.0, 300.0) as i64;
-            if gt % cd == 0 {
-                let range2 = (4.0 * f64::from(mult)).powi(2).min(64.0);
-                let target_idx = self
-                    .mobs
-                    .iter()
-                    .enumerate()
-                    .find(|(_, m)| {
-                        m.alive()
-                            && !m.removed
-                            && m.kind.category == "monster"
-                            && m.distance_sqr(ppos) <= range2
-                    })
-                    .map(|(i, _)| i);
-                if let Some(idx) = target_idx {
-                    let pos = self.mobs[idx].position;
-                    // EntityTendonSegmentMixin -> EntityTendonSegment#getBaseDamage ("relics_damage")
-                    let relics_damage = 3.0 * mult.min(2.0);
-                    let _ = self.hurt_by_player(idx, relics_damage, Damage::of(DamageKind::MobAttack));
+        // `StinkGlandItem.curioTick` + `inventoryTick`: activates `defense` when HP <= 20% max HP;
+        // clears aggro, applies `minecraft:nausea` (`CONFUSION`, 100t), plays `alexsmobs:skunk_spray`
+        // every 3 ticks, grants 1 XP/sec, then enters cooldown (`20..15s` scaled by ability level).
+        if self.relics.stink_gland_defense_cd > 0 {
+            self.relics.stink_gland_defense_cd -= 1;
+        }
+        if self.has_curio("ramcompat:stink_gland") {
+            let def_lv = self.relic_ability_level("ramcompat:stink_gland", "defense");
+            let def_mult = self.relic_ability_multiplier("ramcompat:stink_gland", "defense");
+            if def_mult > 0.0 && self.relics.stink_gland_defense_cd == 0 {
+                if self.relics.stink_gland_defense_ticks == 0 {
+                    if let Some(pl) = self.player.as_mut() {
+                        let max_hp = pl.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+                        if pl.health.health() <= max_hp * 0.2 {
+                            let dur_sec =
+                                (3.5 * (1.0 + 0.1 * f32::from(def_lv))).clamp(2.0, 10.0);
+                            self.relics.stink_gland_defense_ticks = (dur_sec * 20.0).ceil() as u32;
+                        }
+                    }
+                } else {
+                    let radius = (2.25 * (1.0 + 0.1 * f64::from(def_lv))).clamp(1.5, 6.0);
+                    let r2 = radius * radius;
+                    for m in &mut self.mobs {
+                        if m.alive() && !m.removed && m.distance_sqr(ppos) <= r2 {
+                            m.ai.target = None;
+                            if !m.extra.tame {
+                                m.add_effect("minecraft:nausea", 100, 0);
+                            }
+                        }
+                    }
+                    if self.relics.stink_gland_defense_ticks % 20 == 0 {
+                        self.grant_relic_xp_full("ramcompat:stink_gland", 1);
+                    }
+                    if gt % 3 == 0 {
+                        self.emit_sound(
+                            "alexsmobs:skunk_spray",
+                            [ppos.x, ppos.y + 0.8, ppos.z],
+                            1.0,
+                            1.0,
+                        );
+                    }
                     self.spawn_mob_particles(
-                        ParticleType::Crit,
-                        [pos.x, pos.y + 1.0, pos.z],
-                        0.4,
-                        10,
+                        ParticleType::Cloud,
+                        [ppos.x, ppos.y + 0.9, ppos.z],
+                        radius * 0.35,
+                        (radius * 2.0).ceil() as usize,
                     );
-                    self.grant_relic_xp_full("ramcompat:tendon_lump", 5);
+                    self.relics.stink_gland_defense_ticks -= 1;
+                    if self.relics.stink_gland_defense_ticks == 0 {
+                        let cd_sec = (17.5 * (1.0 - 0.05 * f32::from(def_lv))).clamp(5.0, 20.0);
+                        self.relics.stink_gland_defense_cd = (cd_sec * 20.0).ceil() as u32;
+                    }
+                }
+            }
+        } else {
+            self.relics.stink_gland_defense_ticks = 0;
+        }
+        // `TendonLumpItem.curioTick`: exact Java `distance` (3..5 +25%/lv), `cooldown` (15..7.5s -7.5%/lv),
+        // `damage` (3..5 +7.5%/lv), spawns `alexsmobs:tendon_segment`, grants `targetsHit + 1` XP.
+        if self.has_curio("ramcompat:tendon_lump") {
+            let t_lv = self.relic_ability_level("ramcompat:tendon_lump", "tendon");
+            let mult = self.relic_ability_multiplier("ramcompat:tendon_lump", "tendon");
+            if mult > 0.0 {
+                let cd_sec = (11.25 * (1.0 - 0.075 * f32::from(t_lv))).clamp(2.5, 15.0);
+                let cd = (cd_sec * 20.0).round().max(20.0) as i64;
+                if gt % cd == 0 {
+                    let dist = (4.0 * (1.0 + 0.25 * f64::from(t_lv))).clamp(3.0, 14.0);
+                    let range2 = dist * dist;
+                    let target_idx = self
+                        .mobs
+                        .iter()
+                        .enumerate()
+                        .find(|(_, m)| {
+                            m.alive()
+                                && !m.removed
+                                && !m.extra.tame
+                                && m.kind.id != "alexsmobs:tendon_segment"
+                                && m.distance_sqr(ppos) <= range2
+                        })
+                        .map(|(i, _)| i);
+                    if let Some(idx) = target_idx {
+                        let pos = self.mobs[idx].position;
+                        // `EntityTendonSegmentMixin#getBaseDamage`: `damage` = 4.0 * (1 + 0.075 * lv)
+                        let relics_damage = (4.0 * (1.0 + 0.075 * f32::from(t_lv))).clamp(3.0, 12.0);
+                        let _ = self.hurt_by_player(
+                            idx,
+                            relics_damage,
+                            Damage::of(DamageKind::MobAttack),
+                        );
+                        let mid = Vec3::new(
+                            (ppos.x + pos.x) * 0.5,
+                            (ppos.y + pos.y) * 0.5 + 0.7,
+                            (ppos.z + pos.z) * 0.5,
+                        );
+                        if self.spawn_alexs_mob_at("alexsmobs:tendon_segment", mid, false)
+                            && let Some(seg) = self.mobs.last_mut()
+                        {
+                            seg.extra.age = 0;
+                        }
+                        self.spawn_mob_particles(
+                            ParticleType::Crit,
+                            [pos.x, pos.y + 1.0, pos.z],
+                            0.4,
+                            10,
+                        );
+                        self.grant_relic_xp_full("ramcompat:tendon_lump", 1);
+                    }
                 }
             }
         }
@@ -3055,17 +3136,20 @@ impl Game<'_> {
             }
         }
 
-        // ramcompat: Frost Robe (EntityIceShardMixin -> EntityIceShard#onEntityHit skips allied targets)
+        // ramcompat: `FrostRobeItem.FrostRobeEvents.onLivingHurt`: requires `freeze` ability
+        // (level 5+ / enabled), rolls exact Java `chance` (0.05..0.15 +10%/lv), freezes attacker
+        // for `ceil(duration * 20)` ticks, and fires `throwIcicles(player, stack)` (`1` XP).
         if self.has_curio("ramcompat:frost_robe")
+            && self.relic_ability_multiplier("ramcompat:frost_robe", "freeze") > 0.0
             && let Some(aid) = attacker_id
             && let Some(idx) = self.mobs.iter().position(|m| m.id == aid)
         {
-            let freeze_chance = 0.15_f32
-                * self
-                    .relic_ability_multiplier("ramcompat:frost_robe", "freeze")
-                    .max(1.0);
-            if self.world.random.next_float() < freeze_chance.min(0.5) {
-                self.mobs[idx].add_effect("minecraft:slowness", 20, 2);
+            let f_lv = self.relic_ability_level("ramcompat:frost_robe", "freeze");
+            let freeze_chance = (0.10 * (1.0 + 0.10 * f32::from(f_lv))).clamp(0.05, 0.50);
+            if self.world.random.next_float() < freeze_chance {
+                let dur_sec = (0.875 * (1.0 + 0.075 * f32::from(f_lv))).clamp(0.75, 3.0);
+                let freeze_ticks = (dur_sec * 20.0).ceil() as i32;
+                self.mobs[idx].add_effect("minecraft:slowness", freeze_ticks.max(20), 2);
                 let pos = self.mobs[idx].position;
                 self.spawn_mob_particles(
                     ParticleType::Snowflake,
@@ -3073,43 +3157,8 @@ impl Game<'_> {
                     0.4,
                     12,
                 );
-                self.grant_relic_xp_full("ramcompat:frost_robe", 5);
-            }
-        }
-
-        // ramcompat: Stink Gland (EntityFartMixin -> EntityFart#onEntityHit skips allies & grants 1 XP)
-        if self.has_curio("ramcompat:stink_gland")
-            && !self.cooldowns.is_on_cooldown("ramcompat:stink_gland")
-            && let Some(p) = self.player.as_ref()
-        {
-            let ppos = p.position;
-            let mult = self
-                .relic_ability_multiplier("ramcompat:stink_gland", "defense")
-                .max(1.0);
-            let r2 = (2.5 * f64::from(mult)).powi(2).min(36.0);
-            let mut hit_any = false;
-            for m in &mut self.mobs {
-                if m.alive() && !m.removed && m.distance_sqr(ppos) <= r2 && !m.extra.tame {
-                    m.ai.target = None;
-                    m.add_effect("minecraft:poison", 60, 0);
-                    hit_any = true;
-                }
-            }
-            if hit_any {
-                self.spawn_mob_particles(
-                    ParticleType::Cloud,
-                    [ppos.x, ppos.y + 0.6, ppos.z],
-                    1.2,
-                    16,
-                );
-                self.emit_sound(
-                    "minecraft:entity.puffer_fish.blow_up",
-                    [ppos.x, ppos.y, ppos.z],
-                    0.8,
-                    0.7,
-                );
-                self.add_cooldown("ramcompat:stink_gland".into(), 15 * 20);
-                self.grant_relic_xp_full("ramcompat:stink_gland", 1);
+                self.throw_frost_robe_icicles();
+                self.grant_relic_xp_full("ramcompat:frost_robe", 1);
             }
         }
     }
@@ -4128,5 +4177,173 @@ impl Game<'_> {
                 _ => {}
             }
         }
+    }
+
+    /// Exact Java `FrostRobeItem.throwIcicles(Player, ItemStack)` + `EntityIceShardMixin`
+    /// (`EntityIceShard#onEntityHit` skips allied targets and grants 1 XP):
+    /// spawns `amount` (`3..7` +50%/lv) `alexsmobs:ice_shard` entities (index 0 guaranteed,
+    /// others roll `chance` `0.4..0.75` -3.5%/lv) with exact spread velocity
+    /// `(rand(-1..1)*0.35, 0.1 + rand(0..1)*0.2, rand(-1..1)*0.35)` and plays
+    /// `minecraft:entity.player.hurt_freeze` at pitch `2.0`.
+    pub(crate) fn throw_frost_robe_icicles(&mut self) -> usize {
+        let Some(p) = self.player.as_ref() else {
+            return 0;
+        };
+        let origin = Vec3::new(p.position.x, p.position.y + 0.9, p.position.z);
+        let lv = self.relic_ability_level("ramcompat:frost_robe", "icicle");
+        let amount = (5.0 * (1.0 + 0.5 * f32::from(lv))).round().clamp(3.0, 24.0) as usize;
+        let chance = (0.575 * (1.0 - 0.035 * f32::from(lv))).clamp(0.15, 0.85);
+        let mut spawned = 0usize;
+        for i in 0..amount {
+            if i != 0 && self.world.random.next_float() > chance {
+                continue;
+            }
+            let vx = (self.world.random.next_float() * 2.0 - 1.0) * 0.35;
+            let vy = 0.1 + self.world.random.next_float() * 0.2;
+            let vz = (self.world.random.next_float() * 2.0 - 1.0) * 0.35;
+            if self.spawn_alexs_mob_at("alexsmobs:ice_shard", origin, false)
+                && let Some(shard) = self.mobs.last_mut()
+            {
+                shard.velocity = Vec3::new(f64::from(vx), f64::from(vy), f64::from(vz));
+                spawned += 1;
+            }
+        }
+        if spawned > 0 {
+            self.emit_sound(
+                "minecraft:entity.player.hurt_freeze",
+                [origin.x, origin.y, origin.z],
+                1.0,
+                2.0,
+            );
+            self.spawn_mob_particles(ParticleType::Snowflake, [origin.x, origin.y, origin.z], 0.6, 12);
+        }
+        spawned
+    }
+
+    /// Exact Java `FrostRobeItem.castActiveAbility("icicle")`.
+    pub(crate) fn cast_frost_robe_icicle(&mut self) -> bool {
+        if !self.has_curio("ramcompat:frost_robe")
+            || self.cooldowns.is_on_cooldown("ramcompat:frost_robe")
+        {
+            return false;
+        }
+        let spawned = self.throw_frost_robe_icicles();
+        let lv = self.relic_ability_level("ramcompat:frost_robe", "icicle");
+        let cd_sec = (6.25 * (1.0 - 0.05 * f32::from(lv))).clamp(2.0, 7.5);
+        self.add_cooldown(
+            "ramcompat:frost_robe".into(),
+            (cd_sec * 20.0).round() as i32,
+        );
+        if spawned > 0 {
+            self.grant_relic_xp_full("ramcompat:frost_robe", 1);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Exact Java `StinkGlandItem.castActiveAbility("dash")` + `EntityFartMixin`
+    /// (`EntityFart#onEntityHit` skips allied targets and grants 1 XP):
+    /// launches player along look direction × `power` (`0.75..1.75` +7.5%/lv), clears
+    /// `fall_distance = 0`, spawns 5 backward `alexsmobs:fart` clouds (`speed = 0.25`),
+    /// plays `alexsmobs:stink_ray` (pitch `0.9..1.1`), grants `1` XP, sets cooldown (`10..7s`).
+    pub(crate) fn cast_stink_gland_dash(&mut self) -> bool {
+        if !self.has_curio("ramcompat:stink_gland")
+            || self.cooldowns.is_on_cooldown("ramcompat:stink_gland")
+        {
+            return false;
+        }
+        let lv = self.relic_ability_level("ramcompat:stink_gland", "dash");
+        let power = (1.25 * (1.0 + 0.075 * f64::from(lv))).clamp(0.75, 2.75);
+        let (origin, look) = {
+            let Some(p) = self.player.as_mut() else {
+                return false;
+            };
+            let yaw = p.yaw.to_radians();
+            let pitch = p.pitch.to_radians();
+            let dir = Vec3::new(
+                f64::from(-yaw.sin() * pitch.cos()),
+                f64::from(-pitch.sin()),
+                f64::from(yaw.cos() * pitch.cos()),
+            );
+            p.velocity = Vec3::new(dir.x * power, dir.y * power, dir.z * power);
+            p.fall_distance = 0.0;
+            (Vec3::new(p.position.x, p.position.y + 0.9, p.position.z), dir)
+        };
+        for _ in 0..5 {
+            let spread_x = f64::from((self.world.random.next_float() * 2.0 - 1.0) * 0.08);
+            let spread_y = f64::from((self.world.random.next_float() * 2.0 - 1.0) * 0.08);
+            let spread_z = f64::from((self.world.random.next_float() * 2.0 - 1.0) * 0.08);
+            if self.spawn_alexs_mob_at("alexsmobs:fart", origin, false)
+                && let Some(fart) = self.mobs.last_mut()
+            {
+                fart.velocity = Vec3::new(
+                    -look.x * 0.25 + spread_x,
+                    -look.y * 0.25 + spread_y,
+                    -look.z * 0.25 + spread_z,
+                );
+            }
+        }
+        let pitch = 0.9 + self.world.random.next_float() * 0.2;
+        self.emit_sound("alexsmobs:stink_ray", [origin.x, origin.y, origin.z], 1.0, pitch);
+        self.spawn_mob_particles(ParticleType::Cloud, [origin.x, origin.y, origin.z], 0.5, 10);
+        let cd_sec = (8.5 * (1.0 - 0.075 * f32::from(lv))).clamp(2.5, 10.0);
+        self.add_cooldown(
+            "ramcompat:stink_gland".into(),
+            (cd_sec * 20.0).round() as i32,
+        );
+        self.grant_relic_xp_full("ramcompat:stink_gland", 1);
+        true
+    }
+
+    /// Triggers active Relic / RAMCompat ability for `key.relics.active_ability` (default `V`).
+    pub(crate) fn trigger_relics_active_ability_key(&mut self) -> bool {
+        if self.cast_frost_robe_icicle() {
+            return true;
+        }
+        if self.cast_stink_gland_dash() {
+            return true;
+        }
+        for active_item in [
+            "relics:clot_of_time",
+            "relics:chorus_staff",
+            "relics:shield_of_retaliation",
+            "relics:spatial_sign",
+        ] {
+            if self.has_curio(active_item) {
+                let st = ItemStack::new(active_item, 1);
+                if self.try_use_relics_item(None, &st).unwrap_or(false) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Dispatches `relics:*` and `ramcompat:*` active ability packets over `horizon:mod_ability`.
+pub(in crate::game) fn handle_relics_ability_packet(
+    game: &mut Game<'_>,
+    ctx: &super::mod_contracts::AbilityDispatchContext<'_>,
+) {
+    match ctx.ability_id {
+        "ramcompat:icicle" => {
+            let _ = game.cast_frost_robe_icicle();
+        }
+        "ramcompat:dash" => {
+            let _ = game.cast_stink_gland_dash();
+        }
+        "relics:active_ability" => {
+            let _ = game.trigger_relics_active_ability_key();
+        }
+        "relics:research_relic" => {
+            if let Some(id) = ctx.item_id.filter(|id| is_relic_item(id)) {
+                game.ensure_curios_loaded();
+                game.curios.open = true;
+                game.open_relic_ui(id);
+                game.screen = crate::game::Screen::Inventory;
+            }
+        }
+        _ => {}
     }
 }

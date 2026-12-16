@@ -1542,8 +1542,16 @@ impl Game<'_> {
             ]
         };
 
+        // Exact Java `LootEntries` (Relics 1.21+ New Gen) + `LootCollections` (RAMCompat) pools.
         let rel_pool: &[&str] = if table.contains("nether") || table.contains("bastion") {
             &[
+                "relics:shield_of_retaliation",
+                "relics:sphere_of_self_sacrifice",
+                "relics:ghostly_mantle",
+                "relics:reflective_necklace",
+                "relics:ring_of_the_seven_deadly_sins",
+                "relics:piglin_mask",
+                "relics:experience_disperser",
                 "relics:bastion_ring",
                 "relics:magma_walker",
                 "relics:blazing_flask",
@@ -1552,6 +1560,13 @@ impl Game<'_> {
             ]
         } else if table.contains("end_city") {
             &[
+                "relics:chorus_staff",
+                "relics:clot_of_time",
+                "relics:glitchy_mantle",
+                "relics:midnight_mantle",
+                "relics:kinetic_belt",
+                "relics:astral_satchel",
+                "relics:experience_disperser",
                 "relics:chorus_inhibitor",
                 "relics:elytra_booster",
                 "relics:enders_hand",
@@ -1563,19 +1578,38 @@ impl Game<'_> {
             || table.contains("underwater")
         {
             &[
+                "relics:cut_glass_boot",
+                "relics:jellyfish_necklace",
+                "relics:experience_disperser",
                 "relics:amphibian_boot",
                 "relics:aqua_walker",
                 "relics:drowned_belt",
-                "relics:jellyfish_necklace",
             ]
         } else if table.contains("igloo") || table.contains("snowy") {
             &[
+                "ramcompat:frost_robe",
+                "relics:experience_disperser",
                 "relics:ice_breaker",
                 "relics:ice_skates",
                 "relics:wool_mitten",
             ]
+        } else if table.contains("jungle") || table.contains("woodland") {
+            &[
+                "ramcompat:stink_gland",
+                "relics:leafy_mantle",
+                "relics:experience_disperser",
+                "relics:spore_sack",
+            ]
         } else {
             &[
+                "ramcompat:tendon_lump",
+                "relics:rider_flute",
+                "relics:hunting_belt",
+                "relics:chef_hat",
+                "relics:roller_skate",
+                "relics:springy_boot",
+                "relics:leafy_mantle",
+                "relics:experience_disperser",
                 "relics:arrow_quiver",
                 "relics:horse_flute",
                 "relics:hunter_belt",
@@ -1584,7 +1618,6 @@ impl Game<'_> {
                 "relics:reflection_necklace",
                 "relics:roller_skates",
                 "relics:spore_sack",
-                "relics:springy_boot",
                 "relics:infinity_ham",
                 "relics:spatial_sign",
             ]
@@ -3510,4 +3543,72 @@ pub(crate) fn ensure_artifacts_wearables_registered() {
             ],
         });
     });
+}
+
+/// Dispatches `artifacts:*` ability keybind packets (`ToggleIdentifier` toggles + active
+/// `artifacts:helium_flamingo` / `artifacts:warp_drive` triggers).
+pub(in crate::game) fn handle_artifacts_ability_packet(
+    game: &mut Game<'_>,
+    ctx: &super::mod_contracts::AbilityDispatchContext<'_>,
+) {
+    let toggle = match ctx.ability_id {
+        "artifacts:charm_of_shrinking" => Some(ToggleIdentifier::CharmOfShrinking),
+        "artifacts:charm_of_sinking" => Some(ToggleIdentifier::CharmOfSinking),
+        "artifacts:night_vision_goggles" => Some(ToggleIdentifier::NightVisionGoggles),
+        "artifacts:scarf_of_invisibility" => Some(ToggleIdentifier::ScarfOfInvisibility),
+        "artifacts:universal_attractor" => Some(ToggleIdentifier::UniversalAttractor),
+        _ => None,
+    };
+    if let Some(id) = toggle {
+        if game.artifacts.disabled_toggles.contains(&id) {
+            game.artifacts.disabled_toggles.remove(&id);
+        } else {
+            game.artifacts.disabled_toggles.insert(id);
+        }
+        return;
+    }
+    match ctx.ability_id {
+        "artifacts:helium_flamingo"
+            if game.has_curio("artifacts:helium_flamingo")
+                && game.artifacts.config.items.helium_flamingo_flight_duration > 0 =>
+        {
+            if game.artifacts.flamingo_cooldown <= 0 {
+                let max_ticks = game.artifacts.config.items.helium_flamingo_flight_duration * 20;
+                if game.artifacts.flamingo_ticks < max_ticks {
+                    game.artifacts.swim_data.set_swimming(true);
+                    if let Some(p) = game.player.as_mut() {
+                        p.velocity.y = p.velocity.y.max(0.32);
+                        p.fall_distance = 0.0;
+                    }
+                }
+            }
+        }
+        "artifacts:warp_drive"
+            if game.has_curio("artifacts:warp_drive")
+                && game.artifacts.config.items.warp_drive_enabled
+                && !game.cooldowns.is_on_cooldown("minecraft:ender_pearl") =>
+        {
+            let hunger_cost = game.artifacts.config.items.warp_drive_hunger_cost;
+            let can_pay = game.creative
+                || game
+                    .player
+                    .as_ref()
+                    .is_some_and(|p| p.health.food.food >= hunger_cost);
+            if can_pay {
+                if !game.creative
+                    && let Some(p) = game.player.as_mut()
+                {
+                    p.health.food.food = (p.health.food.food - hunger_cost).max(0);
+                }
+                let cd = game.artifacts.config.items.warp_drive_cooldown.max(1) * 20;
+                game.add_cooldown("minecraft:ender_pearl".into(), cd);
+                if let Some(p) = game.player.as_ref() {
+                    let at = [p.position.x, p.position.y + 1.5, p.position.z];
+                    game.emit_sound("minecraft:entity.ender_pearl.throw", at, 0.5, 1.0);
+                }
+                game.add_relic_xp("artifacts:warp_drive", 5);
+            }
+        }
+        _ => {}
+    }
 }

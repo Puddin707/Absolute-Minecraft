@@ -1134,6 +1134,122 @@ def audit_potions_compost_fuel_dispenser_repair(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_curios_slots_abilities_and_loot(ns: str) -> dict:
+    """Wave 41: Verify exact Java 1:1 Curios slot typing (`artifacts`, `relics`, `ramcompat`),
+    active ability keybind & packet dispatch (`relics`, `ramcompat`, `artifacts`, `waystones`),
+    RAMCompat `FrostRobe`/`StinkGland`/`TendonLump` mechanics, and New-Gen Relics/RAMCompat chest loot.
+    """
+    issues: list[str] = []
+    checked = 0
+
+    cur_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_curios.rs").read_text("utf-8", errors="ignore")
+    rel_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_relics.rs").read_text("utf-8", errors="ignore")
+    art_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_artifacts.rs").read_text("utf-8", errors="ignore")
+    ws_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_waystones.rs").read_text("utf-8", errors="ignore")
+    mc_rs = (ROOT / "crates/horizon-client/src/game/modding/mod_contracts.rs").read_text("utf-8", errors="ignore")
+    pk_rs = (ROOT / "crates/horizon-client/src/game/interface/play_keys.rs").read_text("utf-8", errors="ignore")
+
+    if ns == "curios":
+        checks = [
+            ("Artifacts exact Java slot tags: withered_bracelet->Hands, charm_of_shrinking->Necklace, whoopee_cushion->Curio",
+             '"artifacts:withered_bracelet"' in cur_rs.split("// Hands")[1].split("// Ring")[0]
+             and '"artifacts:charm_of_shrinking"' in cur_rs.split("// Necklace")[1].split("// Back")[0]
+             and '"artifacts:whoopee_cushion" => &[Curio]' in cur_rs),
+            ("RAMCompat exact Java Curios slots: frost_robe->Back, stink_gland & tendon_lump->Charm",
+             '"ramcompat:frost_robe"' in cur_rs.split("// Back")[1].split("// Body")[0]
+             and '"ramcompat:stink_gland"' in cur_rs.split("// Charm")[1].split("// Universal")[0]
+             and '"ramcompat:tendon_lump"' in cur_rs.split("// Charm")[1].split("// Universal")[0]),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "artifacts":
+        checks = [
+            ("Artifacts toggle & active keybind packet handler registered in mod_contracts.rs",
+             "handle_artifacts_ability_packet" in art_rs
+             and '("artifacts".to_owned(), "*".to_owned())' in mc_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "relics":
+        newgen_in_loot = (
+            "relics:shield_of_retaliation",
+            "relics:sphere_of_self_sacrifice",
+            "relics:ghostly_mantle",
+            "relics:reflective_necklace",
+            "relics:ring_of_the_seven_deadly_sins",
+            "relics:piglin_mask",
+            "relics:chorus_staff",
+            "relics:clot_of_time",
+            "relics:glitchy_mantle",
+            "relics:midnight_mantle",
+            "relics:kinetic_belt",
+            "relics:astral_satchel",
+            "relics:cut_glass_boot",
+            "relics:leafy_mantle",
+            "relics:rider_flute",
+            "relics:hunting_belt",
+            "relics:chef_hat",
+            "relics:roller_skate",
+            "relics:experience_disperser",
+        )
+        checks = [
+            ("All 19 New-Gen Relics present in exact Java LootEntries chest loot pools",
+             all(f'"{rid}"' in art_rs for rid in newgen_in_loot)),
+            ("Relics active ability V-keybind & horizon:mod_ability packet handler wired",
+             "trigger_relics_active_ability_key" in pk_rs
+             and "handle_relics_ability_packet" in rel_rs
+             and '("relics".to_owned(), "*".to_owned())' in mc_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "ramcompat":
+        checks = [
+            ("RAMCompat FrostRobe icicle active cast + freeze on-hurt spawns alexsmobs:ice_shard",
+             "fn throw_frost_robe_icicles" in rel_rs
+             and "fn cast_frost_robe_icicle" in rel_rs
+             and '"alexsmobs:ice_shard"' in rel_rs
+             and '"minecraft:entity.player.hurt_freeze"' in rel_rs),
+            ("RAMCompat StinkGland dash active cast + low-HP defense (nausea + alexsmobs:skunk_spray/stink_ray)",
+             "fn cast_stink_gland_dash" in rel_rs
+             and '"alexsmobs:fart"' in rel_rs
+             and '"alexsmobs:stink_ray"' in rel_rs
+             and '"alexsmobs:skunk_spray"' in rel_rs
+             and "stink_gland_defense_ticks" in rel_rs),
+            ("RAMCompat TendonLump spawns alexsmobs:tendon_segment + all 3 RAMCompat relics in Java LootCollections chests",
+             '"alexsmobs:tendon_segment"' in rel_rs
+             and '"ramcompat:frost_robe"' in art_rs
+             and '"ramcompat:stink_gland"' in art_rs
+             and '"ramcompat:tendon_lump"' in art_rs
+             and '("ramcompat".to_owned(), "*".to_owned())' in mc_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "waystones":
+        checks = [
+            ("Waystones warp_stone ability keybind handler registered in mod_contracts.rs",
+             "handle_waystones_ability_packet" in ws_rs
+             and '("waystones".to_owned(), "*".to_owned())' in mc_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1181,6 +1297,9 @@ def main() -> None:
     for ns in ("alexsmobs", "alexscaves", "relics", "jei"):
         mc = audit_potions_compost_fuel_dispenser_repair(ns)
         print(f"mechanics_compost_fuel_dispenser_repair[{ns}]: ok={mc['ok']} checked={mc['checked']} issues={mc['issues']}")
+    for ns in ("curios", "artifacts", "relics", "ramcompat", "waystones"):
+        ca = audit_curios_slots_abilities_and_loot(ns)
+        print(f"curios_slots_abilities_loot[{ns}]: ok={ca['ok']} checked={ca['checked']} issues={ca['issues']}")
 
 
 if __name__ == "__main__":

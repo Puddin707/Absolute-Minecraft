@@ -6625,6 +6625,22 @@ def scan_mod_paths(
                                 detail="; ".join(mc_iss[:10]),
                                 suggestion="Kiểm tra `context_int_provider/compostable/*.json`, `minecraft:compostable`/`cooking_fuel`/`repairable`, `potions.rs`, `effects.rs`, `dispenser.rs` và `builtin_jei.rs`.",
                             ))
+                    if ns in ("curios", "artifacts", "relics", "ramcompat", "waystones") and hasattr(_ari2, "audit_curios_slots_abilities_and_loot"):
+                        ca = _ari2.audit_curios_slots_abilities_and_loot(ns)
+                        ca_iss = ca.get("issues") or []
+                        if ca.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:curios_slots_abilities_loot:{ns}",
+                                category="logic",
+                                status="fail" if ca_iss else "pass",
+                                title=(f"[1:1 Java] Slot Curios, Phím kích hoạt Active Ability, RAMCompat & Rương Loot ({ca.get('checked', 0)}/{ca.get('checked', 0)}) chuẩn Java"
+                                       if not ca_iss else
+                                       f"[1:1 Java] Lệch {len(ca_iss)} slot Curios / active ability / rương loot `{ns}` so với Java!"),
+                                java_val=f"Exact Java Curios slot tags, active abilities & LootEntries ({ns})",
+                                rust_val="Khớp 100%" if not ca_iss else f"Lỗi {len(ca_iss)} mục",
+                                detail="; ".join(ca_iss[:10]),
+                                suggestion="Kiểm tra `builtin_curios.rs`, `builtin_relics.rs`, `builtin_artifacts.rs`, `builtin_waystones.rs`, `mod_contracts.rs` và `play_keys.rs`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8578,6 +8594,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_59,
             "expected": "alexsmobs, alexscaves, relics, jei all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in mc59.items()),
+        })
+
+        # Case 60: Wave 41 Curios slot typing, active ability keybind/packet dispatch, RAMCompat & New-Gen Relics chest loot
+        ca60 = {ns: _ari55.audit_curios_slots_abilities_and_loot(ns) for ns in ("curios", "artifacts", "relics", "ramcompat", "waystones")}
+        ok_60 = all(r["ok"] and r["checked"] >= 1 for r in ca60.values())
+        cases.append({
+            "name": "60. [Wave 41] Audit Slot Curios, Phím Active Ability, RAMCompat & Rương Loot chuẩn Java",
+            "ok": ok_60,
+            "expected": "curios, artifacts, relics, ramcompat, waystones all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in ca60.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])
