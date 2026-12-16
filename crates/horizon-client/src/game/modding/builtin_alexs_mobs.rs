@@ -196,14 +196,12 @@ fn is_grizzly_honey(item: &str) -> bool {
 }
 
 fn is_grizzly_food(item: &str) -> bool {
+    // Exact 1:1 `AMTagRegistry.GRIZZLY_FOODSTUFFS`:
+    // `#alexsmobs:grizzly_honey`, `minecraft:salmon`, `minecraft:bee_nest`, `minecraft:beetroot`.
     is_grizzly_honey(item)
         || matches!(
             item,
-            "minecraft:salmon"
-                | "minecraft:cooked_salmon"
-                | "minecraft:bee_nest"
-                | "minecraft:beetroot"
-                | "minecraft:sweet_berries"
+            "minecraft:salmon" | "minecraft:bee_nest" | "minecraft:beetroot"
         )
 }
 
@@ -355,6 +353,126 @@ impl Game<'_> {
         self.open_animal_dictionary_screen(entry);
     }
 
+    /// Exact 1:1 `RecipeBisonUpgrade` (`alexsmobs:bison_upgrade`) & `RecipeMimicreamRepair`
+    /// (`alexsmobs:mimicream_repair`) special crafting-grid recipes.
+    pub(crate) fn try_alexs_mobs_special_craft(
+        &self,
+        grid: &[Option<ItemStack>],
+        n: usize,
+    ) -> Option<(String, ItemStack)> {
+        // 1. `RecipeBisonUpgrade`: 1x `alexsmobs:bison_fur_block` + 1x non-furred boots (`EquipmentSlot.FEET`).
+        if n * n >= 2 {
+            let mut fur_count = 0usize;
+            let mut boots: Option<&ItemStack> = None;
+            let mut other = false;
+            for stack in grid.iter().flatten() {
+                if &*stack.item == "alexsmobs:bison_fur_block" {
+                    fur_count += 1;
+                } else if stack.item.ends_with("_boots")
+                    || matches!(
+                        &*stack.item,
+                        "alexsmobs:roadrunner_boots" | "alexsmobs:flying_fish_boots"
+                    )
+                {
+                    let already_furred = stack
+                        .custom_data()
+                        .and_then(|c| c.get(&horizon_core::nbt::JavaString::from("BisonFur")))
+                        .is_some_and(|t| matches!(t, horizon_core::nbt::Tag::Byte(b) if *b != 0));
+                    if !already_furred && boots.is_none() {
+                        boots = Some(stack);
+                    } else {
+                        other = true;
+                    }
+                } else {
+                    other = true;
+                }
+            }
+            if !other && fur_count == 1 && let Some(b) = boots {
+                let mut out = b.clone();
+                out.count = 1;
+                let mut cd = out.custom_data().cloned().unwrap_or_default();
+                cd.insert(
+                    horizon_core::nbt::JavaString::from("BisonFur"),
+                    horizon_core::nbt::Tag::Byte(1),
+                );
+                let _ = out.set_custom_data(cd);
+                return Some(("alexsmobs:bison_upgrade".to_owned(), out));
+            }
+        }
+
+        // 2. `RecipeMimicreamRepair`: 3x3 grid with 8x `alexsmobs:mimicream` + 1x damageable item
+        // -> duplicates item with `mending` stripped and full damage (`max_damage`), keeping original in grid.
+        if n >= 3 && self.alexs_mobs.common_config.mimicream_repair {
+            let mut mimicream = 0usize;
+            let mut target: Option<&ItemStack> = None;
+            let mut invalid = false;
+            for stack in grid.iter().flatten() {
+                if &*stack.item == "alexsmobs:mimicream" {
+                    mimicream += 1;
+                } else if let Some(info) = self.res.items().get(&stack.item)
+                    && info.max_damage > 0
+                    && target.is_none()
+                {
+                    target = Some(stack);
+                } else {
+                    invalid = true;
+                }
+            }
+            if !invalid && mimicream >= 8 && let Some(src) = target {
+                let mut out = src.clone();
+                out.count = 1;
+                let max_dmg = self
+                    .res
+                    .items()
+                    .get(&out.item)
+                    .map_or(1, |i| i.max_damage);
+                out.damage = max_dmg;
+                // Strip `minecraft:mending` per `RecipeMimicreamRepair.assemble`
+                if out.data().is_some() {
+                    out.data_mut()
+                        .enchantments
+                        .retain(|(k, _)| &**k != "minecraft:mending" && &**k != "mending");
+                }
+                return Some(("alexsmobs:mimicream_repair".to_owned(), out));
+            }
+        }
+        None
+    }
+
+    /// Exact 1:1 `RecipeMimicreamRepair.getRemainingItems`: keeps the original damageable item in the grid.
+    pub(crate) fn alexs_mobs_craft_remainders(
+        &self,
+        recipe: &str,
+        grid: &[Option<ItemStack>],
+    ) -> Option<Vec<Option<ItemStack>>> {
+        if recipe != "alexsmobs:mimicream_repair" {
+            return None;
+        }
+        let mut kept_once = false;
+        let out = grid
+            .iter()
+            .map(|slot| {
+                let s = slot.as_ref()?;
+                if !kept_once
+                    && &*s.item != "alexsmobs:mimicream"
+                    && self
+                        .res
+                        .items()
+                        .get(&s.item)
+                        .is_some_and(|i| i.max_damage > 0)
+                {
+                    kept_once = true;
+                    let mut copy = s.clone();
+                    copy.count = 1;
+                    Some(copy)
+                } else {
+                    self.crafting_remainder(s)
+                }
+            })
+            .collect();
+        Some(out)
+    }
+
     /// Handles right-click use of Alex's Mobs items (Animal Dictionary, Bear Dust, Pack 1 items & Spawn Eggs).
     pub(crate) fn try_use_alexs_mobs_item(
         &mut self,
@@ -481,11 +599,16 @@ impl Game<'_> {
                     m.extra.ints[1] = stack.enchantment_level("alexsmobs:serpentfriend") as i32;
                     m.extra.ints[2] = stack.enchantment_level("alexsmobs:board_return") as i32;
                     m.extra.ints[3] = stack.enchantment_level("alexsmobs:straddle_jump") as i32;
+                    if !self.creative {
+                        self.consume_held();
+                    }
                 } else {
                     self.emit_sound("minecraft:item.bucket.empty_fish", [pos.x, pos.y, pos.z], 0.9, 1.0);
-                }
-                if !self.creative {
-                    self.consume_held();
+                    if !self.creative
+                        && let Some(held) = self.held_mut().as_mut()
+                    {
+                        *held = ItemStack::new("minecraft:bucket", 1);
+                    }
                 }
                 self.swing_arm();
             }
@@ -528,30 +651,69 @@ impl Game<'_> {
 
         match item {
             "alexsmobs:dimensional_carver" | "alexsmobs:shattered_dimensional_carver" => {
-                // Opens a dimensional rift & blinks forward up to 14 blocks (or spawns void_portal effect).
-                let max_d = if item == "alexsmobs:shattered_dimensional_carver" { 20.0 } else { 14.0 };
-                let mut target = [eye[0], eye[1], eye[2]];
-                for step in 1..=(max_d as i32) {
-                    let nx = eye[0] + dir[0] * f64::from(step);
-                    let ny = eye[1] + dir[1] * f64::from(step);
-                    let nz = eye[2] + dir[2] * f64::from(step);
-                    let st = self.world.block(nx.floor() as i32, ny.floor() as i32, nz.floor() as i32);
-                    if self.res.facts().get(st).legacy_solid {
-                        break;
-                    }
-                    target = [nx, ny, nz];
+                // Exact 1:1 `ItemDimensionalCarver` (`durability 20`, respawn destination, lifespan `1200`,
+                // `GLASS_BREAK` pitch `0.5`, cooldown `200`) & `ItemShatteredDimensionalCarver`
+                // (`durability 4`, shattered rift, lifespan `2000`, cooldown `200`).
+                let is_shattered = item == "alexsmobs:shattered_dimensional_carver";
+                let max_dur = if is_shattered { 4 } else { 20 };
+                if stack.damage >= max_dur {
+                    return false;
                 }
+                let portal_pos = Vec3::new(
+                    eye[0] + dir[0] * 1.5,
+                    eye[1] + dir[1] * 1.5,
+                    eye[2] + dir[2] * 1.5,
+                );
+                let _ = self.spawn_alexs_mob_at("alexsmobs:void_portal", portal_pos, false);
+                if let Some(portal) = self.mobs.last_mut()
+                    && portal.kind.id == "alexsmobs:void_portal"
+                {
+                    portal.extra.flag = is_shattered;
+                    portal.extra.ints[0] = if is_shattered { 2000 } else { 1200 };
+                }
+                let dest = if !is_shattered {
+                    let [sx, sy, sz] = self
+                        .respawn_config
+                        .map(|c| c.pos)
+                        .or(self.level.world_spawn)
+                        .unwrap_or([0, 70, 0]);
+                    [f64::from(sx) + 0.5, f64::from(sy + 2), f64::from(sz) + 0.5]
+                } else {
+                    let mut target = [eye[0], eye[1], eye[2]];
+                    for step in 1..=24 {
+                        let nx = eye[0] + dir[0] * f64::from(step);
+                        let ny = eye[1] + dir[1] * f64::from(step);
+                        let nz = eye[2] + dir[2] * f64::from(step);
+                        let st = self
+                            .world
+                            .block(nx.floor() as i32, ny.floor() as i32, nz.floor() as i32);
+                        if self.res.facts().get(st).legacy_solid {
+                            break;
+                        }
+                        target = [nx, ny, nz];
+                    }
+                    target
+                };
                 if let Some(p) = self.player.as_mut() {
-                    p.position = Vec3::new(target[0], target[1], target[2]);
+                    p.position = Vec3::new(dest[0], dest[1], dest[2]);
                     p.fall_distance = 0.0;
                 }
-                self.spawn_mob_particles(ParticleType::Portal, target, 0.5, 24);
-                self.emit_sound("alexsmobs:void_portal_open", target, 1.0, 0.95);
-                self.add_cooldown(item.into(), 40);
+                self.spawn_mob_particles(ParticleType::Portal, dest, 0.5, 24);
+                self.emit_sound("minecraft:block.glass.break", eye, 1.0, 0.5);
+                self.emit_sound("alexsmobs:void_portal_open", dest, 1.0, 1.0);
+                if !self.creative {
+                    self.damage_held(1);
+                }
+                self.add_cooldown(item.into(), 200);
                 self.swing_arm();
                 true
             }
             "alexsmobs:squid_grapple" => {
+                // Exact 1:1 `ItemSquidGrapple.releaseUsing`: blocked while fall-flying,
+                // durability `450` (`hurtAndBreak(1)`), `alexsmobs:giant_squid_tentacle`.
+                if self.player.as_ref().is_some_and(|p| p.fall_flying) {
+                    return false;
+                }
                 let mut hit_pt = [eye[0] + dir[0] * 14.0, eye[1] + dir[1] * 14.0, eye[2] + dir[2] * 14.0];
                 let mut anchored = false;
                 for step in 1..=24 {
@@ -565,6 +727,7 @@ impl Game<'_> {
                         break;
                     }
                 }
+                let pitch = 1.0 + (self.world.random.next_float() - self.world.random.next_float()) * 0.2;
                 if anchored {
                     if let Some(p) = self.player.as_mut() {
                         p.velocity.x = dir[0] * 1.25;
@@ -573,82 +736,175 @@ impl Game<'_> {
                         p.fall_distance = 0.0;
                     }
                     self.spawn_mob_particles(ParticleType::Splash, hit_pt, 0.3, 12);
-                    self.emit_sound("alexsmobs:giant_squid_tentacle", hit_pt, 0.95, 1.1);
+                    self.emit_sound("alexsmobs:giant_squid_tentacle", hit_pt, 1.0, pitch);
                 } else {
-                    self.emit_sound("alexsmobs:giant_squid_tentacle", eye, 0.7, 0.9);
+                    self.emit_sound("alexsmobs:giant_squid_tentacle", eye, 1.0, pitch);
                 }
-                self.add_cooldown(item.into(), 14);
+                if !self.creative {
+                    self.damage_held(1);
+                }
                 self.swing_arm();
                 true
             }
-            "alexsmobs:vine_lasso" | "alexsmobs:tendon_whip" => {
-                let is_whip = item == "alexsmobs:tendon_whip";
-                let snd = if is_whip { "alexsmobs:tendon_whip" } else { "alexsmobs:vine_lasso" };
-                let range = if is_whip { 10.0 } else { 16.0 };
-                if let Some((idx, dist)) = raycast_mob(&self.mobs, range, 0.4) {
+            "alexsmobs:vine_lasso" => {
+                // Exact 1:1 `ItemVineLasso.releaseUsing`: consumes 1 lasso on release (`stack.shrink(1)`),
+                // pulls hooked mob without dealing damage, `alexsmobs:vine_lasso`.
+                let pitch = 1.0 + (self.world.random.next_float() - self.world.random.next_float()) * 0.2;
+                if let Some((idx, dist)) = raycast_mob(&self.mobs, 16.0, 0.4) {
                     let mpos = self.mobs[idx].position;
                     let at = [mpos.x, mpos.y + 0.8, mpos.z];
-                    if is_whip {
-                        let source = self.attack_source(eye);
-                        let _ = self.hurt_by_player(idx, 6.0, source);
-                    }
                     if let Some(m) = self.mobs.get_mut(idx) {
-                        let pull = if is_whip { 0.45 } else { 0.85 };
+                        let pull = 0.85;
                         m.velocity.x += ((eye[0] - mpos.x) / dist.max(1.0)) * pull;
                         m.velocity.y += 0.32;
                         m.velocity.z += ((eye[2] - mpos.z) / dist.max(1.0)) * pull;
                     }
-                    self.spawn_mob_particles(ParticleType::Crit, at, 0.25, 8);
-                    self.emit_sound(snd, at, 0.95, 1.05);
+                    self.spawn_mob_particles(ParticleType::Crit, at, 0.25, 6);
+                    self.emit_sound("alexsmobs:vine_lasso", at, 1.0, pitch);
                 } else {
-                    self.emit_sound(snd, eye, 0.75, 1.15);
+                    self.emit_sound("alexsmobs:vine_lasso", eye, 1.0, pitch);
                 }
-                self.add_cooldown(item.into(), 12);
+                if !self.creative {
+                    self.consume_held();
+                }
                 self.swing_arm();
                 true
             }
-            "alexsmobs:hemolymph_blaster" | "alexsmobs:stink_ray" | "alexsmobs:pocket_sand" => {
-                // 1:1 Java:
-                // - `EntityHemolymph` + `ItemHemolymphBlaster`: 7.0 dmg, 20t cooldown
-                // - `EntityFart` + `ItemStinkRay`: 0.0 dmg, Nausea 300t (15s), knockback
-                // - `EntitySandShot` + `ItemPocketSand`: 2.5 dmg, Blindness 100t (5s), 2t cooldown
-                let (range, dmg_amt, cd, particle, snd) = match item {
-                    "alexsmobs:hemolymph_blaster" => (22.0, 7.0_f32, 20u32, ParticleType::DamageIndicator, "alexsmobs:mosquito_die"),
-                    "alexsmobs:stink_ray" => (10.0, 0.0_f32, 10u32, ParticleType::Smoke, "alexsmobs:stink_ray"),
-                    _ => (7.0, 2.5_f32, 2u32, ParticleType::Cloud, "alexsmobs:guster_idle"),
-                };
-                for step in 1..=((range as i32).min(12)) {
-                    let t = f64::from(step) * (range / 12.0);
+            "alexsmobs:hemolymph_blaster" => {
+                // Exact 1:1 `ItemHemolymphBlaster` (`durability 150`, reloads from `alexsmobs:hemolymph_sac`
+                // with `20`t cooldown; fires `EntityHemolymph` = `7.0` dmg, `LAVA_POP` pitch `0.5 ± 0.2`).
+                if stack.damage >= 149 {
+                    let reloaded = if self.creative {
+                        true
+                    } else if let Some(slot) = self.inventory_find("alexsmobs:hemolymph_sac") {
+                        self.inventory_consume_slot(slot, 1);
+                        true
+                    } else {
+                        false
+                    };
+                    if reloaded {
+                        if let Some(held) = self.held_mut().as_mut() {
+                            held.damage = 0;
+                        }
+                        self.add_cooldown(item.into(), 20);
+                        self.swing_arm();
+                    }
+                    return true;
+                }
+                for step in 1..=12 {
+                    let t = f64::from(step) * (22.0 / 12.0);
                     self.spawn_mob_particles(
-                        particle,
+                        ParticleType::DamageIndicator,
                         [eye[0] + dir[0] * t, eye[1] - 0.1 + dir[1] * t, eye[2] + dir[2] * t],
                         0.15,
                         2,
                     );
                 }
-                if let Some((idx, _)) = raycast_mob(&self.mobs, range, 0.6) {
+                if let Some((idx, _)) = raycast_mob(&self.mobs, 22.0, 0.6) {
                     let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 0.8, self.mobs[idx].position.z];
-                    if dmg_amt > 0.0 {
-                        let source = self.attack_source(eye);
-                        let _ = self.hurt_by_player(idx, dmg_amt, source);
+                    let source = self.attack_source(eye);
+                    let _ = self.hurt_by_player(idx, 7.0, source);
+                    self.spawn_mob_particles(ParticleType::DamageIndicator, at, 0.35, 8);
+                }
+                let pitch = 0.5 + (self.world.random.next_float() - self.world.random.next_float()) * 0.2;
+                self.emit_sound("minecraft:block.lava.pop", eye, 1.0, pitch);
+                if !self.creative
+                    && let Some(held) = self.held_mut().as_mut()
+                {
+                    held.damage = (held.damage + 1).min(149);
+                }
+                self.swing_arm();
+                true
+            }
+            "alexsmobs:stink_ray" => {
+                // Exact 1:1 `ItemStinkRay` (`durability 5`, reloads from `alexsmobs:stink_bottle`
+                // returning `minecraft:glass_bottle`; fires `EntityFart` = `0.0` dmg + `nausea` `300`t).
+                if stack.damage >= 4 {
+                    let reloaded = if self.creative {
+                        true
+                    } else if let Some(slot) = self.inventory_find("alexsmobs:stink_bottle") {
+                        self.inventory_consume_slot(slot, 1);
+                        self.give_or_drop(ItemStack::new("minecraft:glass_bottle", 1));
+                        true
+                    } else {
+                        false
+                    };
+                    if reloaded {
+                        if let Some(held) = self.held_mut().as_mut() {
+                            held.damage = 0;
+                        }
+                        self.swing_arm();
                     }
+                    return true;
+                }
+                for step in 1..=10 {
+                    let t = f64::from(step);
+                    self.spawn_mob_particles(
+                        ParticleType::Smoke,
+                        [eye[0] + dir[0] * t, eye[1] - 0.1 + dir[1] * t, eye[2] + dir[2] * t],
+                        0.15,
+                        2,
+                    );
+                }
+                if let Some((idx, _)) = raycast_mob(&self.mobs, 10.0, 0.6) {
+                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 0.8, self.mobs[idx].position.z];
                     if let Some(m) = self.mobs.get_mut(idx) {
                         m.velocity.x += dir[0] * 0.45;
                         m.velocity.y += 0.22;
                         m.velocity.z += dir[2] * 0.45;
-                        if item == "alexsmobs:pocket_sand" {
-                            m.add_effect("blindness", 100, 0);
-                        } else if item == "alexsmobs:stink_ray" {
-                            m.add_effect("nausea", 300, 0);
-                        }
+                        m.add_effect("nausea", 300, 0);
                     }
-                    self.spawn_mob_particles(particle, at, 0.35, 10);
+                    self.spawn_mob_particles(ParticleType::Smoke, at, 0.35, 10);
                 }
-                self.emit_sound(snd, eye, 0.85, 1.0);
-                if item == "alexsmobs:pocket_sand" && !self.creative {
-                    self.consume_held();
+                let pitch = 0.9 + (self.world.random.next_float() - self.world.random.next_float()) * 0.2;
+                self.emit_sound("alexsmobs:stink_ray", eye, 1.0, pitch);
+                if !self.creative
+                    && let Some(held) = self.held_mut().as_mut()
+                {
+                    held.damage = (held.damage + 1).min(4);
                 }
-                self.add_cooldown(item.into(), cd as i32);
+                self.swing_arm();
+                true
+            }
+            "alexsmobs:pocket_sand" => {
+                // Exact 1:1 `ItemPocketSand` (`durability 220`, consumes 1 `#minecraft:sand` ammo from
+                // inventory + `hurtAndBreak(1)`, `SAND_BREAK`, cooldown `2`, `EntitySandShot`:
+                // `2.5` dmg + `blindness` `100`t).
+                let ammo_slot = if self.creative {
+                    None
+                } else {
+                    self.inventory_find("minecraft:sand")
+                        .or_else(|| self.inventory_find("minecraft:red_sand"))
+                        .or_else(|| self.inventory_find("minecraft:suspicious_sand"))
+                };
+                if !self.creative && ammo_slot.is_none() {
+                    return true;
+                }
+                for step in 1..=7 {
+                    let t = f64::from(step);
+                    self.spawn_mob_particles(
+                        ParticleType::Cloud,
+                        [eye[0] + dir[0] * t, eye[1] - 0.1 + dir[1] * t, eye[2] + dir[2] * t],
+                        0.15,
+                        2,
+                    );
+                }
+                if let Some((idx, _)) = raycast_mob(&self.mobs, 7.0, 0.6) {
+                    let at = [self.mobs[idx].position.x, self.mobs[idx].position.y + 0.8, self.mobs[idx].position.z];
+                    let source = self.attack_source(eye);
+                    let _ = self.hurt_by_player(idx, 2.5, source);
+                    if let Some(m) = self.mobs.get_mut(idx) {
+                        m.add_effect("blindness", 100, 0);
+                    }
+                    self.spawn_mob_particles(ParticleType::Cloud, at, 0.35, 8);
+                }
+                let pitch = 0.4 + (self.world.random.next_float() * 0.4 + 0.8);
+                self.emit_sound("minecraft:block.sand.break", eye, 0.5, pitch);
+                if let Some(slot) = ammo_slot {
+                    self.inventory_consume_slot(slot, 1);
+                    self.damage_held(1);
+                }
+                self.add_cooldown(item.into(), 2);
                 self.swing_arm();
                 true
             }
@@ -786,26 +1042,6 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexsmobs:blood_sprayer" => {
-                // 1:1 `EntityMosquitoSpit` + `ItemBloodSprayer`: 4.0 dmg, 20t cooldown.
-                for step in 1..=8 {
-                    let t = f64::from(step) * 1.4;
-                    self.spawn_mob_particles(
-                        ParticleType::DamageIndicator,
-                        [eye[0] + dir[0] * t, eye[1] - 0.1 + dir[1] * t, eye[2] + dir[2] * t],
-                        0.15,
-                        2,
-                    );
-                }
-                if let Some((idx, _)) = raycast_mob(&self.mobs, 12.0, 0.5) {
-                    let source = self.attack_source(eye);
-                    let _ = self.hurt_by_player(idx, 4.0, source);
-                }
-                self.emit_sound("alexsmobs:mosquito_hurt", eye, 0.85, 0.95);
-                self.add_cooldown(item.into(), 20);
-                self.swing_arm();
-                true
-            }
             "alexsmobs:mysterious_worm" => {
                 // Exact 1:1 `ItemMysteriousWorm.java`: NO right-click summon; only summons
                 // `alexsmobs:void_worm` when dropped below `y < -60` in `minecraft:the_end`
@@ -813,47 +1049,35 @@ impl Game<'_> {
                 false
             }
             "alexsmobs:enderiophage_rocket" => {
-                if let Some(p) = self.player.as_mut() {
-                    p.velocity.x += dir[0] * 1.2;
-                    p.velocity.y = (p.velocity.y + dir[1] * 0.9 + 0.45).clamp(-0.4, 1.3);
-                    p.velocity.z += dir[2] * 1.2;
+                // Exact 1:1 `ItemEnderiophageRocket`: `use()` ONLY boosts while `isFallFlying()`
+                // (Elytra firework boost); `useOn(block)` launches a firework rocket from the block face.
+                let fall_flying = self.player.as_ref().is_some_and(|p| p.fall_flying);
+                if fall_flying {
+                    if let Some(p) = self.player.as_mut() {
+                        p.velocity.x += dir[0] * 1.2;
+                        p.velocity.y = (p.velocity.y + dir[1] * 0.9 + 0.45).clamp(-0.4, 1.3);
+                        p.velocity.z += dir[2] * 1.2;
+                    }
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.spawn_mob_particles(ParticleType::Portal, eye, 0.5, 20);
+                    self.emit_sound("minecraft:entity.firework_rocket.launch", eye, 3.0, 1.0);
+                    self.swing_arm();
+                    true
+                } else if let Some(hit) = block_hit {
+                    let sp = hit.beside();
+                    let at = [f64::from(sp[0]) + 0.5, f64::from(sp[1]) + 0.5, f64::from(sp[2]) + 0.5];
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.spawn_mob_particles(ParticleType::Portal, at, 0.5, 24);
+                    self.emit_sound("minecraft:entity.firework_rocket.launch", at, 3.0, 1.0);
+                    self.swing_arm();
+                    true
+                } else {
+                    false
                 }
-                if !self.creative {
-                    self.consume_held();
-                }
-                self.spawn_mob_particles(ParticleType::Portal, eye, 0.5, 20);
-                self.emit_sound("alexsmobs:enderiophage_squish", eye, 0.95, 1.2);
-                self.add_cooldown(item.into(), 12);
-                self.swing_arm();
-                true
-            }
-            "alexsmobs:cockroach_ootheca" => {
-                // Exact 1:1 `ItemAnimalEgg` -> `EntityCockroachEgg.onHit`:
-                // Throwable (`SoundEvents.EGG_THROW`), spawns `random.nextInt(3)` (0..=2) baby cockroaches.
-                let pos = block_hit
-                    .map(|hit| {
-                        let sp = hit.beside();
-                        Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.1, sp[2] as f64 + 0.5)
-                    })
-                    .unwrap_or_else(|| {
-                        Vec3::new(
-                            eye[0] + dir[0] * 4.5,
-                            (eye[1] + dir[1] * 4.5).max(1.0),
-                            eye[2] + dir[2] * 4.5,
-                        )
-                    });
-                let pitch = 0.4 / (self.world.random.next_float() * 0.4 + 0.8);
-                self.emit_sound("minecraft:entity.egg.throw", eye, 0.5, pitch);
-                self.spawn_mob_particles(ParticleType::Crit, [pos.x, pos.y + 0.2, pos.z], 0.25, 8);
-                let count = self.world.random.next_int_bound(3).unwrap_or(1);
-                for _ in 0..count {
-                    let _ = self.spawn_alexs_mob_at("alexsmobs:cockroach", pos, true);
-                }
-                if !self.creative {
-                    self.consume_held();
-                }
-                self.swing_arm();
-                true
             }
             "alexsmobs:potted_flutter" => {
                 // Exact 1:1 `ItemFlutterPot.useOn`: spawns adult `alexsmobs:flutter` & plays `BUCKET_EMPTY_FISH`.
@@ -872,225 +1096,122 @@ impl Game<'_> {
                 true
             }
             "alexsmobs:stink_bottle" => {
-                let at = block_hit
-                    .map(|h| [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 1.0, h.pos[2] as f64 + 0.5])
-                    .unwrap_or([eye[0] + dir[0] * 6.0, eye[1] + dir[1] * 6.0, eye[2] + dir[2] * 6.0]);
-                let mut victims = Vec::new();
-                for (i, m) in self.mobs.iter().enumerate() {
-                    if m.alive() && !m.removed
-                        && ((m.position.x - at[0]).powi(2) + (m.position.z - at[2]).powi(2)) <= 25.0
-                    {
-                        victims.push(i);
-                    }
-                }
-                let src = self.attack_source(at);
-                for idx in victims {
-                    let _ = self.hurt_by_player(idx, 3.0, src);
-                }
-                self.spawn_mob_particles(ParticleType::Smoke, at, 1.2, 24);
-                self.emit_sound("alexsmobs:skunk_spray", at, 0.95, 0.9);
-                if !self.creative {
-                    self.consume_held();
-                }
-                self.add_cooldown(item.into(), 14);
-                self.swing_arm();
-                true
-            }
-            "alexsmobs:maraca" => {
-                self.emit_sound("alexsmobs:maraca", eye, 0.95, 1.05);
-                self.spawn_mob_particles(ParticleType::Note, [eye[0] + dir[0] * 1.2, eye[1] + 0.3, eye[2] + dir[2] * 1.2], 0.4, 6);
-                self.add_cooldown(item.into(), 6);
-                self.swing_arm();
-                true
-            }
-            "alexsmobs:mimicream" => {
-                // `mimicream_repair`: restores durability on damaged offhand or hotbar gear
-                let mut repaired = false;
-                if let Some(off) = self.offhand.as_mut()
-                    && off.damage > 0
-                {
-                    off.damage = off.damage.saturating_sub(250);
-                    repaired = true;
-                } else {
-                    for slot in self.inventory.iter_mut().take(9) {
-                        if let Some(st) = slot.as_mut()
-                            && st.damage > 0
-                        {
-                            st.damage = st.damage.saturating_sub(250);
-                            repaired = true;
-                            break;
-                        }
-                    }
-                }
-                if repaired {
-                    if !self.creative {
-                        self.consume_held();
-                    }
-                    self.spawn_mob_particles(ParticleType::Enchant, eye, 0.5, 16);
-                    self.emit_sound("alexsmobs:mimicube_jump", eye, 0.9, 1.2);
-                    self.add_cooldown(item.into(), 12);
-                    self.swing_arm();
-                    return true;
-                }
-                false
-            }
-            "alexsmobs:bison_fur" => {
-                // `bison_upgrade`: insulates worn boots with warm bison fur
-                if self.armor[3].is_some() {
-                    if !self.creative {
-                        self.consume_held();
-                    }
-                    self.potions.effects.add(horizon_client::effects::EffectInstance::new("speed", 400, 0));
-                    self.potions.effects.add(horizon_client::effects::EffectInstance::new("resistance", 400, 0));
-                    self.spawn_mob_particles(ParticleType::HappyVillager, eye, 0.5, 12);
-                    self.emit_sound("alexsmobs:bison_idle", eye, 0.85, 1.0);
-                    self.add_cooldown(item.into(), 14);
-                    self.swing_arm();
-                    return true;
-                }
-                false
-            }
-            "alexsmobs:ghostly_pickaxe" => {
-                if let Some(h) = block_hit {
-                    let at = [h.pos[0] as f64 + 0.5, h.pos[1] as f64 + 0.5, h.pos[2] as f64 + 0.5];
-                    self.spawn_mob_particles(ParticleType::Soul, at, 0.4, 10);
-                    self.emit_sound("alexsmobs:underminer_idle", at, 0.85, 1.1);
-                    self.add_cooldown(item.into(), 10);
-                    self.swing_arm();
-                    return true;
-                }
-                false
-            }
-            "alexsmobs:shield_of_the_deep" => {
-                // 1:1 `ItemShieldOfTheDeep.java` + `ServerEvents.onLivingAttack`:
-                // behaves as a real blocking shield (vanilla use-blocking); attack-block
-                // Exsanguination III (60t) & underwater +150 air are handled in `alexsmobs_on_player_hurt`.
-                false
-            }
-            "alexsmobs:lava_bottle" | "alexsmobs:poison_bottle" | "alexsmobs:komodo_spit_bottle" | "alexsmobs:warped_mixture" | "alexsmobs:fish_oil" => {
-                if let Some((idx, _)) = raycast_mob(&self.mobs, 12.0, 0.6) {
-                    let src = self.attack_source(eye);
-                    let _ = self.hurt_by_player(idx, 4.5, src);
-                    if item == "alexsmobs:lava_bottle"
-                        && let Some(m) = self.mobs.get_mut(idx)
-                    {
-                        m.fire_ticks = m.fire_ticks.max(100);
-                    }
-                } else if item == "alexsmobs:warped_mixture" {
-                    self.potions.effects.add(horizon_client::effects::EffectInstance::new("alexsmobs:lava_vision", 1200, 0));
-                } else if item == "alexsmobs:fish_oil" {
-                    self.potions.effects.add(horizon_client::effects::EffectInstance::new("alexsmobs:oiled", 600, 0));
-                }
-                if !self.creative { self.consume_held(); }
-                let snd = if item == "alexsmobs:komodo_spit_bottle" {
-                    "alexsmobs:komodo_dragon_idle"
-                } else {
-                    "alexsmobs:warped_toad_idle"
+                // Exact 1:1 `ItemStinkBottle extends AMBlockItem(AMBlockRegistry.SKUNK_SPRAY)`:
+                // places `alexsmobs:skunk_spray` block & returns `minecraft:glass_bottle` (NO AoE damage!).
+                let Some(hit) = block_hit else {
+                    return false;
                 };
-                self.emit_sound(snd, eye, 0.85, 1.05);
-                self.add_cooldown(item.into(), 12);
-                self.swing_arm();
-                true
+                let sp = hit.beside();
+                if self.world.shape.contains_y(sp[1])
+                    && self.res.facts().is_air(self.world.block(sp[0], sp[1], sp[2]))
+                    && let Some(spray) = self.pack.assets.registry.default_state("alexsmobs:skunk_spray")
+                {
+                    let _ = self.level_set(sp, spray);
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.give_or_drop(ItemStack::new("minecraft:glass_bottle", 1));
+                    self.emit_sound(
+                        "alexsmobs:skunk_spray",
+                        [f64::from(sp[0]) + 0.5, f64::from(sp[1]) + 0.5, f64::from(sp[2]) + 0.5],
+                        0.9,
+                        1.0,
+                    );
+                    self.swing_arm();
+                    return true;
+                }
+                false
             }
-            "alexsmobs:leafcutter_ant_pupa" | "alexsmobs:pigshoes" | "alexsmobs:chorus_on_a_stick" | "alexsmobs:skelewag_sword" => {
+            "alexsmobs:shield_of_the_deep" | "alexsmobs:skelewag_sword" => {
+                // Exact 1:1 `ItemShieldOfTheDeep` & `ItemSkelewagSword`: both carry native
+                // `minecraft:blocks_attacks` for vanilla shield-blocking (`UseAnim.BLOCK`, 72000t).
+                false
+            }
+            "alexsmobs:leafcutter_ant_pupa" => {
                 // Exact 1:1 `ItemLeafcutterPupa.useOn`: converts two stacked dirt/grass/podzol/mud blocks
                 // (`LEAFCUTTER_PUPA_USABLE_ON`) into `leafcutter_anthill` + `leafcutter_ant_chamber`,
                 // plays `AXE_STRIP`, and spawns a colony of 3 Leafcutter Ants (1 Queen + 2 Workers).
-                if item == "alexsmobs:leafcutter_ant_pupa"
-                    && let Some(h) = block_hit
-                {
-                    let is_usable_soil = |name: &str| {
-                        matches!(
-                            name,
-                            "minecraft:dirt"
-                                | "minecraft:grass_block"
-                                | "minecraft:podzol"
-                                | "minecraft:coarse_dirt"
-                                | "minecraft:rooted_dirt"
-                                | "minecraft:mud"
-                                | "minecraft:mycelium"
-                        )
-                    };
-                    let top_ok = {
-                        let st = self.world.block(h.pos[0], h.pos[1], h.pos[2]);
-                        is_usable_soil(&self.res.facts().get(st).name)
-                    };
-                    let below_ok = {
-                        let st = self.world.block(h.pos[0], h.pos[1] - 1, h.pos[2]);
-                        is_usable_soil(&self.res.facts().get(st).name)
-                    };
-                    if top_ok && below_ok {
-                        let anthill = self
-                            .pack
-                            .assets
-                            .registry
-                            .default_state("alexsmobs:leafcutter_anthill");
-                        let chamber = self
-                            .pack
-                            .assets
-                            .registry
-                            .default_state("alexsmobs:leafcutter_ant_chamber");
-                        if let (Some(hill_st), Some(cham_st)) = (anthill, chamber) {
-                            self.with_level(|b, level, ticks| {
-                                b.set_block(
-                                    level,
-                                    ticks,
-                                    horizon_core::position::BlockPos::new(h.pos[0], h.pos[1], h.pos[2]),
-                                    hill_st,
-                                    11,
-                                );
-                                b.set_block(
-                                    level,
-                                    ticks,
-                                    horizon_core::position::BlockPos::new(
-                                        h.pos[0],
-                                        h.pos[1] - 1,
-                                        h.pos[2],
-                                    ),
-                                    cham_st,
-                                    11,
-                                );
-                            });
-                        }
-                        let pos = Vec3::new(
-                            h.pos[0] as f64 + 0.5,
-                            h.pos[1] as f64 + 1.05,
-                            h.pos[2] as f64 + 0.5,
-                        );
-                        for k in 0..3 {
-                            if self.spawn_alexs_mob_at("alexsmobs:leafcutter_ant", pos, false)
-                                && let Some(ant) = self.mobs.last_mut()
-                            {
-                                ant.extra.variant = if k == 0 { 1 } else { 0 };
-                            }
-                        }
-                        if !self.creative {
-                            self.consume_held();
-                        }
-                        self.emit_sound("minecraft:item.axe.strip", [pos.x, pos.y, pos.z], 1.0, 1.0);
-                        self.swing_arm();
-                        return true;
-                    }
+                let Some(h) = block_hit else {
                     return false;
-                }
-                if item == "alexsmobs:skelewag_sword" {
-                    if let Some((idx, _)) = raycast_mob(&self.mobs, 5.0, 0.6) {
-                        let src = self.attack_source(eye);
-                        let _ = self.hurt_by_player(idx, 7.5, src);
-                        self.emit_sound("alexsmobs:skelewag_idle", eye, 0.9, 1.1);
-                        self.add_cooldown(item.into(), 14);
-                        self.swing_arm();
-                        return true;
+                };
+                let is_usable_soil = |name: &str| {
+                    matches!(
+                        name,
+                        "minecraft:dirt"
+                            | "minecraft:grass_block"
+                            | "minecraft:podzol"
+                            | "minecraft:coarse_dirt"
+                            | "minecraft:rooted_dirt"
+                            | "minecraft:mud"
+                            | "minecraft:mycelium"
+                    )
+                };
+                let top_ok = {
+                    let st = self.world.block(h.pos[0], h.pos[1], h.pos[2]);
+                    is_usable_soil(&self.res.facts().get(st).name)
+                };
+                let below_ok = {
+                    let st = self.world.block(h.pos[0], h.pos[1] - 1, h.pos[2]);
+                    is_usable_soil(&self.res.facts().get(st).name)
+                };
+                if top_ok && below_ok {
+                    let anthill = self
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("alexsmobs:leafcutter_anthill");
+                    let chamber = self
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("alexsmobs:leafcutter_ant_chamber");
+                    if let (Some(hill_st), Some(cham_st)) = (anthill, chamber) {
+                        self.with_level(|b, level, ticks| {
+                            b.set_block(
+                                level,
+                                ticks,
+                                horizon_core::position::BlockPos::new(h.pos[0], h.pos[1], h.pos[2]),
+                                hill_st,
+                                11,
+                            );
+                            b.set_block(
+                                level,
+                                ticks,
+                                horizon_core::position::BlockPos::new(
+                                    h.pos[0],
+                                    h.pos[1] - 1,
+                                    h.pos[2],
+                                ),
+                                cham_st,
+                                11,
+                            );
+                        });
                     }
+                    let pos = Vec3::new(
+                        h.pos[0] as f64 + 0.5,
+                        h.pos[1] as f64 + 1.05,
+                        h.pos[2] as f64 + 0.5,
+                    );
+                    for k in 0..3 {
+                        if self.spawn_alexs_mob_at("alexsmobs:leafcutter_ant", pos, false)
+                            && let Some(ant) = self.mobs.last_mut()
+                        {
+                            ant.extra.variant = if k == 0 { 1 } else { 0 };
+                        }
+                    }
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.emit_sound("minecraft:item.axe.strip", [pos.x, pos.y, pos.z], 1.0, 1.0);
+                    self.swing_arm();
+                    return true;
                 }
                 false
             }
-            "alexsmobs:rainbow_jelly" => {
-                self.spawn_mob_particles(ParticleType::Heart, [eye[0] + dir[0] * 1.5, eye[1] + dir[1] * 1.5, eye[2] + dir[2] * 1.5], 0.4, 8);
-                self.emit_sound("alexsmobs:comb_jelly_hurt", eye, 0.85, 1.3);
-                self.swing_arm();
-                true
-            }
+            // Note: `fish_oil` (`minecraft:consumable`: 40t drink -> `alexsmobs:oiled` 1200t + `glass_bottle`)
+            // and `rainbow_jelly` (`minecraft:food` + `interactLivingEntity`) use native vanilla eating/drinking;
+            // `mimicream`, `bison_fur`, `lava_bottle`, `poison_bottle`, `komodo_spit_bottle`, `warped_mixture`,
+            // `ghostly_pickaxe`, `pigshoes`, and `chorus_on_a_stick` have no right-click `use()` in Java.
             _ => false,
         }
     }
@@ -1135,16 +1256,40 @@ impl Game<'_> {
         );
     }
 
-    /// Right-click interaction on an Alex's Mobs creature (`interact_alexs_mob`).
+    /// Right-click interaction on an Alex's Mobs creature (or any mob with `alexsmobs:rainbow_jelly`).
     pub(crate) fn interact_alexs_mob(&mut self, mob_id: u32) -> crate::Result<bool> {
         let Some(idx) = self.mobs.iter().position(|m| m.id == mob_id && m.alive()) else {
             return Ok(false);
         };
+        let held_item = self.held().map(|s| s.item.to_string()).unwrap_or_default();
+
+        // Exact 1:1 `ItemRainbowJelly.interactLivingEntity`: works on ANY living mob,
+        // plays `SoundEvents.SLIME_SQUISH_SMALL`, consumes 1 jelly in survival.
+        if held_item == "alexsmobs:rainbow_jelly" {
+            if self.remote.is_some() {
+                return Ok(true);
+            }
+            let at = [
+                self.mobs[idx].position.x,
+                self.mobs[idx].position.y + 0.6,
+                self.mobs[idx].position.z,
+            ];
+            if self.mobs[idx].extra.variant == 0 {
+                self.mobs[idx].extra.variant = 1;
+            }
+            if !self.creative {
+                self.consume_held();
+            }
+            self.spawn_mob_particles(ParticleType::ItemSlime, at, 0.35, 7);
+            self.emit_sound("minecraft:entity.slime.squish_small", at, 1.0, 1.0);
+            self.swing_arm();
+            return Ok(true);
+        }
+
         if !self.mobs[idx].kind.id.starts_with("alexsmobs:") {
             return Ok(false);
         }
         let kind_id = self.mobs[idx].kind.id.clone();
-        let held_item = self.held().map(|s| s.item.to_string()).unwrap_or_default();
 
         // Holding Animal Dictionary and right-clicking a creature opens its encyclopedia chapter!
         if held_item == "alexsmobs:animal_dictionary" {
@@ -1158,7 +1303,6 @@ impl Game<'_> {
             return Ok(true);
         }
 
-        let vi = horizon_client::lang::code().starts_with("vi");
         let sneaking = self.keys.held(Mapping::Sneak);
         let at = [
             self.mobs[idx].position.x,
@@ -1215,20 +1359,15 @@ impl Game<'_> {
                         self.mobs[idx].extra.ints[4] = i32::from(sit); // ForcedToSit
                         self.mobs[idx].extra.sitting = sit;
                         self.mobs[idx].extra.sitting_pose = sit;
-                        let msg = if vi {
-                            match cmd {
-                                1 => "§aGấu Xám đang đi theo",
-                                2 => "§eGấu Xám đang ngồi yên",
-                                _ => "§7Gấu Xám đang đi tự do",
-                            }
-                        } else {
-                            match cmd {
-                                1 => "§aGrizzly Bear is Following",
-                                2 => "§eGrizzly Bear is Staying",
-                                _ => "§7Grizzly Bear is Wandering",
-                            }
-                        };
-                        self.send_overlay_message(Text::legacy(msg));
+                        let name = self.mobs[idx]
+                            .custom_name
+                            .clone()
+                            .unwrap_or_else(|| horizon_client::lang::get("entity.alexsmobs.grizzly_bear"));
+                        let msg = horizon_client::lang::tr(
+                            &format!("entity.alexsmobs.all.command_{cmd}"),
+                            &[&name],
+                        );
+                        self.send_overlay_message(Text::literal(msg));
                         self.swing_arm();
                         return Ok(true);
                     }
@@ -1236,31 +1375,17 @@ impl Game<'_> {
                 Ok(true)
             }
             "alexsmobs:roadrunner" => {
-                if matches!(
-                    held_item.as_str(),
-                    "minecraft:spider_eye"
-                        | "minecraft:fermented_spider_eye"
-                        | "minecraft:melon_seeds"
-                        | "minecraft:wheat_seeds"
-                        | "minecraft:pumpkin_seeds"
-                        | "minecraft:beetroot_seeds"
-                        | "minecraft:magma_cream"
-                ) {
-                    let m = &mut self.mobs[idx];
-                    if m.health < m.kind.max_health {
-                        m.health = (m.health + 4.0).min(m.kind.max_health);
-                        self.consume_held();
-                        self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
-                        self.emit_sound("alexsmobs:roadrunner_meep", at, 0.85, 1.15);
-                        self.swing_arm();
-                        return Ok(true);
-                    } else if !m.is_baby() && m.extra.in_love <= 0 && m.extra.age == 0 {
-                        m.extra.in_love = 600;
-                        self.consume_held();
-                        self.spawn_mob_particles(ParticleType::Heart, at, 0.4, 7);
-                        self.swing_arm();
-                        return Ok(true);
-                    }
+                // Exact 1:1 `EntityRoadrunner.isFood` (`AMTagRegistry.ROADRUNNER_BREEDABLES` = `#alexsmobs:insect_items`).
+                if pack1::is_insect_item(&held_item)
+                    && !self.mobs[idx].is_baby()
+                    && self.mobs[idx].extra.in_love <= 0
+                    && self.mobs[idx].extra.age == 0
+                {
+                    self.mobs[idx].extra.in_love = 600;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.4, 7);
+                    self.swing_arm();
+                    return Ok(true);
                 }
                 Ok(true)
             }
@@ -1343,31 +1468,13 @@ impl Game<'_> {
                         .custom_name
                         .clone()
                         .unwrap_or_else(|| horizon_client::lang::get("entity.alexsmobs.crow"));
-                    let msg = match cmd {
-                        1 => {
-                            if vi {
-                                format!("§a{name} đang đi theo")
-                            } else {
-                                format!("§a{name} is following")
-                            }
-                        }
-                        2 => {
-                            if vi {
-                                format!("§e{name} đang ngồi yên")
-                            } else {
-                                format!("§e{name} is sitting")
-                            }
-                        }
-                        3 => horizon_client::lang::tr("entity.alexsmobs.crow.command_3", &[&name]),
-                        _ => {
-                            if vi {
-                                format!("§7{name} đang bay tự do")
-                            } else {
-                                format!("§7{name} is wandering")
-                            }
-                        }
+                    let key = if cmd == 3 {
+                        "entity.alexsmobs.crow.command_3".to_owned()
+                    } else {
+                        format!("entity.alexsmobs.all.command_{cmd}")
                     };
-                    self.send_overlay_message(Text::legacy(&msg));
+                    let msg = horizon_client::lang::tr(&key, &[&name]);
+                    self.send_overlay_message(Text::literal(msg));
                     self.swing_arm();
                     return Ok(true);
                 }

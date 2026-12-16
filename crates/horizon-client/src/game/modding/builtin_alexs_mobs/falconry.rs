@@ -13,7 +13,6 @@ use horizon_client::items::ItemStack;
 use horizon_client::mesher::Vertex;
 use horizon_client::mobs::{Mob, Who};
 use horizon_client::mod_chunk_tickets::TransientTicket;
-use horizon_client::text::Text;
 use horizon_core::geometry::{Aabb, Vec3};
 use horizon_core::random::RandomSource;
 use std::collections::HashSet;
@@ -199,7 +198,6 @@ impl Game<'_> {
         let yaw = self.alexs_mobs.falconry_yaw;
         let pitch = self.alexs_mobs.falconry_pitch;
         let dir = look_vec(yaw, pitch);
-        let _ = Text::legacy;
         let cam_pos = match self.camera_type {
             CameraType::FirstPerson => glam::DVec3::new(pos.x, pos.y, pos.z),
             CameraType::ThirdPersonBack => {
@@ -390,13 +388,58 @@ impl Game<'_> {
         best.map(|(id, _)| id)
     }
 
-    /// Handles left-click with a Falconry Glove OR while piloting a hooded Bald Eagle.
-    /// Returns true if an eagle launch or Falconry attack command was handled.
+    /// Handles left-click with `ItemTendonWhip`, `ItemFalconryGlove`, OR while piloting a hooded Bald Eagle.
+    /// Returns true if a Tendon Whip strike, eagle launch, or Falconry attack command was handled.
     pub(crate) fn try_alexs_mobs_left_click(&mut self) -> bool {
         if self.remote.is_some() {
             return false;
         }
         let own = self.acting_owner_uuid();
+
+        // 0. Exact 1:1 `ItemTendonWhip.onLeftClick` (`EntityTendonSegment`: 12.0 block reach, 5.0 damage, -1 durability).
+        if self
+            .held()
+            .is_some_and(|s| &*s.item == "alexsmobs:tendon_whip")
+            && let Some(p) = self.player.as_ref()
+        {
+            let eye = Vec3::new(
+                p.position.x,
+                p.position.y + f64::from(p.dimensions.eye_height),
+                p.position.z,
+            );
+            let dir = look_vec(self.yaw, self.pitch);
+            let target_id = self
+                .raycast_falconry_target(eye, dir, 12.0, u32::MAX, own)
+                .or_else(|| {
+                    self.mobs
+                        .iter()
+                        .filter(|m| {
+                            m.alive()
+                                && !m.removed
+                                && !(m.extra.tame && m.extra.owner == Some(own))
+                                && m.position.distance_squared(eye) <= 144.0
+                        })
+                        .min_by_key(|m| (m.position.distance_squared(eye) * 100.0) as i64)
+                        .map(|m| m.id)
+                });
+            if let Some(tid) = target_id
+                && let Some(idx) = self.mobs.iter().position(|m| m.id == tid)
+            {
+                let mpos = self.mobs[idx].position;
+                let at = [mpos.x, mpos.y + 0.8, mpos.z];
+                let source = self.attack_source([eye.x, eye.y, eye.z]);
+                let _ = self.hurt_by_player(idx, 5.0, source);
+                let pitch = 0.8 + self.world.random.next_float() * 0.4;
+                self.emit_sound("alexsmobs:tendon_whip", at, 1.0, pitch);
+                self.spawn_mob_particles(horizon_client::particles::ParticleType::Crit, at, 0.25, 6);
+                if !self.creative {
+                    self.damage_held(1);
+                }
+                self.swing_arm();
+                return true;
+            }
+            return false;
+        }
 
         // 1. Already piloting a hooded Bald Eagle: raycast 64 blocks from eagle view -> lock tackle!
         if self.is_falconry_camera()

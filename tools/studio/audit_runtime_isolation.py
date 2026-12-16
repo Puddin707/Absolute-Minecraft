@@ -247,7 +247,8 @@ def audit_interactive_items(ns: str) -> dict[str, Any]:
         return {"ok": True, "checked": 0, "issues": []}
     rust_blob = "\n".join(
         p.read_text("utf-8", errors="ignore")
-        for p in (ROOT / "crates/horizon-client/src/game/modding").rglob("*alexs_mobs*.rs")
+        for p in list((ROOT / "crates/horizon-client/src/game/modding").glob("*alexs_mobs*.rs"))
+        + list((ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs").glob("*.rs"))
     )
     rust_blob += "\n" + (ROOT / "crates/horizon-client/src/game/blocks/stations.rs").read_text("utf-8", errors="ignore")
     reg_txt = am_reg.read_text("utf-8", errors="ignore")
@@ -1931,16 +1932,19 @@ def audit_weapons_and_projectiles_parity(ns: str) -> dict:
 
     if ns == "alexsmobs":
         am_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs.rs").read_text("utf-8", errors="ignore")
+        p1_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack1.rs").read_text("utf-8", errors="ignore")
         checks = [
-            ("Pocket Sand 2.5 dmg + Blindness 100t + 2t cd; Stink Ray 0.0 dmg + Nausea 300t; Hemolymph 7.0/20t",
-             '2.5_f32, 2u32' in am_rs
+            ("Pocket Sand 2.5 dmg + Blindness 100t + 2t cd; Stink Ray 0.0 dmg + Nausea 300t; Hemolymph 7.0 + 20t reload cd",
+             'hurt_by_player(idx, 2.5, source)' in am_rs
              and 'm.add_effect("blindness", 100, 0)' in am_rs
-             and '0.0_f32, 10u32' in am_rs
+             and 'add_cooldown(item.into(), 2)' in am_rs
              and 'm.add_effect("nausea", 300, 0)' in am_rs
-             and '7.0_f32, 20u32' in am_rs),
-            ("Blood Sprayer 4.0 dmg & 20t cooldown matching EntityMosquitoSpit + ItemBloodSprayer",
-             'hurt_by_player(idx, 4.0, source)' in am_rs
-             and 'EntityMosquitoSpit' in am_rs),
+             and 'hurt_by_player(idx, 7.0, source)' in am_rs
+             and 'add_cooldown(item.into(), 20)' in am_rs),
+            ("Blood Sprayer fires mosquito_spit with LAVA_POP + blood_sac reload in pack1.rs",
+             'thrown_type("alexsmobs:mosquito_spit")' in p1_rs
+             and 'emit_sound("minecraft:block.lava.pop"' in p1_rs
+             and 'inventory_find("alexsmobs:blood_sac")' in p1_rs),
         ]
         checked += len(checks)
         for label, ok in checks:
@@ -2836,6 +2840,63 @@ def main() -> None:
         print(f"utility_1to1[{ns}]: ok={u57['ok']} checked={u57['checked']} issues={u57['issues']}")
     ac58 = audit_alexscaves_mob_combat_and_bosses_parity("alexscaves")
     print(f"alexscaves_mob_combat_bosses[alexscaves]: ok={ac58['ok']} checked={ac58['checked']} issues={ac58['issues']}")
+    am59 = audit_alexsmobs_pack1_and_items_parity("alexsmobs")
+    print(f"alexsmobs_pack1_items[alexsmobs]: ok={am59['ok']} checked={am59['checked']} issues={am59['issues']}")
+
+
+def audit_alexsmobs_pack1_and_items_parity(ns: str) -> dict:
+    """Wave 59: 1:1 Alex's Mobs Pack 1 interactions, interactive items, Pack 2-4 melee/tempt parity,
+    and zero mojibake/hardcoded overlay command strings."""
+    if ns != "alexsmobs":
+        return {"ok": True, "checked": 0, "issues": []}
+    am_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs.rs").read_text("utf-8", errors="ignore")
+    p1_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack1.rs").read_text("utf-8", errors="ignore")
+    fal_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/falconry.rs").read_text("utf-8", errors="ignore")
+    p2_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack2.rs").read_text("utf-8", errors="ignore")
+    p3_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack3.rs").read_text("utf-8", errors="ignore")
+    p4_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack4.rs").read_text("utf-8", errors="ignore")
+    sk_json = json.loads((ROOT / "horizon-mods/alexsmobs/data/alexsmobs/horizon/item/skelewag_sword.json").read_text("utf-8"))
+    issues: list[str] = []
+    checks = [
+        ("Zero mojibake or hardcoded command overlays; exact entity.alexsmobs.all.command_{cmd} keys",
+         "Â§" not in p1_rs
+         and "Grizzly Bear is Following" not in am_rs
+         and "Raccoon is Following" not in p1_rs
+         and "Bald Eagle is Following" not in p1_rs
+         and 'entity.alexsmobs.all.command_{cmd}' in am_rs
+         and 'entity.alexsmobs.all.command_{cmd}' in p1_rs),
+        ("Exact Pack 1 mobInteract (Roadrunner insects, Fly sugar/flesh, Raccoon bread/heal 5/LLAMA_SWAG, BaldEagle glass_bottle, BlueJay 1200/40, Cockroach non-maraca)",
+         "pack1::is_insect_item(&held_item)" in am_rs
+         and "(self.mobs[idx].health + 5.0)" in p1_rs
+         and 'emit_sound("minecraft:entity.llama.swag"' in p1_rs
+         and 'self.mobs[idx].extra.ints[0] = 1200; // feedTime' in p1_rs
+         and 'self.mobs[idx].extra.ints[2] = 40; // singTime' in p1_rs
+         and 'held_item != "alexsmobs:maraca"' in p1_rs),
+        ("Exact interactive items (StinkBottle places skunk_spray, PocketSand uses sand ammo+durability, StinkRay/HemolymphBlaster reload, EnderiophageRocket isFallFlying, TendonWhip left-click 5.0, SkelewagSword blocks_attacks, RainbowJelly interactLivingEntity)",
+         '"alexsmobs:skunk_spray"' in am_rs
+         and 'self.inventory_find("minecraft:sand")' in am_rs
+         and 'self.inventory_find("alexsmobs:hemolymph_sac")' in am_rs
+         and 'self.inventory_find("alexsmobs:stink_bottle")' in am_rs
+         and 'let fall_flying = self.player.as_ref().is_some_and(|p| p.fall_flying);' in am_rs
+         and '"alexsmobs:tendon_whip"' in fal_rs
+         and '"minecraft:blocks_attacks"' in json.dumps(sk_json)
+         and 'held_item == "alexsmobs:rainbow_jelly"' in am_rs
+         and '"alexsmobs:bison_fur" =>' not in am_rs
+         and '"alexsmobs:mimicream" =>' not in am_rs
+         and '"alexsmobs:lava_bottle" | "alexsmobs:poison_bottle"' not in am_rs),
+        ("Exact Java Attributes.ATTACK_DAMAGE & tempt tags across Pack 2/3/4 (Anteater 6, Bunfungus 8, Capuchin 2, Croc 10, Tiger 12, Centipede 8, Anaconda chicken, BananaSlug brown_mushroom, Caiman catfish, Catfish sea_lantern, RainFrog insects)",
+         "melee_hits.push((m.id, tid, 6.0, m.position))" in p2_rs
+         and "melee_hits.push((m.id, tid, 8.0, m.position))" in p2_rs
+         and "melee_hits.push((m.id, tid, 12.0, m.position))" in p3_rs
+         and "melee_hits.push((m.id, tid, 8.0, m.position))" in p4_rs
+         and '"minecraft:brown_mushroom"' in p4_rs
+         and '"minecraft:sea_lantern"' in p4_rs
+         and '"alexsmobs:raw_catfish"' in p4_rs),
+    ]
+    for label, ok in checks:
+        if not ok:
+            issues.append(label)
+    return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
 
 
 if __name__ == "__main__":

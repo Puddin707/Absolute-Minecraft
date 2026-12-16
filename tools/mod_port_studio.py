@@ -6921,6 +6921,22 @@ def scan_mod_paths(
                                 detail="; ".join(ac58_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp `.local/alexs-caves-java/extracted` qua javap.",
                             ))
+                    if ns == "alexsmobs" and hasattr(_ari2, "audit_alexsmobs_pack1_and_items_parity"):
+                        am59 = _ari2.audit_alexsmobs_pack1_and_items_parity(ns)
+                        am59_iss = am59.get("issues") or []
+                        if am59.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="parity:alexsmobs_pack1_items",
+                                category="logic",
+                                status="fail" if am59_iss else "pass",
+                                title=(f"[1:1 Java] Alex's Mobs Pack 1, Items, Pack 2-4 Melee/Tempt & Lang ({am59.get('checked', 0)}/{am59.get('checked', 0)}) chuẩn Java"
+                                       if not am59_iss else
+                                       f"[1:1 Java] Alex's Mobs lệch {len(am59_iss)} mục Pack 1/Item/Melee/Lang so với Java!"),
+                                java_val="Khớp 1:1 mobInteract, Item*.java, Attributes.ATTACK_DAMAGE, AMTagRegistry & entity.alexsmobs.all.command_*",
+                                rust_val="Khớp 100%" if not am59_iss else f"Lỗi {len(am59_iss)} mục",
+                                detail="; ".join(am59_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp `.local/alexsmobs-java/src/main/java`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9056,6 +9072,15 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(ac77["ok"]),
             "expected": "alexscaves ok=True (5 checks)",
             "detail": f"alexscaves:{ac77['ok']}({ac77['checked']}) issues={ac77['issues'][:2]}",
+        })
+
+        # Case 78: Wave 59 Alex's Mobs Pack 1, Items, Pack 2-4 Melee/Tempt & Zero Mojibake
+        am78 = _ari55.audit_alexsmobs_pack1_and_items_parity("alexsmobs")
+        cases.append({
+            "name": "78. [Wave 59] Audit 1:1 Alex's Mobs Pack 1, Interactive Items, Pack 2-4 Melee/Tempt & Lang Keys",
+            "ok": bool(am78["ok"]),
+            "expected": "alexsmobs ok=True (4 checks)",
+            "detail": f"alexsmobs:{am78['ok']}({am78['checked']}) issues={am78['issues'][:2]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

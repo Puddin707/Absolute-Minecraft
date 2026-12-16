@@ -9,6 +9,7 @@
     "minecraft:repairable": {
       "items": "minecraft:bone"
     },
+    "minecraft:blocks_attacks": {},
     "minecraft:attribute_modifiers": [
       {
         "id": "minecraft:base_attack_damage",

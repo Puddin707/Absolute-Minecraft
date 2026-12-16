@@ -324,9 +324,13 @@ impl Game<'_> {
     }
 
     pub(in crate::game) fn craft_grid_remainders(&self, recipe: &str) -> Vec<Option<ItemStack>> {
+        let grid = &self.craft_grid[..self.craft_size * self.craft_size];
+        if let Some(rem) = self.alexs_mobs_craft_remainders(recipe, grid) {
+            return rem;
+        }
         self.recipes().remainders(
             recipe,
-            &self.craft_grid[..self.craft_size * self.craft_size],
+            grid,
             self.craft_size,
             &|s| self.crafting_remainder(s),
         )

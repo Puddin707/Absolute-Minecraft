@@ -401,6 +401,7 @@ impl Game<'_> {
         self.recipes()
             .find_with(&self.loop_context, &grid, n, &scale)
             .map(|(name, result)| (name.to_owned(), result))
+            .or_else(|| self.try_alexs_mobs_special_craft(&grid, n))
     }
     pub(super) fn draw_inventory_slots(&mut self, batch: &mut HudBatch, ox: f32, oy: f32) {
         let drag = self.drag_view();

@@ -83,7 +83,7 @@ impl Game<'_> {
                     {
                         let d2 = tpos.distance_squared(m.position);
                         if d2 <= 4.5 && (m.age + m.id) % 25 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 4.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.15);
                         }
@@ -100,7 +100,7 @@ impl Game<'_> {
                         wander_step(m, 10, 13, 1.25); // AnimalAIPanicBaby
                     } else if !m.is_baby() && m.extra.in_love > 0 {
                         wander_step(m, 25, 9, 1.0); // BreedGoal
-                    } else if held_item.as_deref() == Some("minecraft:rabbit")
+                    } else if matches!(held_item.as_deref(), Some("minecraft:chicken" | "minecraft:cooked_chicken"))
                         && let Some(pp) = player_pos
                         && pp.distance_squared(m.position) <= 100.0
                     {
@@ -110,7 +110,7 @@ impl Game<'_> {
                     {
                         let d2 = tpos.distance_squared(m.position);
                         if d2 <= 5.0 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 6.0, m.position));
+                            melee_hits.push((m.id, tid, 4.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
@@ -131,7 +131,7 @@ impl Game<'_> {
                     float_in_water(m);
                     if !m.is_baby() && m.extra.in_love > 0 {
                         wander_step(m, 30, 7, 0.8);
-                    } else if held_item.as_deref() == Some("alexsmobs:banana")
+                    } else if held_item.as_deref() == Some("minecraft:brown_mushroom")
                         && let Some(pp) = player_pos
                         && pp.distance_squared(m.position) <= 81.0
                     {
@@ -162,7 +162,7 @@ impl Game<'_> {
                         let d2 = tpos.distance_squared(m.position);
                         if d2 <= 9.0 && (m.age + m.id) % 22 == 0 {
                             m.velocity.y = 0.45;
-                            melee_hits.push((m.id, tid, 7.0, m.position));
+                            melee_hits.push((m.id, tid, 5.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.35);
                         }
@@ -197,7 +197,7 @@ impl Game<'_> {
                             m.extra.flag = false;
                         }
                     }
-                    if held_item.as_deref() == Some("minecraft:chicken")
+                    if matches!(held_item.as_deref(), Some("alexsmobs:raw_catfish" | "alexsmobs:cooked_catfish"))
                         && let Some(pp) = player_pos
                         && pp.distance_squared(m.position) <= 100.0
                     {
@@ -207,7 +207,7 @@ impl Game<'_> {
                     {
                         let d2 = tpos.distance_squared(m.position);
                         if d2 <= 4.5 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 3.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
@@ -232,7 +232,7 @@ impl Game<'_> {
                     // AnimalAISwimBottom, FascinateLanternGoal, PanicGoal, TargetFoodGoal, TemptGoal, TryFindWaterGoal
                     if m.hurt_time > 0 {
                         swim_step(m, 10, 15, 1.35);
-                    } else if held_item.as_deref() == Some("minecraft:seagrass")
+                    } else if held_item.as_deref() == Some("minecraft:sea_lantern")
                         && let Some(pp) = player_pos
                         && pp.distance_squared(m.position) <= 100.0
                     {
@@ -249,7 +249,7 @@ impl Game<'_> {
                     {
                         let d2 = tpos.distance_squared(m.position);
                         if d2 <= 4.0 && (m.age + m.id) % 18 == 0 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 8.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
@@ -281,7 +281,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.5 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 1.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.3);
                         }
@@ -315,7 +315,7 @@ impl Game<'_> {
                     {
                         let d2 = tpos.distance_squared(m.position);
                         if d2 <= 4.5 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
@@ -408,7 +408,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 6.25 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 6.0, m.position));
+                            melee_hits.push((m.id, tid, 5.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.3);
                         }
@@ -532,7 +532,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.5 && (m.age + m.id) % 18 == 0 {
-                            melee_hits.push((m.id, tid, 8.0, m.position));
+                            melee_hits.push((m.id, tid, 3.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
@@ -572,7 +572,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.5 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
@@ -592,7 +592,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.0 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
@@ -630,7 +630,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.0 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 3.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.2);
                         }
@@ -679,7 +679,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.5 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 3.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y + 1.0, tpos.z, 1.25);
                         }
@@ -705,7 +705,7 @@ impl Game<'_> {
                             egg_places.push(([bx, by, bz], "alexsmobs:platypus_egg"));
                             m.extra.flag = false;
                         }
-                    } else if held_item.as_deref() == Some("alexsmobs:lobster_tail")
+                    } else if matches!(held_item.as_deref(), Some("minecraft:redstone" | "minecraft:redstone_block" | "alexsmobs:lobster_tail" | "alexsmobs:maggot" | "alexsmobs:mosquito_larva" | "alexsmobs:leafcutter_ant_pupa"))
                         && let Some(pp) = player_pos
                         && pp.distance_squared(m.position) <= 100.0
                     {
@@ -727,7 +727,7 @@ impl Game<'_> {
                     float_in_water(m);
                     if !m.is_baby() && m.extra.in_love > 0 {
                         wander_step(m, 25, 7, 0.9);
-                    } else if held_item.as_deref() == Some("minecraft:spider_eye")
+                    } else if matches!(held_item.as_deref(), Some("alexsmobs:maggot" | "alexsmobs:mosquito_larva" | "alexsmobs:leafcutter_ant_pupa"))
                         && let Some(pp) = player_pos
                         && pp.distance_squared(m.position) <= 81.0
                     {
@@ -749,7 +749,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.5 && (m.age + m.id) % 18 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.3);
                         }
@@ -798,7 +798,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.0 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.2);
                         }
@@ -859,7 +859,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.5 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 4.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y + 1.0, tpos.z, 1.3);
                         }
@@ -984,7 +984,7 @@ impl Game<'_> {
                         swim_step(m, 12, 13, 1.3);
                     } else if !m.is_baby() && m.extra.in_love > 0 {
                         swim_step(m, 25, 9, 1.05);
-                    } else if held_item.as_deref() == Some("minecraft:melon_slice")
+                    } else if matches!(held_item.as_deref(), Some("minecraft:apple" | "minecraft:melon_slice" | "minecraft:sweet_berries" | "alexsmobs:banana"))
                         && let Some(pp) = player_pos
                         && pp.distance_squared(m.position) <= 100.0
                     {
@@ -1006,7 +1006,7 @@ impl Game<'_> {
                         && let Some((_, _, tpos, _)) = snap.iter().find(|(id, ..)| *id == tid)
                     {
                         if tpos.distance_squared(m.position) <= 4.0 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 3.0, m.position));
                         } else {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.15);
                         }

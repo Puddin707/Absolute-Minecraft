@@ -94,7 +94,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
                         if m.extra.ints[0] != 0 && m.extra.ints[1] == 10 && d2 <= 7.5 {
-                            melee_hits.push((m.id, tid, 6.0, m.position));
+                            melee_hits.push((m.id, tid, 10.0, m.position));
                         }
                     } else if m.ai.target.is_none() {
                         wander_step(m, 95, 13, 0.9);
@@ -153,7 +153,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
                         if m.extra.ints[0] == 4 && m.extra.ints[1] == 8 && d2 <= 6.25 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 3.0, m.position));
                         }
                     } else {
                         wander_step(m, 80, 15, 0.95);
@@ -168,7 +168,7 @@ impl Game<'_> {
                     {
                         m.ai.mov.set_wanted(tpos.x, tpos.y + 0.5, tpos.z, 1.3);
                         if tpos.distance_squared(m.position) <= 2.25 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 3.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         }
                     } else {
                         wander_step(m, 70, 13, 1.0);
@@ -182,7 +182,7 @@ impl Game<'_> {
                     {
                         m.ai.mov.set_wanted(tpos.x, tpos.y + 1.0, tpos.z, 1.25);
                         if tpos.distance_squared(m.position) <= 9.0 && (m.age + m.id) % 25 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 4.5, m.position));
                         }
                     } else {
                         wander_step(m, 75, 17, 1.0);
@@ -202,7 +202,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.2);
                         }
                         if m.extra.ints[0] == 1 && m.extra.ints[1] == 12 && d2 <= 5.0 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 3.0, m.position));
                         }
                     } else {
                         wander_step(m, 80, 15, 0.9);
@@ -223,7 +223,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.3);
                         }
                         if m.extra.ints[0] != 0 && m.extra.ints[1] == 7 && d2 <= 6.25 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 4.5, m.position));
                         }
                     } else {
                         wander_step(m, 75, 15, 1.0);
@@ -295,7 +295,7 @@ impl Game<'_> {
                     {
                         m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.2);
                         if tpos.distance_squared(m.position) <= 4.0 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 3.0, m.position));
+                            melee_hits.push((m.id, tid, 1.0, m.position));
                         }
                     } else {
                         wander_step(m, 65, 17, 1.0);
@@ -323,7 +323,7 @@ impl Game<'_> {
                         }
                         if m.extra.ints[0] == 2 && m.extra.ints[1] == 8 && d2 <= 6.25 {
                             let bonus = f32::from(m.extra.ints[2].clamp(0, 4) as u16) * 2.5;
-                            melee_hits.push((m.id, tid, 5.0 + bonus, m.position));
+                            melee_hits.push((m.id, tid, 4.0 + bonus, m.position));
                         }
                     } else {
                         wander_step(m, 80, 15, 1.0);
@@ -358,7 +358,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.2);
                         }
                         if m.extra.ints[0] == 2 && m.extra.ints[1] == 8 && d2 <= 7.5 {
-                            melee_hits.push((m.id, tid, 7.0, m.position));
+                            melee_hits.push((m.id, tid, 7.5, m.position));
                         }
                     } else {
                         wander_step(m, 100, 15, 0.9);
@@ -378,7 +378,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.35);
                         }
                         if m.extra.ints[0] == 1 && m.extra.ints[1] == 4 && d2 <= 9.0 {
-                            melee_hits.push((m.id, tid, 9.0, m.position));
+                            melee_hits.push((m.id, tid, 10.0, m.position));
                         }
                     } else {
                         wander_step(m, 85, 19, 1.0);
@@ -413,7 +413,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.3);
                         }
                         if m.extra.ints[0] == 4 && m.extra.ints[1] == 9 && d2 <= 7.5 {
-                            melee_hits.push((m.id, tid, 9.0, m.position));
+                            melee_hits.push((m.id, tid, 8.0, m.position));
                         }
                     } else {
                         wander_step(m, 100, 15, 0.85);
@@ -427,7 +427,7 @@ impl Game<'_> {
                     {
                         m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         if tpos.distance_squared(m.position) <= 4.0 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 8.0, m.position));
                         }
                     } else {
                         wander_step(m, 85, 13, 0.9);
@@ -468,7 +468,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
                         if m.extra.ints[0] == 1 && m.extra.ints[1] == 7 && d2 <= 5.5 {
-                            melee_hits.push((m.id, tid, 5.0, m.position));
+                            melee_hits.push((m.id, tid, 3.0, m.position));
                         }
                     } else {
                         wander_step(m, 80, 15, 0.95);
@@ -527,7 +527,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
                         if m.extra.ints[0] == 2 && m.extra.ints[1] == 5 && d2 <= 4.5 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         }
                     } else {
                         // TemptGoal (`TASMANIAN_DEVIL_HOWLING_FOODS`): follow nearby player holding raw meat/rotten flesh
@@ -563,7 +563,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.35);
                         }
                         if (m.extra.ints[0] == 1 || m.extra.ints[0] == 2) && m.extra.ints[1] == 8 && d2 <= 6.5 {
-                            melee_hits.push((m.id, tid, 8.0, m.position));
+                            melee_hits.push((m.id, tid, 12.0, m.position));
                         }
                     } else {
                         wander_step(m, 90, 15, 0.95);
@@ -584,7 +584,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         }
                         if m.extra.ints[0] != 0 && m.extra.ints[1] == 6 && d2 <= 6.5 {
-                            melee_hits.push((m.id, tid, 7.0, m.position));
+                            melee_hits.push((m.id, tid, 9.0, m.position));
                         }
                     } else {
                         wander_step(m, 85, 13, 0.9);
@@ -676,7 +676,7 @@ impl Game<'_> {
                     {
                         m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.4);
                         if tpos.distance_squared(m.position) <= 12.25 && (m.age + m.id) % 20 == 0 {
-                            melee_hits.push((m.id, tid, 10.0, m.position));
+                            melee_hits.push((m.id, tid, 5.0, m.position));
                         }
                     } else if let Some(pp) = player_pos
                         && pp.distance_squared(m.position) <= 1024.0
@@ -703,7 +703,7 @@ impl Game<'_> {
                     {
                         m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.25);
                         if tpos.distance_squared(m.position) <= 9.0 && (m.age + m.id) % 25 == 0 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         }
                     } else if m.on_ground && (m.age + m.id) % 85 == 0 {
                         m.velocity.y = 0.42;

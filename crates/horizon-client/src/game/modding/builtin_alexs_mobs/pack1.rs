@@ -193,7 +193,8 @@ impl Game<'_> {
                 }
                 if let Some(p) = self.player.as_ref() {
                     let at = [p.position.x, p.position.y + 1.2, p.position.z];
-                    self.emit_sound("alexsmobs:maraca", at, 1.0, 1.0);
+                    let pitch = self.world.random.next_float() * 0.4 + 0.8;
+                    self.emit_sound("alexsmobs:maraca", at, 0.5, pitch);
                 }
                 self.add_cooldown(std::sync::Arc::from("alexsmobs:maraca"), 3);
                 self.swing_arm();
@@ -296,13 +297,13 @@ impl Game<'_> {
         }
     }
 
-    fn inventory_find(&self, item: &str) -> Option<usize> {
+    pub(super) fn inventory_find(&self, item: &str) -> Option<usize> {
         self.inventory
             .iter()
             .position(|s| s.as_ref().is_some_and(|st| &*st.item == item && st.count > 0))
     }
 
-    fn inventory_consume_slot(&mut self, slot: usize, amount: u32) {
+    pub(super) fn inventory_consume_slot(&mut self, slot: usize, amount: u32) {
         if let Some(Some(st)) = self.inventory.get_mut(slot) {
             if st.count > amount {
                 st.count -= amount;
@@ -347,7 +348,8 @@ impl Game<'_> {
                         on_ground,
                     );
                     self.spawn_projectile(proj, stack);
-                    self.emit_sound("minecraft:entity.llama.spit", eye, 0.75, 1.2);
+                    let pitch = 1.2 + (self.world.random.next_float() - self.world.random.next_float()) * 0.2;
+                    self.emit_sound("minecraft:block.lava.pop", eye, 1.0, pitch);
                 }
             }
             if !self.creative
@@ -440,7 +442,6 @@ impl Game<'_> {
         held_item: &str,
         at: [f64; 3],
     ) -> crate::Result<bool> {
-        let vi = horizon_client::lang::code().starts_with("vi");
         let sneaking = self.keys.held(Mapping::Sneak);
         let mob_id = self.mobs[idx].id;
 
@@ -460,26 +461,51 @@ impl Game<'_> {
                 Ok(true)
             }
             "alexsmobs:fly" => {
-                if matches!(held_item, "minecraft:rotten_flesh" | "minecraft:sugar") {
-                    if self.mobs[idx].health < self.mobs[idx].kind.max_health {
-                        self.mobs[idx].health =
-                            (self.mobs[idx].health + 2.0).min(self.mobs[idx].kind.max_health);
-                        self.consume_held();
-                        self.spawn_mob_particles(ParticleType::Heart, at, 0.25, 3);
-                        self.swing_arm();
-                    } else if !self.mobs[idx].is_baby()
-                        && self.mobs[idx].extra.in_love <= 0
-                        && self.mobs[idx].extra.age == 0
-                    {
-                        self.mobs[idx].extra.in_love = 600;
-                        self.consume_held();
-                        self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 6);
-                        self.swing_arm();
-                    }
+                // Exact 1:1 `EntityFly`: `minecraft:sugar` (`FLY_FOODSTUFFS`) heals +2 & persists;
+                // `minecraft:rotten_flesh` (`FLY_BREEDABLES`) breeds (`isFood`).
+                if held_item == "minecraft:sugar" {
+                    self.mobs[idx].health =
+                        (self.mobs[idx].health + 2.0).min(self.mobs[idx].kind.max_health);
+                    self.mobs[idx].persistent = true;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.25, 3);
+                    self.swing_arm();
+                } else if held_item == "minecraft:rotten_flesh"
+                    && !self.mobs[idx].is_baby()
+                    && self.mobs[idx].extra.in_love <= 0
+                    && self.mobs[idx].extra.age == 0
+                {
+                    self.mobs[idx].extra.in_love = 600;
+                    self.mobs[idx].persistent = true;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 6);
+                    self.swing_arm();
                 }
                 Ok(true)
             }
             "alexsmobs:raccoon" => {
+                // 0. `RACCOON_TEAMING_FOODS` (`minecraft:glow_berries`): bond nearby Blue Jay with this Raccoon.
+                if held_item == "minecraft:glow_berries" {
+                    let rpos = self.mobs[idx].position;
+                    let mut bonded = false;
+                    for j in 0..self.mobs.len() {
+                        if self.mobs[j].kind.id == "alexsmobs:blue_jay"
+                            && self.mobs[j].alive()
+                            && self.mobs[j].extra.ints[0] > 0
+                            && self.mobs[j].position.distance_squared(rpos) <= 400.0
+                        {
+                            self.mobs[j].extra.ints[4] = mob_id as i32;
+                            bonded = true;
+                        }
+                    }
+                    if bonded {
+                        self.consume_held();
+                        self.spawn_mob_particles(ParticleType::Heart, at, 0.35, 6);
+                        self.emit_sound("alexsmobs:raccoon_idle", at, 0.9, 1.15);
+                        self.swing_arm();
+                        return Ok(true);
+                    }
+                }
                 // 1. Shears remove dyed carpet bandana
                 if held_item == "minecraft:shears" && self.mobs[idx].extra.variant > 0 {
                     let prev_c = usize::from(self.mobs[idx].extra.variant - 1).min(15);
@@ -493,11 +519,11 @@ impl Game<'_> {
                         [0.0, 0.2, 0.0],
                         10,
                     );
-                    self.emit_sound("minecraft:entity.sheep.shear", at, 0.9, 1.1);
+                    self.emit_sound("minecraft:entity.sheep.shear", at, 1.0, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }
-                // 2. Equip 16-color carpet bandana (or jeb_ rainbow when named `jeb_`)
+                // 2. Equip 16-color carpet bandana (`SoundEvents.LLAMA_SWAG`)
                 if let Some(c) = carpet_color_from_item(held_item)
                     && self.mobs[idx].extra.tame
                 {
@@ -512,34 +538,39 @@ impl Game<'_> {
                     }
                     self.mobs[idx].extra.variant = c;
                     self.consume_held();
-                    self.emit_sound("minecraft:block.wool.place", at, 0.9, 1.1);
+                    self.emit_sound("minecraft:entity.llama.swag", at, 1.0, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }
-                // 3. Breeding when tamed & fed food
+                // 3. Exact `EntityRaccoon`: `minecraft:bread` (`RACCOON_BREEDABLES`) breeds;
+                //    other `isRaccoonFood` heals `5.0` (`this.heal(5)`).
+                if held_item == "minecraft:bread"
+                    && !self.mobs[idx].is_baby()
+                    && self.mobs[idx].extra.in_love <= 0
+                    && self.mobs[idx].extra.age == 0
+                {
+                    self.mobs[idx].extra.in_love = 600;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.4, 7);
+                    self.swing_arm();
+                    return Ok(true);
+                }
                 let stack_opt = self.held().cloned();
                 let is_food = stack_opt
                     .as_ref()
                     .is_some_and(|s| is_raccoon_food(s, self.items()));
-                if is_food && self.mobs[idx].extra.tame {
-                    if self.mobs[idx].health < self.mobs[idx].kind.max_health {
-                        self.mobs[idx].health =
-                            (self.mobs[idx].health + 10.0).min(self.mobs[idx].kind.max_health);
-                        self.consume_held();
-                        self.spawn_mob_particles(ParticleType::Heart, at, 0.35, 5);
-                        self.emit_sound("alexsmobs:raccoon_idle", at, 0.85, 1.15);
-                        self.swing_arm();
-                        return Ok(true);
-                    } else if !self.mobs[idx].is_baby()
-                        && self.mobs[idx].extra.in_love <= 0
-                        && self.mobs[idx].extra.age == 0
-                    {
-                        self.mobs[idx].extra.in_love = 600;
-                        self.consume_held();
-                        self.spawn_mob_particles(ParticleType::Heart, at, 0.4, 7);
-                        self.swing_arm();
-                        return Ok(true);
-                    }
+                if is_food
+                    && held_item != "minecraft:bread"
+                    && self.mobs[idx].extra.tame
+                    && self.mobs[idx].health < self.mobs[idx].kind.max_health
+                {
+                    self.mobs[idx].health =
+                        (self.mobs[idx].health + 5.0).min(self.mobs[idx].kind.max_health);
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.35, 5);
+                    self.emit_sound("alexsmobs:raccoon_idle", at, 0.85, 1.15);
+                    self.swing_arm();
+                    return Ok(true);
                 }
                 // 4. Take held item from tamed raccoon or cycle Follow / Sit / Wander command
                 if self.mobs[idx].extra.tame {
@@ -563,29 +594,27 @@ impl Game<'_> {
                     self.mobs[idx].extra.ints[4] = i32::from(sit);
                     self.mobs[idx].extra.sitting = sit;
                     self.mobs[idx].extra.sitting_pose = sit;
-                    let msg = if vi {
-                        match cmd {
-                            1 => "Â§aGáº¥u MÃ¨o Ä‘ang Ä‘i theo",
-                            2 => "Â§eGáº¥u MÃ¨o Ä‘ang ngá»“i yÃªn",
-                            _ => "Â§7Gáº¥u MÃ¨o Ä‘ang Ä‘i tá»± do",
-                        }
-                    } else {
-                        match cmd {
-                            1 => "Â§aRaccoon is Following",
-                            2 => "Â§eRaccoon is Staying",
-                            _ => "Â§7Raccoon is Wandering",
-                        }
-                    };
-                    self.send_overlay_message(Text::legacy(msg));
+                    let name = self.mobs[idx]
+                        .custom_name
+                        .clone()
+                        .unwrap_or_else(|| horizon_client::lang::get("entity.alexsmobs.raccoon"));
+                    let msg = horizon_client::lang::tr(
+                        &format!("entity.alexsmobs.all.command_{cmd}"),
+                        &[&name],
+                    );
+                    self.send_overlay_message(Text::literal(msg));
                     self.swing_arm();
                     return Ok(true);
                 }
                 Ok(true)
             }
             "alexsmobs:bald_eagle" => {
-                // 1. Taming with Fish Oil (`alexsmobs:fish_oil`, 50% chance)
+                // 1. Taming with Fish Oil (`alexsmobs:fish_oil`, 50% chance, returns `glass_bottle` in survival)
                 if held_item == "alexsmobs:fish_oil" && !self.mobs[idx].extra.tame {
                     self.consume_held();
+                    if !self.creative {
+                        self.give_or_drop(ItemStack::new("minecraft:glass_bottle", 1));
+                    }
                     if self.world.random.next_int_bound(2).unwrap_or(1) == 0 {
                         self.mobs[idx].extra.tame = true;
                         self.mobs[idx].extra.owner = Some(self.acting_owner_uuid());
@@ -685,43 +714,41 @@ impl Game<'_> {
                     let sit = cmd == 2;
                     self.mobs[idx].extra.sitting = sit;
                     self.mobs[idx].extra.sitting_pose = sit;
-                    let msg = if vi {
-                        match cmd {
-                            1 => "Â§aÄáº¡i BÃ ng Ä‘ang Ä‘i theo",
-                            2 => "Â§eÄáº¡i BÃ ng Ä‘ang Ä‘áº\u{AD}u yÃªn",
-                            _ => "Â§7Äáº¡i BÃ ng Ä‘ang bay tá»± do",
-                        }
-                    } else {
-                        match cmd {
-                            1 => "Â§aBald Eagle is Following",
-                            2 => "Â§eBald Eagle is Staying",
-                            _ => "Â§7Bald Eagle is Wandering",
-                        }
-                    };
-                    self.send_overlay_message(Text::legacy(msg));
+                    let name = self.mobs[idx]
+                        .custom_name
+                        .clone()
+                        .unwrap_or_else(|| horizon_client::lang::get("entity.alexsmobs.bald_eagle"));
+                    let msg = horizon_client::lang::tr(
+                        &format!("entity.alexsmobs.all.command_{cmd}"),
+                        &[&name],
+                    );
+                    self.send_overlay_message(Text::literal(msg));
                     self.swing_arm();
                     return Ok(true);
                 }
                 Ok(true)
             }
             "alexsmobs:jerboa" => {
-                if is_seed_item(held_item) {
-                    self.mobs[idx].extra.sitting = false;
+                // Exact 1:1 `EntityJerboa.mobInteract`:
+                // 1) `(JERBOA_BEGS_FOR || JERBOA_BREEDABLES)` when `health < max || !befriended` -> heal `4.0` + befriend
+                // 2) `JERBOA_BREEDABLES` (`#alexsmobs:insect_items`) -> breed
+                // 3) `JERBOA_BEGS_FOR` (`#forge:seeds`) -> wake, `PARROT_EAT`, 30% `alexsmobs:fleet_footed` `12000`t
+                let is_seed = is_seed_item(held_item);
+                let is_insect = is_insect_item(held_item);
+                if (is_seed || is_insect)
+                    && (self.mobs[idx].health < self.mobs[idx].kind.max_health
+                        || self.mobs[idx].extra.ints[1] == 0)
+                {
+                    self.mobs[idx].health =
+                        (self.mobs[idx].health + 4.0).min(self.mobs[idx].kind.max_health);
                     self.mobs[idx].extra.ints[1] = 1; // befriended
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
                     self.emit_sound("alexsmobs:jerboa_idle", at, 0.75, 1.3);
-                    if self.world.random.next_float() < 0.3
-                        && let Some(def) = horizon_client::brewing::effect("alexsmobs:fleet_footed")
-                    {
-                        let inst =
-                            horizon_client::effects::EffectInstance::from_def(def, 12000, 0);
-                        let _ = self.add_player_effect(inst);
-                    }
                     self.swing_arm();
                     return Ok(true);
                 }
-                if is_insect_item(held_item)
+                if is_insect
                     && !self.mobs[idx].is_baby()
                     && self.mobs[idx].extra.in_love <= 0
                     && self.mobs[idx].extra.age == 0
@@ -732,9 +759,26 @@ impl Game<'_> {
                     self.swing_arm();
                     return Ok(true);
                 }
+                if is_seed {
+                    self.mobs[idx].extra.sitting = false;
+                    self.consume_held();
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
+                    self.emit_sound("minecraft:entity.parrot.eat", at, 1.0, 1.1);
+                    if self.world.random.next_float() <= 0.3
+                        && let Some(def) = horizon_client::brewing::effect("alexsmobs:fleet_footed")
+                    {
+                        let inst =
+                            horizon_client::effects::EffectInstance::from_def(def, 12000, 0);
+                        let _ = self.add_player_effect(inst);
+                    }
+                    self.swing_arm();
+                    return Ok(true);
+                }
                 Ok(true)
             }
             "alexsmobs:cockroach" => {
+                // Exact 1:1 `EntityCockroach.mobInteract`:
+                // Maraca equips maracas; ANY non-maraca right-click when `hasMaracas()` removes & drops maraca!
                 if held_item == "alexsmobs:maraca" && (self.mobs[idx].extra.variant & 1) == 0 {
                     self.mobs[idx].extra.variant |= 1;
                     self.consume_held();
@@ -742,18 +786,15 @@ impl Game<'_> {
                     self.swing_arm();
                     return Ok(true);
                 }
-                if held_item == "minecraft:shears" && (self.mobs[idx].extra.variant & 1) != 0 {
+                if held_item != "alexsmobs:maraca" && (self.mobs[idx].extra.variant & 1) != 0 {
                     self.mobs[idx].extra.variant &= !1;
-                    if !self.creative {
-                        self.damage_held(1);
-                    }
+                    self.mobs[idx].extra.flag = false; // stop dancing
                     self.spawn_item(
                         ItemStack::new("alexsmobs:maraca", 1),
                         at,
                         [0.0, 0.2, 0.0],
                         10,
                     );
-                    self.emit_sound("minecraft:entity.sheep.shear", at, 0.8, 1.2);
                     self.swing_arm();
                     return Ok(true);
                 }
@@ -779,26 +820,10 @@ impl Game<'_> {
                 Ok(true)
             }
             "alexsmobs:blue_jay" => {
-                if is_seed_item(held_item) {
-                    self.consume_held();
-                    self.mobs[idx].extra.ints[0] = 200; // feedTime
-                    self.mobs[idx].extra.ints[2] = 120; // singTime -> triggers glowing highlight
-                    self.mobs[idx].extra.flag2 = true;
-                    self.mobs[idx].extra.owner = Some(self.acting_owner_uuid()); // lastFeeder
-                    self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
-                    self.emit_sound("alexsmobs:blue_jay_song", at, 1.0, 1.0);
-                    self.swing_arm();
-                    return Ok(true);
-                }
-                if held_item == "minecraft:glow_berries" {
-                    self.consume_held();
-                    self.mobs[idx].extra.ints[0] = 300;
-                    self.mobs[idx].extra.owner = Some(self.acting_owner_uuid());
-                    self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
-                    self.emit_sound("alexsmobs:blue_jay_idle", at, 0.85, 1.2);
-                    self.swing_arm();
-                    return Ok(true);
-                }
+                // Exact 1:1 `EntityBlueJay.mobInteract`:
+                // - `BLUE_JAY_BREEDABLES` (`#alexsmobs:insect_items`): breed
+                // - `BLUE_JAY_TEAMING_FOODS` (`minecraft:glow_berries`): `heal(3)`, `feedTime = 1200`, dismount raccoon, set `lastFeeder`
+                // - `BLUE_JAY_ALERT_FOODS` (`#forge:seeds`): `heal(3)`, `singTime = 40`, plays `alexsmobs:blue_jay_song`
                 if is_insect_item(held_item)
                     && !self.mobs[idx].is_baby()
                     && self.mobs[idx].extra.in_love <= 0
@@ -807,6 +832,30 @@ impl Game<'_> {
                     self.mobs[idx].extra.in_love = 600;
                     self.consume_held();
                     self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 6);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+                if held_item == "minecraft:glow_berries" && self.mobs[idx].extra.ints[0] <= 0 {
+                    self.consume_held();
+                    self.mobs[idx].health =
+                        (self.mobs[idx].health + 3.0).min(self.mobs[idx].kind.max_health);
+                    self.mobs[idx].extra.ints[4] = 0; // clear raccoon bond
+                    self.mobs[idx].extra.passenger = false;
+                    self.mobs[idx].extra.ints[0] = 1200; // feedTime
+                    self.mobs[idx].extra.owner = Some(self.acting_owner_uuid()); // lastFeeder
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
+                    self.emit_sound("alexsmobs:blue_jay_idle", at, 0.85, 1.2);
+                    self.swing_arm();
+                    return Ok(true);
+                }
+                if is_seed_item(held_item) && self.mobs[idx].extra.ints[2] <= 0 {
+                    self.consume_held();
+                    self.mobs[idx].health =
+                        (self.mobs[idx].health + 3.0).min(self.mobs[idx].kind.max_health);
+                    self.mobs[idx].extra.ints[2] = 40; // singTime -> triggers glowing alert highlight
+                    self.mobs[idx].extra.flag2 = true;
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.3, 4);
+                    self.emit_sound("alexsmobs:blue_jay_song", at, 1.0, 1.0);
                     self.swing_arm();
                     return Ok(true);
                 }

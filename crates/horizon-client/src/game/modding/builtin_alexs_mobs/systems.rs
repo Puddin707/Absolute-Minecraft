@@ -2846,6 +2846,7 @@ pub(crate) struct CommonConfig {
     pub capsid_duplication_enabled: bool,
     pub transmutation_table_enabled: bool,
     pub pupfish_chunk_radius: i32,
+    pub mimicream_repair: bool,
 }
 
 impl Default for CommonConfig {
@@ -2857,6 +2858,7 @@ impl Default for CommonConfig {
             capsid_duplication_enabled: true,
             transmutation_table_enabled: true,
             pupfish_chunk_radius: 2,
+            mimicream_repair: true,
         }
     }
 }

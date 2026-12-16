@@ -107,7 +107,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.15);
                         }
                         if (m.extra.ints[0] == 1 || m.extra.ints[0] == 3) && m.extra.ints[1] == 10 && d2 <= 6.25 {
-                            melee_hits.push((m.id, tid, 4.0, m.position));
+                            melee_hits.push((m.id, tid, 6.0, m.position));
                         }
                     }
                     if (m.extra.ints[0] == 1 || m.extra.ints[0] == 3) && m.extra.ints[1] >= 20 {
@@ -236,7 +236,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.2);
                         }
                         if m.extra.ints[0] == 1 && m.extra.ints[1] == 10 && d2 <= 12.25 {
-                            melee_hits.push((m.id, tid, 7.0, m.position));
+                            melee_hits.push((m.id, tid, 8.0, m.position));
                         }
                     } else if m.ai.target.is_none() && (m.age + m.id) % 110 == 0 {
                         // AnimalAILeapRandomly / BunfungusAIBeg / AnimalAIWanderRanged / LookAtPlayerGoal / RandomLookAroundGoal
@@ -323,7 +323,7 @@ impl Game<'_> {
                             m.ai.mov.set_wanted(tpos.x, tpos.y, tpos.z, 1.2);
                         }
                         if m.extra.ints[0] == 3 && m.extra.ints[1] == 10 && d2 <= 5.0 {
-                            melee_hits.push((m.id, tid, 3.0, m.position));
+                            melee_hits.push((m.id, tid, 2.0, m.position));
                         }
                     } else if m.ai.target.is_none() && (m.age + m.id) % 90 == 0 {
                         // TemptGoal (`CAPUCHIN_MONKEY_TAMEABLES`: banana) / BreedGoal / CreatureAITargetItems / CapuchinAITargetBalloons / LookAtPlayerGoal
