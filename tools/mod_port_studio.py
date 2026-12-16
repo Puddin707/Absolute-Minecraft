@@ -6452,6 +6452,36 @@ def scan_mod_paths(
                             detail="; ".join(acw_iss[:10]),
                             suggestion="Cập nhật `builtin_alexscaves/{worldgen,systems}.rs`, `builtin_alexscaves.rs`, `play_keys.rs`, `melee.rs`.",
                         ))
+                    if ns == "alexsmobs" and hasattr(_ari2, "audit_alexsmobs_rolling_and_multipart"):
+                        amd = _ari2.audit_alexsmobs_rolling_and_multipart(ns)
+                        amd_iss = amd.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:alexsmobs_deep:{ns}",
+                            category="behaviors",
+                            status="fail" if amd_iss else "pass",
+                            title=(f"[1:1 Java] Giáp lăn 3D RockyChestplate, 8 RenderLayer, Multipart & Mosquito/Config ({amd.get('checked', 0)}/5) khớp Java"
+                                   if not amd_iss else
+                                   f"[1:1 Java] Lỗi {len(amd_iss)} mục RockyChestplate/RenderLayer/Multipart Alex's Mobs!"),
+                            java_val="ModelRockyChestplateRolling + RockyChestplateUtil + 8 RenderLayers + Multipart + Mosquito/Config",
+                            rust_val="Khớp 100%" if not amd_iss else f"Lỗi {len(amd_iss)} mục",
+                            detail="; ".join(amd_iss[:10]),
+                            suggestion="Cập nhật `builtin_alexs_mobs/{armors,systems}.rs`, `pack1_models.rs`, `pack3_models.rs`, `melee.rs`.",
+                        ))
+                    if ns == "dawnera" and hasattr(_ari2, "audit_dawnera_mounts_and_eggs"):
+                        dem = _ari2.audit_dawnera_mounts_and_eggs(ns)
+                        dem_iss = dem.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:dawnera_mounts:{ns}",
+                            category="behaviors",
+                            status="fail" if dem_iss else "pass",
+                            title=(f"[1:1 Java] Phím R mở túi khủng long, chiến đấu thú cưỡi (LMB/G/V) & đủ 13 trứng ({dem.get('checked', 0)}/3) khớp Java"
+                                   if not dem_iss else
+                                   f"[1:1 Java] Lỗi {len(dem_iss)} mục thú cưỡi/trứng The Dawn Era!"),
+                            java_val="TDEKeybinds KeyR + KeyInputMob (attack/roar/attack_ground) + 13 Egg blocks",
+                            rust_val="Khớp 100%" if not dem_iss else f"Lỗi {len(dem_iss)} mục",
+                            detail="; ".join(dem_iss[:10]),
+                            suggestion="Cập nhật `builtin_dawnera.rs`, `play_keys.rs`, `melee.rs`.",
+                        ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

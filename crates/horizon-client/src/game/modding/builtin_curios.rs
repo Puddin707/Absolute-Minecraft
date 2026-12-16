@@ -571,11 +571,19 @@ impl Game<'_> {
             let Some(stack) = cell.as_ref().filter(|s| s.count > 0) else {
                 continue;
             };
-            let Some(def) = horizon_client::mobs::render::curio_wearable(&stack.item) else {
+            // `ModelRockyChestplateRolling`: swap to curved rolling armadillo shell while rolling!
+            let effective_id: Arc<str> = if &*stack.item == "alexsmobs:rocky_chestplate"
+                && self.alexs_mobs.rocky_rolling_ticks > 0
+            {
+                Arc::from("alexsmobs:rocky_chestplate_rolling")
+            } else {
+                Arc::clone(&stack.item)
+            };
+            let Some(def) = horizon_client::mobs::render::curio_wearable(&effective_id) else {
                 continue;
             };
             wearables.push(EquippedCurio {
-                item_id: Arc::clone(&stack.item),
+                item_id: effective_id,
                 slot: def.slot,
                 slot_index: CURIOS_SLOT_COUNT + slot_idx,
                 enchanted: stack

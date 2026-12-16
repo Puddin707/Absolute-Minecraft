@@ -224,14 +224,17 @@ impl Game<'_> {
         {
             return true;
         }
-        // `TremorsaurusEntity.onKeyPacket(3)`: left-clicking while riding Tremorsaurus bites prey.
-        if self.riding.is_some() && self.on_alexscaves_mounted_key(3) {
+        // Mounted melee attacks: `TremorsaurusEntity.onKeyPacket(3)` & Dawn Era `KeyInputMob("attack")`.
+        if self.riding.is_some()
+            && (self.on_alexscaves_mounted_key(3) || self.on_dawnera_mount_input("attack"))
+        {
             self.swing_arm();
             return true;
         }
         let Some((index, distance, _)) = self
             .mob_hit()
             .or_else(|| self.alexscaves_multipart_mob_hit())
+            .or_else(|| self.alexsmobs_multipart_mob_hit())
         else {
             return false;
         };

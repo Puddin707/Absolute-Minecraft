@@ -112,6 +112,7 @@ pub fn body(m: &Mob) -> Option<(&'static str, &'static str)> {
             };
             Some(("alexsmobs:raccoon#main", tex))
         }
+        // `RenderBaldEagle.CapLayer`
         "alexsmobs:bald_eagle" => {
             Some(("alexsmobs:bald_eagle#main", "alexsmobs:entity/bald_eagle"))
         }
@@ -159,6 +160,19 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
     let mut out = Vec::new();
     let st = anim_progress(m);
     match m.kind.id.as_str() {
+        // `RenderGrizzlyBear.LayerSnow` + `RenderGrizzlyBear.LayerFreddyEyes`
+        "alexsmobs:grizzly_bear" if st.freddy => {
+            out.push(crate::mobs::render::Layer {
+                model: "alexsmobs:grizzly_bear#main".into(),
+                texture: "alexsmobs:entity/grizzly_bear_freddy_eyes".into(),
+                color: 0xFFFF_FFFF,
+                full_bright: true,
+                scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: false,
+            });
+        }
+        // `RenderRaccoon.BandanaLayer`
         "alexsmobs:raccoon" => {
             if st.carpet_color >= 0 {
                 let rgb = if m.custom_name.as_deref() == Some("jeb_") {
@@ -188,6 +202,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 });
             }
         }
+        // `RenderBaldEagle.CapLayer`
         "alexsmobs:bald_eagle" => {
             if st.has_cap || m.extra.flag2 {
                 out.push(crate::mobs::render::Layer {

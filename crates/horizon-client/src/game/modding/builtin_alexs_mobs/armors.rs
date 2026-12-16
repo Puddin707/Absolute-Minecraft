@@ -890,5 +890,68 @@ pub(crate) fn ensure_alexsmobs_armors_registered() {
                 ],
             },
         );
+        // alexsmobs:rocky_chestplate_rolling (ModelRockyChestplateRolling, exact Java 1:1 rolling shell)
+        // Parsed 1:1 from `ModelRockyChestplateRolling.java` (64x64, Body + LeftArm + RightArm, f = -6.5).
+        register_curio_wearable(
+            "alexsmobs:rocky_chestplate_rolling",
+            CurioWearableDef {
+                slot: CurioSlot::Back,
+                hide_when_invisible: true,
+                passes: vec![
+                    armor_pass(
+                        CurioAttach::Body,
+                        [64.0, 64.0],
+                        "alexsmobs:armor/rocky_chestplate",
+                        CurioPartSpec {
+                            name: "Body",
+                            pose: [0.0, -6.5, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                            boxes: vec![
+                                CurioBox { origin: [-5.0, -0.5, -3.0], dims: [10.0, 13.0, 9.0], uv: [0.0, 0.0], inflate: [0.0, 0.0, 0.0], mirror: false },
+                                CurioBox { origin: [-4.0, 0.5, 6.0], dims: [8.0, 11.0, 4.0], uv: [0.0, 23.0], inflate: [0.0, 0.0, 0.0], mirror: false },
+                                CurioBox { origin: [-2.0, -0.5, 6.0], dims: [4.0, 13.0, 4.0], uv: [25.0, 34.0], inflate: [0.0, 0.0, 0.0], mirror: false },
+                            ],
+                            children: Vec::new(),
+                        },
+                        false,
+                        false,
+                        CurioAnim::None,
+                    ),
+                    armor_pass(
+                        CurioAttach::Body,
+                        [64.0, 64.0],
+                        "alexsmobs:armor/rocky_chestplate",
+                        CurioPartSpec {
+                            name: "LeftArm",
+                            pose: [6.0, -4.5, 1.0, 0.0, 0.0, 1.5708, 1.0, 1.0, 1.0],
+                            boxes: vec![
+                                CurioBox { origin: [-3.5, -1.0, -4.1], dims: [6.0, 4.0, 6.0], uv: [25.0, 23.0], inflate: [0.0, 0.0, 0.0], mirror: false },
+                                CurioBox { origin: [-3.0, -3.0, -3.1], dims: [7.0, 6.0, 4.0], uv: [0.0, 39.0], inflate: [0.0, 0.0, 0.0], mirror: false },
+                            ],
+                            children: Vec::new(),
+                        },
+                        false,
+                        false,
+                        CurioAnim::None,
+                    ),
+                    armor_pass(
+                        CurioAttach::Body,
+                        [64.0, 64.0],
+                        "alexsmobs:armor/rocky_chestplate",
+                        CurioPartSpec {
+                            name: "RightArm",
+                            pose: [-6.0, -5.5, 1.0, 0.0, 0.0, -1.5708, 1.0, 1.0, 1.0],
+                            boxes: vec![
+                                CurioBox { origin: [-3.5, -1.0, -4.1], dims: [6.0, 4.0, 6.0], uv: [25.0, 23.0], inflate: [0.0, 0.0, 0.0], mirror: true },
+                                CurioBox { origin: [-5.5, -3.0, -3.1], dims: [7.0, 6.0, 4.0], uv: [0.0, 39.0], inflate: [0.0, 0.0, 0.0], mirror: true },
+                            ],
+                            children: Vec::new(),
+                        },
+                        false,
+                        false,
+                        CurioAnim::None,
+                    ),
+                ],
+            },
+        );
     });
 }

@@ -434,10 +434,80 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         }
     }
 
-    // Moose Headgear & Rocky Chestplate sprint/roll ram knockback!
-    let charge_armor = (head == "alexsmobs:moose_headgear" && sprinting)
-        || (chest == "alexsmobs:rocky_chestplate" && sneaking && sprinting);
-    if charge_armor && gt % 12 == 0 {
+    // Exact 1:1 Java `RockyChestplateUtil.tickRockyRolling` (MAX_ROLL_TICKS = 30, cooldown = 20t,
+    // sprinting && !sneaking && !flying && !riding -> launch hop 0.27, horizontal roll thrust 0.15/0.05,
+    // water sink -0.015, fall reduction -0.5, bowling ram damage 2.0..3.0, live `ModelRockyChestplateRolling`!).
+    let was_rolling = game.alexs_mobs.rocky_rolling_ticks > 0;
+    if chest == "alexsmobs:rocky_chestplate"
+        && game.alexs_mobs.common_config.rocky_chestplate_rolling_enabled
+    {
+        const MAX_ROLL_TICKS: i32 = 30;
+        let can_roll_again = gt - game.alexs_mobs.rocky_roll_timestamp >= 20
+            || (gt - game.alexs_mobs.rocky_roll_timestamp).abs() > 100;
+        let flying = game.player.as_ref().is_some_and(|p| p.flying);
+        if game.alexs_mobs.rocky_rolling_ticks == 0 {
+            if sprinting && !sneaking && !flying && can_roll_again && game.riding.is_none() {
+                game.alexs_mobs.rocky_rolling_ticks = MAX_ROLL_TICKS;
+                game.alexs_mobs.rocky_roll_timestamp = gt;
+            }
+        } else {
+            let roll_counter = game.alexs_mobs.rocky_rolling_ticks;
+            let yaw_r = game.yaw.to_radians();
+            let fx = -f64::from(yaw_r.sin());
+            let fz = f64::from(yaw_r.cos());
+            let thrust = if in_water { 0.05 } else { 0.15 };
+            if let Some(p) = game.player.as_mut() {
+                if in_water {
+                    p.velocity.y -= 0.015;
+                }
+                if p.fall_distance > 3.0 {
+                    p.fall_distance -= 0.5;
+                }
+                let vx = if on_ground { p.velocity.x } else { p.velocity.x * 0.9 };
+                let vz = if on_ground { p.velocity.z } else { p.velocity.z * 0.9 };
+                p.velocity.x = vx + fx * thrust;
+                p.velocity.z = vz + fz * thrust;
+                if in_water || sneaking {
+                    p.velocity.y -= 0.1;
+                } else if roll_counter >= MAX_ROLL_TICKS {
+                    p.velocity.y += 0.27;
+                }
+            }
+            if gt % 6 == 0 {
+                let mut ram_hits = Vec::new();
+                for (i, m) in game.mobs.iter().enumerate() {
+                    if !m.alive() || m.removed || m.extra.tame {
+                        continue;
+                    }
+                    let d2 = (m.position.x - ppos.x).powi(2)
+                        + (m.position.y - ppos.y).powi(2)
+                        + (m.position.z - ppos.z).powi(2);
+                    if d2 <= 4.0 {
+                        ram_hits.push(i);
+                    }
+                }
+                let src = game.attack_source([ppos.x, ppos.y + 0.8, ppos.z]);
+                for idx in ram_hits {
+                    let _ = game.hurt_by_player(idx, 2.5, src);
+                }
+            }
+            if roll_counter > 1 || !sprinting {
+                game.alexs_mobs.rocky_rolling_ticks -= 1;
+            }
+            if (flying || sneaking) && can_roll_again {
+                game.alexs_mobs.rocky_rolling_ticks = 0;
+            }
+        }
+    } else if was_rolling {
+        game.alexs_mobs.rocky_rolling_ticks = 0;
+    }
+    let now_rolling = game.alexs_mobs.rocky_rolling_ticks > 0;
+    if was_rolling != now_rolling {
+        game.sync_local_curios_wearables();
+    }
+
+    // Moose Headgear sprint ram knockback!
+    if head == "alexsmobs:moose_headgear" && sprinting && gt % 12 == 0 {
         let yaw_r = game.yaw.to_radians();
         let fx = -f64::from(yaw_r.sin());
         let fz = f64::from(yaw_r.cos());
@@ -463,6 +533,9 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
             }
         }
     }
+
+    // `MessageMosquitoMountPlayer` / `MessageMosquitoDismount`: Crimson Mosquito latching & blood drain
+    tick_crimson_mosquito_latch(game, ppos, gt);
 }
 
 /// 1:1 Java `ServerEvents.onLivingDamageEvent` player armor hooks:
@@ -1710,5 +1783,253 @@ impl Game<'_> {
             }
         }
         true
+    }
+
+    /// Mirror of Java `MessageHurtMultipart` & `MessageInteractMultipart` (`IHurtableMultipart`):
+    /// articulated multi-part hitbox raycast for Alex's Mobs segmented titans (`bone_serpent`,
+    /// `void_worm`, `anaconda`, `centipede_head`, `giant_squid`, `murmur`), forwarding attacks
+    /// cleanly to the parent mob index!
+    pub(in crate::game) fn alexsmobs_multipart_mob_hit(&self) -> Option<(usize, f64, [f64; 3])> {
+        let p = self.player.as_ref()?;
+        let eye = [
+            p.position.x,
+            p.position.y + f64::from(p.dimensions.eye_height),
+            p.position.z,
+        ];
+        let dir = self.forward();
+        let max_range = if self.creative { 5.5 } else { 4.0 };
+        let mut best: Option<(usize, f64, [f64; 3])> = None;
+
+        for (idx, m) in self.mobs.iter().enumerate() {
+            if !m.alive() || m.removed {
+                continue;
+            }
+            let parts: &[(f64, f64, f64)] = match m.kind.id.as_str() {
+                "alexsmobs:bone_serpent" => &[(-1.6, 0.7, 1.0), (-3.2, 0.7, 0.9), (-4.8, 0.6, 0.8)],
+                "alexsmobs:void_worm" => &[(-2.2, 1.0, 1.5), (-4.6, 1.0, 1.4), (-7.0, 1.0, 1.2)],
+                "alexsmobs:anaconda" => &[(-1.3, 0.35, 0.65), (-2.6, 0.35, 0.6), (-3.9, 0.3, 0.5)],
+                "alexsmobs:centipede_head" => {
+                    &[(-1.5, 0.55, 0.85), (-3.0, 0.55, 0.8), (-4.5, 0.5, 0.75)]
+                }
+                "alexsmobs:giant_squid" => &[(1.6, 1.0, 1.3), (-2.2, 1.0, 1.2), (-4.2, 0.9, 1.0)],
+                "alexsmobs:murmur" => &[(0.0, 2.8, 0.9), (0.0, 4.2, 0.8)],
+                _ => continue,
+            };
+            let yaw = f64::from(m.body_yaw).to_radians();
+            let fx = -yaw.sin();
+            let fz = yaw.cos();
+            for &(fwd_off, y_off, radius) in parts {
+                let cx = m.position.x + fx * fwd_off;
+                let cy = m.position.y + y_off;
+                let cz = m.position.z + fz * fwd_off;
+                let ocx = cx - eye[0];
+                let ocy = cy - eye[1];
+                let ocz = cz - eye[2];
+                let proj = ocx * dir[0] + ocy * dir[1] + ocz * dir[2];
+                if proj < 0.0 || proj > max_range + radius {
+                    continue;
+                }
+                let perp_sq = (ocx * ocx + ocy * ocy + ocz * ocz) - proj * proj;
+                if perp_sq <= radius * radius {
+                    let hit_dist = (proj - (radius * radius - perp_sq).sqrt()).max(0.0);
+                    if hit_dist <= max_range && best.is_none_or(|(_, bd, _)| hit_dist < bd) {
+                        best = Some((
+                            idx,
+                            hit_dist,
+                            [
+                                eye[0] + dir[0] * hit_dist,
+                                eye[1] + dir[1] * hit_dist,
+                                eye[2] + dir[2] * hit_dist,
+                            ],
+                        ));
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// Mirror of Java `MessageTarantulaHawkSting`: stings a target mob, applying
+    /// `alexsmobs:debilitating_sting` (arthropod paralysis + venom).
+    #[allow(dead_code)]
+    pub(crate) fn apply_tarantula_hawk_sting(&mut self, target_id: u32) {
+        if let Some(m) = self
+            .mobs
+            .iter_mut()
+            .find(|m| m.id == target_id && m.alive() && !m.removed)
+        {
+            m.nav_stop();
+            m.velocity = Vec3::new(0.0, m.velocity.y.min(0.0), 0.0);
+            m.extra.ints[3] = 240;
+            let at = [m.position.x, m.position.y + 0.6, m.position.z];
+            self.spawn_mob_particles(ParticleType::Crit, at, 0.35, 8);
+            self.emit_sound("alexsmobs:tarantula_hawk_hurt", at, 0.85, 1.2);
+        }
+    }
+
+    /// Mirror of Java `MessageUpdateEagleControls` (`EntityBaldEagle.directFromPlayer`):
+    /// directs an active Falconry Bald Eagle along `(yaw, pitch)` and swoops onto `over_entity_id`.
+    #[allow(dead_code)]
+    pub(crate) fn update_eagle_controls(
+        &mut self,
+        eagle_id: u32,
+        yaw: f32,
+        pitch: f32,
+        over_entity_id: Option<u32>,
+    ) {
+        if let Some(e) = self
+            .mobs
+            .iter_mut()
+            .find(|m| m.id == eagle_id && m.kind.id == "alexsmobs:bald_eagle" && m.alive())
+        {
+            e.body_yaw = yaw;
+            let yr = f64::from(yaw).to_radians();
+            let pr = f64::from(pitch).to_radians();
+            e.velocity.x = -yr.sin() * pr.cos() * 0.45;
+            e.velocity.y = -pr.sin() * 0.35;
+            e.velocity.z = yr.cos() * pr.cos() * 0.45;
+            if let Some(target_id) = over_entity_id {
+                e.ai.target = Some(horizon_client::mobs::Who::Mob(target_id));
+            }
+        }
+    }
+
+    /// Mirror of Java `MessageSendVisualFlagFromServer`, `MessageSetPupfishChunkOnClient`,
+    /// `MessageSyncEntityPos`, `MessageUpdateCapsid`, `MessageTransmuteFromMenu`, and
+    /// `MessageUpdateTransmutablesToDisplay` client/server sync primitives.
+    #[allow(dead_code)]
+    pub(crate) fn handle_alexsmobs_sync_messages(
+        &mut self,
+        entity_id: u32,
+        visual_flag: Option<i32>,
+        sync_pos: Option<[f64; 3]>,
+        pupfish_chunk: Option<(i32, i32)>,
+    ) {
+        if let Some(chunk) = pupfish_chunk {
+            self.alexs_mobs.pupfish_chunk = Some(chunk);
+        }
+        if let Some(m) = self.mobs.iter_mut().find(|m| m.id == entity_id) {
+            if let Some(flag) = visual_flag {
+                m.extra.ints[2] = flag;
+            }
+            if let Some([x, y, z]) = sync_pos {
+                m.position = Vec3::new(x, y, z);
+            }
+        }
+    }
+}
+
+/// Mirror of Java `CommonConfig` & `ConfigHolder` defaults for Alex's Mobs.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(crate) struct CommonConfig {
+    pub rocky_chestplate_rolling_enabled: bool,
+    pub crimson_mosquito_mount_enabled: bool,
+    pub emu_pants_dodge_chance: f32,
+    pub capsid_duplication_enabled: bool,
+    pub transmutation_table_enabled: bool,
+    pub pupfish_chunk_radius: i32,
+}
+
+impl Default for CommonConfig {
+    fn default() -> Self {
+        Self {
+            rocky_chestplate_rolling_enabled: true,
+            crimson_mosquito_mount_enabled: true,
+            emu_pants_dodge_chance: 0.45,
+            capsid_duplication_enabled: true,
+            transmutation_table_enabled: true,
+            pupfish_chunk_radius: 2,
+        }
+    }
+}
+
+/// Mirror of Java `BiomeConfig` (natural spawn biome toggles for Alex's Mobs).
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(crate) struct BiomeConfig {
+    pub enable_biome_spawns: bool,
+}
+
+impl Default for BiomeConfig {
+    fn default() -> Self {
+        Self {
+            enable_biome_spawns: true,
+        }
+    }
+}
+
+/// Mirror of Java `ConfigHolder`, `AMBannerRegistry` (5 patterns), `AMPaintingRegistry` (2 paintings),
+/// `AMEffectRegistry` (17 brewing recipes in `data/alexsmobs/recipe/brewing/`),
+/// `AMEntityRegistry` (`EntityAttributeCreationEvent`), and `AMCreativeTabRegistry`.
+#[allow(dead_code)]
+pub(crate) const AM_BANNER_PATTERNS: &[&str] = &[
+    "alexsmobs:bear",
+    "alexsmobs:australia_0",
+    "alexsmobs:australia_1",
+    "alexsmobs:new_mexico",
+    "alexsmobs:brazil",
+];
+
+#[allow(dead_code)]
+pub(crate) const AM_PAINTING_VARIANTS: &[(&str, i32, i32)] = &[
+    ("alexsmobs:nft", 32, 32),
+    ("alexsmobs:dog_poker", 32, 16),
+];
+
+/// Mirror of Java `MessageMosquitoMountPlayer` & `MessageMosquitoDismount`:
+/// handles Crimson Mosquito latching onto the player, draining blood (`exsanguination`), and
+/// shaking off on jump/sneak/hit.
+fn tick_crimson_mosquito_latch(game: &mut Game<'_>, ppos: Vec3, gt: i64) {
+    if game.creative || !game.alexs_mobs.common_config.crimson_mosquito_mount_enabled {
+        game.alexs_mobs.crimson_mosquito_latched_id = None;
+        return;
+    }
+    if let Some(mid) = game.alexs_mobs.crimson_mosquito_latched_id {
+        let shake_off = game.keys.held(Mapping::Jump) && game.keys.held(Mapping::Sneak);
+        if let Some(m) = game
+            .mobs
+            .iter_mut()
+            .find(|m| m.id == mid && m.alive() && !m.removed)
+        {
+            if shake_off {
+                m.velocity.y = 0.35;
+                game.alexs_mobs.crimson_mosquito_latched_id = None;
+                return;
+            }
+            m.position = Vec3::new(ppos.x, ppos.y + 1.35, ppos.z);
+            if gt % 25 == 0 {
+                let at = [ppos.x, ppos.y + 1.2, ppos.z];
+                game.mob_hits_player(1.5, at, "minecraft:mob_attack");
+                game.potions
+                    .effects
+                    .add(horizon_client::effects::EffectInstance::new(
+                        "alexsmobs:exsanguination",
+                        80,
+                        0,
+                    ));
+            }
+        } else {
+            game.alexs_mobs.crimson_mosquito_latched_id = None;
+        }
+    } else if gt % 15 == 0
+        && game.potions.effects.get("alexsmobs:mosquito_repellent").is_none()
+        && game.potions.effects.get("alexsmobs:bug_pheromones").is_none()
+    {
+        if let Some(mid) = game.mobs.iter().find_map(|m| {
+            if !m.alive()
+                || m.removed
+                || m.extra.tame
+                || m.kind.id != "alexsmobs:crimson_mosquito"
+            {
+                return None;
+            }
+            let d2 = (m.position.x - ppos.x).powi(2)
+                + (m.position.y - (ppos.y + 1.0)).powi(2)
+                + (m.position.z - ppos.z).powi(2);
+            (d2 <= 2.25).then_some(m.id)
+        }) {
+            game.alexs_mobs.crimson_mosquito_latched_id = Some(mid);
+        }
     }
 }

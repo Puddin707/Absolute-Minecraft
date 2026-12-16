@@ -192,11 +192,14 @@ impl Game<'_> {
                 let slot = (key as u32).wrapping_sub(KeyCode::Digit1 as u32) as usize;
                 self.close_emote_wheel(Some(slot));
             }
-            // Archie's Dinosaurs active armor set ability keybind (`ec_ad.armor`, default `R`).
+            // Dawn Era `TDEKeybinds.keyOpenMenu` (default `R` when riding a dinosaur),
+            // else Archie's Dinosaurs active armor set ability keybind (`ec_ad.armor`, default `R`).
             KeyCode::KeyR if self.screen == Screen::Playing => {
-                self.on_ec_ad_armor_key_pressed();
+                if !self.open_dawnera_mount_menu_key() {
+                    self.on_ec_ad_armor_key_pressed();
+                }
             }
-            // key.quickActions / Archie's Dinosaurs mounted primary attack (`ec_ad.mount_primary_attack`, default `G`).
+            // key.quickActions / mounted ability (`ec_ad.mount_primary_attack`, `ACKeybindRegistry`, Dawn Era `roar`, default `G`).
             KeyCode::KeyG if self.screen == Screen::Playing => {
                 let raw_name = horizon_client::keybinds::key_name(raw);
                 let mount_key = self.settings.keys.get("ec_ad.mount_primary_attack");
@@ -209,15 +212,21 @@ impl Game<'_> {
                 });
                 if mount_matches && self.is_riding_ec_ad_mount() {
                     self.trigger_ec_ad_mount_attack(false);
+                } else if self.is_riding_dawnera_mount() {
+                    let _ = self.on_dawnera_mount_input("roar");
                 } else if self.try_alexscaves_special_ability_key() {
                     // `ACKeybindRegistry.KEY_SPECIAL_ABILITY` (`KeyG`): mount / Darkness Cloak ability
                 } else if quick_matches && self.has_quick_actions() {
                     self.open_quick_actions();
                 }
             }
-            // Archie's Dinosaurs mounted special attack (`ec_ad.mount_special_attack`, default `V`).
-            KeyCode::KeyV if self.screen == Screen::Playing && self.is_riding_ec_ad_mount() => {
-                self.trigger_ec_ad_mount_attack(true);
+            // Mounted special attack (`ec_ad.mount_special_attack` / Dawn Era `attack_ground`, default `V`).
+            KeyCode::KeyV if self.screen == Screen::Playing => {
+                if self.is_riding_ec_ad_mount() {
+                    self.trigger_ec_ad_mount_attack(true);
+                } else if self.is_riding_dawnera_mount() {
+                    let _ = self.on_dawnera_mount_input("attack_ground");
+                }
             }
             KeyCode::Slash if self.screen == Screen::Playing => self.open_chat_method("/"),
             // key.toggleGui is a KeyMapping: it clicks only with no screen open.

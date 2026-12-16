@@ -9680,6 +9680,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
+        // `RenderWarpedMosco.WarpedMoscoGlowLayer`
         "alexsmobs:warped_mosco" => push(
             &mut out,
             "alexsmobs:warped_mosco#main",
@@ -9689,6 +9690,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             true,
             0xFFFF_FFFF,
         ),
+        // `RenderSunbird.LayerScorch`
         "alexsmobs:sunbird" => push(
             &mut out,
             "alexsmobs:sunbird#main",
@@ -9698,6 +9700,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             true,
             0xFFFF_FFFF,
         ),
+        // `RenderSpectre.SpectreMembraneLayer`
         "alexsmobs:spectre" => push(
             &mut out,
             "alexsmobs:spectre#main",
@@ -9707,6 +9710,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             true,
             0xCCFF_FFFF,
         ),
+        // `RenderSkreecher.LayerScorch`
         "alexsmobs:skreecher" => push(
             &mut out,
             "alexsmobs:skreecher#main",
@@ -9716,6 +9720,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             true,
             0xFFFF_FFFF,
         ),
+        // `RenderCosmaw.LayerHeldItem` + glow
         "alexsmobs:cosmaw" => push(
             &mut out,
             "alexsmobs:cosmaw#main",
@@ -9725,6 +9730,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             true,
             0xFFFF_FFFF,
         ),
+        // `RenderLaviathan.LayerOverlays`
         "alexsmobs:laviathan" => push(
             &mut out,
             "alexsmobs:laviathan#main",
@@ -9750,6 +9756,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
+        // `RenderFarseer.LayerOverlay`
         "alexsmobs:farseer" => push(
             &mut out,
             "alexsmobs:farseer#main",
@@ -9786,6 +9793,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             true,
             0xFFFF_FFFF,
         ),
+        // `RenderDropBear.EyeLayer`
         "alexsmobs:dropbear" => push(
             &mut out,
             "alexsmobs:dropbear#main",
@@ -9829,6 +9837,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
+        // `RenderMimicOctopus.OverlayLayer`
         "alexsmobs:mimic_octopus" => {
             push(
                 &mut out,
@@ -9849,6 +9858,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
+        // `RenderCombJelly.RainbowLayer`
         "alexsmobs:comb_jelly" => {
             let rgb = crate::mobs::render::jeb_wool_rgb(m.age as f32);
             let col = 0xB800_0000 | (crate::mobs::render::abgr(rgb) & 0x00FF_FFFF);
@@ -9873,6 +9883,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
+        // `RenderKomodoDragon.LayerSaddle`
         "alexsmobs:komodo_dragon" if m.extra.saddled() => {
             push(
                 &mut out,
@@ -9882,6 +9893,66 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 false,
                 false,
                 0xFFFF_FFFF,
+            );
+        }
+        // `RenderBananaSlug.LayerSlime`
+        "alexsmobs:banana_slug" => {
+            push(
+                &mut out,
+                "alexsmobs:banana_slug#main",
+                "alexsmobs:entity/banana_slug/banana_slug_0",
+                false,
+                false,
+                true,
+                0x55FF_FFFF,
+            );
+        }
+        // `RenderBlueJay.LayerShiny`
+        "alexsmobs:blue_jay" if m.extra.flag || m.extra.ints[0] > 0 => {
+            push(
+                &mut out,
+                "alexsmobs:blue_jay#main",
+                "alexsmobs:entity/blue_jay_shiny",
+                true,
+                false,
+                true,
+                0xCCFF_FFFF,
+            );
+        }
+        // `RenderSeal.SealTearsLayer`
+        "alexsmobs:seal" if m.extra.flag => {
+            push(
+                &mut out,
+                "alexsmobs:seal#main",
+                "alexsmobs:entity/seal/seal_arctic_0",
+                false,
+                false,
+                true,
+                0x55AA_DDFF,
+            );
+        }
+        // `RenderStraddler.StradpoleLayer`
+        "alexsmobs:straddler" if m.extra.ints[0] > 0 => {
+            push(
+                &mut out,
+                "alexsmobs:straddler#main",
+                "alexsmobs:entity/straddler",
+                true,
+                false,
+                true,
+                0x44FF_8844,
+            );
+        }
+        // `RenderToucan.LayerGlint` / `LayerHeldItem`
+        "alexsmobs:toucan" if m.extra.flag => {
+            push(
+                &mut out,
+                "alexsmobs:toucan#main",
+                "alexsmobs:entity/toucan/toucan_0",
+                true,
+                false,
+                true,
+                0x55FF_DD88,
             );
         }
         "alexsmobs:tusklin" => {
@@ -9930,6 +10001,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
+        // `RenderBison.LayerSnow`
         "alexsmobs:bison" if m.extra.variant == 1 => {
             let tex = if m.is_baby() {
                 "alexsmobs:entity/bison_baby_snowy"
@@ -9946,6 +10018,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
+        // `RenderMoose.LayerSnow`
         "alexsmobs:moose" if m.extra.variant == 1 => {
             let tex = if m.extra.flag2 {
                 "alexsmobs:entity/moose_snowy"
@@ -9962,7 +10035,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
-        // `AlligatorSnappingTurtleMossLayer`
+        // `RenderAlligatorSnappingTurtle.AlligatorSnappingTurtleMossLayer`
         "alexsmobs:alligator_snapping_turtle" if m.extra.ints[0] > 0 || m.extra.variant > 0 => {
             push(
                 &mut out,
@@ -9974,7 +10047,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
-        // `RenderFrilledShark.TeethLayer`
+        // `RenderFrilledShark.TeethLayer` + depressurized skin
         "alexsmobs:frilled_shark" => {
             push(
                 &mut out,
@@ -9985,18 +10058,109 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 false,
                 0xFFFF_FFFF,
             );
+            if !m.fluids.in_water {
+                push(
+                    &mut out,
+                    "alexsmobs:frilled_shark#main",
+                    "alexsmobs:entity/frilled_shark_depressurized",
+                    false,
+                    false,
+                    false,
+                    0xFFFF_FFFF,
+                );
+            }
         }
-        // `RenderMungus.MungusSackLayer`
-        "alexsmobs:mungus" if m.extra.flag2 => {
+        // `RenderGiantSquid.LayerDepressurization`
+        "alexsmobs:giant_squid" if !m.fluids.in_water => {
             push(
                 &mut out,
-                "alexsmobs:mungus#main",
-                "alexsmobs:entity/mungus_beam_overlay",
+                "alexsmobs:giant_squid#main",
+                "alexsmobs:entity/giant_squid_depressurized",
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+        }
+        // `RenderBunfungus.LayerHeldItem` + sleeping overlay
+        "alexsmobs:bunfungus" if m.extra.sitting => {
+            push(
+                &mut out,
+                "alexsmobs:bunfungus#main",
+                "alexsmobs:entity/bunfungus_sleeping",
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+        }
+        // `RenderPlatypus.FedoraLayer`
+        "alexsmobs:platypus"
+            if m.extra.flag
+                || m.custom_name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("perry")) =>
+        {
+            push(
+                &mut out,
+                "alexsmobs:platypus#main",
+                "alexsmobs:entity/platypus_fedora",
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+        }
+        // `RenderRhinoceros.PotionLayer`
+        "alexsmobs:rhinoceros" if m.extra.ints[1] > 0 || m.extra.flag => {
+            push(
+                &mut out,
+                "alexsmobs:rhinoceros#main",
+                "alexsmobs:entity/rhinoceros_potion",
                 true,
-                true,
+                false,
                 true,
                 0xCCFF_FFFF,
             );
+        }
+        // `RenderSeagull.LayerHeldItem` + Wingull variant
+        "alexsmobs:seagull"
+            if m.custom_name
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case("wingull")) =>
+        {
+            push(
+                &mut out,
+                "alexsmobs:seagull#main",
+                "alexsmobs:entity/seagull_wingull",
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+        }
+        // `RenderMungus.MungusSackLayer` + `MungusMushroomLayer`
+        "alexsmobs:mungus" => {
+            push(
+                &mut out,
+                "alexsmobs:mungus#main",
+                "alexsmobs:entity/mungus_sack",
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+            if m.extra.flag2 {
+                push(
+                    &mut out,
+                    "alexsmobs:mungus#main",
+                    "alexsmobs:entity/mungus_beam_overlay",
+                    true,
+                    true,
+                    true,
+                    0xCCFF_FFFF,
+                );
+            }
         }
         // `RenderTerrapin.TurtleOverlayLayer`
         "alexsmobs:terrapin" => {
@@ -10033,6 +10197,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
+        // `RenderCrocodile.CrownLayer`
         "alexsmobs:crocodile" if m.extra.tame => {
             push(
                 &mut out,

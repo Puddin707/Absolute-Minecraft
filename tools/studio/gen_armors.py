@@ -933,6 +933,18 @@ def audit_armors(ns: str) -> dict[str, Any]:
         reg_blocks[iid] = rtxt[start : pos + 1]
 
     expected_ids = {it["item"] for it in expected}
+    # Validate real Java Citadel rolling-shell model `ModelRockyChestplateRolling.java` (3 passes, 7 cubes, 64x64)
+    if ns == "alexsmobs" and "alexsmobs:rocky_chestplate_rolling" in reg_blocks:
+        expected_ids.add("alexsmobs:rocky_chestplate_rolling")
+        rblk = reg_blocks["alexsmobs:rocky_chestplate_rolling"]
+        got_p = len(re.findall(r"\barmor_pass\s*\(", rblk))
+        got_b = len(re.findall(r"\bCurioBox\s*\{", rblk))
+        if got_p != 3:
+            issues.append(f"alexsmobs:rocky_chestplate_rolling: pass count {got_p} != Java 3 (ModelRockyChestplateRolling)")
+        if got_b != 7:
+            issues.append(f"alexsmobs:rocky_chestplate_rolling: cube count {got_b} != Java 7 (ModelRockyChestplateRolling)")
+        if '"alexsmobs:armor/rocky_chestplate"' not in rblk:
+            issues.append("alexsmobs:rocky_chestplate_rolling: missing texture `alexsmobs:armor/rocky_chestplate`")
     extra = sorted(set(reg_blocks) - expected_ids)
     for ex in extra:
         issues.append(f"extra non-Java armor wearable `{ex}`")

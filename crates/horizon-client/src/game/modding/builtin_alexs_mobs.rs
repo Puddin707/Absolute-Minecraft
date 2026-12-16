@@ -150,6 +150,17 @@ pub(crate) struct AlexsMobsState {
     fleet_footed_coyote: i32,
     fleet_footed_speed_active: bool,
     pub(crate) transmutation_table_pos: Option<[i32; 3]>,
+    /// `RockyChestplateUtil`: active armadillo-roll countdown (`MAX_ROLL_TICKS = 30`) & start tick.
+    pub(crate) rocky_rolling_ticks: i32,
+    pub(crate) rocky_roll_timestamp: i64,
+    /// `MessageMosquitoMountPlayer` / `MessageMosquitoDismount`: Crimson Mosquito latched onto player.
+    pub(crate) crimson_mosquito_latched_id: Option<u32>,
+    /// `MessageSetPupfishChunkOnClient`: Devil's Hole Pupfish home chunk coordinates.
+    pub(crate) pupfish_chunk: Option<(i32, i32)>,
+    /// `CommonConfig` & `BiomeConfig` (`ConfigHolder`) runtime parameters.
+    pub(crate) common_config: systems::CommonConfig,
+    #[allow(dead_code)]
+    pub(crate) biome_config: systems::BiomeConfig,
 }
 
 #[derive(Clone)]
