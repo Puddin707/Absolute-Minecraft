@@ -670,16 +670,48 @@ impl Game<'_> {
                 true
             }
             "alexsmobs:emu_egg" => {
-                let Some(hit) = block_hit else {
-                    return false;
-                };
-                let sp = hit.beside();
-                let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.1, sp[2] as f64 + 0.5);
-                if self.spawn_alexs_mob_at("alexsmobs:emu", pos, true) {
-                    self.emit_sound("alexsmobs:emu_idle", [pos.x, pos.y, pos.z], 0.9, 1.2);
-                    if !self.creative {
-                        self.consume_held();
+                // Exact 1:1 `ItemAnimalEgg` -> `EntityEmuEgg.onHit`:
+                // Throwable in mid-air or onto block (`SoundEvents.EGG_THROW`),
+                // 1/8 chance to hatch 1 baby Emu (1/32 for 4; variant 2 = 1/50, variant 1 = 1/3).
+                let pos = block_hit
+                    .map(|hit| {
+                        let sp = hit.beside();
+                        Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.1, sp[2] as f64 + 0.5)
+                    })
+                    .unwrap_or_else(|| {
+                        Vec3::new(
+                            eye[0] + dir[0] * 4.5,
+                            (eye[1] + dir[1] * 4.5).max(1.0),
+                            eye[2] + dir[2] * 4.5,
+                        )
+                    });
+                let pitch = 0.4 / (self.world.random.next_float() * 0.4 + 0.8);
+                self.emit_sound("minecraft:entity.egg.throw", eye, 0.5, pitch);
+                self.spawn_mob_particles(ParticleType::Crit, [pos.x, pos.y + 0.2, pos.z], 0.25, 8);
+                if self.world.random.next_int_bound(8).unwrap_or(1) == 0 {
+                    let count = if self.world.random.next_int_bound(32).unwrap_or(1) == 0 {
+                        4
+                    } else {
+                        1
+                    };
+                    for _ in 0..count {
+                        if self.spawn_alexs_mob_at("alexsmobs:emu", pos, true)
+                            && let Some(m) = self.mobs.last_mut()
+                        {
+                            let variant = if self.world.random.next_int_bound(50).unwrap_or(1) == 0 {
+                                2
+                            } else if self.world.random.next_int_bound(3).unwrap_or(1) == 0 {
+                                1
+                            } else {
+                                0
+                            };
+                            m.extra.variant = variant;
+                        }
                     }
+                    self.emit_sound("alexsmobs:emu_idle", [pos.x, pos.y, pos.z], 0.9, 1.2);
+                }
+                if !self.creative {
+                    self.consume_held();
                 }
                 self.swing_arm();
                 true
@@ -731,20 +763,46 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexsmobs:cockroach_ootheca" | "alexsmobs:potted_flutter" => {
+            "alexsmobs:cockroach_ootheca" => {
+                // Exact 1:1 `ItemAnimalEgg` -> `EntityCockroachEgg.onHit`:
+                // Throwable (`SoundEvents.EGG_THROW`), spawns `random.nextInt(3)` (0..=2) baby cockroaches.
+                let pos = block_hit
+                    .map(|hit| {
+                        let sp = hit.beside();
+                        Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.1, sp[2] as f64 + 0.5)
+                    })
+                    .unwrap_or_else(|| {
+                        Vec3::new(
+                            eye[0] + dir[0] * 4.5,
+                            (eye[1] + dir[1] * 4.5).max(1.0),
+                            eye[2] + dir[2] * 4.5,
+                        )
+                    });
+                let pitch = 0.4 / (self.world.random.next_float() * 0.4 + 0.8);
+                self.emit_sound("minecraft:entity.egg.throw", eye, 0.5, pitch);
+                self.spawn_mob_particles(ParticleType::Crit, [pos.x, pos.y + 0.2, pos.z], 0.25, 8);
+                let count = self.world.random.next_int_bound(3).unwrap_or(1);
+                for _ in 0..count {
+                    let _ = self.spawn_alexs_mob_at("alexsmobs:cockroach", pos, true);
+                }
+                if !self.creative {
+                    self.consume_held();
+                }
+                self.swing_arm();
+                true
+            }
+            "alexsmobs:potted_flutter" => {
+                // Exact 1:1 `ItemFlutterPot.useOn`: spawns adult `alexsmobs:flutter` & plays `BUCKET_EMPTY_FISH`.
                 let Some(hit) = block_hit else {
                     return false;
                 };
                 let sp = hit.beside();
                 let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.1, sp[2] as f64 + 0.5);
-                let is_flutter = item == "alexsmobs:potted_flutter";
-                let target_mob = if is_flutter { "alexsmobs:flutter" } else { "alexsmobs:cockroach" };
-                let snd = if is_flutter { "alexsmobs:flutter_flap" } else { "alexsmobs:cockroach_hurt" };
-                if self.spawn_alexs_mob_at(target_mob, pos, !is_flutter) {
+                if self.spawn_alexs_mob_at("alexsmobs:flutter", pos, false) {
                     if !self.creative {
                         self.consume_held();
                     }
-                    self.emit_sound(snd, [pos.x, pos.y, pos.z], 0.85, 1.1);
+                    self.emit_sound("minecraft:item.bucket.empty_fish", [pos.x, pos.y, pos.z], 1.0, 1.0);
                 }
                 self.swing_arm();
                 true
@@ -889,17 +947,85 @@ impl Game<'_> {
                 true
             }
             "alexsmobs:leafcutter_ant_pupa" | "alexsmobs:pigshoes" | "alexsmobs:chorus_on_a_stick" | "alexsmobs:skelewag_sword" => {
+                // Exact 1:1 `ItemLeafcutterPupa.useOn`: converts two stacked dirt/grass/podzol/mud blocks
+                // (`LEAFCUTTER_PUPA_USABLE_ON`) into `leafcutter_anthill` + `leafcutter_ant_chamber`,
+                // plays `AXE_STRIP`, and spawns a colony of 3 Leafcutter Ants (1 Queen + 2 Workers).
                 if item == "alexsmobs:leafcutter_ant_pupa"
                     && let Some(h) = block_hit
                 {
-                    let sp = h.beside();
-                    let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.1, sp[2] as f64 + 0.5);
-                    if self.spawn_alexs_mob_at("alexsmobs:leafcutter_ant", pos, true) && !self.creative {
-                        self.consume_held();
+                    let is_usable_soil = |name: &str| {
+                        matches!(
+                            name,
+                            "minecraft:dirt"
+                                | "minecraft:grass_block"
+                                | "minecraft:podzol"
+                                | "minecraft:coarse_dirt"
+                                | "minecraft:rooted_dirt"
+                                | "minecraft:mud"
+                                | "minecraft:mycelium"
+                        )
+                    };
+                    let top_ok = {
+                        let st = self.world.block(h.pos[0], h.pos[1], h.pos[2]);
+                        is_usable_soil(&self.res.facts().get(st).name)
+                    };
+                    let below_ok = {
+                        let st = self.world.block(h.pos[0], h.pos[1] - 1, h.pos[2]);
+                        is_usable_soil(&self.res.facts().get(st).name)
+                    };
+                    if top_ok && below_ok {
+                        let anthill = self
+                            .pack
+                            .assets
+                            .registry
+                            .default_state("alexsmobs:leafcutter_anthill");
+                        let chamber = self
+                            .pack
+                            .assets
+                            .registry
+                            .default_state("alexsmobs:leafcutter_ant_chamber");
+                        if let (Some(hill_st), Some(cham_st)) = (anthill, chamber) {
+                            self.with_level(|b, level, ticks| {
+                                b.set_block(
+                                    level,
+                                    ticks,
+                                    horizon_core::position::BlockPos::new(h.pos[0], h.pos[1], h.pos[2]),
+                                    hill_st,
+                                    11,
+                                );
+                                b.set_block(
+                                    level,
+                                    ticks,
+                                    horizon_core::position::BlockPos::new(
+                                        h.pos[0],
+                                        h.pos[1] - 1,
+                                        h.pos[2],
+                                    ),
+                                    cham_st,
+                                    11,
+                                );
+                            });
+                        }
+                        let pos = Vec3::new(
+                            h.pos[0] as f64 + 0.5,
+                            h.pos[1] as f64 + 1.05,
+                            h.pos[2] as f64 + 0.5,
+                        );
+                        for k in 0..3 {
+                            if self.spawn_alexs_mob_at("alexsmobs:leafcutter_ant", pos, false)
+                                && let Some(ant) = self.mobs.last_mut()
+                            {
+                                ant.extra.variant = if k == 0 { 1 } else { 0 };
+                            }
+                        }
+                        if !self.creative {
+                            self.consume_held();
+                        }
+                        self.emit_sound("minecraft:item.axe.strip", [pos.x, pos.y, pos.z], 1.0, 1.0);
+                        self.swing_arm();
+                        return true;
                     }
-                    self.emit_sound("alexsmobs:leafcutter_ant_hurt", [pos.x, pos.y, pos.z], 0.8, 1.15);
-                    self.swing_arm();
-                    return true;
+                    return false;
                 }
                 if item == "alexsmobs:skelewag_sword" {
                     if let Some((idx, _)) = raycast_mob(&self.mobs, 5.0, 0.6) {

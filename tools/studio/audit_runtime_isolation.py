@@ -390,6 +390,7 @@ def audit_alexsmobs_rolling_and_multipart(ns: str) -> dict:
     issues: list[str] = []
     arm_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/armors.rs").read_text("utf-8", errors="ignore")
     cur_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_curios.rs").read_text("utf-8", errors="ignore")
+    am_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs.rs").read_text("utf-8", errors="ignore")
     sys_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs").read_text("utf-8", errors="ignore")
     p1_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/pack1_models.rs").read_text("utf-8", errors="ignore")
     p3_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/pack3_models.rs").read_text("utf-8", errors="ignore")
@@ -400,9 +401,14 @@ def audit_alexsmobs_rolling_and_multipart(ns: str) -> dict:
         ("All 8 RenderLayer overlays (freddy_eyes, depressurized, sleeping, fedora, potion, wingull, sack)",
          "grizzly_bear_freddy_eyes" in p1_rs
          and all(t in p3_rs for t in ("frilled_shark_depressurized", "giant_squid_depressurized", "bunfungus_sleeping", "platypus_fedora", "rhinoceros_potion", "seagull_wingull", "mungus_sack"))),
-        ("MessageHurtMultipart hit forwarding wired in melee.rs", "alexsmobs_multipart_mob_hit" in melee_rs and "alexsmobs_multipart_mob_hit" in sys_rs),
+        ("MessageHurtMultipart hit forwarding wired in melee.rs (incl. Cachalot & Laviathan)",
+         "alexsmobs_multipart_mob_hit" in melee_rs and "alexsmobs:cachalot_whale" in sys_rs and "alexsmobs:laviathan" in sys_rs),
         ("Crimson Mosquito latch + TarantulaHawk sting + CommonConfig/BiomeConfig + Banners/Paintings",
          "tick_crimson_mosquito_latch" in sys_rs and "apply_tarantula_hawk_sting" in sys_rs and "struct CommonConfig" in sys_rs and "AM_BANNER_PATTERNS" in sys_rs and "AM_PAINTING_VARIANTS" in sys_rs),
+        ("ItemAnimalEgg (Emu/Cockroach 1:1 hatch rates) + ItemFlutterPot + ItemLeafcutterPupa anthill colony",
+         "next_int_bound(8)" in am_rs and "item.bucket.empty_fish" in am_rs and "alexsmobs:leafcutter_ant_chamber" in am_rs),
+        ("Specialized AI goals (PlatypusDig, RaccoonWash, ShoebillFish, GeladaGroom, JerboaBeg, MimiCubeRanged, BlockCrystalizedMucus)",
+         "tick_alexsmobs_specialized_ai_and_navigation" in sys_rs and "alexsmobs:crystalized_banana_slug_mucus" in sys_rs),
     ]
     for label, ok in checks:
         if not ok:

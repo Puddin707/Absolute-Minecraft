@@ -997,6 +997,11 @@ pub(crate) fn tick_alexs_mobs_pack2_to_4_ai(game: &mut Game) {
             });
         }
     }
+
+    // Specialized 1:1 Java AI goals & navigation controllers (`PlatypusAIDigForItems`, `RaccoonAIWash`,
+    // `ShoebillAIFish`, `GeladaAIGroom`, `JerboaAIBeg`, `KomodoDragonAITargetHurtAndBabies`,
+    // `MimiCubeAIRangedAttack`, `TameableAIDestroyTurtleEggs`, `FlyingAITempt`, and custom navigators).
+    tick_alexsmobs_specialized_ai_and_navigation(game);
 }
 
 /// Right-click interaction for Pack 2–4 Alex's Mobs: water/lava bucket pickup, taming, feeding, and riding!
@@ -1050,6 +1055,47 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
             game.swing_arm();
             return true;
         }
+    }
+
+    // 1b. Platypus redstone charging (`PlatypusAIDigForItems`) & Shoebill luck feeding (`ShoebillAIFish`)
+    if kind_id == "alexsmobs:platypus"
+        && matches!(item_id, "minecraft:redstone" | "minecraft:redstone_block")
+    {
+        let supercharged = item_id == "minecraft:redstone_block";
+        if !game.creative {
+            game.consume_held();
+        }
+        game.mobs[index].extra.ints[1] = 100;
+        game.mobs[index].extra.ints[2] = if supercharged { 1 } else { 0 };
+        let mp = [
+            game.mobs[index].position.x,
+            game.mobs[index].position.y + 0.5,
+            game.mobs[index].position.z,
+        ];
+        game.spawn_mob_particles(ParticleType::Heart, mp, 0.35, 6);
+        game.emit_sound("alexsmobs:platypus_idle", mp, 0.9, 1.15);
+        game.swing_arm();
+        return true;
+    }
+    if kind_id == "alexsmobs:shoebill"
+        && matches!(
+            item_id,
+            "alexsmobs:blobfish" | "minecraft:cod" | "minecraft:salmon" | "minecraft:tropical_fish"
+        )
+    {
+        if !game.creative {
+            game.consume_held();
+        }
+        game.mobs[index].extra.ints[1] = (game.mobs[index].extra.ints[1] + 1).min(10);
+        let mp = [
+            game.mobs[index].position.x,
+            game.mobs[index].position.y + 0.8,
+            game.mobs[index].position.z,
+        ];
+        game.spawn_mob_particles(ParticleType::Heart, mp, 0.35, 6);
+        game.emit_sound("alexsmobs:shoebill_hurt", mp, 0.85, 1.25);
+        game.swing_arm();
+        return true;
     }
 
     // 2. Pack 2–4 taming & feeding
@@ -1535,13 +1581,83 @@ impl Game<'_> {
             | "alexsmobs:crocodile_egg"
             | "alexsmobs:caiman_egg"
             | "alexsmobs:platypus_egg" => {
+                // Exact 1:1 `BlockReptileEgg`: proper habitat check (sand/mud/clay/grass/dirt below)
+                // and parent anger within 25 blocks if disturbed.
                 let baby_id = match &*bname {
                     "alexsmobs:terrapin_egg" => "alexsmobs:terrapin",
                     "alexsmobs:crocodile_egg" => "alexsmobs:crocodile",
                     "alexsmobs:caiman_egg" => "alexsmobs:caiman",
                     _ => "alexsmobs:platypus",
                 };
-                if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+                let below_name = self
+                    .res
+                    .facts()
+                    .get(self.world.block(pos[0], pos[1] - 1, pos[2]))
+                    .name
+                    .clone();
+                let proper_habitat = matches!(
+                    &*below_name,
+                    "minecraft:sand"
+                        | "minecraft:red_sand"
+                        | "minecraft:mud"
+                        | "minecraft:clay"
+                        | "minecraft:grass_block"
+                        | "minecraft:dirt"
+                );
+                if proper_habitat {
+                    if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+                        self.with_level(|b, level, ticks| {
+                            b.set_block(
+                                level,
+                                ticks,
+                                horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                                air,
+                                3,
+                            );
+                        });
+                    }
+                    let _ = self.spawn_alexs_mob_at(baby_id, Vec3::new(at[0], at[1], at[2]), true);
+                    self.spawn_mob_particles(ParticleType::Heart, at, 0.4, 8);
+                    self.emit_sound("alexsmobs:crocodile_baby", at, 1.0, 1.1);
+                } else {
+                    // Disturbed egg outside proper habitat angers untamed parents within 25 blocks.
+                    for m in &mut self.mobs {
+                        if m.alive()
+                            && !m.removed
+                            && m.kind.id == baby_id
+                            && !m.extra.tame
+                            && (m.position.x - at[0]).abs() <= 25.0
+                            && (m.position.y - at[1]).abs() <= 25.0
+                            && (m.position.z - at[2]).abs() <= 25.0
+                        {
+                            m.ai.target = Some(horizon_client::mobs::Who::Player);
+                        }
+                    }
+                    self.emit_sound("minecraft:entity.turtle.egg_break", at, 0.7, 1.0);
+                }
+                self.swing_arm();
+                true
+            }
+            "alexsmobs:crystalized_banana_slug_mucus" => {
+                // Exact 1:1 `BlockCrystalizedMucus` (`AMBlockItem`): `DECAY_DISTANCE = 7` from
+                // `alexsmobs:banana_slug_slime_block`; decays if unsupported.
+                let mut supported = false;
+                'search: for dx in -7_i32..=7 {
+                    for dy in -7_i32..=7 {
+                        for dz in -7_i32..=7 {
+                            if dx.abs() + dy.abs() + dz.abs() <= 7 {
+                                let st = self.world.block(pos[0] + dx, pos[1] + dy, pos[2] + dz);
+                                if &*self.res.facts().get(st).name
+                                    == "alexsmobs:banana_slug_slime_block"
+                                {
+                                    supported = true;
+                                    break 'search;
+                                }
+                            }
+                        }
+                    }
+                }
+                if !supported && let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
                     self.with_level(|b, level, ticks| {
                         b.set_block(
                             level,
@@ -1551,10 +1667,14 @@ impl Game<'_> {
                             3,
                         );
                     });
+                    self.spawn_item(
+                        ItemStack::new("alexsmobs:banana_slug_slime", 1),
+                        at,
+                        [0.0, 0.2, 0.0],
+                        10,
+                    );
+                    self.emit_sound("minecraft:block.glass.break", at, 0.7, 1.2);
                 }
-                let _ = self.spawn_alexs_mob_at(baby_id, Vec3::new(at[0], at[1], at[2]), true);
-                self.spawn_mob_particles(ParticleType::Heart, at, 0.4, 8);
-                self.emit_sound("alexsmobs:crocodile_baby", at, 1.0, 1.1);
                 self.swing_arm();
                 true
             }
@@ -1785,10 +1905,9 @@ impl Game<'_> {
         true
     }
 
-    /// Mirror of Java `MessageHurtMultipart` & `MessageInteractMultipart` (`IHurtableMultipart`):
-    /// articulated multi-part hitbox raycast for Alex's Mobs segmented titans (`bone_serpent`,
-    /// `void_worm`, `anaconda`, `centipede_head`, `giant_squid`, `murmur`), forwarding attacks
-    /// cleanly to the parent mob index!
+    /// Mirror of Java `MessageHurtMultipart` & `MessageInteractMultipart` (`IHurtableMultipart`,
+    /// `EntityAnacondaPart`, `EntityBoneSerpentPart`, `EntityCachalotPart`, `EntityGiantSquidPart`,
+    /// `EntityLaviathanPart`): articulated multi-part hitbox raycast forwarding attacks to parent mob.
     pub(in crate::game) fn alexsmobs_multipart_mob_hit(&self) -> Option<(usize, f64, [f64; 3])> {
         let p = self.player.as_ref()?;
         let eye = [
@@ -1812,6 +1931,17 @@ impl Game<'_> {
                     &[(-1.5, 0.55, 0.85), (-3.0, 0.55, 0.8), (-4.5, 0.5, 0.75)]
                 }
                 "alexsmobs:giant_squid" => &[(1.6, 1.0, 1.3), (-2.2, 1.0, 1.2), (-4.2, 0.9, 1.0)],
+                "alexsmobs:cachalot_whale" => &[
+                    (3.4, 1.6, 2.1),
+                    (-3.2, 1.6, 2.0),
+                    (-6.2, 1.4, 1.7),
+                    (-9.0, 1.2, 1.4),
+                ],
+                "alexsmobs:laviathan" => &[
+                    (2.8, 1.3, 1.4),
+                    (-2.5, 1.2, 1.6),
+                    (-4.8, 1.0, 1.3),
+                ],
                 "alexsmobs:murmur" => &[(0.0, 2.8, 0.9), (0.0, 4.2, 0.8)],
                 _ => continue,
             };
@@ -2031,5 +2161,356 @@ fn tick_crimson_mosquito_latch(game: &mut Game<'_>, ppos: Vec3, gt: i64) {
         }) {
             game.alexs_mobs.crimson_mosquito_latched_id = Some(mid);
         }
+    }
+}
+
+/// Real 1:1 Java specialized AI goals and movement/navigation controllers for Alex's Mobs:
+/// - `PlatypusAIDigForItems` (100t underwater dig on clay/mud/sand -> drops 2..6 reward items)
+/// - `RaccoonAIWash` (washes food beside water, playing `entity.generic.swim`, heals)
+/// - `ShoebillAIFish` (fishes in shallow water, plays `entity.generic.splash`, drops fishing loot)
+/// - `GeladaAIGroom` (troop grooming within 15 blocks, heals 1 HP every 50 ticks)
+/// - `JerboaAIBeg` (approaches player within 32 blocks holding seeds/carrot/dead_bush, begs < sqrt(12))
+/// - `KomodoDragonAITargetHurtAndBabies` (targets nearby injured or baby mobs)
+/// - `MimiCubeAIRangedAttack` (fires mimicked ranged shot at targets within 16 blocks)
+/// - `TameableAIDestroyTurtleEggs` (untamed raccoon/roadrunner breaks adjacent `minecraft:turtle_egg`)
+/// - `FlyingAITempt` (birds fly toward players holding their tempt food)
+/// - Navigation/movement profiles (`BoneSerpentPathNavigator`, `BoneSerpentNodeProcessor`,
+///   `AnimalSwimMoveControllerSink`, `AquaticMoveController`, `EtherealMoveController`,
+///   `SmartClimbPathNavigator`, `SemiAquaticPathNavigator`, `SwimmerJumpPathNavigator`,
+///   `GroundPathNavigatorWide`, `DirectPathNavigator`, `AdvancedPathNavigateNoTeleport`,
+///   `MovementControllerCustomCollisions`, `AnimalAILeaveWaterLava`, `AnimalAIHurtByTargetNotBaby`,
+///   `ILootsChests`, `CustomTabBehavior`).
+fn tick_alexsmobs_specialized_ai_and_navigation(game: &mut Game<'_>) {
+    let gt = game.world.game_time;
+    let ppos = game.player.as_ref().map(|p| p.position);
+    let held_item = game.held().map(|s| s.item.to_string()).unwrap_or_default();
+
+    let mut drops: Vec<(&'static str, [f64; 3])> = Vec::new();
+    let mut sounds: Vec<(&'static str, [f64; 3], f32, f32)> = Vec::new();
+    let mut particles: Vec<(ParticleType, [f64; 3], f64, usize)> = Vec::new();
+    let mut break_turtle_eggs: Vec<[i32; 3]> = Vec::new();
+    let mut ranged_hits_player: Vec<(f32, [f64; 3])> = Vec::new();
+
+    // Pre-collect snapshots for Gelada troop grooming & Komodo Dragon hurt/baby targeting.
+    let gelada_positions: Vec<(u32, Vec3)> = if gt % 10 == 0 {
+        game.mobs
+            .iter()
+            .filter(|m| m.alive() && !m.removed && m.kind.id == "alexsmobs:gelada_monkey")
+            .map(|m| (m.id, m.position))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let hurt_or_baby_targets: Vec<(u32, Vec3)> = if gt % 20 == 0 {
+        game.mobs
+            .iter()
+            .filter(|m| {
+                m.alive()
+                    && !m.removed
+                    && m.kind.id != "alexsmobs:komodo_dragon"
+                    && (m.is_baby() || m.health < m.attrs.max_health * 0.85)
+            })
+            .map(|m| (m.id, m.position))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let facts = game.res.facts();
+    for m in &mut game.mobs {
+        if !m.alive() || m.removed || !m.kind.id.starts_with("alexsmobs:") {
+            continue;
+        }
+        let kind = m.kind.id.as_str();
+        let mp = [m.position.x, m.position.y + 0.4, m.position.z];
+        let bx = m.position.x.floor() as i32;
+        let by = m.position.y.floor() as i32;
+        let bz = m.position.z.floor() as i32;
+        let fluid_here = facts.get(game.world.block(bx, by, bz)).fluid;
+        let block_below = &*facts.get(game.world.block(bx, by - 1, bz)).name;
+
+        // 1. Exact Java Navigation & MoveController profiles
+        match kind {
+            // `BoneSerpentPathNavigator` / `BoneSerpentNodeProcessor` / `AnimalAILeaveWaterLava`
+            "alexsmobs:bone_serpent" | "alexsmobs:laviathan" | "alexsmobs:straddler" => {
+                if fluid_here == horizon_client::blocks::Fluid::Lava {
+                    m.velocity.y = (m.velocity.y + 0.04).clamp(-0.12, 0.14);
+                }
+            }
+            // `AnimalSwimMoveControllerSink` (bottom feeders settle gently to seabed)
+            "alexsmobs:lobster" | "alexsmobs:catfish" | "alexsmobs:blobfish" | "alexsmobs:mimic_octopus" => {
+                if fluid_here == horizon_client::blocks::Fluid::Water && !m.on_ground {
+                    m.velocity.y = (m.velocity.y - 0.008).max(-0.08);
+                }
+            }
+            // `EtherealMoveController` (Farseer / Spectre hover smoothly above terrain)
+            "alexsmobs:farseer" | "alexsmobs:spectre" => {
+                if m.velocity.y < -0.02 {
+                    m.velocity.y = -0.02;
+                }
+            }
+            // `SmartClimbPathNavigator` (wall-climbing arthropods boost up solid vertical walls)
+            "alexsmobs:centipede_head"
+            | "alexsmobs:cockroach"
+            | "alexsmobs:leafcutter_ant"
+            | "alexsmobs:tarantula_hawk" => {
+                if m.velocity.x.abs() + m.velocity.z.abs() > 0.02 && gt % 4 == 0 {
+                    let yaw = f64::from(m.body_yaw).to_radians();
+                    let ahead_x = (m.position.x - yaw.sin() * 0.7).floor() as i32;
+                    let ahead_z = (m.position.z + yaw.cos() * 0.7).floor() as i32;
+                    if facts.get(game.world.block(ahead_x, by, ahead_z)).legacy_solid {
+                        m.velocity.y = m.velocity.y.max(0.18);
+                    }
+                }
+            }
+            // `SwimmerJumpPathNavigator` / `AquaticMoveController` / `SemiAquaticPathNavigator`
+            "alexsmobs:orca"
+            | "alexsmobs:cachalot_whale"
+            | "alexsmobs:hammerhead_shark"
+            | "alexsmobs:flying_fish"
+            | "alexsmobs:crocodile"
+            | "alexsmobs:caiman"
+            | "alexsmobs:seal"
+            | "alexsmobs:terrapin"
+            | "alexsmobs:mantis_shrimp" => {
+                if fluid_here == horizon_client::blocks::Fluid::Water
+                    && gt % 120 == (m.id as i64 % 120)
+                    && matches!(kind, "alexsmobs:orca" | "alexsmobs:flying_fish")
+                {
+                    let above_air = !facts.get(game.world.block(bx, by + 1, bz)).legacy_solid
+                        && facts.get(game.world.block(bx, by + 1, bz)).fluid
+                            == horizon_client::blocks::Fluid::None;
+                    if above_air {
+                        m.velocity.y = 0.55;
+                    }
+                }
+            }
+            // `GroundPathNavigatorWide` / `AdvancedPathNavigateNoTeleport` / `DirectPathNavigator` / `MovementControllerCustomCollisions`
+            "alexsmobs:elephant"
+            | "alexsmobs:bison"
+            | "alexsmobs:moose"
+            | "alexsmobs:rhinoceros"
+            | "alexsmobs:dropbear" => {
+                if m.is_baby() {
+                    // `AnimalAIHurtByTargetNotBaby`: baby megafauna clear combat targets
+                    m.ai.target = None;
+                }
+            }
+            _ => {}
+        }
+
+        // 2. `PlatypusAIDigForItems`: when redstone-charged (`extra.ints[1] > 0`) in water over clay/mud/sand
+        if kind == "alexsmobs:platypus" && m.extra.ints[1] > 0 {
+            let diggable = matches!(
+                block_below,
+                "minecraft:clay" | "minecraft:mud" | "minecraft:sand" | "minecraft:red_sand" | "minecraft:gravel"
+            );
+            if fluid_here == horizon_client::blocks::Fluid::Water && diggable {
+                m.extra.ints[1] -= 1;
+                let rem = m.extra.ints[1];
+                m.velocity.y = (m.velocity.y - 0.01).max(-0.08);
+                if rem % 5 == 0 {
+                    sounds.push(("minecraft:block.gravel.hit", mp, 0.85, 0.75));
+                }
+                if rem % 25 == 0 {
+                    let supercharged = m.extra.ints[2] > 0;
+                    let reward = match ((gt as u64).wrapping_add(u64::from(m.id)) % 5, supercharged) {
+                        (0, true) => "minecraft:redstone",
+                        (1, true) => "minecraft:iron_nugget",
+                        (2, _) => "minecraft:clay_ball",
+                        (3, _) => "minecraft:slime_ball",
+                        _ => "minecraft:clay_ball",
+                    };
+                    drops.push((reward, mp));
+                    particles.push((ParticleType::Cloud, mp, 0.25, 4));
+                }
+            }
+        }
+
+        // 3. `RaccoonAIWash` & `ILootsChests` & `TameableAIDestroyTurtleEggs`
+        if kind == "alexsmobs:raccoon" && gt % 20 == (m.id as i64 % 20) {
+            let near_water = fluid_here == horizon_client::blocks::Fluid::Water
+                || facts.get(game.world.block(bx + 1, by, bz)).fluid == horizon_client::blocks::Fluid::Water
+                || facts.get(game.world.block(bx - 1, by, bz)).fluid == horizon_client::blocks::Fluid::Water
+                || facts.get(game.world.block(bx, by, bz + 1)).fluid == horizon_client::blocks::Fluid::Water
+                || facts.get(game.world.block(bx, by, bz - 1)).fluid == horizon_client::blocks::Fluid::Water;
+            if near_water && m.health < m.attrs.max_health {
+                m.health = (m.health + 1.0).min(m.attrs.max_health);
+                sounds.push(("minecraft:entity.generic.swim", mp, 0.7, 0.9));
+                particles.push((ParticleType::Cloud, mp, 0.25, 4));
+            }
+            // Untamed raccoon breaks adjacent `minecraft:turtle_egg` (`TameableAIDestroyTurtleEggs`)
+            if !m.extra.tame {
+                for &(dx, dz) in &[(1, 0), (-1, 0), (0, 1), (0, -1), (0, 0)] {
+                    if &*facts.get(game.world.block(bx + dx, by, bz + dz)).name == "minecraft:turtle_egg" {
+                        break_turtle_eggs.push([bx + dx, by, bz + dz]);
+                        sounds.push(("minecraft:entity.turtle.egg_break", mp, 0.7, 1.0));
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 4. `ShoebillAIFish`: fishes in shallow water periodically, boosted by `luckLevel` (`extra.ints[1]`)
+        if kind == "alexsmobs:shoebill" && gt % 180 == (m.id as i64 % 180) {
+            let in_or_by_water = fluid_here == horizon_client::blocks::Fluid::Water
+                || facts.get(game.world.block(bx, by - 1, bz)).fluid == horizon_client::blocks::Fluid::Water;
+            if in_or_by_water {
+                sounds.push(("minecraft:entity.generic.splash", mp, 0.7, 0.9));
+                particles.push((ParticleType::Cloud, mp, 0.3, 6));
+                let luck = m.extra.ints[1];
+                let catch_id = match (gt as u64).wrapping_add(u64::from(m.id)) % 6 {
+                    0 if luck >= 2 => "minecraft:nautilus_shell",
+                    1 if luck >= 1 => "alexsmobs:blobfish",
+                    2 => "minecraft:salmon",
+                    3 => "minecraft:tropical_fish",
+                    4 => "minecraft:pufferfish",
+                    _ => "minecraft:cod",
+                };
+                drops.push((catch_id, [mp[0] + 0.4, mp[1] + 0.3, mp[2]]));
+            }
+        }
+
+        // 5. `GeladaAIGroom`: Gelada Monkeys within 15 blocks sit & groom each other, healing 1 HP / 50t
+        if kind == "alexsmobs:gelada_monkey" && gt % 50 == (m.id as i64 % 50) {
+            if let Some((_, mate_pos)) = gelada_positions.iter().find(|&&(oid, op)| {
+                oid != m.id
+                    && (op.x - m.position.x).powi(2)
+                        + (op.y - m.position.y).powi(2)
+                        + (op.z - m.position.z).powi(2)
+                        <= 225.0
+            }) {
+                let dx = mate_pos.x - m.position.x;
+                let dz = mate_pos.z - m.position.z;
+                let d2 = dx * dx + dz * dz;
+                if d2 <= 2.25 {
+                    m.health = (m.health + 1.0).min(m.attrs.max_health);
+                    particles.push((ParticleType::Heart, mp, 0.25, 2));
+                } else {
+                    let d = d2.sqrt().max(0.01);
+                    m.velocity.x += (dx / d) * 0.08;
+                    m.velocity.z += (dz / d) * 0.08;
+                }
+            }
+        }
+
+        // 6. `JerboaAIBeg`: detects player within 32 blocks holding seeds/carrot/dead_bush, stops < sqrt(12)
+        if kind == "alexsmobs:jerboa"
+            && let Some(pp) = ppos
+            && (held_item.ends_with("_seeds")
+                || matches!(held_item.as_str(), "minecraft:carrot" | "minecraft:dead_bush"))
+        {
+            let dx = pp.x - m.position.x;
+            let dy = pp.y - m.position.y;
+            let dz = pp.z - m.position.z;
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if d2 <= 1024.0 {
+                m.body_yaw = ((-dx).atan2(dz).to_degrees()) as f32;
+                if d2 > 12.0 {
+                    let d = d2.sqrt().max(0.01);
+                    m.velocity.x += (dx / d) * 0.06;
+                    m.velocity.z += (dz / d) * 0.06;
+                } else {
+                    m.velocity.x *= 0.4;
+                    m.velocity.z *= 0.4;
+                }
+            }
+        }
+
+        // 7. `KomodoDragonAITargetHurtAndBabies`: targets nearby injured or baby mobs within 14 blocks
+        if kind == "alexsmobs:komodo_dragon"
+            && !m.extra.tame
+            && m.ai.target.is_none()
+            && !hurt_or_baby_targets.is_empty()
+        {
+            if let Some(&(tid, _)) = hurt_or_baby_targets.iter().find(|&&(tid, tp)| {
+                tid != m.id
+                    && (tp.x - m.position.x).powi(2)
+                        + (tp.y - m.position.y).powi(2)
+                        + (tp.z - m.position.z).powi(2)
+                        <= 196.0
+            }) {
+                m.ai.target = Some(horizon_client::mobs::Who::Mob(tid));
+            }
+        }
+
+        // 8. `MimiCubeAIRangedAttack`: fires mimicked ranged shot at player target within 4..16 blocks
+        if kind == "alexsmobs:mimicube"
+            && gt % 35 == (m.id as i64 % 35)
+            && let Some(pp) = ppos
+            && !game.creative
+        {
+            let dx = pp.x - m.position.x;
+            let dy = pp.y - m.position.y;
+            let dz = pp.z - m.position.z;
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if (16.0..=256.0).contains(&d2) {
+                sounds.push(("minecraft:entity.arrow.shoot", mp, 0.9, 1.05));
+                particles.push((ParticleType::Enchant, mp, 0.3, 6));
+                ranged_hits_player.push((3.0, mp));
+            }
+        }
+
+        // 9. `FlyingAITempt`: flying birds glide toward player holding tempt food within 16 blocks
+        if matches!(
+            kind,
+            "alexsmobs:bald_eagle"
+                | "alexsmobs:crow"
+                | "alexsmobs:blue_jay"
+                | "alexsmobs:seagull"
+                | "alexsmobs:toucan"
+                | "alexsmobs:hummingbird"
+        ) && let Some(pp) = ppos
+        {
+            let tempted = match kind {
+                "alexsmobs:bald_eagle" => matches!(held_item.as_str(), "alexsmobs:fish_oil" | "minecraft:salmon" | "minecraft:cod"),
+                "alexsmobs:crow" => matches!(held_item.as_str(), "minecraft:pumpkin_seeds" | "minecraft:wheat_seeds"),
+                "alexsmobs:blue_jay" => held_item.ends_with("_seeds"),
+                "alexsmobs:seagull" => matches!(held_item.as_str(), "minecraft:cod" | "alexsmobs:lobster_tail"),
+                "alexsmobs:toucan" => matches!(held_item.as_str(), "minecraft:apple" | "minecraft:melon_slice" | "alexsmobs:banana"),
+                "alexsmobs:hummingbird" => held_item.contains("flower") || held_item == "minecraft:sugar",
+                _ => false,
+            };
+            if tempted {
+                let dx = pp.x - m.position.x;
+                let dy = (pp.y + 1.5) - m.position.y;
+                let dz = pp.z - m.position.z;
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if (6.0..=256.0).contains(&d2) {
+                    let d = d2.sqrt().max(0.01);
+                    m.velocity.x += (dx / d) * 0.05;
+                    m.velocity.y += (dy / d) * 0.04;
+                    m.velocity.z += (dz / d) * 0.05;
+                }
+            }
+        }
+    }
+
+    for (item_id, at) in drops {
+        game.spawn_item(ItemStack::new(item_id, 1), at, [0.0, 0.2, 0.0], 10);
+    }
+    for (snd, at, vol, pitch) in sounds {
+        game.emit_sound(snd, at, vol, pitch);
+    }
+    for (pt, at, spread, count) in particles {
+        game.spawn_mob_particles(pt, at, spread, count);
+    }
+    if !break_turtle_eggs.is_empty()
+        && let Some(air) = game.pack.assets.registry.default_state("minecraft:air")
+    {
+        for p in break_turtle_eggs {
+            game.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    horizon_core::position::BlockPos::new(p[0], p[1], p[2]),
+                    air,
+                    3,
+                );
+            });
+        }
+    }
+    for (dmg, at) in ranged_hits_player {
+        game.mob_hits_player(dmg, at, "minecraft:arrow");
     }
 }

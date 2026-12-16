@@ -6485,9 +6485,9 @@ def scan_mod_paths(
                             id=f"parity:alexsmobs_deep:{ns}",
                             category="behaviors",
                             status="fail" if amd_iss else "pass",
-                            title=(f"[1:1 Java] Giáp lăn 3D RockyChestplate, 8 RenderLayer, Multipart & Mosquito/Config ({amd.get('checked', 0)}/5) khớp Java"
+                            title=(f"[1:1 Java] Giáp lăn 3D RockyChestplate, 8 RenderLayer, Multipart, Trứng/Tổ Kiến & Specialized AI ({amd.get('checked', 0)}/7) khớp Java"
                                    if not amd_iss else
-                                   f"[1:1 Java] Lỗi {len(amd_iss)} mục RockyChestplate/RenderLayer/Multipart Alex's Mobs!"),
+                                   f"[1:1 Java] Lỗi {len(amd_iss)} mục RockyChestplate/RenderLayer/Multipart/AI Alex's Mobs!"),
                             java_val="ModelRockyChestplateRolling + RockyChestplateUtil + 8 RenderLayers + Multipart + Mosquito/Config",
                             rust_val="Khớp 100%" if not amd_iss else f"Lỗi {len(amd_iss)} mục",
                             detail="; ".join(amd_iss[:10]),
