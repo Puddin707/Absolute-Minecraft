@@ -6809,6 +6809,22 @@ def scan_mod_paths(
                                 detail="; ".join(ed51_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp bytecode `MobEffect*`, `EntityThrownDiplorang`, `EventListener`, `SculkBowItem`, `ObsidiceratopsHornItem`.",
                             ))
+                    if ns in ("relics", "ramcompat") and hasattr(_ari2, "audit_relics_newgen_stats_and_attributes"):
+                        rn52 = _ari2.audit_relics_newgen_stats_and_attributes(ns)
+                        rn52_iss = rn52.get("issues") or []
+                        if rn52.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:relics_newgen_stats_attrs:{ns}",
+                                category="logic",
+                                status="fail" if rn52_iss else "pass",
+                                title=(f"[1:1 Java] 21 New Gen Relics `relic_stat` & Vanilla Attributes ({rn52.get('checked', 0)}/{rn52.get('checked', 0)}) chuẩn Java"
+                                       if not rn52_iss else
+                                       f"[1:1 Java] Lệch {len(rn52_iss)} mục stat/attribute New Gen Relics `{ns}`!"),
+                                java_val=f"Khớp 1:1 stat & Player::set_modifier ({ns})",
+                                rust_val="Khớp 100%" if not rn52_iss else f"Lỗi {len(rn52_iss)} mục",
+                                detail="; ".join(rn52_iss[:10]),
+                                suggestion="Dùng `self.relic_stat(...)` + `sync_relics_attributes(...)` thay vì `relic_ability_multiplier` hay potion bịa.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8872,6 +8888,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_70,
             "expected": "ec_ad & dawnera both ok=True & checked>=3",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in ed70.items()),
+        })
+
+        # Case 71: Wave 52 Relics 21 New Gen Relics Exact `relic_stat` & Real Vanilla Player Attributes
+        rn71 = {ns: _ari55.audit_relics_newgen_stats_and_attributes(ns) for ns in ("relics", "ramcompat")}
+        ok_71 = all(r["ok"] and r["checked"] >= 8 for r in rn71.values())
+        cases.append({
+            "name": "71. [Wave 52] Audit 1:1 21 New Gen Relics `relic_stat` & Vanilla Attributes (0 potion bịa / 0 AFK drip)",
+            "ok": ok_71,
+            "expected": "relics & ramcompat both ok=True & checked>=8",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in rn71.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

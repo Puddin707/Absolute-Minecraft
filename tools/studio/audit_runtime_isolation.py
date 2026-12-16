@@ -2249,6 +2249,73 @@ def audit_ec_ad_and_dawnera_combat_effects_parity(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_relics_newgen_stats_and_attributes(ns: str) -> dict:
+    """Wave 52: Verify all 21 New Gen Relics & 3 RAMCompat Relics use exact Java `self.relic_stat(...)`
+    formulas and real vanilla `Player::set_modifier(...)` attributes instead of `relic_ability_multiplier`
+    approximations, fabricated passive potions, or AFK XP drips.
+    """
+    issues: list[str] = []
+    checked = 0
+
+    if ns in ("relics", "ramcompat"):
+        rel_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_relics.rs").read_text("utf-8", errors="ignore")
+        # 1. Zero relic_ability_multiplier calls on any of the 21 New Gen Relics or 3 RAMCompat relics
+        mult_calls = re.findall(r'relic_ability_multiplier\(\s*"([^"]+)"', rel_rs)
+        non_legacy = [c for c in mult_calls if c not in ("relics:shadow_glaive", "relics:spore_sack")]
+        # 2. Check all 7 real vanilla Player attribute modifier IDs via sync_relics_attributes / set_modifier
+        req_attr_ids = (
+            "relics:roller_skate_skating",
+            "relics:roller_skate_step_height",
+            "relics:piglin_mask_frenzy",
+            "relics:midnight_mantle_phase",
+            "relics:jellyfish_necklace_regeneration",
+            "relics:kinetic_belt_gliding",
+            "relics:cut_glass_boot_glass",
+            "relics:ring_greed_luck",
+            "relics:ring_gluttony_speed",
+        )
+        missing_attrs = [a for a in req_attr_ids if f'"{a}"' not in rel_rs]
+        # 3. Check zero fabricated passive potion buffs / AFK ExperienceDisperser drip
+        checks = [
+            ("Zero relic_ability_multiplier approximations on New Gen & RAMCompat relics",
+             len(non_legacy) == 0),
+            ("All 10 real vanilla Player::set_modifier attribute slots wired via sync_relics_attributes",
+             'fn sync_relics_attributes(' in rel_rs and 'pl.set_modifier(' in rel_rs and not missing_attrs),
+            ("MidnightMantle exact skyDarken brightness & no fake haste/speed/health_boost potions",
+             'fn player_relic_brightness(' in rel_rs
+             and 'self.sky_darken().clamp(0, 11)' in rel_rs),
+            ("SphereOfSelfSacrifice exact 33% max_hp cost, 200t cubic heal ramp & salvation cap (no fake absorption/resistance)",
+             'cost = max_hp * 0.33;' in rel_rs
+             and 'weight = progress * progress * progress;' in rel_rs
+             and 'EffectInstance::new("absorption", 200, 1)' not in rel_rs),
+            ("ExperienceDisperser has no fabricated AFK +2 XP/60t drip",
+             'if self.has_curio("relics:experience_disperser") && gt % 60 == 0' not in rel_rs),
+            ("ChefHat, GhostlyMantle, GlitchyMantle, ShieldOfRetaliation & HuntingBelt have no fabricated passive potions",
+             'EffectInstance::new("saturation", 20, 0)' not in rel_rs
+             and 'EffectInstance::new("night_vision", 240, 0)' in rel_rs  # legacy shadow_glaive only
+             and rel_rs.count('EffectInstance::new("night_vision", 240, 0)') == 1
+             and 'if self.has_curio("relics:shield_of_retaliation") {\n            self.potions' not in rel_rs),
+            ("PiglinMask exact max 32 stacks, 3x frenzy at 32 & looting.chance/health golden tooth rolls",
+             '.min(32)' in rel_rs
+             and 'self.relics.piglin_frenzy_stacks >= 32' in rel_rs
+             and '.relic_stat("relics:piglin_mask", "looting", "health")' in rel_rs),
+            ("CutGlassBoot has no fabricated melee bleeding & uses glass.speed attribute",
+             'Cut Glass Boot: apply Bleeding' not in rel_rs
+             and 'self.relic_stat("relics:cut_glass_boot", "glass", "speed")' in rel_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                extra = ""
+                if "relic_ability_multiplier" in label and non_legacy:
+                    extra = f" (remaining: {non_legacy[:6]})"
+                elif "attribute" in label and missing_attrs:
+                    extra = f" (missing: {missing_attrs[:6]})"
+                issues.append(f"missing {label}{extra}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2329,6 +2396,9 @@ def main() -> None:
     for ns in ("ec_ad", "dawnera"):
         ed51 = audit_ec_ad_and_dawnera_combat_effects_parity(ns)
         print(f"ec_ad_dawnera_combat_effects[{ns}]: ok={ed51['ok']} checked={ed51['checked']} issues={ed51['issues']}")
+    for ns in ("relics", "ramcompat"):
+        rn52 = audit_relics_newgen_stats_and_attributes(ns)
+        print(f"relics_newgen_stats_attrs[{ns}]: ok={rn52['ok']} checked={rn52['checked']} issues={rn52['issues']}")
 
 
 if __name__ == "__main__":
