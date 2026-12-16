@@ -24,6 +24,13 @@
         "amount": 1.0,
         "operation": "add_value",
         "slot": "chest"
+      },
+      {
+        "id": "alexsmobs:crocodile_chestplate.swim_speed",
+        "type": "minecraft:water_movement_efficiency",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "chest"
       }
     ]
   }

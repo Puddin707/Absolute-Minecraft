@@ -45,6 +45,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 _TOOLS_DIR = str(Path(__file__).resolve().parent)
 if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
+_STUDIO_DIR = str(Path(__file__).resolve().parent / "studio")
+if _STUDIO_DIR not in sys.path:
+    sys.path.insert(0, _STUDIO_DIR)
 
 from studio import live_game as studio_live  # noqa: E402
 from studio import pillars as studio_pillars  # noqa: E402
@@ -191,6 +194,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_relics.rs",
             "crates/horizon-client/src/game/modding/builtin_relics_ui.rs",
+            "crates/horizon-client/src/game/modding/relics_templates.rs",
             "crates/horizon-client/src/mobs/citadel/relics_models.rs",
         ],
     },
@@ -202,6 +206,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_relics.rs",
             "crates/horizon-client/src/game/modding/builtin_relics_ui.rs",
+            "crates/horizon-client/src/game/modding/relics_templates.rs",
             "crates/horizon-client/src/mobs/citadel/relics_models.rs",
         ],
     },
@@ -5913,6 +5918,9 @@ def scan_mod_paths(
                     detail=", ".join(baby_missing),
                     suggestion="Nối `dawnera:<mob>_baby#main` -> `geo_baby` trong `citadel.rs` và `animation_baby` trong `astemir.rs`.",
                 ))
+        for ns in namespaces:
+            if not hmod_dir:
+                continue
             # Check no mod code writes `.anim.attack_anim = <num>` directly (wiped by tick_swing) or plays attack backwards
             if ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad"):
                 bad_atk = []
@@ -6309,6 +6317,58 @@ def scan_mod_paths(
                             rust_val="Đã nối 100%" if not ii_iss else f"Thiếu {len(ii_iss)} vật phẩm",
                             detail="; ".join(ii_iss[:10]),
                             suggestion="Nối handler trong `builtin_alexscaves.rs` / `builtin_alexs_mobs/` và `consume.rs`.",
+                        ))
+            # 1:1 Relics templates, Artifacts configs, and Alex's Mobs armor attribute modifiers
+            if ns in ("relics", "ramcompat", "artifacts", "alexsmobs"):
+                try:
+                    import gen_relics_templates as _grt
+                except Exception:
+                    _grt = None
+                if _grt is not None:
+                    if ns in ("relics", "ramcompat"):
+                        rt = _grt.audit_relics_templates(ns)
+                        rt_iss = rt.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:relics_templates:{ns}",
+                            category="behaviors",
+                            status="fail" if rt_iss else "pass",
+                            title=(f"[1:1 Java] Toàn bộ {rt.get('actual', 0)}/{rt.get('expected', 0)} template Relic `{ns}` ({rt.get('stats', 0)} stat scaling · {rt.get('stars', 0)} sao nghiên cứu) khớp 100% Java"
+                                   if not rt_iss else
+                                   f"[1:1 Java] Thiếu/lệch {len(rt_iss)} template Relic `{ns}` so với Java!"),
+                            java_val=f"{rt.get('expected', 0)} relics · {rt.get('stats', 0)} stats · {rt.get('stars', 0)} stars",
+                            rust_val="Khớp 100%" if not rt_iss else f"Lỗi {len(rt_iss)} mục",
+                            detail="; ".join(rt_iss[:10]),
+                            suggestion="Chạy `python tools/studio/gen_relics_templates.py --write` để đồng bộ `relics_templates.rs`.",
+                        ))
+                    if ns == "artifacts":
+                        ac = _grt.audit_artifacts_config()
+                        ac_iss = ac.get("issues") or []
+                        checks.append(CheckItem(
+                            id="parity:artifacts_config:artifacts",
+                            category="behaviors",
+                            status="fail" if ac_iss else "pass",
+                            title=(f"[1:1 Java] Toàn bộ {ac.get('checked', 0)} thông số `ItemConfigs` & {ac.get('cooldowns', 0)} cooldown của Artifacts khớp 100% Java"
+                                   if not ac_iss else
+                                   f"[1:1 Java] Lệch {len(ac_iss)} thông số mặc định `ItemConfigs` so với Java!"),
+                            java_val=f"{ac.get('checked', 0)} config defaults ({ac.get('cooldowns', 0)} cooldowns)",
+                            rust_val="Khớp 100%" if not ac_iss else f"Lệch {len(ac_iss)} mục",
+                            detail="; ".join(ac_iss[:10]),
+                            suggestion="Đối chiếu `artifacts_config.rs` với `ItemConfigs.java`.",
+                        ))
+                    if ns == "alexsmobs":
+                        aa = _grt.audit_am_armor_attributes()
+                        aa_iss = aa.get("issues") or []
+                        checks.append(CheckItem(
+                            id="parity:armor_attributes:alexsmobs",
+                            category="items",
+                            status="fail" if aa_iss else "pass",
+                            title=(f"[1:1 Java] Toàn bộ {aa.get('checked', 0)} thuộc tính giáp đặc thù `ItemModArmor` & `straddle_helmet` của Alex's Mobs khớp 100% Java"
+                                   if not aa_iss else
+                                   f"[1:1 Java] Lệch {len(aa_iss)} thuộc tính giáp `ItemModArmor` so với Java!"),
+                            java_val="ItemModArmor.java (knockback/reach/swim) & AMItemRegistry.java",
+                            rust_val="Khớp 100%" if not aa_iss else f"Lệch {len(aa_iss)} mục",
+                            detail="; ".join(aa_iss[:10]),
+                            suggestion="Cập nhật `attribute_modifiers` trong `horizon-mods/alexsmobs/data/alexsmobs/horizon/item/*.json`.",
                         ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit

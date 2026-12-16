@@ -4685,6 +4685,11 @@ impl Game<'_> {
             .any(|h| h.cancel_player_hurt.is_some_and(|f| f(self, damage_type)))
             || self.artifacts_cancel_player_hurt(damage_type)
             || self.relics_cancel_player_hurt_with_attacker(damage_type, attacker.or(owner))
+            || crate::game::builtin_alexs_mobs::systems::alexsmobs_on_player_hurt(
+                self,
+                damage_type,
+                attacker.or(owner),
+            )
         {
             return false;
         }

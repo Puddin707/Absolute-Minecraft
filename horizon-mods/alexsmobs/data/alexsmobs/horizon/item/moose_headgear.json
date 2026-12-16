@@ -24,6 +24,13 @@
         "amount": 0.5,
         "operation": "add_value",
         "slot": "head"
+      },
+      {
+        "id": "alexsmobs:moose_headgear.attack_knockback",
+        "type": "minecraft:attack_knockback",
+        "amount": 2.0,
+        "operation": "add_value",
+        "slot": "head"
       }
     ]
   }

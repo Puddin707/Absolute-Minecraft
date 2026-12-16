@@ -15,6 +15,7 @@ use crate::game::{Dim, Game, Mapping, Vec3};
 use horizon_client::effects::EffectInstance;
 use horizon_client::items::ItemStack;
 use horizon_client::particles::ParticleType;
+use horizon_core::random::RandomSource;
 
 /// Applies per-tick gameplay behavior for Alex's Mobs potion effects AND Pack 2–4 armor passives.
 pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
@@ -334,35 +335,42 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
                 .effects
                 .add(EffectInstance::new("jump_boost", 60, 1));
         }
-        if head == "alexsmobs:spiked_turtle_shell" && in_water {
+        // Spiked Turtle Shell (`ServerEvents.java:649-653`): grants 310t (15.5s) Water Breathing
+        // ONLY when NOT eye-in-water, identical to vanilla Turtle Shell with longer duration.
+        if head == "alexsmobs:spiked_turtle_shell" && !in_water {
             game.potions
                 .effects
-                .add(EffectInstance::new("water_breathing", 100, 0));
+                .add(EffectInstance::new("water_breathing", 310, 0).with_flags(false, false));
         }
-        if head == "alexsmobs:novelty_hat" && in_water {
-            game.potions
-                .effects
-                .add(EffectInstance::new("dolphins_grace", 80, 0));
-        }
-        if head == "alexsmobs:straddle_helmet" && in_lava {
-            game.potions
-                .effects
-                .add(EffectInstance::new("fire_resistance", 80, 0));
-        }
-        if head == "alexsmobs:sombrero" {
-            game.potions
-                .effects
-                .add(EffectInstance::new("speed", 60, 0));
-        }
-        if head == "alexsmobs:frontier_cap" && sneaking {
-            game.potions
-                .effects
-                .add(EffectInstance::new("speed", 40, 1));
-        }
-        if legs == "alexsmobs:emu_leggings" && sprinting {
-            game.potions
-                .effects
-                .add(EffectInstance::new("speed", 40, 0));
+        // Unsettling Kimono (`ServerEvents.java:605-610`): undead mobs ignore wearer unless provoked.
+        if chest == "alexsmobs:unsettling_kimono" {
+            for m in &mut game.mobs {
+                if !m.alive() || m.removed || m.ai.last_hurt_by_player > 0 {
+                    continue;
+                }
+                let id = m.kind.id.as_ref();
+                let is_undead = matches!(
+                    id,
+                    "minecraft:zombie"
+                        | "minecraft:zombie_villager"
+                        | "minecraft:husk"
+                        | "minecraft:drowned"
+                        | "minecraft:skeleton"
+                        | "minecraft:stray"
+                        | "minecraft:bogged"
+                        | "minecraft:wither_skeleton"
+                        | "minecraft:phantom"
+                        | "minecraft:zoglin"
+                        | "minecraft:zombified_piglin"
+                        | "alexsmobs:soul_vulture"
+                        | "alexsmobs:skelewag"
+                        | "alexsmobs:bone_serpent"
+                        | "alexsmobs:underminer"
+                );
+                if is_undead {
+                    m.ai.target = None;
+                }
+            }
         }
     }
 
@@ -408,7 +416,7 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         }
     }
 
-    // Physics passives: Crocodile swim, Flying Fish water-jump, Tarantula Hawk glide, Straddle lava buoyancy, Sunbird curse
+    // Physics passives: Crocodile swim, Flying Fish water-jump, Tarantula Hawk glide, Sunbird curse
     if let Some(p) = game.player.as_mut() {
         if chest == "alexsmobs:crocodile_chestplate" && in_water {
             p.velocity.x *= 1.06;
@@ -420,9 +428,6 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
         if chest == "alexsmobs:tarantula_hawk_elytra" && !on_ground && p.velocity.y < -0.1 {
             p.velocity.y = p.velocity.y.max(-0.12);
             p.fall_distance = 0.0;
-        }
-        if head == "alexsmobs:straddle_helmet" && in_lava {
-            p.velocity.y = (p.velocity.y + 0.06).min(0.25);
         }
         if has_sunbird_curse && !on_ground {
             p.velocity.y -= 0.04;
@@ -458,6 +463,61 @@ pub(crate) fn tick_alexs_mobs_potion_effects(game: &mut Game) {
             }
         }
     }
+}
+
+/// 1:1 Java `ServerEvents.onLivingDamageEvent` player armor hooks:
+/// - `alexsmobs:emu_leggings`: dodges incoming projectiles with `AMConfig.emuPantsDodgeChance` (0.45).
+/// - `alexsmobs:spiked_turtle_shell`: reflects 1.0 thorns damage + 0.5 knockback on close melee attackers.
+pub(crate) fn alexsmobs_on_player_hurt(
+    game: &mut Game,
+    damage_type: &str,
+    attacker_id: Option<u32>,
+) -> bool {
+    let is_proj = matches!(
+        damage_type,
+        "minecraft:arrow"
+            | "minecraft:trident"
+            | "minecraft:mob_projectile"
+            | "minecraft:spit"
+            | "minecraft:wind_charge"
+            | "minecraft:fireball"
+            | "minecraft:unattributed_fireball"
+            | "minecraft:wither_skull"
+            | "minecraft:thrown"
+    );
+    if is_proj
+        && game.armor[1]
+            .as_ref()
+            .is_some_and(|s| &*s.item == "alexsmobs:emu_leggings")
+        && game.world.random.next_float() < 0.45
+    {
+        return true;
+    }
+
+    if game.armor[3]
+        .as_ref()
+        .is_some_and(|s| &*s.item == "alexsmobs:spiked_turtle_shell")
+        && let Some(aid) = attacker_id
+        && let Some(ppos) = game.player.as_ref().map(|p| p.position)
+        && let Some(idx) = game.mobs.iter().position(|m| m.id == aid)
+    {
+        let m = &game.mobs[idx];
+        let reach = f64::from(m.kind.width) + 0.6 + 0.5;
+        if m.alive() && !m.removed && m.distance_sqr(ppos) < reach * reach {
+            let _ = game.hurt_by_player(
+                idx,
+                1.0,
+                horizon_client::mobs::Damage::of(horizon_client::mobs::DamageKind::Thorns),
+            );
+            if let Some(att) = game.mobs.get_mut(idx) {
+                let rad = (att.yaw + 180.0).to_radians();
+                att.velocity.x -= f64::from(rad.sin()) * 0.5;
+                att.velocity.z += f64::from(rad.cos()) * 0.5;
+                att.velocity.y = att.velocity.y.max(0.2);
+            }
+        }
+    }
+    false
 }
 
 /// Real per-tick special combat, flight, and aura AI for Alex's Mobs Pack 2–4 mobs & bosses!

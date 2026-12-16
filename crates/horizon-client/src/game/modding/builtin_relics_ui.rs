@@ -3,6 +3,7 @@
 //! Matches `Octo-Studios/relics` (`RelicDescriptionScreen`, `AbilityResearchScreen`,
 //! `LevelingTemplate`, `ResearchTemplate`, `RelicsCommand`).
 
+use super::relics_templates::{eval_stat, format_stat, relic_template};
 use crate::game::Game;
 use horizon_client::{hud::HudBatch, items::ItemStack, lang, text::Text, ui};
 use horizon_core::random::RandomSource;
@@ -61,6 +62,7 @@ pub(crate) struct StarResearchState {
     pub item_id: String,
     pub ability_id: String,
     pub stars: Vec<[f32; 2]>,
+    pub links: Vec<(usize, usize)>,
     pub next_idx: usize,
 }
 
@@ -144,12 +146,51 @@ pub(crate) fn relic_abilities(item_id: &str) -> &'static [&'static str] {
     }
 }
 
+pub(crate) fn max_rank_for_item(item_id: &str) -> u8 {
+    relic_template(item_id).map_or(5, |t| t.leveling.max_rank)
+}
+
 pub(crate) fn max_level_for_rank(rank: u8) -> u8 {
     10 + rank.min(5) * 2
 }
 
+pub(crate) fn max_level_for_item(item_id: &str, rank: u8) -> u16 {
+    if let Some(tpl) = relic_template(item_id) {
+        tpl.max_level(rank.min(tpl.leveling.max_rank)).max(1)
+    } else {
+        u16::from(max_level_for_rank(rank))
+    }
+}
+
 pub(crate) fn max_ability_level_for_rank(rank: u8) -> u8 {
     5 + rank.min(5)
+}
+
+pub(crate) fn max_ability_level_for_item(item_id: &str, ability: &str, rank: u8) -> u8 {
+    if let Some(tpl) = relic_template(item_id)
+        && let Some(ab) = tpl.ability(ability)
+    {
+        return ab
+            .level_contribution_at(rank.min(tpl.leveling.max_rank))
+            .clamp(1, u16::from(u8::MAX)) as u8;
+    }
+    max_ability_level_for_rank(rank)
+}
+
+pub(crate) fn xp_to_level_for_item(item_id: &str, xp: u32, rank: u8) -> u16 {
+    if let Some(tpl) = relic_template(item_id) {
+        tpl.level_from_xp(xp, rank.min(tpl.leveling.max_rank))
+    } else {
+        u16::from(xp_to_level_with_rank(xp, rank))
+    }
+}
+
+pub(crate) fn xp_for_level_of_item(item_id: &str, level: u16) -> u32 {
+    if let Some(tpl) = relic_template(item_id) {
+        tpl.total_xp_for_level(level)
+    } else {
+        xp_for_level(level.min(u16::from(u8::MAX)) as u8)
+    }
 }
 
 pub(crate) fn xp_to_level_with_rank(xp: u32, rank: u8) -> u8 {
@@ -173,6 +214,59 @@ pub(crate) fn xp_for_level(level: u8) -> u32 {
         req = req.saturating_add(100);
     }
     acc
+}
+
+/// Scales Java `ResearchTemplate` star grid coordinates `(x, y)` onto the research UI canvas.
+fn build_constellation_for(item_id: &str, ab: &str) -> (Vec<[f32; 2]>, Vec<(usize, usize)>) {
+    if let Some(tpl) = relic_template(item_id)
+        && let Some(spec) = tpl.ability(ab)
+        && !spec.stars.is_empty()
+    {
+        let mut min_x = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        for &(x, y) in spec.stars {
+            let fx = f32::from(x);
+            let fy = f32::from(y);
+            min_x = min_x.min(fx);
+            max_x = max_x.max(fx);
+            min_y = min_y.min(fy);
+            max_y = max_y.max(fy);
+        }
+        let span_x = (max_x - min_x).max(1.0);
+        let span_y = (max_y - min_y).max(1.0);
+        let canvas_w = 196.0_f32;
+        let canvas_h = 130.0_f32;
+        let scale = (canvas_w / span_x).min(canvas_h / span_y).min(7.5);
+        let off_x = 36.0 + (canvas_w - span_x * scale) * 0.5;
+        let off_y = 48.0 + (canvas_h - span_y * scale) * 0.5;
+        let stars = spec
+            .stars
+            .iter()
+            .map(|&(x, y)| {
+                [
+                    off_x + (f32::from(x) - min_x) * scale,
+                    off_y + (f32::from(y) - min_y) * scale,
+                ]
+            })
+            .collect();
+        let links = spec
+            .links
+            .iter()
+            .map(|&(a, b)| (usize::from(a), usize::from(b)))
+            .collect();
+        return (stars, links);
+    }
+    let stars = vec![
+        [42.0, 76.0],
+        [102.0, 56.0],
+        [182.0, 82.0],
+        [146.0, 146.0],
+        [68.0, 138.0],
+    ];
+    let links = vec![(0, 1), (1, 2), (2, 3), (3, 4)];
+    (stars, links)
 }
 
 fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
@@ -215,21 +309,43 @@ fn ability_title(short: &str, ab: &str) -> String {
     ab.replace('_', " ")
 }
 
-/// Resolves localized ability or relic description with template placeholders softened.
-fn ability_or_relic_description(short: &str, ab: Option<&str>, mode: u8) -> String {
+/// Resolves localized ability or relic description with exact Java stat values substituted.
+fn ability_or_relic_description(
+    item_id: &str,
+    short: &str,
+    ab: Option<&str>,
+    mode: u8,
+    prog: &RelicProgress,
+) -> String {
+    let format_with_stats = |raw: &str, ab_name: &str| -> String {
+        let mut s = raw.replace("%%", "%");
+        if let Some(tpl) = relic_template(item_id)
+            && let Some(spec) = tpl.ability(ab_name)
+        {
+            let lv = xp_to_level_for_item(item_id, prog.xp, prog.rank);
+            let ab_pts = prog.abilities.get(ab_name).map_or(1, |a| a.level);
+            let q10 = (prog.quality.min(5)) * 2;
+            for (idx, st) in spec.stats.iter().enumerate() {
+                let val = eval_stat(tpl, spec, st, q10, lv, ab_pts);
+                let txt = format_stat(st, val);
+                s = s.replace(&format!("%{}$s", idx + 1), &txt);
+            }
+        }
+        clean_template_placeholders(&s)
+    };
     if let Some(ab) = ab {
         if short == "midnight_mantle" && ab == "phase" {
             let mode_name = if mode == 0 { "full_moon" } else { "new_moon" };
             let mkey = format!("relics.description.{short}.ability.{ab}.{mode_name}.description");
             let mval = lang::get(&mkey);
             if mval != mkey {
-                return clean_template_placeholders(&mval);
+                return format_with_stats(&mval, ab);
             }
         }
         let akey = format!("relics.description.{short}.ability.{ab}.description");
         let aval = lang::get(&akey);
         if aval != akey {
-            return clean_template_placeholders(&aval);
+            return format_with_stats(&aval, ab);
         }
     }
     let rkey = format!("relics.description.{short}.description");
@@ -393,11 +509,11 @@ impl Game<'_> {
         let (prev_lv, new_lv) = {
             let entry = self.ensure_relic_progress(item_id);
             let rank = entry.rank;
-            let prev = xp_to_level_with_rank(entry.xp, rank);
+            let prev = xp_to_level_for_item(item_id, entry.xp, rank);
             entry.xp = entry.xp.saturating_add(amount);
-            let next = xp_to_level_with_rank(entry.xp, rank);
+            let next = xp_to_level_for_item(item_id, entry.xp, rank);
             if next > prev {
-                entry.points = entry.points.saturating_add((next - prev) as u32);
+                entry.points = entry.points.saturating_add(u32::from(next - prev));
             }
             (prev, next)
         };
@@ -412,39 +528,78 @@ impl Game<'_> {
             );
         }
 
-        // Experience Disperser: share a percentage of earned XP with all other equipped relics.
+        // Experience Disperser: share `distribution_ratio` of earned XP with all other equipped relics (1:1 Java `ExperienceDisperserItem`).
         if disperse
             && item_id != "relics:experience_disperser"
             && self.has_curio("relics:experience_disperser")
+            && let Some(ratio) =
+                self.relic_stat("relics:experience_disperser", "dispersion", "distribution_ratio")
+            && ratio > 0.0
         {
-            let disp_mult =
-                self.relic_ability_multiplier("relics:experience_disperser", "dispersion");
-            if disp_mult > 0.0 {
-                let disp_rank = self.relic_rank("relics:experience_disperser");
-                let ratio = (0.35 + 0.05 * f32::from(disp_rank)) * disp_mult.clamp(0.5, 2.5);
-                let shared = ((amount as f32) * ratio).round().max(1.0) as u32;
-                let others: Vec<String> = self
-                    .curios
-                    .slots
-                    .iter()
-                    .filter_map(|s| s.as_ref().map(|st| st.item.to_string()))
-                    .filter(|id| {
-                        id != item_id && id != "relics:experience_disperser" && is_relic_item(id)
-                    })
-                    .collect();
-                for other in others {
-                    self.grant_relic_xp_inner(&other, shared, false);
-                }
-                self.grant_relic_xp_inner("relics:experience_disperser", 1, false);
+            let shared = (f64::from(amount) * ratio).round().max(1.0) as u32;
+            let others: Vec<String> = self
+                .curios
+                .slots
+                .iter()
+                .filter_map(|s| s.as_ref().map(|st| st.item.to_string()))
+                .filter(|id| {
+                    id != item_id && id != "relics:experience_disperser" && is_relic_item(id)
+                })
+                .collect();
+            for other in others {
+                self.grant_relic_xp_inner(&other, shared, false);
             }
+            self.grant_relic_xp_inner("relics:experience_disperser", 1, false);
         }
     }
 
     pub(crate) fn relic_rank(&self, item_id: &str) -> u8 {
+        let cap = max_rank_for_item(item_id);
         self.relics
             .progress
             .get(item_id)
-            .map_or(0, |p| p.rank.min(5))
+            .map_or(0, |p| p.rank.min(cap))
+    }
+
+    /// Evaluates a Relic ability stat using the exact 1:1 Java `RelicsScalingModels` &
+    /// `AbilityStatData` formula from `relics_templates.rs`. Returns `None` if the ability
+    /// is unresearched/disabled or the stat does not exist.
+    #[allow(dead_code)]
+    pub(crate) fn relic_stat(&self, item_id: &str, ability: &str, stat: &str) -> Option<f64> {
+        let tpl = relic_template(item_id)?;
+        let ab = tpl.ability(ability)?;
+        let st = ab.stats.iter().find(|s| s.id == stat)?;
+        let (q10, lv, ab_pts) = if let Some(prog) = self.relics.progress.get(item_id) {
+            if let Some(ap) = prog.abilities.get(ability)
+                && (!ap.researched || !ap.enabled || ap.level == 0)
+            {
+                return None;
+            }
+            let lv = xp_to_level_for_item(item_id, prog.xp, prog.rank);
+            let pts = prog.abilities.get(ability).map_or(1, |a| a.level);
+            (prog.quality.min(5) * 2, lv, pts)
+        } else {
+            if tpl.abilities.first().map(|a| a.id) != Some(ability) && ab.required_level > 0 {
+                return None;
+            }
+            (6, 0, 1)
+        };
+        Some(eval_stat(tpl, ab, st, q10, lv, ab_pts))
+    }
+
+    /// Returns true if the relic's current rank meets the Java `rankModifier(rank, id)` threshold.
+    #[allow(dead_code)]
+    pub(crate) fn relic_has_rank_mod(&self, item_id: &str, ability: &str, mod_id: &str) -> bool {
+        let Some(tpl) = relic_template(item_id) else {
+            return false;
+        };
+        let Some(ab) = tpl.ability(ability) else {
+            return false;
+        };
+        let Some(&(req_rank, _)) = ab.rank_modifiers.iter().find(|&&(_, id)| id == mod_id) else {
+            return false;
+        };
+        self.relic_rank(item_id) >= req_rank
     }
 
     pub(crate) fn relic_ability_level(&self, item_id: &str, ability: &str) -> u8 {
@@ -578,10 +733,12 @@ impl Game<'_> {
                 false,
             );
 
-            for i in 0..res.stars.len().saturating_sub(1) {
-                let a = res.stars[i];
-                let b = res.stars[i + 1];
-                let col = if i + 1 < res.next_idx {
+            for &(ia, ib) in &res.links {
+                let (Some(&a), Some(&b)) = (res.stars.get(ia), res.stars.get(ib)) else {
+                    continue;
+                };
+                let lit = ia < res.next_idx && ib < res.next_idx;
+                let col = if lit {
                     rgba(255, 218, 80, 255)
                 } else {
                     rgba(90, 100, 130, 160)
@@ -648,8 +805,8 @@ impl Game<'_> {
             .get(&item_id)
             .cloned()
             .unwrap_or_default();
-        let max_lv = max_level_for_rank(prog.rank);
-        let lv = xp_to_level_with_rank(prog.xp, prog.rank);
+        let max_lv = max_level_for_item(&item_id, prog.rank);
+        let lv = xp_to_level_for_item(&item_id, prog.xp, prog.rank);
         let stars: String = (0..5)
             .map(|i| if i < prog.quality { '*' } else { '.' })
             .collect();
@@ -689,7 +846,7 @@ impl Game<'_> {
         );
 
         let rank_x = reroll_x + btn_w + 4.0;
-        let can_rank = prog.rank < 5 && prog.rank_points > 0;
+        let can_rank = prog.rank < max_rank_for_item(&item_id) && prog.rank_points > 0;
         ui::button(
             batch,
             &self.gui.atlas,
@@ -722,10 +879,9 @@ impl Game<'_> {
         self.relics.ui.ability_page = page;
         let start = page * ABILITIES_PER_PAGE;
         let end = (start + ABILITIES_PER_PAGE).min(abilities.len());
-        let max_ab_lv = max_ability_level_for_rank(prog.rank);
-
         let mut y = rect[1] + 58.0;
         for &ab in &abilities[start..end] {
+            let max_ab_lv = max_ability_level_for_item(&item_id, ab, prog.rank);
             let st = prog.abilities.get(ab).cloned().unwrap_or_default();
             let selected = self.relics.ui.selected_ability.as_deref() == Some(ab);
             let row_bg = if selected {
@@ -879,7 +1035,7 @@ impl Game<'_> {
         let sel_mode = sel_ab
             .and_then(|ab| prog.abilities.get(ab))
             .map_or(0, |a| a.mode);
-        let desc = ability_or_relic_description(short, sel_ab, sel_mode);
+        let desc = ability_or_relic_description(&item_id, short, sel_ab, sel_mode, &prog);
         let max_chars = ((rect[2] - 24.0) / 5.4).floor().max(24.0) as usize;
         for (idx, line) in wrap_lines(&desc, max_chars, 3).iter().enumerate() {
             batch.text(
@@ -969,11 +1125,12 @@ impl Game<'_> {
             return true;
         }
 
-        // Rank Up (consumes 1 rank point, unlocks +2 max level and +1 max ability level)
+        // Rank Up (consumes 1 rank point, scales max level & ability caps per Java `AbilityTemplate`)
         if hit(cx, cy, rank_x, btn_y, btn_w, 16.0) {
+            let rank_cap = max_rank_for_item(&item_id);
             let upgraded = {
                 let prog = self.ensure_relic_progress(&item_id);
-                if prog.rank < 5 && prog.rank_points > 0 {
+                if prog.rank < rank_cap && prog.rank_points > 0 {
                     prog.rank_points -= 1;
                     prog.rank += 1;
                     prog.points = prog.points.saturating_add(1);
@@ -1060,16 +1217,12 @@ impl Game<'_> {
                     .and_then(|p| p.abilities.get(ab))
                     .is_some_and(|a| a.researched);
                 if !researched && hit(cx, cy, rect[0] + rect[2] - 72.0, y + 3.0, 60.0, 16.0) {
+                    let (stars, links) = build_constellation_for(&item_id, ab);
                     self.relics.ui.research = Some(StarResearchState {
                         item_id: item_id.clone(),
                         ability_id: ab.to_owned(),
-                        stars: vec![
-                            [42.0, 76.0],
-                            [102.0, 56.0],
-                            [182.0, 82.0],
-                            [146.0, 146.0],
-                            [68.0, 138.0],
-                        ],
+                        stars,
+                        links,
                         next_idx: 0,
                     });
                     self.emit_sound("relics:connect_stars", [0.0, 0.0, 0.0], 0.6, 1.0);
@@ -1078,7 +1231,7 @@ impl Game<'_> {
                 if researched && hit(cx, cy, rect[0] + rect[2] - 88.0, y + 3.0, 24.0, 16.0) {
                     let upgraded = {
                         let prog = self.ensure_relic_progress(&item_id);
-                        let max_ab_lv = max_ability_level_for_rank(prog.rank);
+                        let max_ab_lv = max_ability_level_for_item(&item_id, ab, prog.rank);
                         let can_up = prog.points > 0
                             && prog.abilities.get(ab).is_some_and(|a| a.level < max_ab_lv);
                         if can_up {
@@ -1197,14 +1350,15 @@ impl Game<'_> {
                 let list = relic_abilities(&item_id);
                 match action {
                     "maximize" => {
+                        let rank_cap = max_rank_for_item(&item_id);
                         let prog = self.ensure_relic_progress(&item_id);
-                        prog.rank = 5;
+                        prog.rank = rank_cap;
                         prog.quality = 5;
-                        let cap = max_level_for_rank(prog.rank);
-                        prog.xp = xp_for_level(cap);
+                        let cap = max_level_for_item(&item_id, prog.rank);
+                        prog.xp = xp_for_level_of_item(&item_id, cap);
                         prog.points = 0;
-                        let max_ab = max_ability_level_for_rank(prog.rank);
                         for &ab in list {
+                            let max_ab = max_ability_level_for_item(&item_id, ab, prog.rank);
                             prog.abilities.insert(
                                 ab.to_owned(),
                                 AbilityProgress {
@@ -1251,51 +1405,52 @@ impl Game<'_> {
                             )));
                             return true;
                         };
+                        let rank_cap = max_rank_for_item(&item_id);
                         let (lv, max_lv, rank, xp) = {
                             let prog = self.ensure_relic_progress(&item_id);
                             match action {
                                 "rank" => {
                                     prog.rank = match op {
-                                        "set" => (val as u8).min(5),
-                                        "add" => prog.rank.saturating_add(val as u8).min(5),
+                                        "set" => (val as u8).min(rank_cap),
+                                        "add" => prog.rank.saturating_add(val as u8).min(rank_cap),
                                         "take" => prog.rank.saturating_sub(val as u8),
                                         _ => prog.rank,
                                     };
                                 }
                                 "level" => {
-                                    let cap = max_level_for_rank(prog.rank);
-                                    let cur = xp_to_level_with_rank(prog.xp, prog.rank);
+                                    let cap = max_level_for_item(&item_id, prog.rank);
+                                    let cur = xp_to_level_for_item(&item_id, prog.xp, prog.rank);
                                     let target = match op {
-                                        "set" => (val as u8).clamp(1, cap),
-                                        "add" => cur.saturating_add(val as u8).min(cap),
-                                        "take" => cur.saturating_sub(val as u8).max(1),
+                                        "set" => (val as u16).clamp(1, cap),
+                                        "add" => cur.saturating_add(val as u16).min(cap),
+                                        "take" => cur.saturating_sub(val as u16).max(1),
                                         _ => cur,
                                     };
                                     if target > cur {
                                         prog.points =
-                                            prog.points.saturating_add((target - cur) as u32);
+                                            prog.points.saturating_add(u32::from(target - cur));
                                     }
-                                    prog.xp = xp_for_level(target);
+                                    prog.xp = xp_for_level_of_item(&item_id, target);
                                 }
                                 "experience" => {
-                                    let prev = xp_to_level_with_rank(prog.xp, prog.rank);
+                                    let prev = xp_to_level_for_item(&item_id, prog.xp, prog.rank);
                                     prog.xp = match op {
                                         "set" => val,
                                         "add" => prog.xp.saturating_add(val),
                                         "take" => prog.xp.saturating_sub(val),
                                         _ => prog.xp,
                                     };
-                                    let next = xp_to_level_with_rank(prog.xp, prog.rank);
+                                    let next = xp_to_level_for_item(&item_id, prog.xp, prog.rank);
                                     if next > prev {
                                         prog.points =
-                                            prog.points.saturating_add((next - prev) as u32);
+                                            prog.points.saturating_add(u32::from(next - prev));
                                     }
                                 }
                                 _ => {}
                             }
-                            let ml = max_level_for_rank(prog.rank);
+                            let ml = max_level_for_item(&item_id, prog.rank);
                             (
-                                xp_to_level_with_rank(prog.xp, prog.rank),
+                                xp_to_level_for_item(&item_id, prog.xp, prog.rank),
                                 ml,
                                 prog.rank,
                                 prog.xp,

@@ -17,6 +17,13 @@
         "amount": 1.0,
         "operation": "add_value",
         "slot": "feet"
+      },
+      {
+        "id": "alexsmobs:flying_fish_boots.swim_speed",
+        "type": "minecraft:water_movement_efficiency",
+        "amount": 0.5,
+        "operation": "add_value",
+        "slot": "feet"
       }
     ]
   }

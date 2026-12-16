@@ -1549,7 +1549,17 @@ impl Game<'_> {
                 }
             }
             self.relics.constellation_stars = kept;
-            let stun_on_boom = self.relic_rank("relics:midnight_mantle") >= 1;
+            let stun_on_boom =
+                self.relic_has_rank_mod("relics:midnight_mantle", "constellation", "stun");
+            let stun_ticks = (self
+                .relic_stat("relics:midnight_mantle", "constellation", "stun_duration")
+                .unwrap_or(1.5)
+                * 20.0)
+                .round() as i32;
+            let boom_rad = self
+                .relic_stat("relics:midnight_mantle", "constellation", "explosion_radius")
+                .unwrap_or(2.0);
+            let boom_r2 = (boom_rad * boom_rad).max(2.25);
             for (pos, dmg) in explode_stars {
                 let targets: Vec<usize> = self
                     .mobs
@@ -1559,14 +1569,14 @@ impl Game<'_> {
                         m.alive()
                             && !m.removed
                             && m.kind.category == "monster"
-                            && m.distance_sqr(Vec3::new(pos[0], pos[1], pos[2])) <= 16.0
+                            && m.distance_sqr(Vec3::new(pos[0], pos[1], pos[2])) <= boom_r2
                     })
                     .map(|(i, _)| i)
                     .collect();
                 for idx in targets {
                     let _ = self.hurt_by_player(idx, dmg, Damage::of(DamageKind::Magic));
-                    if stun_on_boom {
-                        self.mobs[idx].add_effect("relics:stun", 30, 0);
+                    if stun_on_boom && stun_ticks > 0 {
+                        self.mobs[idx].add_effect("relics:stun", stun_ticks, 0);
                     }
                 }
                 self.spawn_mob_particles(ParticleType::Firework, pos, 0.9, 14);
@@ -2164,93 +2174,138 @@ impl Game<'_> {
         let m = &self.mobs[mob_index];
         let mut bonus = 0.0f32;
 
-        // Ring of the Seven Deadly Sins
+        // Ring of the Seven Deadly Sins (exact Java `RingOfTheSevenDeadlySinsItem` stats)
         if self.has_curio("relics:ring_of_the_seven_deadly_sins") {
-            // Pride: height advantage
+            // Pride: height advantage (`multiplier`: 0.025..0.05 -> 0.10 per block)
             let dy = (p.position.y - m.position.y).max(0.0) as f32;
-            let pride_m =
-                self.relic_ability_multiplier("relics:ring_of_the_seven_deadly_sins", "pride");
-            if dy > 0.5 && pride_m > 0.0 {
-                bonus += base * (dy * 0.05 * pride_m).min(0.60);
+            if dy > 0.5
+                && let Some(mult) = self.relic_stat(
+                    "relics:ring_of_the_seven_deadly_sins",
+                    "pride",
+                    "multiplier",
+                )
+            {
+                bonus += base * (dy * (mult as f32)).min(1.0);
             }
-            // Envy: target has more HP than player
-            let envy_m =
-                self.relic_ability_multiplier("relics:ring_of_the_seven_deadly_sins", "envy");
+            // Envy: target has more HP than player (`outgoing_damage_multiplier`)
             let p_hp = p.health.health();
-            if m.health > p_hp && envy_m > 0.0 {
-                let steps = ((m.health - p_hp) / 5.0).min(12.0);
-                bonus += base * (steps * 0.05 * envy_m).min(0.75);
+            if m.health > p_hp
+                && let Some(out_mult) = self.relic_stat(
+                    "relics:ring_of_the_seven_deadly_sins",
+                    "envy",
+                    "outgoing_damage_multiplier",
+                )
+            {
+                let hp_diff = (m.health - p_hp).min(60.0);
+                bonus += base * (hp_diff * (out_mult as f32)).min(1.5);
             }
-            // Wrath: timing window (first half boosts, second half penalizes)
-            let wrath_m =
-                self.relic_ability_multiplier("relics:ring_of_the_seven_deadly_sins", "wrath");
-            if self.relics.wrath_ticks > 0 && self.relics.wrath_max_ticks > 0 && wrath_m > 0.0 {
+            // Wrath: timing window (`early_multiplier` / `late_multiplier`)
+            if self.relics.wrath_ticks > 0
+                && self.relics.wrath_max_ticks > 0
+                && let (Some(early), Some(late)) = (
+                    self.relic_stat(
+                        "relics:ring_of_the_seven_deadly_sins",
+                        "wrath",
+                        "early_multiplier",
+                    ),
+                    self.relic_stat(
+                        "relics:ring_of_the_seven_deadly_sins",
+                        "wrath",
+                        "late_multiplier",
+                    ),
+                )
+            {
                 let frac = self.relics.wrath_ticks as f32 / self.relics.wrath_max_ticks as f32;
                 if frac >= 0.5 {
-                    let boost = ((frac - 0.5) * 2.0) * 0.40 * wrath_m.min(1.8);
+                    let boost = ((frac - 0.5) * 2.0) * (early as f32);
                     bonus += base * boost;
                 } else {
-                    let pen = ((0.5 - frac) * 2.0) * 0.20;
+                    let pen = ((0.5 - frac) * 2.0) * (late as f32);
                     bonus -= base * pen;
                 }
             }
-            // Gluttony: hunger scaling above/below 10
-            let glut_m =
-                self.relic_ability_multiplier("relics:ring_of_the_seven_deadly_sins", "gluttony");
-            if glut_m > 0.0 {
+            // Gluttony: hunger scaling (`early_multiplier` above 10, `late_multiplier` below 10)
+            if let (Some(early), Some(late)) = (
+                self.relic_stat(
+                    "relics:ring_of_the_seven_deadly_sins",
+                    "gluttony",
+                    "early_multiplier",
+                ),
+                self.relic_stat(
+                    "relics:ring_of_the_seven_deadly_sins",
+                    "gluttony",
+                    "late_multiplier",
+                ),
+            ) {
                 let diff = (p.health.food.food as f32) - 10.0;
-                bonus += base * (diff * 0.025 * glut_m.min(1.6)).clamp(-0.25, 0.45);
+                if diff > 0.0 {
+                    bonus += base * (diff * (early as f32));
+                } else if diff < 0.0 {
+                    bonus += base * (diff * (late as f32));
+                }
             }
         }
 
-        // Midnight Mantle: Full Moon phase + Shadow Strike from invisibility
+        // Midnight Mantle: Full Moon phase + Shadow Strike from invisibility (exact Java stats)
         if self.has_curio("relics:midnight_mantle") {
-            let phase_m = self.relic_ability_multiplier("relics:midnight_mantle", "phase");
-            if phase_m > 0.0 && self.relic_ability_mode("relics:midnight_mantle", "phase") == 0 {
+            if self.relic_ability_mode("relics:midnight_mantle", "phase") == 0
+                && let Some(atk_dmg) =
+                    self.relic_stat("relics:midnight_mantle", "phase", "attack_damage")
+            {
                 let fullness = moon_fullness(self.world.day_time);
                 let sw = if self.relics.midnight_phase_switch_ticks > 0 {
-                    1.35
+                    1.0 + self
+                        .relic_stat("relics:midnight_mantle", "phase", "modifier")
+                        .unwrap_or(0.25) as f32
                 } else {
                     1.0
                 };
-                bonus += base * (0.25 * fullness * phase_m * sw).min(0.65);
+                bonus += base * (atk_dmg as f32) * fullness * sw;
             }
             if self.potions.effects.get("relics:vanishing").is_some()
-                && self.relic_ability_multiplier("relics:midnight_mantle", "invisibility") > 0.0
+                && self.relic_has_rank_mod("relics:midnight_mantle", "invisibility", "strike")
+                && let Some(invis_dmg) =
+                    self.relic_stat("relics:midnight_mantle", "invisibility", "damage")
             {
-                let rank_bonus = 0.35 + 0.10 * f32::from(self.relic_rank("relics:midnight_mantle"));
-                bonus += base * rank_bonus;
+                bonus += base * (invis_dmg as f32);
             }
         }
 
-        // Ghostly Mantle: Dread Gaze stacks + Spectral Reprisal mark
+        // Ghostly Mantle: Dread Gaze stacks + Spectral Reprisal mark (exact Java stats)
         if self.has_curio("relics:ghostly_mantle") {
-            if let Some(&(stacks, _)) = self.relics.gaze_charges.get(&m.id) {
-                let g_m = self
-                    .relic_ability_multiplier("relics:ghostly_mantle", "gaze")
-                    .max(1.0);
-                bonus += base * (f32::from(stacks) * 0.06 * g_m).min(0.45);
+            if let Some(&(stacks, _)) = self.relics.gaze_charges.get(&m.id)
+                && let Some(per_stack) =
+                    self.relic_stat("relics:ghostly_mantle", "gaze", "damage")
+            {
+                bonus += base * (f32::from(stacks) * (per_stack as f32));
             }
             if self
                 .relics
                 .reprisal_target
                 .is_some_and(|(tid, _)| tid == m.id)
+                && let Some(rep_dmg) =
+                    self.relic_stat("relics:ghostly_mantle", "spectral_escape", "damage")
             {
-                bonus += base * 0.80;
+                bonus += base * (rep_dmg as f32);
             }
         }
 
-        // Springy Boot: airborne bounce strike
+        // Springy Boot: airborne bounce strike (Java `rankModifier(3, "strike")` + `damage_modifier`)
         if self.has_curio("relics:springy_boot")
             && !p.ground.on_ground
             && self.relics.spring_bounces > 0
+            && self.relic_has_rank_mod("relics:springy_boot", "bounce", "strike")
+            && let Some(dm) = self.relic_stat("relics:springy_boot", "bounce", "damage_modifier")
         {
-            bonus += base * (0.15 * f32::from(self.relics.spring_bounces)).min(0.60);
+            bonus += base * ((dm as f32) * f32::from(self.relics.spring_bounces));
         }
 
-        // Piglin Mask: Frenzy stacks
-        if self.has_curio("relics:piglin_mask") && self.relics.piglin_frenzy_stacks > 0 {
-            bonus += base * (0.05 * f32::from(self.relics.piglin_frenzy_stacks)).min(0.35);
+        // Piglin Mask: Frenzy stacks (Java `looting.attack_damage`)
+        if self.has_curio("relics:piglin_mask")
+            && self.relics.piglin_frenzy_stacks > 0
+            && let Some(ad) = self.relic_stat("relics:piglin_mask", "looting", "attack_damage")
+        {
+            bonus += base * ((ad as f32) * f32::from(self.relics.piglin_frenzy_stacks));
         }
 
         bonus.max(-(base * 0.5))
@@ -2272,12 +2327,17 @@ impl Game<'_> {
         let target_id = self.mobs[mob_index].id;
         let mpos = self.mobs[mob_index].position;
 
-        // Ring of the Seven Deadly Sins: reset Wrath timing window
+        // Ring of the Seven Deadly Sins: reset Wrath timing window (`wrath.window` in seconds)
         if self.has_curio("relics:ring_of_the_seven_deadly_sins")
-            && self.relic_ability_multiplier("relics:ring_of_the_seven_deadly_sins", "wrath") > 0.0
+            && let Some(win_sec) = self.relic_stat(
+                "relics:ring_of_the_seven_deadly_sins",
+                "wrath",
+                "window",
+            )
         {
-            self.relics.wrath_max_ticks = 100;
-            self.relics.wrath_ticks = 100;
+            let win_ticks = (win_sec * 20.0).round().max(20.0) as u32;
+            self.relics.wrath_max_ticks = win_ticks;
+            self.relics.wrath_ticks = win_ticks;
             self.grant_relic_xp_full("relics:ring_of_the_seven_deadly_sins", 2);
         }
 
@@ -2303,44 +2363,59 @@ impl Game<'_> {
             }
         }
 
-        // Midnight Mantle: Starfall + Shadow Strike cooldown
+        // Midnight Mantle: Starfall + Shadow Strike cooldown (exact Java stats)
         if self.has_curio("relics:midnight_mantle") {
             if self.potions.effects.get("relics:vanishing").is_some() {
-                self.relics.midnight_invis_cd = 60;
+                let cd_sec = self
+                    .relic_stat("relics:midnight_mantle", "invisibility", "cooldown")
+                    .unwrap_or(10.0);
+                self.relics.midnight_invis_cd = (cd_sec * 20.0).round().max(20.0) as u32;
                 self.grant_relic_xp_full("relics:midnight_mantle", 3);
             }
-            let sf_m = self.relic_ability_multiplier("relics:midnight_mantle", "starfall");
-            if sf_m > 0.0 && self.relics.falling_stars.len() < 4 {
-                let chance = (0.25 * sf_m).min(0.65);
-                if self.world.random.next_float() < chance {
-                    let dmg = (3.5 * sf_m).min(10.0);
-                    let stun_t = if self.relic_rank("relics:midnight_mantle") >= 2 {
-                        25
-                    } else {
-                        0
-                    };
-                    self.relics.falling_stars.push((
-                        [mpos.x, mpos.y + 0.5, mpos.z],
-                        14,
-                        dmg,
-                        stun_t,
-                    ));
-                }
+            if let Some(chance) = self.relic_stat("relics:midnight_mantle", "starfall", "chance")
+                && self.relics.falling_stars.len() < 4
+                && f64::from(self.world.random.next_float()) < chance
+            {
+                let dmg_mult = self
+                    .relic_stat("relics:midnight_mantle", "starfall", "damage")
+                    .unwrap_or(0.5) as f32;
+                let dmg = (dealt * dmg_mult).max(1.0);
+                let stun_sec = self
+                    .relic_stat("relics:midnight_mantle", "starfall", "stun")
+                    .unwrap_or(0.5);
+                let stun_t = (stun_sec * 20.0).round().clamp(0.0, 255.0) as u8;
+                self.relics.falling_stars.push((
+                    [mpos.x, mpos.y + 0.5, mpos.z],
+                    14,
+                    dmg,
+                    stun_t,
+                ));
             }
         }
 
-        // Jellyfish Necklace: discharge paralysis & chain shock
+        // Jellyfish Necklace: discharge paralysis & chain shock (exact Java stats)
         if self.has_curio("relics:jellyfish_necklace")
             && (self.relics.jellyfish_charges > 0 || self.relics.jellyfish_hit_paralyze_ticks > 0)
-            && self.relic_ability_multiplier("relics:jellyfish_necklace", "shock") > 0.0
+            && let Some(para_sec) =
+                self.relic_stat("relics:jellyfish_necklace", "shock", "paralysis")
         {
             if self.relics.jellyfish_charges > 0 {
                 self.relics.jellyfish_charges -= 1;
             }
-            self.mobs[mob_index].add_effect("relics:paralysis", 40, 0);
-            let mult = self
-                .relic_ability_multiplier("relics:jellyfish_necklace", "shock")
-                .max(1.0);
+            let para_ticks = (para_sec * 20.0).round().max(10.0) as i32;
+            self.mobs[mob_index].add_effect("relics:paralysis", para_ticks, 0);
+            let dist = self
+                .relic_stat("relics:jellyfish_necklace", "shock", "distance")
+                .unwrap_or(5.0);
+            let dist2 = dist * dist;
+            let bounces = self
+                .relic_stat("relics:jellyfish_necklace", "shock", "bounces")
+                .unwrap_or(3.0)
+                .round()
+                .max(1.0) as usize;
+            let shock_dmg = self
+                .relic_stat("relics:jellyfish_necklace", "shock", "damage")
+                .unwrap_or(5.0) as f32;
             let chain: Vec<usize> = self
                 .mobs
                 .iter()
@@ -2350,15 +2425,14 @@ impl Game<'_> {
                         && m.alive()
                         && !m.removed
                         && m.kind.category == "monster"
-                        && m.distance_sqr(mpos) <= 20.25
+                        && m.distance_sqr(mpos) <= dist2
                 })
                 .map(|(i, _)| i)
-                .take(3)
+                .take(bounces)
                 .collect();
             for idx in chain {
-                let _ =
-                    self.hurt_by_player(idx, (2.5 * mult).min(7.0), Damage::of(DamageKind::Magic));
-                self.mobs[idx].add_effect("relics:paralysis", 30, 0);
+                let _ = self.hurt_by_player(idx, shock_dmg, Damage::of(DamageKind::Magic));
+                self.mobs[idx].add_effect("relics:paralysis", para_ticks, 0);
             }
             self.spawn_mob_particles(
                 ParticleType::ElectricSpark,
@@ -2482,54 +2556,66 @@ impl Game<'_> {
             if let Some(aid) = attacker_id
                 && let Some(idx) = self.mobs.iter().position(|m| m.id == aid)
             {
-                let mult = self
-                    .relic_ability_multiplier("relics:shield_of_retaliation", "retaliation")
-                    .max(1.0);
+                let dmg_mult = self
+                    .relic_stat("relics:shield_of_retaliation", "retaliation", "projectile_damage")
+                    .unwrap_or(0.5) as f32;
                 let _ = self.hurt_by_player(
                     idx,
-                    (4.0 * mult).min(12.0),
+                    (6.0 * dmg_mult).max(2.0),
                     Damage::of(DamageKind::MobAttack),
                 );
-                self.mobs[idx].add_effect("relics:stun", (35.0 * mult.min(2.0)) as i32, 0);
+                if self.relic_has_rank_mod("relics:shield_of_retaliation", "retaliation", "stun") {
+                    let stun_ticks = (self
+                        .relic_stat("relics:shield_of_retaliation", "retaliation", "stun")
+                        .unwrap_or(1.0)
+                        * 20.0)
+                        .round() as i32;
+                    self.mobs[idx].add_effect("relics:stun", stun_ticks.max(10), 0);
+                }
             }
             self.grant_relic_xp_full("relics:shield_of_retaliation", 12);
             return true;
         }
 
-        // Glitchy Mantle: Perception Glitch dodge!
-        if self.has_curio("relics:glitchy_mantle") {
-            let g_m = self.relic_ability_multiplier("relics:glitchy_mantle", "glitch");
-            if g_m > 0.0 {
-                let dodge_chance = (0.15 * g_m).min(0.38);
-                if self.world.random.next_float() < dodge_chance {
-                    if let Some(p) = self.player.as_ref() {
-                        let ppos = p.position;
-                        self.emit_sound("relics:spurt", [ppos.x, ppos.y + 1.0, ppos.z], 0.85, 1.35);
-                        self.spawn_mob_particles(
-                            ParticleType::Portal,
-                            [ppos.x, ppos.y + 1.0, ppos.z],
-                            0.7,
-                            18,
-                        );
-                        if self.relics.glitch_illusion_cd == 0
-                            && self.relics.glitch_illusions.len() < 3
-                        {
-                            self.relics
-                                .glitch_illusions
-                                .push(([ppos.x, ppos.y + 0.8, ppos.z], 100));
-                            self.relics.glitch_illusion_cd = 60;
-                        }
-                    }
-                    if let Some(aid) = attacker_id
-                        && let Some(idx) = self.mobs.iter().position(|m| m.id == aid)
-                    {
-                        self.mobs[idx].add_effect("relics:glitch", 50, 0);
-                        self.mobs[idx].add_effect("relics:confusion", 50, 0);
-                    }
-                    self.grant_relic_xp_full("relics:glitchy_mantle", 6);
-                    return true;
+        // Glitchy Mantle: Distortion miss chance (exact Java `distortion.miss_chance`)
+        if self.has_curio("relics:glitchy_mantle")
+            && let Some(dodge_chance) =
+                self.relic_stat("relics:glitchy_mantle", "distortion", "miss_chance")
+            && f64::from(self.world.random.next_float()) < dodge_chance
+        {
+            let disorient =
+                self.relic_has_rank_mod("relics:glitchy_mantle", "distortion", "disorientation");
+            if let Some(p) = self.player.as_ref() {
+                let ppos = p.position;
+                self.emit_sound("relics:spurt", [ppos.x, ppos.y + 1.0, ppos.z], 0.85, 1.35);
+                self.spawn_mob_particles(
+                    ParticleType::Portal,
+                    [ppos.x, ppos.y + 1.0, ppos.z],
+                    0.7,
+                    18,
+                );
+                if self.relics.glitch_illusion_cd == 0 && self.relics.glitch_illusions.len() < 3 {
+                    let dur = (self
+                        .relic_stat("relics:glitchy_mantle", "illusion", "duration")
+                        .unwrap_or(5.0)
+                        * 20.0)
+                        .round() as u32;
+                    self.relics
+                        .glitch_illusions
+                        .push(([ppos.x, ppos.y + 0.8, ppos.z], dur.max(40)));
+                    self.relics.glitch_illusion_cd = 60;
                 }
             }
+            if let Some(aid) = attacker_id
+                && let Some(idx) = self.mobs.iter().position(|m| m.id == aid)
+            {
+                self.mobs[idx].add_effect("relics:glitch", 50, 0);
+                if disorient {
+                    self.mobs[idx].add_effect("relics:confusion", 50, 0);
+                }
+            }
+            self.grant_relic_xp_full("relics:glitchy_mantle", 6);
+            return true;
         }
 
         false
