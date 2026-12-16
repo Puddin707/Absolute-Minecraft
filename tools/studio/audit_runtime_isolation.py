@@ -972,6 +972,168 @@ def audit_entity_attrs_scales_and_spawning(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_potions_compost_fuel_dispenser_repair(ns: str) -> dict:
+    """Wave 40: Verify exact Java 1:1 parity for potion/effect canonicalization,
+    ComposterBlock.COMPOSTABLES, ItemFuel burn times, DispenserBlock behaviors,
+    Anvil isValidRepairItem/setRepairMaterial, and dynamic JEI fuel/composter tabs.
+    """
+    issues: list[str] = []
+    checked = 0
+
+    def _load(rel: str) -> dict:
+        p = ROOT / rel
+        if not p.exists():
+            return {}
+        try:
+            return json.loads(p.read_text("utf-8"))
+        except Exception:
+            return {}
+
+    pot_rs = (ROOT / "crates/horizon-client-core/src/potions.rs").read_text("utf-8", errors="ignore")
+    fx_rs = (ROOT / "crates/horizon-client-render/src/effects.rs").read_text("utf-8", errors="ignore")
+    disp_rs = (ROOT / "crates/horizon-client/src/game/blocks/dispenser.rs").read_text("utf-8", errors="ignore")
+    jei_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_jei.rs").read_text("utf-8", errors="ignore")
+
+    if ns == "alexsmobs":
+        idir = "horizon-mods/alexsmobs/data/alexsmobs/horizon/item"
+        bdir = "horizon-mods/alexsmobs/data/alexsmobs/horizon/block"
+        pdir = "horizon-mods/alexsmobs/data/alexsmobs/context_int_provider/compostable"
+        am_repairs = {
+            "crocodile_chestplate": "alexsmobs:crocodile_scute",
+            "centipede_leggings": "alexsmobs:centipede_leg",
+            "moose_headgear": "alexsmobs:moose_antler",
+            "sombrero": "minecraft:hay_block",
+            "spiked_turtle_shell": "alexsmobs:spiked_scute",
+            "fedora": "minecraft:leather",
+            "emu_leggings": "alexsmobs:emu_feather",
+            "tarantula_hawk_elytra": "alexsmobs:tarantula_hawk_wing_fragment",
+            "rocky_chestplate": "alexsmobs:rocky_shell",
+            "flying_fish_boots": "alexsmobs:flying_fish",
+            "novelty_hat": "minecraft:bone",
+            "unsettling_kimono": "#minecraft:wool",
+            "squid_grapple": "alexsmobs:lost_tentacle",
+            "roadrunner_boots": "alexsmobs:roadrunner_feather",
+            "frontier_cap": "alexsmobs:raccoon_tail",
+        }
+        checks = [
+            ("AM ComposterBlock.COMPOSTABLES (banana 0.65, banana_peel 1.0, acacia_blossom 0.65, gongylidia 0.9)",
+             ((_load(f"{idir}/banana.json").get("components") or {}).get("minecraft:compostable") or {}).get("layers") == "minecraft:compostable/medium"
+             and ((_load(f"{bdir}/banana_peel.json").get("components") or {}).get("minecraft:compostable") or {}).get("layers") == "minecraft:compostable/always_add_one"
+             and ((_load(f"{idir}/acacia_blossom.json").get("components") or {}).get("minecraft:compostable") or {}).get("layers") == "minecraft:compostable/medium"
+             and ((_load(f"{idir}/gongylidia.json").get("components") or {}).get("minecraft:compostable") or {}).get("layers") == "alexsmobs:compostable/very_high"
+             and (ROOT / f"{pdir}/very_high.json").exists()),
+            ("AM ItemFuel ambergris exact burn_time=12800",
+             ((_load(f"{idir}/ambergris.json").get("components") or {}).get("minecraft:cooking_fuel") or {}).get("burn_time") == 12800),
+            ("AM AMArmorMaterial + isValidRepairItem exact minecraft:repairable on all 15 armors/tools",
+             all(((_load(f"{idir}/{item}.json").get("components") or {}).get("minecraft:repairable") or {}).get("items") == mat
+                 for item, mat in am_repairs.items())),
+            ("AM DispenserBlock 1:1 (ancient_dart, enderiophage_rocket, no non-Java boiled_emu_egg)",
+             '"alexsmobs:ancient_dart"' in disp_rs
+             and '"alexsmobs:enderiophage_rocket"' in disp_rs
+             and '"alexsmobs:boiled_emu_egg"' not in disp_rs),
+            ("Potions table pure vanilla + EffectInstance::new canonicalizes minecraft:speed for alexsmobs:speed_iii",
+             '"alexsmobs:knockback_resistance"' not in pot_rs.split("#[cfg(test)]")[0]
+             and '.strip_prefix("minecraft:")' in pot_rs.split("pub fn register_mod_potions")[1].split("#[cfg(test)]")[0]
+             and 'id.strip_prefix("minecraft:")' in fx_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "alexscaves":
+        idir = "horizon-mods/alexscaves/data/alexscaves/horizon/item"
+        bdir = "horizon-mods/alexscaves/data/alexscaves/horizon/block"
+        pdir = "horizon-mods/alexscaves/data/alexscaves/context_int_provider/compostable"
+        ac_compost_blocks = {
+            "pewen_sapling": "minecraft:compostable/low",
+            "pewen_pines": "minecraft:compostable/low",
+            "pewen_branch": "minecraft:compostable/low",
+            "ancient_sapling": "minecraft:compostable/low",
+            "ancient_leaves": "minecraft:compostable/low",
+            "fiddlehead": "alexscaves:compostable/low_mid",
+            "curly_fern": "minecraft:compostable/low",
+            "flytrap": "minecraft:compostable/medium",
+            "cycad": "minecraft:compostable/medium",
+            "tree_star": "minecraft:compostable/medium",
+            "archaic_vine": "minecraft:compostable/low_medium",
+            "fern_thatch": "minecraft:compostable/medium_high",
+            "underweed": "minecraft:compostable/low",
+            "thornwood_branch": "minecraft:compostable/low",
+            "thornwood_sapling": "minecraft:compostable/low",
+        }
+        ac_repairs = {
+            "primordial_helmet": "alexscaves:tough_hide",
+            "primordial_tunic": "alexscaves:tough_hide",
+            "primordial_pants": "alexscaves:tough_hide",
+            "hazmat_mask": "alexscaves:polymer_plate",
+            "hazmat_chestplate": "alexscaves:polymer_plate",
+            "hazmat_leggings": "alexscaves:polymer_plate",
+            "hazmat_boots": "alexscaves:polymer_plate",
+            "diving_helmet": "minecraft:copper_ingot",
+            "diving_chestplate": "minecraft:copper_ingot",
+            "diving_leggings": "minecraft:copper_ingot",
+            "diving_boots": "minecraft:copper_ingot",
+            "hood_of_darkness": "alexscaves:dark_tatters",
+            "cloak_of_darkness": "alexscaves:dark_tatters",
+            "gingerbread_helmet": "alexscaves:gingerbread_crumbs",
+            "gingerbread_chestplate": "alexscaves:gingerbread_crumbs",
+            "gingerbread_leggings": "alexscaves:gingerbread_crumbs",
+            "gingerbread_boots": "alexscaves:gingerbread_crumbs",
+            "desolate_dagger": "alexscaves:pure_darkness",
+            "extinction_spear": "alexscaves:tectonic_shard",
+            "galena_gauntlet": "alexscaves:packed_galena",
+            "primitive_club": "alexscaves:heavy_bone",
+            "resistor_shield": ["alexscaves:scarlet_neodymium_ingot", "alexscaves:azure_neodymium_ingot"],
+        }
+        checks = [
+            ("AC ComposterBlock.COMPOSTABLES exact 17 items/blocks + 0.2/0.4 context_int_provider JSONs",
+             ((_load(f"{idir}/pine_nuts.json").get("components") or {}).get("minecraft:compostable") or {}).get("layers") == "minecraft:compostable/low_medium"
+             and ((_load(f"{idir}/pewen_sap.json").get("components") or {}).get("minecraft:compostable") or {}).get("layers") == "alexscaves:compostable/very_low"
+             and (ROOT / f"{pdir}/very_low.json").exists()
+             and (ROOT / f"{pdir}/low_mid.json").exists()
+             and all(((_load(f"{bdir}/{b}.json").get("components") or {}).get("minecraft:compostable") or {}).get("layers") == lyr
+                     for b, lyr in ac_compost_blocks.items())),
+            ("AC ACArmorMaterial + isValidRepairItem exact minecraft:repairable on all 22 armors/weapons",
+             all(((_load(f"{idir}/{item}.json").get("components") or {}).get("minecraft:repairable") or {}).get("items") == mat
+                 for item, mat in ac_repairs.items())),
+            ("AC DispenserBlock 1:1 (glow_ink_bomb, cinder_brick, guano, nuclear_bomb, acid/purple_soda buckets, no typo)",
+             '"alexscaves:glow_ink_bomb"' in disp_rs
+             and '"alexscaves:glowing_ink_bomb"' not in disp_rs
+             and '"alexscaves:cinder_brick"' in disp_rs
+             and '"alexscaves:guano"' in disp_rs
+             and '"alexscaves:nuclear_bomb"' in disp_rs
+             and "dispense_mod_fluid_bucket" in disp_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "relics":
+        checks = [
+            ("RelicsDispenserBehaviors: relics:relic_experience_bottle wired in dispenser.rs",
+             '"relics:relic_experience_bottle"' in disp_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "jei":
+        checks = [
+            ("JEI Fuel & Compostable tabs read data-driven modded cooking_fuel and compostable providers",
+             ".providers()\n                .burn_time(" in jei_rs or ".providers().burn_time(" in jei_rs
+             and "layer_chance(layers)" in jei_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1016,6 +1178,9 @@ def main() -> None:
     for ns in ("alexsmobs", "alexscaves", "dawnera", "ec_ad"):
         ea = audit_entity_attrs_scales_and_spawning(ns)
         print(f"entity_attrs_scales_spawn[{ns}]: ok={ea['ok']} checked={ea['checked']} issues={ea['issues']}")
+    for ns in ("alexsmobs", "alexscaves", "relics", "jei"):
+        mc = audit_potions_compost_fuel_dispenser_repair(ns)
+        print(f"mechanics_compost_fuel_dispenser_repair[{ns}]: ok={mc['ok']} checked={mc['checked']} issues={mc['issues']}")
 
 
 if __name__ == "__main__":

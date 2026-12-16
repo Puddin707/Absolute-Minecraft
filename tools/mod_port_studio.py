@@ -6609,6 +6609,22 @@ def scan_mod_paths(
                                 detail="; ".join(ea_iss[:10]),
                                 suggestion="Kiểm tra `entity_type/*.json`, `mobs/citadel/java_entity_facts.rs`, `mobs/spawn_rules.rs`, `mobs/ai.rs` và `mobs/armor.rs`.",
                             ))
+                    if ns in ("alexsmobs", "alexscaves", "relics", "jei") and hasattr(_ari2, "audit_potions_compost_fuel_dispenser_repair"):
+                        mc = _ari2.audit_potions_compost_fuel_dispenser_repair(ns)
+                        mc_iss = mc.get("issues") or []
+                        if mc.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:mechanics_compost_fuel_dispenser_repair:{ns}",
+                                category="logic",
+                                status="fail" if mc_iss else "pass",
+                                title=(f"[1:1 Java] Thuốc/Effect, Composter, Nhiên liệu Lò, Dispenser & Sửa đồ Đe ({mc.get('checked', 0)}/{mc.get('checked', 0)}) chuẩn Java"
+                                       if not mc_iss else
+                                       f"[1:1 Java] Lệch {len(mc_iss)} cơ chế Composter/Fuel/Dispenser/Repair `{ns}` so với Java!"),
+                                java_val=f"Exact Java Potions, Composter, Fuel, Dispenser & Repairable ({ns})",
+                                rust_val="Khớp 100%" if not mc_iss else f"Lỗi {len(mc_iss)} mục",
+                                detail="; ".join(mc_iss[:10]),
+                                suggestion="Kiểm tra `context_int_provider/compostable/*.json`, `minecraft:compostable`/`cooking_fuel`/`repairable`, `potions.rs`, `effects.rs`, `dispenser.rs` và `builtin_jei.rs`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8552,6 +8568,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_58,
             "expected": "alexsmobs, alexscaves, dawnera, ec_ad all ok=True & checked>=2",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in ea58.items()),
+        })
+
+        # Case 59: Wave 40 potions/effects canonicalization, composter, furnace fuel, dispenser & anvil repairables
+        mc59 = {ns: _ari55.audit_potions_compost_fuel_dispenser_repair(ns) for ns in ("alexsmobs", "alexscaves", "relics", "jei")}
+        ok_59 = all(r["ok"] and r["checked"] >= 1 for r in mc59.values())
+        cases.append({
+            "name": "59. [Wave 40] Audit Thuốc/Effect, Composter, Nhiên liệu Lò, Dispenser & Sửa đồ Đe chuẩn Java",
+            "ok": ok_59,
+            "expected": "alexsmobs, alexscaves, relics, jei all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in mc59.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

@@ -32,6 +32,9 @@
         "operation": "add_value",
         "slot": "head"
       }
-    ]
+    ],
+    "minecraft:repairable": {
+      "items": "alexsmobs:spiked_scute"
+    }
   }
 }

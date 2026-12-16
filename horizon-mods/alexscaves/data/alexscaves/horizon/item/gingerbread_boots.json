@@ -18,6 +18,9 @@
         "operation": "add_value",
         "slot": "feet"
       }
-    ]
+    ],
+    "minecraft:repairable": {
+      "items": "alexscaves:gingerbread_crumbs"
+    }
   }
 }

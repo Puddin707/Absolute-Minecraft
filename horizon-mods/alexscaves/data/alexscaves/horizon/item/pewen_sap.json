@@ -1,3 +1,8 @@
 {
-  "template": "minecraft:flint"
+  "template": "minecraft:flint",
+  "components": {
+    "minecraft:compostable": {
+      "layers": "alexscaves:compostable/very_low"
+    }
+  }
 }

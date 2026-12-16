@@ -19,7 +19,10 @@
         "operation": "add_value",
         "slot": "chest"
       }
-    ]
+    ],
+    "minecraft:repairable": {
+      "items": "alexsmobs:tarantula_hawk_wing_fragment"
+    }
   },
   "max_stack_size": 1
 }

@@ -27,12 +27,11 @@ pub struct EffectInstance {
 }
 impl EffectInstance {
     pub fn new(id: &'static str, duration: i32, amplifier: i32) -> Self {
-        Self::resolved(
-            id,
-            potions::effect(id).map(|def| def.index),
-            duration,
-            amplifier,
-        )
+        let def = potions::effect(id);
+        let canonical = def
+            .map(|d| d.id)
+            .unwrap_or_else(|| id.strip_prefix("minecraft:").unwrap_or(id));
+        Self::resolved(canonical, def.map(|d| d.index), duration, amplifier)
     }
     /// Construct from an already resolved registry entry without another name lookup.
     pub fn from_def(def: &potions::EffectDef, duration: i32, amplifier: i32) -> Self {
@@ -1195,5 +1194,16 @@ mod tests {
             effect_particle("test_fx:bleed", false),
             Some(ParticleOptions::simple(ParticleType::Crit))
         );
+    }
+
+    #[test]
+    fn namespaced_vanilla_effect_id_canonicalizes_for_player_queries() {
+        let inst = EffectInstance::new("minecraft:speed", 2200, 2);
+        assert_eq!(inst.id, "speed");
+        assert!(inst.registry_index.is_some());
+        let mut fx = PlayerEffects::default();
+        fx.add(inst);
+        assert_eq!(fx.amplifier("speed"), Some(2));
+        assert!(fx.get("speed").is_some());
     }
 }

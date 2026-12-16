@@ -24,6 +24,9 @@
     ],
     "minecraft:damage_resistant": {
       "types": "#minecraft:is_fire"
+    },
+    "minecraft:repairable": {
+      "items": "alexscaves:tectonic_shard"
     }
   },
   "rarity": "epic"

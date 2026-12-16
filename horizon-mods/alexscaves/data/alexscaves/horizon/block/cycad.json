@@ -28,5 +28,10 @@
         0.75
       ]
     ]
+  },
+  "components": {
+    "minecraft:compostable": {
+      "layers": "minecraft:compostable/medium"
+    }
   }
 }

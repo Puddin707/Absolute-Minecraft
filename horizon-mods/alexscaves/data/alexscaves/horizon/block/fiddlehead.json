@@ -20,5 +20,10 @@
         0.625
       ]
     ]
+  },
+  "components": {
+    "minecraft:compostable": {
+      "layers": "alexscaves:compostable/low_mid"
+    }
   }
 }

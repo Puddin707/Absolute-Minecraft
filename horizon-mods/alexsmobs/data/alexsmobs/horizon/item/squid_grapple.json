@@ -1,7 +1,10 @@
 {
   "template": "minecraft:stick",
   "components": {
-    "minecraft:max_damage": 450
+    "minecraft:max_damage": 450,
+    "minecraft:repairable": {
+      "items": "alexsmobs:lost_tentacle"
+    }
   },
   "max_stack_size": 1
 }

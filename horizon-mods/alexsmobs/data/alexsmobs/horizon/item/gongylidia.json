@@ -4,6 +4,9 @@
     "minecraft:food": {
       "nutrition": 3,
       "saturation": 7.2
+    },
+    "minecraft:compostable": {
+      "layers": "alexsmobs:compostable/very_high"
     }
   }
 }

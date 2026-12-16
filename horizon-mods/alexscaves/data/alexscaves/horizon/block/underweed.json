@@ -20,5 +20,10 @@
         0.875
       ]
     ]
+  },
+  "components": {
+    "minecraft:compostable": {
+      "layers": "minecraft:compostable/low"
+    }
   }
 }

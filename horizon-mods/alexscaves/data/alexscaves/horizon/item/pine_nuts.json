@@ -4,6 +4,9 @@
     "minecraft:food": {
       "nutrition": 2,
       "saturation": 0.7
+    },
+    "minecraft:compostable": {
+      "layers": "minecraft:compostable/low_medium"
     }
   }
 }

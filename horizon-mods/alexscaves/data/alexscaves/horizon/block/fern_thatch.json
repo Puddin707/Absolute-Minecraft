@@ -5,5 +5,10 @@
     "explosion_resistance": 0.5,
     "occludes": false,
     "sounds": "minecraft:grass_block"
+  },
+  "components": {
+    "minecraft:compostable": {
+      "layers": "minecraft:compostable/medium_high"
+    }
   }
 }

@@ -30,5 +30,10 @@
   },
   "collision_shapes": {
     "default": []
+  },
+  "components": {
+    "minecraft:compostable": {
+      "layers": "minecraft:compostable/low"
+    }
   }
 }

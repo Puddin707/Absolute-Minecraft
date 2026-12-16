@@ -6,6 +6,9 @@
     "minecraft:max_damage": 400,
     "minecraft:enchantable": {
       "value": 1
+    },
+    "minecraft:repairable": {
+      "items": "alexscaves:packed_galena"
     }
   }
 }

@@ -707,17 +707,29 @@ impl Game<'_> {
             _ if Self::mod_dispenser_creature_bucket(&item).is_some() => {
                 self.dispense_mod_creature_bucket(pos, facing, stack)
             }
+            "alexscaves:acid_bucket" | "alexscaves:purple_soda_bucket" => {
+                self.dispense_mod_fluid_bucket(pos, facing, stack)
+            }
+            "alexscaves:nuclear_bomb" => self.dispense_tnt(pos, facing, stack),
             "alexsmobs:shark_tooth_arrow"
+            | "alexsmobs:ancient_dart"
             | "alexsmobs:emu_egg"
-            | "alexsmobs:boiled_emu_egg"
             | "alexsmobs:cockroach_ootheca"
+            | "alexsmobs:enderiophage_rocket"
             | "alexscaves:dark_arrow"
             | "alexscaves:burrowing_arrow"
             | "alexscaves:seeking_arrow"
+            | "alexscaves:cinder_brick"
+            | "alexscaves:guano"
             | "alexscaves:ink_bomb"
-            | "alexscaves:glowing_ink_bomb" => {
-                let proxy = if item.ends_with("_arrow") {
+            | "alexscaves:glow_ink_bomb"
+            | "relics:relic_experience_bottle" => {
+                let proxy = if item.ends_with("_arrow") || item == "alexsmobs:ancient_dart" {
                     "minecraft:arrow"
+                } else if item == "alexsmobs:enderiophage_rocket" {
+                    "minecraft:firework_rocket"
+                } else if item == "relics:relic_experience_bottle" {
+                    "minecraft:experience_bottle"
                 } else {
                     "minecraft:egg"
                 };
@@ -1283,6 +1295,48 @@ impl Game<'_> {
             (Some(ItemStack::new("minecraft:bucket", 1)), CLICK)
         } else {
             (Some(stack), FAIL)
+        }
+    }
+
+    /// `FluidContainerDispenseItemBehavior` (Alex's Caves `ACItemRegistry.setup`): places
+    /// `alexscaves:acid` or `alexscaves:purple_soda` in front of the dispenser if replaceable,
+    /// returning an empty bucket, else falls back to default drop.
+    fn dispense_mod_fluid_bucket(
+        &mut self,
+        pos: Pos,
+        facing: Direction,
+        stack: ItemStack,
+    ) -> Dispensed {
+        let fluid_id = match &*stack.item {
+            "alexscaves:acid_bucket" => "alexscaves:acid",
+            "alexscaves:purple_soda_bucket" => "alexscaves:purple_soda",
+            _ => return (self.default_execute(pos, facing, stack), CLICK),
+        };
+        let front = offset(pos, facing);
+        let existing = self.world.block(front.0, front.1, front.2);
+        let facts = self.res.facts().get(existing);
+        let replaceable = existing.0 == 0 || facts.replaceable;
+        if replaceable
+            && let Some(st) = self.pack.assets.registry.default_state(fluid_id)
+        {
+            self.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    horizon_core::position::BlockPos::new(front.0, front.1, front.2),
+                    st,
+                    3,
+                );
+            });
+            self.emit_sound(
+                "minecraft:item.bucket.empty",
+                [front.0 as f64 + 0.5, front.1 as f64 + 0.5, front.2 as f64 + 0.5],
+                0.9,
+                1.0,
+            );
+            (Some(ItemStack::new("minecraft:bucket", 1)), CLICK)
+        } else {
+            (self.default_execute(pos, facing, stack), CLICK)
         }
     }
 

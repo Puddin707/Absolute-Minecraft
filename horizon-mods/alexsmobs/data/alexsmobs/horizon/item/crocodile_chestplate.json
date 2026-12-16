@@ -32,6 +32,9 @@
         "operation": "add_value",
         "slot": "chest"
       }
-    ]
+    ],
+    "minecraft:repairable": {
+      "items": "alexsmobs:crocodile_scute"
+    }
   }
 }

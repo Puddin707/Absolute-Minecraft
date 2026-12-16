@@ -1,3 +1,9 @@
 {
-  "template": "minecraft:flint"
+  "template": "minecraft:flint",
+  "components": {
+    "minecraft:cooking_fuel": {
+      "burn_time": 12800,
+      "speed_multiplier": "minecraft:cooking/speed_default"
+    }
+  }
 }

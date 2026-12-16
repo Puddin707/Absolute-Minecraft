@@ -381,31 +381,6 @@ pub const POTIONS: &[PotionDef] = &[
     p("weaving", "weaving", &[("weaving", 3600, 0)]),
     p("oozing", "oozing", &[("oozing", 3600, 0)]),
     p("infested", "infested", &[("infested", 3600, 0)]),
-    p(
-        "alexsmobs:knockback_resistance",
-        "knockback_resistance",
-        &[("alexsmobs:knockback_resistance", 3600, 0)],
-    ),
-    p(
-        "alexsmobs:long_knockback_resistance",
-        "knockback_resistance",
-        &[("alexsmobs:knockback_resistance", 9600, 0)],
-    ),
-    p(
-        "alexsmobs:strong_knockback_resistance",
-        "knockback_resistance",
-        &[("alexsmobs:knockback_resistance", 1800, 1)],
-    ),
-    p(
-        "alexsmobs:bug_pheromones",
-        "bug_pheromones",
-        &[("alexsmobs:bug_pheromones", 3600, 0)],
-    ),
-    p(
-        "alexsmobs:long_bug_pheromones",
-        "bug_pheromones",
-        &[("alexsmobs:bug_pheromones", 9600, 0)],
-    ),
 ];
 static MOD_POTIONS: OnceLock<Vec<PotionDef>> = OnceLock::new();
 
@@ -421,7 +396,18 @@ pub fn register_mod_potions(
         .map(|(id, name, effects)| {
             let fx_list: Vec<(&'static str, i32, i32)> = effects
                 .into_iter()
-                .map(|(fx_id, dur, amp)| (&*Box::leak(fx_id.into_boxed_str()), dur, amp))
+                .map(|(fx_id, dur, amp)| {
+                    let canonical: &'static str = effect(&fx_id).map(|def| def.id).unwrap_or_else(
+                        || {
+                            let stripped = fx_id
+                                .strip_prefix("minecraft:")
+                                .map(str::to_owned)
+                                .unwrap_or(fx_id);
+                            &*Box::leak(stripped.into_boxed_str())
+                        },
+                    );
+                    (canonical, dur, amp)
+                })
                 .collect();
             PotionDef {
                 id: Box::leak(id.into_boxed_str()),
@@ -584,14 +570,21 @@ mod tests {
 
     #[test]
     fn mod_potions_resolve_and_mix_colors_after_registration() {
-        assert!(register_mod_potions([(
-            "ruby:swift_tonic".to_owned(),
-            "swift_tonic".to_owned(),
-            vec![
-                ("speed".to_owned(), 1200, 0),
-                ("strength".to_owned(), 600, 1)
-            ],
-        )]));
+        assert!(register_mod_potions([
+            (
+                "ruby:swift_tonic".to_owned(),
+                "swift_tonic".to_owned(),
+                vec![
+                    ("minecraft:speed".to_owned(), 1200, 0),
+                    ("strength".to_owned(), 600, 1)
+                ],
+            ),
+            (
+                "alexsmobs:speed_iii".to_owned(),
+                "speed_iii".to_owned(),
+                vec![("minecraft:speed".to_owned(), 2200, 2)],
+            ),
+        ]));
         assert!(!register_mod_potions([(
             "ruby:late_potion".to_owned(),
             "late".to_owned(),
@@ -600,6 +593,10 @@ mod tests {
         let p = potion("ruby:swift_tonic").unwrap();
         assert_eq!(p.name, "swift_tonic");
         assert_eq!(p.effects.len(), 2);
+        // Vanilla effect IDs declared with `minecraft:` prefix canonicalize to bare `EffectDef.id`.
+        assert_eq!(p.effects[0].0, "speed");
+        let s3 = potion("alexsmobs:speed_iii").unwrap();
+        assert_eq!(s3.effects, &[("speed", 2200, 2)]);
         assert!(potion("ruby:late_potion").is_none());
         assert_eq!(
             potion_color(Some("ruby:swift_tonic")),

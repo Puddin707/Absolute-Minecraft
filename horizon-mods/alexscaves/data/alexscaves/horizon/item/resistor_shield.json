@@ -5,6 +5,12 @@
     "minecraft:max_damage": 1000,
     "minecraft:enchantable": {
       "value": 1
+    },
+    "minecraft:repairable": {
+      "items": [
+        "alexscaves:scarlet_neodymium_ingot",
+        "alexscaves:azure_neodymium_ingot"
+      ]
     }
   },
   "rarity": "uncommon"

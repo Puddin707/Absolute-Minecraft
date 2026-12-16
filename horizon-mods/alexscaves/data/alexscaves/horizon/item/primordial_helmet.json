@@ -18,6 +18,9 @@
         "operation": "add_value",
         "slot": "head"
       }
-    ]
+    ],
+    "minecraft:repairable": {
+      "items": "alexscaves:tough_hide"
+    }
   }
 }

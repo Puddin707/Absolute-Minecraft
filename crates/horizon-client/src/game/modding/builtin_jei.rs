@@ -869,8 +869,16 @@ impl Game<'_> {
             })
         };
 
-        // 1. `FuelRecipeCategory`: exact vanilla 26.3 furnace fuel burn times
-        if is_uses && let Some(ticks) = vanilla_fuel_burn_ticks(item_id) {
+        // 1. `FuelRecipeCategory`: exact vanilla 26.3 + data-driven modded `minecraft:cooking_fuel`
+        let fuel_ticks = vanilla_fuel_burn_ticks(item_id).or_else(|| {
+            let t = self.res.providers().burn_time(
+                self.items(),
+                &crate::game::ItemStack::new(item_id, 1),
+                false,
+            );
+            (t > 0).then_some(t as u32)
+        });
+        if is_uses && let Some(ticks) = fuel_ticks {
             if let Some(st) = mk_stack(item_id) {
                 let items_smelted = format!("{:.1}", ticks as f32 / 200.0);
                 let note = lang::tr("jei.fuel.burn_time", &[&ticks, &items_smelted]);
@@ -893,8 +901,13 @@ impl Game<'_> {
             }
         }
 
-        // 2. `CompostableRecipeCategory`: exact vanilla 26.3 composter probabilities
-        if is_uses && let Some(pct) = vanilla_compostable_percent(item_id) {
+        // 2. `CompostableRecipeCategory`: exact vanilla 26.3 + data-driven modded `minecraft:compostable`
+        let compost_pct = vanilla_compostable_percent(item_id).or_else(|| {
+            let layers = self.items().get(item_id)?.compostable.as_ref()?;
+            let pct = (self.res.providers().layer_chance(layers) * 100.0).round() as u32;
+            (pct > 0).then_some(pct)
+        });
+        if is_uses && let Some(pct) = compost_pct {
             if let (Some(st), Some(bm)) = (mk_stack(item_id), mk_stack("minecraft:bone_meal")) {
                 let note = lang::tr("jei.compostable.chance", &[&pct]);
                 tabs.push(CategoryTab {
