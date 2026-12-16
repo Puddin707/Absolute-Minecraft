@@ -2851,6 +2851,9 @@ def main() -> None:
     for ns in ("fieldguide", "relics", "curios", "waystones", "ec_ad", "alexsmobs"):
         ui62 = audit_ui_textures_and_hud_atlas_keys(ns)
         print(f"ui_textures_hud_atlas[{ns}]: ok={ui62['ok']} checked={ui62['checked']} issues={ui62['issues'][:3]}")
+    for ns in ("alexscaves", "alexsmobs", "artifacts", "dawnera", "ec_ad", "fieldguide", "ramcompat", "relics", "waystones"):
+        ct63 = audit_creative_tabs_and_books_1to1(ns)
+        print(f"creative_tabs_books[{ns}]: ok={ct63['ok']} checked={ct63['checked']} issues={ct63['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
@@ -3439,6 +3442,127 @@ def audit_ui_textures_and_hud_atlas_keys(ns: str) -> dict:
         checked += 1
         if req_key not in refs:
             issues.append(f"missing required 1:1 UI texture `{req_key}` in Rust renderer (flat-box placeholder regression!)")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
+_FORBIDDEN_CREATIVE_TAB_IDS = {
+    "alexscaves:ambersol_light",
+    "alexscaves:archaic_vine_plant",
+    "alexscaves:bioluminescent_wall_torch",
+    "alexscaves:fissure_primal_magma",
+    "alexscaves:nuclear_furnace",
+    "alexscaves:pewen_wall_sign",
+    "alexscaves:pewen_wall_hanging_sign",
+    "alexscaves:thornwood_wall_sign",
+    "alexscaves:thornwood_wall_hanging_sign",
+    "alexscaves:alex_meal",
+    "alexscaves:dinosaur_train",
+    "alexscaves:game_controller",
+    "alexscaves:licowitch_radiant_essence",
+    "alexscaves:natures_compass_warning",
+    "alexscaves:notor_gizmo",
+    "alexscaves:stinky_fish",
+    "alexscaves:underground_cabin_explorer_map",
+    "alexsmobs:sand_circle",
+    "alexsmobs:red_sand_circle",
+    "alexsmobs:bear_dust",
+    "alexsmobs:ender_residue",
+    "alexsmobs:skunk_spray",
+    "dawnera:tall_seagrass_eggs",
+    "dawnera:dodo_feather",
+    "dawnera:struthiomimus_feather",
+    "ec_ad:guardian_minion_spawn_egg",
+    "waystones:waystone_top",
+    "waystones:waystone_active",
+    "waystones:waystone_top_active",
+    "waystones:warp_portal",
+    "waystones:fleeting_memorial",
+}
+
+_REQUIRED_CREATIVE_TAB_ITEMS = {
+    "fieldguide": ["fieldguide:field_guide", "fieldguide:lens", "fieldguide:page"],
+    "waystones": ["waystones:waystone", "waystones:warp_stone", "waystones:warp_plate"],
+    "alexscaves": ["alexscaves:acid_bucket", "alexscaves:purple_soda_bucket", "alexscaves:cave_book", "alexscaves:nuclear_furnace_component"],
+    "alexsmobs": ["alexsmobs:animal_dictionary"],
+    "dawnera": ["dawnera:tyrannosaurus_egg", "dawnera:diplorang", "dawnera:inspecting_spyglass"],
+}
+
+
+def audit_creative_tabs_and_books_1to1(ns: str) -> dict:
+    """Wave 63: Verify 1:1 Creative Tabs & Citadel/Cave Compendium books across all mods:
+    1. Every mod with player items/blocks defines at least one `creative_tab/*.json`.
+    2. Tab `icon` exists as a registered item/block (or `minecraft:*`).
+    3. Every item in `creative_tab/*.json` exists on disk (zero dangling IDs) with zero duplicates.
+    4. Zero world-only / potted / wall_sign / wall_torch / Java-hidden technical entries pollute tabs.
+    5. Flagship items (Field Guide, Waystone, Acid/Purple Soda buckets, etc.) are present in tabs.
+    6. `citadel_book.rs` renders Alex's Caves `image` & `entity_box` widgets and sub-chapters."""
+    mod_dir = None
+    for d in (ROOT / "horizon-mods").iterdir():
+        if not (d.is_dir() and (d / "horizon-mod.toml").exists()):
+            continue
+        if (d / "data" / ns / "horizon" / "item").is_dir() or (d / "data" / ns / "horizon" / "block").is_dir():
+            mod_dir = d
+            break
+    if mod_dir is None:
+        return {"ok": True, "checked": 0, "issues": []}
+
+    items = {f"{ns}:{p.stem}" for p in (mod_dir / "data" / ns / "horizon" / "item").glob("*.json")} if (mod_dir / "data" / ns / "horizon" / "item").is_dir() else set()
+    blocks = {f"{ns}:{p.stem}" for p in (mod_dir / "data" / ns / "horizon" / "block").glob("*.json")} if (mod_dir / "data" / ns / "horizon" / "block").is_dir() else set()
+    all_reg = items | blocks
+    if not all_reg:
+        return {"ok": True, "checked": 0, "issues": []}
+
+    issues: list[str] = []
+    checked = 0
+    ct_dir = mod_dir / "data" / ns / "horizon" / "creative_tab"
+    tabs = sorted(ct_dir.glob("*.json")) if ct_dir.is_dir() else []
+    if not tabs:
+        issues.append(f"{ns}: missing `creative_tab/*.json` despite having {len(all_reg)} registered items/blocks")
+        return {"ok": False, "checked": 1, "issues": issues}
+
+    all_tab_items: set[str] = set()
+    for tf in tabs:
+        checked += 1
+        obj = json.loads(tf.read_text("utf-8-sig"))
+        icon = str(obj.get("icon") or "")
+        if not icon or (not icon.startswith("minecraft:") and icon not in all_reg):
+            issues.append(f"{tf.name}: broken creative tab icon `{icon}` (not registered!)")
+        t_items = obj.get("items") or []
+        seen: set[str] = set()
+        for entry in t_items:
+            checked += 1
+            if entry in seen:
+                issues.append(f"{tf.name}: duplicate item `{entry}`")
+            seen.add(entry)
+            all_tab_items.add(entry)
+            if not entry.startswith("minecraft:") and entry not in all_reg:
+                issues.append(f"{tf.name}: dangling non-existent item `{entry}`")
+            stem = entry.split(":", 1)[1] if ":" in entry else entry
+            is_block_only = (entry in blocks) and (entry not in items)
+            if (
+                entry in _FORBIDDEN_CREATIVE_TAB_IDS
+                or (is_block_only and (
+                    stem.startswith("potted_")
+                    or stem.endswith(("_wall_sign", "_wall_hanging_sign", "_wall_torch"))
+                ))
+            ):
+                issues.append(f"{tf.name}: world-only/Java-hidden technical entry `{entry}` should not be in Creative Tab")
+
+    for req in _REQUIRED_CREATIVE_TAB_ITEMS.get(ns, ()):
+        checked += 1
+        if req not in all_tab_items:
+            issues.append(f"{ns}: flagship item `{req}` missing from creative_tab")
+
+    if ns == "alexscaves":
+        cb = (ROOT / "crates/horizon-client/src/game/modding/citadel_book.rs").read_text("utf-8", errors="ignore")
+        checked += 3
+        if '"image" =>' not in cb or '"entity_box" =>' not in cb:
+            issues.append("citadel_book.rs ignores Alex's Caves `image` or `entity_box` widgets")
+        if "Page Illustrations" not in cb or "blit_sub(" not in cb:
+            issues.append("citadel_book.rs does not render `page.images` illustrations")
+        if '"general.json"' not in cb or '"resources.json"' not in cb or '"utilities.json"' not in cb:
+            issues.append("citadel_book.rs missing Cave Compendium general/resources/utilities chapter links")
 
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 

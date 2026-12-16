@@ -6985,6 +6985,22 @@ def scan_mod_paths(
                                 detail="; ".join(ui62_iss[:10]),
                                 suggestion="Dùng đúng đường dẫn tương đối trong `textures/gui/...` (kể cả `gui/sprites/...`) và thêm `.png.mcmeta` cắt khung cho ảnh strip cao >512px.",
                             ))
+                    if hasattr(_ari2, "audit_creative_tabs_and_books_1to1"):
+                        ct63 = _ari2.audit_creative_tabs_and_books_1to1(ns)
+                        ct63_iss = ct63.get("issues") or []
+                        if ct63.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="runtime:creative_tabs_1to1",
+                                category="runtime",
+                                status="fail" if ct63_iss else "pass",
+                                title=(f"[Creative Tabs & Books] Tab Creative 1:1 chuẩn Java ({ct63.get('checked', 0)} mục, sạch block kỹ thuật/ẩn)"
+                                       if not ct63_iss else
+                                       f"[Creative Tabs & Books] Phát hiện {len(ct63_iss)} lỗi Creative Tab / Sách hướng dẫn!"),
+                                java_val="Có đủ tab, icon tồn tại, 0 item rỗng/trùng/potted/wall_sign/ẩn Java, sách render đủ image + entity_box",
+                                rust_val="100% khớp Java" if not ct63_iss else f"Lỗi {len(ct63_iss)} mục",
+                                detail="; ".join(ct63_iss[:10]),
+                                suggestion="Khớp danh sách `creative_tab/*.json` 1:1 với CreativeModeTab của Java, bỏ block kỹ thuật/potted/wall_sign và thêm item còn thiếu.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9165,6 +9181,18 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(ui81_ok and ui81_tot >= 90),
             "expected": "0 missing/oversized GUI sprites & 100% 1:1 Field Guide + Relics UI textures (>=90 checks)",
             "detail": f"checked={ui81_tot} bad={ui81_bad[:3]}",
+        })
+
+        # Case 82: Wave 63 Creative Tabs 1:1 Cleanliness (Zero Technical/Potted/Dangling Items) & Cave Compendium Widgets
+        ct82_res = {ns: _ari55.audit_creative_tabs_and_books_1to1(ns) for ns in ("alexscaves", "alexsmobs", "artifacts", "dawnera", "ec_ad", "fieldguide", "ramcompat", "relics", "waystones")}
+        ct82_ok = all(r["ok"] for r in ct82_res.values())
+        ct82_tot = sum(r["checked"] for r in ct82_res.values())
+        ct82_bad = [f"{k}:{r['issues'][:1]}" for k, r in ct82_res.items() if not r["ok"]]
+        cases.append({
+            "name": "82. [Wave 63] Audit 1:1 Creative Tabs (Valid Icons, Zero Dangling/Potted/Hidden Items) & Cave Compendium Widgets",
+            "ok": bool(ct82_ok and ct82_tot >= 1000),
+            "expected": "0 creative tab/book defects across all 9 content-bearing mods (>=1000 checks)",
+            "detail": f"checked={ct82_tot} bad={ct82_bad[:3]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

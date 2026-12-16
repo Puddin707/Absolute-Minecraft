@@ -1,0 +1,9 @@
+{
+  "title": "Field Guide",
+  "icon": "fieldguide:field_guide",
+  "items": [
+    "fieldguide:field_guide",
+    "fieldguide:lens",
+    "fieldguide:page"
+  ]
+}

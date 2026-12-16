@@ -159,6 +159,10 @@ pub(crate) struct ImageData {
     pub width: f32,
     #[serde(default)]
     pub height: f32,
+    #[serde(default)]
+    pub tex_w: f32,
+    #[serde(default)]
+    pub tex_h: f32,
 }
 
 fn one_f32() -> f32 {
@@ -566,7 +570,7 @@ impl Game<'_> {
         }
         let mut page: BookPage = serde_json::from_str(&raw_json).unwrap_or_default();
 
-        // Translate Alex's Caves `widgets` (`item`, `crafting_recipe`, `image`) into standard Citadel slots.
+        // Translate Alex's Caves `widgets` (`item`, `crafting_recipe`, `image`, `entity_box`) into standard Citadel slots.
         for w in &page.widgets {
             let wtype = w.get("type").and_then(|v| v.as_str()).unwrap_or("");
             let disp_page = w.get("display_page").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -578,11 +582,12 @@ impl Game<'_> {
             match wtype {
                 "item" => {
                     if let Some(item) = w.get("item").and_then(|v| v.as_str()) {
+                        let s = scale.clamp(0.5, 2.0);
                         page.item_renders.push(ItemRenderData {
                             item: item.to_owned(),
-                            x,
-                            y,
-                            scale: scale.min(2.0),
+                            x: x / s,
+                            y: y / s,
+                            scale: s,
                             page: spread,
                         });
                     }
@@ -596,6 +601,70 @@ impl Game<'_> {
                             y,
                             scale,
                             page: spread,
+                        });
+                    }
+                }
+                "image" => {
+                    if let Some(img) = w.get("image").and_then(|v| v.as_str()) {
+                        let u0 = w.get("u0").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                        let v0 = w.get("v0").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                        let tw = w.get("width").and_then(|v| v.as_f64()).unwrap_or(64.0) as f32;
+                        let th = w.get("height").and_then(|v| v.as_f64()).unwrap_or(64.0) as f32;
+                        let u1 = w.get("u1").and_then(|v| v.as_f64()).unwrap_or(f64::from(tw)) as f32;
+                        let v1 = w.get("v1").and_then(|v| v.as_f64()).unwrap_or(f64::from(th)) as f32;
+                        let cw = (u1 - u0).max(1.0);
+                        let ch = (v1 - v0).max(1.0);
+                        let s = scale.clamp(0.5, 2.5);
+                        page.images.push(ImageData {
+                            texture: img.to_owned(),
+                            x: x - cw * s * 0.5,
+                            y: y - ch * s * 0.5,
+                            page: spread,
+                            scale: s,
+                            u: u0,
+                            v: v0,
+                            width: cw,
+                            height: ch,
+                            tex_w: tw,
+                            tex_h: th,
+                        });
+                    }
+                }
+                "entity_box" => {
+                    if let Some(ent_id) = w.get("entity_id").and_then(|v| v.as_str()) {
+                        let ex_off = w.get("entity_x_offset").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                        let ey_off = w.get("entity_y_offset").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                        let rx = w.get("rot_x").and_then(|v| v.as_f64()).unwrap_or(15.0) as f32;
+                        let ry = w.get("rot_y").and_then(|v| v.as_f64()).unwrap_or(225.0) as f32;
+                        let rz = w.get("rot_z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                        if let Some(bimg) = w.get("box_image").and_then(|v| v.as_str()) {
+                            let bs = w.get("box_scale").and_then(|v| v.as_f64()).unwrap_or(2.0) as f32;
+                            let bw = w.get("box_width").and_then(|v| v.as_f64()).unwrap_or(50.0) as f32;
+                            let bh = w.get("box_height").and_then(|v| v.as_f64()).unwrap_or(35.0) as f32;
+                            page.images.push(ImageData {
+                                texture: bimg.to_owned(),
+                                x: x - bw * bs * 0.5,
+                                y: y - bh * bs * 0.5,
+                                page: spread,
+                                scale: bs,
+                                u: 0.0,
+                                v: 0.0,
+                                width: bw,
+                                height: bh,
+                                tex_w: 0.0,
+                                tex_h: 0.0,
+                            });
+                        }
+                        page.entity_renders.push(EntityRenderData {
+                            entity: ent_id.to_owned(),
+                            x: x + ex_off,
+                            y: y + ey_off + 18.0,
+                            scale: scale.clamp(0.4, 2.0),
+                            page: spread,
+                            rot_x: rx,
+                            rot_y: ry,
+                            rot_z: rz,
+                            follow_cursor: false,
                         });
                     }
                 }
@@ -651,6 +720,23 @@ impl Game<'_> {
                         hover_text: format!("entity.alexscaves.{mob}"),
                     });
                 }
+                if page.linked_page_buttons.is_empty() {
+                    let sub_chapters = [
+                        ("general.json", "book.alexscaves.general"),
+                        ("resources.json", "book.alexscaves.resources"),
+                        ("utilities.json", "book.alexscaves.utilities"),
+                    ];
+                    for (si, (sub_file, sub_title)) in sub_chapters.iter().enumerate() {
+                        page.linked_page_buttons.push(LinkData {
+                            linked_page: format!("{biome}/{sub_file}"),
+                            text: (*sub_title).to_owned(),
+                            x: 222.0,
+                            y: 148.0 + (si as f32) * 18.0,
+                            page: 0,
+                            item: String::new(),
+                        });
+                    }
+                }
             }
         }
 
@@ -687,6 +773,12 @@ impl Game<'_> {
         }
         for e in &page.entity_renders {
             state.max_pages = state.max_pages.max(e.page);
+        }
+        for img in &page.images {
+            state.max_pages = state.max_pages.max(img.page);
+        }
+        for it in &page.item_renders {
+            state.max_pages = state.max_pages.max(it.page);
         }
         state.active_entity_links = registered;
 
@@ -763,10 +855,12 @@ impl Game<'_> {
             let en_rel = format!("en_us/{}", page.text);
             let raw_txt = read_pack_text(&loc_rel)
                 .or_else(|| read_pack_text(&en_rel))
+                .or_else(|| read_pack_text(&page.text))
                 .or_else(|| {
                     book_root.as_ref().and_then(|br| {
                         std::fs::read_to_string(br.join(&lang).join(&page.text))
                             .or_else(|_| std::fs::read_to_string(br.join("en_us").join(&page.text)))
+                            .or_else(|_| std::fs::read_to_string(br.join(&page.text)))
                             .ok()
                     })
                 })
@@ -1326,6 +1420,69 @@ impl Game<'_> {
             let start = batch.vertices.len();
             self.draw_item_model(batch, &ItemStack::new(&item.item, 1), ix, iy);
             scale_vertices_around(batch, start, ix, iy, item.scale);
+        }
+
+        // 7b. Page Illustrations (`images` / Alex's Caves `image` & `entity_box` border widgets).
+        let images: Vec<ImageData> = state
+            .page_data
+            .as_ref()
+            .map(|p| {
+                p.images
+                    .iter()
+                    .filter(|img| img.page == cur_page)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        for img in &images {
+            let atlas_key = if let Some((ns, rest)) = img.texture.split_once(':') {
+                let rel = rest
+                    .strip_prefix("textures/")
+                    .unwrap_or(rest)
+                    .strip_suffix(".png")
+                    .unwrap_or(rest);
+                format!("{ns}:{rel}")
+            } else {
+                img.texture
+                    .strip_prefix("textures/")
+                    .unwrap_or(&img.texture)
+                    .strip_suffix(".png")
+                    .unwrap_or(&img.texture)
+                    .to_owned()
+            };
+            if let Some(sr) = self.gui.atlas.sprites.get(&atlas_key).copied() {
+                let dx = k + img.x;
+                let dy = l + img.y;
+                let dw = if img.width > 0.0 {
+                    img.width * img.scale
+                } else {
+                    sr.w as f32 * img.scale
+                };
+                let dh = if img.height > 0.0 {
+                    img.height * img.scale
+                } else {
+                    sr.h as f32 * img.scale
+                };
+                if img.tex_w > 0.0 && img.tex_h > 0.0 {
+                    blit_sub(
+                        batch,
+                        sr,
+                        img.tex_w,
+                        img.tex_h,
+                        dx,
+                        dy,
+                        dw,
+                        dh,
+                        img.u,
+                        img.v,
+                        img.width.max(1.0),
+                        img.height.max(1.0),
+                        u32::MAX,
+                    );
+                } else {
+                    batch.rect_uv(dx, dy, dw, dh, sr, u32::MAX);
+                }
+            }
         }
 
         // 8. Large 3D EntityRenders (Grizzly Bear, Roadrunner, Crow on their chapter pages!).

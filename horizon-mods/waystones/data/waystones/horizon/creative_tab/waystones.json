@@ -2,6 +2,7 @@
   "title": "Waystones",
   "icon": "waystones:andesite_waystone",
   "items": [
+    "waystones:waystone",
     "waystones:andesite_waystone",
     "waystones:mossy_andesite_waystone",
     "waystones:sandstone_waystone",

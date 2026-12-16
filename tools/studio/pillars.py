@@ -2371,13 +2371,23 @@ def audit_universal_pillars(
                 except Exception:
                     pass
             _hi_dir = hdir / "data" / _ns / "horizon" / "item"
+            _java_non_tab_items = {
+                "tab_icon", "advancement_tab_icon", "halo",
+                # Java CustomTabBehavior / non-tab / debug / unused items
+                "bear_dust", "sand_circle", "red_sand_circle", "ender_residue", "skunk_spray",
+                "dodo_feather", "struthiomimus_feather", "tall_seagrass_eggs",
+                "guardian_minion_spawn_egg",
+                "alex_meal", "dinosaur_train", "game_controller", "licowitch_radiant_essence",
+                "natures_compass_warning", "notor_gizmo", "stinky_fish", "underground_cabin_explorer_map",
+            }
             if _hi_dir.is_dir():
                 for _itf in sorted(_hi_dir.glob("*.json")):
                     _stem = _itf.stem
                     if (
-                        _stem in ("tab_icon", "advancement_tab_icon", "halo")
+                        _stem in _java_non_tab_items
                         or _stem.endswith(("_inventory", "_hand", "_loading"))
                         or "_pulling_" in _stem
+                        or _stem.startswith("dimensional_carver_shard_")
                     ):
                         continue
                     if _stem.endswith("_spawn_egg") and not _stem.startswith("spawn_egg_") and f"{_ns}:spawn_egg_{_stem[:-10]}" in _tab_items:

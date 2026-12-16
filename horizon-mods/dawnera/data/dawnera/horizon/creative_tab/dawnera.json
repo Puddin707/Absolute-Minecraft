@@ -1,6 +1,6 @@
 {
   "title": "The Dawn Era",
-  "icon": "dawnera:dawnera",
+  "icon": "dawnera:tyrannosaurus_egg",
   "items": [
     "dawnera:aegirocassis_spawn_egg",
     "dawnera:alligator_gar_roe",
@@ -35,7 +35,6 @@
     "dawnera:diplocaulus_spawn_egg",
     "dawnera:diplorang",
     "dawnera:dodo_egg",
-    "dawnera:dodo_feather",
     "dawnera:dodo_spawn_egg",
     "dawnera:dunkleosteus_egg",
     "dawnera:dunkleosteus_spawn_egg",
@@ -56,12 +55,10 @@
     "dawnera:sachicasaurus_spawn_egg",
     "dawnera:seagrass_eggs",
     "dawnera:struthiomimus_egg",
-    "dawnera:struthiomimus_feather",
     "dawnera:struthiomimus_meat",
     "dawnera:struthiomimus_spawn_egg",
     "dawnera:sturgeon_roe",
     "dawnera:sturgeon_spawn_egg",
-    "dawnera:tall_seagrass_eggs",
     "dawnera:torvosaurus_egg",
     "dawnera:torvosaurus_spawn_egg",
     "dawnera:triceratops_armor",
