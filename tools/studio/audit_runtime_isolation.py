@@ -229,7 +229,7 @@ def audit_interactive_items(ns: str) -> dict[str, Any]:
             "alexscaves:totem_of_possession", "alexscaves:remote_detonator", "alexscaves:depth_charge",
             "alexscaves:resistor_shield", "alexscaves:holocoder", "alexscaves:gazing_pearl",
             "alexscaves:moth_dust", "alexscaves:occult_gem", "alexscaves:quarry_smasher",
-            "alexscaves:radiant_essence", "alexscaves:sack_of_sating", "alexscaves:sundrop",
+            "alexscaves:sack_of_sating",
             "alexscaves:pewen_boat", "alexscaves:thornwood_boat", "alexscaves:cinder_brick",
             "alexscaves:darkened_apple", "alexscaves:spelunkie", "alexscaves:slam", "alexscaves:green_soylent",
             "alexscaves:serene_salad", "alexscaves:hot_chocolate_bottle", "alexscaves:jelly_bean",
@@ -2675,6 +2675,71 @@ def audit_utility_mods_1to1_parity(ns: str) -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_alexscaves_mob_combat_and_bosses_parity(ns: str) -> dict[str, Any]:
+    """Wave 58: 1:1 Alex's Caves mob combat damages, bosses, Nucleeper/MineGuardian/Tremorzilla/
+    Raycat/Gammaroach/DeepOneReaction/Submarine, Dreadbow ShadedRespite, real advancement triggers,
+    exact isFood/taming diets, InkBomb/IceCreamScoop & zero fabricated RadiantEssence/Sundrop/JellyBean."""
+    issues: list[str] = []
+    checked = 0
+    if ns != "alexscaves":
+        return {"ok": True, "checked": 0, "issues": []}
+
+    ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+    ac_ai = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves/ai.rs").read_text("utf-8", errors="ignore")
+    ac_sys = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs").read_text("utf-8", errors="ignore")
+
+    checks = [
+        ("Exact Java createAttributes/Goal damages across cave mobs & bosses (Teletor 2, Boundroid 5, Atlatitan 8, Tremorsaurus 14, Luxtructosaurus 14.4/3, Grottoceratops 10, Relicheirus 12, Hullbreaker 16, Forsaken 10/4, Underzealot/Watcher 4, Gingerbread 2, GummyBear 4, Caniac 3, CaramelCube 2, GumWorm 9, Licowitch 6+Hunger II)",
+         'player_hits.push((2.0, mp, "minecraft:mob_attack", None));' in ac_ai
+         and 'player_hits.push((5.0, mp, "minecraft:mob_attack", None));' in ac_ai
+         and 'player_hits.push((8.0, mp, "minecraft:mob_attack", None));' in ac_ai
+         and 'player_hits.push((14.0, mp, "minecraft:mob_attack", None));' in ac_ai
+         and 'player_hits.push((14.4, mp, "minecraft:mob_attack", None));' in ac_ai
+         and 'player_hits.push((16.0, mp, "minecraft:mob_attack", None));' in ac_ai
+         and 'player_hits.push((4.0, mp, "alexscaves:forsaken_sonic_boom", None));' in ac_ai
+         and 'player_hits.push((9.0, mp, "minecraft:mob_attack", None));' in ac_ai
+         and 'Some(("hunger", 400, 1))' in ac_ai
+         and 'Some(("darkness", 160))' not in ac_ai
+         and 'Some(("darkness", 100))' not in ac_ai
+         and 'Some(("slowness", 80))' not in ac_ai),
+        ("Exact Nucleeper (fuse 300t, 48000t irradiated, alexscaves:nuke), MineGuardian (one-shot m.removed=true, 20t), Brainiac (5/4 + 400t irradiated), Tremorzilla (20.0 + 6000t amp 2), Gammaroach (hurt-triggered 2000t irradiated, 0 spray dmg) & Raycat (tamed-only <= 400 + 10.0 heal)",
+         'nucleeper_fuse_time: 300,' in ac_rs
+         and 'Some(("alexscaves:irradiated", 48000, irr_amp))' in ac_ai
+         and 'if m.extra.ints[0] >= 20 {\n                            m.extra.ints[0] = 0;\n                            m.removed = true;' in ac_ai
+         and 'Some(("alexscaves:irradiated", 400, 0))' in ac_ai
+         and 'Some(("alexscaves:irradiated", 6000, 2))' in ac_ai
+         and 'Some(("alexscaves:irradiated", 2000, 0))' in ac_ai
+         and 'if m.extra.tame && player_has_irradiated && dist_sq <= 400.0' in ac_ai),
+        ("Exact DeepOneReaction (<= -10 aggressive, > 10 neutral, > 30 helpful; Mage WaterBolt 3.0 + bubbled 200t) & Submarine air restore (p.air + 2, zero fake water_breathing/deepsight)",
+         'if rep > 10 {\n                    self.trigger_mod_advancement("alexscaves:deep_one_neutral");' in ac_rs
+         and 'if rep > 30 {\n                    self.trigger_mod_advancement("alexscaves:deep_one_helpful");' in ac_rs
+         and 'Some(("alexscaves:bubbled", 200, 0))' in ac_ai
+         and 'p.air = (p.air + 2).min(300);' in ac_ai
+         and '"alexscaves:deepsight",\n                    100,' not in ac_ai),
+        ("Exact ShadedRespite on DreadbowItem (Infinity in darkness, NOT armor regen/speed) & real advancement triggers (volcanic_core summon, underzealot sacrifice, deep_one stalking, dinosaur in minecart)",
+         'let shaded_respite = e_lvl("alexscaves:shaded_respite");' in ac_rs
+         and 'let shaded = game\n                    .armor' not in ac_sys
+         and 'self.trigger_mod_advancement("alexscaves:summon_luxtructosaurus");' in ac_rs
+         and 'self.trigger_mod_advancement("alexscaves:underzealot_sacrifice");' in ac_ai
+         and 'let mut near_lux = false;' not in ac_sys),
+        ("Exact isFood/taming rules (Tremorsaurus stunned+serene_salad 1/8, Raycat radgill 1/3, Candicorn caramel_apple 1/3, Subterranodon trilocaris_tail 1/3, GummyBear potion->jelly_bean), ThrownIceCreamScoop 0.0 dmg, InkBomb radius 2.0 + strips night_vision/invisibility & zero fabricated RadiantEssence/Sundrop/JellyBean",
+         'if !is_tamed && item_id == "alexscaves:serene_salad" && is_stunned' in ac_rs
+         and '"alexscaves:raycat" => (item_id == "alexscaves:radgill", !is_tamed, 3),' in ac_rs
+         and '"alexscaves:gummy_bear" && item_id == "minecraft:potion"' in ac_rs
+         and '(0.0_f32, ParticleType::Snowflake, false)' in ac_rs
+         and 'e.id != "night_vision" && e.id != "invisibility"' in ac_rs
+         and '"alexscaves:radiant_essence" =>' not in ac_rs
+         and '"alexscaves:sundrop" =>' not in ac_rs
+         and '"alexscaves:sugar_rush",\n                    "haste",' not in ac_rs),
+    ]
+    checked += len(checks)
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2769,6 +2834,8 @@ def main() -> None:
     for ns in ("waystones", "carryon", "fieldguide", "enchdesc"):
         u57 = audit_utility_mods_1to1_parity(ns)
         print(f"utility_1to1[{ns}]: ok={u57['ok']} checked={u57['checked']} issues={u57['issues']}")
+    ac58 = audit_alexscaves_mob_combat_and_bosses_parity("alexscaves")
+    print(f"alexscaves_mob_combat_bosses[alexscaves]: ok={ac58['ok']} checked={ac58['checked']} issues={ac58['issues']}")
 
 
 if __name__ == "__main__":

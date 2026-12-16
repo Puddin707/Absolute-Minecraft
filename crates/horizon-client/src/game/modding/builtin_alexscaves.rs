@@ -18,14 +18,18 @@ pub(crate) mod worldgen;
 #[derive(Clone, Debug)]
 pub(crate) struct ACServerConfig {
     pub nuclear_explosion_size_modifier: f32,
+    pub nucleeper_fuse_time: i32,
     pub darkness_cloak_charge_time: i32,
     pub darkness_cloak_flight_time: i32,
 }
 
 impl Default for ACServerConfig {
     fn default() -> Self {
+        // Exact `ACServerConfig.java` defaults: `nuclear_explosion_size_modifier = 3.0`,
+        // `nucleeper_fuse_time = 300`, `darkness_cloak_charge_time = 1000`, `darkness_cloak_fly_time = 200`.
         Self {
-            nuclear_explosion_size_modifier: 1.0,
+            nuclear_explosion_size_modifier: 3.0,
+            nucleeper_fuse_time: 300,
             darkness_cloak_charge_time: 1000,
             darkness_cloak_flight_time: 200,
         }
@@ -285,12 +289,13 @@ impl Game<'_> {
                         );
                     });
                 }
-                let radius = 18.0
+                let radius = (16.0
                     * f64::from(
                         self.alexscaves
                             .server_config
                             .nuclear_explosion_size_modifier,
-                    );
+                    ))
+                .clamp(12.0, 48.0);
                 self.alexscaves.nuclear_flash_ticks = 45;
                 self.archies_dinosaurs.shockwaves.push(
                     super::builtin_archies_dinosaurs::EcAdShockwave {
@@ -319,7 +324,8 @@ impl Game<'_> {
                 }
                 let src = self.attack_source(at);
                 for (idx, falloff) in victims {
-                    let _ = self.hurt_by_player(idx, (42.0 * falloff).max(6.0), src);
+                    // Exact `NuclearExplosionEntity.calculateDamage`: `base = 100.0 * ((maxDist - dist) / maxDist)`
+                    let _ = self.hurt_by_player(idx, (100.0 * falloff).max(1.0), src);
                 }
                 // `NuclearExplosionEntity` -> `TremorzillaEggBlock.spawnDinosaurs`: hatch any
                 // `alexscaves:tremorzilla_egg` within the nuclear blast.
@@ -365,12 +371,14 @@ impl Game<'_> {
                         + (p.position.y - at[1]).powi(2)
                         + (p.position.z - at[2]).powi(2);
                     if d2 <= radius * radius && !systems::wearing_hazmat_suit(self) {
+                        // Exact `NuclearExplosionEntity.tick`: `IRRADIATED` `48000`t, amp `2` if `<= 1.5` else `1`.
+                        let amp = if d2 <= 2.25 { 2 } else { 1 };
                         self.potions
                             .effects
                             .add(horizon_client::effects::EffectInstance::new(
                                 "alexscaves:irradiated",
-                                600,
-                                1,
+                                48000,
+                                amp,
                             ));
                     }
                 }
@@ -387,12 +395,14 @@ impl Game<'_> {
                     "alexscaves:ominous_catalyst" | "alexscaves:tectonic_shard"
                 ) =>
             {
-                // Exact 1:1 `VolcanicCoreBlockEntity`: consumes catalyst/shard, erupts tephra, summons Luxtructosaurus.
+                // Exact 1:1 `VolcanicCoreBlockEntity`: consumes catalyst/shard, summons Luxtructosaurus,
+                // and triggers `ACAdvancementTriggerRegistry.SUMMON_LUXTRUCTOSAURUS`.
                 if !self.creative {
                     self.consume_held();
                 }
                 let sp = Vec3::new(at[0], at[1] + 1.0, at[2]);
                 let _ = self.spawn_alexs_mob_at("alexscaves:luxtructosaurus", sp, false);
+                self.trigger_mod_advancement("alexscaves:summon_luxtructosaurus");
                 self.archies_dinosaurs.shockwaves.push(
                     super::builtin_archies_dinosaurs::EcAdShockwave {
                         entity_id: None,
@@ -451,15 +461,16 @@ impl Game<'_> {
                     (self.alexscaves.deep_one_reputation + 15).min(100);
                 let rep = self.alexscaves.deep_one_reputation;
                 self.trigger_mod_advancement("alexscaves:deep_one_trade");
-                if rep >= 45 {
+                // Exact `DeepOneReaction.fromReputation`: `> 10` = NEUTRAL, `> 30` = HELPFUL.
+                if rep > 10 {
                     self.trigger_mod_advancement("alexscaves:deep_one_neutral");
                 }
-                if rep >= 80 {
+                if rep > 30 {
                     self.trigger_mod_advancement("alexscaves:deep_one_helpful");
                 }
-                let summon = if rep >= 80 {
+                let summon = if rep > 30 {
                     "alexscaves:deep_one_mage"
-                } else if rep >= 45 {
+                } else if rep > 10 {
                     "alexscaves:deep_one_knight"
                 } else {
                     "alexscaves:deep_one"
@@ -1534,71 +1545,145 @@ impl Game<'_> {
             return true;
         }
 
-        // 3. Taming & feeding cave creatures (1:1 Java `isFood` / `m_6898_` + taming items)
-        let tame_food = match kind_id.as_str() {
-            "alexscaves:tremorsaurus" => matches!(
-                item_id,
-                "alexscaves:cooked_dinosaur_chop"
-                    | "alexscaves:dinosaur_chop"
-                    | "alexscaves:dinosaur_nugget"
-                    | "minecraft:beef"
-                    | "minecraft:cooked_beef"
-            ),
-            "alexscaves:vallumraptor" => matches!(
-                item_id,
-                "alexscaves:dinosaur_nugget"
-                    | "alexscaves:cooked_dinosaur_chop"
-                    | "alexscaves:dinosaur_chop"
-            ),
+        // 2b. Exact `NucleeperEntity.mobInteract`: flint_and_steel / fire_charge ignites fuse!
+        if kind_id == "alexscaves:nucleeper"
+            && matches!(item_id, "minecraft:flint_and_steel" | "minecraft:fire_charge")
+        {
+            self.mobs[index].extra.ints[0] = self.mobs[index].extra.ints[0].max(1);
+            self.mobs[index].extra.charged = true;
+            let snd = if item_id == "minecraft:fire_charge" {
+                "minecraft:item.firecharge.use"
+            } else {
+                "minecraft:item.flintandsteel.use"
+            };
+            let pitch = 0.8 + self.world.random.next_float() * 0.4;
+            self.emit_sound(snd, pos, 1.0, pitch);
+            self.swing_arm();
+            return true;
+        }
+
+        // 2c. Exact `GummyBearEntity.mobInteract`: `minecraft:potion` -> `glass_bottle` + `jelly_bean` (`GUMMY_BEAR_EAT`)
+        if kind_id == "alexscaves:gummy_bear" && item_id == "minecraft:potion" {
+            if !self.creative {
+                self.consume_held();
+                if let Some(rest) =
+                    self.add_stack_to_inventory(ItemStack::new("minecraft:glass_bottle", 1))
+                {
+                    self.spawn_item(rest, pos, [0.0, 0.2, 0.0], 10);
+                }
+            }
+            self.spawn_item(
+                ItemStack::new("alexscaves:jelly_bean", 1),
+                pos,
+                [0.0, 0.25, 0.0],
+                10,
+            );
+            self.emit_sound("alexscaves:gummy_bear_eat", pos, 1.0, 1.0);
+            self.spawn_mob_particles(ParticleType::Heart, pos, 0.5, 6);
+            self.swing_arm();
+            return true;
+        }
+
+        // 3. Exact 1:1 Java `isFood` (`m_6898_`) & `onFeed` / `mobInteract` taming rules per species:
+        // - Returns `(valid, can_tame, tame_chance_denom)`:
+        //   * `tremorsaurus`: tamed ONLY with `serene_salad` while `alexscaves:stunned` (1/8); fed/bred when tamed with `dinosaur_chop`/`cooked_dinosaur_chop`.
+        //   * `vallumraptor`: tamed with `serene_salad` (heals 5.0); bred when tamed with `dinosaur_nugget`.
+        //   * `atlatitan`: calmed/rideable with `serene_salad`; bred with `tree_star`.
+        //   * `grottoceratops`: bred with `tree_star` (non-tamable).
+        //   * `relicheirus`: `primordial_soup` / `tree_star` (non-tamable).
+        //   * `subterranodon`: tamed with `trilocaris_tail`/`cooked_trilocaris_tail` (1/3); bred with `minecraft:cod`/`minecraft:cooked_cod`.
+        //   * `raycat`: tamed & bred with `alexscaves:radgill` ONLY (1/3).
+        //   * `tremorzilla`: bred with `alexscaves:nuclear_bomb` ONLY (tamed on egg hatch).
+        //   * `candicorn`: tamed with `alexscaves:caramel_apple` ONLY (1/3); bred with `alexscaves:candy_cane`.
+        //   * `gummy_bear`: bred with `sweetish_fish_*` (non-tamable).
+        let is_tamed = self.mobs[index].extra.tame;
+        let is_stunned = self.mobs[index]
+            .extra
+            .effects
+            .iter()
+            .any(|e| e.id == "alexscaves:stunned" && e.duration > 0);
+        let (feed_valid, attempt_tame, tame_denom): (bool, bool, i32) = match kind_id.as_str() {
+            "alexscaves:tremorsaurus" => {
+                if !is_tamed && item_id == "alexscaves:serene_salad" && is_stunned {
+                    (true, true, 8)
+                } else if is_tamed
+                    && matches!(
+                        item_id,
+                        "alexscaves:cooked_dinosaur_chop" | "alexscaves:dinosaur_chop"
+                    )
+                {
+                    (true, false, 1)
+                } else {
+                    (false, false, 1)
+                }
+            }
+            "alexscaves:vallumraptor" => {
+                if !is_tamed && item_id == "alexscaves:serene_salad" {
+                    (true, true, 1)
+                } else if is_tamed && item_id == "alexscaves:dinosaur_nugget" {
+                    (true, false, 1)
+                } else {
+                    (false, false, 1)
+                }
+            }
             "alexscaves:atlatitan" => {
-                matches!(item_id, "alexscaves:serene_salad" | "alexscaves:tree_star")
+                if item_id == "alexscaves:serene_salad" {
+                    (true, true, 1)
+                } else if item_id == "alexscaves:tree_star" {
+                    (true, false, 1)
+                } else {
+                    (false, false, 1)
+                }
             }
-            "alexscaves:grottoceratops" => {
-                matches!(item_id, "alexscaves:tree_star" | "minecraft:fern")
+            "alexscaves:grottoceratops" => (item_id == "alexscaves:tree_star", false, 1),
+            "alexscaves:relicheirus" => (
+                matches!(
+                    item_id,
+                    "alexscaves:tree_star" | "alexscaves:primordial_soup"
+                ),
+                false,
+                1,
+            ),
+            "alexscaves:subterranodon" => {
+                if !is_tamed
+                    && matches!(
+                        item_id,
+                        "alexscaves:trilocaris_tail" | "alexscaves:cooked_trilocaris_tail"
+                    )
+                {
+                    (true, true, 3)
+                } else if matches!(item_id, "minecraft:cod" | "minecraft:cooked_cod") {
+                    (true, false, 1)
+                } else {
+                    (false, false, 1)
+                }
             }
-            "alexscaves:relicheirus" => matches!(
-                item_id,
-                "alexscaves:tree_star"
-                    | "alexscaves:primordial_soup"
-                    | "alexscaves:trilocaris_tail"
-            ),
-            "alexscaves:subterranodon" => matches!(
-                item_id,
-                "minecraft:cod"
-                    | "minecraft:cooked_cod"
-                    | "minecraft:salmon"
-                    | "alexscaves:lanternfish"
-            ),
-            "alexscaves:raycat" => {
-                matches!(item_id, "alexscaves:radgill" | "alexscaves:cooked_radgill")
+            "alexscaves:raycat" => (item_id == "alexscaves:radgill", !is_tamed, 3),
+            "alexscaves:tremorzilla" => (item_id == "alexscaves:nuclear_bomb", false, 1),
+            "alexscaves:candicorn" => {
+                if !is_tamed && item_id == "alexscaves:caramel_apple" {
+                    (true, true, 3)
+                } else if item_id == "alexscaves:candy_cane" {
+                    (true, false, 1)
+                } else {
+                    (false, false, 1)
+                }
             }
-            "alexscaves:tremorzilla" => matches!(
-                item_id,
-                "alexscaves:nuclear_bomb"
-                    | "alexscaves:uranium"
-                    | "alexscaves:uranium_rod"
-                    | "alexscaves:waste_drum"
+            "alexscaves:gummy_bear" => (
+                matches!(
+                    item_id,
+                    "alexscaves:sweetish_fish_red"
+                        | "alexscaves:sweetish_fish_blue"
+                        | "alexscaves:sweetish_fish_green"
+                        | "alexscaves:sweetish_fish_pink"
+                        | "alexscaves:sweetish_fish_yellow"
+                ),
+                false,
+                1,
             ),
-            "alexscaves:candicorn" => matches!(
-                item_id,
-                "alexscaves:candy_cane"
-                    | "alexscaves:caramel_apple"
-                    | "alexscaves:sweet_tooth"
-                    | "minecraft:sugar"
-            ),
-            "alexscaves:gummy_bear" => matches!(
-                item_id,
-                "alexscaves:sweetish_fish_red"
-                    | "alexscaves:sweetish_fish_blue"
-                    | "alexscaves:sweetish_fish_green"
-                    | "alexscaves:sweetish_fish_pink"
-                    | "alexscaves:sweetish_fish_yellow"
-                    | "minecraft:honey_bottle"
-                    | "alexscaves:caramel"
-            ),
-            _ => false,
+            _ => (false, false, 1),
         };
-        if tame_food {
+        if feed_valid {
             let u = self.own_uuid();
             let owner = [
                 (u >> 96) as i32,
@@ -1610,13 +1695,40 @@ impl Game<'_> {
                 self.consume_held();
             }
             let max_hp = self.mobs[index].attrs.max_health;
-            self.mobs[index].health =
-                (self.mobs[index].health + (max_hp * 0.25).max(8.0)).min(max_hp);
-            self.mobs[index].extra.tame = true;
-            self.mobs[index].extra.owner = Some(owner);
-            self.mobs[index].ai.target = None;
-            self.spawn_mob_particles(ParticleType::Heart, pos, 0.7, 10);
-            self.emit_sound("minecraft:entity.generic.eat", pos, 0.9, 1.0);
+            let heal = if kind_id == "alexscaves:vallumraptor" && item_id == "alexscaves:serene_salad" {
+                5.0
+            } else {
+                (max_hp * 0.25).max(8.0)
+            };
+            self.mobs[index].health = (self.mobs[index].health + heal).min(max_hp);
+            if attempt_tame {
+                let rolled = tame_denom <= 1
+                    || self.world.random.next_int_bound(tame_denom).unwrap_or(1) == 0;
+                if rolled {
+                    self.mobs[index].extra.tame = true;
+                    self.mobs[index].extra.owner = Some(owner);
+                    self.mobs[index].ai.target = None;
+                    if kind_id == "alexscaves:tremorsaurus" {
+                        self.mobs[index]
+                            .extra
+                            .effects
+                            .retain(|e| e.id != "alexscaves:stunned");
+                    }
+                    self.spawn_mob_particles(ParticleType::Heart, pos, 0.7, 10);
+                } else {
+                    self.spawn_mob_particles(ParticleType::Smoke, pos, 0.6, 8);
+                }
+            } else {
+                self.spawn_mob_particles(ParticleType::Heart, pos, 0.7, 8);
+            }
+            let eat_snd = if kind_id == "alexscaves:raycat" {
+                "alexscaves:raycat_eat"
+            } else if kind_id == "alexscaves:gummy_bear" {
+                "alexscaves:gummy_bear_eat"
+            } else {
+                "minecraft:entity.generic.eat"
+            };
+            self.emit_sound(eat_snd, pos, 0.9, 1.0);
             self.swing_arm();
             return true;
         }
@@ -2304,9 +2416,36 @@ impl Game<'_> {
                 let e_lvl = |k: &str| held.as_ref().map_or(0, |s| s.enchantment_level(k));
                 let dark_nock =
                     e_lvl("alexscaves:dark_nock") + e_lvl("alexscaves:relentless_darkness");
+                let shaded_respite = e_lvl("alexscaves:shaded_respite");
                 let volley = e_lvl("alexscaves:precise_volley")
                     + e_lvl("alexscaves:twilight_perfection")
                     + e_lvl("alexscaves:targeted_ricochet");
+                // Exact `DreadbowItem.releaseUsing` & `onUseTick`: `SHADED_RESPITE` acts as
+                // Infinity while `!DarknessIncarnateEffect.isInLight(player, 11)`.
+                if item_id == "alexscaves:dreadbow" && !self.creative {
+                    let in_dark = self
+                        .player
+                        .as_ref()
+                        .is_some_and(|p| !systems::is_in_light(self, p.position, 11));
+                    let free_arrow = shaded_respite > 0 && in_dark;
+                    if !free_arrow {
+                        if let Some(slot) = self.inventory.iter().position(|s| {
+                            s.as_ref().is_some_and(|st| {
+                                st.item.ends_with("arrow") || st.item.as_ref() == "alexscaves:seeking_arrow"
+                            })
+                        }) {
+                            if let Some(st) = self.inventory[slot].as_mut() {
+                                if st.count > 1 {
+                                    st.count -= 1;
+                                } else {
+                                    self.inventory[slot] = None;
+                                }
+                            }
+                        } else {
+                            return false;
+                        }
+                    }
+                }
                 let enveloping_bubble = e_lvl("alexscaves:enveloping_bubble");
                 let sea_e = e_lvl("alexscaves:soak_seeking")
                     + enveloping_bubble
@@ -2719,7 +2858,8 @@ impl Game<'_> {
             | "alexscaves:vanilla_ice_cream_scoop"
             | "alexscaves:chocolate_ice_cream_scoop"
             | "alexscaves:sweetberry_ice_cream_scoop" => {
-                // 1:1 `InkBombEntity`: 0.0 dmg, Blindness 100t (+ Glowing 300t for glow_ink_bomb) in impact cloud.
+                // 1:1 `InkBombEntity`: 0.0 dmg, radius 2.0 cloud, Blindness 100t (+ Glowing 300t) & strips Night Vision / Invisibility.
+                // 1:1 `ThrownIceCreamScoopEntity.onHitEntity`: 0.0 dmg (`fconst_0`), knockback/particles only.
                 self.alexscaves.item_cooldown = 12;
                 let (dmg, ptype, burn) = match item_id {
                     "alexscaves:ink_bomb" | "alexscaves:glow_ink_bomb" => {
@@ -2729,7 +2869,7 @@ impl Game<'_> {
                     "alexscaves:vanilla_ice_cream_scoop"
                     | "alexscaves:chocolate_ice_cream_scoop"
                     | "alexscaves:sweetberry_ice_cream_scoop" => {
-                        (2.0_f32, ParticleType::Snowflake, false)
+                        (0.0_f32, ParticleType::Snowflake, false)
                     }
                     _ => (4.0_f32, ParticleType::Smoke, false),
                 };
@@ -2759,11 +2899,15 @@ impl Game<'_> {
                         let d2 = (m.position.x - at[0]).powi(2)
                             + (m.position.y - at[1]).powi(2)
                             + (m.position.z - at[2]).powi(2);
-                        if d2 <= 12.25 {
+                        // Exact `InkBombEntity.onHit` AreaEffectCloud radius `2.0f` (`d2 <= 4.0`).
+                        if d2 <= 4.0 {
                             m.add_effect("blindness", 100, 0);
                             if is_glow {
                                 m.add_effect("glowing", 300, 0);
                             }
+                            m.extra
+                                .effects
+                                .retain(|e| e.id != "night_vision" && e.id != "invisibility");
                         }
                     }
                 }
@@ -2836,45 +2980,6 @@ impl Game<'_> {
                 }
                 false
             }
-            "alexscaves:radiant_essence" => {
-                // `RadiantEssenceItem`: dispels darkness/blindness and sears Forsaken/Underzealot/Vesper/Watcher
-                self.alexscaves.item_cooldown = 18;
-                self.potions
-                    .effects
-                    .list
-                    .retain(|e| e.id != "blindness" && e.id != "darkness");
-                let mut targets = Vec::new();
-                for (i, m) in self.mobs.iter().enumerate() {
-                    if !m.alive() || m.removed {
-                        continue;
-                    }
-                    if matches!(
-                        m.kind.id.as_str(),
-                        "alexscaves:forsaken"
-                            | "alexscaves:underzealot"
-                            | "alexscaves:vesper"
-                            | "alexscaves:watcher"
-                    ) {
-                        let d2 = (m.position.x - eye[0]).powi(2)
-                            + (m.position.y - eye[1]).powi(2)
-                            + (m.position.z - eye[2]).powi(2);
-                        if d2 <= 36.0 {
-                            targets.push(i);
-                        }
-                    }
-                }
-                let src = self.attack_source(eye);
-                for idx in targets {
-                    let _ = self.hurt_by_player(idx, 6.0, src);
-                }
-                self.spawn_mob_particles(ParticleType::Glow, eye, 1.2, 24);
-                self.emit_sound("minecraft:block.amethyst_block.chime", eye, 1.0, 1.25);
-                if !self.creative {
-                    self.consume_held();
-                }
-                self.swing_arm();
-                true
-            }
             "alexscaves:sack_of_sating" => {
                 // `SackOfSatingItem`: absorbs edible inventory food into `sack_hunger` and feeds player
                 self.alexscaves.item_cooldown = 10;
@@ -2914,37 +3019,8 @@ impl Game<'_> {
                 }
                 false
             }
-            "alexscaves:sundrop" => {
-                // `SundropRainbowMessage`: emits a glowing rainbow arc & heals nearby tamed allies
-                self.alexscaves.item_cooldown = 16;
-                for step in 0..8 {
-                    let a = std::f64::consts::PI * (f64::from(step) / 7.0);
-                    let pt = [
-                        eye[0] + dir[0] * 2.5 + a.cos() * 1.6,
-                        eye[1] + a.sin() * 1.6,
-                        eye[2] + dir[2] * 2.5,
-                    ];
-                    let ptype = match step % 3 {
-                        0 => ParticleType::Heart,
-                        1 => ParticleType::Glow,
-                        _ => ParticleType::HappyVillager,
-                    };
-                    self.spawn_mob_particles(ptype, pt, 0.15, 3);
-                }
-                self.potions
-                    .effects
-                    .add(horizon_client::effects::EffectInstance::new(
-                        "regeneration",
-                        120,
-                        0,
-                    ));
-                self.emit_sound("alexscaves:sugar_rush_loop", eye, 0.85, 1.25);
-                if !self.creative {
-                    self.consume_held();
-                }
-                self.swing_arm();
-                true
-            }
+            // Note: `RadiantEssenceItem` is a plain crafting material (no `use()` in Java),
+            // and `SundropBlock` is a placeable block (no right-click Regeneration buff in Java).
             _ => false,
         }
     }
@@ -3051,21 +3127,8 @@ impl Game<'_> {
                 self.stats.reset("custom", "minecraft:time_since_rest");
             }
             "alexscaves:jelly_bean" => {
-                let pool = [
-                    "speed",
-                    "jump_boost",
-                    "regeneration",
-                    "alexscaves:sugar_rush",
-                    "haste",
-                    "night_vision",
-                ];
-                let idx = (self.world.random.next_int_bound(pool.len() as i32).unwrap_or(0) as usize)
-                    % pool.len();
-                self.potions
-                    .effects
-                    .add(horizon_client::effects::EffectInstance::new(
-                        pool[idx], 200, 0,
-                    ));
+                // Exact `JellyBeanItem extends PotionItem`: applies ONLY the potion effects carried
+                // on the jelly bean stack (`PotionUtils.getMobEffects(stack)`), NOT a random buff pool.
             }
             _ => {}
         }
@@ -3790,7 +3853,8 @@ impl Game<'_> {
                     .collect();
                 let src = self.attack_source(at);
                 for ti in targets {
-                    let _ = self.hurt_by_player(ti, 12.0, src);
+                    // Exact `AtlatitanEntity`: `ATK = 8.0`
+                    let _ = self.hurt_by_player(ti, 8.0, src);
                 }
                 true
             }
@@ -3858,7 +3922,7 @@ impl Game<'_> {
                 true
             }
             ("alexscaves:tremorsaurus", 3) => {
-                // `TremorsaurusEntity.onKeyPacket(3)`: 10-block forward melee bite / shake prey
+                // `TremorsaurusEntity.onKeyPacket(3)`: 10-block forward melee bite (`ATK = 14.0`)
                 self.mobs[idx].swing_hand(false, 10);
                 self.emit_sound("alexscaves:tremorsaurus_bite", at, 1.1, 1.0);
                 let target = self.mobs.iter().enumerate().find_map(|(i, m)| {
@@ -3874,7 +3938,7 @@ impl Game<'_> {
                 });
                 if let Some(ti) = target {
                     let src = self.attack_source(at);
-                    let _ = self.hurt_by_player(ti, 12.0, src);
+                    let _ = self.hurt_by_player(ti, 14.0, src);
                 }
                 true
             }
@@ -3884,7 +3948,7 @@ impl Game<'_> {
                 }
                 self.alexscaves.mount_meter = 0.0;
                 self.mobs[idx].swing_hand(false, 16);
-                // `TremorzillaEntity.onKeyPacket(2)`: Atomic Breath Beam along rider look vector!
+                // `TremorzillaEntity.onKeyPacket(2)`: Atomic Breath Beam (`20.0f`, `IRRADIATED` 6000t amp 2)
                 let beam_origin = [at[0] + dir[0] * 2.5, at[1] + 2.5, at[2] + dir[2] * 2.5];
                 for step in 1..=16 {
                     let t = f64::from(step) * 1.5;
@@ -3931,9 +3995,20 @@ impl Game<'_> {
                     })
                     .collect();
                 let src = self.attack_source(beam_origin);
+                let mut beam_kills = 0u32;
                 for (ti, tid) in hits {
-                    let _ = self.hurt_by_player(ti, 18.0, src);
-                    self.update_alexscaves_effect_visuality(tid, 0, 300, false);
+                    let was_alive = self.mobs.get(ti).is_some_and(|m| m.alive());
+                    let _ = self.hurt_by_player(ti, 20.0, src);
+                    if let Some(m) = self.mobs.get_mut(ti) {
+                        m.add_effect("alexscaves:irradiated", 6000, 2);
+                        if was_alive && !m.alive() {
+                            beam_kills += 1;
+                        }
+                    }
+                    self.update_alexscaves_effect_visuality(tid, 0, 6000, false);
+                }
+                if beam_kills > 0 {
+                    self.trigger_mod_advancement("alexscaves:tremorzilla_kill_beam");
                 }
                 true
             }

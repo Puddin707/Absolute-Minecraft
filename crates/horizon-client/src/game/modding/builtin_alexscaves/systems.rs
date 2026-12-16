@@ -251,27 +251,8 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             if gt % 50 == 0 && game.world.random.next_int_bound(2).unwrap_or(1) == 0 {
                 game.emit_sound("alexscaves:darkness_incarnate_idle", at, 0.9, 1.0);
             }
-            // `alexscaves:shaded_respite`: bonus regeneration + swiftness in dim caverns
-            if gt % 15 == 0 {
-                let shaded = game
-                    .armor
-                    .iter()
-                    .filter_map(|s| s.as_ref())
-                    .map(|s| s.enchantment_level("alexscaves:shaded_respite"))
-                    .sum::<u32>();
-                if shaded > 0 && !in_bright_light {
-                    game.potions
-                        .effects
-                        .add(horizon_client::effects::EffectInstance::new(
-                            "regeneration",
-                            80,
-                            shaded.saturating_sub(1) as i32,
-                        ));
-                    game.potions
-                        .effects
-                        .add(horizon_client::effects::EffectInstance::new("speed", 80, 0));
-                }
-            }
+            // Note: `alexscaves:shaded_respite` is a Dreadbow enchantment (Infinity in darkness
+            // inside `DreadbowItem.releaseUsing`), NOT an armor Regeneration/Speed passive!
         }
     } else if game.alexscaves.darkness_flight_active {
         if !game.creative && let Some(p) = game.player.as_mut() {
@@ -340,6 +321,57 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             0.25,
             1,
         );
+    }
+
+    // 1b. Exact `SundropBlock.randomTick` (`SundropRainbowMessage`): periodically pair two nearby
+    // `alexscaves:sundrop` blocks within 16 blocks and emit a glowing rainbow particle arc between them.
+    if gt % 120 == 0 {
+        let px = ppos.x.floor() as i32;
+        let py = ppos.y.floor() as i32;
+        let pz = ppos.z.floor() as i32;
+        let mut sundrops: Vec<[i32; 3]> = Vec::new();
+        for dx in -12..=12 {
+            for dy in -6..=6 {
+                for dz in -12..=12 {
+                    let st = game.world.block(px + dx, py + dy, pz + dz);
+                    if &*game.res.facts().get(st).name == "alexscaves:sundrop" {
+                        sundrops.push([px + dx, py + dy, pz + dz]);
+                        if sundrops.len() >= 2 {
+                            break;
+                        }
+                    }
+                }
+                if sundrops.len() >= 2 {
+                    break;
+                }
+            }
+            if sundrops.len() >= 2 {
+                break;
+            }
+        }
+        if sundrops.len() >= 2 {
+            let a = sundrops[0];
+            let b = sundrops[1];
+            let dx = (b[0] - a[0]) as f64;
+            let dy = (b[1] - a[1]) as f64;
+            let dz = (b[2] - a[2]) as f64;
+            if dx * dx + dy * dy + dz * dz <= 256.0 {
+                for step in 0..=8 {
+                    let t = f64::from(step) / 8.0;
+                    let arc_y = (t * std::f64::consts::PI).sin() * 2.0;
+                    game.spawn_mob_particles(
+                        horizon_client::particles::ParticleType::EndRod,
+                        [
+                            a[0] as f64 + 0.5 + dx * t,
+                            a[1] as f64 + 0.5 + dy * t + arc_y,
+                            a[2] as f64 + 0.5 + dz * t,
+                        ],
+                        0.1,
+                        1,
+                    );
+                }
+            }
+        }
     }
 
     // 2. 1:1 `IrradiatedEffect.java` + `CommonEvents.livingHeal`:
@@ -693,44 +725,26 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
         if has_mystery_painting {
             game.trigger_mod_advancement("alexscaves:mystery_cave_painting");
         }
-        let mut stalked_deep_one = false;
-        let mut near_lux = false;
-        let mut near_underzealot = false;
-        let mut near_forsaken = false;
-        let mut near_dino = false;
-        for m in &game.mobs {
-            if !m.alive() || m.removed {
-                continue;
-            }
-            let d2 = (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2);
-            if d2 > 400.0 {
-                continue;
-            }
-            match m.kind.id.as_str() {
-                "alexscaves:deep_one" | "alexscaves:deep_one_knight" | "alexscaves:deep_one_mage" => {
-                    stalked_deep_one = true;
-                }
-                "alexscaves:luxtructosaurus" => near_lux = true,
-                "alexscaves:underzealot" => near_underzealot = true,
-                "alexscaves:forsaken" => near_forsaken = true,
-                "alexscaves:vallumraptor"
-                | "alexscaves:grottoceratops"
-                | "alexscaves:subterranodon"
-                | "alexscaves:tremorsaurus"
-                | "alexscaves:relicheirus" => near_dino = true,
-                _ => {}
-            }
-        }
-        if stalked_deep_one {
-            game.trigger_mod_advancement("alexscaves:stalked_by_deep_one");
-        }
-        if near_lux {
-            game.trigger_mod_advancement("alexscaves:summon_luxtructosaurus");
-        }
-        if near_underzealot && near_forsaken {
-            game.trigger_mod_advancement("alexscaves:underzealot_sacrifice");
-        }
-        if near_dino && has_rail {
+        // `DinosaurEntity.startRiding`: only trigger `dinosaurs_minecart` when a dinosaur is
+        // actually riding a minecart entity (NOT passive proximity to rails!).
+        let _ = has_rail;
+        let dino_in_minecart = game.mobs.iter().any(|m| {
+            m.alive()
+                && !m.removed
+                && m.extra.mount.is_some_and(|cid| game.carts.iter().any(|c| c.id == cid))
+                && matches!(
+                    m.kind.id.as_str(),
+                    "alexscaves:vallumraptor"
+                        | "alexscaves:grottoceratops"
+                        | "alexscaves:subterranodon"
+                        | "alexscaves:tremorsaurus"
+                        | "alexscaves:relicheirus"
+                        | "alexscaves:atlatitan"
+                        | "alexscaves:tremorzilla"
+                )
+                && (m.position.x - ppos.x).powi(2) + (m.position.z - ppos.z).powi(2) <= 400.0
+        });
+        if dino_in_minecart {
             game.trigger_mod_advancement("alexscaves:dinosaurs_minecart");
         }
     }

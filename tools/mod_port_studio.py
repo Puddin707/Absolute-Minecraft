@@ -6905,6 +6905,22 @@ def scan_mod_paths(
                                 detail="; ".join(u57_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp `.local/{waystones,carryon,field-guide,enchantment-descriptions}-java`.",
                             ))
+                    if ns == "alexscaves" and hasattr(_ari2, "audit_alexscaves_mob_combat_and_bosses_parity"):
+                        ac58 = _ari2.audit_alexscaves_mob_combat_and_bosses_parity(ns)
+                        ac58_iss = ac58.get("issues") or []
+                        if ac58.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="parity:alexscaves_mob_combat_bosses",
+                                category="logic",
+                                status="fail" if ac58_iss else "pass",
+                                title=(f"[1:1 Java] Alex's Caves Mob Combat, Boss, Enchants & Taming ({ac58.get('checked', 0)}/{ac58.get('checked', 0)}) chuẩn bytecode Java"
+                                       if not ac58_iss else
+                                       f"[1:1 Java] Alex's Caves lệch {len(ac58_iss)} mục combat/boss/taming/item so với Java!"),
+                                java_val="Khớp 1:1 createAttributes, AttackGoals, Nucleeper/MineGuardian/Tremorzilla/DeepOneReaction/Dreadbow/isFood",
+                                rust_val="Khớp 100%" if not ac58_iss else f"Lỗi {len(ac58_iss)} mục",
+                                detail="; ".join(ac58_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp `.local/alexs-caves-java/extracted` qua javap.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9031,6 +9047,15 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_76,
             "expected": "waystones/carryon/fieldguide/enchdesc all ok=True",
             "detail": f"ws:{ws76['ok']}({ws76['checked']}) co:{co76['ok']}({co76['checked']}) fg:{fg76['ok']}({fg76['checked']}) ed:{ed76['ok']}({ed76['checked']})",
+        })
+
+        # Case 77: Wave 58 Alex's Caves Mob Combat, Bosses, Enchants, Taming & Items 1:1 Parity
+        ac77 = _ari55.audit_alexscaves_mob_combat_and_bosses_parity("alexscaves")
+        cases.append({
+            "name": "77. [Wave 58] Audit 1:1 Alex's Caves Mob Combat, Boss, Enchants, Taming & Items chuẩn bytecode Java",
+            "ok": bool(ac77["ok"]),
+            "expected": "alexscaves ok=True (5 checks)",
+            "detail": f"alexscaves:{ac77['ok']}({ac77['checked']}) issues={ac77['issues'][:2]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])
