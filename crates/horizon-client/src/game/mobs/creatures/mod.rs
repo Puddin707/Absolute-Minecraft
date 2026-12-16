@@ -6158,51 +6158,32 @@ impl Game<'_> {
                     );
                     amount *= if is_sculk { 4.0 } else { 2.0 };
                 }
-                // Archie's Dinosaurs multipart weak-spot hit detection (`AskShooterIfHitBoneMessage` / `PopZitMessage`):
-                // - Arrow bone-raytest against Sculksaur's 14 wart bones (6 groups) pops the struck wart group.
+                // Archie's Dinosaurs multipart weak-spot hit detection (`AbstractArrowMixin.onOnHit`
+                // -> `AskShooterIfHitBoneMessage` / `PopZitMessage`):
+                // - Strictly applies to `SculksaurEntity` (`instanceof SculksaurEntity`): arrow
+                //   bone-raytest against Sculksaur's 14 wart bones (6 groups) pops the struck wart group.
                 // - `#ec_ad:hurts_combat_sculksaur_extra` (`ec_ad:ooze_tipped_arrow`) deals 5× vs non-enraged combat Sculksaur.
-                // - Hitting large dinosaurs in the head zone deals +25% headshot bonus.
                 if let Who::Mob(id) = who
                     && let Some(midx) = self.mobs.iter().position(|m| m.id == id && m.alive())
+                    && self.mobs[midx].kind.id == "ec_ad:sculksaur"
                 {
-                    let m_id = self.mobs[midx].kind.id.as_str();
-                    let m_y = self.mobs[midx].position.y;
-                    let m_h = f64::from(self.mobs[midx].kind.height);
-                    if m_id == "ec_ad:sculksaur" {
-                        if is_ooze_arrow
-                            && !self.mobs[midx].extra.flag2
-                            && self.mobs[midx].ai.target.is_some()
-                        {
-                            amount *= 5.0;
-                        }
-                        let start = Vec3::new(
-                            p.position.x - p.velocity.x,
-                            p.position.y - p.velocity.y,
-                            p.position.z - p.velocity.z,
-                        );
-                        let end = Vec3::new(
-                            p.position.x + p.velocity.x * 2.0,
-                            p.position.y + p.velocity.y * 2.0,
-                            p.position.z + p.velocity.z * 2.0,
-                        );
-                        let _ = self.try_pop_sculksaur_wart_by_ray(id, start, end, p.owner);
-                    } else if matches!(
-                        m_id,
-                        "ec_ad:therimoss"
-                            | "ec_ad:lushsaur"
-                            | "ec_ad:obsidiceratops"
-                            | "ec_ad:coralosaur"
-                            | "ec_ad:chorusoatl"
-                    ) && p.position.y >= m_y + m_h * 0.72
+                    if is_ooze_arrow
+                        && !self.mobs[midx].extra.flag2
+                        && self.mobs[midx].ai.target.is_some()
                     {
-                        amount *= 1.25;
-                        self.spawn_mob_particles(
-                            horizon_client::particles::ParticleType::Crit,
-                            [p.position.x, p.position.y, p.position.z],
-                            0.4,
-                            6,
-                        );
+                        amount *= 5.0;
                     }
+                    let start = Vec3::new(
+                        p.position.x - p.velocity.x,
+                        p.position.y - p.velocity.y,
+                        p.position.z - p.velocity.z,
+                    );
+                    let end = Vec3::new(
+                        p.position.x + p.velocity.x * 2.0,
+                        p.position.y + p.velocity.y * 2.0,
+                        p.position.z + p.velocity.z * 2.0,
+                    );
+                    let _ = self.try_pop_sculksaur_wart_by_ray(id, start, end, p.owner);
                 }
                 let player_fire = self.player.as_ref().map(|pl| pl.fire_ticks);
                 // AbstractArrow.onHitEntity saves the fire, ignites, then puts

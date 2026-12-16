@@ -4,37 +4,57 @@
 //! dino taming/saddling/armoring/riding, and camera shakes.
 
 use super::*;
+use horizon_client::mobs::{Damage, DamageKind};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct TDEClientConfig {
+    /// Exact Java `TDEClientConfig.SHOW_ROAR_PARTICLES` (`roarParticles`, default `true`).
+    pub show_roar_particles: bool,
+    /// Exact Java `TDEClientConfig.SCREEN_SHAKE` (`screenShake`, default `true`).
     pub enable_camera_shake: bool,
-    pub camera_shake_scale: f32,
+    /// Exact Java `TDEClientConfig.SHOW_BLOOD` (`showBlood`, default `true`).
+    pub show_blood: bool,
+    /// Exact Java `TDEClientConfig.SHOW_BLOOD_UI` (`showBloodUI`, default `true`).
+    pub show_blood_ui: bool,
+    /// Exact Java `TDEClientConfig.MAX_BLOOD_STAY` (`bloodStay`, default `200`).
+    pub max_blood_stay: i32,
 }
 
 impl Default for TDEClientConfig {
     fn default() -> Self {
         Self {
+            show_roar_particles: true,
             enable_camera_shake: true,
-            camera_shake_scale: 1.0,
+            show_blood: true,
+            show_blood_ui: true,
+            max_blood_stay: 200,
         }
     }
 }
 
+/// Exact Java `TDECommonConfig` defaults (`ageAttributeMultiplier=0.175`,
+/// `tameAttributeMultiplier=1.25`, `treeFall=true`, `chickenAttackWorms=true`, `mobSpawnInterval=20`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct TDECommonConfig {
-    pub bleeding_damage_per_tick: f32,
-    pub fracture_speed_penalty: f32,
+    pub age_attribute_multiplier: f64,
+    pub tame_attribute_multiplier: f64,
+    pub falling_trees: bool,
+    pub chicken_attack_worms: bool,
+    pub mob_spawn_interval: i32,
 }
 
 impl Default for TDECommonConfig {
     fn default() -> Self {
         Self {
-            bleeding_damage_per_tick: 1.0,
-            fracture_speed_penalty: 0.35,
+            age_attribute_multiplier: 0.175,
+            tame_attribute_multiplier: 1.25,
+            falling_trees: true,
+            chicken_attack_worms: true,
+            mob_spawn_interval: 20,
         }
     }
 }
@@ -57,17 +77,23 @@ impl TDEConfig {
     }
 }
 
-/// Active thrown `dawnera:diplorang` returning boomerang (supports `air_cutter`, `devoted`, `penetration`).
+/// Active thrown `dawnera:diplorang` (`EntityThrownDiplorang` bytecode: `baseDamage=2.0`,
+/// `getGravityModifier=0.0075`, return threshold `tickCount > 10 + airCutterLevel * 5`,
+/// return speed `0.5` toward player center if `devoted` else toward `original_pos`,
+/// `penetration` = `pierceLevel`, preserves exact thrown `ItemStack` for survival `tryPickup`).
 #[derive(Clone, Debug)]
 pub(crate) struct ActiveDiplorang {
     pub pos: Vec3,
+    pub original_pos: Vec3,
     pub vel: Vec3,
     pub age: u16,
+    pub in_ground: bool,
     pub returning: bool,
     pub hit_ids: Vec<u32>,
     pub air_cutter_lvl: u32,
-    pub devoted_lvl: u32,
+    pub devoted: bool,
     pub penetration_lvl: u32,
+    pub pickup_stack: Option<ItemStack>,
 }
 
 /// Mirrors `ShakeController` (`shake`, `shakePower`, `shakeTicks`) & `ClientEventListener`.
@@ -107,16 +133,48 @@ pub(crate) const EFFECT_AMPHIBIAN_MADNESS: &str = "dawnera:amphibian_madness";
 pub(crate) const EFFECT_BLEEDING: &str = "dawnera:bleeding";
 pub(crate) const EFFECT_FRACTURE: &str = "dawnera:fracture";
 
+/// Exact `#dawnera:bleeding_immunity` tag (`data/dawnera/tags/entity_type/bleeding_immunity.json`).
+fn is_dawnera_bleeding_immune(entity_id: &str) -> bool {
+    matches!(
+        entity_id,
+        "minecraft:blaze"
+            | "minecraft:slime"
+            | "minecraft:magma_cube"
+            | "minecraft:ghast"
+            | "minecraft:skeleton"
+            | "minecraft:skeleton_horse"
+            | "minecraft:stray"
+            | "minecraft:snow_golem"
+            | "minecraft:iron_golem"
+    )
+}
+
+/// Exact `#dawnera:fracture_immunity` tag (`data/dawnera/tags/entity_type/fracture_immunity.json`).
+fn is_dawnera_fracture_immune(entity_id: &str) -> bool {
+    matches!(
+        entity_id,
+        "minecraft:bee"
+            | "minecraft:blaze"
+            | "minecraft:spider"
+            | "minecraft:cave_spider"
+            | "minecraft:squid"
+            | "minecraft:endermite"
+            | "minecraft:slime"
+            | "minecraft:magma_cube"
+            | "minecraft:ghast"
+            | "minecraft:glow_squid"
+            | "minecraft:silverfish"
+            | "minecraft:snow_golem"
+            | "minecraft:iron_golem"
+    )
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DawnEraState {
     pub config: TDEConfig,
     pub config_loaded: bool,
     pub radial_menu: TDERadialMenu,
     pub shake_controller: ShakeController,
-    pub bleeding_ticks: u32,
-    pub fracture_ticks: u32,
-    pub amphibian_madness_ticks: u32,
-    pub diplorang_cooldown: u32,
     pub whistle_cooldown: u32,
     pub active_diplorangs: Vec<ActiveDiplorang>,
     pub dino_inv_mob_id: Option<u32>,
@@ -347,15 +405,8 @@ impl Game<'_> {
         if !self.dawnera.config.client.enable_camera_shake || power <= 0.01 {
             return;
         }
-        let scaled = power
-            * self
-                .dawnera
-                .config
-                .client
-                .camera_shake_scale
-                .clamp(0.0, 2.5);
-        self.dawnera.shake_controller.shake(scaled, ticks);
-        self.shake_ec_ad_step(at, scaled);
+        self.dawnera.shake_controller.shake(power, ticks);
+        self.shake_ec_ad_step(at, power);
     }
 
     /// Ticks The Dawn Era creatures, active `diplorang` boomerangs, real status effects, and giant footstep camera shakes.
@@ -376,9 +427,6 @@ impl Game<'_> {
             self.shake_ec_ad_step(ppos, shake * 0.25);
         }
 
-        if self.dawnera.diplorang_cooldown > 0 {
-            self.dawnera.diplorang_cooldown -= 1;
-        }
         if self.dawnera.whistle_cooldown > 0 {
             self.dawnera.whistle_cooldown -= 1;
         }
@@ -388,128 +436,193 @@ impl Game<'_> {
 
         use horizon_client::particles::ParticleType;
 
-        // 1. Tick real Dawn Era status effects (`bleeding`, `fracture`, `amphibian_madness`)
-        if self.potions.effects.get(EFFECT_BLEEDING).is_some() {
-            self.dawnera.bleeding_ticks = self.dawnera.bleeding_ticks.max(20);
-        }
-        if self.potions.effects.get(EFFECT_FRACTURE).is_some() {
-            self.dawnera.fracture_ticks = self.dawnera.fracture_ticks.max(20);
-        }
-        if self.potions.effects.get(EFFECT_AMPHIBIAN_MADNESS).is_some() {
-            self.dawnera.amphibian_madness_ticks = self.dawnera.amphibian_madness_ticks.max(20);
-        }
-        if self.dawnera.bleeding_ticks > 0 {
-            self.dawnera.bleeding_ticks -= 1;
-            if self.dawnera.bleeding_ticks % 20 == 0
-                && !self.creative
-                && let Some(ppos) = self
-                    .player
-                    .as_ref()
-                    .map(|p| [p.position.x, p.position.y + 1.0, p.position.z])
-            {
-                let dmg = self.dawnera.config.common.bleeding_damage_per_tick;
-                self.mob_hits_player(dmg, ppos, DAMAGE_TYPE_BLEEDING);
-                self.emit_sound("dawnera:misc.blood.land", ppos, 0.55, 1.0);
-                self.spawn_mob_particles(ParticleType::DamageIndicator, ppos, 0.25, 3);
-            }
-        }
-        if self.dawnera.fracture_ticks > 0 {
-            self.dawnera.fracture_ticks -= 1;
-            let keep = (1.0 - f64::from(self.dawnera.config.common.fracture_speed_penalty))
-                .clamp(0.4, 0.95);
-            if self.dawnera.fracture_ticks % 40 == 0
-                && let Some(ppos) = self
-                    .player
-                    .as_ref()
-                    .map(|p| [p.position.x, p.position.y + 0.5, p.position.z])
-            {
-                self.emit_sound("dawnera:effect.fracture", ppos, 0.5, 1.0);
-            }
-            if let Some(p) = self.player.as_mut()
-                && p.ground.on_ground
-            {
-                p.velocity.x *= keep;
-                p.velocity.z *= keep;
-            }
-        }
-        if self.dawnera.amphibian_madness_ticks > 0 {
-            self.dawnera.amphibian_madness_ticks -= 1;
-            if let Some(p) = self.player.as_mut()
-                && p.fluids.was_touching_water
-            {
-                p.velocity.x *= 1.06;
-                p.velocity.z *= 1.06;
-            }
-        }
-
-        // 2. Tick active returning `dawnera:diplorang` boomerangs (hits mobs & returns to thrower).
+        // 1. Exact Java `EntityThrownDiplorang.tick()` / `onHitEntity()` / `setShouldReturn()` bytecode:
+        //    - Every 5 ticks while flying: `dawnera:item.boomerang.throw` vol 1.0, pitch `0.9..1.1`.
+        //    - Outbound return threshold: `tickCount > 10 + airCutterLevel * 5` (clears pierced list).
+        //    - Return speed: `0.5` toward player center (`y + height/2`) if `devoted` (and pulls out of
+        //      ground), else toward `original_pos` (throw origin).
+        //    - Gravity modifier `0.0075` (`getGravityModifier`), damage `ceil(clamp(vel.len * 2.0, 0, MAX_INT))`,
+        //      piercing up to `penetration_lvl` entities before returning, hit sound `ground_impact` vol 1.0
+        //      pitch `1.2 / (rng * 0.2 + 0.9)`.
         if !self.dawnera.active_diplorangs.is_empty() {
-            let player_target = self
-                .player
-                .as_ref()
-                .map(|p| Vec3::new(p.position.x, p.position.y + 1.2, p.position.z));
+            let player_info = self.player.as_ref().map(|p| {
+                (
+                    Vec3::new(
+                        p.position.x,
+                        p.position.y + f64::from(p.dimensions.height) * 0.5,
+                        p.position.z,
+                    ),
+                    f64::from(p.dimensions.width),
+                    p.health.health() > 0.0,
+                )
+            });
             let mut active = std::mem::take(&mut self.dawnera.active_diplorangs);
             let mut hits: Vec<(u32, [f64; 3], f32)> = Vec::new();
+            let mut fly_sounds: Vec<[f64; 3]> = Vec::new();
+            let mut ground_sounds: Vec<[f64; 3]> = Vec::new();
             let mut trail_pts: Vec<[f64; 3]> = Vec::new();
-            let mut caught_at: Vec<[f64; 3]> = Vec::new();
+            let mut caught_items: Vec<([f64; 3], Option<ItemStack>)> = Vec::new();
             active.retain_mut(|b| {
                 b.age = b.age.saturating_add(1);
-                let out_ticks = 14 + (b.air_cutter_lvl as u16) * 3;
-                if b.age >= out_ticks {
-                    b.returning = true;
+                if !b.in_ground && b.age % 5 == 0 {
+                    fly_sounds.push([b.pos.x, b.pos.y, b.pos.z]);
                 }
-                if b.returning {
-                    if let Some(pt) = player_target {
-                        let to_p = Vec3::new(pt.x - b.pos.x, pt.y - b.pos.y, pt.z - b.pos.z);
-                        let dist = (to_p.x * to_p.x + to_p.y * to_p.y + to_p.z * to_p.z).sqrt();
-                        let catch_r = 1.35 + f64::from(b.devoted_lvl) * 0.45;
-                        if dist < catch_r || b.age > 55 {
-                            caught_at.push([pt.x, pt.y, pt.z]);
-                            return false;
+                if !b.in_ground {
+                    // Exact `EntityThrownDiplorang.tick`: `tickCount > 10 + airCutterLevel * 5`.
+                    let return_after = 10u16.saturating_add((b.air_cutter_lvl as u16).saturating_mul(5));
+                    if b.age > return_after && !b.returning {
+                        b.returning = true;
+                        b.hit_ids.clear();
+                        if !b.devoted {
+                            let to_orig = Vec3::new(
+                                b.original_pos.x - b.pos.x,
+                                b.original_pos.y - b.pos.y,
+                                b.original_pos.z - b.pos.z,
+                            );
+                            let d = (to_orig.x * to_orig.x
+                                + to_orig.y * to_orig.y
+                                + to_orig.z * to_orig.z)
+                                .sqrt();
+                            if d > 1e-6 {
+                                b.vel = Vec3::new(
+                                    (to_orig.x / d) * 0.5,
+                                    (to_orig.y / d) * 0.5,
+                                    (to_orig.z / d) * 0.5,
+                                );
+                            }
                         }
-                        let spd = 0.95 + f64::from(b.devoted_lvl) * 0.22;
-                        b.vel = Vec3::new(
-                            (to_p.x / dist) * spd,
-                            (to_p.y / dist) * spd,
-                            (to_p.z / dist) * spd,
-                        );
+                    }
+                    if b.returning {
+                        if let Some((pt, pw, alive)) = player_info {
+                            if b.devoted {
+                                let to_p = Vec3::new(pt.x - b.pos.x, pt.y - b.pos.y, pt.z - b.pos.z);
+                                let d = (to_p.x * to_p.x + to_p.y * to_p.y + to_p.z * to_p.z).sqrt();
+                                if d > 1e-6 {
+                                    b.vel = Vec3::new(
+                                        (to_p.x / d) * 0.5,
+                                        (to_p.y / d) * 0.5,
+                                        (to_p.z / d) * 0.5,
+                                    );
+                                }
+                            }
+                            let dx = pt.x - b.pos.x;
+                            let dy = pt.y - b.pos.y;
+                            let dz = pt.z - b.pos.z;
+                            // Exact Java: `distanceToSqr(playerCenter) < (bbWidth * 2 * bbWidth * 2 + player.bbWidth)`
+                            let w = 0.5_f64;
+                            let catch_sq = (w * 2.0) * (w * 2.0) + pw;
+                            if dx * dx + dy * dy + dz * dz < catch_sq {
+                                if alive {
+                                    caught_items.push(([pt.x, pt.y, pt.z], b.pickup_stack.take()));
+                                    return false;
+                                }
+                                b.in_ground = true;
+                            }
+                        }
                     } else {
+                        // Exact Java `getGravityModifier() == 0.0075f`.
+                        b.vel.y -= 0.0075;
+                    }
+                    b.pos.x += b.vel.x;
+                    b.pos.y += b.vel.y;
+                    b.pos.z += b.vel.z;
+                    let bx = b.pos.x.floor() as i32;
+                    let by = b.pos.y.floor() as i32;
+                    let bz = b.pos.z.floor() as i32;
+                    let st = self.world.block(bx, by, bz);
+                    if self.res.facts().get(st).legacy_solid {
+                        b.in_ground = true;
+                        b.vel = Vec3::ZERO;
+                        ground_sounds.push([b.pos.x, b.pos.y, b.pos.z]);
+                    } else {
+                        // Exact Java `EntityThrownDiplorang.onHitEntity`:
+                        // `Mth.ceil(Mth.clamp(vel.length() * baseDamage, 0.0, Integer.MAX_VALUE))`
+                        // with `BaseArrowLike.baseDamage = 2.0`.
+                        let speed = (b.vel.x * b.vel.x + b.vel.y * b.vel.y + b.vel.z * b.vel.z).sqrt();
+                        let dmg = (speed * 2.0).clamp(0.0, f64::from(i32::MAX)).ceil() as f32;
+                        for m in &self.mobs {
+                            if !m.alive() || m.removed || b.hit_ids.contains(&m.id) {
+                                continue;
+                            }
+                            let dx = m.position.x - b.pos.x;
+                            let dy = (m.position.y + f64::from(m.kind.height) * 0.5) - b.pos.y;
+                            let dz = m.position.z - b.pos.z;
+                            if dx * dx + dy * dy + dz * dz <= 2.25 {
+                                if b.penetration_lvl > 0 {
+                                    if b.hit_ids.len() >= b.penetration_lvl as usize {
+                                        b.returning = true;
+                                        b.hit_ids.clear();
+                                        break;
+                                    }
+                                    b.hit_ids.push(m.id);
+                                    hits.push((m.id, [b.pos.x, b.pos.y, b.pos.z], dmg));
+                                } else {
+                                    b.hit_ids.push(m.id);
+                                    hits.push((m.id, [b.pos.x, b.pos.y, b.pos.z], dmg));
+                                    b.returning = true;
+                                    b.hit_ids.clear();
+                                    if !b.devoted {
+                                        let to_orig = Vec3::new(
+                                            b.original_pos.x - b.pos.x,
+                                            b.original_pos.y - b.pos.y,
+                                            b.original_pos.z - b.pos.z,
+                                        );
+                                        let d = (to_orig.x * to_orig.x
+                                            + to_orig.y * to_orig.y
+                                            + to_orig.z * to_orig.z)
+                                            .sqrt();
+                                        if d > 1e-6 {
+                                            b.vel = Vec3::new(
+                                                (to_orig.x / d) * 0.5,
+                                                (to_orig.y / d) * 0.5,
+                                                (to_orig.z / d) * 0.5,
+                                            );
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        trail_pts.push([b.pos.x, b.pos.y, b.pos.z]);
+                    }
+                } else if let Some((pt, pw, alive)) = player_info {
+                    // Stuck in ground: if `devoted`, pulls back toward player eye (`pos + dir*0.5 + (0,0.1,0)`).
+                    if b.devoted {
+                        let to_p = Vec3::new(pt.x - b.pos.x, pt.y - b.pos.y, pt.z - b.pos.z);
+                        let d = (to_p.x * to_p.x + to_p.y * to_p.y + to_p.z * to_p.z).sqrt();
+                        if d > 1e-6 {
+                            b.pos.x += (to_p.x / d) * 0.5;
+                            b.pos.y += 0.1 + (to_p.y / d) * 0.5;
+                            b.pos.z += (to_p.z / d) * 0.5;
+                        }
+                    }
+                    let dx = pt.x - b.pos.x;
+                    let dy = pt.y - b.pos.y;
+                    let dz = pt.z - b.pos.z;
+                    let catch_sq = (1.0 + pw) * (1.0 + pw);
+                    if alive && dx * dx + dy * dy + dz * dz < catch_sq {
+                        caught_items.push(([pt.x, pt.y, pt.z], b.pickup_stack.take()));
                         return false;
                     }
                 }
-                b.pos.x += b.vel.x;
-                b.pos.y += b.vel.y;
-                b.pos.z += b.vel.z;
-                let bx = b.pos.x.floor() as i32;
-                let by = b.pos.y.floor() as i32;
-                let bz = b.pos.z.floor() as i32;
-                let st = self.world.block(bx, by, bz);
-                if !b.returning && self.res.facts().get(st).legacy_solid {
-                    b.returning = true;
-                }
-                let dmg = 7.0
-                    + f32::from(b.air_cutter_lvl as u16) * 2.0
-                    + f32::from(b.penetration_lvl as u16) * 1.5;
-                for m in &self.mobs {
-                    if !m.alive() || m.removed || b.hit_ids.contains(&m.id) {
-                        continue;
+                // Safety expiry if non-devoted boomerang flies away or sits uncollected for > 600t.
+                if b.age > 600 {
+                    if let Some((pt, _, _)) = player_info {
+                        caught_items.push(([pt.x, pt.y, pt.z], b.pickup_stack.take()));
                     }
-                    let dx = m.position.x - b.pos.x;
-                    let dy = (m.position.y + m.kind.height * 0.5) - b.pos.y;
-                    let dz = m.position.z - b.pos.z;
-                    if dx * dx + dy * dy + dz * dz <= 2.25 {
-                        b.hit_ids.push(m.id);
-                        hits.push((m.id, [b.pos.x, b.pos.y, b.pos.z], dmg));
-                        if b.penetration_lvl == 0 {
-                            b.returning = true;
-                            break;
-                        }
-                    }
+                    return false;
                 }
-                trail_pts.push([b.pos.x, b.pos.y, b.pos.z]);
-                b.age <= 60
+                true
             });
             self.dawnera.active_diplorangs = active;
+            for at in fly_sounds {
+                let pitch = 0.9 + self.world.random.next_float() * 0.2;
+                self.emit_sound("dawnera:item.boomerang.throw", at, 1.0, pitch);
+            }
+            for at in ground_sounds {
+                let pitch = 1.2 / (self.world.random.next_float() * 0.2 + 0.9);
+                self.emit_sound("dawnera:item.boomerang.ground_impact", at, 1.0, pitch);
+            }
             for pt in trail_pts {
                 self.spawn_mob_particles(ParticleType::Crit, pt, 0.08, 1);
             }
@@ -517,18 +630,26 @@ impl Game<'_> {
                 if let Some(idx) = self.mobs.iter().position(|m| m.id == mob_id) {
                     let source = self.attack_source(at);
                     let _ = self.hurt_by_player(idx, dmg, source);
-                    self.emit_sound("dawnera:item.boomerang.ground_impact", at, 0.9, 1.0);
+                    let pitch = 1.2 / (self.world.random.next_float() * 0.2 + 0.9);
+                    self.emit_sound("dawnera:item.boomerang.ground_impact", at, 1.0, pitch);
                     self.spawn_mob_particles(ParticleType::Crit, at, 0.2, 6);
                 }
             }
-            for at in caught_at {
+            for (at, maybe_stack) in caught_items {
+                if !self.creative
+                    && let Some(stack) = maybe_stack
+                {
+                    if let Some(rest) = self.add_stack_to_inventory(stack) {
+                        self.spawn_item(rest, at, [0.0, 0.1, 0.0], 0);
+                    }
+                }
                 self.emit_sound("minecraft:entity.item.pickup", at, 0.6, 1.2);
             }
         }
 
-        // 2b. 1:1 Dawn Era custom MobEffect ticks (`MobEffectBleeding`, `MobEffectFracture`,
-        //     `MobEffectAmphibianMadness` bytecode) & custom advancement triggers (`dawnera:join_game`,
-        //     `dawnera:meet_mob`, `dawnera:name_mob`).
+        // 2. 1:1 Dawn Era custom MobEffect ticks (`EventListener.onLivingEntityTick`,
+        //    `EventListener.onEntityMove`, `EventListener.onPotionEffectApply`, `MobEffectBleeding`,
+        //    `MobEffectFracture`, `MobEffectAmphibianMadness`) & custom advancement triggers.
         let gt_fx = self.world.game_time;
         if gt_fx % 40 == 0 && self.remote.is_none() {
             self.trigger_mod_advancement("dawnera:join_game");
@@ -552,10 +673,10 @@ impl Game<'_> {
                     match m.kind.id.as_str() {
                         "dawnera:tyrannosaurus" => met_trex = true,
                         "dawnera:dodo" => met_dodo = true,
+                        // Exact `#dawnera:living_fossil` (`data/dawnera/tags/entity_type/living_fossil.json`).
                         "dawnera:alligator_gar"
                         | "dawnera:coelacanth"
-                        | "dawnera:sturgeon"
-                        | "dawnera:dunkleosteus" => met_fossil = true,
+                        | "dawnera:sturgeon" => met_fossil = true,
                         "dawnera:deinonychus" => {
                             if let Some(cn) = m.custom_name.as_deref() {
                                 named_deino = Some(cn.to_owned());
@@ -582,62 +703,171 @@ impl Game<'_> {
                 });
             }
         }
-        if let Some(ppos) = self.player.as_ref().map(|p| p.position) {
+        // `EventListener.onPotionEffectApply` + `MobEffectAmphibianMadness.addAttributeModifiers`:
+        // `dawnera:amphibian_madness` is DENIED for EVERY entity except `dawnera:diplocaulus`
+        // (where `mob_effect/amphibian_madness.json` natively grants +70% speed & +50% attack_damage).
+        if self.potions.effects.get(EFFECT_AMPHIBIAN_MADNESS).is_some() {
+            self.potions
+                .effects
+                .list
+                .retain(|e| e.id != EFFECT_AMPHIBIAN_MADNESS);
+        }
+        if let Some((ppos, pvel)) = self.player.as_ref().map(|p| (p.position, p.velocity)) {
             let at = [ppos.x, ppos.y + 0.9, ppos.z];
-            // `MobEffectBleeding`: -1.5% movement speed + periodic 0.25 bleed damage (lethal 1.0 `blood_lust` at <= 1.0 HP).
-            if self.potions.effects.get("dawnera:bleeding").is_some() {
-                if let Some(p) = self.player.as_mut() {
-                    p.velocity.x *= 0.985;
-                    p.velocity.z *= 0.985;
-                }
-                if gt_fx % 20 == 0 && !self.creative {
-                    let hp = self.player.as_ref().map_or(0.0, |p| p.health.health());
-                    if hp <= 1.0 {
-                        self.mob_hits_player(1.0, at, "dawnera:bleeding");
-                    } else if let Some(p) = self.player.as_mut() {
-                        let _ = p.set_health((hp - 0.25).max(0.5), false);
-                    }
-                    self.spawn_mob_particles(ParticleType::DamageIndicator, at, 0.3, 2);
-                }
-            }
-            // `MobEffectFracture`: -25% movement speed + fracture jolt on fast motion (`TDESoundEvents.FRACTURE`).
-            if self.potions.effects.get("dawnera:fracture").is_some() {
-                let mut fast_move = false;
-                if let Some(p) = self.player.as_mut() {
-                    let hspeed2 = p.velocity.x * p.velocity.x + p.velocity.z * p.velocity.z;
-                    fast_move = hspeed2 > 0.04;
-                    p.velocity.x *= 0.75;
-                    p.velocity.z *= 0.75;
-                    if p.velocity.y > 0.0 {
-                        p.velocity.y *= 0.5;
-                    }
-                }
-                if fast_move && gt_fx % 30 == 0 && !self.creative {
-                    self.mob_hits_player(1.0, at, "dawnera:fracture");
-                    self.emit_sound("dawnera:effect.fracture", at, 0.5, 0.75);
-                    if let Some(p) = self.player.as_mut() {
-                        p.velocity.x *= 0.1;
-                        p.velocity.y *= 0.1;
-                        p.velocity.z *= 0.1;
-                    }
-                }
-            }
-            // `MobEffectAmphibianMadness`: +70% speed (`MULTIPLY_TOTAL`) & +50% attack (`MULTIPLY_TOTAL`).
-            if self
+            // Exact `EventListener.onEntityMove`: `!Mth.equal(vx, 0) || vy > 0 || !Mth.equal(vz, 0)`.
+            let moving = pvel.x.abs() > 1.0e-5 || pvel.y > 0.0 || pvel.z.abs() > 1.0e-5;
+            // `MobEffectBleeding` (`EventListener.onLivingEntityTick` + `onEntityMove` + `affect`):
+            // Movement speed `-0.015` (`MULTIPLY_TOTAL`) is applied natively via `mob_effect/bleeding.json`.
+            if let Some(amp) = self
                 .potions
                 .effects
-                .get("dawnera:amphibian_madness")
-                .is_some()
-                && gt_fx % 15 == 0
+                .get(EFFECT_BLEEDING)
+                .map(|e| e.amplifier.max(0))
             {
-                self.potions
-                    .effects
-                    .add(horizon_client::effects::EffectInstance::new("speed", 40, 2));
-                self.potions
-                    .effects
-                    .add(horizon_client::effects::EffectInstance::new(
-                        "strength", 40, 1,
-                    ));
+                let particle_iv = (4 - amp).max(1) as i64;
+                if self.dawnera.config.client.show_blood && gt_fx % particle_iv == 0 {
+                    self.spawn_mob_particles(ParticleType::DamageIndicator, at, 0.3, 1);
+                }
+                let tick_iv = (20 - amp * 5).max(5) as i64;
+                let mut bleed_triggers = 0u8;
+                if gt_fx % tick_iv == 0 {
+                    bleed_triggers += 1;
+                }
+                if moving && gt_fx % 20 == 0 {
+                    bleed_triggers += 1;
+                }
+                for _ in 0..bleed_triggers {
+                    if !self.creative {
+                        let hp = self.player.as_ref().map_or(0.0, |p| p.health.health());
+                        if let Some(p) = self.player.as_mut() {
+                            p.health.hurt.hurt_time = 10;
+                            let _ = p.set_health((hp - 0.25).max(0.0), false);
+                        }
+                        if hp <= 1.0 {
+                            self.mob_hits_player(1.0, at, DAMAGE_TYPE_BLEEDING);
+                            if let Some(p) = self.player.as_mut() {
+                                p.velocity = Vec3::ZERO;
+                            }
+                        }
+                    }
+                }
+            }
+            // `MobEffectFracture` (`EventListener.onEntityMove` + `MobEffectFracture.affect`):
+            // Movement speed `-0.25` (`MULTIPLY_TOTAL`) is applied natively via `mob_effect/fracture.json`.
+            // Every 20 ticks while moving: `randomFloat(1.0, 3.0)` fracture damage, `dawnera:effect.fracture`
+            // vol `0.5`, pitch `randomFloat(0.25, 0.5) * (amp + 1)`, velocity *= `0.1`.
+            if let Some(amp) = self
+                .potions
+                .effects
+                .get(EFFECT_FRACTURE)
+                .map(|e| e.amplifier.max(0))
+                && moving
+                && gt_fx % 20 == 0
+                && !self.creative
+            {
+                let dmg = 1.0 + self.world.random.next_float() * 2.0;
+                let pitch =
+                    (0.25 + self.world.random.next_float() * 0.25) * (amp + 1) as f32;
+                self.mob_hits_player(dmg, at, "dawnera:fracture");
+                self.emit_sound("dawnera:effect.fracture", at, 0.5, pitch);
+                if let Some(p) = self.player.as_mut() {
+                    p.velocity.x *= 0.1;
+                    p.velocity.y *= 0.1;
+                    p.velocity.z *= 0.1;
+                }
+            }
+        }
+        // Tick `dawnera:amphibian_madness` denial + `dawnera:bleeding` & `dawnera:fracture` on all living mobs.
+        if self.remote.is_none() {
+            let mut mob_bleed_lethal: Vec<(usize, [f64; 3])> = Vec::new();
+            let mut mob_bleed_particles: Vec<[f64; 3]> = Vec::new();
+            let mut mob_fractures: Vec<(usize, [f64; 3], i32)> = Vec::new();
+            for (idx, m) in self.mobs.iter_mut().enumerate() {
+                if !m.alive() || m.removed {
+                    continue;
+                }
+                if m.kind.id != "dawnera:diplocaulus"
+                    && m.has_effect(EFFECT_AMPHIBIAN_MADNESS)
+                {
+                    m.extra
+                        .effects
+                        .retain(|e| e.id != EFFECT_AMPHIBIAN_MADNESS);
+                }
+                let moving = m.velocity.x.abs() > 1.0e-5
+                    || m.velocity.y > 0.0
+                    || m.velocity.z.abs() > 1.0e-5;
+                let mat = [
+                    m.position.x,
+                    m.position.y + f64::from(m.kind.height) * 0.5,
+                    m.position.z,
+                ];
+                if !is_dawnera_bleeding_immune(&m.kind.id)
+                    && let Some(amp) = m
+                        .extra
+                        .effects
+                        .iter()
+                        .find(|e| e.id == EFFECT_BLEEDING)
+                        .map(|e| e.amplifier.max(0))
+                {
+                    let particle_iv = (4 - amp).max(1) as i64;
+                    if self.dawnera.config.client.show_blood && gt_fx % particle_iv == 0 {
+                        mob_bleed_particles.push(mat);
+                    }
+                    let tick_iv = (20 - amp * 5).max(5) as i64;
+                    let mut triggers = 0u8;
+                    if gt_fx % tick_iv == 0 {
+                        triggers += 1;
+                    }
+                    if moving && gt_fx % 20 == 0 {
+                        triggers += 1;
+                    }
+                    for _ in 0..triggers {
+                        let hp = m.health;
+                        m.hurt_time = 10;
+                        m.health = (hp - 0.25).max(0.0);
+                        if hp <= 1.0 {
+                            mob_bleed_lethal.push((idx, mat));
+                            break;
+                        }
+                    }
+                }
+                if !is_dawnera_fracture_immune(&m.kind.id)
+                    && moving
+                    && gt_fx % 20 == 0
+                    && let Some(amp) = m
+                        .extra
+                        .effects
+                        .iter()
+                        .find(|e| e.id == EFFECT_FRACTURE)
+                        .map(|e| e.amplifier.max(0))
+                {
+                    mob_fractures.push((idx, mat, amp));
+                }
+            }
+            for at in mob_bleed_particles {
+                self.spawn_mob_particles(ParticleType::DamageIndicator, at, 0.3, 1);
+            }
+            for (idx, _at) in mob_bleed_lethal {
+                if idx < self.mobs.len() && self.mobs[idx].alive() && !self.mobs[idx].removed {
+                    let _ = self.hurt_by_player(idx, 1.0, Damage::of(DamageKind::Magic));
+                    if idx < self.mobs.len() {
+                        self.mobs[idx].velocity = Vec3::ZERO;
+                    }
+                }
+            }
+            for (idx, at, amp) in mob_fractures {
+                if idx < self.mobs.len() && self.mobs[idx].alive() && !self.mobs[idx].removed {
+                    let dmg = 1.0 + self.world.random.next_float() * 2.0;
+                    let pitch =
+                        (0.25 + self.world.random.next_float() * 0.25) * (amp + 1) as f32;
+                    let _ = self.hurt_by_player(idx, dmg, Damage::of(DamageKind::Generic));
+                    self.emit_sound("dawnera:effect.fracture", at, 0.5, pitch);
+                    if idx < self.mobs.len() {
+                        self.mobs[idx].velocity.x *= 0.1;
+                        self.mobs[idx].velocity.y *= 0.1;
+                        self.mobs[idx].velocity.z *= 0.1;
+                    }
+                }
             }
         }
 
@@ -1547,48 +1777,21 @@ impl Game<'_> {
             self.swing_arm();
             return true;
         }
-        if item_id == "dawnera:diplorang" && self.dawnera.diplorang_cooldown == 0 {
-            self.dawnera.diplorang_cooldown = 16;
-            let held = self.held().cloned();
-            let air_cutter_lvl = held
-                .as_ref()
-                .map_or(0, |s| s.enchantment_level("dawnera:air_cutter"));
-            let devoted_lvl = held
-                .as_ref()
-                .map_or(0, |s| s.enchantment_level("dawnera:devoted"));
-            let penetration_lvl = held
-                .as_ref()
-                .map_or(0, |s| s.enchantment_level("dawnera:penetration"));
-            if let Some(eye) = self.eye_position() {
-                let yaw_r = self.yaw.to_radians();
-                let pitch_r = self.pitch.to_radians();
-                let dir = [
-                    -f64::from(yaw_r.sin() * pitch_r.cos()),
-                    -f64::from(pitch_r.sin()),
-                    f64::from(yaw_r.cos() * pitch_r.cos()),
-                ];
-                let spd = 0.95 + f64::from(air_cutter_lvl) * 0.22;
-                let start = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
-                let vel = Vec3::new(dir[0] * spd, dir[1] * spd, dir[2] * spd);
-                let _ = DAMAGE_TYPE_BOOMERANG;
-                self.dawnera.active_diplorangs.push(ActiveDiplorang {
-                    pos: start,
-                    vel,
-                    age: 0,
-                    returning: false,
-                    hit_ids: Vec::new(),
-                    air_cutter_lvl,
-                    devoted_lvl,
-                    penetration_lvl,
-                });
-                self.emit_sound(
-                    "dawnera:item.boomerang.throw",
-                    eye,
-                    0.9,
-                    1.0 + air_cutter_lvl as f32 * 0.1,
-                );
+        if item_id == "dawnera:diplorang" {
+            // Exact Java `ItemDiplorang.use`: blocks throw if `damage >= maxDamage - 1` (149),
+            // otherwise starts holding (`UseAnim.SPEAR`, duration `72_000`) until release.
+            if let Some(held) = self.held() {
+                let max_dmg: u32 = self
+                    .items()
+                    .get(&held.item)
+                    .map(|i| i.max_damage)
+                    .filter(|&d| d > 0)
+                    .unwrap_or(150);
+                if held.damage >= max_dmg.saturating_sub(1) {
+                    return true;
+                }
             }
-            self.swing_arm();
+            let _ = self.start_using_item();
             return true;
         }
         if item_id == "dawnera:inspecting_spyglass" {
@@ -1997,6 +2200,139 @@ impl Game<'_> {
             _ => {}
         }
         true
+    }
+
+    /// Exact Java `ItemDiplorang.releaseUsing`: requires holding >= 10 ticks, consumes 1 durability,
+    /// launches `EntityThrownDiplorang` at `eyeY - 0.25` with speed `1.0` and yaw jitter `-5..+5` deg
+    /// (+ player velocity XZ and airborne Y), plays `dawnera:item.boomerang.throw` `(1.0, 1.0)`,
+    /// removes stack from hand in survival (restored by `tryPickup`), and awards `used` stat.
+    pub(in crate::game) fn release_dawnera_diplorang(&mut self, stack: &ItemStack, ticks_held: u32) {
+        if ticks_held < 10 || self.remote.is_some() {
+            return;
+        }
+        let air_cutter_lvl = stack.enchantment_level("dawnera:air_cutter");
+        let devoted = stack.enchantment_level("dawnera:devoted") > 0;
+        let penetration_lvl = stack.enchantment_level("dawnera:penetration");
+        if !self.creative {
+            self.damage_held(1);
+        }
+        let pickup_stack = if self.creative {
+            None
+        } else {
+            let slot = self.held_slot();
+            self.stack_in_mut(slot).take()
+        };
+        if let Some(eye) = self.eye_position() {
+            // Exact Java `EntityThrownDiplorang.shootFromRotation`: `yaw += randomFloat(-5.0, 5.0)`.
+            let yaw_jitter = -5.0 + self.world.random.next_float() * 10.0;
+            let yaw_r = (self.yaw + yaw_jitter).to_radians();
+            let pitch_r = self.pitch.to_radians();
+            let dx = -f64::from(yaw_r.sin() * pitch_r.cos());
+            let dy = -f64::from(pitch_r.sin());
+            let dz = f64::from(yaw_r.cos() * pitch_r.cos());
+            let (pvx, pvy, pvz) = self.player.as_ref().map_or((0.0, 0.0, 0.0), |p| {
+                (
+                    p.velocity.x,
+                    if p.ground.on_ground { 0.0 } else { p.velocity.y },
+                    p.velocity.z,
+                )
+            });
+            let start = Vec3::new(eye[0], eye[1] - 0.25, eye[2]);
+            let vel = Vec3::new(dx + pvx, dy + pvy, dz + pvz);
+            let _ = DAMAGE_TYPE_BOOMERANG;
+            self.dawnera.active_diplorangs.push(ActiveDiplorang {
+                pos: start,
+                original_pos: start,
+                vel,
+                age: 0,
+                in_ground: false,
+                returning: false,
+                hit_ids: Vec::new(),
+                air_cutter_lvl,
+                devoted,
+                penetration_lvl,
+                pickup_stack,
+            });
+            self.emit_sound("dawnera:item.boomerang.throw", eye, 1.0, 1.0);
+        }
+        self.award_stat("used", "dawnera:diplorang", 1);
+    }
+
+    /// Exact Java `EventListener.onBreakBlock`: breaking a block in `#dawnera:worm_produce`
+    /// (`minecraft:dirt`) has a 10% (`0.1f`) chance to spawn `dawnera:worm` at `pos`.
+    pub(in crate::game) fn on_dawnera_player_broke_block(&mut self, pos: [i32; 3], block_name: &str) {
+        if self.remote.is_some() {
+            return;
+        }
+        let is_worm_block = block_name == "minecraft:dirt"
+            || self.named_block_in_tag("dawnera:worm_produce", block_name);
+        if is_worm_block && self.world.random.next_float() < 0.1 {
+            let at = Vec3::new(
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]) + 0.05,
+                f64::from(pos[2]) + 0.5,
+            );
+            let _ = self.spawn_alexs_mob_at("dawnera:worm", at, false);
+        }
+    }
+
+    /// Exact Java `EventListener.onHoeBlock`: tilling a block (`ToolActions.HOE_TILL`) has an
+    /// 85% (`0.85f`) chance to spawn `dawnera:worm` at `pos.above()`.
+    pub(in crate::game) fn on_dawnera_hoe_till(&mut self, pos: [i32; 3]) {
+        if self.remote.is_some() {
+            return;
+        }
+        if self.world.random.next_float() < 0.85 {
+            let at = Vec3::new(
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1] + 1) + 0.05,
+                f64::from(pos[2]) + 0.5,
+            );
+            let _ = self.spawn_alexs_mob_at("dawnera:worm", at, false);
+        }
+    }
+
+    /// Exact Java `EventListener.onEat`: eating the last `minecraft:melon_slice` (`resultStack.isEmpty()`)
+    /// within `(±5, ±2, ±5)` of an awake `dawnera:dodo` spawns 5 `AngryVillager` particles, plays its
+    /// scream/ambient reaction, and grants `dawnera:the_last_melon`.
+    pub(in crate::game) fn on_dawnera_finish_eat(&mut self, slot: usize, stack: &ItemStack) {
+        if self.remote.is_some()
+            || &*stack.item != "minecraft:melon_slice"
+            || self.stack_in(slot).is_some()
+        {
+            return;
+        }
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let mut dodos: Vec<[f64; 3]> = Vec::new();
+        for m in &self.mobs {
+            if !m.alive() || m.removed || m.kind.id != "dawnera:dodo" || m.extra.sitting {
+                continue;
+            }
+            if (m.position.x - ppos.x).abs() <= 5.0
+                && (m.position.y - ppos.y).abs() <= 2.0
+                && (m.position.z - ppos.z).abs() <= 5.0
+            {
+                dodos.push([
+                    m.position.x,
+                    m.position.y + f64::from(m.kind.height) * 0.5,
+                    m.position.z,
+                ]);
+            }
+        }
+        if !dodos.is_empty() {
+            for at in dodos {
+                self.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::AngryVillager,
+                    at,
+                    0.5,
+                    5,
+                );
+                self.emit_sound("dawnera:entity.dodo.scream", at, 1.0, 1.0);
+            }
+            self.grant_mod_advancement_id("dawnera:the_last_melon");
+        }
     }
 }
 

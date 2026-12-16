@@ -60,7 +60,7 @@ impl Game<'_> {
         let fixed = match &*stack.item {
             "minecraft:bow" | "ec_ad:rib_bow" | "ec_ad:sculk_bow" => Some(UseAnimation::Bow),
             "minecraft:crossbow" => Some(UseAnimation::Crossbow),
-            "minecraft:trident" => Some(UseAnimation::Trident),
+            "minecraft:trident" | "dawnera:diplorang" => Some(UseAnimation::Trident),
             "minecraft:brush" => Some(UseAnimation::Brush),
             "minecraft:spyglass" => Some(UseAnimation::Spyglass),
             "minecraft:goat_horn" | "ec_ad:scorching_horn" | "ec_ad:obsidian_horn" => {
@@ -140,6 +140,7 @@ impl Game<'_> {
             | "ec_ad:sculk_bow"
             | "minecraft:crossbow"
             | "minecraft:trident"
+            | "dawnera:diplorang"
             | "alexsmobs:blood_sprayer" => 72_000,
             "minecraft:spyglass" => 1200,
             "minecraft:brush" => 200,
@@ -218,6 +219,7 @@ impl Game<'_> {
         self.apply_use_cooldown(stack);
         if let Some(consumable) = self.consumable(stack) {
             self.finish_consuming(info, &consumable, stack);
+            self.on_dawnera_finish_eat(slot, stack);
         } else if &*stack.item == "minecraft:spyglass" {
             self.stop_spyglass();
         }

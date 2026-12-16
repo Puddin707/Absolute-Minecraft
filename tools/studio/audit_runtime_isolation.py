@@ -1611,9 +1611,9 @@ def audit_food_consume_effects_and_custom_mob_effects(ns: str) -> dict:
              all(_has_consume_eff(f"horizon-mods/dawnera/data/dawnera/horizon/item/{iid}.json", eid)
                  for iid, eid in de_samples)),
             ("All 3 Dawn Era custom MobEffects (bleeding, fracture, amphibian_madness) ticked in builtin_dawnera.rs",
-             'get("dawnera:bleeding")' in de_rs
-             and 'get("dawnera:fracture")' in de_rs
-             and 'get("dawnera:amphibian_madness")' in de_rs),
+             ('get("dawnera:bleeding")' in de_rs or 'get(EFFECT_BLEEDING)' in de_rs)
+             and ('get("dawnera:fracture")' in de_rs or 'get(EFFECT_FRACTURE)' in de_rs)
+             and ('get("dawnera:amphibian_madness")' in de_rs or 'get(EFFECT_AMPHIBIAN_MADNESS)' in de_rs)),
         ]
         checked += len(checks)
         for label, ok in checks:
@@ -2172,6 +2172,83 @@ def audit_trades_banners_and_paintings(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_ec_ad_and_dawnera_combat_effects_parity(ns: str) -> dict:
+    """Wave 51: Verify 1:1 Java bytecode parity for Archie's Dinosaurs (`ec_ad`) bows/weak-spots/horns
+    and The Dawn Era (`dawnera`) `MobEffectBleeding`, `MobEffectFracture`, `MobEffectAmphibianMadness`,
+    `EntityThrownDiplorang` / `ItemDiplorang`, `TDECommonConfig`/`TDEClientConfig`, and `EventListener`
+    (worm spawning on dirt break 10% / hoe till 85%, `the_last_melon` Dodo reaction, `#dawnera:living_fossil`).
+    """
+    issues: list[str] = []
+    checked = 0
+
+    if ns == "ec_ad":
+        pot_rs = (ROOT / "crates/horizon-client/src/game/items/potions.rs").read_text("utf-8", errors="ignore")
+        cre_rs = (ROOT / "crates/horizon-client/src/game/mobs/creatures/mod.rs").read_text("utf-8", errors="ignore")
+        ec_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_archies_dinosaurs.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("SculkBowItem has no fabricated ec_ad:tracked/glowing injection in potions.rs",
+             'effects.push(("ec_ad:tracked", 200, 0))' not in pot_rs
+             and 'Some(s) if &*s.item == "ec_ad:ooze_tipped_arrow"' in pot_rs),
+            ("AbstractArrowMixin bone hit strictly targets Sculksaur (no fabricated +25% headshot on other dinos)",
+             'amount *= 1.25;' not in cre_rs
+             and 'self.mobs[midx].kind.id == "ec_ad:sculksaur"' in cre_rs),
+            ("ObsidiceratopsHornItem (ec_ad:obsidian_horn) applies Slowness III + Weakness III (40t, amp 2) within 10 blocks",
+             'fn tick_ec_ad_obsidian_horn_use' in ec_rs
+             and 'm.add_effect("slowness", 40, 2);' in ec_rs
+             and 'm.add_effect("weakness", 40, 2);' in ec_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "dawnera":
+        de_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_dawnera.rs").read_text("utf-8", errors="ignore")
+        iu_rs = (ROOT / "crates/horizon-client/src/game/items/item_use.rs").read_text("utf-8", errors="ignore")
+        ui_rs = (ROOT / "crates/horizon-client/src/game/items/using_item.rs").read_text("utf-8", errors="ignore")
+        bb_rs = (ROOT / "crates/horizon-client/src/game/blocks/block_breaking.rs").read_text("utf-8", errors="ignore")
+        g_rs = (ROOT / "crates/horizon-client/src/game.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("TDECommonConfig/TDEClientConfig mirror Java defaults (no fabricated bleeding_damage_per_tick / fracture_speed_penalty)",
+             'bleeding_damage_per_tick' not in de_rs and 'fracture_speed_penalty' not in de_rs
+             and 'age_attribute_multiplier: 0.175' in de_rs and 'tame_attribute_multiplier: 1.25' in de_rs),
+            ("MobEffectAmphibianMadness denied for player & non-Diplocaulus mobs (EventListener.onPotionEffectApply)",
+             'EffectInstance::new("speed", 40, 2)' not in de_rs
+             and 'EffectInstance::new(\n                        "strength", 40, 1' not in de_rs
+             and 'm.kind.id != "dawnera:diplocaulus"' in de_rs
+             and '.retain(|e| e.id != EFFECT_AMPHIBIAN_MADNESS)' in de_rs),
+            ("MobEffectBleeding 1:1 cadence max(20 - amp*5, 5) + move trigger + 0.25 HP + hurt_time=10 + #dawnera:bleeding_immunity",
+             'fn is_dawnera_bleeding_immune' in de_rs
+             and '(20 - amp * 5).max(5)' in de_rs
+             and '(hp - 0.25).max(0.0)' in de_rs
+             and 'hurt_time = 10' in de_rs),
+            ("MobEffectFracture 1:1 move trigger % 20 + random 1.0..3.0 dmg + 0.1 vel scale + pitch (0.25..0.5)*(amp+1) + #dawnera:fracture_immunity",
+             'fn is_dawnera_fracture_immune' in de_rs
+             and '1.0 + self.world.random.next_float() * 2.0' in de_rs
+             and '(0.25 + self.world.random.next_float() * 0.25) * (amp + 1) as f32' in de_rs
+             and 'velocity.x *= 0.1' in de_rs),
+            ("EntityThrownDiplorang & ItemDiplorang 1:1 hold >= 10t, return after 10 + air_cutter*5, speed 0.5, baseDamage 2.0, gravity 0.0075",
+             'ticks_held < 10' in de_rs
+             and '.saturating_mul(5)' in de_rs
+             and '(speed * 2.0).clamp(' in de_rs
+             and 'b.vel.y -= 0.0075' in de_rs
+             and '"dawnera:diplorang" if release =>' in ui_rs
+             and '"minecraft:trident" | "dawnera:diplorang"' in iu_rs),
+            ("EventListener hooks wired: onBreakBlock 10% dirt worm, onHoeBlock 85% till worm, onEat the_last_melon & exact #dawnera:living_fossil",
+             'fn on_dawnera_player_broke_block' in de_rs and 'self.on_dawnera_player_broke_block' in bb_rs
+             and 'fn on_dawnera_hoe_till' in de_rs and 'self.on_dawnera_hoe_till' in g_rs
+             and 'fn on_dawnera_finish_eat' in de_rs and 'self.on_dawnera_finish_eat' in iu_rs
+             and '"dawnera:the_last_melon"' in de_rs
+             and '| "dawnera:dunkleosteus" => met_fossil' not in de_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2249,6 +2326,9 @@ def main() -> None:
     for ns in ("alexsmobs", "alexscaves", "artifacts"):
         tbp = audit_trades_banners_and_paintings(ns)
         print(f"trades_banners_paintings[{ns}]: ok={tbp['ok']} checked={tbp['checked']} issues={tbp['issues']}")
+    for ns in ("ec_ad", "dawnera"):
+        ed51 = audit_ec_ad_and_dawnera_combat_effects_parity(ns)
+        print(f"ec_ad_dawnera_combat_effects[{ns}]: ok={ed51['ok']} checked={ed51['checked']} issues={ed51['issues']}")
 
 
 if __name__ == "__main__":

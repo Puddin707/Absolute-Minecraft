@@ -1047,14 +1047,11 @@ impl Game<'_> {
         {
             effects.push((e.id, ticks, 0));
         }
-        if p.arrow
-            .as_ref()
-            .and_then(|a| a.fired_from_weapon.as_ref())
-            .is_some_and(|w| &*w.item == "ec_ad:sculk_bow")
-        {
-            effects.push(("ec_ad:tracked", 200, 0));
-            effects.push(("glowing", 200, 0));
-        }
+        // Exact Java `SculkBowItem.class` + `PusTippedArrowEntity.class`: `SculkBowItem`
+        // only empowers Ooze-Tipped Arrows via `+bonus_power * 0.5` base damage (wired in
+        // `use_hand.rs`) and `PusTippedArrowEntity.doPostHurtEffects` above applies Blindness,
+        // Nausea, Poison (200t, amp 0) + `PUS_ARROW_AGGRO`; `ec_ad:tracked` is applied solely
+        // by `SculkraptorSpitEntity`, never by `SculkBowItem`.
         if effects.is_empty() {
             return;
         }

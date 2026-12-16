@@ -6887,6 +6887,9 @@ impl Game<'_> {
         if transform_type == "copper_chest" {
             self.transform_copper_chest_neighbour(pos, old, &particle);
         }
+        if sound == "minecraft:item.hoe.till" {
+            self.on_dawnera_hoe_till(pos);
+        }
         Ok(true)
     }
     /// `HoneycombItem.useOn`'s `Level.playSound(player, ...)`: the actor's client

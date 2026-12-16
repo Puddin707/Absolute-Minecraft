@@ -57,6 +57,7 @@ impl Game<'_> {
         if matches!(broken, Ok(true)) {
             self.on_ec_ad_player_broke_block(pos, &broken_name);
             self.on_artifacts_player_broke_block(prev_dropped_len, &broken_name);
+            self.on_dawnera_player_broke_block(pos, &broken_name);
             if let Some(conn) = self.lan_acting
                 && let Some(host) = self.lan.as_mut()
             {

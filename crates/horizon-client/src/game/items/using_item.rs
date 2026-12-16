@@ -156,9 +156,12 @@ impl Game<'_> {
             self.tick_crossbow(slot, ticks, &stack);
             return;
         }
-        // TridentItem and EnderEyeItem: used until released (an eye's
-        // getUseDuration 0 never counts down to finishUsingItem).
-        if matches!(&*stack.item, "minecraft:trident" | "minecraft:ender_eye") {
+        // TridentItem, ItemDiplorang (`UseAnim.SPEAR`, duration 72000), and EnderEyeItem:
+        // used until released (an eye's getUseDuration 0 never counts down to finishUsingItem).
+        if matches!(
+            &*stack.item,
+            "minecraft:trident" | "dawnera:diplorang" | "minecraft:ender_eye"
+        ) {
             self.using = Some((slot, ticks + 1));
             return;
         }
@@ -295,6 +298,9 @@ impl Game<'_> {
                 self.release_bow(stack, self.ticks_held(stack, ticks))
             }
             "minecraft:trident" if release => self.release_trident(self.ticks_held(stack, ticks)),
+            "dawnera:diplorang" if release => {
+                self.release_dawnera_diplorang(stack, self.ticks_held(stack, ticks))
+            }
             "minecraft:spyglass" if spyglass => self.stop_spyglass(),
             _ => {}
         }

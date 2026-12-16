@@ -2368,9 +2368,17 @@ def scan_mod_paths(
     # ------------------------------------------------------------------
     if horizon_blocks:
         valid_block_ids = {f"{ns}:{b}" for ns in namespaces for b in horizon_blocks}
+        valid_block_tags = {
+            f"{ns}:{p.relative_to(hmod_dir / 'data' / ns / 'tags' / 'block').with_suffix('').as_posix()}"
+            for ns in namespaces
+            if hmod_dir and (hmod_dir / "data" / ns / "tags" / "block").is_dir()
+            for p in (hmod_dir / "data" / ns / "tags" / "block").rglob("*.json")
+        }
         for full_id, rel_file, lineno, line_text in rust_refs_all:
             code_part = line_text.split("//", 1)[0]
             if f'"{full_id}"' not in code_part:
+                continue
+            if "named_block_in_tag(" in code_part and full_id in valid_block_tags:
                 continue
             if re.search(r'\bbname\b|block_name|default_state\(', line_text) and full_id not in valid_block_ids:
                 # Filter out vanilla/non-block keys
@@ -6785,6 +6793,22 @@ def scan_mod_paths(
                                 detail="; ".join(tbp_iss[:10]),
                                 suggestion="Đăng ký `data/<ns>/villager_trade/`, `banner_pattern/`, `#minecraft:loom_patterns` và multi-ns loader.",
                             ))
+                    if ns in ("ec_ad", "dawnera") and hasattr(_ari2, "audit_ec_ad_and_dawnera_combat_effects_parity"):
+                        ed51 = _ari2.audit_ec_ad_and_dawnera_combat_effects_parity(ns)
+                        ed51_iss = ed51.get("issues") or []
+                        if ed51.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:ec_ad_dawnera_combat_effects:{ns}",
+                                category="logic",
+                                status="fail" if ed51_iss else "pass",
+                                title=(f"[1:1 Java] Vũ khí, Hiệu ứng, Diplorang & EventListener ({ed51.get('checked', 0)}/{ed51.get('checked', 0)}) chuẩn Java"
+                                       if not ed51_iss else
+                                       f"[1:1 Java] Lệch {len(ed51_iss)} mục vũ khí/hiệu ứng/event `{ns}` so với Java!"),
+                                java_val=f"Khớp 1:1 bytecode Java ({ns})",
+                                rust_val="Khớp 100%" if not ed51_iss else f"Lỗi {len(ed51_iss)} mục",
+                                detail="; ".join(ed51_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp bytecode `MobEffect*`, `EntityThrownDiplorang`, `EventListener`, `SculkBowItem`, `ObsidiceratopsHornItem`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8838,6 +8862,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_69,
             "expected": "alexsmobs, alexscaves, artifacts all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in tbp69.items()),
+        })
+
+        # Case 70: Wave 51 Archie's Dinosaurs & Dawn Era 1:1 Combat, Effects, Diplorang & EventListener Parity
+        ed70 = {ns: _ari55.audit_ec_ad_and_dawnera_combat_effects_parity(ns) for ns in ("ec_ad", "dawnera")}
+        ok_70 = all(r["ok"] and r["checked"] >= 3 for r in ed70.values())
+        cases.append({
+            "name": "70. [Wave 51] Audit 1:1 Vũ khí/Hiệu ứng/Diplorang/EventListener (Archie's Dinosaurs & Dawn Era)",
+            "ok": ok_70,
+            "expected": "ec_ad & dawnera both ok=True & checked>=3",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in ed70.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])
