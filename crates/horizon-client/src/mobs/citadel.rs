@@ -3658,7 +3658,7 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
                         translucent_eyes: false,
                     });
                 }
-                if m.extra.ints[1] > 0 || m.extra.variant > 0 {
+                if m.extra.ints[1] > 0 {
                     out.push(super::render::Layer {
                         model: model_key.clone().into(),
                         texture: format!("dawnera:entity/{mob}/armor_0").into(),
@@ -3674,7 +3674,11 @@ pub fn layers(m: &Mob) -> Vec<super::render::Layer> {
             // + `TDERenderUtils` / `TDEShaders` emissive glow for Dimorphodon nocturnal eyes.
             if mob == "dimorphodon" {
                 let eyes_transparent = super::render::Layer {
-                    model: model_key.clone().into(),
+                    model: if m.is_baby() {
+                        "dawnera:dimorphodon_baby#main".into()
+                    } else {
+                        model_key.clone().into()
+                    },
                     texture: if m.is_baby() {
                         "dawnera:entity/dimorphodon/eyes_baby"
                     } else {

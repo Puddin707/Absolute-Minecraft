@@ -17483,7 +17483,7 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             full_bright,
             scroll: 0.0,
             bloom_pass: false,
-            translucent_eyes: false,
+            translucent_eyes: full_bright,
         });
     };
     match m.kind.id.as_str() {
@@ -17608,14 +17608,30 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 "alexscaves:entity/magnetron_glow_red"
             };
             push_glow(&mut out, "alexscaves:magnetron", tex, true, 0xFFFF_FFFF);
+            push_glow(
+                &mut out,
+                "alexscaves:magnetron",
+                "alexscaves:entity/magnetron_glow_eyes",
+                true,
+                0xFFFF_FFFF,
+            );
         }
-        "alexscaves:notor" => push_glow(
-            &mut out,
-            "alexscaves:notor",
-            "alexscaves:entity/notor_glow",
-            true,
-            0xFFFF_FFFF,
-        ),
+        "alexscaves:notor" => {
+            push_glow(
+                &mut out,
+                "alexscaves:notor",
+                "alexscaves:entity/notor_glow",
+                true,
+                0xFFFF_FFFF,
+            );
+            push_glow(
+                &mut out,
+                "alexscaves:notor",
+                "alexscaves:entity/notor_eyes",
+                true,
+                0xFFFF_FFFF,
+            );
+        }
         "alexscaves:nucleeper" => {
             // NucleeperEnergySwirlLayer
             let col = if m.extra.charged {
@@ -17673,30 +17689,98 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             true,
             0xFFFF_FFFF,
         ),
-        "alexscaves:mine_guardian" => push_glow(
+        "alexscaves:mine_guardian" => {
+            if m.extra.flag2 {
+                push_glow(
+                    &mut out,
+                    "alexscaves:mine_guardian",
+                    "alexscaves:entity/mine_guardian_sleeping",
+                    false,
+                    0xFFFF_FFFF,
+                );
+            } else {
+                push_glow(
+                    &mut out,
+                    "alexscaves:mine_guardian",
+                    "alexscaves:entity/mine_guardian_eye",
+                    true,
+                    0xFFFF_FFFF,
+                );
+            }
+        }
+        "alexscaves:quarry_smasher" => push_glow(
             &mut out,
-            "alexscaves:mine_guardian",
-            "alexscaves:entity/mine_guardian_eye",
+            "alexscaves:quarry_smasher",
+            "alexscaves:entity/quarry_smasher_glow",
             true,
             0xFFFF_FFFF,
         ),
+        "alexscaves:sea_pig" => out.push(crate::mobs::render::Layer {
+            model: "alexscaves:sea_pig".into(),
+            texture: "alexscaves:entity/sea_pig_innards".into(),
+            color: 0xC8FF_FFFF,
+            full_bright: false,
+            scroll: 0.0,
+            bloom_pass: false,
+            translucent_eyes: true,
+        }),
+        "alexscaves:submarine" => push_glow(
+            &mut out,
+            "alexscaves:submarine",
+            "alexscaves:entity/submarine/submarine_glow",
+            true,
+            0xFFFF_FFFF,
+        ),
+        "alexscaves:water_bolt" => out.push(crate::mobs::render::Layer {
+            model: "alexscaves:water_bolt".into(),
+            texture: "alexscaves:entity/deep_one/water_bolt_overlay".into(),
+            color: 0xCCFF_FFFF,
+            full_bright: true,
+            scroll: 0.04,
+            bloom_pass: false,
+            translucent_eyes: true,
+        }),
+        "alexscaves:wave" => {
+            let tex = match (m.age / 2) % 4 {
+                0 => "alexscaves:entity/deep_one/wave_overlay_0",
+                1 => "alexscaves:entity/deep_one/wave_overlay_1",
+                2 => "alexscaves:entity/deep_one/wave_overlay_2",
+                _ => "alexscaves:entity/deep_one/wave_overlay_3",
+            };
+            out.push(crate::mobs::render::Layer {
+                model: "alexscaves:wave".into(),
+                texture: tex.into(),
+                color: 0xD8FF_FFFF,
+                full_bright: false,
+                scroll: 0.0,
+                bloom_pass: false,
+                translucent_eyes: true,
+            });
+        }
+        "alexscaves:gingerbread_man" if m.extra.tame => {
+            push_glow(
+                &mut out,
+                "alexscaves:gingerbread_man",
+                "alexscaves:entity/gingerbread_man/gingerbread_man_team_overlay",
+                false,
+                0xFFFF_FFFF,
+            );
+        }
         "alexscaves:tremorzilla" => {
             // TremorzillaRiderLayer + `ACRenderTypes` `radiation_glow` / `blue_radiation_glow`
             let powered = m.extra.charged || m.anim.attack_anim > 0.0 || m.ai.target.is_some();
-            let tex = if powered {
-                "alexscaves:entity/tremorzilla/tremorzilla_glow_powered"
-            } else {
-                "alexscaves:entity/tremorzilla/tremorzilla_glow"
+            let tex = match (m.extra.variant, powered) {
+                (1, true) => "alexscaves:entity/tremorzilla/tremorzilla_retro_glow_powered",
+                (1, false) => "alexscaves:entity/tremorzilla/tremorzilla_retro_glow",
+                (2, true) => "alexscaves:entity/tremorzilla/tremorzilla_tectonic_glow_powered",
+                (2, false) => "alexscaves:entity/tremorzilla/tremorzilla_tectonic_glow",
+                (_, true) => "alexscaves:entity/tremorzilla/tremorzilla_glow_powered",
+                (_, false) => "alexscaves:entity/tremorzilla/tremorzilla_glow",
             };
-            let blue_radiation_glow = m.extra.variant == 1;
             out.push(crate::mobs::render::Layer {
                 model: "alexscaves:tremorzilla".into(),
                 texture: tex.into(),
-                color: if blue_radiation_glow {
-                    0xFFFF_B866
-                } else {
-                    0xFFFF_FFFF
-                },
+                color: 0xFFFF_FFFF,
                 full_bright: true,
                 scroll: 0.0,
                 bloom_pass: powered,

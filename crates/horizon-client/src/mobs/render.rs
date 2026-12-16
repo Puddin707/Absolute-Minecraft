@@ -2431,10 +2431,7 @@ fn render_visible(
             Some(custom) => custom.model.clone(),
             None => match m.kind.layer(&layer.model) {
                 Some(part) => part.clone(),
-                None if layer.model.starts_with("alexsmobs:")
-                    || layer.model.starts_with("ec_ad:")
-                    || layer.model.starts_with("artifacts:") =>
-                {
+                None if layer.model.contains(':') && !layer.model.starts_with("minecraft:") => {
                     let key = layer.model.strip_suffix("#main").unwrap_or(&layer.model);
                     match super::citadel::model(key).or_else(|| super::citadel::model(&m.kind.id)) {
                         Some(part) => part,

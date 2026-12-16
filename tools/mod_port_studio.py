@@ -151,7 +151,8 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/mobs/citadel/pack2_geo.rs",
             "crates/horizon-client/src/mobs/citadel/pack2_models.rs",
             "crates/horizon-client/src/mobs/citadel/pack3_models.rs",
-            "crates/horizon-client/src/game/interface/bossbars.rs",
+            "crates/horizon-client/src/mobs/citadel/alexsmobs_ai.rs",
+            "crates/horizon-client/src/mobs/citadel/alexsmobs_anims.rs",
             "crates/horizon-client/src/game/interface/render_tick.rs",
         ],
     },
@@ -190,6 +191,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_relics.rs",
             "crates/horizon-client/src/game/modding/builtin_relics_ui.rs",
+            "crates/horizon-client/src/mobs/citadel/relics_models.rs",
         ],
     },
     "reliquified_artifacts": {
@@ -200,6 +202,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
         "rust_files": [
             "crates/horizon-client/src/game/modding/builtin_relics.rs",
             "crates/horizon-client/src/game/modding/builtin_relics_ui.rs",
+            "crates/horizon-client/src/mobs/citadel/relics_models.rs",
         ],
     },
     "waystones": {
@@ -261,6 +264,7 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/blocks/stations.rs",
             "crates/horizon-client/src/game/world/postprocess.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
+            "crates/horizon-client/src/mobs/citadel/dawnera_ai.rs",
             "crates/horizon-client/src/game/interface/render_tick.rs",
             "crates/horizon-client-render/src/gfx/vfx_post.rs",
             "crates/horizon-client-render/src/gfx/vfx_post.wgsl",
@@ -285,6 +289,8 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/world/postprocess.rs",
             "crates/horizon-client/src/mobs/citadel.rs",
             "crates/horizon-client/src/mobs/citadel/alexscaves_models.rs",
+            "crates/horizon-client/src/mobs/citadel/alexscaves_ai.rs",
+            "crates/horizon-client/src/mobs/citadel/alexscaves_anims.rs",
             "crates/horizon-client/src/game/interface/render_tick.rs",
             "crates/horizon-client-render/src/gfx/vfx_post.rs",
             "crates/horizon-client-render/src/gfx/vfx_post.wgsl",
@@ -6252,6 +6258,42 @@ def scan_mod_paths(
                         rust_val="Khớp 100%" if not a_iss else f"Lệch {len(a_iss)} mục",
                         detail="; ".join(a_iss[:10]),
                         suggestion="Chạy `python tools/studio/gen_armors.py --apply` để tái sinh 1:1 từ Java.",
+                    ))
+            # 1:1 Mob RenderLayers & Engine Template Isolation audits
+            if ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad", "artifacts", "relics"):
+                try:
+                    import audit_runtime_isolation as _ari
+                except Exception:
+                    _ari = None
+                if _ari is not None:
+                    if ns in ("alexscaves", "alexsmobs", "dawnera", "ec_ad"):
+                        ml = _ari.audit_mob_layers(ns)
+                        ml_iss = ml.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:mob_layers:{ns}",
+                            category="models",
+                            status="fail" if ml_iss else "pass",
+                            title=(f"[1:1 Java] Toàn bộ lớp phát sáng/mắt/yên/overlay mob `{ns}` ({ml.get('checked', 0)} texture) đã nối & hiển thị trong renderer"
+                                   if not ml_iss else
+                                   f"[1:1 Java] {len(ml_iss)} lỗi Mob RenderLayer `{ns}` (rớt layer ở render.rs hoặc thiếu texture phát sáng/yên)!"),
+                            java_val=f"1:1 Mob RenderLayers ({ns})",
+                            rust_val="Khớp 100%" if not ml_iss else f"Lỗi {len(ml_iss)} mục",
+                            detail="; ".join(ml_iss[:10]),
+                            suggestion="Kiểm tra `crates/horizon-client/src/mobs/render.rs` & `layers()` cho namespace này.",
+                        ))
+                    ti = _ari.audit_template_isolation()
+                    ti_iss = ti.get("issues") or []
+                    checks.append(CheckItem(
+                        id=f"parity:template_isolation:{ns}",
+                        category="behaviors",
+                        status="fail" if ti_iss else "pass",
+                        title=(f"[1:1 Runtime] Cách ly hoàn toàn template Vanilla (Parrot/Cat/Wolf/Zombie/Villager không rò sang mob `{ns}`)"
+                               if not ti_iss else
+                               f"[1:1 Runtime] Phát hiện {len(ti_iss)} chỗ rò hành vi/âm thanh template Vanilla vào mob `{ns}`!"),
+                        java_val="Mod mob không chạy âm thanh/AI template Vanilla",
+                        rust_val="Sạch 100%" if not ti_iss else f"Rò {len(ti_iss)} chỗ",
+                        detail="; ".join(ti_iss[:10]),
+                        suggestion="Chặn `m.kind.id.starts_with(\"minecraft:\")` trong `crates/horizon-client/src/mobs/ai.rs`.",
                     ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit

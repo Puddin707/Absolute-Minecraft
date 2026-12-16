@@ -1317,7 +1317,9 @@ pub fn finish_tick(
         Species::Bee => super::bee::tick(m, level.random()),
         Species::Allay => super::allay::tick(m, w, events),
         Species::Panda => super::panda::tick(m, w, events),
-        Species::Villager => super::villager::tick(m, w.game_time),
+        Species::Villager if m.kind.id == "minecraft:villager" => {
+            super::villager::tick(m, w.game_time)
+        }
         // Vex.tick: gravity off on every tick, AI or not.
         Species::Vex => m.no_gravity = true,
         _ => {}
@@ -2251,6 +2253,13 @@ pub(super) fn play_ambient(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>
     if super::axolotl::is_playing_dead(m) {
         return;
     }
+    if !m.kind.id.starts_with("minecraft:") {
+        let sound = super::entity_sounds::voices(m)[0];
+        if !sound.is_empty() {
+            m.voice(sound, events);
+        }
+        return;
+    }
     let sound = match m.species() {
         // Warden.getAmbientSound: by anger, silent while roaring or digging.
         Species::Warden => match super::warden::ambient_sound(m) {
@@ -2423,7 +2432,7 @@ fn ageable_step(
             // setAge at the age boundary: refreshDimensions.
             if m.extra.age >= 0 {
                 m.fudge_position_after_size_change(w, bw, bh);
-                if m.species() == Species::Villager {
+                if m.species() == Species::Villager && m.kind.id == "minecraft:villager" {
                     super::villager_brain::age_boundary_reached(m, w, level, events);
                 }
                 // Turtle.ageBoundaryReached: a grown turtle drops a scute.
@@ -2466,7 +2475,7 @@ fn reset_effect_fall_distance(m: &mut Mob) {
 
 /// LivingEntity.aiStep (and Mob/AgeableMob/Animal additions).
 fn ai_step(m: &mut Mob, w: &MobWorld, level: &mut DamageLevel<'_>, events: &mut Vec<MobEvent>) {
-    if m.species() == Species::Parrot && !m.kind.id.starts_with("alexsmobs:") {
+    if m.species() == Species::Parrot && m.kind.id == "minecraft:parrot" {
         super::parrot::ai_step(m, w, level.random(), events);
     }
     // Witch.aiStep runs before super.aiStep().
@@ -3042,7 +3051,7 @@ pub(super) fn server_ai_step(
         // Breeze/Creaking.customServerAiStep: the brain, then updateActivity.
         super::monster_brain::tick(m, w, level, events);
     }
-    if m.species() == Species::Villager && !m.kind.id.starts_with("ec_ad:") {
+    if m.species() == Species::Villager && m.kind.id == "minecraft:villager" {
         // Villager.customServerAiStep: the brain, then the raid sound roll.
         super::villager::lobotomy::brain_tick(m, w, level, events);
         if let Some(player) = super::villager::ext_mut(m).last_traded_player.take() {
@@ -3111,14 +3120,16 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
             let target = m.target_info(cx.w).map(|t| t.position);
             super::rabbit::server_ai_step(m, target)
         }
-        Species::Cat | Species::Ocelot => super::tame::feline_server_ai_step(m),
+        Species::Cat | Species::Ocelot if m.kind.id.starts_with("minecraft:") => {
+            super::tame::feline_server_ai_step(m)
+        }
         // Armadillo.customServerAiStep: the brain and its activity, then the scute.
         Species::Armadillo => {
             super::armadillo::server_ai_step(m, cx);
             armadillo_server_ai_step(m, cx.w.mob_drops, cx.events);
         }
         Species::Sheep => {}
-        Species::Zombie if m.kind.id == "artifacts:mimic" => {}
+        Species::Zombie if !m.kind.id.starts_with("minecraft:") => {}
         Species::Zombie
         | Species::Husk
         | Species::Drowned
@@ -3273,8 +3284,10 @@ fn check_despawn(m: &mut Mob, w: &MobWorld) -> bool {
     let persistent = m.persistent || requires_custom_persistence(m);
     // removeWhenFarAway: animals, villagers, golems, patrols and raiders,
     // zombie villagers being cured and ridden mobs stay, bar the two felines.
-    let feline_goes = feline_removed_when_far(m.species(), m.extra.tame || m.extra.trusting, m.age);
-    let removable = !(never_removed_when_far(m.species())
+    let is_vanilla = m.kind.id.starts_with("minecraft:");
+    let feline_goes =
+        is_vanilla && feline_removed_when_far(m.species(), m.extra.tame || m.extra.trusting, m.age);
+    let removable = !((is_vanilla && never_removed_when_far(m.species()))
         || super::aquatic::named_keeps_it(m)
         || m.kind.category == "creature" && m.kind.flags.animal && !m.extra.jockey && !feline_goes
         || super::raider::keeps_alive(m, d)
@@ -3576,7 +3589,7 @@ pub fn eating_sound(
             (sound, sound_volume(m), pitch, true)
         }
         // playSound(sound, 1, 1).
-        Species::Cat => (
+        Species::Cat if m.kind.id == "minecraft:cat" => (
             super::finalize::variant_sound(m, "eat").unwrap_or("entity.cat.eat"),
             1.0,
             1.0,
@@ -3616,8 +3629,8 @@ pub fn sound_volume(m: &Mob) -> f32 {
         | Species::Cow
         | Species::Mooshroom
         | Species::Bee
-        | Species::Allay
-        | Species::Wolf => 0.4,
+        | Species::Allay => 0.4,
+        Species::Wolf if m.kind.id == "minecraft:wolf" => 0.4,
         s if super::equine::is_equine(s) => 0.8,
         _ => 1.0,
     }
@@ -3803,7 +3816,7 @@ pub fn accepts_damage(
 /// Reactions after taking damage (sounds, anger).
 pub fn after_hurt(m: &mut Mob, source: &Damage) {
     m.ai.no_action_time = 0;
-    if m.kind.id == "artifacts:mimic" {
+    if !m.kind.id.starts_with("minecraft:") {
         return;
     }
     match m.species() {

@@ -9655,15 +9655,31 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
-        "alexsmobs:soul_vulture" => push(
-            &mut out,
-            "alexsmobs:soul_vulture#main",
-            "alexsmobs:entity/soul_vulture/soul_vulture_glow",
-            true,
-            true,
-            true,
-            0xFFFF_FFFF,
-        ),
+        "alexsmobs:soul_vulture" => {
+            push(
+                &mut out,
+                "alexsmobs:soul_vulture#main",
+                "alexsmobs:entity/soul_vulture/soul_vulture_glow",
+                true,
+                true,
+                true,
+                0xFFFF_FFFF,
+            );
+            let flame = match (m.age / 3) % 3 {
+                0 => "alexsmobs:entity/soul_vulture/soul_vulture_flames_0",
+                1 => "alexsmobs:entity/soul_vulture/soul_vulture_flames_1",
+                _ => "alexsmobs:entity/soul_vulture/soul_vulture_flames_2",
+            };
+            push(
+                &mut out,
+                "alexsmobs:soul_vulture#main",
+                flame,
+                true,
+                true,
+                true,
+                0xFFFF_FFFF,
+            );
+        }
         "alexsmobs:warped_mosco" => push(
             &mut out,
             "alexsmobs:warped_mosco#main",
@@ -9833,15 +9849,19 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
-        "alexsmobs:comb_jelly" => push(
-            &mut out,
-            "alexsmobs:comb_jelly#main",
-            "alexsmobs:entity/comb_jelly_overlay",
-            true,
-            false,
-            true,
-            0xB8FF_FFFF,
-        ),
+        "alexsmobs:comb_jelly" => {
+            let rgb = crate::mobs::render::jeb_wool_rgb(m.age as f32);
+            let col = 0xB800_0000 | (crate::mobs::render::abgr(rgb) & 0x00FF_FFFF);
+            push(
+                &mut out,
+                "alexsmobs:comb_jelly#main",
+                "alexsmobs:entity/comb_jelly_overlay",
+                true,
+                false,
+                true,
+                col,
+            );
+        }
         "alexsmobs:endergrade" if m.extra.saddled() => {
             push(
                 &mut out,
@@ -9864,16 +9884,29 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
                 0xFFFF_FFFF,
             );
         }
-        "alexsmobs:tusklin" if m.extra.saddled() => {
-            push(
-                &mut out,
-                "alexsmobs:tusklin#main",
-                "alexsmobs:entity/tusklin_saddle",
-                false,
-                false,
-                false,
-                0xFFFF_FFFF,
-            );
+        "alexsmobs:tusklin" => {
+            if m.extra.saddled() {
+                push(
+                    &mut out,
+                    "alexsmobs:tusklin#main",
+                    "alexsmobs:entity/tusklin_saddle",
+                    false,
+                    false,
+                    false,
+                    0xFFFF_FFFF,
+                );
+            }
+            if m.extra.flag2 {
+                push(
+                    &mut out,
+                    "alexsmobs:tusklin#main",
+                    "alexsmobs:entity/tusklin_hooves",
+                    false,
+                    false,
+                    false,
+                    0xFFFF_FFFF,
+                );
+            }
         }
         "alexsmobs:elephant" if m.extra.saddled() => {
             push(
@@ -9914,10 +9947,86 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
             );
         }
         "alexsmobs:moose" if m.extra.variant == 1 => {
+            let tex = if m.extra.flag2 {
+                "alexsmobs:entity/moose_snowy"
+            } else {
+                "alexsmobs:entity/moose_snowy_antlered"
+            };
             push(
                 &mut out,
                 "alexsmobs:moose#main",
-                "alexsmobs:entity/moose_snowy",
+                tex,
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+        }
+        // `AlligatorSnappingTurtleMossLayer`
+        "alexsmobs:alligator_snapping_turtle" if m.extra.ints[0] > 0 || m.extra.variant > 0 => {
+            push(
+                &mut out,
+                "alexsmobs:alligator_snapping_turtle#main",
+                "alexsmobs:entity/alligator_snapping_turtle_moss",
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+        }
+        // `RenderFrilledShark.TeethLayer`
+        "alexsmobs:frilled_shark" => {
+            push(
+                &mut out,
+                "alexsmobs:frilled_shark#main",
+                "alexsmobs:entity/frilled_shark_teeth",
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+        }
+        // `RenderMungus.MungusSackLayer`
+        "alexsmobs:mungus" if m.extra.flag2 => {
+            push(
+                &mut out,
+                "alexsmobs:mungus#main",
+                "alexsmobs:entity/mungus_beam_overlay",
+                true,
+                true,
+                true,
+                0xCCFF_FFFF,
+            );
+        }
+        // `RenderTerrapin.TurtleOverlayLayer`
+        "alexsmobs:terrapin" => {
+            let shell_tex = match (m.extra.variant as usize) % 6 {
+                0 => "alexsmobs:entity/terrapin/overlay/terrapin_shell_pattern_0",
+                1 => "alexsmobs:entity/terrapin/overlay/terrapin_shell_pattern_1",
+                2 => "alexsmobs:entity/terrapin/overlay/terrapin_shell_pattern_2",
+                3 => "alexsmobs:entity/terrapin/overlay/terrapin_shell_pattern_3",
+                4 => "alexsmobs:entity/terrapin/overlay/terrapin_shell_pattern_4",
+                _ => "alexsmobs:entity/terrapin/overlay/terrapin_shell_pattern_5",
+            };
+            let skin_tex = match ((m.extra.variant >> 3) as usize) % 4 {
+                0 => "alexsmobs:entity/terrapin/overlay/terrapin_skin_pattern_0",
+                1 => "alexsmobs:entity/terrapin/overlay/terrapin_skin_pattern_1",
+                2 => "alexsmobs:entity/terrapin/overlay/terrapin_skin_pattern_2",
+                _ => "alexsmobs:entity/terrapin/overlay/terrapin_skin_pattern_3",
+            };
+            push(
+                &mut out,
+                "alexsmobs:terrapin#main",
+                shell_tex,
+                false,
+                false,
+                false,
+                0xFFFF_FFFF,
+            );
+            push(
+                &mut out,
+                "alexsmobs:terrapin#main",
+                skin_tex,
                 false,
                 false,
                 false,
