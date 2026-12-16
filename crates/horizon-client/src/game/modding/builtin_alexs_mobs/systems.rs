@@ -1098,34 +1098,62 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
         return true;
     }
 
-    // 2. Pack 2–4 taming & feeding
-    let tame_food = match kind_id.as_str() {
-        "alexsmobs:elephant" => matches!(item_id, "alexsmobs:acacia_blossom" | "minecraft:wheat"),
-        "alexsmobs:komodo_dragon" => matches!(item_id, "minecraft:rotten_flesh"),
-        "alexsmobs:kangaroo" => matches!(item_id, "minecraft:carrot" | "minecraft:dead_bush"),
-        "alexsmobs:gorilla" | "alexsmobs:capuchin_monkey" => {
-            matches!(item_id, "alexsmobs:banana" | "minecraft:melon_slice")
-        }
-        "alexsmobs:tarantula_hawk" => matches!(item_id, "minecraft:spider_eye"),
-        "alexsmobs:mantis_shrimp" | "alexsmobs:mimic_octopus" => matches!(
-            item_id,
-            "minecraft:tropical_fish" | "alexsmobs:lobster_tail"
-        ),
-        "alexsmobs:warped_toad" => matches!(item_id, "alexsmobs:mosquito_larva"),
-        "alexsmobs:endergrade" | "alexsmobs:cosmaw" => matches!(item_id, "minecraft:chorus_fruit"),
-        "alexsmobs:laviathan" => matches!(
-            item_id,
-            "alexsmobs:mosquito_larva" | "minecraft:magma_cream"
-        ),
-        "alexsmobs:flutter" => matches!(item_id, "minecraft:bone_meal"),
-        "alexsmobs:sugar_glider" => matches!(
-            item_id,
-            "minecraft:honey_bottle" | "minecraft:sweet_berries"
-        ),
-        "alexsmobs:tiger" => matches!(item_id, "minecraft:porkchop" | "minecraft:cooked_porkchop"),
-        _ => false,
+    // 2. Pack 2–4 taming, breeding & feeding (1:1 Java `AMTagRegistry` *_tameables / *_breedables / *_foodstuffs)
+    let short_kind = kind_id.strip_prefix("alexsmobs:").unwrap_or("");
+    let item_in_am_tag = |suffix: &str| -> bool {
+        let tag_key = format!("alexsmobs:{short_kind}_{suffix}");
+        game.res
+            .items()
+            .item_tags
+            .get(&tag_key)
+            .is_some_and(|set| set.contains(item_id))
     };
-    if tame_food {
+    let is_tameable_tag = item_in_am_tag("tameables");
+    let is_breedable_tag = item_in_am_tag("breedables")
+        || item_in_am_tag("foodstuffs")
+        || (short_kind == "maned_wolf"
+            && game
+                .res
+                .items()
+                .item_tags
+                .get("alexsmobs:maned_wolf_stench_foods")
+                .is_some_and(|set| set.contains(item_id)))
+        || (short_kind == "tasmanian_devil"
+            && game
+                .res
+                .items()
+                .item_tags
+                .get("alexsmobs:tasmanian_devil_howling_foods")
+                .is_some_and(|set| set.contains(item_id)))
+        || (short_kind == "orca" && item_id == "minecraft:salmon");
+    let tame_food = is_tameable_tag
+        || match kind_id.as_str() {
+            "alexsmobs:elephant" => matches!(item_id, "alexsmobs:acacia_blossom" | "minecraft:wheat"),
+            "alexsmobs:komodo_dragon" => matches!(item_id, "minecraft:rotten_flesh"),
+            "alexsmobs:kangaroo" => matches!(item_id, "minecraft:carrot" | "minecraft:dead_bush"),
+            "alexsmobs:gorilla" | "alexsmobs:capuchin_monkey" => {
+                matches!(item_id, "alexsmobs:banana" | "minecraft:melon_slice")
+            }
+            "alexsmobs:tarantula_hawk" => matches!(item_id, "minecraft:spider_eye"),
+            "alexsmobs:mantis_shrimp" | "alexsmobs:mimic_octopus" => matches!(
+                item_id,
+                "minecraft:tropical_fish" | "alexsmobs:lobster_tail"
+            ),
+            "alexsmobs:warped_toad" => matches!(item_id, "alexsmobs:mosquito_larva"),
+            "alexsmobs:endergrade" | "alexsmobs:cosmaw" => matches!(item_id, "minecraft:chorus_fruit"),
+            "alexsmobs:laviathan" => matches!(
+                item_id,
+                "alexsmobs:mosquito_larva" | "minecraft:magma_cream"
+            ),
+            "alexsmobs:flutter" => matches!(item_id, "minecraft:bone_meal"),
+            "alexsmobs:sugar_glider" => matches!(
+                item_id,
+                "minecraft:honey_bottle" | "minecraft:sweet_berries"
+            ),
+            "alexsmobs:tiger" => matches!(item_id, "minecraft:porkchop" | "minecraft:cooked_porkchop"),
+            _ => false,
+        };
+    if tame_food || is_breedable_tag {
         let u = game.own_uuid();
         let owner = [
             (u >> 96) as i32,
@@ -1142,7 +1170,7 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
             game.potions
                 .effects
                 .add(EffectInstance::new("alexsmobs:tigers_blessing", 2400, 0));
-        } else {
+        } else if tame_food {
             game.mobs[index].extra.tame = true;
             game.mobs[index].extra.owner = Some(owner);
             game.mobs[index].ai.target = None;
@@ -1151,6 +1179,8 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
                 game.mobs[index].extra.ints[0] = 1;
                 game.mobs[index].extra.ints[1] = 0;
             }
+        } else if game.mobs[index].extra.in_love == 0 && !game.mobs[index].is_baby() {
+            game.mobs[index].extra.in_love = 600;
         }
         game.spawn_mob_particles(ParticleType::Heart, pos, 0.6, 8);
         game.emit_sound("minecraft:entity.generic.eat", pos, 0.9, 1.0);
@@ -1224,7 +1254,7 @@ pub(crate) fn try_interact_pack2_to_4_mob(game: &mut Game, mob_id: u32, item_id:
     }
 
     // 2d. Cockroach maracas dance (`MessageStartDancing` / `SoundLaCucaracha`)
-    if kind_id == "alexsmobs:cockroach" && item_id == "alexsmobs:maracas" {
+    if kind_id == "alexsmobs:cockroach" && item_id == "alexsmobs:maraca" {
         game.mobs[index].extra.ints[2] = 1;
         if !game.creative {
             game.consume_held();

@@ -307,7 +307,7 @@ impl Game<'_> {
                         swim_step(m, 45, 9, 0.95);
                     }
                 }
-                "alexsmobs:drop_bear" => {
+                "alexsmobs:dropbear" => {
                     // AIDropMelee, AIUpsideDownWander, EntityAINearestTarget3D, FloatGoal, HurtByTargetGoal, LookAtPlayerGoal, RandomLookAroundGoal
                     float_in_water(m);
                     if let Some(Who::Mob(tid)) = m.ai.target

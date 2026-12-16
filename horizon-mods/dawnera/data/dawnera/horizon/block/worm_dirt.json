@@ -1,8 +1,8 @@
 {
   "template": "minecraft:dirt",
   "properties": {
-    "hardness": 0.6,
-    "explosion_resistance": 0.6,
+    "hardness": 0.5,
+    "explosion_resistance": 0.5,
     "sounds": "minecraft:gravel"
   }
 }

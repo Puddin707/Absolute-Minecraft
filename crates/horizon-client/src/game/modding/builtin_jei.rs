@@ -672,11 +672,17 @@ impl Game<'_> {
                                 Some("alexscaves:magnetic_ruins")
                             }
                             "waystones:waystone"
-                            | "waystones:mossy_waystone"
-                            | "waystones:sandy_waystone"
+                            | "waystones:waystone_active"
+                            | "waystones:andesite_waystone"
+                            | "waystones:mossy_andesite_waystone"
+                            | "waystones:sandstone_waystone"
                             | "waystones:deepslate_waystone"
                             | "waystones:blackstone_waystone"
-                            | "waystones:end_stone_waystone" => Some("waystones:waystone"),
+                            | "waystones:end_stone_waystone"
+                            | "waystones:mud_bricks_waystone"
+                            | "waystones:prismarine_waystone"
+                            | "waystones:purpur_waystone"
+                            | "waystones:red_nether_bricks_waystone" => Some("waystones:waystone"),
                             "minecraft:trial_spawner" | "minecraft:vault" => {
                                 Some("minecraft:trial_chambers")
                             }
@@ -1722,7 +1728,7 @@ fn jei_structure_sources_for_item(item_id: &str) -> Vec<(&'static str, &'static 
             "biome.alexscaves.primordial_caves",
             "alexscaves:amber",
         )],
-        "ec_ad:raw_amber" | "ec_ad:amber" | "ec_ad:amber_ore" => {
+        "ec_ad:raw_amber_block" | "ec_ad:amber" | "ec_ad:amber_ore" => {
             vec![("block.ec_ad.amber_ore", "ec_ad:amber_ore")]
         }
         "minecraft:trial_key" => vec![("structure.minecraft.trial_chambers", "minecraft:trial_spawner")],

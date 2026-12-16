@@ -137,6 +137,11 @@ fn is_dawnera_carnivore(id: &str) -> bool {
             | "dawnera:deinonychus"
             | "dawnera:dimorphodon"
             | "dawnera:diplocaulus"
+            | "dawnera:mixosaurus"
+            | "dawnera:sachicasaurus"
+            | "dawnera:alligator_gar"
+            | "dawnera:sabertooth_salmon"
+            | "dawnera:dunkleosteus"
     )
 }
 
@@ -151,43 +156,146 @@ fn is_dawnera_herbivore(id: &str) -> bool {
     )
 }
 
-fn is_meat_item(item: &str) -> bool {
-    matches!(
-        item,
-        "minecraft:beef"
-            | "minecraft:cooked_beef"
-            | "minecraft:porkchop"
-            | "minecraft:cooked_porkchop"
-            | "minecraft:mutton"
-            | "minecraft:cooked_mutton"
-            | "minecraft:chicken"
-            | "minecraft:cooked_chicken"
-            | "minecraft:cod"
-            | "minecraft:salmon"
-            | "dawnera:raw_dodo_meat"
-            | "dawnera:raw_psittacosaurus_meat"
-            | "dawnera:raw_struthiomimus_meat"
-            | "dawnera:raw_sabertooth_salmon"
-            | "dawnera:raw_coelacanth"
-            | "dawnera:raw_alligator_gar"
-            | "dawnera:raw_sturgeon"
-    )
+fn is_meat_item(item: &str, item_tags: &std::collections::HashMap<String, std::collections::HashSet<String>>) -> bool {
+    item_tags
+        .get("dawnera:meat_food")
+        .is_some_and(|set| set.contains(item))
+        || matches!(
+            item,
+            "minecraft:beef"
+                | "minecraft:cooked_beef"
+                | "minecraft:porkchop"
+                | "minecraft:cooked_porkchop"
+                | "minecraft:mutton"
+                | "minecraft:cooked_mutton"
+                | "minecraft:chicken"
+                | "minecraft:cooked_chicken"
+                | "minecraft:rabbit"
+                | "minecraft:rotten_flesh"
+                | "minecraft:cod"
+                | "minecraft:salmon"
+                | "minecraft:tropical_fish"
+                | "dawnera:raw_dodo"
+                | "dawnera:psittacosaurus_meat"
+                | "dawnera:struthiomimus_meat"
+                | "dawnera:raw_sabertooth_salmon"
+                | "dawnera:raw_coelacanth"
+                | "dawnera:raw_alligator_gar"
+                | "dawnera:raw_sturgeon"
+        )
 }
 
-fn is_plant_item(item: &str) -> bool {
-    matches!(
-        item,
-        "minecraft:wheat"
-            | "minecraft:apple"
-            | "minecraft:melon_slice"
-            | "minecraft:sweet_berries"
-            | "minecraft:carrot"
-            | "minecraft:fern"
-            | "minecraft:large_fern"
-            | "minecraft:wheat_seeds"
-            | "dawnera:dried_ginkgo"
-            | "dawnera:ginkgo_leaves"
-    )
+fn is_plant_item(item: &str, item_tags: &std::collections::HashMap<String, std::collections::HashSet<String>>) -> bool {
+    item_tags
+        .get("dawnera:plant_food")
+        .is_some_and(|set| set.contains(item))
+        || matches!(
+            item,
+            "minecraft:hay_block"
+                | "minecraft:wheat"
+                | "minecraft:sugar_cane"
+                | "minecraft:bamboo"
+                | "minecraft:vine"
+                | "minecraft:big_dripleaf"
+                | "minecraft:small_dripleaf"
+                | "minecraft:glow_lichen"
+                | "minecraft:tall_grass"
+                | "minecraft:short_grass"
+                | "minecraft:fern"
+                | "minecraft:large_fern"
+        )
+}
+
+fn is_fruit_item(item: &str, item_tags: &std::collections::HashMap<String, std::collections::HashSet<String>>) -> bool {
+    item_tags
+        .get("dawnera:fruit_food")
+        .is_some_and(|set| set.contains(item))
+        || matches!(
+            item,
+            "minecraft:apple"
+                | "minecraft:melon"
+                | "minecraft:melon_slice"
+                | "minecraft:pumpkin"
+                | "minecraft:sweet_berries"
+                | "minecraft:glow_berries"
+                | "minecraft:carrot"
+                | "minecraft:potato"
+                | "minecraft:beetroot"
+        )
+}
+
+/// 1:1 Java `data/dawnera/configs/*.json` `FoodRation.Items` per species.
+fn is_dawnera_valid_food(
+    kind_id: &str,
+    item: &str,
+    item_tags: &std::collections::HashMap<String, std::collections::HashSet<String>>,
+) -> bool {
+    match kind_id {
+        "dawnera:ceratosaurus"
+        | "dawnera:deinonychus"
+        | "dawnera:dimorphodon"
+        | "dawnera:sachicasaurus"
+        | "dawnera:torvosaurus"
+        | "dawnera:tyrannosaurus" => is_meat_item(item, item_tags),
+        "dawnera:diabloceratops" | "dawnera:psittacosaurus" | "dawnera:triceratops" => {
+            is_plant_item(item, item_tags) || is_fruit_item(item, item_tags)
+        }
+        "dawnera:dodo" => item == "dawnera:worm" || is_fruit_item(item, item_tags),
+        "dawnera:struthiomimus" => {
+            item == "dawnera:worm"
+                || is_fruit_item(item, item_tags)
+                || is_meat_item(item, item_tags)
+        }
+        "dawnera:dunkleosteus" => matches!(
+            item,
+            "minecraft:bone" | "minecraft:bone_block" | "minecraft:turtle_scute"
+        ),
+        "dawnera:alligator_gar" => {
+            matches!(
+                item,
+                "minecraft:frogspawn"
+                    | "dawnera:sturgeon_roe"
+                    | "dawnera:sabertooth_salmon_roe"
+                    | "dawnera:worm"
+            ) || is_meat_item(item, item_tags)
+        }
+        "dawnera:coelacanth" => matches!(
+            item,
+            "dawnera:worm"
+                | "minecraft:frogspawn"
+                | "dawnera:sabertooth_salmon_roe"
+                | "dawnera:sturgeon_roe"
+                | "dawnera:alligator_gar_roe"
+        ),
+        "dawnera:diplocaulus" | "dawnera:mixosaurus" => {
+            matches!(
+                item,
+                "minecraft:frogspawn"
+                    | "dawnera:worm"
+                    | "dawnera:sabertooth_salmon_roe"
+                    | "dawnera:sturgeon_roe"
+                    | "dawnera:alligator_gar_roe"
+            ) || is_meat_item(item, item_tags)
+        }
+        "dawnera:sabertooth_salmon" => {
+            matches!(
+                item,
+                "dawnera:worm"
+                    | "minecraft:frogspawn"
+                    | "dawnera:sturgeon_roe"
+                    | "dawnera:alligator_gar_roe"
+            ) || is_meat_item(item, item_tags)
+        }
+        "dawnera:sturgeon" => matches!(
+            item,
+            "dawnera:worm"
+                | "dawnera:sabertooth_salmon_roe"
+                | "dawnera:alligator_gar_roe"
+                | "minecraft:frogspawn"
+                | "minecraft:seagrass"
+        ),
+        _ => false,
+    }
 }
 
 fn dawnera_saddle_species(item: &str) -> Option<(&'static str, bool)> {
@@ -825,9 +933,8 @@ impl Game<'_> {
             return true;
         }
 
-        // 2. Feeding / Taming (meat for carnivores, plants for herbivores).
-        let valid_food = (is_dawnera_carnivore(&kind_id) && is_meat_item(item_id))
-            || (is_dawnera_herbivore(&kind_id) && is_plant_item(item_id));
+        // 2. Feeding / Taming (1:1 Java `data/dawnera/configs/*.json` `FoodRation.Items`).
+        let valid_food = is_dawnera_valid_food(&kind_id, item_id, &self.res.items().item_tags);
         if valid_food {
             let m = &mut self.mobs[index];
             let was_tame = m.extra.tame;

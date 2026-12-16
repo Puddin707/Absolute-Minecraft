@@ -221,7 +221,7 @@ def audit_interactive_items(ns: str) -> dict[str, Any]:
         )
         rust_blob += "\n" + (ROOT / "crates/horizon-client/src/game/items/consume.rs").read_text("utf-8", errors="ignore")
         required = [
-            "alexscaves:cave_book", "alexscaves:cave_map", "alexscaves:raygun", "alexscaves:shotgum",
+            "alexscaves:cave_book", "alexscaves:cave_map", "alexscaves:raygun", "alexscaves:shot_gum",
             "alexscaves:candy_cane_hook", "alexscaves:purple_soda_bottle_rocket", "alexscaves:primitive_club",
             "alexscaves:extinction_spear", "alexscaves:frostmint_spear", "alexscaves:limestone_spear",
             "alexscaves:ortholance", "alexscaves:dreadbow", "alexscaves:sea_staff", "alexscaves:sugar_staff",
@@ -941,8 +941,8 @@ def audit_entity_attrs_scales_and_spawning(ns: str) -> dict:
              and (_load(f"{edir}/deinonychus.json").get("attributes") or {}).get("minecraft:step_height") == 0.8
              and (_load(f"{edir}/aegirocassis.json").get("attributes") or {}).get("minecraft:gravity") == 0.06
              and (_load(f"{edir}/alligator_gar.json").get("attributes") or {}).get("minecraft:gravity") == 0.07),
-            ("Dawn Era exact TDEBlockFishEgg (0.5) roe & BlockSeaGrassEggs instabreak (0.0) hardness",
-             all((_load(f"{bdir}/{b}.json").get("properties") or {}).get("hardness") == 0.5
+            ("Dawn Era exact TDEBlockRoe (0.1) roe & BlockSeaGrassEggs instabreak (0.0) hardness",
+             all((_load(f"{bdir}/{b}.json").get("properties") or {}).get("hardness") == 0.1
                  for b in ("alligator_gar_roe", "diplocaulus_roe", "sabertooth_salmon_roe", "sturgeon_roe"))
              and all((_load(f"{bdir}/{b}.json").get("properties") or {}).get("hardness") == 0.0
                      for b in ("seagrass_eggs", "tall_seagrass_eggs"))),
@@ -1250,6 +1250,147 @@ def audit_curios_slots_abilities_and_loot(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_rust_id_integrity_diets_and_blocks(ns: str) -> dict:
+    """Wave 42: Catch broken/typoed mod IDs in Rust gameplay handlers, malformed string
+    `replace` fields in tag JSONs, missing data-driven mob diets/FoodRations, and exact
+    Java block strength/light values (TDEBlockRoe, BlockWormDirt, Waystones).
+    """
+    issues: list[str] = []
+    checked = 0
+
+    def _load(rel: str) -> dict:
+        p = ROOT / rel
+        if not p.exists():
+            return {}
+        try:
+            return json.loads(p.read_text("utf-8"))
+        except Exception:
+            return {}
+
+    if ns == "alexsmobs":
+        p4 = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/pack4.rs").read_text("utf-8", errors="ignore")
+        sys_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("No typoed alexsmobs:drop_bear or alexsmobs:maracas in Rust gameplay handlers",
+             '"alexsmobs:drop_bear"' not in p4 and '"alexsmobs:dropbear"' in p4
+             and '"alexsmobs:maracas"' not in sys_rs and '"alexsmobs:maraca"' in sys_rs),
+            ("AM Pack 2-4 interaction reads AMTagRegistry *_tameables/*_breedables/*_foodstuffs tags",
+             'item_in_am_tag("tameables")' in sys_rs
+             and 'item_in_am_tag("breedables")' in sys_rs
+             and 'item_in_am_tag("foodstuffs")' in sys_rs
+             and "alexsmobs:maned_wolf_stench_foods" in sys_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "alexscaves":
+        ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+        ac_sys = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves/systems.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("No typoed AC item/block IDs (shotgum, glowing_ink_bomb, gumball, gingerbread_dough_block, thin_geothermal_vent)",
+             '"alexscaves:shotgum"' not in ac_rs and '"alexscaves:shot_gum"' in ac_rs
+             and '"alexscaves:glowing_ink_bomb"' not in ac_rs and '"alexscaves:glow_ink_bomb"' in ac_rs
+             and '"alexscaves:gumball"' not in ac_rs and '"alexscaves:gumball_pile"' in ac_rs
+             and '"alexscaves:gingerbread_dough_block"' not in ac_rs and '"alexscaves:dough_block"' in ac_rs
+             and '"alexscaves:thin_geothermal_vent"' not in ac_sys
+             and '"alexscaves:geothermal_vent_thin"' in ac_sys),
+            ("Exact Java isFood diets for AC breedables (tremorsaurus/relicheirus/candicorn/tremorzilla/subterranodon/gummy_bear)",
+             '"alexscaves:cooked_dinosaur_chop"' in ac_rs
+             and '"alexscaves:candy_cane"' in ac_rs
+             and '"alexscaves:nuclear_bomb"' in ac_rs
+             and '"minecraft:cooked_cod"' in ac_rs
+             and '"alexscaves:sweetish_fish_yellow"' in ac_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "dawnera":
+        de_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_dawnera.rs").read_text("utf-8", errors="ignore")
+        bdir = "horizon-mods/dawnera/data/dawnera/horizon/block"
+        tag_files = list((ROOT / "horizon-mods/dawnera/data/dawnera/tags").rglob("*.json"))
+        bad_replace = [
+            str(p.relative_to(ROOT))
+            for p in tag_files
+            if isinstance(_load(str(p.relative_to(ROOT))).get("replace"), str)
+        ]
+        checks = [
+            ("All Dawn Era tag JSONs use boolean replace (no string 'false')",
+             len(tag_files) >= 20 and len(bad_replace) == 0),
+            ("No typoed Dawn Era food item IDs in builtin_dawnera.rs",
+             '"dawnera:raw_dodo_meat"' not in de_rs
+             and '"dawnera:raw_psittacosaurus_meat"' not in de_rs
+             and '"dawnera:raw_struthiomimus_meat"' not in de_rs
+             and '"dawnera:dried_ginkgo"' not in de_rs
+             and '"dawnera:ginkgo_leaves"' not in de_rs),
+            ("1:1 Java data/dawnera/configs/*.json FoodRation diets wired via item_tags + species rules",
+             "is_dawnera_valid_food" in de_rs
+             and '"dawnera:meat_food"' in de_rs
+             and '"dawnera:plant_food"' in de_rs
+             and '"dawnera:fruit_food"' in de_rs
+             and '"dawnera:sachicasaurus"' in de_rs
+             and '"dawnera:dunkleosteus"' in de_rs),
+            ("Exact Dawn Era bytecode block strengths: TDEBlockRoe (0.1/0.1) and BlockWormDirt (0.5/0.5)",
+             all(
+                 (_load(f"{bdir}/{b}.json").get("properties") or {}).get("hardness") == 0.1
+                 and (_load(f"{bdir}/{b}.json").get("properties") or {}).get("explosion_resistance") == 0.1
+                 for b in ("alligator_gar_roe", "diplocaulus_roe", "sabertooth_salmon_roe", "sturgeon_roe")
+             )
+             and (_load(f"{bdir}/worm_dirt.json").get("properties") or {}).get("hardness") == 0.5
+             and (_load(f"{bdir}/worm_dirt.json").get("properties") or {}).get("explosion_resistance") == 0.5),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "waystones":
+        bdir = "horizon-mods/waystones/data/waystones/horizon/block"
+        jei_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_jei.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("Exact Java ModBlocks.java waystone strength(5f, 2000f) and lightLevel(SEEN ? 10 : 0)",
+             all(
+                 (_load(f"{bdir}/{b}.json").get("properties") or {}).get("hardness") == 5.0
+                 and (_load(f"{bdir}/{b}.json").get("properties") or {}).get("explosion_resistance") == 2000.0
+                 and (_load(f"{bdir}/{b}.json").get("properties") or {}).get("light") == 0
+                 for b in ("waystone", "waystone_top")
+             )
+             and all(
+                 (_load(f"{bdir}/{b}.json").get("properties") or {}).get("hardness") == 5.0
+                 and (_load(f"{bdir}/{b}.json").get("properties") or {}).get("explosion_resistance") == 2000.0
+                 and (_load(f"{bdir}/{b}.json").get("properties") or {}).get("light") == 10
+                 for b in ("waystone_active", "waystone_top_active")
+             )),
+            ("JEI uses real Waystones variant IDs (no nonexistent mossy_waystone/sandy_waystone)",
+             '"waystones:mossy_waystone"' not in jei_rs
+             and '"waystones:sandy_waystone"' not in jei_rs
+             and '"waystones:sandstone_waystone"' in jei_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "jei":
+        jei_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_jei.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("No nonexistent waystones:mossy_waystone or ec_ad:raw_amber IDs in builtin_jei.rs",
+             '"waystones:mossy_waystone"' not in jei_rs
+             and '"waystones:sandy_waystone"' not in jei_rs
+             and '"ec_ad:raw_amber"' not in jei_rs
+             and '"ec_ad:raw_amber_block"' in jei_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1300,6 +1441,9 @@ def main() -> None:
     for ns in ("curios", "artifacts", "relics", "ramcompat", "waystones"):
         ca = audit_curios_slots_abilities_and_loot(ns)
         print(f"curios_slots_abilities_loot[{ns}]: ok={ca['ok']} checked={ca['checked']} issues={ca['issues']}")
+    for ns in ("alexsmobs", "alexscaves", "dawnera", "waystones", "jei"):
+        idb = audit_rust_id_integrity_diets_and_blocks(ns)
+        print(f"id_integrity_diets_blocks[{ns}]: ok={idb['ok']} checked={idb['checked']} issues={idb['issues']}")
 
 
 if __name__ == "__main__":

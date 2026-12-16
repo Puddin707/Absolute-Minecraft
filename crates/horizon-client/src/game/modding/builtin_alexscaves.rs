@@ -948,7 +948,7 @@ impl Game<'_> {
                 if self.world.game_time < self.alexscaves.oven_cooldown_until {
                     return true;
                 }
-                if item_id == "alexscaves:gingerbread_dough_block" && !self.creative {
+                if item_id == "alexscaves:dough_block" && !self.creative {
                     self.consume_held();
                 }
                 self.alexscaves.oven_cooldown_until = self.world.game_time + 100;
@@ -1358,14 +1358,22 @@ impl Game<'_> {
             return true;
         }
 
-        // 3. Taming & feeding cave creatures
+        // 3. Taming & feeding cave creatures (1:1 Java `isFood` / `m_6898_` + taming items)
         let tame_food = match kind_id.as_str() {
-            "alexscaves:tremorsaurus" | "alexscaves:vallumraptor" => {
-                matches!(
-                    item_id,
-                    "alexscaves:dinosaur_nugget" | "minecraft:beef" | "minecraft:cooked_beef"
-                )
-            }
+            "alexscaves:tremorsaurus" => matches!(
+                item_id,
+                "alexscaves:cooked_dinosaur_chop"
+                    | "alexscaves:dinosaur_chop"
+                    | "alexscaves:dinosaur_nugget"
+                    | "minecraft:beef"
+                    | "minecraft:cooked_beef"
+            ),
+            "alexscaves:vallumraptor" => matches!(
+                item_id,
+                "alexscaves:dinosaur_nugget"
+                    | "alexscaves:cooked_dinosaur_chop"
+                    | "alexscaves:dinosaur_chop"
+            ),
             "alexscaves:atlatitan" => {
                 matches!(item_id, "alexscaves:serene_salad" | "alexscaves:tree_star")
             }
@@ -1374,26 +1382,43 @@ impl Game<'_> {
             }
             "alexscaves:relicheirus" => matches!(
                 item_id,
-                "alexscaves:primordial_soup" | "alexscaves:trilocaris_tail"
+                "alexscaves:tree_star"
+                    | "alexscaves:primordial_soup"
+                    | "alexscaves:trilocaris_tail"
             ),
             "alexscaves:subterranodon" => matches!(
                 item_id,
-                "minecraft:cod" | "minecraft:salmon" | "alexscaves:lanternfish"
+                "minecraft:cod"
+                    | "minecraft:cooked_cod"
+                    | "minecraft:salmon"
+                    | "alexscaves:lanternfish"
             ),
             "alexscaves:raycat" => {
                 matches!(item_id, "alexscaves:radgill" | "alexscaves:cooked_radgill")
             }
             "alexscaves:tremorzilla" => matches!(
                 item_id,
-                "alexscaves:uranium" | "alexscaves:uranium_rod" | "alexscaves:waste_drum"
+                "alexscaves:nuclear_bomb"
+                    | "alexscaves:uranium"
+                    | "alexscaves:uranium_rod"
+                    | "alexscaves:waste_drum"
             ),
             "alexscaves:candicorn" => matches!(
                 item_id,
-                "alexscaves:caramel_apple" | "alexscaves:sweet_tooth" | "minecraft:sugar"
+                "alexscaves:candy_cane"
+                    | "alexscaves:caramel_apple"
+                    | "alexscaves:sweet_tooth"
+                    | "minecraft:sugar"
             ),
             "alexscaves:gummy_bear" => matches!(
                 item_id,
-                "alexscaves:sweetish_fish_red" | "minecraft:honey_bottle" | "alexscaves:caramel"
+                "alexscaves:sweetish_fish_red"
+                    | "alexscaves:sweetish_fish_blue"
+                    | "alexscaves:sweetish_fish_green"
+                    | "alexscaves:sweetish_fish_pink"
+                    | "alexscaves:sweetish_fish_yellow"
+                    | "minecraft:honey_bottle"
+                    | "alexscaves:caramel"
             ),
             _ => false,
         };
@@ -1753,7 +1778,7 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexscaves:shotgum" => {
+            "alexscaves:shot_gum" => {
                 // Cone scatter blast hitting up to 5 mobs (+ Shotgum enchantments: bouncy_ball, explosive_flavor, triple_split)
                 let held = self.held().cloned();
                 let bouncy = held
@@ -2471,8 +2496,8 @@ impl Game<'_> {
                 true
             }
             "alexscaves:ink_bomb"
-            | "alexscaves:glowing_ink_bomb"
-            | "alexscaves:gumball"
+            | "alexscaves:glow_ink_bomb"
+            | "alexscaves:gumball_pile"
             | "alexscaves:cinder_brick"
             | "alexscaves:vanilla_ice_cream_scoop"
             | "alexscaves:chocolate_ice_cream_scoop"

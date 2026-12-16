@@ -267,7 +267,9 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
             .clone();
         if matches!(
             &*b,
-            "alexscaves:geothermal_vent" | "alexscaves:thin_geothermal_vent"
+            "alexscaves:geothermal_vent"
+                | "alexscaves:geothermal_vent_medium"
+                | "alexscaves:geothermal_vent_thin"
         ) {
             if let Some(p) = game.player.as_mut() {
                 p.velocity.y = (p.velocity.y + 0.07).min(0.45);
@@ -657,7 +659,9 @@ fn tick_alexscaves_block_entities_and_ai(game: &mut Game<'_>, ppos: Vec3, gt: i6
                                 sounds.push(("alexscaves:nuclear_siren", bp, 1.3, 1.0));
                             }
                         }
-                        "alexscaves:geothermal_vent" | "alexscaves:thin_geothermal_vent" => {
+                        "alexscaves:geothermal_vent"
+                        | "alexscaves:geothermal_vent_medium"
+                        | "alexscaves:geothermal_vent_thin" => {
                             let above_water = facts.get(game.world.block(bx, by + 1, bz)).fluid
                                 == horizon_client::blocks::Fluid::Water;
                             particles.push((

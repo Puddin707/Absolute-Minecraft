@@ -6641,6 +6641,22 @@ def scan_mod_paths(
                                 detail="; ".join(ca_iss[:10]),
                                 suggestion="Kiểm tra `builtin_curios.rs`, `builtin_relics.rs`, `builtin_artifacts.rs`, `builtin_waystones.rs`, `mod_contracts.rs` và `play_keys.rs`.",
                             ))
+                    if ns in ("alexsmobs", "alexscaves", "dawnera", "waystones", "jei") and hasattr(_ari2, "audit_rust_id_integrity_diets_and_blocks"):
+                        idb = _ari2.audit_rust_id_integrity_diets_and_blocks(ns)
+                        idb_iss = idb.get("issues") or []
+                        if idb.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:id_integrity_diets_blocks:{ns}",
+                                category="logic",
+                                status="fail" if idb_iss else "pass",
+                                title=(f"[1:1 Java] Tính toàn vẹn ID Rust, Tag JSON, Khẩu phần Mob & Thông số Block ({idb.get('checked', 0)}/{idb.get('checked', 0)}) chuẩn Java"
+                                       if not idb_iss else
+                                       f"[1:1 Java] Lệch {len(idb_iss)} ID Rust / Tag JSON / khẩu phần mob / block `{ns}` so với Java!"),
+                                java_val=f"Zero typoed mod IDs, boolean tag replace, exact FoodRation & block props ({ns})",
+                                rust_val="Khớp 100%" if not idb_iss else f"Lỗi {len(idb_iss)} mục",
+                                detail="; ".join(idb_iss[:10]),
+                                suggestion="Kiểm tra các ID chuỗi trong `builtin_*.rs`, field `replace` trong `tags/*.json`, `AMTagRegistry`/`FoodRation` và thông số `hardness`/`light`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8604,6 +8620,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_60,
             "expected": "curios, artifacts, relics, ramcompat, waystones all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in ca60.items()),
+        })
+
+        # Case 61: Wave 42 Rust ID integrity, boolean tag JSONs, AM/AC/Dawn Era 1:1 diets & exact block strength/light
+        idb61 = {ns: _ari55.audit_rust_id_integrity_diets_and_blocks(ns) for ns in ("alexsmobs", "alexscaves", "dawnera", "waystones", "jei")}
+        ok_61 = all(r["ok"] and r["checked"] >= 1 for r in idb61.values())
+        cases.append({
+            "name": "61. [Wave 42] Audit Toàn vẹn ID Rust, Tag JSON, Khẩu phần Mob & Thông số Block chuẩn Java",
+            "ok": ok_61,
+            "expected": "alexsmobs, alexscaves, dawnera, waystones, jei all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in idb61.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])
