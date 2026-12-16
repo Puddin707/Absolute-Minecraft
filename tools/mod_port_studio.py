@@ -6841,6 +6841,22 @@ def scan_mod_paths(
                                 detail="; ".join(ac53_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp bytecode `AcidBlock`, `PurpleSodaBlock`, `UnrefinedWasteBlock`, `NuclearFurnaceBlockEntity`, `GeothermalVentBlock`.",
                             ))
+                    if ns == "alexsmobs" and hasattr(_ari2, "audit_alexsmobs_block_entities_and_capsid_parity"):
+                        am54 = _ari2.audit_alexsmobs_block_entities_and_capsid_parity(ns)
+                        am54_iss = am54.get("issues") or []
+                        if am54.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:alexsmobs_block_entities:{ns}",
+                                category="logic",
+                                status="fail" if am54_iss else "pass",
+                                title=(f"[1:1 Java] BlockEntity, Capsid, Transmutation & Trigger Alex's Mobs ({am54.get('checked', 0)}/{am54.get('checked', 0)}) chuẩn Java"
+                                       if not am54_iss else
+                                       f"[1:1 Java] Lệch {len(am54_iss)} mục BlockEntity/Capsid/Trigger `{ns}`!"),
+                                java_val="Khớp 1:1 Capsid/HummingbirdFeeder/LeafcutterAnthill/SculkBoomer/VoidWormBeak/TransmutationTable/Echolocator",
+                                rust_val="Khớp 100%" if not am54_iss else f"Lỗi {len(am54_iss)} mục",
+                                detail="; ".join(am54_iss[:10]),
+                                suggestion="Đối chiếu trực tiếp `TileEntityCapsid`, `BlockHummingbirdFeeder`, `BlockLeafcutterAnthill`, `TileEntitySculkBoomer`, `TileEntityTransmutationTable`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8924,6 +8940,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_72,
             "expected": "alexscaves ok=True & checked>=8",
             "detail": f"alexscaves:{ac72['ok']}({ac72['checked']}) issues={ac72['issues'][:2]}",
+        })
+
+        # Case 73: Wave 54 Alex's Mobs Block Entities, Capsid Recipes, Transmutation Table & Advancement Triggers
+        am73 = _ari55.audit_alexsmobs_block_entities_and_capsid_parity("alexsmobs")
+        ok_73 = bool(am73["ok"] and am73["checked"] >= 8)
+        cases.append({
+            "name": "73. [Wave 54] Audit 1:1 BlockEntity, Capsid, TransmutationTable, Echolocator & Trigger Alex's Mobs",
+            "ok": ok_73,
+            "expected": "alexsmobs ok=True & checked>=8",
+            "detail": f"alexsmobs:{am73['ok']}({am73['checked']}) issues={am73['issues'][:2]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

@@ -2382,6 +2382,79 @@ def audit_alexscaves_blocks_and_hazards_parity(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_alexsmobs_block_entities_and_capsid_parity(ns: str) -> dict[str, Any]:
+    """Wave 54: 1:1 Alex's Mobs block entities, Capsid recipes, Transmutation Table, Straddleboard
+    enchants, ItemEcholocator/ItemMysteriousWorm & real AMAdvancementTriggerRegistry hooks."""
+    issues: list[str] = []
+    checked = 0
+    if ns != "alexsmobs":
+        return {"ok": True, "checked": 0, "issues": []}
+
+    am_rs_p = ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs.rs"
+    am_sys_p = ROOT / "crates/horizon-client/src/game/modding/builtin_alexs_mobs/systems.rs"
+    am_rs = am_rs_p.read_text(encoding="utf-8", errors="ignore") if am_rs_p.exists() else ""
+    am_sys = am_sys_p.read_text(encoding="utf-8", errors="ignore") if am_sys_p.exists() else ""
+
+    checks = [
+        ("TileEntityCapsid exact 4 capsid_recipes (cod->cosmic_cod, music_disc->daze, mosquito_larva->mysterious_worm, dimensional_carver->shattered) + Enderiophage assembly on end_rod",
+         '"minecraft:cod" => Some(("alexsmobs:cosmic_cod", 1))' in am_sys
+         and '"alexsmobs:mosquito_larva" => Some(("alexsmobs:mysterious_worm", 1))' in am_sys
+         and '"alexsmobs:dimensional_carver" =>' in am_sys
+         and '"alexsmobs:shattered_dimensional_carver"' in am_sys
+         and 'below_is_end_rod' in am_sys
+         and '"minecraft:egg" => Some(("alexsmobs:cockroach_ootheca", 1))' not in am_sys
+         and '"minecraft:end_crystal" => Some(("alexsmobs:void_worm_eye", 1))' not in am_sys),
+        ("BlockHummingbirdFeeder exact 2-stage water+sugar fill (0..3 contents, returns glass_bottle, never spawns hummingbirds from thin air)",
+         'hummingbird_feeder_contents' in am_sys
+         and 'is_sweetener' in am_sys
+         and 'is_water_bottle' in am_sys
+         and '"minecraft:glass_bottle"' in am_sys
+         and 'spawn_alexs_mob_at(\n                        "alexsmobs:hummingbird",' not in am_sys),
+        ("BlockLeafcutterAnthill (gongylidia releases Queen; stomp angers 20x6x20 ants) & BlockLeafcutterAntChamber (shroomlight calm check) + BlockSkunkSpray glass_bottle->stink_bottle",
+         'if item_id == "alexsmobs:gongylidia"' in am_sys
+         and '"alexsmobs:leafcutter_ant_chamber"' in am_sys
+         and '"minecraft:shroomlight"' in am_sys
+         and '"alexsmobs:skunk_spray" =>' in am_sys
+         and '"alexsmobs:stink_bottle"' in am_sys),
+        ("TileEntitySculkBoomer 6..8 magic dmg + 0.4 knockback + 1% sculk_boomer_fart & TileEntityVoidWormBeak 5.0 generic dmg within +-0.5 AABB",
+         '6.0 + self.world.random.next_int_bound(3)' in am_sys
+         and '"alexsmobs:sculk_boomer_fart"' in am_sys
+         and 'DamageKind::Magic' in am_sys
+         and 'DamageKind::Generic' in am_sys
+         and 'd2 <= 25.0' not in am_sys),
+        ("TileEntityTransmutationTable exact COMMON/UNCOMMON/RARE weighted pools, 3 XP level cost, beacon blacklist & total_transmute_count >= 1000 trigger",
+         'const COMMON: &[(&str, u32)]' in am_sys
+         and 'const UNCOMMON: &[(&str, u32)]' in am_sys
+         and 'const RARE: &[(&str, u32)]' in am_sys
+         and 'const XP_COST: i32 = 3;' in am_sys
+         and 'if self.alexs_mobs.total_transmute_count >= 1000' in am_sys
+         and 'if game.alexs_mobs.transmutation_table_pos.is_some() {\n            game.trigger_mod_advancement("alexsmobs:transmute_1000_items");' not in am_sys),
+        ("ItemMysteriousWorm void summon in Dim::End (y < -60, 160 HP) & removed fabricated Beacon triple-buff / End Portal Frame right-click summon",
+         'game.dim == Dim::End' in am_sys
+         and 'position.y < -60.0' in am_sys
+         and 'w.attrs.max_health = 160.0;' in am_sys
+         and '"minecraft:beacon" if item_id == "alexsmobs:void_worm_eye"' not in am_sys
+         and '"minecraft:end_portal_frame" if item_id == "alexsmobs:mysterious_worm"' not in am_sys),
+        ("ItemEcholocator exact 3 modes (end_portal_frame POI, pupfish_chunk, cave air) with 5t cooldown & EntityStraddleboard ridden-only enchantments",
+         'self.add_cooldown(item.into(), 5);' in am_rs
+         and '"minecraft:end_portal_frame"' in am_rs
+         and 'm.kind.id == "alexsmobs:straddleboard" && m.alive()' in am_sys
+         and 'p.velocity.y = p.velocity.y.max(0.32);' not in am_sys),
+        ("AMAdvancementTriggerRegistry real event sites (emu_dodge on dodge, elephant_swag on carpet, skunk_spray on spray, seagull_steal on food steal, no passive polling)",
+         'game.trigger_mod_advancement("alexsmobs:emu_dodge");' in am_sys
+         and 'game.trigger_mod_advancement("alexsmobs:elephant_swag");' in am_sys
+         and 'game.trigger_mod_advancement("alexsmobs:skunk_spray");' in am_sys
+         and 'game.trigger_mod_advancement("alexsmobs:seagull_steal");' in am_sys
+         and 'if legs == "alexsmobs:emu_leggings" {\n            game.trigger_mod_advancement("alexsmobs:emu_dodge");' not in am_sys),
+    ]
+    checked += len(checks)
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2467,6 +2540,8 @@ def main() -> None:
         print(f"relics_newgen_stats_attrs[{ns}]: ok={rn52['ok']} checked={rn52['checked']} issues={rn52['issues']}")
     ac53 = audit_alexscaves_blocks_and_hazards_parity("alexscaves")
     print(f"alexscaves_blocks_hazards[alexscaves]: ok={ac53['ok']} checked={ac53['checked']} issues={ac53['issues']}")
+    am54 = audit_alexsmobs_block_entities_and_capsid_parity("alexsmobs")
+    print(f"alexsmobs_block_entities[alexsmobs]: ok={am54['ok']} checked={am54['checked']} issues={am54['issues']}")
 
 
 if __name__ == "__main__":

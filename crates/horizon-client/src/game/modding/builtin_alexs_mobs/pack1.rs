@@ -2044,8 +2044,11 @@ impl Game<'_> {
                 // Blood sucking latch (`passenger == true`): drain 2.0 blood damage every 20 ticks up to level 4!
                 if self.mobs[idx].extra.passenger {
                     self.mobs[idx].extra.flag = false;
-                    let drink = self.alexs_mobs.mosquito_drink_ticks.entry(mid).or_insert(0);
-                    *drink += 1;
+                    let drink_val = {
+                        let drink = self.alexs_mobs.mosquito_drink_ticks.entry(mid).or_insert(0);
+                        *drink += 1;
+                        *drink
+                    };
                     if let Some(target) = self.mobs[idx].ai.target {
                         let victim_pos = match target {
                             Who::Mob(tid) => mob_snap
@@ -2061,9 +2064,25 @@ impl Game<'_> {
                             let attach = Vec3::new(vpos.x, vpos.y + 1.2, vpos.z);
                             self.mobs[idx].position = attach;
                             self.mobs[idx].previous = attach;
-                            if *drink % 20 == 0 {
+                            if drink_val % 20 == 0 {
                                 match target {
-                                    Who::Mob(tid) => mob_melee_hits.push((mid, tid, 2.0, mpos, None)),
+                                    Who::Mob(tid) => {
+                                        let is_mungus = mob_snap
+                                            .iter()
+                                            .find(|(id, ..)| *id == tid)
+                                            .is_some_and(|(_, k, ..)| k == "alexsmobs:mungus");
+                                        mob_melee_hits.push((
+                                            mid,
+                                            tid,
+                                            if is_mungus { 7.0 } else { 2.0 },
+                                            mpos,
+                                            None,
+                                        ));
+                                        if is_mungus && self.mobs[idx].extra.ints[2] == 0 {
+                                            self.mobs[idx].extra.ints[2] = 1;
+                                            self.trigger_mod_advancement("alexsmobs:mosquito_sick");
+                                        }
+                                    }
                                     Who::Player => {
                                         player_melee_hits.push((mid, 2.0, mob_at, None, conn))
                                     }
@@ -2077,7 +2096,7 @@ impl Game<'_> {
                                     1.2,
                                 ));
                             }
-                            if self.mobs[idx].extra.variant >= 4 || *drink > 81 {
+                            if self.mobs[idx].extra.variant >= 4 || drink_val > 81 {
                                 self.mobs[idx].extra.passenger = false;
                                 self.mobs[idx].ai.target = None;
                                 self.alexs_mobs.mosquito_drink_ticks.remove(&mid);

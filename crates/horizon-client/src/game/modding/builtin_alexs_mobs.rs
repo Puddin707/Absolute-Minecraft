@@ -150,6 +150,14 @@ pub(crate) struct AlexsMobsState {
     fleet_footed_coyote: i32,
     fleet_footed_speed_active: bool,
     pub(crate) transmutation_table_pos: Option<[i32; 3]>,
+    /// `TileEntityTransmutationTable.totalTransmuteCount` (`>= 1000` -> `alexsmobs:transmute_1000_items`).
+    pub(crate) total_transmute_count: u32,
+    /// Monotonic reroll sequence bumped on each transmutation (`TileEntityTransmutationTable.randomizeResults`).
+    pub(crate) transmute_reroll_seq: u32,
+    /// `BlockHummingbirdFeeder.CONTENTS` (`0`=empty, `1`=water, `2`=sweetener, `3`=nectar).
+    pub(crate) hummingbird_feeder_contents: HashMap<[i32; 3], u8>,
+    /// Tracks whether the player was standing on `alexsmobs:leafcutter_anthill` on the previous tick.
+    pub(crate) was_on_anthill: bool,
     /// `RockyChestplateUtil`: active armadillo-roll countdown (`MAX_ROLL_TICKS = 30`) & start tick.
     pub(crate) rocky_rolling_ticks: i32,
     pub(crate) rocky_roll_timestamp: i64,
@@ -464,7 +472,18 @@ impl Game<'_> {
             let sp = hit.beside();
             let pos = Vec3::new(sp[0] as f64 + 0.5, sp[1] as f64 + 0.05, sp[2] as f64 + 0.5);
             if self.spawn_alexs_mob_at(mob_id, pos, false) {
-                self.emit_sound("minecraft:item.bucket.empty_fish", [pos.x, pos.y, pos.z], 0.9, 1.0);
+                // Exact 1:1 `ItemStraddleboard.use`: copy board stack enchantments onto the entity
+                // (`lavawax`, `serpentfriend`, `board_return`, `straddle_jump`).
+                if mob_id == "alexsmobs:straddleboard"
+                    && let Some(m) = self.mobs.last_mut()
+                {
+                    m.extra.ints[0] = stack.enchantment_level("alexsmobs:lavawax") as i32;
+                    m.extra.ints[1] = stack.enchantment_level("alexsmobs:serpentfriend") as i32;
+                    m.extra.ints[2] = stack.enchantment_level("alexsmobs:board_return") as i32;
+                    m.extra.ints[3] = stack.enchantment_level("alexsmobs:straddle_jump") as i32;
+                } else {
+                    self.emit_sound("minecraft:item.bucket.empty_fish", [pos.x, pos.y, pos.z], 0.9, 1.0);
+                }
                 if !self.creative {
                     self.consume_held();
                 }
@@ -634,29 +653,89 @@ impl Game<'_> {
                 true
             }
             "alexsmobs:echolocator" | "alexsmobs:endolocator" | "alexsmobs:pupfish_locator" => {
-                // Sonar ping: locate nearest mob or dark cave cavity within 48 blocks!
-                let mut nearest: Option<(f64, String)> = None;
-                for m in &self.mobs {
-                    if !m.alive() || m.removed {
-                        continue;
+                // Exact 1:1 `ItemEcholocator.java`:
+                // - `endolocator`: finds nearest `minecraft:end_portal_frame` (`AMPointOfInterestRegistry.END_PORTAL_FRAME`).
+                // - `pupfish_locator`: directs toward saved `AMWorldData.pupfishChunk`.
+                // - `echolocator`: probes up to 256 samples for dark cave air (`is_air && sky_light == 0 && block_light < 4`).
+                // Sound `alexsmobs:cachalot_whale_click` (vol 1.0, pitch 1.0), cooldown 5 ticks.
+                let px = eye[0].floor() as i32;
+                let py = eye[1].floor() as i32;
+                let pz = eye[2].floor() as i32;
+                let target_pos: Option<[i32; 3]> = match item {
+                    "alexsmobs:endolocator" => {
+                        let facts = self.res.facts();
+                        let mut best: Option<(i32, [i32; 3])> = None;
+                        for dx in (-32i32..=32).step_by(2) {
+                            for dy in (-16i32..=16).step_by(2) {
+                                for dz in (-32i32..=32).step_by(2) {
+                                    let st = self.world.block(px + dx, py + dy, pz + dz);
+                                    if &*facts.get(st).name == "minecraft:end_portal_frame" {
+                                        let d2 = dx * dx + dy * dy + dz * dz;
+                                        if best.is_none_or(|(bd, _)| d2 < bd) {
+                                            best = Some((d2, [px + dx, py + dy, pz + dz]));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        best.map(|(_, p)| p)
                     }
-                    let d = ((m.position.x - eye[0]).powi(2) + (m.position.y - eye[1]).powi(2) + (m.position.z - eye[2]).powi(2)).sqrt();
-                    if d <= 48.0 && nearest.as_ref().is_none_or(|(bd, _)| d < *bd) {
-                        nearest = Some((d, m.kind.id.clone()));
+                    "alexsmobs:pupfish_locator" => self.alexs_mobs.pupfish_chunk.map(|(cx, cz)| {
+                        [cx * 16 + 8, py, cz * 16 + 8]
+                    }),
+                    _ => {
+                        let facts = self.res.facts();
+                        let mut found = None;
+                        for _ in 0..256 {
+                            let ox = self.world.random.next_int_bound(64).unwrap_or(0) - 32;
+                            let oy = self.world.random.next_int_bound(32).unwrap_or(0) - 32;
+                            let oz = self.world.random.next_int_bound(64).unwrap_or(0) - 32;
+                            let cx = px + ox;
+                            let cy = py + oy;
+                            let cz = pz + oz;
+                            if facts.is_air(self.world.block(cx, cy, cz)) {
+                                let light = self.world.light(cx, cy, cz);
+                                if (light >> 4) == 0 && (light & 0x0F) < 4 {
+                                    found = Some([cx, cy, cz]);
+                                    break;
+                                }
+                            }
+                        }
+                        found
                     }
-                }
-                self.spawn_mob_particles(ParticleType::SculkChargePop, [eye[0] + dir[0] * 2.0, eye[1] + dir[1] * 2.0, eye[2] + dir[2] * 2.0], 0.2, 6);
-                self.emit_sound("alexsmobs:cachalot_whale_click", eye, 1.0, 1.25);
-                if let Some((d, id)) = nearest {
-                    let key = format!("entity.{}", id.replace(':', "."));
+                };
+                if let Some(tp) = target_pos {
+                    let dx = (tp[0] as f64 + 0.5) - eye[0];
+                    let dy = (tp[1] as f64 + 0.5) - eye[1];
+                    let dz = (tp[2] as f64 + 0.5) - eye[2];
+                    let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.1);
+                    for step in 1..=4 {
+                        let t = f64::from(step) * 1.1;
+                        self.spawn_mob_particles(
+                            ParticleType::SculkChargePop,
+                            [
+                                eye[0] + (dx / len) * t,
+                                eye[1] + (dy / len) * t,
+                                eye[2] + (dz / len) * t,
+                            ],
+                            0.12,
+                            2,
+                        );
+                    }
+                    self.emit_sound("alexsmobs:cachalot_whale_click", eye, 1.0, 1.0);
+                    let key = format!("item.{}", item.replace(':', "."));
                     let tr = horizon_client::lang::get(&key);
-                    let label = if tr.is_empty() || tr == key { id } else { tr };
+                    let label = if tr.is_empty() || tr == key {
+                        item.to_owned()
+                    } else {
+                        tr
+                    };
                     self.send_overlay_message(horizon_client::text::Text::literal(format!(
                         "{label}: {:.0}m",
-                        d
+                        len
                     )));
                 }
-                self.add_cooldown(item.into(), 30);
+                self.add_cooldown(item.into(), 5);
                 self.swing_arm();
                 true
             }
@@ -728,18 +807,10 @@ impl Game<'_> {
                 true
             }
             "alexsmobs:mysterious_worm" => {
-                let sp = Vec3::new(eye[0] + dir[0] * 6.0, eye[1] + 2.0, eye[2] + dir[2] * 6.0);
-                if self.spawn_alexs_mob_at("alexsmobs:void_worm", sp, false) {
-                    self.spawn_mob_particles(ParticleType::Portal, [sp.x, sp.y, sp.z], 1.2, 32);
-                    self.emit_sound("alexsmobs:void_worm_idle", [sp.x, sp.y, sp.z], 1.5, 0.85);
-                    self.trigger_mod_advancement("alexsmobs:void_worm_summon");
-                    if !self.creative {
-                        self.consume_held();
-                    }
-                    self.add_cooldown(item.into(), 40);
-                    self.swing_arm();
-                }
-                true
+                // Exact 1:1 `ItemMysteriousWorm.java`: NO right-click summon; only summons
+                // `alexsmobs:void_worm` when dropped below `y < -60` in `minecraft:the_end`
+                // (`onEntityItemUpdate`, handled in `tick_alexs_mobs_potion_effects`).
+                false
             }
             "alexsmobs:enderiophage_rocket" => {
                 if let Some(p) = self.player.as_mut() {

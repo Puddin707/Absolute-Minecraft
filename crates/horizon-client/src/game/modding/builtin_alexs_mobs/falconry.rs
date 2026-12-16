@@ -797,6 +797,17 @@ impl Game<'_> {
                         mob_melee_hits.push((mid, tid, 5.0, mpos, None));
                         self.mobs[idx].extra.ints[1] = 5;
                         sounds_to_play.push(("alexsmobs:bald_eagle_hurt", mob_at, 0.8, 1.15));
+                        // Exact 1:1 `EntityBaldEagle.awardKillScore`: launched + capped + tamed
+                        // eagle killing/striking prey >= 100 blocks from owner triggers `bald_eagle_challenge`.
+                        if (self.mobs[idx].extra.ints[0] & 2) != 0
+                            && self.mobs[idx].extra.variant > 0
+                            && self.mobs[idx].extra.tame
+                            && let Some(op) = owner_uuid
+                                .and_then(|u| live_players.iter().find(|p| p.uuid == u))
+                            && op.pos.distance_squared(mpos) >= 10_000.0
+                        {
+                            self.trigger_mod_advancement("alexsmobs:bald_eagle_challenge");
+                        }
                     }
                 } else if self.mobs[idx].extra.ints[1] == 0 {
                     self.mobs[idx].extra.ints[1] = 5;
