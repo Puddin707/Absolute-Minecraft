@@ -234,6 +234,7 @@ fn static_entity_shader() -> String {
 mod crumbling_tests;
 mod entity_batch;
 mod entity_outline;
+pub mod grass_blades;
 mod vfx_post;
 pub use vfx_post::{ScreenPostEffect, Shockwave, set_screen_post_effect};
 #[cfg(any(test, feature = "test-support"))]

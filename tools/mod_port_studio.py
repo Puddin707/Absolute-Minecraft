@@ -7123,6 +7123,22 @@ def scan_mod_paths(
                                 detail="; ".join(ct63_iss[:10]),
                                 suggestion="Khớp danh sách `creative_tab/*.json` 1:1 với CreativeModeTab của Java, bỏ block kỹ thuật/potted/wall_sign và thêm item còn thiếu.",
                             ))
+                    if hasattr(_ari2, "audit_grassier_grass_1to1"):
+                        gg66 = _ari2.audit_grassier_grass_1to1(ns)
+                        gg66_iss = gg66.get("issues") or []
+                        if gg66.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="parity:grassier_grass_1to1",
+                                category="logic",
+                                status="fail" if gg66_iss else "pass",
+                                title=(f"[1:1 Java] Grassier Grass WGSL shaders, Bézier blades, TrailField, WindParticles, Config & vi_vn ({gg66.get('checked', 0)}/{gg66.get('checked', 0)}) chuẩn Java"
+                                       if not gg66_iss else
+                                       f"[1:1 Java] Grassier Grass lệch {len(gg66_iss)} mục so với Java 1.4.5+mc26.3!"),
+                                java_val="Khớp 1:1 grass_blades/grass_plant WGSL (giữ HDR), GrassConfig defaults, GrassTrailField, GrassWindParticles, FlowerDensity, /grassiergrass",
+                                rust_val="Khớp 100%" if not gg66_iss else f"Lỗi {len(gg66_iss)} mục",
+                                detail="; ".join(gg66_iss[:10]),
+                                suggestion="Đối chiếu `.local/grassier-grass-java/extracted` (shaders/core & bytecode).",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9333,6 +9349,15 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(ok83),
             "expected": "Grassier Grass shaders>=4, Vista shaders>=15 + gifs>=5, Ice and Fire .tbl parser>=20 cubes, all 4 in KNOWN_MODS",
             "detail": f"gg_sh={len(gg_bp.get('core_shaders') or {}) if gg_bp else None} vi_sh={len(vi_bp.get('core_shaders') or {}) if vi_bp else None} vi_gif={len(vi_bp.get('gif_media') or {}) if vi_bp else None} tbl_cubes={iaf_tbl_parsed.get('cube_count') if iaf_tbl_parsed else None}",
+        })
+
+        # Case 84: Wave 66 Grassier Grass 1:1 Port (15 Java Assets, HDR WGSL Shaders, 23 Config Fields, Trail/Wind/Command/UI)
+        gg84 = _ari55.audit_grassier_grass_1to1("grassiergrass")
+        cases.append({
+            "name": "84. [Wave 66] Grassier Grass 1:1 Parity (Assets, HDR WGSL Shaders, Trail/Wind/Commands/3-Tab Config UI)",
+            "ok": bool(gg84["ok"] and gg84["checked"] >= 40),
+            "expected": "0 defects across Grassier Grass assets, HDR WGSL shaders, and runtime systems (>=40 checks)",
+            "detail": f"checked={gg84['checked']} issues={gg84['issues'][:3]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

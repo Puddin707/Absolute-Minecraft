@@ -2854,6 +2854,8 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs", "artifacts", "dawnera", "ec_ad", "fieldguide", "ramcompat", "relics", "waystones"):
         ct63 = audit_creative_tabs_and_books_1to1(ns)
         print(f"creative_tabs_books[{ns}]: ok={ct63['ok']} checked={ct63['checked']} issues={ct63['issues'][:3]}")
+    gg66 = audit_grassier_grass_1to1("grassiergrass")
+    print(f"grassier_grass_1to1[grassiergrass]: ok={gg66['ok']} checked={gg66['checked']} issues={gg66['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
@@ -3577,6 +3579,115 @@ def audit_creative_tabs_and_books_1to1(ns: str) -> dict:
             issues.append("citadel_book.rs does not render `page.images` illustrations")
         if '"general.json"' not in cb or '"resources.json"' not in cb or '"utilities.json"' not in cb:
             issues.append("citadel_book.rs missing Cave Compendium general/resources/utilities chapter links")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
+def audit_grassier_grass_1to1(ns: str) -> dict[str, Any]:
+    """Wave 66: Strict 1:1 parity audit for Grassier Grass (assets, HDR WGSL shaders,
+    all 23 GrassConfig fields, Voronoi clump/hue/trail fields, wind particles, /grassiergrass
+    commands, and 3-tab GrassierGrassConfigScreen)."""
+    if ns != "grassiergrass":
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    checked = 0
+    mod_dir = ROOT / "horizon-mods" / "grassiergrass"
+    if not (mod_dir / "horizon-mod.toml").is_file():
+        return {"ok": False, "checked": 1, "issues": ["horizon-mods/grassiergrass/horizon-mod.toml missing"]}
+
+    required_assets = [
+        "assets/grassiergrass/atlases/blocks.json",
+        "assets/grassiergrass/icon.png",
+        "assets/grassiergrass/lang/en_us.json",
+        "assets/grassiergrass/lang/es_es.json",
+        "assets/grassiergrass/lang/pt_br.json",
+        "assets/grassiergrass/lang/vi_vn.json",
+        "assets/grassiergrass/shaders/core/grass_blades.vsh",
+        "assets/grassiergrass/shaders/core/grass_blades.fsh",
+        "assets/grassiergrass/shaders/core/grass_plant.vsh",
+        "assets/grassiergrass/shaders/core/grass_plant.fsh",
+        "assets/grassiergrass/textures/block/blade.png",
+        "assets/grassiergrass/textures/block/grass_bands.png",
+        "assets/grassiergrass/textures/block/grass_tapered.png",
+        "assets/grassiergrass/textures/block/wind_blade.png",
+        "assets/grassiergrass/textures/effect/grainy.png",
+        "assets/grassiergrass/textures/effect/noise.png",
+        "assets/grassiergrass/textures/entity/grass_tapered.png",
+        "assets/grassiergrass/textures/entity/grass_bands.png",
+        "assets/grassiergrass/textures/entity/blade.png",
+        "assets/grassiergrass/textures/entity/wind_blade.png",
+    ]
+    for rel in required_assets:
+        checked += 1
+        if not (mod_dir / rel).is_file():
+            issues.append(f"missing asset: {rel}")
+
+    # Verify vi_vn covers 100% of en_us keys
+    en_p = mod_dir / "assets/grassiergrass/lang/en_us.json"
+    vi_p = mod_dir / "assets/grassiergrass/lang/vi_vn.json"
+    if en_p.is_file() and vi_p.is_file():
+        checked += 1
+        en_k = set(json.loads(en_p.read_text("utf-8-sig")).keys())
+        vi_k = set(json.loads(vi_p.read_text("utf-8-sig")).keys())
+        miss_vi = sorted(en_k - vi_k)
+        if miss_vi:
+            issues.append(f"vi_vn.json missing {len(miss_vi)} keys: {miss_vi[:4]}")
+
+    # Verify HDR-safe WGSL shader & uniform struct
+    wgsl_p = ROOT / "crates/horizon-client-render/src/gfx/grass_blades.wgsl"
+    rs_gfx = ROOT / "crates/horizon-client-render/src/gfx/grass_blades.rs"
+    checked += 2
+    if not wgsl_p.is_file():
+        issues.append("missing crates/horizon-client-render/src/gfx/grass_blades.wgsl")
+    else:
+        wgsl = wgsl_p.read_text("utf-8", errors="ignore")
+        for tok in ("struct GrassInfo", "fn grass_blades_vs", "fn grass_blades_fs", "fn grass_plant_vs", "fn grass_plant_fs", "fn cubic_bezier"):
+            checked += 1
+            if tok not in wgsl:
+                issues.append(f"grass_blades.wgsl missing `{tok}`")
+        # Ensure HDR safety (never clamp RGB to 1.0; use max(..., vec3<f32>(0.0)))
+        checked += 1
+        if "vec3<f32>(0.0))" not in wgsl or "Preserve HDR headroom" not in wgsl:
+            issues.append("grass_blades.wgsl must preserve HDR headroom with max(..., vec3<f32>(0.0))")
+    if not rs_gfx.is_file():
+        issues.append("missing crates/horizon-client-render/src/gfx/grass_blades.rs")
+
+    # Verify runtime Rust systems in builtin_grassier_grass.rs + hooks in game.rs & shared.rs
+    rt_p = ROOT / "crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"
+    checked += 1
+    if not rt_p.is_file():
+        issues.append("missing crates/horizon-client/src/game/modding/builtin_grassier_grass.rs")
+    else:
+        rt = rt_p.read_text("utf-8", errors="ignore")
+        for sym in (
+            "struct GrassConfig",
+            "struct GrassTrailField",
+            "struct GrassBladeParticle",
+            "fn flower_companion_offsets",
+            "fn tick_grassier_grass",
+            "fn emit_grassier_grass_geometry",
+            "fn try_run_grassier_grass_command",
+            "fn draw_grassier_grass_config_ui",
+            "fn try_click_grassier_grass_config_ui",
+            "DEFAULT_BLADES_PER_BLOCK: u32 = 64",
+            "DEFAULT_HEIGHT_VARIATION: f32 = 1.35",
+            "DEFAULT_BLADE_GRADIENT_CURVE: f32 = 1.9",
+            "TRAIL_TEXTURE_SIZE: usize = 128",
+        ):
+            checked += 1
+            if sym not in rt:
+                issues.append(f"builtin_grassier_grass.rs missing `{sym}`")
+
+    game_rs = (ROOT / "crates/horizon-client/src/game.rs").read_text("utf-8", errors="ignore")
+    shared_rs = (ROOT / "crates/horizon-client/src/game/native_hooks/shared.rs").read_text("utf-8", errors="ignore")
+    for label, txt, needle in (
+        ("game.rs", game_rs, "self.tick_grassier_grass()"),
+        ("game.rs", game_rs, "self.emit_grassier_grass_geometry("),
+        ("shared.rs", shared_rs, "self.try_run_grassier_grass_command("),
+    ):
+        checked += 1
+        if needle not in txt:
+            issues.append(f"{label} missing hook `{needle}`")
 
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 

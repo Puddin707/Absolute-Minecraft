@@ -1349,6 +1349,7 @@ struct Game<'a> {
     pub(crate) field_guide: builtin_field_guide::FieldGuideState,
     pub(crate) dawnera: builtin_dawnera::DawnEraState,
     pub(crate) alexscaves: builtin_alexscaves::AlexsCavesState,
+    pub(crate) grassier_grass: builtin_grassier_grass::GrassierGrassState,
     /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
     use_duration: i32,
     /// What that use began with (`useItem`) and whether a mod set its ticks left
@@ -5958,6 +5959,7 @@ impl Game<'_> {
                 }
             }
         }
+        self.emit_grassier_grass_geometry(camera, &mut out);
         laps.lap("eg_cracks");
         self.finish_async_occlusion_culling();
         laps.lap("eg_culling_finish");
@@ -6307,6 +6309,7 @@ impl Game<'_> {
         self.tick_artifacts()?;
         self.tick_relics()?;
         self.tick_field_guide();
+        self.tick_grassier_grass();
         self.tick_jei_structures_tracker();
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();
@@ -10978,6 +10981,7 @@ impl<'a> Game<'a> {
             field_guide: builtin_field_guide::FieldGuideState::default(),
             dawnera: builtin_dawnera::DawnEraState::default(),
             alexscaves: builtin_alexscaves::AlexsCavesState::default(),
+            grassier_grass: builtin_grassier_grass::GrassierGrassState::default(),
             use_duration: 0,
             use_start: Default::default(),
             crossbow_sounds: [false; 2],

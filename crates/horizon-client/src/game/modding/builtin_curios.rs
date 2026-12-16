@@ -878,7 +878,10 @@ impl Game<'_> {
     }
 
     pub(crate) fn curios_wants_touch_at(&self, batch: &HudBatch, x: f32, y: f32) -> bool {
-        if self.relics.ui.open_item.is_some() || self.field_guide.book_ui.is_some() {
+        if self.relics.ui.open_item.is_some()
+            || self.field_guide.book_ui.is_some()
+            || self.grassier_grass.config_ui.is_some()
+        {
             return true;
         }
         if let Some(btn) = self.curios_button_rect(batch)
@@ -907,7 +910,10 @@ impl Game<'_> {
     /// True only when `(x, y)` hits an actual Curios item slot (not toggle/scroll/header buttons).
     /// Used by Android touch so tapping scroll arrows or buttons never drops a picked inventory stack.
     pub(crate) fn curios_touch_target_is_slot(&self, batch: &HudBatch, x: f32, y: f32) -> bool {
-        if self.relics.ui.open_item.is_some() || self.field_guide.book_ui.is_some() {
+        if self.relics.ui.open_item.is_some()
+            || self.field_guide.book_ui.is_some()
+            || self.grassier_grass.config_ui.is_some()
+        {
             return false;
         }
         let Some(layout) = self.curios_drawer_layout(batch) else {
@@ -1529,9 +1535,24 @@ impl Game<'_> {
         self.draw_dawnera_dino_inventory(batch);
         self.draw_alexsmobs_transmutation_ui(batch);
         self.draw_alexscaves_spelunkery_ui(batch);
+        self.draw_grassier_grass_config_ui(
+            batch,
+            batch.width,
+            batch.height,
+            self.cursor.0,
+            self.cursor.1,
+        );
     }
 
     pub(crate) fn try_click_curios(&mut self, batch: &HudBatch, right_click: bool) -> bool {
+        if self.try_click_grassier_grass_config_ui(
+            self.cursor.0,
+            self.cursor.1,
+            batch.width,
+            batch.height,
+        ) {
+            return true;
+        }
         if self.try_click_alexscaves_spelunkery_ui(batch) {
             return true;
         }
