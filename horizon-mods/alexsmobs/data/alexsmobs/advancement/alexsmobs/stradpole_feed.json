@@ -19,7 +19,11 @@
           "items": "alexsmobs:mosquito_larva"
         },
         "entity": {
-          "minecraft:entity_type": "alexsmobs:stradpole"
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "alexsmobs:stradpole"
+          }
         }
       }
     }

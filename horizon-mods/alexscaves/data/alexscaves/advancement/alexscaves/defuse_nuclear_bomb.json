@@ -19,7 +19,11 @@
           "items": "minecraft:shears"
         },
         "entity": {
-          "minecraft:entity_type": "alexscaves:nuclear_bomb"
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "alexscaves:nuclear_bomb"
+          }
         }
       }
     }

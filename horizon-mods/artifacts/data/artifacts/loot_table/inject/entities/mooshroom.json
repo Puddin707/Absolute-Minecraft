@@ -24,15 +24,18 @@
         }
       ],
       "rolls": 1.0,
-      "condition": [
-        {
-          "config": "everlasting_beef",
-          "type": "artifacts:config_value_chance"
-        },
-        {
-          "type": "minecraft:killed_by_player"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:all_of",
+        "terms": [
+          {
+            "config": "everlasting_beef",
+            "type": "artifacts:config_value_chance"
+          },
+          {
+            "type": "minecraft:killed_by_player"
+          }
+        ]
+      }
     }
   ],
   "random_sequence": "artifacts:inject/entities/mooshroom"

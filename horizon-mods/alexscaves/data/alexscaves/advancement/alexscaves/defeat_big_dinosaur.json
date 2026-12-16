@@ -16,7 +16,11 @@
       "trigger": "minecraft:player_killed_entity",
       "conditions": {
         "entity": {
-          "minecraft:entity_type": "alexscaves:grottoceratops"
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "alexscaves:grottoceratops"
+          }
         }
       }
     },
@@ -24,7 +28,11 @@
       "trigger": "minecraft:player_killed_entity",
       "conditions": {
         "entity": {
-          "minecraft:entity_type": "alexscaves:tremorsaurus"
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "alexscaves:tremorsaurus"
+          }
         }
       }
     },
@@ -32,7 +40,11 @@
       "trigger": "minecraft:player_killed_entity",
       "conditions": {
         "entity": {
-          "minecraft:entity_type": "alexscaves:relicheirus"
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "alexscaves:relicheirus"
+          }
         }
       }
     },
@@ -40,7 +52,11 @@
       "trigger": "minecraft:player_killed_entity",
       "conditions": {
         "entity": {
-          "minecraft:entity_type": "alexscaves:luxtructosaurus"
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "alexscaves:luxtructosaurus"
+          }
         }
       }
     },
@@ -48,7 +64,11 @@
       "trigger": "minecraft:player_killed_entity",
       "conditions": {
         "entity": {
-          "minecraft:entity_type": "alexscaves:atlatitan"
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "alexscaves:atlatitan"
+          }
         }
       }
     }

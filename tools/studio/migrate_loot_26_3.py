@@ -110,7 +110,9 @@ def _convert_condition_obj(c):
         return _ns(c)
     if isinstance(c, list):
         conv = [_convert_condition_obj(x) for x in c]
-        return conv[0] if len(conv) == 1 else conv
+        if len(conv) == 1:
+            return conv[0]
+        return {"type": "minecraft:all_of", "terms": conv}
     if not isinstance(c, dict):
         return c
     out = dict(c)
@@ -373,9 +375,21 @@ def convert_advancement(doc: dict) -> dict:
                 continue
             if trig.endswith("recipe_unlocked") and "recipe" in cond and "recipes" not in cond:
                 cond["recipes"] = cond.pop("recipe")
+            def _wrap_ctx_pred(v):
+                if isinstance(v, list):
+                    terms = [_wrap_ctx_pred(x) for x in v]
+                    return terms[0] if len(terms) == 1 else {"type": "minecraft:all_of", "terms": terms}
+                if isinstance(v, dict) and "type" not in v:
+                    return {"type": "minecraft:entity_properties", "entity": "this", "predicate": v}
+                return v
+
             for ek in ("entity", "player", "parent", "partner", "child", "villager", "victims"):
-                if ek in cond:
-                    cond[ek] = _conv_ent_pred(cond[ek])
+                if ek in cond and not trig.endswith("impossible"):
+                    conv_v = _conv_ent_pred(cond[ek])
+                    if ek == "victims" and isinstance(conv_v, list):
+                        cond[ek] = [_wrap_ctx_pred(x) for x in conv_v]
+                    else:
+                        cond[ek] = _wrap_ctx_pred(conv_v)
             if "item" in cond and isinstance(cond["item"], dict):
                 cond["item"] = _conv_item_pred(cond["item"])
             if "items" in cond and isinstance(cond["items"], list):

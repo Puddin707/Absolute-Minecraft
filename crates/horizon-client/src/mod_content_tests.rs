@@ -7897,5 +7897,118 @@ fn diagnose_all_mods_runtime() {
         }
     }
 
+    // 4. Check ALL states of ALL mod blocks for RenderShape!=Model, unbound states, and X-RAY occlusion!
+    let facts = BlockFacts::load(&scratch_root, &assets.registry)
+        .unwrap_or_else(|e| panic!("BlockFacts::load failed: {e}"));
+    let mut xray_blocks: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut invisible_shape: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut unbound_states: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for i in 0..assets.registry.len() {
+        let state = horizon_world::registry::BlockStateId(i as u32);
+        let Some(bs) = assets.registry.state(state) else {
+            continue;
+        };
+        if bs.name.starts_with("minecraft:") {
+            continue;
+        }
+        let ns = bs.name.split(':').next().unwrap_or("?").to_owned();
+        let f = facts.get(state);
+        if f.render_shape != crate::blocks::RenderShape::Model {
+            let entry = format!("{} (render_shape={:?})", bs.name, f.render_shape);
+            let list = invisible_shape.entry(ns.clone()).or_default();
+            if !list.contains(&entry) {
+                list.push(entry);
+            }
+            continue;
+        }
+        match render.model_catalog.collect(state, BlockPos::new(0, 64, 0)) {
+            Err(e) => {
+                let entry = format!("{} {:?} (ERR: {e})", bs.name, bs.properties);
+                let list = unbound_states.entry(ns.clone()).or_default();
+                if list.len() < 40 {
+                    list.push(entry);
+                }
+            }
+            Ok(models) => {
+                let mut is_full_opaque_cube = false;
+                for (_, bm) in &models {
+                    if bm.cube.is_some()
+                        && bm.faces.len() >= 6
+                        && bm.faces.iter().all(|bf| bf.opaque && !bf.translucent)
+                    {
+                        is_full_opaque_cube = true;
+                        break;
+                    }
+                }
+                if (f.can_occlude || f.solid_render) && !is_full_opaque_cube {
+                    let face_info = models
+                        .first()
+                        .map(|(v, bm)| {
+                            let n_op = bm.faces.iter().filter(|x| x.opaque && !x.translucent).count();
+                            let n_tr = bm.faces.iter().filter(|x| x.translucent).count();
+                            format!(
+                                "model={} cube={} faces={} opaque={} trans={}",
+                                v.model,
+                                bm.cube.is_some(),
+                                bm.faces.len(),
+                                n_op,
+                                n_tr
+                            )
+                        })
+                        .unwrap_or_else(|| "empty".to_owned());
+                    let entry = format!(
+                        "{} (can_occlude={} solid={} {})",
+                        bs.name, f.can_occlude, f.solid_render, face_info
+                    );
+                    let list = xray_blocks.entry(ns.clone()).or_default();
+                    if !list.iter().any(|s| s.starts_with(&format!("{} ", bs.name))) {
+                        list.push(entry);
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("\n=== [DIAG 4] BLOCK X-RAY / INVISIBLE SHAPE / UNBOUND STATES ===");
+    for (ns, tot) in &placed_total {
+        let xr = xray_blocks.get(ns).map_or(0, Vec::len);
+        let inv = invisible_shape.get(ns).map_or(0, Vec::len);
+        let unb = unbound_states.get(ns).map_or(0, Vec::len);
+        eprintln!("  {ns:20}: total={tot:3} | XRAY={xr:3} | INVIS_SHAPE={inv:3} | UNBOUND={unb:3}");
+        if let Some(list) = invisible_shape.get(ns) {
+            for s in list {
+                eprintln!("    [INVIS_SHAPE] {s}");
+            }
+        }
+        if let Some(list) = unbound_states.get(ns) {
+            for s in list.iter().take(15) {
+                eprintln!("    [UNBOUND] {s}");
+            }
+        }
+        if let Some(list) = xray_blocks.get(ns) {
+            for s in list {
+                eprintln!("    [XRAY] {s}");
+            }
+        }
+    }
+
+    // 5. World-entry datapack loaders (Items, HealthResources, LootData, Advancements, Worldgen)
+    eprintln!("\n=== [DIAG 5] WORLD-ENTRY DATAPACK LOADERS ===");
+    let overlay = horizon_world::loot::PackOverlay::NONE;
+    let items_res = Items::load(&scratch_root, &assets.registry, &facts, &overlay, item_data.defaults());
+    eprintln!("  Items::load: {:?}", items_res.as_ref().map(|i| i.items.len()));
+    let health_res = crate::health::HealthResources::load(&scratch_root);
+    eprintln!("  HealthResources::load: {:?}", health_res.as_ref().map(|_| "ok"));
+    let loot_res = horizon_world::loot::LootData::load(&scratch_root, &overlay, item_data.defaults());
+    eprintln!("  LootData::load: {:?}", loot_res.as_ref().map(|l| l.tables().len()));
+    let adv_tree = crate::advancements::Tree::load_with(&scratch_root.join("data"), &overlay);
+    eprintln!("  Advancements::load_with: {} loaded", adv_tree.list.len());
+    let wg_res = crate::vanillagen::shared_data_from(
+        &scratch_root.join("worldgen"),
+        &Default::default(),
+        assets.registry,
+        resolved.source(),
+    );
+    eprintln!("  vanillagen::shared_data_from: {:?}", wg_res.as_ref().map(|_| "ok"));
+
     let _ = fs::remove_dir_all(&tmp);
 }

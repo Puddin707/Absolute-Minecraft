@@ -16,7 +16,11 @@
       "trigger": "minecraft:bred_animals",
       "conditions": {
         "parent": {
-          "minecraft:entity_type": "alexscaves:grottoceratops"
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "alexscaves:grottoceratops"
+          }
         }
       }
     }

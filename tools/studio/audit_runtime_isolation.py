@@ -2842,6 +2842,182 @@ def main() -> None:
     print(f"alexscaves_mob_combat_bosses[alexscaves]: ok={ac58['ok']} checked={ac58['checked']} issues={ac58['issues']}")
     am59 = audit_alexsmobs_pack1_and_items_parity("alexsmobs")
     print(f"alexsmobs_pack1_items[alexsmobs]: ok={am59['ok']} checked={am59['checked']} issues={am59['issues']}")
+    for ns in ("alexscaves", "alexsmobs", "artifacts", "dawnera", "ec_ad", "fieldguide", "relics", "waystones"):
+        dp60 = audit_world_entry_datapacks_and_mcmeta(ns)
+        print(f"world_entry_datapacks[{ns}]: ok={dp60['ok']} checked={dp60['checked']} issues={dp60['issues'][:3]}")
+
+
+def audit_world_entry_datapacks_and_mcmeta(ns: str) -> dict:
+    """Wave 60: Mirror Horizon 26.3 `PackStack::validate()` (`registry_graph::check`),
+    `sprites.rs` animated `.png.mcmeta` frame dimensions, and advancement parent/icon integrity
+    so broken predicates or sprites NEVER crash world creation/entry or produce missing textures."""
+    import struct as _struct
+
+    mod_dir = None
+    for d in (ROOT / "horizon-mods").iterdir():
+        if not (d.is_dir() and (d / "horizon-mod.toml").exists()):
+            continue
+        if (d / "data" / ns).is_dir() or (d / "assets" / ns).is_dir() or d.name == ns:
+            mod_dir = d
+            break
+    if mod_dir is None:
+        return {"ok": True, "checked": 0, "issues": []}
+
+    issues: list[str] = []
+    checked = 0
+
+    def _kind(s):
+        if not isinstance(s, str):
+            return ""
+        return s[10:] if s.startswith("minecraft:") else s
+
+    def _check_pred(val, where):
+        if isinstance(val, str):
+            return
+        if not isinstance(val, dict) or not isinstance(val.get("type"), str):
+            issues.append(f"{where}: missing `type` key in 26.3 predicate (crashes PackStack::validate)")
+            return
+        k = _kind(val.get("type"))
+        if k == "reference":
+            issues.append(f"{where}: forbidden minecraft:reference predicate (crashes PackStack::validate)")
+        elif k in ("all_of", "any_of"):
+            terms = val.get("terms")
+            if isinstance(terms, list):
+                for i, t in enumerate(terms):
+                    _check_pred(t, f"{where}.terms[{i}]")
+        elif k == "inverted" and "term" in val:
+            _check_pred(val["term"], f"{where}.term")
+
+    entity_fields = {
+        "bred_animals": ("parent", "partner", "child"),
+        "cured_zombie_villager": ("zombie", "villager"),
+        "effects_changed": ("source",),
+        "fall_after_explosion": ("cause",),
+        "lightning_strike": ("lightning", "bystander"),
+        "target_hit": ("projectile",),
+        "villager_trade": ("villager",),
+        "fishing_rod_hooked": ("entity",),
+        "player_killed_entity": ("entity",),
+        "entity_killed_player": ("entity",),
+        "kill_mob_near_sculk_catalyst": ("entity",),
+        "thrown_item_picked_up_by_entity": ("entity",),
+        "thrown_item_picked_up_by_player": ("entity",),
+        "player_hurt_entity": ("entity",),
+        "player_interacted_with_entity": ("entity",),
+        "player_sheared_equipment": ("entity",),
+        "summoned_entity": ("entity",),
+        "tame_animal": ("entity",),
+    }
+    loc_triggers = {"any_block_use", "default_block_use", "item_used_on_block", "placed_block", "allay_drop_item_on_block"}
+
+    # 1. Advancements (26.3 predicate codec + parent existence + icon `id`)
+    adv_dir = mod_dir / "data" / ns / "advancement"
+    if adv_dir.is_dir():
+        adv_ids = {f"{ns}:{p.relative_to(adv_dir).as_posix()[:-5]}" for p in adv_dir.rglob("*.json")}
+        for p in sorted(adv_dir.rglob("*.json")):
+            checked += 1
+            rel = p.relative_to(mod_dir).as_posix()
+            try:
+                obj = json.loads(p.read_text("utf-8-sig"))
+            except Exception as exc:
+                issues.append(f"{rel}: JSON parse error ({exc})")
+                continue
+            par = obj.get("parent")
+            if isinstance(par, str) and par.startswith(f"{ns}:") and par not in adv_ids:
+                issues.append(f"{rel}: missing parent advancement {par}")
+            disp = obj.get("display")
+            if isinstance(disp, dict) and isinstance(disp.get("icon"), dict):
+                if "item" in disp["icon"] and "id" not in disp["icon"]:
+                    issues.append(f"{rel}: display.icon uses legacy `item` instead of 26.3 `id`")
+            for cname, crit in (obj.get("criteria") or {}).items():
+                if not isinstance(crit, dict):
+                    continue
+                trig = _kind(crit.get("trigger", ""))
+                if trig == "impossible":
+                    continue
+                conds = crit.get("conditions")
+                if not isinstance(conds, dict):
+                    continue
+                if "player" in conds and conds["player"] is not None:
+                    _check_pred(conds["player"], f"{rel}.criteria[{cname}].player")
+                for fld in entity_fields.get(trig, ()):
+                    if fld in conds and conds[fld] is not None:
+                        _check_pred(conds[fld], f"{rel}.criteria[{cname}].{fld}")
+                if trig in loc_triggers and "location" in conds and conds["location"] is not None:
+                    _check_pred(conds["location"], f"{rel}.criteria[{cname}].location")
+                if trig in ("channeled_lightning", "killed_by_arrow") and isinstance(conds.get("victims"), list):
+                    for i, v in enumerate(conds["victims"]):
+                        _check_pred(v, f"{rel}.criteria[{cname}].victims[{i}]")
+
+    # 2. Loot tables (26.3 `condition` must be a typed predicate object, never a list)
+    lt_dir = mod_dir / "data" / ns / "loot_table"
+    if lt_dir.is_dir():
+        for p in sorted(lt_dir.rglob("*.json")):
+            checked += 1
+            rel = p.relative_to(mod_dir).as_posix()
+            try:
+                obj = json.loads(p.read_text("utf-8-sig"))
+            except Exception as exc:
+                issues.append(f"{rel}: JSON parse error ({exc})")
+                continue
+            for pi, pool in enumerate(obj.get("pools") or []):
+                if not isinstance(pool, dict):
+                    continue
+                if "condition" in pool and pool["condition"] is not None:
+                    _check_pred(pool["condition"], f"{rel}.pools[{pi}].condition")
+                def _walk(entries, pfx):
+                    for ei, e in enumerate(entries or []):
+                        if not isinstance(e, dict):
+                            continue
+                        if "condition" in e and e["condition"] is not None:
+                            _check_pred(e["condition"], f"{pfx}[{ei}].condition")
+                        mods = e.get("modifier")
+                        if isinstance(mods, dict):
+                            mods = [mods]
+                        if isinstance(mods, list):
+                            for mi, m in enumerate(mods):
+                                if isinstance(m, dict) and "condition" in m and m["condition"] is not None:
+                                    _check_pred(m["condition"], f"{pfx}[{ei}].modifier[{mi}].condition")
+                        if isinstance(e.get("children"), list):
+                            _walk(e["children"], f"{pfx}[{ei}].children")
+                _walk(pool.get("entries"), f"{rel}.pools[{pi}].entries")
+
+    # 3. Animated `.png.mcmeta` frame dimensions (`sprites.rs:1106`)
+    tex_dir = mod_dir / "assets" / ns / "textures"
+    if tex_dir.is_dir():
+        for mc in sorted(tex_dir.rglob("*.png.mcmeta")):
+            png = mc.with_suffix("")
+            if not png.exists():
+                continue
+            checked += 1
+            rel = mc.relative_to(mod_dir).as_posix()
+            try:
+                raw = png.read_bytes()
+                if raw[:8] != b"\x89PNG\r\n\x1a\n":
+                    continue
+                w, h = _struct.unpack(">II", raw[16:24])
+                meta = json.loads(mc.read_text("utf-8-sig"))
+            except Exception as exc:
+                issues.append(f"{rel}: invalid PNG/mcmeta ({exc})")
+                continue
+            anim = meta.get("animation")
+            if not isinstance(anim, dict):
+                continue
+            fw = anim.get("width")
+            fh = anim.get("height")
+            if fw and fh:
+                pass
+            elif fw:
+                fh = h
+            elif fh:
+                fw = w
+            else:
+                fw = min(w, h)
+                fh = min(w, h)
+            if fw <= 0 or fh <= 0 or (w % fw != 0) or (h % fh != 0):
+                issues.append(f"{rel}: invalid animation frame size {fw}x{fh} for PNG {w}x{h}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
 def audit_alexsmobs_pack1_and_items_parity(ns: str) -> dict:

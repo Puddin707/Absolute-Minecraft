@@ -40,21 +40,24 @@
             {
               "type": "minecraft:item",
               "name": "alexscaves:pewen_sapling",
-              "condition": [
-                {
-                  "type": "minecraft:survives_explosion"
-                },
-                {
-                  "chances": [
-                    0.05,
-                    0.0625,
-                    0.083333336,
-                    0.1
-                  ],
-                  "enchantment": "minecraft:fortune",
-                  "type": "minecraft:table_bonus"
-                }
-              ]
+              "condition": {
+                "type": "minecraft:all_of",
+                "terms": [
+                  {
+                    "type": "minecraft:survives_explosion"
+                  },
+                  {
+                    "chances": [
+                      0.05,
+                      0.0625,
+                      0.083333336,
+                      0.1
+                    ],
+                    "enchantment": "minecraft:fortune",
+                    "type": "minecraft:table_bonus"
+                  }
+                ]
+              }
             }
           ]
         }

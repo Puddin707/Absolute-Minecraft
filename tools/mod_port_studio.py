@@ -6937,6 +6937,22 @@ def scan_mod_paths(
                                 detail="; ".join(am59_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp `.local/alexsmobs-java/src/main/java`.",
                             ))
+                    if hasattr(_ari2, "audit_world_entry_datapacks_and_mcmeta"):
+                        dp60 = _ari2.audit_world_entry_datapacks_and_mcmeta(ns)
+                        dp60_iss = dp60.get("issues") or []
+                        if dp60.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id="runtime:world_entry_datapacks",
+                                category="runtime",
+                                status="fail" if dp60_iss else "pass",
+                                title=(f"[World Entry] Datapack 26.3 (Advancement/Loot/Predicate) & .mcmeta ({dp60.get('checked', 0)} files) hợp lệ"
+                                       if not dp60_iss else
+                                       f"[World Entry] {len(dp60_iss)} lỗi datapack 26.3 / .mcmeta (GÂY CRASH KHI TẠO/VÀO MAP)!"),
+                                java_val="PackStack::validate() + sprites.rs frame_size hợp lệ 100%",
+                                rust_val="0 lỗi crash" if not dp60_iss else f"Lỗi {len(dp60_iss)} mục",
+                                detail="; ".join(dp60_iss[:10]),
+                                suggestion="Bọc entity predicate trong `minecraft:entity_properties`, bọc list condition trong `minecraft:all_of`, và khai báo `width`/`height` đúng trong `.png.mcmeta`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9081,6 +9097,18 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(am78["ok"]),
             "expected": "alexsmobs ok=True (4 checks)",
             "detail": f"alexsmobs:{am78['ok']}({am78['checked']}) issues={am78['issues'][:2]}",
+        })
+
+        # Case 79: Wave 60 World-Entry Datapack 26.3 Codec & .png.mcmeta Frame Dimensions
+        dp79_res = {ns: _ari55.audit_world_entry_datapacks_and_mcmeta(ns) for ns in ("alexscaves", "alexsmobs", "artifacts", "dawnera", "ec_ad", "fieldguide", "relics", "waystones")}
+        dp79_ok = all(r["ok"] for r in dp79_res.values())
+        dp79_tot = sum(r["checked"] for r in dp79_res.values())
+        dp79_bad = [f"{k}:{r['issues'][:1]}" for k, r in dp79_res.items() if not r["ok"]]
+        cases.append({
+            "name": "79. [Wave 60] Audit World-Entry Datapack 26.3 Predicates (PackStack::validate) & .png.mcmeta Frames",
+            "ok": bool(dp79_ok and dp79_tot >= 400),
+            "expected": "0 predicate/parent/mcmeta errors across all mods (>=400 files checked)",
+            "detail": f"checked={dp79_tot} bad={dp79_bad[:3]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])
