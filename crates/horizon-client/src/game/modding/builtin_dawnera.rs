@@ -593,7 +593,7 @@ impl Game<'_> {
                 if gt_fx % 20 == 0 && !self.creative {
                     let hp = self.player.as_ref().map_or(0.0, |p| p.health.health());
                     if hp <= 1.0 {
-                        self.mob_hits_player(1.0, at, "dawnera:blood_lust");
+                        self.mob_hits_player(1.0, at, "dawnera:bleeding");
                     } else if let Some(p) = self.player.as_mut() {
                         let _ = p.set_health((hp - 0.25).max(0.5), false);
                     }

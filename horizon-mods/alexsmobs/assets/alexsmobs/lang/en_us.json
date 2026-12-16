@@ -564,6 +564,8 @@
   "block.minecraft.banner.alexsmobs.new_mexico.silver": "Silver Sun Symbol",
   "block.minecraft.banner.alexsmobs.new_mexico.white": "White Sun Symbol",
   "block.minecraft.banner.alexsmobs.new_mexico.yellow": "Yellow Sun Symbol",
+  "death.attack.farseer": "%s was turned to static",
+  "death.attack.farseer.player": "%s was turned to static by %s",
   "death.attack.farseer_0": "%s was turned to static",
   "death.attack.farseer_0.player": "%s was turned to static by %s",
   "death.attack.farseer_1": "%s had the channels changed on them",

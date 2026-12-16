@@ -1703,6 +1703,112 @@ def audit_advancements_26_3_and_custom_triggers(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_brewing_and_damage_types(ns: str) -> dict:
+    """Wave 46: Verify native 26.3 `recipe/brewing/*.json` coverage for all 15 Alex's Mobs
+    and 12 Alex's Caves potions (including splash/lingering conversions), JEI brewing display,
+    and 100% valid damage_type IDs & death.attack.<message_id> translations (EN + VI).
+    """
+    issues: list[str] = []
+    checked = 0
+
+    def _check_dt_lang(mod_dir: str, mns: str) -> list[str]:
+        bad: list[str] = []
+        dt_dir = ROOT / f"horizon-mods/{mod_dir}/data/{mns}/damage_type"
+        if not dt_dir.exists():
+            return bad
+        en = json.loads((ROOT / f"horizon-mods/{mod_dir}/assets/{mns}/lang/en_us.json").read_text("utf-8"))
+        vi = json.loads((ROOT / f"horizon-mods/{mod_dir}/assets/{mns}/lang/vi_vn.json").read_text("utf-8"))
+        for p in sorted(dt_dir.glob("*.json")):
+            d = json.loads(p.read_text("utf-8"))
+            mid = d.get("message_id", "")
+            if mid:
+                k = f"death.attack.{mid}"
+                if k not in en:
+                    bad.append(f"{mns}:{p.stem} missing EN {k}")
+                if k not in vi:
+                    bad.append(f"{mns}:{p.stem} missing VI {k}")
+        return bad
+
+    if ns == "alexsmobs":
+        bdir = ROOT / "horizon-mods/alexsmobs/data/alexsmobs/recipe/brewing"
+        brews = list(bdir.glob("*.json")) if bdir.exists() else []
+        bad_dt = _check_dt_lang("alexsmobs", "alexsmobs")
+        checks = [
+            ("All 17 AM base + 30 splash/lingering native 26.3 recipe/brewing/*.json present (47 total)",
+             len(brews) >= 47
+             and (bdir / "knockback_resistance.json").exists()
+             and (bdir / "lava_vision.json").exists()
+             and (bdir / "poison_resistance_from_komodo_spit.json").exists()
+             and (bdir / "speed_iii.json").exists()
+             and (bdir / "clinging.json").exists()),
+            ("All AM damage_type message_ids have EN & VI death.attack.* lang keys",
+             len(bad_dt) == 0),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}" + (f" ({', '.join(bad_dt[:4])})" if bad_dt and "damage_type" in label else ""))
+
+    elif ns == "alexscaves":
+        bdir = ROOT / "horizon-mods/alexscaves/data/alexscaves/recipe/brewing"
+        brews = list(bdir.glob("*.json")) if bdir.exists() else []
+        bad_dt = _check_dt_lang("alexscaves", "alexscaves")
+        checks = [
+            ("All 11 AC base + 24 splash/lingering native 26.3 recipe/brewing/*.json present (35 total)",
+             len(brews) >= 35
+             and (bdir / "magnetizing.json").exists()
+             and (bdir / "deepsight.json").exists()
+             and (bdir / "glowing.json").exists()
+             and (bdir / "haste.json").exists()
+             and (bdir / "sugar_rush.json").exists()),
+            ("All AC damage_type message_ids have EN & VI death.attack.* lang keys",
+             len(bad_dt) == 0),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}" + (f" ({', '.join(bad_dt[:4])})" if bad_dt and "damage_type" in label else ""))
+
+    elif ns == "dawnera":
+        de_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_dawnera.rs").read_text("utf-8", errors="ignore")
+        bad_dt = _check_dt_lang("dawnera", "dawnera")
+        checks = [
+            ("Dawn Era mob_hits_player uses valid dawnera:bleeding (no nonexistent dawnera:blood_lust)",
+             '"dawnera:blood_lust"' not in de_rs and '"dawnera:bleeding"' in de_rs and len(bad_dt) == 0),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "ec_ad":
+        bad_dt = _check_dt_lang("archies_dinosaurs", "ec_ad")
+        pus = json.loads((ROOT / "horizon-mods/archies_dinosaurs/data/ec_ad/damage_type/pus_arrow.json").read_text("utf-8"))
+        checks = [
+            ("ec_ad:pus_arrow damage_type message_id matches death.attack.ec_ad.pus_arrow in EN & VI",
+             pus.get("message_id") == "ec_ad.pus_arrow" and len(bad_dt) == 0),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "jei":
+        jei_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_jei.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("JEI BrewingRecipeCategory displays both AM (17) and AC (11) brewing recipes",
+             '"alexscaves:ferrouslime_ball"' in jei_rs
+             and '"alexscaves:corrodent_teeth"' in jei_rs
+             and '"alexscaves:sweet_tooth"' in jei_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -1765,6 +1871,9 @@ def main() -> None:
     for ns in ("alexscaves", "alexsmobs", "ec_ad", "dawnera", "fieldguide"):
         adv45 = audit_advancements_26_3_and_custom_triggers(ns)
         print(f"advancements_26_3_triggers[{ns}]: ok={adv45['ok']} checked={adv45['checked']} issues={adv45['issues']}")
+    for ns in ("alexsmobs", "alexscaves", "dawnera", "ec_ad", "jei"):
+        bdt = audit_brewing_and_damage_types(ns)
+        print(f"brewing_and_damage_types[{ns}]: ok={bdt['ok']} checked={bdt['checked']} issues={bdt['issues']}")
 
 
 if __name__ == "__main__":

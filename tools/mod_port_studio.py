@@ -6705,6 +6705,22 @@ def scan_mod_paths(
                                 detail="; ".join(adv45_iss[:10]),
                                 suggestion="Đổi `location.biome`/`structure` sang `biomes`/`structures` và gọi `trigger_mod_advancement` / `trigger_mod_advancement_with`.",
                             ))
+                    if ns in ("alexsmobs", "alexscaves", "dawnera", "ec_ad", "jei") and hasattr(_ari2, "audit_brewing_and_damage_types"):
+                        bdt = _ari2.audit_brewing_and_damage_types(ns)
+                        bdt_iss = bdt.get("issues") or []
+                        if bdt.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:brewing_and_damage_types:{ns}",
+                                category="logic",
+                                status="fail" if bdt_iss else "pass",
+                                title=(f"[1:1 Java] Công thức Pha thuốc Brewing Stand 26.3 & DamageType/DeathMessage ({bdt.get('checked', 0)}/{bdt.get('checked', 0)}) chuẩn Java"
+                                       if not bdt_iss else
+                                       f"[1:1 Java] Lệch {len(bdt_iss)} công thức pha thuốc / damage_type `{ns}` so với Java!"),
+                                java_val=f"Native 26.3 recipe/brewing/*.json, JEI brewing & valid EN/VI death.attack.* ({ns})",
+                                rust_val="Khớp 100%" if not bdt_iss else f"Lỗi {len(bdt_iss)} mục",
+                                detail="; ".join(bdt_iss[:10]),
+                                suggestion="Kiểm tra `data/<ns>/recipe/brewing/*.json`, `damage_type/*.json`, `death.attack.*` trong `lang/*.json` và `builtin_jei.rs`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8708,6 +8724,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_64,
             "expected": "alexscaves, alexsmobs, ec_ad, dawnera, fieldguide all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in adv64.items()),
+        })
+
+        # Case 65: Wave 46 Native 26.3 Brewing Stand Recipes (82 AM+AC), JEI AC Brewing & DamageType/DeathMessage EN+VI
+        bdt65 = {ns: _ari55.audit_brewing_and_damage_types(ns) for ns in ("alexsmobs", "alexscaves", "dawnera", "ec_ad", "jei")}
+        ok_65 = all(r["ok"] and r["checked"] >= 1 for r in bdt65.values())
+        cases.append({
+            "name": "65. [Wave 46] Audit Công thức Pha thuốc Brewing Stand 26.3 (82 AM+AC) & DamageType/DeathMessage chuẩn Java",
+            "ok": ok_65,
+            "expected": "alexsmobs, alexscaves, dawnera, ec_ad, jei all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in bdt65.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

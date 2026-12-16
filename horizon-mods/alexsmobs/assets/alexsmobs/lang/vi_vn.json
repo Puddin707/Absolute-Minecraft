@@ -564,6 +564,8 @@
   "block.minecraft.banner.alexsmobs.new_mexico.silver": "Biểu Tượng Mặt Trời Bạc",
   "block.minecraft.banner.alexsmobs.new_mexico.white": "Biểu Tượng Mặt Trời Trắng",
   "block.minecraft.banner.alexsmobs.new_mexico.yellow": "Biểu Tượng Mặt Trời Vàng",
+  "death.attack.farseer": "%s đã trở thành tĩnh điện",
+  "death.attack.farseer.player": "%s đã trở thành tĩnh điện bởi %s",
   "death.attack.farseer_0": "%s đã trở thành tĩnh điện",
   "death.attack.farseer_0.player": "%s đã trở thành tĩnh điện bởi %s",
   "death.attack.farseer_1": "%s đã bị đổi kênh",

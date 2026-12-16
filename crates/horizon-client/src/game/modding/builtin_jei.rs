@@ -1383,12 +1383,14 @@ fn anvil_repair_material(item_id: &str) -> Option<&'static str> {
     }
 }
 
-/// Exact 1:1 Alex's Mobs 17 brewing stand recipes from `AMEffectRegistry.init()`.
+/// Exact 1:1 Alex's Mobs (17, `AMEffectRegistry.init()`) & Alex's Caves (11, `ACEffectRegistry.setup()`)
+/// custom brewing stand recipes.
 fn alexsmobs_brewing_recipes_for_item(
     item_id: &str,
     is_uses: bool,
 ) -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     let all = [
+        // Alex's Mobs (17 recipes)
         ("minecraft:potion", "alexsmobs:bear_fur", "minecraft:potion", "effect.alexsmobs.knockback_resistance"),
         ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexsmobs.knockback_resistance"),
         ("minecraft:potion", "minecraft:glowstone_dust", "minecraft:potion", "effect.alexsmobs.knockback_resistance"),
@@ -1406,13 +1408,28 @@ fn alexsmobs_brewing_recipes_for_item(
         ("minecraft:potion", "minecraft:glowstone_dust", "minecraft:potion", "effect.alexsmobs.soulsteal"),
         ("minecraft:potion", "alexsmobs:dropbear_claw", "minecraft:potion", "effect.alexsmobs.clinging"),
         ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexsmobs.clinging"),
+        // Alex's Caves (11 recipes from `ACEffectRegistry.setup()`)
+        ("minecraft:potion", "alexscaves:ferrouslime_ball", "minecraft:potion", "effect.alexscaves.magnetizing"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexscaves.magnetizing"),
+        ("minecraft:potion", "alexscaves:lanternfish", "minecraft:potion", "effect.alexscaves.deepsight"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexscaves.deepsight"),
+        ("minecraft:potion", "alexscaves:bioluminesscence", "minecraft:potion", "effect.minecraft.glowing"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.minecraft.glowing"),
+        ("minecraft:potion", "alexscaves:corrodent_teeth", "minecraft:potion", "effect.minecraft.haste"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.minecraft.haste"),
+        ("minecraft:potion", "minecraft:glowstone_dust", "minecraft:potion", "effect.minecraft.haste"),
+        ("minecraft:potion", "alexscaves:sweet_tooth", "minecraft:potion", "effect.alexscaves.sugar_rush"),
+        ("minecraft:potion", "minecraft:redstone", "minecraft:potion", "effect.alexscaves.sugar_rush"),
     ];
     all.into_iter()
         .filter(|&(base, reagent, out, _)| {
             if is_uses {
                 item_id == base || item_id == reagent
             } else {
-                item_id == out && (out != "minecraft:potion" || reagent.starts_with("alexsmobs:"))
+                item_id == out
+                    && (out != "minecraft:potion"
+                        || reagent.starts_with("alexsmobs:")
+                        || reagent.starts_with("alexscaves:"))
             }
         })
         .collect()
