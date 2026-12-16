@@ -350,6 +350,47 @@ KNOWN_MODS: dict[str, dict[str, Any]] = {
             "crates/horizon-client/src/game/modding/builtin_ench_desc.rs",
         ],
     },
+    "grassiergrass": {
+        "display_name": "Grassier Grass",
+        "namespaces": ["grassiergrass"],
+        "horizon_mod_dir": "horizon-mods/grassiergrass",
+        "java_path": ".local/grassier-grass-java/extracted",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_grassier_grass.rs",
+            "crates/horizon-client-render/src/gfx/grass_blades.rs",
+            "crates/horizon-client-render/src/gfx/grass_blades.wgsl",
+        ],
+    },
+    "vista": {
+        "display_name": "Vista",
+        "namespaces": ["vista"],
+        "horizon_mod_dir": "horizon-mods/vista",
+        "java_path": ".local/vista-java/src_repo/cameramod-master",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_vista.rs",
+        ],
+    },
+    "vista_advanced_player": {
+        "display_name": "Vista: Advanced Player",
+        "namespaces": ["vista_advanced_player"],
+        "horizon_mod_dir": "horizon-mods/vista_advanced_player",
+        "java_path": ".local/vista-advanced-player-java/extracted",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_vista.rs",
+            "crates/horizon-client/src/game/modding/builtin_vista_advanced_player.rs",
+        ],
+    },
+    "iceandfire": {
+        "display_name": "Ice and Fire (Fabric)",
+        "namespaces": ["iceandfire"],
+        "horizon_mod_dir": "horizon-mods/iceandfire",
+        "java_path": ".local/ice-and-fire-java/src_repo/IceAndFire-Fabric-master",
+        "rust_files": [
+            "crates/horizon-client/src/game/modding/builtin_ice_and_fire.rs",
+            "crates/horizon-client/src/mobs/citadel/iceandfire_models.rs",
+            "crates/horizon-client/src/mobs/citadel/iceandfire_ai.rs",
+        ],
+    },
 }
 
 # Vanilla block template defaults (hardness, explosion_resistance, light, requires_tool)
@@ -667,6 +708,9 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
             "geckolib_models": {},
             "geckolib_animations": {},
             "geckolib_used_clips": {},
+            "tabula_models": {},
+            "core_shaders": {},
+            "gif_media": {},
             "citadel_animations": {},
             "citadel_timings": {},
             "client_render_rules": {},
@@ -681,11 +725,14 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
             res_roots.append(work_root)
         for sub in (
             "src/main/resources",
+            "src/generated/resources",
             "common/src/main/resources",
             "common/src/generated/resources",
             "Common/src/main/resources",
             "fabric/src/main/resources",
+            "fabric/src/generated/resources",
             "neoforge/src/main/resources",
+            "neoforge/src/generated/resources",
         ):
             cand = work_root / sub
             if cand.is_dir():
@@ -880,6 +927,31 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                                     "file": af.relative_to(ad).as_posix(),
                                     "animations": clips,
                                 }
+                    # v5 (Wave 65): Tabula `.tbl` 3D entity models (e.g. Ice and Fire 192 dragon/mob models)
+                    tmdir = ad / "models" / "tabula"
+                    if tmdir.is_dir():
+                        for tblf in sorted(tmdir.rglob("*.tbl")):
+                            parsed_tbl = _parse_tabula_tbl_bytes(tblf.read_bytes())
+                            if parsed_tbl is not None:
+                                rel_tbl = tblf.relative_to(tmdir).with_suffix("").as_posix()
+                                parsed_tbl["file"] = tblf.relative_to(ad).as_posix()
+                                blueprint["tabula_models"][f"{ns}:{rel_tbl}"] = parsed_tbl
+                    # v5 (Wave 65): Core/Post GLSL shaders (`shaders/core/*.{vsh,fsh,json}`, `shaders/post/*.json`)
+                    sdir = ad / "shaders"
+                    if sdir.is_dir():
+                        for sf in sorted(sdir.rglob("*")):
+                            if sf.is_file() and sf.suffix.lower() in (".vsh", ".fsh", ".glsl", ".json", ".wgsl"):
+                                rel_s = sf.relative_to(sdir).as_posix()
+                                blueprint["core_shaders"][f"{ns}:{rel_s}"] = {
+                                    "file": sf.relative_to(ad).as_posix(),
+                                    "kind": sf.suffix.lower().lstrip("."),
+                                    "bytes": sf.stat().st_size,
+                                }
+                    # v5 (Wave 65): Animated `.gif` media assets (e.g. Vista TV channels)
+                    for gf in sorted(ad.rglob("*.gif")):
+                        if gf.is_file():
+                            rel_g = gf.relative_to(ad).as_posix()
+                            blueprint["gif_media"][f"{ns}:{rel_g}"] = gf.stat().st_size
             # Mixin configs
             for mf in rr.glob("*mixin*.json"):
                 try:
@@ -1040,6 +1112,8 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
             engines.append("citadel")
         if blueprint["geckolib_models"] or blueprint["geckolib_animations"] or blueprint["geckolib_used_clips"] or any(r.get("engine") == "geckolib" for r in blueprint["client_render_rules"].values()):
             engines.append("geckolib")
+        if blueprint["tabula_models"]:
+            engines.append("tabula")
         blueprint["anim_engines"] = engines
         blueprint["pillars"] = studio_pillars.extract_universal_pillars(work_root, blueprint["namespaces"], blueprint)
 
@@ -1047,6 +1121,54 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
     finally:
         if tmp_dir is not None:
             tmp_dir.cleanup()
+
+
+def _parse_tabula_tbl_bytes(data: bytes) -> dict[str, Any] | None:
+    """Parse Tabula `.tbl` ZIP archive (`model.json`): modelName, textureWidth/Height, cube count & bone names."""
+    import io as _io
+    try:
+        with zipfile.ZipFile(_io.BytesIO(data), "r") as zf:
+            if "model.json" not in zf.namelist():
+                return None
+            doc = json.loads(zf.read("model.json").decode("utf-8", errors="replace"))
+        if not isinstance(doc, dict):
+            return None
+        bones: list[str] = []
+        cube_count = 0
+
+        def _walk_cubes(items: Any) -> None:
+            nonlocal cube_count
+            if not isinstance(items, list):
+                return
+            for c in items:
+                if not isinstance(c, dict):
+                    continue
+                cube_count += 1
+                nm = c.get("name")
+                if isinstance(nm, str) and nm:
+                    bones.append(nm)
+                _walk_cubes(c.get("children"))
+
+        def _walk_groups(groups: Any) -> None:
+            if not isinstance(groups, list):
+                return
+            for g in groups:
+                if not isinstance(g, dict):
+                    continue
+                _walk_cubes(g.get("cubes"))
+                _walk_groups(g.get("cubeGroups"))
+
+        _walk_cubes(doc.get("cubes"))
+        _walk_groups(doc.get("cubeGroups"))
+        return {
+            "model_name": str(doc.get("modelName") or ""),
+            "tex_w": int(doc.get("textureWidth") or 64),
+            "tex_h": int(doc.get("textureHeight") or 32),
+            "cube_count": cube_count,
+            "bones": sorted(set(bones)),
+        }
+    except Exception:
+        return None
 
 
 def _parse_astemirmodel_bytes(data: bytes) -> dict[str, Any] | None:
@@ -9193,6 +9315,24 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(ct82_ok and ct82_tot >= 1000),
             "expected": "0 creative tab/book defects across all 9 content-bearing mods (>=1000 checks)",
             "detail": f"checked={ct82_tot} bad={ct82_bad[:3]}",
+        })
+
+        # Case 83: Wave 65 Universal Tabula (.tbl), Core GLSL Shader, & GIF Media Blueprint Extraction (Grassier Grass, Vista, Vista Advanced Player, Ice and Fire)
+        gg_bp = extract_java_blueprint(REPO_ROOT / ".local/grassier-grass-java/extracted", ["grassiergrass"], None) if (REPO_ROOT / ".local/grassier-grass-java/extracted").is_dir() else None
+        vi_bp = extract_java_blueprint(REPO_ROOT / ".local/vista-java/src_repo/cameramod-master", ["vista"], None) if (REPO_ROOT / ".local/vista-java/src_repo/cameramod-master").is_dir() else None
+        iaf_tbl_sample = REPO_ROOT / ".local/ice-and-fire-java/src_repo/IceAndFire-Fabric-master/src/main/resources/assets/iceandfire/models/tabula/firedragon/firedragon_ground.tbl"
+        iaf_tbl_parsed = _parse_tabula_tbl_bytes(iaf_tbl_sample.read_bytes()) if iaf_tbl_sample.is_file() else None
+        ok83 = (
+            (gg_bp is None or len(gg_bp.get("core_shaders") or {}) >= 4)
+            and (vi_bp is None or (len(vi_bp.get("core_shaders") or {}) >= 15 and len(vi_bp.get("gif_media") or {}) >= 5))
+            and (not iaf_tbl_sample.is_file() or (iaf_tbl_parsed is not None and iaf_tbl_parsed.get("cube_count", 0) >= 20))
+            and all(m in KNOWN_MODS for m in ("grassiergrass", "vista", "vista_advanced_player", "iceandfire"))
+        )
+        cases.append({
+            "name": "83. [Wave 65] Tabula (.tbl), Core GLSL Shader, GIF Media Scanners & 4 Newly Linked Mods",
+            "ok": bool(ok83),
+            "expected": "Grassier Grass shaders>=4, Vista shaders>=15 + gifs>=5, Ice and Fire .tbl parser>=20 cubes, all 4 in KNOWN_MODS",
+            "detail": f"gg_sh={len(gg_bp.get('core_shaders') or {}) if gg_bp else None} vi_sh={len(vi_bp.get('core_shaders') or {}) if vi_bp else None} vi_gif={len(vi_bp.get('gif_media') or {}) if vi_bp else None} tbl_cubes={iaf_tbl_parsed.get('cube_count') if iaf_tbl_parsed else None}",
         })
 
     passed = sum(1 for c in cases if c["ok"])
