@@ -451,6 +451,12 @@ impl Post {
             .map(|t| &t.depth)
     }
 
+    /// Underlying `COPY_SRC` colour texture of the scaled world target (used by `vfx_post` on
+    /// surfaces like OpenGL / GLES whose swapchain lacks `COPY_SRC`).
+    pub(super) fn color_texture(&self) -> Option<&wgpu::Texture> {
+        self.target.as_ref().map(|t| t.color.texture())
+    }
+
     /// The next TAA frame's input size, even before its first jitter or resize.
     pub(super) fn taa_render_size(&self, window: [u32; 2]) -> [u32; 2] {
         self.sizes_with_upscale(window, self.taa_upscale()).0

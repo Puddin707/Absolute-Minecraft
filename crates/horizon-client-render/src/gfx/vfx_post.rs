@@ -393,7 +393,8 @@ impl VfxPost {
         shockwaves: &[Shockwave],
         screen_fx: ScreenPostEffect,
         size: [u32; 2],
-        target_format: wgpu::TextureFormat,
+        shockwave_size: [u32; 2],
+        shockwave_format: wgpu::TextureFormat,
     ) {
         self.scratch.clear();
         for src in [entities, additive] {
@@ -460,16 +461,16 @@ impl VfxPost {
         } else if !self
             .shockwave_target
             .as_ref()
-            .is_some_and(|t| t.size == size && t.format == target_format)
-            && self.shockwave_no_room != Some(size)
+            .is_some_and(|t| t.size == shockwave_size && t.format == shockwave_format)
+            && self.shockwave_no_room != Some(shockwave_size)
         {
             self.shockwave_target = None;
             self.shockwave_target = super::frame_targets::made(
                 device,
                 super::frame_targets::Kind::Outline,
-                || self.make_shockwave_target(device, size, target_format),
+                || self.make_shockwave_target(device, shockwave_size, shockwave_format),
             );
-            self.shockwave_no_room = self.shockwave_target.is_none().then_some(size);
+            self.shockwave_no_room = self.shockwave_target.is_none().then_some(shockwave_size);
         }
     }
 
@@ -556,8 +557,8 @@ impl VfxPost {
         }
     }
 
-    /// Runs world-space `BloomPass` and 3D `Shockwave` distortion BEFORE the hand pass clears
-    /// world depth and BEFORE `Hdr::tonemap`.
+    /// Runs world-space `BloomPass` and (unless already executed on an offscreen `world_post`
+    /// target) 3D `Shockwave` distortion BEFORE the hand pass clears world depth and BEFORE `Hdr::tonemap`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_world(
         &self,
@@ -574,6 +575,7 @@ impl VfxPost {
         shockwaves: &[Shockwave],
         screen_fx: ScreenPostEffect,
         size: [u32; 2],
+        run_shockwave: bool,
     ) {
         // 1. World emissive BloomPass (Sculksaur, Obsidiceratops, DinoEgg, 3P ScorchingHorn).
         if self.world_bloom_quads > 0
@@ -592,11 +594,46 @@ impl VfxPost {
         }
 
         // 2. 3D world-space Shockwave distortion + HDR ScreenPostEffect (`ACInternalShaders` / `ClientProxy`).
+        if run_shockwave {
+            self.draw_shockwave(
+                device,
+                uploads,
+                encoder,
+                target_texture,
+                view_target,
+                depth,
+                camera,
+                world_view_proj,
+                shockwaves,
+                screen_fx,
+                size,
+            );
+        }
+    }
+
+    /// Runs the 3D depth-reconstructed Shockwave distortion + HDR ScreenPostEffect pass on a
+    /// `COPY_SRC` world target (`world_post` on OpenGL/GLES swapchains, or the main target directly).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_shockwave(
+        &self,
+        device: &wgpu::Device,
+        uploads: &mut super::upload::Uploads,
+        encoder: &mut wgpu::CommandEncoder,
+        target_texture: &wgpu::Texture,
+        view_target: &wgpu::TextureView,
+        depth: Option<&wgpu::TextureView>,
+        camera: DVec3,
+        world_view_proj: Mat4,
+        shockwaves: &[Shockwave],
+        screen_fx: ScreenPostEffect,
+        size: [u32; 2],
+    ) {
         if (!shockwaves.is_empty() || screen_fx.is_active())
             && target_texture
                 .usage()
                 .contains(wgpu::TextureUsages::COPY_SRC)
             && let Some(copy) = &self.shockwave_target
+            && copy.size == size
         {
             let mut origins_radius = [[0.0f32; 4]; MAX_SHOCKWAVES];
             let mut params = [[0.0f32; 4]; MAX_SHOCKWAVES];

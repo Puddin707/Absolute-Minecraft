@@ -44,6 +44,7 @@ pub(crate) struct FieldGuideBookUi {
     pub selected_entry: Option<String>,
     pub filter_mod_only: bool,
     pub variant_idx: usize,
+    pub page: usize,
 }
 
 impl Default for FieldGuideBookUi {
@@ -53,7 +54,24 @@ impl Default for FieldGuideBookUi {
             selected_entry: None,
             filter_mod_only: false,
             variant_idx: 0,
+            page: 0,
         }
+    }
+}
+
+/// Exact Java `ServerConfig.java` scanning & XP defaults (`scanSpeed = 1.0s = 20 ticks`,
+/// `spyglassScanDistance = 64.0`, `lensScanDistance = 6.0` / discovery `24.0`,
+/// `fieldGuideScanDistance = 4.0`, `defaultCategoryXpAmounts`).
+const FIELD_GUIDE_SCAN_TICKS: u32 = 20;
+const FIELD_GUIDE_ENTRIES_PER_PAGE: usize = 8;
+
+fn field_guide_category_xp(category: &str) -> i32 {
+    match category {
+        "fieldguide:bosses" => 50,
+        "fieldguide:monsters" => 7,
+        "fieldguide:animals" => 5,
+        "fieldguide:plants" => 2,
+        _ => 5,
     }
 }
 
@@ -288,16 +306,33 @@ impl Game<'_> {
         if self.field_guide.scan_key_ticks > 0 {
             self.field_guide.scan_key_ticks -= 1;
         }
-        let holding_scanner = self.field_guide.scan_key_ticks > 0
-            || self.held().is_some_and(|s| {
-                matches!(&*s.item, "fieldguide:field_guide" | "fieldguide:lens" | "minecraft:spyglass")
-            });
-        if !holding_scanner || self.screen != crate::game::Screen::Playing {
+        // Exact Java `FieldGuideScanManager.getScanDistance`: Spyglass (64m), Lens held/offhand/worn
+        // in Curios (`wearsLens`, 24m discovery / 6m scan -> 16m practical scan), Field Guide held,
+        // or active scan key (`key.fieldguide.scan`).
+        let main_item = self.held().map(|s| &*s.item).unwrap_or("");
+        let off_item = self.offhand.as_ref().map(|s| &*s.item).unwrap_or("");
+        let wears_lens = self
+            .curios
+            .slots
+            .iter()
+            .flatten()
+            .any(|s| &*s.item == "fieldguide:lens")
+            || off_item == "fieldguide:lens";
+        let scan_dist: f64 = if main_item == "minecraft:spyglass" || off_item == "minecraft:spyglass" {
+            64.0
+        } else if main_item == "fieldguide:lens" || wears_lens || self.field_guide.scan_key_ticks > 0 {
+            24.0
+        } else if main_item == "fieldguide:field_guide" || off_item == "fieldguide:field_guide" {
+            16.0
+        } else {
+            0.0
+        };
+        if scan_dist <= 0.0 || self.screen != crate::game::Screen::Playing {
             self.field_guide.scanning_target = None;
             self.field_guide.scan_ticks = 0;
             return;
         }
-        // Raycast aimed mob (up to 24 blocks) first, then aimed non-air block (up to 16 blocks).
+        // Raycast aimed mob (up to `scan_dist`) first, then aimed non-air block (up to `scan_dist.min(24.0)`).
         let Some(eye) = self.eye_position() else {
             return;
         };
@@ -309,7 +344,7 @@ impl Game<'_> {
             f64::from(yaw_r.cos() * pitch_r.cos()),
         ];
         let mut aimed: Option<String> = None;
-        let mut best_mob_d = 24.0_f64;
+        let mut best_mob_d = scan_dist;
         for m in &self.mobs {
             if !m.alive() || m.removed {
                 continue;
@@ -324,7 +359,8 @@ impl Game<'_> {
             let px = cx - dir[0] * proj;
             let py = cy - dir[1] * proj;
             let pz = cz - dir[2] * proj;
-            let r = (m.kind.width.max(m.kind.height) * 0.65).max(0.7);
+            // `ServerConfig.minScanHitboxSize = 1.0`
+            let r = (m.kind.width.max(m.kind.height) * 0.65).max(1.0);
             if px * px + py * py + pz * pz <= r * r {
                 best_mob_d = proj;
                 aimed = Some(m.kind.id.clone());
@@ -332,7 +368,8 @@ impl Game<'_> {
         }
         if aimed.is_none() {
             let facts = self.res.facts();
-            for step in 1..=32 {
+            let block_steps = ((scan_dist.min(24.0) * 2.0) as i32).max(16);
+            for step in 1..=block_steps {
                 let d = f64::from(step) * 0.5;
                 let bx = (eye[0] + dir[0] * d).floor() as i32;
                 let by = (eye[1] + dir[1] * d).floor() as i32;
@@ -364,7 +401,7 @@ impl Game<'_> {
             return;
         }
         self.field_guide.scan_ticks = self.field_guide.scan_ticks.saturating_add(1);
-        if self.field_guide.scan_ticks >= 30 {
+        if self.field_guide.scan_ticks >= FIELD_GUIDE_SCAN_TICKS {
             if let Some(done) = self.field_guide.scanning_target.take() {
                 self.apply_field_guide_action(FieldGuideAction::ScanUnlockPacket {
                     entry_id: done,
@@ -382,7 +419,8 @@ impl Game<'_> {
                     let now_secs = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| d.as_secs());
-                    let is_boss = classify_field_guide_entry(&entry_id) == "fieldguide:bosses";
+                    let cat = classify_field_guide_entry(&entry_id);
+                    let is_boss = cat == "fieldguide:bosses";
                     self.field_guide.records.entry(entry_id.clone()).or_insert_with(|| {
                         FieldGuideEntryRecord {
                             entry_name: field_guide_localized_name(&entry_id),
@@ -401,7 +439,7 @@ impl Game<'_> {
                         }
                     });
                     self.save_field_guide_journal();
-                    self.give_experience_points(if is_boss { 25 } else { 5 });
+                    self.give_experience_points(field_guide_category_xp(cat));
                     let label = field_guide_localized_name(&entry_id);
                     self.send_overlay_message(horizon_client::text::Text::literal(format!("+ {label}")));
                     self.emit_sound("minecraft:ui.toast.challenge_complete", at, 0.6, 1.15);
@@ -414,6 +452,7 @@ impl Game<'_> {
                     selected_entry: None,
                     filter_mod_only: false,
                     variant_idx: 0,
+                    page: 0,
                 });
                 if self.screen == crate::game::Screen::Playing {
                     self.set_screen(crate::game::Screen::Inventory);
@@ -434,6 +473,7 @@ impl Game<'_> {
                 if let Some(ui_state) = self.field_guide.book_ui.as_mut() {
                     ui_state.selected_category = category.to_owned();
                     ui_state.selected_entry = None;
+                    ui_state.page = 0;
                 }
                 let to_mark: Vec<String> = self
                     .field_guide
@@ -500,6 +540,13 @@ impl Game<'_> {
             let at = self.eye_position().unwrap_or([0.0, 0.0, 0.0]);
             self.apply_field_guide_action(FieldGuideAction::ScanUnlockPacket { entry_id: eid, at });
         }
+    }
+
+    /// Opens the Field Guide journal via `key.fieldguide.open` (`B`, Java `FieldGuideClient.OPEN_GUIDE_KEY`).
+    pub(crate) fn open_field_guide_keybind(&mut self) {
+        self.apply_field_guide_action(FieldGuideAction::OpenGuidePacket {
+            category: "fieldguide:intro",
+        });
     }
 
     /// Handles right-clicking `fieldguide:field_guide`, `fieldguide:page`, or `fieldguide:lens`.
@@ -613,7 +660,7 @@ impl Game<'_> {
         if self.field_guide.scan_ticks == 0 {
             return;
         }
-        let frac = (self.field_guide.scan_ticks as f32 / 30.0).clamp(0.0, 1.0);
+        let frac = (self.field_guide.scan_ticks as f32 / FIELD_GUIDE_SCAN_TICKS as f32).clamp(0.0, 1.0);
         let cx = (batch.width / 2.0).floor() - 36.0;
         let cy = (batch.height / 2.0).floor() + 14.0;
         let label = field_guide_localized_name(target);
@@ -744,7 +791,15 @@ impl Game<'_> {
             let msg = fg_tr("gui.fieldguide.no_results");
             batch.text(atlas, &msg, rect[0] + 114.0, rect[1] + 32.0, rgba(96, 76, 54, 255), false);
         } else {
-            for (idx, eid) in entries.iter().take(9).enumerate() {
+            let total_pages = entries.len().div_ceil(FIELD_GUIDE_ENTRIES_PER_PAGE).max(1);
+            let page = ui_state.page.min(total_pages - 1);
+            let start = page * FIELD_GUIDE_ENTRIES_PER_PAGE;
+            for (idx, eid) in entries
+                .iter()
+                .skip(start)
+                .take(FIELD_GUIDE_ENTRIES_PER_PAGE)
+                .enumerate()
+            {
                 let row_rect = [rect[0] + 110.0, rect[1] + 26.0 + idx as f32 * 15.0, rect[2] - 118.0, 13.0];
                 let hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row_rect);
                 if hov {
@@ -754,6 +809,48 @@ impl Game<'_> {
                 let label = field_guide_localized_name(eid);
                 let marker = if seen { "• " } else { "★ " };
                 batch.text(atlas, &format!("{marker}{label}"), row_rect[0] + 3.0, row_rect[1] + 2.5, rgba(42, 30, 18, 255), false);
+            }
+            if total_pages > 1 {
+                let prev_rect = [rect[0] + 112.0, rect[1] + rect[3] - 20.0, 23.0, 13.0];
+                let next_rect = [rect[0] + rect[2] - 32.0, rect[1] + rect[3] - 20.0, 23.0, 13.0];
+                let prev_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, prev_rect);
+                let next_hov = super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, next_rect);
+                if page > 0 {
+                    let sp = if prev_hov {
+                        "fieldguide:widget/page_prev_highlighted"
+                    } else {
+                        "fieldguide:widget/page_prev"
+                    };
+                    if let Some(r) = atlas.sprites.get(sp).copied() {
+                        batch.rect_uv(prev_rect[0], prev_rect[1], prev_rect[2], prev_rect[3], r, u32::MAX);
+                    } else {
+                        batch.fill(atlas, prev_rect[0], prev_rect[1], prev_rect[2], prev_rect[3], rgba(196, 174, 138, 255));
+                        batch.text(atlas, "<", prev_rect[0] + 8.0, prev_rect[1] + 2.5, rgba(42, 30, 18, 255), false);
+                    }
+                }
+                if page + 1 < total_pages {
+                    let sp = if next_hov {
+                        "fieldguide:widget/page_next_highlighted"
+                    } else {
+                        "fieldguide:widget/page_next"
+                    };
+                    if let Some(r) = atlas.sprites.get(sp).copied() {
+                        batch.rect_uv(next_rect[0], next_rect[1], next_rect[2], next_rect[3], r, u32::MAX);
+                    } else {
+                        batch.fill(atlas, next_rect[0], next_rect[1], next_rect[2], next_rect[3], rgba(196, 174, 138, 255));
+                        batch.text(atlas, ">", next_rect[0] + 8.0, next_rect[1] + 2.5, rgba(42, 30, 18, 255), false);
+                    }
+                }
+                let pg_txt = format!("{}/{total_pages}", page + 1);
+                let pw = HudBatch::text_width(atlas, &pg_txt);
+                batch.text(
+                    atlas,
+                    &pg_txt,
+                    rect[0] + 110.0 + ((rect[2] - 118.0 - pw) * 0.5).floor(),
+                    rect[1] + rect[3] - 17.5,
+                    rgba(92, 72, 48, 255),
+                    false,
+                );
             }
         }
     }
@@ -788,6 +885,7 @@ impl Game<'_> {
             if let Some(ui) = self.field_guide.book_ui.as_mut() {
                 ui.filter_mod_only = !ui.filter_mod_only;
                 ui.selected_entry = None;
+                ui.page = 0;
             }
             self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.55, 1.1);
             return true;
@@ -845,7 +943,35 @@ impl Game<'_> {
             .cloned()
             .collect();
         entries.sort_unstable();
-        for (idx, eid) in entries.into_iter().take(9).enumerate() {
+        let total_pages = entries.len().div_ceil(FIELD_GUIDE_ENTRIES_PER_PAGE).max(1);
+        let page = ui_state.page.min(total_pages - 1);
+        if total_pages > 1 {
+            let prev_rect = [rect[0] + 112.0, rect[1] + rect[3] - 20.0, 23.0, 13.0];
+            let next_rect = [rect[0] + rect[2] - 32.0, rect[1] + rect[3] - 20.0, 23.0, 13.0];
+            if page > 0 && super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, prev_rect) {
+                if let Some(ui) = self.field_guide.book_ui.as_mut() {
+                    ui.page = page.saturating_sub(1);
+                }
+                self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.65, 0.95);
+                return true;
+            }
+            if page + 1 < total_pages
+                && super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, next_rect)
+            {
+                if let Some(ui) = self.field_guide.book_ui.as_mut() {
+                    ui.page = (page + 1).min(total_pages - 1);
+                }
+                self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.65, 1.05);
+                return true;
+            }
+        }
+        let start = page * FIELD_GUIDE_ENTRIES_PER_PAGE;
+        for (idx, eid) in entries
+            .into_iter()
+            .skip(start)
+            .take(FIELD_GUIDE_ENTRIES_PER_PAGE)
+            .enumerate()
+        {
             let row_rect = [rect[0] + 110.0, rect[1] + 26.0 + idx as f32 * 15.0, rect[2] - 118.0, 13.0];
             if super::builtin_curios::point_in_rect(self.cursor.0, self.cursor.1, row_rect) {
                 self.apply_field_guide_action(FieldGuideAction::MarkSeenPacket { entry_id: eid.clone() });

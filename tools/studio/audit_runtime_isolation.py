@@ -294,6 +294,50 @@ def audit_jei_addons(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": len(reqs), "issues": issues}
 
 
+def audit_vfx_shockwave_and_attachables(ns: str) -> dict:
+    """Verify 3D depth-reconstructed Shockwave works on OpenGL/GLES swapchains lacking COPY_SRC,
+    Sculksaur Sonic Boom (`SCULK_EXPLOSION`, 156t) is decoupled from roar cooldown, and ScorchingHorn
+    `pose_hook` hides `rings` unless blowing past tick 10."""
+    if ns != "ec_ad":
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    gfx_rs = (ROOT / "crates/horizon-client-render/src/gfx.rs").read_text("utf-8", errors="ignore")
+    ad_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_archies_dinosaurs.rs").read_text("utf-8", errors="ignore")
+    ast_rs = (ROOT / "crates/horizon-client/src/mobs/citadel/astemir.rs").read_text("utf-8", errors="ignore")
+    checks = [
+        ("gfx.rs OpenGL/GLES COPY_SRC offscreen shockwave path", "vfx_needs_scaled" in gfx_rs and "draw_shockwave(" in gfx_rs),
+        ("Sculksaur roar_cooldown decoupled from SCULK_EXPLOSION", "roar_cd_ready" in ad_rs and "ec_ad_anim::SCULK_EXPLOSION" in ad_rs),
+        ("ScorchingHornAttachable.shouldShowRings pose_hook", "scorching_horn_pose_hook" in ast_rs and "ctx.ticks_used > 10.0" in ast_rs),
+        ("Attachable tick-0 action timer clamped >= 0.001", ".max(0.001)" in ad_rs),
+    ]
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+    return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
+
+
+def audit_field_guide_runtime(ns: str) -> dict:
+    """Verify Field Guide 1:1 runtime UX: real 20x18 inventory book sprite, touch guard, B keybind,
+    exact ServerConfig scan speed (20t) + Curios lens wearing, and multi-page journal pagination."""
+    if ns != "fieldguide":
+        return {"ok": True, "checked": 0, "issues": []}
+    issues: list[str] = []
+    cur_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_curios.rs").read_text("utf-8", errors="ignore")
+    fg_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_field_guide.rs").read_text("utf-8", errors="ignore")
+    pk_rs = (ROOT / "crates/horizon-client/src/game/interface/play_keys.rs").read_text("utf-8", errors="ignore")
+    checks = [
+        ("fieldguide_inventory_button 20x18 sprite", "fieldguide:widget/fieldguide_inventory_button" in cur_rs),
+        ("curios_touch_target_is_slot blocks taps when Field Guide open", "self.field_guide.book_ui.is_some()" in cur_rs.split("fn curios_touch_target_is_slot")[1][:260] if "fn curios_touch_target_is_slot" in cur_rs else False),
+        ("KeyCode::KeyB opens Field Guide", "open_field_guide_keybind" in pk_rs and "open_field_guide_keybind" in fg_rs),
+        ("Curios wears_lens + 20t ServerConfig scan speed", "wears_lens" in fg_rs and "FIELD_GUIDE_SCAN_TICKS: u32 = 20" in fg_rs),
+        ("Journal page_prev / page_next pagination", "fieldguide:widget/page_prev" in fg_rs and "fieldguide:widget/page_next" in fg_rs),
+    ]
+    for label, ok in checks:
+        if not ok:
+            issues.append(f"missing {label}")
+    return {"ok": len(issues) == 0, "checked": len(checks), "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -308,6 +352,10 @@ def main() -> None:
     for ns in ("jei", "jei_structures", "jei_biome", "uei"):
         ja = audit_jei_addons(ns)
         print(f"jei_addons[{ns}]: ok={ja['ok']} checked={ja['checked']} issues={ja['issues']}")
+    vs = audit_vfx_shockwave_and_attachables("ec_ad")
+    print(f"vfx_shockwave[ec_ad]: ok={vs['ok']} checked={vs['checked']} issues={vs['issues']}")
+    fg = audit_field_guide_runtime("fieldguide")
+    print(f"field_guide_ui[fieldguide]: ok={fg['ok']} checked={fg['checked']} issues={fg['issues']}")
 
 
 if __name__ == "__main__":

@@ -734,13 +734,47 @@ impl Game<'_> {
     }
 
     fn relic_research_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
-        let [bx, by, _, _] = self.curios_button_rect(batch)?;
-        Some([bx + 16.0, by, 14.0, 14.0])
+        if !self.curios_screen_open() {
+            return None;
+        }
+        let img = self.container_image(batch);
+        if self.screen == Screen::Creative {
+            if self.creative_inventory_open() {
+                Some([img.left as f32 + 89.0, img.top as f32 + 6.0, 14.0, 14.0])
+            } else {
+                let edge = if self.curios.open {
+                    (img.left as f32 - DRAWER_W + 2.0).max(2.0)
+                } else {
+                    img.left as f32
+                };
+                Some([(edge - 18.0).max(2.0), img.top as f32 + 4.0, 14.0, 14.0])
+            }
+        } else {
+            // Next to the Field Guide book button on Survival Inventory (clear of the player doll).
+            Some([img.left as f32 + 108.0, img.top as f32 + 63.0, 14.0, 14.0])
+        }
     }
 
     fn field_guide_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
-        let [bx, by, _, _] = self.curios_button_rect(batch)?;
-        Some([bx + 32.0, by, 14.0, 14.0])
+        if !self.curios_screen_open() {
+            return None;
+        }
+        let img = self.container_image(batch);
+        if self.screen == Screen::Creative {
+            if self.creative_inventory_open() {
+                Some([img.left as f32 + 105.0, img.top as f32 + 4.0, 20.0, 18.0])
+            } else {
+                let edge = if self.curios.open {
+                    (img.left as f32 - DRAWER_W + 2.0).max(2.0)
+                } else {
+                    img.left as f32
+                };
+                Some([(edge - 22.0).max(2.0), img.top as f32 + 22.0, 20.0, 18.0])
+            }
+        } else {
+            // Exact Java `InventoryScreenMixin` + `ClientConfig`: 20×18 button at (+126, +61).
+            Some([img.left as f32 + 126.0, img.top as f32 + 61.0, 20.0, 18.0])
+        }
     }
 
     fn curios_drawer_layout(&self, batch: &HudBatch) -> Option<DrawerLayout> {
@@ -838,7 +872,7 @@ impl Game<'_> {
     /// True only when `(x, y)` hits an actual Curios item slot (not toggle/scroll/header buttons).
     /// Used by Android touch so tapping scroll arrows or buttons never drops a picked inventory stack.
     pub(crate) fn curios_touch_target_is_slot(&self, batch: &HudBatch, x: f32, y: f32) -> bool {
-        if self.relics.ui.open_item.is_some() {
+        if self.relics.ui.open_item.is_some() || self.field_guide.book_ui.is_some() {
             return false;
         }
         let Some(layout) = self.curios_drawer_layout(batch) else {
@@ -991,8 +1025,30 @@ impl Game<'_> {
         }
         if let Some(fbtn) = self.field_guide_button_rect(batch) {
             let hov_f = point_in_rect(self.cursor.0, self.cursor.1, fbtn);
-            draw_mini_button(batch, &self.gui.atlas, fbtn, self.field_guide.book_ui.is_some(), hov_f);
-            batch.text(&self.gui.atlas, "G", fbtn[0] + 4.0, fbtn[1] + 3.0, rgba(74, 140, 74, 255), false);
+            let fg_sprite = if self.field_guide.book_ui.is_some() || hov_f {
+                "fieldguide:widget/fieldguide_inventory_button_highlighted"
+            } else {
+                "fieldguide:widget/fieldguide_inventory_button"
+            };
+            if let Some(r) = self.gui.atlas.sprites.get(fg_sprite).copied() {
+                batch.rect_uv(fbtn[0], fbtn[1], fbtn[2], fbtn[3], r, u32::MAX);
+            } else {
+                draw_mini_button(
+                    batch,
+                    &self.gui.atlas,
+                    fbtn,
+                    self.field_guide.book_ui.is_some(),
+                    hov_f,
+                );
+                batch.text(
+                    &self.gui.atlas,
+                    "B",
+                    fbtn[0] + 7.0,
+                    fbtn[1] + 5.0,
+                    rgba(74, 140, 74, 255),
+                    false,
+                );
+            }
             if hov_f && self.relics.ui.open_item.is_none() && self.field_guide.book_ui.is_none() {
                 let label = horizon_client::lang::get("item.fieldguide.field_guide");
                 self.draw_tooltip_lines(batch, &[(Text::literal(label), 0xFF90_EE90)], self.cursor.0, self.cursor.1);

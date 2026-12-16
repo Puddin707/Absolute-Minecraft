@@ -2303,7 +2303,7 @@ pub fn ensure_default_attachables() {
                 player_spin: Some("chorus_scythe.spin"),
                 player_slide: None,
             },
-            fp_offset: [0.05, 0.05, -0.45],
+            fp_offset: [0.05, 0.05, -0.75],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, 0.5, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2334,7 +2334,7 @@ pub fn ensure_default_attachables() {
                 player_spin: Some("lushsaur_mace.spin"),
                 player_slide: None,
             },
-            fp_offset: [0.05, -1.15, -0.35],
+            fp_offset: [0.05, -1.05, -0.55],
             fp_rotation: [0.0, 0.0, 0.0],
             tp_offset: [0.0, -0.45, 0.0],
             tp_rotation: [0.0, 0.0, 0.0],
@@ -2402,7 +2402,7 @@ pub fn ensure_default_attachables() {
             tp_rotation: [0.0, 0.0, 0.0],
             suppress_fp_vanilla_motion: true,
             hides_other_hand_on_use: false,
-            pose_hook: None,
+            pose_hook: Some(scorching_horn_pose_hook),
         },
         AttachableSpec {
             id: "ec_ad:sculk_bow",
@@ -2440,6 +2440,17 @@ pub fn ensure_default_attachables() {
         if !guard.specs.iter().any(|s| s.id == spec.id) {
             insert_attachable_locked(&mut guard, spec);
         }
+    }
+}
+
+/// Exact Java `ScorchingHornAttachable.shouldShowRings` + `Modifier.Translate.y(-0.2f)`:
+/// rings are visible only while blowing the horn past tick 10 (`getTicksUsingItem() > 10`),
+/// with a `-0.2` block (`-3.2px`) Y translation in first-person.
+fn scorching_horn_pose_hook(ctx: &AttachableCtx<'_>, poses: &mut Poses) {
+    let show_rings = ctx.using && ctx.ticks_used > 10.0;
+    poses.visible("rings", show_rings);
+    if show_rings && ctx.first_person {
+        poses.get("rings")[1] -= 3.2;
     }
 }
 

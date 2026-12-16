@@ -171,8 +171,12 @@ impl Game<'_> {
             }
             KeyCode::KeyL if self.screen == Screen::Advancements => self.close_advancements(),
             // key.emote (Horizon's): the emote wheel, a tap again closes it.
+            // Field Guide (`FieldGuideClient.OPEN_GUIDE_KEY = InputConstants.KEY_B`) opens when cosmetics emote wheel is off.
             KeyCode::KeyB if self.screen == Screen::Playing && super::cosmetics::enabled() => {
                 self.open_emote_wheel();
+            }
+            KeyCode::KeyB if self.screen == Screen::Playing => {
+                self.open_field_guide_keybind();
             }
             KeyCode::KeyB if self.screen == Screen::EmoteWheel => self.close_emote_wheel(None),
             KeyCode::Digit1

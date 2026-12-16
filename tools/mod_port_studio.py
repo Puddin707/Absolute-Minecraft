@@ -6407,6 +6407,36 @@ def scan_mod_paths(
                             detail="; ".join(ja_iss[:10]),
                             suggestion="Nối category/handler trong `crates/horizon-client/src/game/modding/builtin_jei.rs`.",
                         ))
+                    if ns == "ec_ad":
+                        vs = _ari2.audit_vfx_shockwave_and_attachables(ns)
+                        vs_iss = vs.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:vfx_shockwave:{ns}",
+                            category="behaviors",
+                            status="fail" if vs_iss else "pass",
+                            title=(f"[1:1 Java] 3D Shockwave (mọi GPU/GLES) & {vs.get('checked', 0)} nối Attachable `{ns}` đạt chuẩn"
+                                   if not vs_iss else
+                                   f"[1:1 Java] Lỗi {len(vs_iss)} mục Shockwave / Attachable `{ns}`!"),
+                            java_val="SculksaurEffects 3D Shockwave + ScorchingHornAttachable + 1P actions",
+                            rust_val="Khớp 100%" if not vs_iss else f"Lỗi {len(vs_iss)} mục",
+                            detail="; ".join(vs_iss[:10]),
+                            suggestion="Đảm bảo `gfx.rs` route `vfx_needs_scaled` và `astemir.rs` gắn `scorching_horn_pose_hook`.",
+                        ))
+                    if ns == "fieldguide":
+                        fg = _ari2.audit_field_guide_runtime(ns)
+                        fg_iss = fg.get("issues") or []
+                        checks.append(CheckItem(
+                            id=f"parity:field_guide_ui:{ns}",
+                            category="behaviors",
+                            status="fail" if fg_iss else "pass",
+                            title=(f"[1:1 Java] Nút sách Field Guide, phím B, kính Lens Curios & phân trang ({fg.get('checked', 0)}/5) khớp Java"
+                                   if not fg_iss else
+                                   f"[1:1 Java] Lỗi {len(fg_iss)} mục UI/Scanner Field Guide!"),
+                            java_val="InventoryScreenMixin 20x18 + KeyB + ServerConfig (20t/64m/Lens) + Pagination",
+                            rust_val="Khớp 100%" if not fg_iss else f"Lỗi {len(fg_iss)} mục",
+                            detail="; ".join(fg_iss[:10]),
+                            suggestion="Cập nhật `builtin_curios.rs`, `builtin_field_guide.rs` và `play_keys.rs`.",
+                        ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

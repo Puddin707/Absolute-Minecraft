@@ -8532,14 +8532,23 @@ impl Game<'_> {
                     }
                 } else if self.remote.is_none() {
                     // Wart popped (`DATA_WARTS` 6-bit mask) OR provoked hit -> enraged roar + 3D terrain light shockwave!
+                    // Keep roar cooldown in `roar_cooldown` (separate from `ai.special_cd` for `SculksaurSonicBoom`)
+                    // so hitting a Sculksaur never locks out its iconic `SCULK_EXPLOSION` sonic wave!
                     let warts = (m.extra.ints[2] & 0x3F).count_ones() as i32;
-                    let provoked_roar = m.hurt_time >= 8 && active_act == 0 && ai.special_cd == 0;
+                    let roar_cd_ready = self
+                        .archies_dinosaurs
+                        .roar_cooldown
+                        .get(&m.id)
+                        .copied()
+                        .unwrap_or(0)
+                        == 0;
+                    let provoked_roar = m.hurt_time >= 8 && active_act == 0 && roar_cd_ready;
                     if warts > ai.prev_warts || provoked_roar {
                         if warts > ai.prev_warts {
                             ai.prev_warts = warts;
                         }
                         if provoked_roar {
-                            ai.special_cd = 140;
+                            self.archies_dinosaurs.roar_cooldown.insert(m.id, 180);
                         }
                         ec_ad_anim::start_action(&mut m.extra.ints[3], ec_ad_anim::SCULK_ROAR, 114);
                         sounds.push((
@@ -8564,15 +8573,24 @@ impl Game<'_> {
                             }
                         }
                         let d2 = m.position.distance_squared(tpos);
+                        let dx = tpos.x - m.position.x;
+                        let dz = tpos.z - m.position.z;
+                        let dy = (tpos.y - m.position.y).abs();
+                        let horiz2 = dx * dx + dz * dz;
+                        // Exact Java `SculksaurSonicBoom`: `DURATION_IN_TICKS = ceil(155.2f) = 156`,
+                        // starts when target is within 25m horiz / 30m vert (preferring > 10m or > 5m dy,
+                        // and also firing at close range after cooldown if engaged so combat always showcases it).
+                        let in_sonic_range =
+                            (horiz2 <= 625.0 && dy <= 30.0) && (horiz2 > 100.0 || dy > 5.0 || d2 <= 576.0);
                         if active_act == 0 {
-                            if d2 <= 576.0 && ai.special_cd == 0 {
-                                // Devastating Sonic Boom Explosion beam (Java `SculksaurEntity`: sound `sculksaur.explosion`, fire tick 100/155)!
+                            if in_sonic_range && ai.special_cd == 0 {
+                                // Devastating Sonic Boom Explosion beam (Java `SculksaurEntity`: sound `sculksaur.explosion`, fire tick 93/156)!
                                 face_pos(m, tpos);
-                                ai.special_cd = 175;
+                                ai.special_cd = 200;
                                 ec_ad_anim::start_action(
                                     &mut m.extra.ints[3],
                                     ec_ad_anim::SCULK_EXPLOSION,
-                                    155,
+                                    156,
                                 );
                                 sounds.push((
                                     "ec_ad:mob.sculksaur.explosion",
@@ -8580,7 +8598,7 @@ impl Game<'_> {
                                     2.0,
                                     0.9,
                                 ));
-                                ai.pending_hit = Some((100, target, 14.0, 1.5, 2));
+                                ai.pending_hit = Some((94, target, 14.0, 1.5, 2));
                             } else if d2 <= 30.25 && ai.melee_cd == 0 {
                                 face_pos(m, tpos);
                                 let tail = ai.attack_seq % 3 == 2;
@@ -10622,7 +10640,7 @@ impl Game<'_> {
             .as_ref()
             .filter(|(active_item, _, _, _)| active_item == item)
             .map_or((0.0, AttachableActionKind::None), |(_, kind, ticks, _)| {
-                ((f32::from(*ticks) + partial) / 20.0, *kind)
+                ((((f32::from(*ticks) + partial) / 20.0).max(0.001)), *kind)
             });
         let sliding = self.archies_dinosaurs.theri_claws_sliding && is_theri_claws(item);
         (action_timer_sec, action_kind, sliding)

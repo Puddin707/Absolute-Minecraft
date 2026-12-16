@@ -9501,12 +9501,23 @@ impl Renderer {
         // One of Horizon's own packs reads the same world target.
         let native_post = !frame.title && self.executor.is_some();
         let pack_reads_world = pack_post || native_post;
+        let screen_fx = if frame.title {
+            ScreenPostEffect::default()
+        } else {
+            vfx_post::current_screen_post_effect()
+        };
+        // On OpenGL / GLES swapchains without COPY_SRC, route active 3D shockwaves / HDR screen
+        // post effects through `world_post`'s COPY_SRC offscreen target so they never silently skip.
+        let vfx_needs_scaled = !frame.title
+            && (!frame.shockwaves.is_empty() || screen_fx.is_active())
+            && !self.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
+            && self.output.frame.format == self.output.frame.overlay_format;
         // Before the frame chooses how it draws translucent things: the world's size decides
         // whether improved transparency has the room for its targets.
         let scaled = self.world_post.prepare(
             &self.device,
             [self.config.width, self.config.height],
-            pack_reads_world || fg || msaa_on,
+            pack_reads_world || fg || msaa_on || vfx_needs_scaled,
             pack_post,
         );
         // GameRenderer.useImprovedTransparency. A shader pack keeps its own
@@ -9961,10 +9972,18 @@ impl Renderer {
             (outline_base, outlined / 4),
             [self.config.width, self.config.height],
         );
-        let screen_fx = if frame.title {
-            ScreenPostEffect::default()
+        let (shockwave_size, shockwave_format) = if vfx_needs_scaled && scaled.is_some() {
+            (
+                self.world_post
+                    .size()
+                    .unwrap_or([self.config.width, self.config.height]),
+                self.output.frame.format,
+            )
         } else {
-            vfx_post::current_screen_post_effect()
+            (
+                [self.config.width, self.config.height],
+                self.output.frame.overlay_format,
+            )
         };
         self.vfx_post.prepare(
             &self.device,
@@ -9976,7 +9995,8 @@ impl Renderer {
             if frame.title { &[] } else { frame.shockwaves },
             screen_fx,
             [self.config.width, self.config.height],
-            self.output.frame.overlay_format,
+            shockwave_size,
+            shockwave_format,
         );
         if let Some((rotation, brightness)) = frame.stars {
             self.stars.prepare(
@@ -12135,10 +12155,30 @@ impl Renderer {
                 hand_drawn: !pack_draws_hand,
                 hand_view_proj,
                 world_view_proj: view_proj,
+                vfx_shockwave_done: false,
             };
             let onto = (&view_target, &target_texture, generated);
             fg_made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto);
         } else if scaled.is_some() {
+            if vfx_needs_scaled
+                && let Some((color_view, depth_view)) = &scaled
+                && let Some(color_tex) = self.world_post.color_texture()
+            {
+                let scaled_size = self.world_post.size().unwrap_or(size);
+                self.vfx_post.draw_shockwave(
+                    &self.device,
+                    &mut self.uploads,
+                    &mut encoder,
+                    color_tex,
+                    color_view,
+                    Some(depth_view),
+                    frame.camera,
+                    view_proj,
+                    frame.shockwaves,
+                    screen_fx,
+                    scaled_size,
+                );
+            }
             self.world_post.finish(
                 &mut self.uploads,
                 &mut encoder,
@@ -12219,6 +12259,7 @@ impl Renderer {
             hand_drawn: !pack_draws_hand,
             hand_view_proj,
             world_view_proj: view_proj,
+            vfx_shockwave_done: vfx_needs_scaled && scaled.is_some() && fg_frames.is_none(),
         };
         let readback =
             self.draw_overlay(&mut encoder, frame, &view_target, &target_texture, &overlay);
@@ -12664,6 +12705,7 @@ impl Renderer {
                 frame.shockwaves,
                 screen_fx,
                 window,
+                !overlay.vfx_shockwave_done,
             );
         }
         if overlay.hand_quads > 0 {
@@ -13154,6 +13196,8 @@ struct Overlay<'a> {
     hand_view_proj: Mat4,
     /// Unjittered camera-relative world to clip space for 3D post-process effects (Shockwave).
     world_view_proj: Mat4,
+    /// True when the 3D shockwave / screen-post pass already ran on `world_post`'s offscreen target.
+    vfx_shockwave_done: bool,
 }
 
 pub(crate) fn world_projection(fov_degrees: f32, aspect: f32, far: f32) -> Mat4 {
