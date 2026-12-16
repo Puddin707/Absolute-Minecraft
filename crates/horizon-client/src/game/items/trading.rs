@@ -378,7 +378,8 @@ impl Game<'_> {
             }),
         );
         if villager {
-            session.reputation = self.villager_reputation(id);
+            session.reputation =
+                self.villager_reputation(id) + self.artifacts_villager_reputation_bonus();
             session.hero = self.hero_amplifier();
             for seq in merchant::Session::sequences_needed(
                 &self.stations().trades,
@@ -435,7 +436,8 @@ impl Game<'_> {
         let Some(uuid) = self.player_uuid_of(self.lan_acting) else {
             return;
         };
-        let reputation = self.villager_reputation_of(id, uuid);
+        let reputation =
+            self.villager_reputation_of(id, uuid) + self.artifacts_villager_reputation_bonus();
         let hero = self.hero_amplifier();
         self.menu_session(|menu, env, _| {
             if let Some(session) = menu.merchant.as_mut() {

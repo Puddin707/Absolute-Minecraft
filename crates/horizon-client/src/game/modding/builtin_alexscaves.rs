@@ -1715,17 +1715,21 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            "alexscaves:cave_map" => {
+            "alexscaves:cave_map" | "alexscaves:underground_cabin_explorer_map" => {
                 self.alexscaves.item_cooldown = 16;
                 let (kind, target) =
                     worldgen::nearest_cave_biome(self.level.seed, eye[0], eye[2], None);
                 self.update_cave_biome_map_tag(kind, target);
-                let biome_name = horizon_client::lang::get(kind.lang_key());
+                let label = if item_id == "alexscaves:underground_cabin_explorer_map" {
+                    horizon_client::lang::get("item.alexscaves.underground_cabin_explorer_map")
+                } else {
+                    horizon_client::lang::get(kind.lang_key())
+                };
                 let dx = target[0] as f64 - eye[0];
                 let dz = target[2] as f64 - eye[2];
                 let dist = (dx * dx + dz * dz).sqrt().round() as i32;
                 self.send_overlay_message(horizon_client::text::Text::literal(format!(
-                    "{biome_name}: X={} Y={} Z={} ({dist}m)",
+                    "{label}: X={} Y={} Z={} ({dist}m)",
                     target[0], target[1], target[2]
                 )));
                 self.spawn_mob_particles(ParticleType::Enchant, eye, 0.45, 10);

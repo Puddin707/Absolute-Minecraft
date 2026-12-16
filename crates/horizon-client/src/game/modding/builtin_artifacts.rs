@@ -649,7 +649,6 @@ impl Game<'_> {
 
     /// Mirror of Java `AbstractVillagerMixin#notifyTrade` & `VillagerMixin#updateSpecialPrices`
     /// (`ModAttributes.VILLAGER_REPUTATION` from Villager Hat).
-    #[allow(dead_code)]
     pub(in crate::game) fn artifacts_villager_reputation_bonus(&self) -> i32 {
         if self.has_curio("artifacts:villager_hat") {
             self.artifacts

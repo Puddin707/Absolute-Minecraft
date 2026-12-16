@@ -1,0 +1,17 @@
+{
+  "additional_wants": {
+    "count": 1,
+    "id": "minecraft:compass"
+  },
+  "gives": {
+    "count": 1,
+    "id": "alexscaves:underground_cabin_explorer_map"
+  },
+  "max_uses": 10,
+  "reputation_discount": 0.2,
+  "wants": {
+    "count": 5,
+    "id": "minecraft:emerald"
+  },
+  "xp": 6
+}

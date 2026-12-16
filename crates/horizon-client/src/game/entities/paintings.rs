@@ -34,30 +34,49 @@ pub(super) struct PaintingVariants {
 }
 impl PaintingVariants {
     pub fn load(root: &std::path::Path) -> Self {
-        let data = root.join("data/minecraft");
         let mut all = Vec::new();
-        if let Ok(folder) = horizon_world::json_folder::read(&data.join("painting_variant")) {
-            for file in &folder.files {
-                let name = file.name.as_str();
-                let Ok(v) =
-                    serde_json::from_slice::<serde_json::Value>(file.bytes().unwrap_or_default())
-                else {
-                    continue;
-                };
-                all.push(Variant {
-                    id: Arc::from(format!("minecraft:{name}")),
-                    asset: v["asset_id"]
-                        .as_str()
-                        .unwrap_or(name)
-                        .trim_start_matches("minecraft:")
-                        .to_owned(),
-                    width: v["width"].as_i64().unwrap_or(1) as i32,
-                    height: v["height"].as_i64().unwrap_or(1) as i32,
-                    title: v.get("title").cloned(),
-                    author: v.get("author").cloned(),
-                });
+        let mut namespaces: Vec<String> = std::fs::read_dir(root.join("data"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .collect();
+        namespaces.sort();
+        if let Some(pos) = namespaces.iter().position(|n| n == "minecraft") {
+            let mc = namespaces.remove(pos);
+            namespaces.insert(0, mc);
+        }
+        for ns in namespaces {
+            let ns_dir = root.join("data").join(&ns).join("painting_variant");
+            if let Ok(folder) = horizon_world::json_folder::read(&ns_dir) {
+                for file in &folder.files {
+                    let name = file.name.as_str();
+                    let Ok(v) = serde_json::from_slice::<serde_json::Value>(
+                        file.bytes().unwrap_or_default(),
+                    ) else {
+                        continue;
+                    };
+                    let raw_asset = v["asset_id"].as_str().unwrap_or(name);
+                    let asset = if let Some(stripped) = raw_asset.strip_prefix("minecraft:") {
+                        stripped.to_owned()
+                    } else if raw_asset.contains(':') || ns == "minecraft" {
+                        raw_asset.to_owned()
+                    } else {
+                        format!("{ns}:{raw_asset}")
+                    };
+                    all.push(Variant {
+                        id: Arc::from(format!("{ns}:{name}")),
+                        asset,
+                        width: v["width"].as_i64().unwrap_or(1) as i32,
+                        height: v["height"].as_i64().unwrap_or(1) as i32,
+                        title: v.get("title").cloned(),
+                        author: v.get("author").cloned(),
+                    });
+                }
             }
         }
+        let data = root.join("data/minecraft");
         let placeable =
             horizon_core::prepared_files::read(&data.join("tags/painting_variant/placeable.json"))
                 .ok()
@@ -476,7 +495,12 @@ impl Game<'_> {
             let Some(v) = self.painting_variants.get(&p.variant) else {
                 continue;
             };
-            let Some(front) = sprites.get(&format!("painting/{}", v.asset)).copied() else {
+            let sprite_key = match v.asset.split_once(':') {
+                Some(("minecraft", rel)) => format!("painting/{rel}"),
+                Some((ns, rel)) => format!("{ns}:painting/{rel}"),
+                None => format!("painting/{}", v.asset),
+            };
+            let Some(front) = sprites.get(&sprite_key).copied() else {
                 continue;
             };
             let (lo, hi) = p.bounds();

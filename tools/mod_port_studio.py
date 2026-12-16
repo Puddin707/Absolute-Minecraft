@@ -6769,6 +6769,22 @@ def scan_mod_paths(
                                 detail="; ".join(rar_iss[:10]),
                                 suggestion="Dùng `Player::set_modifier` cho thuộc tính Artifacts, `self.relic_stat` cho Relics/RAMCompat và đối chiếu `effects/*.java`.",
                             ))
+                    if ns in ("alexsmobs", "alexscaves", "artifacts") and hasattr(_ari2, "audit_trades_banners_and_paintings"):
+                        tbp = _ari2.audit_trades_banners_and_paintings(ns)
+                        tbp_iss = tbp.get("issues") or []
+                        if tbp.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:trades_banners_paintings:{ns}",
+                                category="logic",
+                                status="fail" if tbp_iss else "pass",
+                                title=(f"[1:1 Java] Giao dịch Dân làng/Thương nhân, Hoa văn Cờ & Tranh ({tbp.get('checked', 0)}/{tbp.get('checked', 0)}) chuẩn Java"
+                                       if not tbp_iss else
+                                       f"[1:1 Java] Lệch {len(tbp_iss)} mục giao dịch/cờ/tranh `{ns}` so với Java!"),
+                                java_val=f"Khớp 1:1 VillagerTrades, BannerPattern & PaintingVariant 26.3 ({ns})",
+                                rust_val="Khớp 100%" if not tbp_iss else f"Lỗi {len(tbp_iss)} mục",
+                                detail="; ".join(tbp_iss[:10]),
+                                suggestion="Đăng ký `data/<ns>/villager_trade/`, `banner_pattern/`, `#minecraft:loom_patterns` và multi-ns loader.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8812,6 +8828,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_68,
             "expected": "relics, artifacts, ramcompat all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in rar68.items()),
+        })
+
+        # Case 69: Wave 50 Multi-ns Banner Patterns, Painting Variants, 26.3 Villager/Wandering Trades & Villager Hat Discount
+        tbp69 = {ns: _ari55.audit_trades_banners_and_paintings(ns) for ns in ("alexsmobs", "alexscaves", "artifacts")}
+        ok_69 = all(r["ok"] and r["checked"] >= 1 for r in tbp69.values())
+        cases.append({
+            "name": "69. [Wave 50] Audit Hoa văn Cờ, Tranh Multi-NS, Giao dịch Dân làng/Thương nhân 26.3 & Villager Hat (+75)",
+            "ok": ok_69,
+            "expected": "alexsmobs, alexscaves, artifacts all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in tbp69.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

@@ -1,3 +1,6 @@
 {
-  "template": "minecraft:mojang_banner_pattern"
+  "template": "minecraft:mojang_banner_pattern",
+  "components": {
+    "minecraft:provides_banner_patterns": "#alexsmobs:pattern_for_bear"
+  }
 }

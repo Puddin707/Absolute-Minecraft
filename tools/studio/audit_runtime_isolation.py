@@ -2084,6 +2084,94 @@ def audit_relics_artifacts_ramcompat_parity(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_trades_banners_and_paintings(ns: str) -> dict:
+    """Wave 50: Verify multi-namespace Banner Patterns (`Banners::load`), Painting Variants
+    (`PaintingVariants::load` + `<ns>:painting/<rel>` sprite key), 26.3 Villager/Wandering Trader
+    trades (`Trades::load` `walk_ns`, 13 AM offers + 2 AC Underground Cabin Map offers), and
+    Artifacts Villager Hat (`+75` reputation discount wired in `trading.rs`).
+    """
+    issues: list[str] = []
+    checked = 0
+
+    if ns == "alexsmobs":
+        ban_rs = (ROOT / "crates/horizon-client/src/banner.rs").read_text("utf-8", errors="ignore")
+        pnt_rs = (ROOT / "crates/horizon-client/src/game/entities/paintings.rs").read_text("utf-8", errors="ignore")
+        mer_rs = (ROOT / "crates/horizon-client/src/merchant.rs").read_text("utf-8", errors="ignore")
+        am_data = ROOT / "horizon-mods/alexsmobs/data"
+        pats = ["bear", "australia_0", "australia_1", "new_mexico", "brazil"]
+        pats_ok = all(
+            (am_data / f"alexsmobs/banner_pattern/{p}.json").is_file()
+            and json.loads((am_data / f"alexsmobs/horizon/item/banner_pattern_{p}.json").read_text("utf-8"))
+                .get("components", {}).get("minecraft:provides_banner_patterns") == f"#alexsmobs:pattern_for_{p}"
+            for p in pats
+        )
+        loom_tag = json.loads((am_data / "minecraft/tags/item/loom_patterns.json").read_text("utf-8")).get("values", [])
+        am_trades = [
+            "fisherman/2/ambergris_emerald",
+            "wandering_trader/common/animal_dictionary",
+            "wandering_trader/common/acacia_blossom",
+            "wandering_trader/common/cockroach_ootheca",
+            "wandering_trader/common/blobfish_bucket",
+            "wandering_trader/common/crocodile_egg",
+            "wandering_trader/common/bear_fur",
+            "wandering_trader/common/crocodile_scute",
+            "wandering_trader/common/roadrunner_feather",
+            "wandering_trader/common/mosquito_larva",
+            "wandering_trader/uncommon/sombrero",
+            "wandering_trader/uncommon/banana_peel",
+            "wandering_trader/uncommon/blood_sac",
+        ]
+        trades_ok = all((am_data / f"alexsmobs/villager_trade/{t}.json").is_file() for t in am_trades)
+        checks = [
+            ("5 AM Banner Patterns (data/banner_pattern + provides_banner_patterns + #minecraft:loom_patterns) & multi-ns Banners::load",
+             pats_ok and all(f"alexsmobs:banner_pattern_{p}" in loom_tag for p in pats)
+             and 'fn data_namespaces' in ban_rs and 'fn sprite_key' in ban_rs),
+            ("Multi-namespace PaintingVariants::load & namespaced `{ns}:painting/{rel}` sprite lookup for nft/dog_poker",
+             'painting_variant' in pnt_rs and 'format!("{ns}:painting/{rel}")' in pnt_rs),
+            ("13 AM Villager/Wandering Trader 26.3 trades (Fisherman Ambergris + 9 common + 3 rare) & multi-ns Trades::load",
+             trades_ok
+             and (am_data / "minecraft/tags/villager_trade/fisherman/level_2.json").is_file()
+             and (am_data / "minecraft/tags/villager_trade/wandering_trader/common.json").is_file()
+             and (am_data / "minecraft/tags/villager_trade/wandering_trader/uncommon.json").is_file()
+             and 'fn walk_ns' in mer_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "alexscaves":
+        ac_data = ROOT / "horizon-mods/alexscaves/data"
+        ac_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_alexscaves.rs").read_text("utf-8", errors="ignore")
+        c_trade = json.loads((ac_data / "alexscaves/villager_trade/cartographer/2/underground_cabin_map.json").read_text("utf-8"))
+        w_trade = json.loads((ac_data / "alexscaves/villager_trade/wandering_trader/common/underground_cabin_map.json").read_text("utf-8"))
+        checks = [
+            ("AC Cartographer Lv2 (5e+compass, max 10, xp 6) & Wandering Trader (8e+compass, max 1, xp 10) Underground Cabin Map trades + item handler",
+             c_trade.get("wants", {}).get("count") == 5 and c_trade.get("max_uses") == 10 and c_trade.get("xp") == 6
+             and w_trade.get("wants", {}).get("count") == 8 and w_trade.get("max_uses") == 1 and w_trade.get("xp") == 10
+             and (ac_data / "minecraft/tags/villager_trade/cartographer/level_2.json").is_file()
+             and (ac_data / "minecraft/tags/villager_trade/wandering_trader/common.json").is_file()
+             and '"alexscaves:underground_cabin_explorer_map"' in ac_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "artifacts":
+        tr_rs = (ROOT / "crates/horizon-client/src/game/items/trading.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("Villager Hat +75 reputation discount actively wired in trading.rs (open & refresh)",
+             tr_rs.count("self.artifacts_villager_reputation_bonus()") >= 2),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2158,6 +2246,9 @@ def main() -> None:
     for ns in ("relics", "artifacts", "ramcompat"):
         rar = audit_relics_artifacts_ramcompat_parity(ns)
         print(f"relics_artifacts_ramcompat[{ns}]: ok={rar['ok']} checked={rar['checked']} issues={rar['issues']}")
+    for ns in ("alexsmobs", "alexscaves", "artifacts"):
+        tbp = audit_trades_banners_and_paintings(ns)
+        print(f"trades_banners_paintings[{ns}]: ok={tbp['ok']} checked={tbp['checked']} issues={tbp['issues']}")
 
 
 if __name__ == "__main__":

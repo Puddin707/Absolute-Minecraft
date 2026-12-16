@@ -39,10 +39,8 @@ fn read_tag(root: &Path, name: &str, depth: u32) -> Vec<Arc<str>> {
     if depth > 8 {
         return Vec::new();
     }
-    let path = root.join(format!(
-        "data/minecraft/tags/banner_pattern/{}.json",
-        name.trim_start_matches("minecraft:")
-    ));
+    let (ns, rel) = name.split_once(':').unwrap_or(("minecraft", name));
+    let path = root.join(format!("data/{ns}/tags/banner_pattern/{rel}.json"));
     let Some(v) = fs::read(path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -62,64 +60,87 @@ fn read_tag(root: &Path, name: &str, depth: u32) -> Vec<Arc<str>> {
     out
 }
 
+fn data_namespaces(root: &Path) -> Vec<String> {
+    let mut namespaces: Vec<String> = fs::read_dir(root.join("data"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .collect();
+    namespaces.sort();
+    if let Some(pos) = namespaces.iter().position(|n| n == "minecraft") {
+        let mc = namespaces.remove(pos);
+        namespaces.insert(0, mc);
+    }
+    namespaces
+}
+
 impl Banners {
     pub fn load(root: &Path, defaults: &horizon_world::item_defaults::ItemDefaults) -> Self {
         let mut banners = Self::default();
-        let mut files: Vec<_> = fs::read_dir(root.join("data/minecraft/banner_pattern"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "json"))
-            .collect();
-        files.sort();
-        for path in files {
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let Some(v) = fs::read(&path)
-                .ok()
-                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            else {
-                continue;
-            };
-            let asset = v["asset_id"]
-                .as_str()
-                .unwrap_or(stem)
-                .trim_start_matches("minecraft:")
-                .to_owned();
-            banners.patterns.push(Pattern {
-                id: Arc::from(format!("minecraft:{stem}").as_str()),
-                asset,
-                translation_key: v["translation_key"].as_str().unwrap_or_default().to_owned(),
-            });
-        }
-        banners.no_item_required = read_tag(root, "no_item_required", 0);
-        // Every tag, `pattern_item/globe` included, for a component naming one.
-        let tags = root.join("data/minecraft/tags/banner_pattern");
-        let mut dirs = vec![tags.clone()];
-        while let Some(dir) = dirs.pop() {
-            for path in fs::read_dir(dir)
+        for ns in data_namespaces(root) {
+            let mut files: Vec<_> = fs::read_dir(root.join(format!("data/{ns}/banner_pattern")))
                 .into_iter()
                 .flatten()
                 .flatten()
                 .map(|e| e.path())
-            {
-                if path.is_dir() {
-                    dirs.push(path);
-                } else if path.extension().is_some_and(|e| e == "json")
-                    && let Some(name) = path
-                        .strip_prefix(&tags)
-                        .ok()
-                        .and_then(|p| p.with_extension("").to_str().map(|s| s.replace('\\', "/")))
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                .collect();
+            files.sort();
+            for path in files {
+                let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                let Some(v) = fs::read(&path)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                else {
+                    continue;
+                };
+                let raw_asset = v["asset_id"].as_str().unwrap_or(stem);
+                let asset = if let Some(stripped) = raw_asset.strip_prefix("minecraft:") {
+                    stripped.to_owned()
+                } else if raw_asset.contains(':') || ns == "minecraft" {
+                    raw_asset.to_owned()
+                } else {
+                    format!("{ns}:{raw_asset}")
+                };
+                banners.patterns.push(Pattern {
+                    id: Arc::from(format!("{ns}:{stem}").as_str()),
+                    asset,
+                    translation_key: v["translation_key"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                });
+            }
+            let tags = root.join(format!("data/{ns}/tags/banner_pattern"));
+            let mut dirs = vec![tags.clone()];
+            while let Some(dir) = dirs.pop() {
+                for path in fs::read_dir(dir)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|e| e.path())
                 {
-                    let members = read_tag(root, &name, 0);
-                    banners
-                        .pattern_tags
-                        .insert(format!("minecraft:{name}"), members);
+                    if path.is_dir() {
+                        dirs.push(path);
+                    } else if path.extension().is_some_and(|e| e == "json")
+                        && let Some(name) = path.strip_prefix(&tags).ok().and_then(|p| {
+                            p.with_extension("")
+                                .to_str()
+                                .map(|s| s.replace('\\', "/"))
+                        })
+                    {
+                        let full = format!("{ns}:{name}");
+                        let members = read_tag(root, &full, 0);
+                        banners.pattern_tags.insert(full, members);
+                    }
                 }
             }
         }
+        banners.no_item_required = read_tag(root, "minecraft:no_item_required", 0);
         for (item, c) in defaults.entries() {
             let id: Arc<str> = Arc::from(item.as_str());
             if let Some(dye) = c["minecraft:dye"].as_str() {
@@ -142,18 +163,25 @@ impl Banners {
     pub fn pattern(&self, id: &str) -> Option<&Pattern> {
         self.patterns.iter().find(|p| &*p.id == id)
     }
+    fn sprite_key(kind: &str, asset: &str) -> String {
+        match asset.split_once(':') {
+            Some(("minecraft", rel)) => format!("entity/{kind}/{rel}"),
+            Some((ns, rel)) => format!("{ns}:entity/{kind}/{rel}"),
+            None => format!("entity/{kind}/{asset}"),
+        }
+    }
     /// `Sheets.getBannerSprite` texture name of a pattern.
     pub fn banner_texture(&self, id: &str) -> String {
         match self.pattern(id) {
-            Some(p) => format!("entity/banner/{}", p.asset),
-            None => format!("entity/banner/{}", id.trim_start_matches("minecraft:")),
+            Some(p) => Self::sprite_key("banner", &p.asset),
+            None => Self::sprite_key("banner", id),
         }
     }
     /// `Sheets.getShieldSprite` texture name of a pattern.
     pub fn shield_texture(&self, id: &str) -> String {
         match self.pattern(id) {
-            Some(p) => format!("entity/shield/{}", p.asset),
-            None => format!("entity/shield/{}", id.trim_start_matches("minecraft:")),
+            Some(p) => Self::sprite_key("shield", &p.asset),
+            None => Self::sprite_key("shield", id),
         }
     }
     /// `Sheets.getBannerSprite` texture name of a layer: a direct holder names
@@ -161,9 +189,7 @@ impl Banners {
     pub fn layer_texture(&self, layer: &BannerLayer) -> String {
         match &layer.pattern {
             PatternRef::Id(id) => self.banner_texture(id),
-            PatternRef::Inline { asset, .. } => {
-                format!("entity/banner/{}", asset.trim_start_matches("minecraft:"))
-            }
+            PatternRef::Inline { asset, .. } => Self::sprite_key("banner", asset),
         }
     }
     /// `BannerPatternLayers.Layer.description` translation key.

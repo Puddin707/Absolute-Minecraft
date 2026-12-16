@@ -344,30 +344,47 @@ pub struct Trades {
     /// potion tags, ordered (`set_random_potion` options).
     pub potion_tags: HashMap<String, Vec<String>>,
 }
-/// The `.json` files under `dir` as `minecraft:<path>` ids, through `json_folder` (from the
+/// The `.json` files under `dir` as `<ns>:<path>` ids, through `json_folder` (from the
 /// prepared data file when there is one); a file that doesn't parse is left out.
-fn walk(dir: &Path, out: &mut HashMap<String, Value>) {
+fn walk_ns(dir: &Path, ns: &str, out: &mut HashMap<String, Value>) {
     let Ok(folder) = horizon_world::json_folder::read(dir) else {
         return;
     };
     for file in &folder.files {
         if let Ok(value) = serde_json::from_slice(file.bytes().unwrap_or_default()) {
-            out.insert(format!("minecraft:{}", file.name), value);
+            out.insert(format!("{ns}:{}", file.name), value);
         }
     }
 }
 impl Trades {
-    /// Load from a resource root; `overlay` (the world's data packs'
-    /// content files) merges over it, the way a pack stack layers
-    /// (`SimpleJsonResourceReloadListener`, `TagLoader`).
+    /// Load from a resource root (scanning `minecraft` plus every merged mod namespace
+    /// under `data/<ns>/`); `overlay` (the world's data packs' content files) merges over it,
+    /// the way a pack stack layers (`SimpleJsonResourceReloadListener`, `TagLoader`).
     pub fn load(root: &Path, overlay: &horizon_world::loot::PackOverlay) -> Self {
-        let data = root.join("data/minecraft");
         let (mut trades, mut raw_tags, mut sets) = (HashMap::new(), HashMap::new(), HashMap::new());
-        walk(&data.join("villager_trade"), &mut trades);
-        walk(&data.join("tags/villager_trade"), &mut raw_tags);
-        walk(&data.join("trade_set"), &mut sets);
         let mut raw_potions = HashMap::new();
-        walk(&data.join("tags/potion"), &mut raw_potions);
+        let mut namespaces: Vec<String> = std::fs::read_dir(root.join("data"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .collect();
+        namespaces.sort();
+        if let Some(pos) = namespaces.iter().position(|n| n == "minecraft") {
+            let mc = namespaces.remove(pos);
+            namespaces.insert(0, mc);
+        }
+        if namespaces.is_empty() {
+            namespaces.push("minecraft".to_owned());
+        }
+        for ns in &namespaces {
+            let data = root.join("data").join(ns);
+            walk_ns(&data.join("villager_trade"), ns, &mut trades);
+            walk_ns(&data.join("tags/villager_trade"), ns, &mut raw_tags);
+            walk_ns(&data.join("trade_set"), ns, &mut sets);
+            walk_ns(&data.join("tags/potion"), ns, &mut raw_potions);
+        }
         // The packs' trade files: a trade or set's top pack file replaces
         // the game's own (`SimpleJsonResourceReloadListener` sees one
         // resource per id), a tag's entries join in pack order with a
