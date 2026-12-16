@@ -35,6 +35,7 @@ pub(crate) struct ArtifactsState {
     pub flamingo_cooldown: i32,
     pub pocket_piston_recoil: u8,
     pub shielded_from_rain: bool,
+    pub applied_attr_mask: u32,
 }
 
 /// Mirror of Java `artifacts.world.AbstractCampsiteFeature` / `CampsiteFeature` /
@@ -244,11 +245,8 @@ impl Game<'_> {
             } else {
                 self.artifacts.config.items.everlasting_beef_cooldown
             };
-            self.add_cooldown(
-                stack.item.clone(),
-                ((base_cd_sec * 20) - (i32::from(self.relic_level(&stack.item)) - 1) * 20).max(100),
-            );
-            self.add_relic_xp(&stack.item, 15);
+            // 1:1 `ModItems.EVERLASTING_BEEF / ETERNAL_STEAK`: exact `config.cooldown * 20` (default 15s = 300t).
+            self.add_cooldown(stack.item.clone(), (base_cd_sec.max(0) * 20).max(1));
             self.on_artifacts_food_consumed(food, &stack.item);
             if let Some(at) = pat {
                 self.emit_sound("minecraft:entity.player.burp", at, 0.7, 1.0);
@@ -895,53 +893,198 @@ impl Game<'_> {
             replenishing_air: !in_water,
         };
 
-        let tier = |lvl: u8| -> i32 {
-            if lvl >= 7 {
-                2
-            } else if lvl >= 4 {
-                1
-            } else {
-                0
-            }
-        };
+        // 1:1 `ModItems.java`: sync all Artifacts transient vanilla player attributes cleanly
+        // (zero fabricated potion icons; exact Java default amounts & operations).
+        {
+            let cfg = &self.artifacts.config.items;
+            let has_crystal_heart = self.has_curio("artifacts:crystal_heart");
+            let has_shrinking = self.has_active_toggle_artifact(ToggleIdentifier::CharmOfShrinking);
+            let has_sinking = self.artifacts_sinking_active();
+            let has_cloud = self.has_curio("artifacts:cloud_in_a_bottle");
+            let has_digging = self.has_curio("artifacts:digging_claws");
+            let has_feral = self.has_curio("artifacts:feral_claws");
+            let has_power = self.has_curio("artifacts:power_glove");
+            let has_piston = self.has_curio("artifacts:pocket_piston");
+            let has_bunny = self.has_curio("artifacts:bunny_hoppers");
+            let has_running = self.has_curio("artifacts:running_shoes") && sprinting;
+            let has_snowshoes = self.has_curio("artifacts:snowshoes") && on_snow;
+            let has_flippers = self.has_curio("artifacts:flippers");
+            let has_spikes = self.has_curio("artifacts:steadfast_spikes");
 
-        // Reliquified Artifacts: passive XP gain every 5s for equipped Artifacts & Relics
-        if self.world.game_time % 100 == 0 {
-            let equipped: Vec<String> = self
-                .curios
-                .slots
-                .iter()
-                .filter_map(|s| s.as_ref().map(|st| st.item.to_string()))
-                .filter(|id| id.starts_with("artifacts:") || id.starts_with("relics:"))
-                .collect();
-            for id in equipped {
-                self.add_relic_xp(&id, 5);
+            let mask: u32 = u32::from(has_crystal_heart)
+                | (u32::from(has_shrinking) << 1)
+                | (u32::from(has_sinking) << 2)
+                | (u32::from(has_cloud) << 3)
+                | (u32::from(has_digging) << 4)
+                | (u32::from(has_feral) << 5)
+                | (u32::from(has_power) << 6)
+                | (u32::from(has_piston) << 7)
+                | (u32::from(has_bunny) << 8)
+                | (u32::from(has_running) << 9)
+                | (u32::from(has_snowshoes) << 10)
+                | (u32::from(has_flippers) << 11)
+                | (u32::from(has_spikes) << 12)
+                | (1u32 << 31);
+
+            if mask != self.artifacts.applied_attr_mask {
+                let crystal_hp = cfg.crystal_heart_health_bonus;
+                let shrink_scale = cfg.charm_of_shrinking_scale_modifier;
+                let sink_o2 = cfg.charm_of_sinking_oxygen_bonus;
+                let cloud_fall = cfg.cloud_in_a_bottle_safe_fall_distance_bonus;
+                let dig_spd = cfg.digging_claws_block_break_speed_bonus;
+                let feral_spd = cfg.feral_claws_attack_speed_bonus;
+                let power_dmg = cfg.power_glove_attack_damage_bonus;
+                let piston_kb = cfg.pocket_piston_attack_knockback_bonus;
+                let bunny_jump = cfg.bunny_hoppers_jump_strength_bonus;
+                let bunny_safe = cfg.bunny_hoppers_safe_fall_distance_bonus;
+                let bunny_fmult = cfg.bunny_hoppers_fall_damage_multiplier - 1.0;
+                let run_spd = cfg.running_shoes_sprinting_speed_bonus;
+                let run_step = cfg.running_shoes_sprinting_step_height_bonus;
+                let snow_spd = cfg.snowshoes_movement_speed_on_snow_bonus;
+                let flip_swim = cfg.flippers_swim_speed_bonus;
+                let spike_kb = cfg.steadfast_spikes_knockback_resistance;
+
+                if let Some(pl) = self.player.as_mut() {
+                    let _ = pl.set_modifier(
+                        "minecraft:max_health",
+                        "artifacts:crystal_heart",
+                        crystal_hp,
+                        "add_value",
+                        has_crystal_heart,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:scale",
+                        "artifacts:charm_of_shrinking",
+                        shrink_scale,
+                        "add_multiplied_total",
+                        has_shrinking,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:oxygen_bonus",
+                        "artifacts:charm_of_sinking",
+                        sink_o2,
+                        "add_value",
+                        has_sinking,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:safe_fall_distance",
+                        "artifacts:cloud_in_a_bottle",
+                        cloud_fall,
+                        "add_value",
+                        has_cloud,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:block_break_speed",
+                        "artifacts:digging_claws",
+                        dig_spd,
+                        "add_multiplied_base",
+                        has_digging,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:attack_speed",
+                        "artifacts:feral_claws",
+                        feral_spd,
+                        "add_multiplied_base",
+                        has_feral,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:attack_damage",
+                        "artifacts:power_glove",
+                        power_dmg,
+                        "add_value",
+                        has_power,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:attack_knockback",
+                        "artifacts:pocket_piston",
+                        piston_kb,
+                        "add_value",
+                        has_piston,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:jump_strength",
+                        "artifacts:bunny_hoppers",
+                        bunny_jump,
+                        "add_multiplied_base",
+                        has_bunny,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:safe_fall_distance",
+                        "artifacts:bunny_hoppers",
+                        bunny_safe,
+                        "add_value",
+                        has_bunny,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:fall_damage_multiplier",
+                        "artifacts:bunny_hoppers",
+                        bunny_fmult,
+                        "add_multiplied_base",
+                        has_bunny,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:movement_speed",
+                        "artifacts:running_shoes",
+                        run_spd,
+                        "add_multiplied_base",
+                        has_running,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:step_height",
+                        "artifacts:running_shoes",
+                        run_step,
+                        "add_value",
+                        has_running,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:movement_speed",
+                        "artifacts:snowshoes",
+                        snow_spd,
+                        "add_multiplied_base",
+                        has_snowshoes,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:water_movement_efficiency",
+                        "artifacts:flippers",
+                        flip_swim,
+                        "add_value",
+                        has_flippers,
+                    );
+                    let _ = pl.set_modifier(
+                        "minecraft:knockback_resistance",
+                        "artifacts:steadfast_spikes",
+                        spike_kb,
+                        "add_value",
+                        has_spikes,
+                    );
+                }
+                self.artifacts.applied_attr_mask = mask;
             }
         }
 
-        if self.has_curio("artifacts:snorkel") {
-            let dur = if self.artifacts.config.items.snorkel_is_infinite || !in_water {
-                (self.artifacts.config.items.snorkel_water_breathing_duration.max(1) * 20).min(600)
-            } else {
-                25
-            };
+        // 1:1 `ModItems.SNORKEL`: grants Water Breathing (`waterBreathingDuration`s = 30s) when
+        // `isInfinite` OR `REPLENISHING_AIR` (`!in_water`); drains normally underwater when non-infinite.
+        if self.has_curio("artifacts:snorkel")
+            && (self.artifacts.config.items.snorkel_is_infinite || !in_water)
+        {
+            let dur = self
+                .artifacts
+                .config
+                .items
+                .snorkel_water_breathing_duration
+                .max(1)
+                * 20;
             self.potions
                 .effects
                 .add(EffectInstance::new("water_breathing", dur, 0).with_flags(false, false));
         }
+        // 1:1 `ModItems.NIGHT_VISION_GOGGLES`: mobEffect(NIGHT_VISION, 1, 10s, ALWAYS) when toggle enabled.
         if self.has_active_toggle_artifact(ToggleIdentifier::NightVisionGoggles) {
             self.potions
                 .effects
                 .add(EffectInstance::new("night_vision", 240, 0).with_flags(false, false));
         }
-        if self.artifacts_sinking_active() {
-            self.potions
-                .effects
-                .add(EffectInstance::new("conduit_power", 25, 0).with_flags(false, false));
-            self.potions
-                .effects
-                .add(EffectInstance::new("water_breathing", 25, 0).with_flags(false, false));
-        }
+        // 1:1 `ModItems.SCARF_OF_INVISIBILITY`: mobEffect(INVISIBILITY, 1, 10s, ALWAYS) when enabled & toggled.
         if self.artifacts.config.items.scarf_of_invisibility_enabled
             && self.has_active_toggle_artifact(ToggleIdentifier::ScarfOfInvisibility)
         {
@@ -949,82 +1092,17 @@ impl Game<'_> {
                 .effects
                 .add(EffectInstance::new("invisibility", 25, 0).with_flags(false, false));
         }
-        if self.has_curio("artifacts:crystal_heart") {
-            let amp = 2 + tier(self.relic_level("artifacts:crystal_heart"));
-            self.potions
-                .effects
-                .add(EffectInstance::new("health_boost", 40, amp).with_flags(false, false));
-        }
-        if self.has_curio("artifacts:bunny_hoppers") {
-            let amp = 1 + tier(self.relic_level("artifacts:bunny_hoppers"));
-            self.potions
-                .effects
-                .add(EffectInstance::new("jump_boost", 25, amp).with_flags(false, false));
-        }
-        if self.has_curio("artifacts:running_shoes") && sprinting {
-            let amp = 1 + tier(self.relic_level("artifacts:running_shoes"));
-            self.potions
-                .effects
-                .add(EffectInstance::new("speed", 25, amp).with_flags(false, false));
-        }
-        if self.has_curio("artifacts:flippers") && in_water {
-            self.potions
-                .effects
-                .add(EffectInstance::new("dolphins_grace", 25, 0).with_flags(false, false));
-        }
-        if self.has_curio("artifacts:digging_claws") || self.has_curio("artifacts:feral_claws") {
-            let lvl = self
-                .relic_level("artifacts:digging_claws")
-                .max(self.relic_level("artifacts:feral_claws"));
-            self.potions
-                .effects
-                .add(EffectInstance::new("haste", 25, tier(lvl)).with_flags(false, false));
-        }
-        if self.has_curio("artifacts:power_glove") {
-            let amp = tier(self.relic_level("artifacts:power_glove"));
-            self.potions
-                .effects
-                .add(EffectInstance::new("strength", 25, amp).with_flags(false, false));
-        }
-        if self.has_curio("artifacts:lucky_scarf")
-            || self.has_curio("artifacts:anglers_hat")
-            || self.has_curio("artifacts:superstitious_hat")
-        {
-            let amp = tier(self.relic_level("artifacts:lucky_scarf"));
-            self.potions
-                .effects
-                .add(EffectInstance::new("luck", 25, amp).with_flags(false, false));
-        }
-        if self.has_curio("artifacts:villager_hat") {
-            self.potions
-                .effects
-                .add(EffectInstance::new("hero_of_the_village", 25, 0).with_flags(false, false));
-        }
-        if self.has_curio("artifacts:obsidian_skull") && in_lava {
-            let dur = self
-                .artifacts
-                .config
-                .items
-                .obsidian_skull_fire_resistance_duration
-                .max(5)
-                * 20;
-            self.potions
-                .effects
-                .add(EffectInstance::new("fire_resistance", dur.min(100), 0).with_flags(false, false));
-        }
 
-        // Strider Shoes (`FluidCollision`: sneak on lava)
+        // 1:1 `ModItems.STRIDER_SHOES` (`FluidCollision(LAVA, SNEAKING)` + `DamageImmunity(BURN_FROM_STEPPING)`):
+        // collides with lava surface ONLY when sneaking; does NOT grant fire_resistance.
         let strider_fc = FluidCollision {
             enabled: self.artifacts.config.items.strider_shoes_enabled,
             fluid_filter: Some(Fluid::Lava),
             condition: EntityCondition::Sneaking,
         };
         if self.has_curio("artifacts:strider_shoes")
-            && (strider_fc.matches_fluid(below_fluid, &cond_ctx) || below_fluid == Fluid::Lava)
+            && strider_fc.matches_fluid(below_fluid, &cond_ctx)
         {
-            self.potions
-                .effects
-                .add(EffectInstance::new("fire_resistance", 40, 0).with_flags(false, false));
             if let Some(pl) = self.player.as_mut() {
                 if pl.velocity.y < 0.0 {
                     pl.velocity.y = 0.0;
@@ -1057,12 +1135,6 @@ impl Game<'_> {
                     1.0,
                 );
             }
-        }
-
-        if self.has_curio("artifacts:snowshoes") && on_snow {
-            self.potions
-                .effects
-                .add(EffectInstance::new("speed", 25, 0).with_flags(false, false));
         }
 
         // Rooted Boots (`ReplenishHungerOnGrass`)
@@ -1174,23 +1246,20 @@ impl Game<'_> {
                     .cloud_in_a_bottle_sprint_jump_vertical,
             };
             self.artifacts.used_double_jump = true;
-            let mut boost = match tier(self.relic_level("artifacts:cloud_in_a_bottle")) {
-                2 => 0.60,
-                1 => 0.52,
-                _ => 0.45,
-            };
+            // 1:1 `DoubleJump`: vanilla jump base 0.42 + optional sprint vertical/horizontal impulse.
+            let mut boost = 0.42_f64;
             if sprinting {
-                boost += dj.sprint_jump_vertical_velocity * 0.4;
+                boost += dj.sprint_jump_vertical_velocity;
             }
             if let Some(pl) = self.player.as_mut() {
                 pl.velocity.y = boost;
+                pl.fall_distance = 0.0;
                 if sprinting {
                     let yaw = pl.yaw.to_radians();
                     pl.velocity.x += f64::from(-yaw.sin()) * dj.sprint_jump_horizontal_velocity;
                     pl.velocity.z += f64::from(yaw.cos()) * dj.sprint_jump_horizontal_velocity;
                 }
             }
-            self.add_relic_xp("artifacts:cloud_in_a_bottle", 10);
             self.spawn_mob_particles(ParticleType::Cloud, [ppos.x, ppos.y, ppos.z], 0.4, 20);
             let jump_sound = if self.has_curio("artifacts:whoopee_cushion")
                 && self.world.random.next_double()
@@ -1264,13 +1333,13 @@ impl Game<'_> {
 
         // Universal Attractor (`ItemEntityMixin`, `LivingEntityMixin#drop`, `artifacts:magnetism`)
         if self.has_active_toggle_artifact(ToggleIdentifier::UniversalAttractor) {
-            let base_radius = (self.artifacts.config.items.universal_attractor_magnetism_level + 2)
-                .max(3) as f64;
-            let max_d2 = match tier(self.relic_level("artifacts:universal_attractor")) {
-                2 => (base_radius * 2.0).powi(2),
-                1 => (base_radius * 1.4).powi(2),
-                _ => base_radius.powi(2),
-            };
+            let radius = self
+                .artifacts
+                .config
+                .items
+                .universal_attractor_magnetism_level
+                .max(1) as f64;
+            let max_d2 = radius * radius;
             for item in &mut self.dropped {
                 let dx = ppos.x - item.position.x;
                 let dy = (ppos.y + 0.75) - item.position.y;
@@ -1295,47 +1364,6 @@ impl Game<'_> {
                     orb.velocity.z += dz * inv;
                 }
             }
-        }
-
-        if self.artifacts.chorus_cooldown == 0
-            && ppos.y < -60.0
-            && self.artifacts.config.items.chorus_totem_enabled
-            && self.has_curio("artifacts:chorus_totem")
-        {
-            self.artifacts.chorus_cooldown = 200;
-            self.potions
-                .effects
-                .add(EffectInstance::new("regeneration", 100, 1));
-            self.potions
-                .effects
-                .add(EffectInstance::new("absorption", 100, 1));
-            if let Some(pl) = self.player.as_mut() {
-                pl.position.y = pl.position.y.max(68.0);
-                pl.velocity = Vec3::ZERO;
-            }
-            self.emit_sound(
-                "minecraft:item.chorus_fruit.teleport",
-                [ppos.x, ppos.y, ppos.z],
-                1.0,
-                1.0,
-            );
-            self.spawn_mob_particles(
-                ParticleType::Portal,
-                [ppos.x, ppos.y + 1.0, ppos.z],
-                0.8,
-                24,
-            );
-        }
-
-        if hurt_cd > 0
-            && self.artifacts.prev_hurt_cooldown == 0
-            && self.has_curio("artifacts:panic_necklace")
-        {
-            let lvl = (self.artifacts.config.items.panic_necklace_speed_level - 1).max(0);
-            let dur = self.artifacts.config.items.panic_necklace_speed_duration.max(1) * 20;
-            self.potions
-                .effects
-                .add(EffectInstance::new("speed", dur, lvl));
         }
         self.artifacts.prev_hurt_cooldown = hurt_cd;
 

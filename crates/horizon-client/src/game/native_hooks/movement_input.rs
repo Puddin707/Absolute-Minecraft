@@ -19,6 +19,23 @@ impl Game<'_> {
         &self,
         mut keys: horizon_client::sprint::Keys,
     ) -> horizon_client::sprint::Keys {
+        // 1:1 Relics `ParalysisEffect.onMovementInput` & `ConfusionEffect.onMovementInput`
+        if self.potions.effects.get("relics:paralysis").is_some() {
+            keys.forward = false;
+            keys.backward = false;
+            keys.left = false;
+            keys.right = false;
+            keys.jump = false;
+            keys.shift = false;
+            keys.sprint = false;
+            keys.analog = None;
+        } else if self.potions.effects.get("relics:confusion").is_some() {
+            std::mem::swap(&mut keys.forward, &mut keys.backward);
+            std::mem::swap(&mut keys.left, &mut keys.right);
+            if let Some([sx, fz]) = keys.analog {
+                keys.analog = Some([-sx, -fz]);
+            }
+        }
         if !mod_api::__private::enabled_listened(mod_api::HookId::MovementInput) {
             return keys;
         }

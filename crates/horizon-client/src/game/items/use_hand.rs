@@ -17,6 +17,12 @@ impl Game<'_> {
     /// One hand's turn in `startUseItem`: `useItemOn` the block aimed at,
     /// then `useItem`. Whether the click ends here (it acted or failed).
     pub(in crate::game) fn use_hand(&mut self, block_hit: Option<&Hit>) -> Result<bool> {
+        // 1:1 Relics `StunEffect.onMouseInput` & `TremorEffect.onItemUse/onMouseInput`
+        if self.potions.effects.get("relics:stun").is_some()
+            || self.potions.effects.get("relics:tremor").is_some()
+        {
+            return Ok(false);
+        }
         // Native Waystones: right-clicking directly on a Waystone / Sharestone / Portstone / Warp Plate first
         // (handles activation, opening UI, binding Blank Scroll, inserting/extracting Shards, Shift+rename).
         if let Some(hit) = block_hit

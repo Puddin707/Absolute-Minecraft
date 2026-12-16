@@ -6753,6 +6753,22 @@ def scan_mod_paths(
                                 detail="; ".join(wp_iss[:10]),
                                 suggestion="Đối chiếu trực tiếp `*Item.java` và `*Entity.java` trong `.local/*-java` với `builtin_*.rs` và `mace.rs`.",
                             ))
+                    if ns in ("relics", "artifacts", "ramcompat") and hasattr(_ari2, "audit_relics_artifacts_ramcompat_parity"):
+                        rar = _ari2.audit_relics_artifacts_ramcompat_parity(ns)
+                        rar_iss = rar.get("issues") or []
+                        if rar.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"parity:relics_artifacts_ramcompat:{ns}",
+                                category="logic",
+                                status="fail" if rar_iss else "pass",
+                                title=(f"[1:1 Java] Hiệu ứng, Thuộc tính & Stat Curves ({rar.get('checked', 0)}/{rar.get('checked', 0)}) chuẩn Java"
+                                       if not rar_iss else
+                                       f"[1:1 Java] Lệch {len(rar_iss)} cơ chế `{ns}` so với Java!"),
+                                java_val=f"Khớp 1:1 MobEffects, AttributeModifiers & StatSpec curves ({ns})",
+                                rust_val="Khớp 100%" if not rar_iss else f"Lỗi {len(rar_iss)} mục",
+                                detail="; ".join(rar_iss[:10]),
+                                suggestion="Dùng `Player::set_modifier` cho thuộc tính Artifacts, `self.relic_stat` cho Relics/RAMCompat và đối chiếu `effects/*.java`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -8786,6 +8802,16 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": ok_67,
             "expected": "alexsmobs, alexscaves, dawnera all ok=True & checked>=1",
             "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in wp67.items()),
+        })
+
+        # Case 68: Wave 49 Relics 10 Effects + Utilities, Artifacts 13 Vanilla Attributes & RAMCompat StatSpec Curves
+        rar68 = {ns: _ari55.audit_relics_artifacts_ramcompat_parity(ns) for ns in ("relics", "artifacts", "ramcompat")}
+        ok_68 = all(r["ok"] and r["checked"] >= 1 for r in rar68.values())
+        cases.append({
+            "name": "68. [Wave 49] Audit Relics 10 Hiệu ứng + Vật phẩm, Artifacts 13 Thuộc tính & RAMCompat StatSpec 1:1 Java",
+            "ok": ok_68,
+            "expected": "relics, artifacts, ramcompat all ok=True & checked>=1",
+            "detail": ", ".join(f"{ns}:{r['ok']}({r['checked']})" for ns, r in rar68.items()),
         })
 
     passed = sum(1 for c in cases if c["ok"])

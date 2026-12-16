@@ -129,8 +129,9 @@ pub(crate) struct RelicsState {
     pub satchel_items: Vec<SavedSatchelEntry>,
     pub satchel_loaded_dir: Option<PathBuf>,
 
-    // Anti-heal tracking
+    // Anti-heal & Flight tracking
     pub last_health: f32,
+    pub had_flight_effect: bool,
 
     // Shockwave / Sky VFX (`FallingStarShockwaveBlockEntity`, `SpringyBootShockwaveBlockEntity`)
     pub shockwaves: Vec<RelicShockwave>,
@@ -214,21 +215,12 @@ impl Game<'_> {
         // --- Player effects ---
         let p_stun = self.potions.effects.get("relics:stun").is_some();
         let p_para = self.potions.effects.get("relics:paralysis").is_some();
-        let p_tremor = self.potions.effects.get("relics:tremor").is_some();
-        let p_bleed = self
-            .potions
-            .effects
-            .get("relics:bleeding")
-            .map(|e| e.amplifier);
+        let p_bleed = self.potions.effects.get("relics:bleeding").is_some();
         let p_anti_heal = self.potions.effects.get("relics:anti_heal").is_some();
-        let p_conf = self.potions.effects.get("relics:confusion").is_some();
         let p_vanish = self.potions.effects.get("relics:vanishing").is_some();
         let p_immortal = self.potions.effects.get("relics:immortality").is_some();
         let p_flight = self.potions.effects.get("relics:flight").is_some();
         let p_glitch = self.potions.effects.get("relics:glitch").is_some();
-
-        let jumping = self.keys.held(Mapping::Jump);
-        let sneaking = self.keys.held(Mapping::Sneak);
 
         let mut ppos_opt = None;
         if let Some(p) = self.player.as_mut() {
@@ -248,29 +240,21 @@ impl Game<'_> {
                 p.velocity.x *= 0.25;
                 p.velocity.z *= 0.25;
             }
-            if p_tremor && gt % 4 == 0 {
-                let jx = if (gt / 4) % 2 == 0 { 0.03 } else { -0.03 };
-                p.velocity.x += jx;
-            }
+            // 1:1 `FlightEffect.onEntityTick`: real survival flight (`mayfly`/`flying`) + clean teardown on expiry.
             if p_flight {
+                self.relics.had_flight_effect = true;
                 p.fall_distance = 0.0;
-                if jumping {
-                    p.velocity.y = (p.velocity.y + 0.11).clamp(-0.05, 0.42);
-                } else if sneaking {
-                    p.velocity.y = (p.velocity.y - 0.08).max(-0.35);
-                } else if p.velocity.y < 0.0 {
-                    p.velocity.y *= 0.45;
+                p.flying = true;
+            } else if self.relics.had_flight_effect {
+                self.relics.had_flight_effect = false;
+                if !self.creative {
+                    p.flying = false;
                 }
             }
             ppos_opt = Some(p.position);
         }
 
         if let Some(ppos) = ppos_opt {
-            if p_conf {
-                self.potions
-                    .effects
-                    .add(EffectInstance::new("nausea", 40, 0).with_flags(false, false));
-            }
             if p_vanish {
                 self.potions
                     .effects
@@ -300,13 +284,12 @@ impl Game<'_> {
                     4,
                 );
             }
-            if let Some(amp) = p_bleed
-                && gt % 20 == 0
-                && !p_immortal
-            {
-                let dmg = 1.0 + 0.5 * (amp as f32);
+            // 1:1 `BleedingEffect.onLivingUpdate`: every 20 ticks deals `min(10.0, health * 0.05)` magic damage.
+            if p_bleed && gt % 20 == 0 && !p_immortal {
                 if let Some(p) = self.player.as_mut() {
-                    let next = (p.health.health() - dmg).max(1.0);
+                    let cur = p.health.health();
+                    let dmg = (cur * 0.05).min(10.0);
+                    let next = (cur - dmg).max(0.0);
                     let _ = p.set_health(next, false);
                 }
                 self.spawn_mob_particles(
@@ -354,14 +337,9 @@ impl Game<'_> {
                     ));
                 }
             }
-            if m.has_effect("relics:tremor") && gt % 5 == 0 {
-                let sign = if (gt / 5 + idx as i64) % 2 == 0 {
-                    0.06
-                } else {
-                    -0.06
-                };
-                m.velocity.x += sign;
-                m.velocity.z -= sign;
+            if m.has_effect("relics:tremor") {
+                // 1:1 `TremorEffect.onLivingAttack`: prevents attacking while affected
+                m.ai.target = None;
             }
             if m.has_effect("relics:confusion") && gt % 15 == 0 {
                 m.ai.target = None;
@@ -384,7 +362,9 @@ impl Game<'_> {
                 ));
             }
             if m.has_effect("relics:bleeding") && gt % 20 == 0 {
-                bleed_hits.push((idx, 1.5, [m.position.x, m.position.y + 0.9, m.position.z]));
+                // 1:1 `BleedingEffect.onLivingUpdate`: `min(10.0, entity.getHealth() * 0.05F)`
+                let dmg = (m.health * 0.05).min(10.0);
+                bleed_hits.push((idx, dmg, [m.position.x, m.position.y + 0.9, m.position.z]));
             }
         }
         for (pt, at, spread, count) in fx_particles {
@@ -428,29 +408,40 @@ impl Game<'_> {
         // --- Utility Items ---
         if item == "relics:raw_meatball" || item == "relics:cooked_meatball" {
             let cooked = item == "relics:cooked_meatball";
-            let chef_bonus = if self.has_curio("relics:chef_hat") {
-                self.relic_ability_multiplier("relics:chef_hat", "satiety")
-                    .max(1.0)
-            } else {
-                1.0
-            };
             let mut pat = None;
             if let Some(p) = self.player.as_mut() {
                 if p.health.food.food >= 20 && !self.creative {
                     return Ok(false);
                 }
+                // 1:1 `RawMeatballItem` (nutrition 3, satMod 0.3 -> 1.8) & `CookedMeatballItem` (8, 0.8 -> 12.8)
                 let add_food = if cooked { 8 } else { 3 };
-                let add_sat = (if cooked { 12.8 } else { 2.4 }) * chef_bonus;
+                let add_sat = if cooked { 12.8_f32 } else { 1.8_f32 };
                 p.health.food.food = (p.health.food.food + add_food).min(20);
                 p.health.food.saturation =
                     (p.health.food.saturation + add_sat).min(p.health.food.food as f32);
                 pat = Some([p.position.x, p.position.y + 1.0, p.position.z]);
             }
-            if cooked && self.has_curio("relics:chef_hat") {
-                self.potions
-                    .effects
-                    .add(EffectInstance::new("saturation", 60, 0).with_flags(false, false));
-                self.grant_relic_xp_full("relics:chef_hat", 8);
+            // 1:1 `ChefHatItem.onMeatballConsumed`: +1 consume XP, heals `healing * (cooked ? 2 : 1)` HP + healing XP.
+            if self.has_curio("relics:chef_hat") {
+                self.grant_relic_xp_full("relics:chef_hat", 1);
+                let base_heal = self
+                    .relic_stat("relics:chef_hat", "satiety", "healing")
+                    .unwrap_or(0.0);
+                let max_heal = (base_heal * if cooked { 2.0 } else { 1.0 }) as f32;
+                if max_heal > 0.0
+                    && self.potions.effects.get("relics:anti_heal").is_none()
+                    && self.potions.effects.get("alexscaves:irradiated").is_none()
+                    && let Some(p) = self.player.as_mut()
+                {
+                    let before = p.health.health();
+                    let max_hp = p.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+                    let after = (before + max_heal).min(max_hp);
+                    let _ = p.set_health(after, false);
+                    let restored = (after - before).max(0.0).round() as u32;
+                    if restored > 0 {
+                        self.grant_relic_xp_full("relics:chef_hat", restored);
+                    }
+                }
             }
             if !self.creative {
                 self.consume_held();
@@ -523,10 +514,11 @@ impl Game<'_> {
                     }
                     let msg = tr_relics_fmt("message.relics.pet_revived", &[&pet.species]);
                     self.send_overlay_message(Text::literal(format!("\u{00a7}a{msg}")));
+                    // 1:1 `PetBoneItem.use`: plays `SoundEvents.TOTEM_USE` (0.8F, 1.1F).
                     self.emit_sound(
-                        "relics:finish_research",
+                        "minecraft:item.totem.use",
                         [ppos.x, ppos.y + 1.0, ppos.z],
-                        0.9,
+                        0.8,
                         1.1,
                     );
                     self.spawn_mob_particles(
@@ -597,10 +589,19 @@ impl Game<'_> {
         }
 
         if item == "relics:relic_experience_bottle" {
+            // 1:1 `RelicExperienceBottleItem.use` + `ThrownRelicExperienceBottle.onHit`:
+            // spawns `10 + rng(10)` `RelicExperienceOrbEntity` each granting `1 + rng(3)` Relic XP (not vanilla XP).
+            let steps = 10 + self.world.random.next_int_bound(10).unwrap_or(0);
+            let mut total_relic_xp = 0u32;
+            for _ in 0..steps {
+                total_relic_xp += 1 + self.world.random.next_int_bound(3).unwrap_or(0) as u32;
+            }
             if let Some(p) = self.player.as_ref() {
                 let at = [p.position.x, p.position.y + 0.8, p.position.z];
-                self.spawn_orbs(at, 45);
-                self.emit_sound("minecraft:entity.experience_orb.pickup", at, 0.9, 1.0);
+                let pitch = 0.4 / (self.world.random.next_float() * 0.4 + 0.8);
+                self.emit_sound("minecraft:entity.experience_bottle.throw", at, 0.5, pitch);
+                self.emit_sound("minecraft:entity.splash_potion.break", at, 0.7, 1.0);
+                self.spawn_mob_particles(ParticleType::HappyVillager, at, 0.5, steps as usize);
             }
             let equipped: Vec<String> = self
                 .curios
@@ -609,8 +610,11 @@ impl Game<'_> {
                 .filter_map(|s| s.as_ref().map(|st| st.item.to_string()))
                 .filter(|id| is_relic_item(id))
                 .collect();
-            for id in equipped {
-                self.add_relic_xp(&id, 150);
+            if !equipped.is_empty() {
+                let share = (total_relic_xp / equipped.len() as u32).max(1);
+                for id in equipped {
+                    self.add_relic_xp(&id, share);
+                }
             }
             if !self.creative {
                 self.consume_held();
@@ -2132,20 +2136,21 @@ impl Game<'_> {
             self.relics.stink_gland_defense_cd -= 1;
         }
         if self.has_curio("ramcompat:stink_gland") {
-            let def_lv = self.relic_ability_level("ramcompat:stink_gland", "defense");
-            let def_mult = self.relic_ability_multiplier("ramcompat:stink_gland", "defense");
-            if def_mult > 0.0 && self.relics.stink_gland_defense_cd == 0 {
+            let def_dur = self.relic_stat("ramcompat:stink_gland", "defense", "duration");
+            if let Some(dur_sec) = def_dur
+                && self.relics.stink_gland_defense_cd == 0
+            {
                 if self.relics.stink_gland_defense_ticks == 0 {
                     if let Some(pl) = self.player.as_mut() {
                         let max_hp = pl.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
                         if pl.health.health() <= max_hp * 0.2 {
-                            let dur_sec =
-                                (3.5 * (1.0 + 0.1 * f32::from(def_lv))).clamp(2.0, 10.0);
                             self.relics.stink_gland_defense_ticks = (dur_sec * 20.0).ceil() as u32;
                         }
                     }
                 } else {
-                    let radius = (2.25 * (1.0 + 0.1 * f64::from(def_lv))).clamp(1.5, 6.0);
+                    let radius = self
+                        .relic_stat("ramcompat:stink_gland", "defense", "radius")
+                        .unwrap_or(2.25);
                     let r2 = radius * radius;
                     for m in &mut self.mobs {
                         if m.alive() && !m.removed && m.distance_sqr(ppos) <= r2 {
@@ -2174,7 +2179,9 @@ impl Game<'_> {
                     );
                     self.relics.stink_gland_defense_ticks -= 1;
                     if self.relics.stink_gland_defense_ticks == 0 {
-                        let cd_sec = (17.5 * (1.0 - 0.05 * f32::from(def_lv))).clamp(5.0, 20.0);
+                        let cd_sec = self
+                            .relic_stat("ramcompat:stink_gland", "defense", "cooldown")
+                            .unwrap_or(17.5);
                         self.relics.stink_gland_defense_cd = (cd_sec * 20.0).ceil() as u32;
                     }
                 }
@@ -2182,56 +2189,63 @@ impl Game<'_> {
         } else {
             self.relics.stink_gland_defense_ticks = 0;
         }
-        // `TendonLumpItem.curioTick`: exact Java `distance` (3..5 +25%/lv), `cooldown` (15..7.5s -7.5%/lv),
-        // `damage` (3..5 +7.5%/lv), spawns `alexsmobs:tendon_segment`, grants `targetsHit + 1` XP.
-        if self.has_curio("ramcompat:tendon_lump") {
-            let t_lv = self.relic_ability_level("ramcompat:tendon_lump", "tendon");
-            let mult = self.relic_ability_multiplier("ramcompat:tendon_lump", "tendon");
-            if mult > 0.0 {
-                let cd_sec = (11.25 * (1.0 - 0.075 * f32::from(t_lv))).clamp(2.5, 15.0);
-                let cd = (cd_sec * 20.0).round().max(20.0) as i64;
-                if gt % cd == 0 {
-                    let dist = (4.0 * (1.0 + 0.25 * f64::from(t_lv))).clamp(3.0, 14.0);
-                    let range2 = dist * dist;
-                    let target_idx = self
-                        .mobs
-                        .iter()
-                        .enumerate()
-                        .find(|(_, m)| {
-                            m.alive()
-                                && !m.removed
-                                && !m.extra.tame
-                                && m.kind.id != "alexsmobs:tendon_segment"
-                                && m.distance_sqr(ppos) <= range2
-                        })
-                        .map(|(i, _)| i);
-                    if let Some(idx) = target_idx {
-                        let pos = self.mobs[idx].position;
-                        // `EntityTendonSegmentMixin#getBaseDamage`: `damage` = 4.0 * (1 + 0.075 * lv)
-                        let relics_damage = (4.0 * (1.0 + 0.075 * f32::from(t_lv))).clamp(3.0, 12.0);
-                        let _ = self.hurt_by_player(
-                            idx,
-                            relics_damage,
-                            Damage::of(DamageKind::MobAttack),
-                        );
-                        let mid = Vec3::new(
-                            (ppos.x + pos.x) * 0.5,
-                            (ppos.y + pos.y) * 0.5 + 0.7,
-                            (ppos.z + pos.z) * 0.5,
-                        );
-                        if self.spawn_alexs_mob_at("alexsmobs:tendon_segment", mid, false)
-                            && let Some(seg) = self.mobs.last_mut()
-                        {
-                            seg.extra.age = 0;
-                        }
-                        self.spawn_mob_particles(
-                            ParticleType::Crit,
-                            [pos.x, pos.y + 1.0, pos.z],
-                            0.4,
-                            10,
-                        );
-                        self.grant_relic_xp_full("ramcompat:tendon_lump", 1);
+        // `TendonLumpItem.curioTick`: exact Java `relic_stat` `distance`/`cooldown`/`damage`, random valid target.
+        if self.has_curio("ramcompat:tendon_lump")
+            && let Some(cd_sec) = self.relic_stat("ramcompat:tendon_lump", "tendon", "cooldown")
+        {
+            let cd = (cd_sec * 20.0).round().max(20.0) as i64;
+            if gt % cd == 0 {
+                let dist = self
+                    .relic_stat("ramcompat:tendon_lump", "tendon", "distance")
+                    .unwrap_or(4.0);
+                let range2 = dist * dist;
+                let candidates: Vec<usize> = self
+                    .mobs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| {
+                        (m.alive()
+                            && !m.removed
+                            && !m.extra.tame
+                            && m.kind.id != "alexsmobs:tendon_segment"
+                            && m.distance_sqr(ppos) <= range2)
+                            .then_some(i)
+                    })
+                    .collect();
+                if !candidates.is_empty() {
+                    let pick = self
+                        .world
+                        .random
+                        .next_int_bound(candidates.len() as i32)
+                        .unwrap_or(0) as usize;
+                    let idx = candidates[pick.min(candidates.len() - 1)];
+                    let pos = self.mobs[idx].position;
+                    // `EntityTendonSegmentMixin#getBaseDamage`: exact Java `relic_stat` damage override.
+                    let relics_damage = self
+                        .relic_stat("ramcompat:tendon_lump", "tendon", "damage")
+                        .unwrap_or(4.0) as f32;
+                    let _ = self.hurt_by_player(
+                        idx,
+                        relics_damage,
+                        Damage::of(DamageKind::MobAttack),
+                    );
+                    let mid = Vec3::new(
+                        (ppos.x + pos.x) * 0.5,
+                        (ppos.y + pos.y) * 0.5 + 0.7,
+                        (ppos.z + pos.z) * 0.5,
+                    );
+                    if self.spawn_alexs_mob_at("alexsmobs:tendon_segment", mid, false)
+                        && let Some(seg) = self.mobs.last_mut()
+                    {
+                        seg.extra.age = 0;
                     }
+                    self.spawn_mob_particles(
+                        ParticleType::Crit,
+                        [pos.x, pos.y + 1.0, pos.z],
+                        0.4,
+                        10,
+                    );
+                    self.grant_relic_xp_full("ramcompat:tendon_lump", 1);
                 }
             }
         }
@@ -3137,17 +3151,16 @@ impl Game<'_> {
         }
 
         // ramcompat: `FrostRobeItem.FrostRobeEvents.onLivingHurt`: requires `freeze` ability
-        // (level 5+ / enabled), rolls exact Java `chance` (0.05..0.15 +10%/lv), freezes attacker
-        // for `ceil(duration * 20)` ticks, and fires `throwIcicles(player, stack)` (`1` XP).
+        // (level 5+ / enabled), rolls exact Java `relic_stat` `chance` & `duration`.
         if self.has_curio("ramcompat:frost_robe")
-            && self.relic_ability_multiplier("ramcompat:frost_robe", "freeze") > 0.0
+            && let Some(freeze_chance) = self.relic_stat("ramcompat:frost_robe", "freeze", "chance")
             && let Some(aid) = attacker_id
             && let Some(idx) = self.mobs.iter().position(|m| m.id == aid)
         {
-            let f_lv = self.relic_ability_level("ramcompat:frost_robe", "freeze");
-            let freeze_chance = (0.10 * (1.0 + 0.10 * f32::from(f_lv))).clamp(0.05, 0.50);
-            if self.world.random.next_float() < freeze_chance {
-                let dur_sec = (0.875 * (1.0 + 0.075 * f32::from(f_lv))).clamp(0.75, 3.0);
+            if self.world.random.next_double() < freeze_chance {
+                let dur_sec = self
+                    .relic_stat("ramcompat:frost_robe", "freeze", "duration")
+                    .unwrap_or(0.875);
                 let freeze_ticks = (dur_sec * 20.0).ceil() as i32;
                 self.mobs[idx].add_effect("minecraft:slowness", freeze_ticks.max(20), 2);
                 let pos = self.mobs[idx].position;
@@ -4190,12 +4203,17 @@ impl Game<'_> {
             return 0;
         };
         let origin = Vec3::new(p.position.x, p.position.y + 0.9, p.position.z);
-        let lv = self.relic_ability_level("ramcompat:frost_robe", "icicle");
-        let amount = (5.0 * (1.0 + 0.5 * f32::from(lv))).round().clamp(3.0, 24.0) as usize;
-        let chance = (0.575 * (1.0 - 0.035 * f32::from(lv))).clamp(0.15, 0.85);
+        let amount = self
+            .relic_stat("ramcompat:frost_robe", "icicle", "amount")
+            .unwrap_or(5.0)
+            .round()
+            .clamp(1.0, 32.0) as usize;
+        let chance = self
+            .relic_stat("ramcompat:frost_robe", "icicle", "chance")
+            .unwrap_or(0.575);
         let mut spawned = 0usize;
         for i in 0..amount {
-            if i != 0 && self.world.random.next_float() > chance {
+            if i != 0 && self.world.random.next_double() > chance {
                 continue;
             }
             let vx = (self.world.random.next_float() * 2.0 - 1.0) * 0.35;
@@ -4228,11 +4246,12 @@ impl Game<'_> {
             return false;
         }
         let spawned = self.throw_frost_robe_icicles();
-        let lv = self.relic_ability_level("ramcompat:frost_robe", "icicle");
-        let cd_sec = (6.25 * (1.0 - 0.05 * f32::from(lv))).clamp(2.0, 7.5);
+        let cd_sec = self
+            .relic_stat("ramcompat:frost_robe", "icicle", "cooldown")
+            .unwrap_or(6.25);
         self.add_cooldown(
             "ramcompat:frost_robe".into(),
-            (cd_sec * 20.0).round() as i32,
+            (cd_sec * 20.0).round().max(1.0) as i32,
         );
         if spawned > 0 {
             self.grant_relic_xp_full("ramcompat:frost_robe", 1);
@@ -4253,8 +4272,9 @@ impl Game<'_> {
         {
             return false;
         }
-        let lv = self.relic_ability_level("ramcompat:stink_gland", "dash");
-        let power = (1.25 * (1.0 + 0.075 * f64::from(lv))).clamp(0.75, 2.75);
+        let power = self
+            .relic_stat("ramcompat:stink_gland", "dash", "power")
+            .unwrap_or(1.25);
         let (origin, look) = {
             let Some(p) = self.player.as_mut() else {
                 return false;
@@ -4287,10 +4307,12 @@ impl Game<'_> {
         let pitch = 0.9 + self.world.random.next_float() * 0.2;
         self.emit_sound("alexsmobs:stink_ray", [origin.x, origin.y, origin.z], 1.0, pitch);
         self.spawn_mob_particles(ParticleType::Cloud, [origin.x, origin.y, origin.z], 0.5, 10);
-        let cd_sec = (8.5 * (1.0 - 0.075 * f32::from(lv))).clamp(2.5, 10.0);
+        let cd_sec = self
+            .relic_stat("ramcompat:stink_gland", "dash", "cooldown")
+            .unwrap_or(8.5);
         self.add_cooldown(
             "ramcompat:stink_gland".into(),
-            (cd_sec * 20.0).round() as i32,
+            (cd_sec * 20.0).round().max(1.0) as i32,
         );
         self.grant_relic_xp_full("ramcompat:stink_gland", 1);
         true

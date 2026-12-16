@@ -180,6 +180,12 @@ impl Game<'_> {
         if self.spectator() {
             return false;
         }
+        // 1:1 Relics `StunEffect.onMouseInput` & `TremorEffect.onLivingAttack/onMouseInput`
+        if self.potions.effects.get("relics:stun").is_some()
+            || self.potions.effects.get("relics:tremor").is_some()
+        {
+            return false;
+        }
         if !self.tnts.is_empty()
             && let Some((distance, Some(id))) = self.pick_entity_hit_at()
             && self.tnts.iter().any(|tnt| tnt.id as i32 == id)

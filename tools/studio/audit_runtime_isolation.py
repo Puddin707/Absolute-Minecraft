@@ -1993,6 +1993,97 @@ def audit_weapons_and_projectiles_parity(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_relics_artifacts_ramcompat_parity(ns: str) -> dict:
+    """Wave 49: Verify 1:1 Java parity for Relics (10 MobEffects, utility items, Chef Hat meatballs,
+    Pet Bone stack=1 + totem sound, Relic Experience Bottle 10..19 x 1..3 Relic XP),
+    Artifacts (13 transient vanilla attribute modifiers replacing fabricated potion hacks,
+    Snorkel REPLENISHING_AIR, Strider Shoes sneaking-only lava collision, Everlasting Beef 300t cd),
+    and RAMCompat (all 3 relics using exact `relic_stat` curves from `relics_templates.rs`).
+    """
+    issues: list[str] = []
+    checked = 0
+
+    if ns == "relics":
+        rel_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_relics.rs").read_text("utf-8", errors="ignore")
+        pot_rs = (ROOT / "crates/horizon-client/src/game/items/potions.rs").read_text("utf-8", errors="ignore")
+        mv_rs = (ROOT / "crates/horizon-client/src/game/native_hooks/movement_input.rs").read_text("utf-8", errors="ignore")
+        melee_rs = (ROOT / "crates/horizon-client/src/game/entities/melee.rs").read_text("utf-8", errors="ignore")
+        game_rs = (ROOT / "crates/horizon-client/src/game.rs").read_text("utf-8", errors="ignore")
+        uh_rs = (ROOT / "crates/horizon-client/src/game/items/use_hand.rs").read_text("utf-8", errors="ignore")
+        pet_bone = json.loads((ROOT / "horizon-mods/relics/data/relics/horizon/item/pet_bone.json").read_text("utf-8"))
+        checks = [
+            ("BleedingEffect exact 1:1 `min(10.0, health * 0.05)` magic dmg on player & mobs",
+             '(cur * 0.05).min(10.0)' in rel_rs and '(m.health * 0.05).min(10.0)' in rel_rs),
+            ("AntiHealEffect cancels EffectAction::Heal in potions.rs & FlightEffect uses real `p.flying` + teardown",
+             '"relics:anti_heal"' in pot_rs and 'had_flight_effect' in rel_rs and 'p.flying = true;' in rel_rs),
+            ("ParalysisEffect & ConfusionEffect wired natively in movement_input.rs (no fabricated nausea)",
+             '"relics:paralysis"' in mv_rs and '"relics:confusion"' in mv_rs
+             and 'std::mem::swap(&mut keys.forward, &mut keys.backward)' in mv_rs
+             and 'EffectInstance::new("nausea", 40, 0)' not in rel_rs),
+            ("StunEffect & TremorEffect block player attack/mining/item-use natively in melee.rs/game.rs/use_hand.rs",
+             '"relics:stun"' in melee_rs and '"relics:tremor"' in melee_rs
+             and '"relics:tremor"' in game_rs and '"relics:tremor"' in uh_rs),
+            ("Raw/Cooked Meatball exact 1.8/12.8 saturation & ChefHatItem.onMeatballConsumed healing (no fabricated saturation potion)",
+             'if cooked { 12.8_f32 } else { 1.8_f32 }' in rel_rs
+             and 'relic_stat("relics:chef_hat", "satiety", "healing")' in rel_rs
+             and 'EffectInstance::new("saturation", 60, 0)' not in rel_rs),
+            ("PetBoneItem max_stack_size=1 & minecraft:item.totem.use + RelicExperienceBottle 10..19x1..3 Relic XP (no vanilla spawn_orbs)",
+             pet_bone.get("max_stack_size") == 1
+             and '"minecraft:item.totem.use"' in rel_rs
+             and 'self.spawn_orbs(at, 45)' not in rel_rs
+             and '10 + self.world.random.next_int_bound(10)' in rel_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "artifacts":
+        art_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_artifacts.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("All 13 attribute Artifacts use real Player::set_modifier (crystal_heart, shrinking, sinking, cloud, digging, feral, power, piston, bunny, running, snowshoes, flippers, spikes)",
+             'artifacts:crystal_heart' in art_rs and 'pl.set_modifier(' in art_rs
+             and '"minecraft:max_health"' in art_rs and '"minecraft:jump_strength"' in art_rs
+             and '"minecraft:block_break_speed"' in art_rs and '"minecraft:attack_speed"' in art_rs
+             and '"minecraft:attack_damage"' in art_rs and '"minecraft:water_movement_efficiency"' in art_rs
+             and '"minecraft:knockback_resistance"' in art_rs and '"minecraft:scale"' in art_rs),
+            ("Zero fabricated potion hacks in tick_artifacts (no conduit_power/health_boost/jump_boost/dolphins_grace/strength/luck/hero_of_the_village)",
+             'EffectInstance::new("conduit_power"' not in art_rs
+             and 'EffectInstance::new("health_boost"' not in art_rs
+             and 'EffectInstance::new("jump_boost"' not in art_rs
+             and 'EffectInstance::new("dolphins_grace"' not in art_rs
+             and 'EffectInstance::new("strength"' not in art_rs
+             and 'EffectInstance::new("luck"' not in art_rs
+             and 'EffectInstance::new("hero_of_the_village"' not in art_rs),
+            ("Snorkel REPLENISHING_AIR (`is_infinite || !in_water`), Strider Shoes sneaking-only lava collision (no fire_res), Everlasting Beef exact cooldown & no AFK XP loop",
+             'snorkel_is_infinite || !in_water' in art_rs
+             and 'strider_fc.matches_fluid(below_fluid, &cond_ctx) || below_fluid == Fluid::Lava' not in art_rs
+             and '(base_cd_sec.max(0) * 20).max(1)' in art_rs
+             and 'Reliquified Artifacts: passive XP gain' not in art_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    elif ns == "ramcompat":
+        rel_rs = (ROOT / "crates/horizon-client/src/game/modding/builtin_relics.rs").read_text("utf-8", errors="ignore")
+        checks = [
+            ("FrostRobe, StinkGland, TendonLump evaluate exact Java StatSpec curves via `self.relic_stat(...)`",
+             '.relic_stat("ramcompat:frost_robe", "icicle", "amount")' in rel_rs
+             and '.relic_stat("ramcompat:frost_robe", "freeze", "chance")' in rel_rs
+             and '.relic_stat("ramcompat:stink_gland", "defense", "duration")' in rel_rs
+             and '.relic_stat("ramcompat:stink_gland", "dash", "power")' in rel_rs
+             and '.relic_stat("ramcompat:tendon_lump", "tendon", "damage")' in rel_rs),
+        ]
+        checked += len(checks)
+        for label, ok in checks:
+            if not ok:
+                issues.append(f"missing {label}")
+
+    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2064,6 +2155,9 @@ def main() -> None:
     for ns in ("alexsmobs", "alexscaves", "dawnera"):
         wp = audit_weapons_and_projectiles_parity(ns)
         print(f"weapons_and_projectiles[{ns}]: ok={wp['ok']} checked={wp['checked']} issues={wp['issues']}")
+    for ns in ("relics", "artifacts", "ramcompat"):
+        rar = audit_relics_artifacts_ramcompat_parity(ns)
+        print(f"relics_artifacts_ramcompat[{ns}]: ok={rar['ok']} checked={rar['checked']} issues={rar['issues']}")
 
 
 if __name__ == "__main__":

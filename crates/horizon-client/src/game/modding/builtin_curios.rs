@@ -520,6 +520,7 @@ impl Game<'_> {
             .count()
     }
 
+    #[allow(dead_code)]
     pub(crate) fn relic_level(&self, item_id: &str) -> u8 {
         let xp = self.curios.relic_xp.get(item_id).copied().unwrap_or(0);
         level_from_xp(xp).0

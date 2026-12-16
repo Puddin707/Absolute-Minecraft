@@ -1124,8 +1124,11 @@ impl Game<'_> {
     pub(super) fn apply_effect_action(&mut self, action: EffectAction) {
         let action = match action {
             EffectAction::Heal(mut amount) => {
-                // 1:1 Alex's Caves `CommonEvents.livingHeal`: `alexscaves:irradiated` blocks healing.
-                if self.potions.effects.get("alexscaves:irradiated").is_some() {
+                // 1:1 Alex's Caves `CommonEvents.livingHeal` (`alexscaves:irradiated`) &
+                // Relics `AntiHealEffect.onLivingHeal` (`relics:anti_heal`): block healing.
+                if self.potions.effects.get("alexscaves:irradiated").is_some()
+                    || self.potions.effects.get("relics:anti_heal").is_some()
+                {
                     return;
                 }
                 if let Some(player) = self.player.as_ref() {

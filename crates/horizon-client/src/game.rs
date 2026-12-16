@@ -4205,6 +4205,13 @@ impl Game<'_> {
             self.mining = None;
             return Ok(());
         }
+        // 1:1 Relics `StunEffect.onMouseInput` & `TremorEffect.onBlockBreakSpeed/onBlockBreak`
+        if self.potions.effects.get("relics:stun").is_some()
+            || self.potions.effects.get("relics:tremor").is_some()
+        {
+            self.mining = None;
+            return Ok(());
+        }
         let Some(hit) = self.pick() else {
             self.mining = None;
             return Ok(());
