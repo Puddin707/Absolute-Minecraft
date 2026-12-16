@@ -4,5 +4,17 @@
     "hardness": 0.5,
     "explosion_resistance": 0.5,
     "sounds": "minecraft:mud_bricks"
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.8125,
+        1.0
+      ]
+    ]
   }
 }

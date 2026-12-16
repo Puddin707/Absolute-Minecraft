@@ -7,5 +7,17 @@
     "occludes": false,
     "friction": 0.97,
     "sounds": "minecraft:stone"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.1875,
+        0.1875,
+        0.0,
+        0.8125,
+        0.8125,
+        1.0
+      ]
+    ]
   }
 }

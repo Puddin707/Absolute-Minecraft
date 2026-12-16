@@ -4,5 +4,17 @@
     "hardness": 2.0,
     "explosion_resistance": 5000.0,
     "sounds": "minecraft:iron_block"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0625,
+        0.0,
+        0.0625,
+        0.9375,
+        1.0,
+        0.9375
+      ]
+    ]
   }
 }

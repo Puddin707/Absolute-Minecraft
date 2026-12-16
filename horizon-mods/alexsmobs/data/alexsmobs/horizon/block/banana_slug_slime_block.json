@@ -4,5 +4,17 @@
     "occludes": false,
     "friction": 0.8,
     "sounds": "minecraft:slime_block"
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.0625,
+        0.0625,
+        0.0625,
+        0.9375,
+        0.9375,
+        0.9375
+      ]
+    ]
   }
 }

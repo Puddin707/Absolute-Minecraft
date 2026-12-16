@@ -14,5 +14,17 @@
     "light": 5,
     "requires_tool": true,
     "sounds": "minecraft:basalt"
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.125,
+        1.0
+      ]
+    ]
   }
 }

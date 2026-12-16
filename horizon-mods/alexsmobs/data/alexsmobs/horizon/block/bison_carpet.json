@@ -4,5 +4,17 @@
     "hardness": 0.6,
     "explosion_resistance": 1.0,
     "sounds": "minecraft:white_wool"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0625,
+        1.0
+      ]
+    ]
   }
 }

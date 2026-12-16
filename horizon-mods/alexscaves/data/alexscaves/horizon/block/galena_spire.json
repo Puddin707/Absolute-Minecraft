@@ -22,5 +22,17 @@
     "hardness": 1.5,
     "explosion_resistance": 1.5,
     "sounds": "minecraft:deepslate"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.125,
+        0.0,
+        0.125,
+        0.875,
+        1.0,
+        0.875
+      ]
+    ]
   }
 }

@@ -14,5 +14,17 @@
     "requires_tool": true,
     "occludes": false,
     "sounds": "minecraft:bone_block"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.375,
+        1.0,
+        0.25,
+        0.625
+      ]
+    ]
   }
 }

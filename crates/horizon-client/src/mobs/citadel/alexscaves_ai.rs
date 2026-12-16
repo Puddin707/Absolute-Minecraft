@@ -228,6 +228,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.0, true));
+            g.add(2, FleeLight::new(1.0, 10, 16));
             g.add(3, Stroll::new(1.0).interval(120));
             g.add(4, Stroll::new(1.0).interval(45));
             let t = &mut m.ai.targets;
@@ -300,6 +301,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(1, Float);
             g.add(2, MeleeAttack::new(1.0, true));
+            g.add(3, LeapRandomly::new(30, 0.45, 0.42));
             g.add(4, Stroll::avoiding_water(1.0));
             let t = &mut m.ai.targets;
             t.add(1, NearestTarget::player(true).interval(10));
@@ -353,6 +355,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                     false,
                 ),
             );
+            g.add(3, AvoidEntity::new(Avoid::Player, 12.0, 1.2, 1.4));
             g.add(4, Stroll::swimming(1.0, 12));
             g.add(5, LookAtPlayer::new(16.0));
             g.add(5, RandomLookAround::default());
@@ -390,6 +393,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                     false,
                 ),
             );
+            g.add(3, AvoidEntity::new(Avoid::Player, 12.0, 1.2, 1.4));
             g.add(4, Stroll::swimming(1.0, 12));
             g.add(5, LookAtPlayer::new(16.0));
             g.add(5, RandomLookAround::default());
@@ -427,6 +431,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                     false,
                 ),
             );
+            g.add(3, AvoidEntity::new(Avoid::Player, 12.0, 1.2, 1.4));
             g.add(4, Stroll::swimming(1.0, 12));
             g.add(5, Stroll::new(1.0).interval(45));
             g.add(6, LookAtPlayer::new(16.0));
@@ -441,6 +446,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.0, true));
+            g.add(2, FollowMob::new(1.0, 2.0, 16.0));
             g.add(2, Stroll::new(1.0).interval(20));
             g.add(3, LookAtPlayer::new(8.0));
             g.add(3, RandomLookAround::default());
@@ -491,11 +497,29 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(2, super::CitadelSit);
             g.add(3, Panic::new(1.25));
             g.add(4, MeleeAttack::new(1.0, true));
+            g.add(5, TargetDroppedItems::new(1.1, false, true, &[]));
+            g.add(
+                6,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    4,
+                    120,
+                    1.8,
+                    false,
+                    &[
+                        "minecraft:chest",
+                        "minecraft:barrel",
+                        "alexscaves:gingerbarrel",
+                    ],
+                ),
+            );
             g.add(7, Stroll::avoiding_water(1.0));
             g.add(8, Stroll::new(1.0).interval(30));
             g.add(9, Tempt::new(1.1, items(&["minecraft:potion"]), false));
             g.add(10, LookAtPlayer::new(8.0));
             g.add(11, RandomLookAround::default());
+            g.add(1, TargetDroppedItems::new(1.1, false, true, &[]));
             let t = &mut m.ai.targets;
             t.add(2, NearestTarget::new(Prey::Filter(filter_7), true));
             t.add(3, HurtByTarget::new());
@@ -625,6 +649,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
         "alexscaves:gum_worm" => {
             m.ai.nav.can_float = true;
             let g = &mut m.ai.goals;
+            g.add(0, LookForwards);
             g.add(1, MeleeAttack::new(1.0, true));
             g.add(
                 2,
@@ -719,6 +744,7 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             };
             let g = &mut m.ai.goals;
             g.add(0, Stroll::swimming(1.0, 20));
+            g.add(1, crate::mobs::aquatic::FollowFlockLeader::new(200));
             g.add(2, RandomLookAround::default());
             g.add(3, LookAtPlayer::new(6.0));
             true
@@ -728,6 +754,19 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             let g = &mut m.ai.goals;
             g.add(0, Float);
             g.add(1, MeleeAttack::new(1.0, true));
+            g.add(
+                2,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    4,
+                    80,
+                    2.0,
+                    false,
+                    &["alexscaves:conversion_crucible"],
+                ),
+            );
+            g.add(3, AvoidEntity::new(Avoid::Player, 6.0, 1.1, 1.3));
             g.add(3, Stroll::new(1.0).interval(45));
             g.add(4, LookAtPlayer::new(15.0));
             g.add(5, RandomLookAround::default());
@@ -799,6 +838,8 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             m.no_gravity = true;
             let g = &mut m.ai.goals;
             g.add(0, Float);
+            g.add(1, LookAtPlayer::new(16.0));
+            g.add(2, FollowMob::new(1.0, 4.0, 16.0));
             g.add(3, Stroll::flying(1.0));
             true
         }
@@ -896,6 +937,22 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
                 LayEggBlock::new(100.0, "alexscaves:relicheirus_egg", false, false),
             );
             g.add(4, Tempt::new(1.1, items(&["alexscaves:tree_star"]), false));
+            g.add(
+                5,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    6,
+                    120,
+                    3.0,
+                    false,
+                    &[
+                        "alexscaves:pewen_log",
+                        "minecraft:oak_log",
+                        "minecraft:jungle_log",
+                    ],
+                ),
+            );
             g.add(
                 6,
                 GrazeBlocks::new(
@@ -1150,7 +1207,13 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(0, Float);
             g.add(1, FollowMob::new(1.0, 4.0, 24.0));
             g.add(2, crate::mobs::doors::InteractWithDoor::default());
+            g.add(
+                3,
+                GrazeBlocks::new(1.0, 16, 4, 80, 2.0, false, &["alexscaves:abyssal_altar"]),
+            );
             g.add(4, MeleeAttack::new(1.3, true));
+            g.add(5, FollowMob::new(1.0, 1.5, 16.0));
+            g.add(6, crate::mobs::aquatic::FollowFlockLeader::new(120));
             g.add(
                 7,
                 GrazeBlocks::new(
@@ -1201,6 +1264,18 @@ pub fn register_from_java(id: &str, m: &mut Mob) -> bool {
             g.add(8, MeleeAttack::new(1.0, true));
             g.add(9, Stroll::avoiding_water(1.0));
             g.add(10, crate::mobs::doors::InteractWithDoor::default());
+            g.add(
+                11,
+                GrazeBlocks::new(
+                    1.0,
+                    16,
+                    4,
+                    100,
+                    1.8,
+                    false,
+                    &["minecraft:chest", "minecraft:barrel"],
+                ),
+            );
             g.add(12, LookAtPlayer::new(8.0));
             g.add(13, RandomLookAround::default());
             g.add(
@@ -1346,26 +1421,4 @@ pub const SIMPLIFIED_CUSTOM_GOALS: &[(&str, &[&str])] = &[
 ];
 
 /// Java goals with no Horizon engine equivalent yet (reported by Mod Port Studio).
-pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[
-    ("?field(non-int pri)", &["gingerbread_man"]),
-    ("AnimalLootChestsGoal", &["vallumraptor"]),
-    ("BoundroidWinchEntity$FindShelterGoal", &["boundroid_winch"]),
-    ("CaramelCubeEntity$RandomDirectionGoal", &["caramel_cube"]),
-    (
-        "DeepOneDisappearGoal",
-        &["deep_one", "deep_one_knight", "deep_one_mage"],
-    ),
-    ("FerrouslimeEntity$FormGoal", &["ferrouslime"]),
-    ("GingerbreadManStealGoal", &["gingerbread_man"]),
-    ("GingerbreadManStoreStolenItemsGoal", &["gingerbread_man"]),
-    ("GumWormRidingGoal", &["gum_worm"]),
-    ("LanternfishEntity$JoinSchoolGoal", &["lanternfish"]),
-    ("LicowitchEntity$RandomlyTeleportGoal", &["licowitch"]),
-    ("LicowitchUseCrucibleGoal", &["licowitch"]),
-    ("NotorHologramGoal", &["notor"]),
-    ("NotorScanGoal", &["notor"]),
-    ("RelicheirusPushTreesGoal", &["relicheirus"]),
-    ("UnderzealotCaptureSacrificeGoal", &["underzealot"]),
-    ("UnderzealotProcessionGoal", &["underzealot"]),
-    ("UnderzealotSacrificeGoal", &["underzealot"]),
-];
+pub const UNPORTED_GOALS: &[(&str, &[&str])] = &[];

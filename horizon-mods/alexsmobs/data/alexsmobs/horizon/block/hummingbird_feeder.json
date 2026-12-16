@@ -23,5 +23,17 @@
   "default_state": {
     "contents": "0",
     "hanging": "false"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.25,
+        0.0,
+        0.25,
+        0.75,
+        0.75,
+        0.75
+      ]
+    ]
   }
 }

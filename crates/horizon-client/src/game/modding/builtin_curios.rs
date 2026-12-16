@@ -442,6 +442,7 @@ pub(crate) fn build_render_curios(
     hidden: Option<&[bool; CURIOS_SLOT_COUNT]>,
 ) -> Vec<EquippedCurio> {
     let mut out = Vec::new();
+    let mut per_slot_counts: HashMap<RenderCurioSlot, usize> = HashMap::new();
     for (idx, cell) in slots.iter().enumerate().take(CURIOS_SLOT_COUNT) {
         if hidden.is_some_and(|h| h[idx]) {
             continue;
@@ -462,10 +463,13 @@ pub(crate) fn build_render_curios(
         } else {
             kind.to_render_slot()
         };
+        // Per-slot-category index (`0` = main hand / front-right hip, `1` = off hand / front-left hip, ...)
+        let local_idx = *per_slot_counts.entry(render_slot).or_insert(0);
+        per_slot_counts.insert(render_slot, local_idx + 1);
         out.push(EquippedCurio {
             item_id: Arc::clone(&stack.item),
             slot: render_slot,
-            slot_index: idx,
+            slot_index: local_idx,
             enchanted: stack
                 .extra
                 .as_ref()

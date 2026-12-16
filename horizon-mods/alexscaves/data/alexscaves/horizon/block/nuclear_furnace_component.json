@@ -14,5 +14,25 @@
     "occludes": false,
     "sounds": "minecraft:iron_block",
     "push_reaction": "IMMOVEABLE"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        0.5625
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.5625,
+        1.0,
+        1.0
+      ]
+    ]
   }
 }

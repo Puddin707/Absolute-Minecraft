@@ -1130,6 +1130,7 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
     """Fast static extractor for .java source trees (Forge / NeoForge / Fabric / Balm)."""
     seen_behaviors: set[str] = set()
     effect_class_to_id: dict[str, str] = {}
+    effect_id_to_class: dict[str, str] = {}
     effect_class_props: dict[str, dict[str, Any]] = {}
     for jf in java_files:
         try:
@@ -1264,9 +1265,10 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
                 eff_reg_hits.append((m.group(1), m.group(2)))
         for eff_id, expr in eff_reg_hits:
             bp["mob_effects"].setdefault(eff_id, {"class": cls, "category": "unknown", "color": None})
-            m_ec = re.search(r"(?:new\s+|::)([A-Z][A-Za-z0-9_]*)", expr) or re.search(r"\b([A-Z][A-Za-z0-9_]*Effect[A-Za-z0-9_]*)\b", expr)
+            m_ec = re.search(r"(?:new\s+)([A-Z][A-Za-z0-9_]*)", expr) or re.search(r"\b([A-Z][A-Za-z0-9_]*)::new\b", expr) or re.search(r"\b([A-Z][A-Za-z0-9_]*Effect[A-Za-z0-9_]*)\b", expr)
             if m_ec:
                 effect_class_to_id[m_ec.group(1)] = eff_id
+                effect_id_to_class[eff_id] = m_ec.group(1)
 
         # 4. Entity classes: Attributes + fireImmune + behavioral methods + AI goals (exclude Mixin / BlockEntity / TileEntity / Goal)
         is_entity_cls = bool(
@@ -1432,9 +1434,16 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
                 "file": rel,
             })
 
-    # Merge MobEffect subclass color/category into exact registry IDs (deduplicating e.g. EffectOrcaMight -> orcas_might)
+    # Merge MobEffect subclass color/category into exact registry IDs (deduplicating e.g. EffectOrcaMight -> orcas_might,
+    # and honoring explicit 1:N registrations like Relics `TREMOR = register("tremor", StunEffect::new)`)
+    for eid, ecls in effect_id_to_class.items():
+        if ecls in effect_class_props:
+            prev_e = bp["mob_effects"].get(eid) or {}
+            bp["mob_effects"][eid] = {**prev_e, **effect_class_props[ecls]}
     for ecls, eprops in effect_class_props.items():
         eid = effect_class_to_id.get(ecls) or _camel_to_snake(ecls) or ecls.lower()
+        if eid in effect_id_to_class and effect_id_to_class[eid] != ecls:
+            continue
         prev_e = bp["mob_effects"].get(eid) or {}
         bp["mob_effects"][eid] = {**prev_e, **eprops}
 
@@ -5979,6 +5988,26 @@ def scan_mod_paths(
                         detail="; ".join(b_bad[:14]),
                         suggestion=f"Chạy `python tools/studio/java_block_facts.py --apply {ns}` để đồng bộ 1:1 từ Java.",
                     ))
+                try:
+                    import java_block_shapes as _jbs
+                except Exception:
+                    _jbs = None
+                if _jbs is not None and ns in ("alexscaves", "alexsmobs"):
+                    sh_bad = _jbs.audit_block_shapes(ns, hmod_dir)
+                    sh_tot = len(_jbs.get_block_shapes(ns))
+                    if sh_tot:
+                        checks.append(CheckItem(
+                            id=f"parity:block_shapes:{ns}",
+                            category="blocks",
+                            status="fail" if sh_bad else "pass",
+                            title=(f"[1:1 Java] Hình khối `VoxelShape` (`Block.box`) của `{ns}` khớp 100% ({sh_tot} blocks)"
+                                   if not sh_bad else
+                                   f"[1:1 Java] {len(sh_bad)}/{sh_tot} block lệch hitbox `VoxelShape` so với Java `Block.box()`!"),
+                            java_val=f"{sh_tot} `Block.box()` VoxelShapes từ Java",
+                            rust_val="Khớp 100%" if not sh_bad else f"Lệch {len(sh_bad)} block",
+                            detail="; ".join(sh_bad[:10]),
+                            suggestion="Chạy `python tools/studio/java_block_shapes.py --apply` để đồng bộ 1:1 `shapes`/`collision_shapes`.",
+                        ))
                 _ff = _jbf.get_food_facts(ns)
                 if _ff:
                     f_bad = []
@@ -6168,21 +6197,41 @@ def scan_mod_paths(
                 import java_registry_facts as _jrf
             except Exception:
                 _jrf = None
-            if _jrf is not None and ns in ("alexscaves", "alexsmobs", "dawnera"):
+            if _jrf is not None and ns in ("alexscaves", "alexsmobs", "dawnera", "relics", "artifacts"):
                 reg_iss = _jrf.audit_registries(ns, hmod_dir)
                 reg_flat = [f"{k}:{v}" for k, vs in reg_iss.items() for v in vs]
                 checks.append(CheckItem(
                     id=f"parity:registries_26_3:{ns}",
                     category="data_refs",
                     status="fail" if reg_flat else "pass",
-                    title=(f"[1:1 Java] Enchantment / Potion / Jukebox / Painting / Tag 26.3 của `{ns}` khớp 100%"
+                    title=(f"[1:1 Java] Enchantment / Potion / Brewing / MobEffect / Jukebox / Painting / Tag 26.3 của `{ns}` khớp 100%"
                            if not reg_flat else
-                           f"[1:1 Java] Lệch {len(reg_flat)} mục registry 26.3 (enchantment/potion/jukebox/painting/tag)!"),
-                    java_val="1:1 Java Enchantment/Potion/RecordItem/Painting/Tag",
+                           f"[1:1 Java] Lệch {len(reg_flat)} mục registry 26.3 (enchantment/potion/brewing/effect/jukebox/painting/tag)!"),
+                    java_val="1:1 Java Enchantment/Potion/Brewing/MobEffect/RecordItem/Painting/Tag",
                     rust_val="Khớp 100%" if not reg_flat else f"Lệch {len(reg_flat)} mục",
                     detail="; ".join(reg_flat[:10]),
                     suggestion="Chạy `python tools/studio/java_registry_facts.py --apply` để đồng bộ 1:1 từ Java.",
                 ))
+            # 1:1 3D Curio Wearables audit (Artifacts / Relics: geometry, scale, slim/boots variants, glow/translucent/anim)
+            if ns in ("artifacts", "relics"):
+                try:
+                    import gen_wearables as _gw
+                except Exception:
+                    _gw = None
+                if _gw is not None:
+                    w_iss = _gw.audit_wearables(ns)
+                    checks.append(CheckItem(
+                        id=f"parity:wearables_3d:{ns}",
+                        category="models",
+                        status="fail" if w_iss else "pass",
+                        title=(f"[1:1 Java] Toàn bộ model phụ kiện 3D `{ns}` (giáp/slim/scale/glow/translucent/anim) khớp 100%"
+                               if not w_iss else
+                               f"[1:1 Java] {len(w_iss)} lỗi model phụ kiện 3D `{ns}` (thiếu slim/boots-large/glow/scale 0.51/texture)!"),
+                        java_val=f"1:1 Java 3D Curio wearables ({ns})",
+                        rust_val="Khớp 100%" if not w_iss else f"Lỗi {len(w_iss)} mục",
+                        detail="; ".join(w_iss[:10]),
+                        suggestion="Chạy `python tools/studio/gen_wearables.py --apply` để tái sinh 1:1 từ source Java.",
+                    ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

@@ -5,5 +5,17 @@
     "explosion_resistance": 0.0,
     "occludes": false,
     "push_reaction": "POPPED"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.3125,
+        0.0,
+        0.3125,
+        0.6875,
+        0.375,
+        0.6875
+      ]
+    ]
   }
 }

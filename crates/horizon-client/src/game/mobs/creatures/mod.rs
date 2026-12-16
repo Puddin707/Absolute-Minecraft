@@ -3485,10 +3485,20 @@ impl Game<'_> {
                     }
                 }
                 MobEvent::StealPlayerFish { mob } => {
+                    let is_seagull = self
+                        .mobs
+                        .iter()
+                        .find(|m| m.id == mob)
+                        .is_some_and(|m| m.kind.id == "alexsmobs:seagull");
                     let items = self.res.items().clone();
                     let take_from = |slot: &mut Option<ItemStack>| -> Option<ItemStack> {
                         let s = slot.as_mut()?;
-                        if !items.item_in_tag("minecraft:fishes", &s.item) {
+                        let valid = if is_seagull {
+                            items.get(&s.item).is_some_and(|info| info.food.is_some())
+                        } else {
+                            items.item_in_tag("minecraft:fishes", &s.item)
+                        };
+                        if !valid {
                             return None;
                         }
                         let mut stolen = s.clone();
@@ -3500,12 +3510,20 @@ impl Game<'_> {
                         }
                         Some(stolen)
                     };
-                    let stolen = take_from(self.held_mut())
+                    let mut stolen = take_from(self.held_mut())
                         .or_else(|| take_from(&mut self.offhand));
-                    if let Some(fish) = stolen
+                    if stolen.is_none() && is_seagull {
+                        for slot in self.inventory.iter_mut().take(9) {
+                            if let Some(food) = take_from(slot) {
+                                stolen = Some(food);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(item) = stolen
                         && let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob)
                     {
-                        m.extra.set_main_hand_stack(Some(fish));
+                        m.extra.set_main_hand_stack(Some(item));
                         m.swing_hand(false, 6);
                     }
                 }

@@ -5,5 +5,17 @@
     "explosion_resistance": 0.5,
     "light": 3,
     "sounds": "minecraft:mud"
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.00625,
+        0.00625,
+        0.00625,
+        0.99375,
+        0.875,
+        0.99375
+      ]
+    ]
   }
 }

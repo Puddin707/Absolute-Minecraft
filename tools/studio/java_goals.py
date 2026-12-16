@@ -96,11 +96,29 @@ class _BytecodeGoals:
         if code is None:
             return self.goals(self.super_of(cls), depth + 1)
         out, stack = [], []
+        skip_until: int | None = None
         for line in code.splitlines():
-            ins = re.match(r"\s*\d+:\s+(\w+)", line)
+            ins = re.match(r"\s*(\d+):\s+(\w+)", line)
             if not ins:
                 continue
-            op = ins.group(1)
+            pc = int(ins.group(1))
+            if skip_until is not None:
+                if pc < skip_until:
+                    continue
+                skip_until = None
+            op = ins.group(2)
+            if op in ("goto", "goto_w"):
+                gm = re.search(r"goto(?:_w)?\s+(\d+)", line)
+                if gm and int(gm.group(1)) > pc:
+                    skip_until = int(gm.group(1))
+                continue
+            if op in ("ifeq", "ifne", "iflt", "ifge", "ifgt", "ifle", "ifnull", "ifnonnull"):
+                if stack:
+                    stack.pop()
+                continue
+            if op.startswith(("if_icmp", "if_acmp")):
+                del stack[-2:]
+                continue
             c = _const(line)
             if c is not None:
                 stack.append(c)
@@ -366,13 +384,13 @@ def get_goals(ns: str) -> dict | None:
     if cache.is_file():
         try:
             d = json.loads(cache.read_text("utf-8"))
-            if d.get("_stamp") == stamp and d.get("_v") == 4:
+            if d.get("_stamp") == stamp and d.get("_v") == 5:
                 return d["goals"]
         except Exception:
             pass
     goals = extract(ns)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"_stamp": stamp, "_v": 4, "goals": goals}, indent=1), "utf-8")
+    cache.write_text(json.dumps({"_stamp": stamp, "_v": 5, "goals": goals}, indent=1), "utf-8")
     return goals
 
 

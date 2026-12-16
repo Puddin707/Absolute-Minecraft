@@ -4,5 +4,25 @@
     "hardness": 1.0,
     "explosion_resistance": 12.0,
     "sounds": "minecraft:slime_block"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.4375,
+        0.0,
+        0.4375,
+        0.5625,
+        0.1875,
+        0.5625
+      ],
+      [
+        0.375,
+        0.1875,
+        0.375,
+        0.625,
+        0.6875,
+        0.625
+      ]
+    ]
   }
 }

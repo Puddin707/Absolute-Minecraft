@@ -25,5 +25,17 @@
     "requires_tool": true,
     "occludes": false,
     "sounds": "minecraft:white_wool"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.4375,
+        1.0,
+        1.0,
+        0.5625
+      ]
+    ]
   }
 }

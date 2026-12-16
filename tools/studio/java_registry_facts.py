@@ -725,6 +725,158 @@ def extract_mob_effects(ns: str) -> dict[str, dict]:
             if mods:
                 entry["attribute_modifiers"] = mods
             out[eid] = entry
+    elif ns == "relics":
+        reg_p = ROOT / ".local/relics-java/src/main/java/it/hurts/sskirillss/relics/init/RelicsMobEffects.java"
+        eff_dir = ROOT / ".local/relics-java/src/main/java/it/hurts/sskirillss/relics/effects"
+        if reg_p.is_file():
+            for m in re.finditer(r'EFFECTS\.register\("(\w+)",\s*(\w+)::new\)', reg_p.read_text("utf-8")):
+                eid, cls = m.groups()
+                cf = eff_dir / f"{cls}.java"
+                if not cf.is_file():
+                    continue
+                sm = re.search(r"super\(\s*MobEffectCategory\.(\w+)\s*,\s*(0[xX][0-9a-fA-F]+|\d+)\s*\)", cf.read_text("utf-8"))
+                if sm:
+                    out[eid] = {"category": sm.group(1).lower(), "color": int(sm.group(2), 0)}
+    elif ns == "artifacts":
+        cf = ROOT / ".local/artifacts-java/common/src/main/java/artifacts/effect/MagnetismMobEffect.java"
+        if cf.is_file():
+            sm = re.search(r"super\(\s*MobEffectCategory\.(\w+)\s*,\s*(0[xX][0-9a-fA-F]+|\d+)\s*\)", cf.read_text("utf-8"))
+            if sm:
+                out["magnetism"] = {"category": sm.group(1).lower(), "color": int(sm.group(2), 0)}
+    return out
+
+
+def _srg_fields() -> dict[str, str]:
+    p = ROOT / ".local/studio-cache/srg_1_20_1.json"
+    if not p.is_file():
+        return {}
+    return json.loads(p.read_text("utf-8")).get("fields", {})
+
+
+def _make_brewing_json(inp_item: str, inp_potion: str | None, reagent: str, out_item: str, out_potion: str | None) -> dict:
+    inp: dict = {"item": inp_item}
+    if inp_potion is not None:
+        inp["potion_contents"] = {"potions": inp_potion}
+    out: dict = {"id": out_item}
+    if out_potion is not None:
+        out["components"] = {"minecraft:potion_contents": {"potion": out_potion}}
+    return {
+        "type": "minecraft:brewing",
+        "input": inp,
+        "reagent": {"item": reagent},
+        "output": out,
+    }
+
+
+def _potion_const_to_id(ns: str, tok: str, srg: dict[str, str]) -> str | None:
+    if tok.startswith("f_"):
+        mapped = srg.get(tok, "")
+        if mapped.startswith("Potions."):
+            return f"minecraft:{mapped.split('.', 1)[1].lower()}"
+        return None
+    if tok.startswith("Potions."):
+        return f"minecraft:{tok.split('.', 1)[1].lower()}"
+    if tok.endswith("_POTION"):
+        return f"{ns}:{tok[:-7].lower()}"
+    return f"{ns}:{tok.lower()}"
+
+
+def _item_const_to_id(ns: str, cls: str, tok: str, srg: dict[str, str]) -> str | None:
+    if tok.startswith("f_"):
+        mapped = srg.get(tok, "")
+        if mapped.startswith("Items."):
+            return f"minecraft:{mapped.split('.', 1)[1].lower()}"
+        return None
+    if cls == "Items":
+        return f"minecraft:{tok.lower()}"
+    return f"{ns}:{tok.lower()}"
+
+
+def extract_brewing_recipes(ns: str) -> dict[str, dict]:
+    """Extract 1:1 MC 26.3 `minecraft:brewing` JSONs from Java BrewingRecipeRegistry calls."""
+    srg = _srg_fields()
+    # Base mixes: (inp_item, inp_potion_or_None, reagent_item, out_item, out_potion_or_None)
+    mixes: list[tuple[str, str | None, str, str, str | None]] = []
+
+    if ns == "alexscaves" and AC_JAR.is_file():
+        dis = _javap(AC_JAR, "com.github.alexmodguy.alexscaves.server.potion.ACEffectRegistry")
+        m_setup = re.search(r"public static void setup\(\);(.*?)\n\s+public static ", dis, re.S)
+        if m_setup:
+            chunks = m_setup.group(1).split("ProperBrewingRecipe")
+            # Each recipe sits between `new ProperBrewingRecipe` (chunk i) and `ProperBrewingRecipe."<init>"` (chunk i+1)
+            for i in range(1, len(chunks), 2):
+                blk = chunks[i]
+                gs = re.findall(r"getstatic\s+#\d+\s+// Field (?:([^:\s]+)\.)?(\w+):", blk)
+                if len(gs) < 3:
+                    continue
+                (c_in, f_in), (c_rg, f_rg), (c_out, f_out) = gs[0], gs[1], gs[2]
+                in_p = _potion_const_to_id(ns, f_in, srg)
+                rg_i = _item_const_to_id(ns, (c_rg or "").rsplit("/", 1)[-1], f_rg, srg)
+                out_p = _potion_const_to_id(ns, f_out, srg)
+                if in_p and rg_i and out_p:
+                    mixes.append(("minecraft:potion", in_p, rg_i, "minecraft:potion", out_p))
+
+    elif ns == "alexsmobs":
+        reg_p = AM_SRC / "effect/AMEffectRegistry.java"
+        if reg_p.is_file():
+            txt = reg_p.read_text("utf-8")
+            # Also map AMItemRegistry field -> registered item id if needed (field names match snake_case lower)
+            for m in re.finditer(r"new\s+ProperBrewingRecipe\(\s*Ingredient\.of\(([^)]+\)?)\)\s*,\s*Ingredient\.of\(([^)]+\)?)\)\s*,\s*([^;]+)\)\);", txt):
+                e_in, e_rg, e_out = m.groups()
+                # input
+                m_ip = re.search(r"createPotion\(([^)]+)\)", e_in)
+                if m_ip:
+                    in_item = "minecraft:potion"
+                    in_pot = _potion_const_to_id(ns, m_ip.group(1).strip(), srg)
+                else:
+                    m_ii = re.search(r"(Items|AMItemRegistry)\.(\w+)", e_in)
+                    if not m_ii:
+                        continue
+                    in_item = _item_const_to_id(ns, m_ii.group(1), m_ii.group(2), srg)
+                    in_pot = None
+                # reagent
+                m_ri = re.search(r"(Items|AMItemRegistry)\.(\w+)", e_rg)
+                if not m_ri:
+                    continue
+                rg_item = _item_const_to_id(ns, m_ri.group(1), m_ri.group(2), srg)
+                # output
+                m_op = re.search(r"createPotion\(([^)]+)\)", e_out)
+                if m_op:
+                    out_item = "minecraft:potion"
+                    out_pot = _potion_const_to_id(ns, m_op.group(1).strip(), srg)
+                else:
+                    m_oi = re.search(r"(Items|AMItemRegistry)\.(\w+)", e_out)
+                    if not m_oi:
+                        continue
+                    out_item = _item_const_to_id(ns, m_oi.group(1), m_oi.group(2), srg)
+                    out_pot = None
+                if in_item and rg_item and out_item:
+                    mixes.append((in_item, in_pot, rg_item, out_item, out_pot))
+
+    if not mixes:
+        return {}
+
+    out: dict[str, dict] = {}
+    for in_item, in_pot, rg_item, out_item, out_pot in mixes:
+        in_slug = (in_pot or in_item).split(":", 1)[1]
+        rg_slug = rg_item.split(":", 1)[1]
+        if in_item == "minecraft:potion" and out_item == "minecraft:potion":
+            for bottle in ("potion", "splash_potion", "lingering_potion"):
+                out[f"{bottle}_{in_slug}_{rg_slug}"] = _make_brewing_json(
+                    f"minecraft:{bottle}", in_pot, rg_item, f"minecraft:{bottle}", out_pot
+                )
+        else:
+            out[f"brew_{in_slug}_{rg_slug}"] = _make_brewing_json(in_item, in_pot, rg_item, out_item, out_pot)
+
+    # Vanilla splash (`gunpowder`) and lingering (`dragon_breath`) conversions for every mod potion
+    for pid in sorted(extract_potions(ns)):
+        full = f"{ns}:{pid}"
+        out[f"potion_{pid}_gunpowder"] = _make_brewing_json(
+            "minecraft:potion", full, "minecraft:gunpowder", "minecraft:splash_potion", full
+        )
+        out[f"splash_potion_{pid}_dragon_breath"] = _make_brewing_json(
+            "minecraft:splash_potion", full, "minecraft:dragon_breath", "minecraft:lingering_potion", full
+        )
     return out
 
 
@@ -757,6 +909,7 @@ def audit_registries(ns: str, mod_dir: Path) -> dict[str, list[str]]:
         "enchantables": [],
         "mob_effects": [],
         "potions": [],
+        "brewing": [],
         "jukebox_songs": [],
         "paintings": [],
         "tags_26_3": [],
@@ -805,6 +958,18 @@ def audit_registries(ns: str, mod_dir: Path) -> dict[str, list[str]]:
         cur = json.loads(p.read_text("utf-8"))
         if cur.get("effects") != exp.get("effects"):
             issues["potions"].append(f"{pid}.effects: rust={cur.get('effects')!r} java={exp.get('effects')!r}")
+
+    # Brewing recipes (`data/<ns>/recipe/brewing/*.json`)
+    java_brew = extract_brewing_recipes(ns)
+    brew_dir = mod_dir / "data" / ns / "recipe/brewing"
+    for bid, exp in sorted(java_brew.items()):
+        p = brew_dir / f"{bid}.json"
+        if not p.is_file():
+            issues["brewing"].append(f"{bid}: thiếu data/{ns}/recipe/brewing/{bid}.json")
+            continue
+        cur = json.loads(p.read_text("utf-8"))
+        if cur != exp:
+            issues["brewing"].append(f"{bid}: mismatch")
 
     # Jukebox songs + item jukebox_playable
     java_songs = extract_jukebox_songs(ns)
@@ -864,7 +1029,7 @@ def audit_registries(ns: str, mod_dir: Path) -> dict[str, list[str]]:
 
 
 def apply_registries(ns: str, mod_dir: Path) -> dict[str, int]:
-    counts = {"enchantments": 0, "enchantables": 0, "mob_effects": 0, "potions": 0, "jukebox_songs": 0, "paintings": 0, "tags_26_3": 0}
+    counts = {"enchantments": 0, "enchantables": 0, "mob_effects": 0, "potions": 0, "brewing": 0, "jukebox_songs": 0, "paintings": 0, "tags_26_3": 0}
     # Enchantments
     java_ench = extract_enchantments(ns)
     if java_ench:
@@ -970,6 +1135,18 @@ def apply_registries(ns: str, mod_dir: Path) -> dict[str, int]:
         if vi_changed:
             lang_vi_p.write_text(json.dumps(dict(sorted(lang_vi.items())), indent=2, ensure_ascii=False) + "\n", "utf-8", newline="\n")
 
+    # Brewing recipes (`data/<ns>/recipe/brewing/*.json`)
+    java_brew = extract_brewing_recipes(ns)
+    if java_brew:
+        brew_dir = mod_dir / "data" / ns / "recipe/brewing"
+        brew_dir.mkdir(parents=True, exist_ok=True)
+        for bid, exp in sorted(java_brew.items()):
+            bp = brew_dir / f"{bid}.json"
+            new_txt = json.dumps(exp, indent=2, ensure_ascii=False) + "\n"
+            if not bp.is_file() or bp.read_text("utf-8") != new_txt:
+                bp.write_text(new_txt, "utf-8", newline="\n")
+                counts["brewing"] += 1
+
     # Paintings
     java_paint = extract_paintings(ns)
     if java_paint:
@@ -1016,7 +1193,13 @@ def apply_registries(ns: str, mod_dir: Path) -> dict[str, int]:
 if __name__ == "__main__":
     import sys
     do_apply = "--apply" in sys.argv
-    for ns, folder in [("alexscaves", "alexscaves"), ("alexsmobs", "alexsmobs"), ("dawnera", "dawnera")]:
+    for ns, folder in [
+        ("alexscaves", "alexscaves"),
+        ("alexsmobs", "alexsmobs"),
+        ("dawnera", "dawnera"),
+        ("relics", "relics"),
+        ("artifacts", "artifacts"),
+    ]:
         mdir = ROOT / "horizon-mods" / folder
         if do_apply:
             c = apply_registries(ns, mdir)

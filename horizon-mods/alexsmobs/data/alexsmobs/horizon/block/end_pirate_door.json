@@ -7,5 +7,17 @@
     "requires_tool": true,
     "occludes": false,
     "sounds": "minecraft:glass"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        0.125
+      ]
+    ]
   }
 }

@@ -3979,14 +3979,16 @@ impl Goal for ClimbOnTree {
     }
 }
 
-/// 1:1 port of Dawn Era `EntityMixosaurus$Goals$StealFish`: while carrying nothing in main hand,
-/// swims toward a player in water holding a `#minecraft:fishes` item and steals 1 fish on reach.
+/// 1:1 port of Dawn Era `EntityMixosaurus$Goals$StealFish` and Alex's Mobs
+/// `SeagullAIStealFromPlayers`: steals a held fish (in water) or hotbar food (on land/air).
 #[derive(Clone, Debug)]
 pub struct StealHeldFish {
     pub speed: f64,
     pub horiz: f64,
     pub vert: f64,
     pub interval: i32,
+    pub require_water: bool,
+    pub any_food: bool,
     cooldown: i32,
     recalc: i32,
 }
@@ -3997,9 +3999,17 @@ impl StealHeldFish {
             horiz,
             vert,
             interval,
+            require_water: true,
+            any_food: false,
             cooldown: 0,
             recalc: 0,
         }
+    }
+    /// Variant matching `SeagullAIStealFromPlayers`: works out of water and targets any food.
+    pub fn on_land_food(mut self) -> Self {
+        self.require_water = false;
+        self.any_food = true;
+        self
     }
     fn is_fish_item(id: &str) -> bool {
         matches!(
@@ -4016,6 +4026,61 @@ impl StealHeldFish {
             || id.contains("sabertooth_salmon")
             || id.contains("sturgeon")
     }
+    fn is_food_hint(id: &str) -> bool {
+        Self::is_fish_item(id)
+            || matches!(
+                id,
+                "minecraft:apple"
+                    | "minecraft:baked_potato"
+                    | "minecraft:beef"
+                    | "minecraft:beetroot"
+                    | "minecraft:beetroot_soup"
+                    | "minecraft:bread"
+                    | "minecraft:carrot"
+                    | "minecraft:chicken"
+                    | "minecraft:chorus_fruit"
+                    | "minecraft:cooked_beef"
+                    | "minecraft:cooked_chicken"
+                    | "minecraft:cooked_mutton"
+                    | "minecraft:cooked_porkchop"
+                    | "minecraft:cooked_rabbit"
+                    | "minecraft:cookie"
+                    | "minecraft:dried_kelp"
+                    | "minecraft:enchanted_golden_apple"
+                    | "minecraft:glow_berries"
+                    | "minecraft:golden_apple"
+                    | "minecraft:golden_carrot"
+                    | "minecraft:honey_bottle"
+                    | "minecraft:melon_slice"
+                    | "minecraft:mushroom_stew"
+                    | "minecraft:mutton"
+                    | "minecraft:poisonous_potato"
+                    | "minecraft:porkchop"
+                    | "minecraft:potato"
+                    | "minecraft:pumpkin_pie"
+                    | "minecraft:rabbit"
+                    | "minecraft:rabbit_stew"
+                    | "minecraft:rotten_flesh"
+                    | "minecraft:spider_eye"
+                    | "minecraft:suspicious_stew"
+                    | "minecraft:sweet_berries"
+            )
+            || id.contains("cooked_")
+            || id.contains("raw_")
+            || id.contains("meat")
+            || id.contains("steak")
+            || id.contains("soup")
+            || id.contains("stew")
+            || id.contains("berry")
+            || id.contains("berries")
+            || id.contains("banana")
+            || id.contains("pie")
+            || id.contains("cookie")
+            || id.contains("candy")
+            || id.contains("shrimp")
+            || id.contains("lobster")
+            || id.contains("catfish")
+    }
     fn target_player<'a>(
         &self,
         m: &Mob,
@@ -4028,13 +4093,15 @@ impl StealHeldFish {
         if !p.alive || p.spectator {
             return None;
         }
-        let in_water = w.fluid(
-            p.position.x.floor() as i32,
-            p.position.y.floor() as i32,
-            p.position.z.floor() as i32,
-        ) == crate::blocks::Fluid::Water;
-        if !in_water {
-            return None;
+        if self.require_water {
+            let in_water = w.fluid(
+                p.position.x.floor() as i32,
+                p.position.y.floor() as i32,
+                p.position.z.floor() as i32,
+            ) == crate::blocks::Fluid::Water;
+            if !in_water {
+                return None;
+            }
         }
         let dx = p.position.x - m.position.x;
         let dz = p.position.z - m.position.z;
@@ -4042,9 +4109,14 @@ impl StealHeldFish {
         if dx * dx + dz * dz > self.horiz * self.horiz || dy > self.vert {
             return None;
         }
-        let holds_fish = p.main_hand.as_deref().is_some_and(Self::is_fish_item)
-            || p.off_hand.as_deref().is_some_and(Self::is_fish_item);
-        holds_fish.then_some(p)
+        let matcher = if self.any_food {
+            Self::is_food_hint
+        } else {
+            Self::is_fish_item
+        };
+        let holds_target = p.main_hand.as_deref().is_some_and(matcher)
+            || p.off_hand.as_deref().is_some_and(matcher);
+        holds_target.then_some(p)
     }
 }
 impl Goal for StealHeldFish {
