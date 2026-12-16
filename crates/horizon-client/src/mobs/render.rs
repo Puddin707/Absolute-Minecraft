@@ -4935,6 +4935,21 @@ pub enum CurioAnim {
         denom: u32,
         frame_count: u8,
     },
+    /// `ModelAMElytra`: drives left/right elytra wings from `m.extra.elytra.angles(partial)`.
+    ElytraWings {
+        left: &'static str,
+        right: &'static str,
+    },
+    /// `ModelFrontierCap.withAnimations`: sways raccoon tail child with walk swing.
+    FrontierTail {
+        child: &'static str,
+    },
+    /// `ModelFlyingFishBoots.withAnimations`: gently flutters outer/inner boot wings.
+    FlyingFishFin {
+        outer: &'static str,
+        inner: &'static str,
+        left: bool,
+    },
 }
 
 /// Conditional predicates for variant layers (slim arms, boots armor, hand parity, active state, flawless).
@@ -5216,6 +5231,43 @@ fn apply_curio_anim(
         CurioAnim::FlickerOverlay { denom, frame_count } => {
             let frame = flicker_frame(m.id, s.age, denom, frame_count)?;
             flicker_frame_idx = Some(frame);
+        }
+        CurioAnim::ElytraWings { left, right } => {
+            let [rx, ry, rz] = m.extra.elytra.angles(s.partial);
+            let y_off = if m.extra.crouching { -1.0 } else { 0.0 };
+            let lp = curio_poses.get(left);
+            lp[0] = 5.0;
+            lp[1] = y_off;
+            lp[3] = rx;
+            lp[4] = ry;
+            lp[5] = rz;
+            let rp = curio_poses.get(right);
+            rp[0] = -5.0;
+            rp[1] = y_off;
+            rp[3] = rx;
+            rp[4] = -ry;
+            rp[5] = -rz;
+        }
+        CurioAnim::FrontierTail { child } => {
+            let p = curio_poses.get(child);
+            p[3] = 0.195_651_41
+                + s.speed * 80.0_f32.to_radians()
+                + (s.pos * 0.3).mcos() * 0.2 * s.speed;
+            p[4] = -0.039_095_376
+                + s.speed * 10.0_f32.to_radians()
+                - (s.pos * 0.4).mcos() * 0.3 * s.speed;
+            p[5] = -0.117_286_12 + s.speed * 10.0_f32.to_radians();
+        }
+        CurioAnim::FlyingFishFin { outer, inner, left } => {
+            let fly = (s.age * 0.2).mcos() * 0.1;
+            let fly2 = fly * 0.35;
+            if left {
+                curio_poses.get(outer)[4] = 0.5672 + fly;
+                curio_poses.get(inner)[4] = -0.5672 - fly2;
+            } else {
+                curio_poses.get(outer)[4] = -0.5672 - fly;
+                curio_poses.get(inner)[4] = 0.5672 + fly2;
+            }
         }
     }
     Some(flicker_frame_idx)

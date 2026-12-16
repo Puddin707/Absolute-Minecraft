@@ -1857,6 +1857,7 @@ impl HudAtlas {
         {
             for folder in [
                 "entity",
+                "armor",
                 "attachable",
                 "item/model",
                 "mob_effect",
@@ -1864,7 +1865,10 @@ impl HudAtlas {
                 "emitter",
                 "gui",
             ] {
-                if (((folder == "entity" || folder == "attachable" || folder == "item/model")
+                if (((folder == "entity"
+                    || folder == "armor"
+                    || folder == "attachable"
+                    || folder == "item/model")
                     && folders.contains(&"entity"))
                     || (folder == "mob_effect" && folders.contains(&"mob_effect")))
                     || ((folder == "particle" || folder == "emitter")

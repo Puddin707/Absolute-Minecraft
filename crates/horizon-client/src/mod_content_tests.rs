@@ -7698,6 +7698,13 @@ fn diagnose_all_mods_runtime() {
         "artifacts:entity/wearable/onion_ring/onion_ring_wide",
         "relics:item/model/chef_hat",
         "relics:item/model/springy_boot",
+        "alexsmobs:armor/sombrero",
+        "alexsmobs:armor/rocky_chestplate",
+        "alexsmobs:armor/tarantula_hawk_elytra",
+        "alexscaves:armor/darkness_armor",
+        "alexscaves:armor/darkness_armor_glow",
+        "alexscaves:armor/primordial_armor_0",
+        "alexscaves:armor/rainbounce_boots",
         "ec_ad:gui/sprites/gui/back",
         "waystones:gui/sprites/waystone_selection/sort_name",
     ] {

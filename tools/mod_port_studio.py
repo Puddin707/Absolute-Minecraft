@@ -6232,6 +6232,27 @@ def scan_mod_paths(
                         detail="; ".join(w_iss[:10]),
                         suggestion="Chạy `python tools/studio/gen_wearables.py --apply` để tái sinh 1:1 từ source Java.",
                     ))
+            # 1:1 3D Player Armor Models audit (Alex's Mobs / Alex's Caves: LayerDefinition cubes/UVs/pivots/glow/PNG)
+            if ns in ("alexsmobs", "alexscaves"):
+                try:
+                    import gen_armors as _ga
+                except Exception:
+                    _ga = None
+                if _ga is not None:
+                    a_res = _ga.audit_armors(ns)
+                    a_iss = a_res.get("issues") or []
+                    checks.append(CheckItem(
+                        id=f"parity:armors_3d:{ns}",
+                        category="models",
+                        status="fail" if a_iss else "pass",
+                        title=(f"[1:1 Java] Toàn bộ {a_res.get('checked', 0)} giáp 3D `{ns}` ({a_res.get('total_cubes', 0)} khối `LayerDefinition`) khớp 100% Java"
+                               if not a_iss else
+                               f"[1:1 Java] {len(a_iss)} lỗi giáp 3D `{ns}` (sai số khối/UV/texture/bịa hộp so với Java)!"),
+                        java_val=f"{a_res.get('checked', 0)} giáp 3D · {a_res.get('total_cubes', 0)} khối Java",
+                        rust_val="Khớp 100%" if not a_iss else f"Lệch {len(a_iss)} mục",
+                        detail="; ".join(a_iss[:10]),
+                        suggestion="Chạy `python tools/studio/gen_armors.py --apply` để tái sinh 1:1 từ Java.",
+                    ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []

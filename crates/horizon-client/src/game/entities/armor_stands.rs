@@ -383,9 +383,16 @@ impl Game<'_> {
         Some([r.u0, r.v0, r.u1, r.v1])
     }
     /// `HumanoidArmorLayer` for the player: (model, texture rect, colour,
-    /// overlay) of each worn piece, head to feet.
+    /// overlay) of each worn piece, head to feet. Skips items rendered as 1:1
+    /// 3D wearables via `mobs::render::curio_wearable` (Alex's Mobs / Alex's Caves)
+    /// so vanilla template armor never clips underneath.
     pub(super) fn player_armor_layers(&self) -> Vec<(&Part, [f32; 4], u32, u32, bool)> {
-        self.stack_armor_layers(&self.armor)
+        let filtered = self.armor.each_ref().map(|s| {
+            s.as_ref()
+                .filter(|st| horizon_client::mobs::render::curio_wearable(&st.item).is_none())
+                .cloned()
+        });
+        self.stack_armor_layers(&filtered)
     }
     /// `HumanoidArmorLayer` for worn stacks (head to feet), trims included.
     pub(super) fn stack_armor_layers(

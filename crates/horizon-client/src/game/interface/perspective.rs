@@ -1294,6 +1294,9 @@ impl Game<'_> {
         light: u32,
         out: &mut Vec<horizon_client_render::render_geometry::Vertex>,
     ) {
+        if chest.is_some_and(|c| horizon_client::mobs::render::curio_wearable(c).is_some()) {
+            return;
+        }
         let stack = m
             .extra
             .slot_stack(horizon_items::equipment::CHEST)
