@@ -1681,7 +1681,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             progress_position_prev(
                 p,
                 "body",
-                ((s.age / 20.0) * (s.age / 20.0)),
+                ((s.partial / 20.0) * (s.partial / 20.0)),
                 0.0,
                 16.0,
                 0.0,
@@ -2946,10 +2946,12 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             true
         }
         "alexscaves:quarry_smasher" => {
-            p.get("body")[3] +=
-                ((f32::sin(((s.age * 0.7) + 1.0)) * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0)) * 0.05);
-            p.get("body")[5] +=
-                ((f32::sin((s.age * 0.7)) * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0)) * 0.1);
+            p.get("body")[3] += ((f32::sin(((s.age * 0.7) + 1.0))
+                * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0))
+                * 0.05);
+            p.get("body")[5] += ((f32::sin((s.age * 0.7))
+                * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0))
+                * 0.1);
             true
         }
         "alexscaves:radgill" => {
@@ -3055,10 +3057,12 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             true
         }
         "alexscaves:submarine" => {
-            p.get("hull")[3] +=
-                ((f32::sin(((s.age * 0.7) + 1.0)) * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0)) * 0.05);
-            p.get("hull")[5] +=
-                ((f32::sin((s.age * 0.7)) * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0)) * 0.1);
+            p.get("hull")[3] += ((f32::sin(((s.age * 0.7) + 1.0))
+                * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0))
+                * 0.05);
+            p.get("hull")[5] += ((f32::sin((s.age * 0.7))
+                * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0))
+                * 0.1);
             true
         }
         "alexscaves:subterranodon" => {

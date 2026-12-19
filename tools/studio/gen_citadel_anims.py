@@ -119,6 +119,12 @@ def _sub(a: SVal, b: SVal) -> SVal:
         return a
     if a.is_zero:
         return _neg(b)
+    # `a - (a - b)` is `b` (e.g. ageInTicks - tickCount, where tickCount is age - partial).
+    if b.expr and b.expr.startswith("(") and b.expr.endswith(")"):
+        inner = b.expr[1:-1]
+        prefix = f"{a.rust()} - "
+        if inner.startswith(prefix):
+            return SVal(expr=inner[len(prefix):])
     return SVal(expr=f"({a.rust()} - {b.rust()})")
 
 
@@ -137,6 +143,15 @@ def _mul(a: SVal, b: SVal) -> SVal:
         return _neg(b)
     if b.c is not None and abs(b.c + 1.0) < 1e-7:
         return _neg(a)
+    # `(x * 5.0) * 0.2` is `x`: a raw 0..5 progress scaled back to its normalized 0..1 form.
+    scaled_pair = (
+        (a.expr, b.c) if b.c is not None else (b.expr, a.c) if a.c is not None else None
+    )
+    if scaled_pair:
+        sm = re.fullmatch(r"\((\w+) \* ([\d.]+)\)", scaled_pair[0] or "")
+        k = scaled_pair[1]
+        if sm and k is not None and abs(float(sm.group(2)) * k - 1.0) < 1e-6:
+            return SVal(expr=sm.group(1))
     return SVal(expr=f"({a.rust()} * {b.rust()})")
 
 
@@ -201,6 +216,9 @@ def _entity_progress_val(meth_name: str) -> SVal:
         return SVal(expr="s.speed")
     if any(k in low for k in ("inwater", "m_20069_", "m_20072_", "isunderwater")):
         return SVal(expr="(if in_water { 1.0 } else { 0.0 })")
+    # Progress getters already return the model-facing scale: Alex's Caves divides by the
+    # entity's max ticks (`getSitProgress` / `maxSitTicks`) or multiplies by 0.2
+    # (`getFlyProgress`), and the Rust `*_p` locals are those same 0..1 values.
     if any(k in low for k in ("swimprogress", "getswimamount", "swimamount", "getinwaterprogress")):
         return SVal(expr="swim_p")
     if any(k in low for k in ("flyprogress", "getflyprogress", "isflying")):
@@ -378,6 +396,11 @@ def _exec_ac_bytecode(
                 stack.append(("bone_arr_field", fname))
             elif isinstance(recv, tuple) and recv[0] == "bone" and fname in BONE_FIELD_IDX:
                 stack.append(SVal(bone_base=(recv[1], BONE_FIELD_IDX[fname])))
+            elif fname in ("tickCount", "f_19797_"):
+                # ageInTicks = tickCount + partialTicks
+                stack.append(SVal(expr="(s.age - s.partial)"))
+            elif fname in ("shakeTime", "hurtTime"):
+                stack.append(SVal(expr="m.hurt_time as f32"))
             else:
                 stack.append(ZERO)
         elif op == "getstatic":
@@ -659,6 +682,21 @@ def _balanced(s: str, start: int, o: str = "(", c: str = ")") -> int:
     return len(s)
 
 
+def _progress_scale(body: str, vname: str) -> float:
+    """The Java progress range of local `vname`, read from the model body: the
+    max of a `progress*Prev(..., vname, ..., MAX)` call, else `vname * 0.2`
+    (raw 0..5 normalized), else 1.0 (already normalized)."""
+    pm = re.search(
+        rf"progress(?:Rotation|Position)Prev\([^,]+,\s*{re.escape(vname)}\b[^,]*,[^,]+,[^,]+,[^,]+,\s*([0-9.]+)[fF]?\s*\)",
+        body,
+    )
+    if pm:
+        return float(pm.group(1))
+    if re.search(rf"\b{re.escape(vname)}\s*\*\s*0\.2[fF]?(?![\d])", body):
+        return 5.0
+    return 1.0
+
+
 def _eval_am_expr(expr: str, env: dict[str, SVal]) -> SVal:
     """Evaluate a Java arithmetic expression over known locals and `{limbSwing, limbSwingAmount, ageInTicks}`."""
     e = expr.strip()
@@ -897,9 +935,7 @@ def _extract_am_model_anims(java_path: Path, valid_bones: set[str]) -> list[str]
             if val.valid:
                 env[vname] = val
             else:
-                # Detect exact progress range from `progress*Prev(..., vname, ..., MAX)` or `vname * 0.2`
-                pm = re.search(rf"progress(?:Rotation|Position)Prev\([^,]+,\s*{re.escape(vname)}\b[^,]*,[^,]+,[^,]+,[^,]+,\s*([0-9.]+)[fF]?\s*\)", body)
-                scale = float(pm.group(1)) if pm else (5.0 if re.search(rf"\b{re.escape(vname)}\s*\*\s*0\.2\b", body) else 1.0)
+                scale = _progress_scale(body, vname)
                 def _scaled(sym: str) -> SVal:
                     return SVal(expr=sym) if abs(scale - 1.0) < 1e-6 else SVal(expr=f"({sym} * {scale})")
                 if "swimprogress" in low:
@@ -1115,14 +1151,15 @@ def generate(ns: str) -> tuple[str | None, int, int]:
     ]
     if uses_in_water:
         lines.append("    let in_water = m.fluids.in_water;")
+    # Interpolated Citadel progress, normalized 0..1 (`smooth_*_progress` divides Java's 0..5).
     if uses_swim_p:
-        lines.append("    let swim_p: f32 = if in_water { 1.0 } else { 0.0 };")
+        lines.append("    let swim_p: f32 = super::smooth_swim_progress(m, s);")
     if uses_fly_p:
-        lines.append("    let fly_p: f32 = if !m.on_ground && !m.fluids.in_water { 1.0 } else { 0.0 };")
+        lines.append("    let fly_p: f32 = super::smooth_fly_progress(m, s);")
     if uses_sit_p:
-        lines.append("    let sit_p: f32 = if m.extra.sitting { 1.0 } else { 0.0 };")
+        lines.append("    let sit_p: f32 = super::smooth_sit_progress(m, s);")
     if uses_ground_p:
-        lines.append("    let ground_p: f32 = if m.on_ground { 1.0 } else { 0.0 };")
+        lines.append("    let ground_p: f32 = super::smooth_ground_progress(m, s);")
     lines += [
         "    match m.kind.id.as_str() {",
         *arms,
@@ -1131,7 +1168,14 @@ def generate(ns: str) -> tuple[str | None, int, int]:
         "}",
         "",
     ]
-    return _rustfmt("\n".join(lines)), len(arms), total_calls
+    text = "\n".join(lines)
+    # The audit's canonical hurt-shake form (`audit_animation_phase_regressions`):
+    # `f32::max(hurt_time - partial, 0)` without the redundant argument parentheses.
+    text = text.replace(
+        "f32::max((m.hurt_time as f32 - s.partial), 0.0)",
+        "f32::max(m.hurt_time as f32 - s.partial, 0.0)",
+    )
+    return _rustfmt(text), len(arms), total_calls
 
 
 def generate_cached(ns: str) -> tuple[str | None, int, int]:
