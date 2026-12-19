@@ -816,6 +816,93 @@ fn ec_ad_placement_check(
     }
 }
 
+/// 1:1 Ice and Fire `IafEntities.commonSetup()` + `SpawnRestriction` placement rules.
+fn iceandfire_placement_check(
+    level: &Level<'_, &Game<'_>>,
+    entity: &str,
+    at: [i32; 3],
+    vanilla: bool,
+) -> bool {
+    let [x, y, z] = at;
+    let facts = level.facts();
+    let at_facts = facts.get(level.state(x, y, z));
+    let below_facts = facts.get(level.state(x, y - 1, z));
+    let below_name = &*below_facts.name;
+    let can_see_sky = y >= level.world_surface(x, z);
+    let sea = level.sea_level();
+    let block_light = level.block_light(x, y, z);
+    let raw_brightness = (level.sky_light(x, y, z) - level.sky_darken()).max(block_light);
+    let not_peaceful = !level.peaceful();
+    let dist_origin_sq = (x as i64) * (x as i64) + (z as i64) * (z as i64);
+    let safe_dist = level.game.iaf.common_cfg.dangerous_distance_limit;
+    let outside_safe = (dist_origin_sq as f64) >= safe_dist * safe_dist;
+
+    match entity {
+        "iceandfire:sea_serpent" => {
+            not_peaceful
+                && outside_safe
+                && at_facts.fluid == horizon_client::blocks::Fluid::Water
+                && y <= sea
+        }
+        "iceandfire:hippocampus" => {
+            at_facts.fluid == horizon_client::blocks::Fluid::Water && y <= sea
+        }
+        "iceandfire:siren" => {
+            not_peaceful
+                && outside_safe
+                && (at_facts.fluid == horizon_client::blocks::Fluid::Water || below_facts.can_occlude)
+                && y >= sea - 4
+        }
+        "iceandfire:troll" => {
+            not_peaceful
+                && !can_see_sky
+                && y < sea
+                && below_facts.can_occlude
+                && raw_brightness <= 7
+        }
+        "iceandfire:dread_lich" | "iceandfire:ghost" => {
+            not_peaceful
+                && below_facts.can_occlude
+                && raw_brightness <= 7
+        }
+        "iceandfire:deathworm" => {
+            not_peaceful
+                && matches!(below_name, "minecraft:sand" | "minecraft:red_sand" | "minecraft:terracotta")
+                && y >= sea - 4
+        }
+        "iceandfire:amphithere" => {
+            can_see_sky
+                && y >= sea
+                && (below_name.contains("leaves")
+                    || below_name.contains("log")
+                    || below_name == "minecraft:grass_block")
+        }
+        "iceandfire:cockatrice" | "iceandfire:hippogryph" | "iceandfire:pixie" => {
+            can_see_sky
+                && y >= sea
+                && matches!(
+                    below_name,
+                    "minecraft:grass_block"
+                        | "minecraft:dirt"
+                        | "minecraft:coarse_dirt"
+                        | "minecraft:podzol"
+                        | "minecraft:stone"
+                        | "minecraft:snow_block"
+                )
+        }
+        "iceandfire:cyclops" | "iceandfire:hydra" | "iceandfire:stymphalian_bird" => {
+            not_peaceful && outside_safe && can_see_sky && y >= sea - 2 && below_facts.can_occlude
+        }
+        "iceandfire:fire_dragon" | "iceandfire:ice_dragon" | "iceandfire:lightning_dragon" => {
+            not_peaceful && outside_safe && can_see_sky && y >= sea && below_facts.can_occlude
+        }
+        "iceandfire:myrmex_worker" | "iceandfire:myrmex_soldier" => {
+            y >= sea - 4 && below_facts.can_occlude
+        }
+        _ => vanilla,
+    }
+}
+
 impl LevelHost for &Game<'_> {
     fn mobs(&self) -> &[Mob] {
         &self.mobs
@@ -842,6 +929,8 @@ impl LevelHost for &Game<'_> {
             dawnera_placement_check(level, entity, at, vanilla)
         } else if entity.starts_with("alexscaves:") {
             alexscaves_placement_check(level, entity, at, vanilla)
+        } else if entity.starts_with("iceandfire:") {
+            iceandfire_placement_check(level, entity, at, vanilla)
         } else {
             vanilla
         };

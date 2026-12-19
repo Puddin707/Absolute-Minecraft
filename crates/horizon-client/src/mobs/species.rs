@@ -2267,6 +2267,91 @@ pub fn can_be_a_baby_id(id: &str, species: Species) -> bool {
     if let Some(facts) = mod_species_facts(id) {
         return facts.can_be_a_baby;
     }
+    if let Some(rest) = id.strip_prefix("dawnera:") {
+        return !matches!(rest, "falling_tree" | "diplorang");
+    }
+    if let Some(rest) = id.strip_prefix("alexscaves:") {
+        return matches!(
+            rest,
+            "subterranodon"
+                | "vallumraptor"
+                | "grottoceratops"
+                | "tremorsaurus"
+                | "relicheirus"
+                | "atlatitan"
+                | "tremorzilla"
+                | "raycat"
+                | "vesper"
+                | "corrodent"
+                | "underzealot"
+                | "candicorn"
+                | "gumbeeper"
+                | "gummy_bear"
+        );
+    }
+    if id.starts_with("alexsmobs:") {
+        return !matches!(
+            id,
+            "alexsmobs:cachalot_echo"
+                | "alexsmobs:cockroach_egg"
+                | "alexsmobs:emu_egg"
+                | "alexsmobs:enderiophage_rocket"
+                | "alexsmobs:fart"
+                | "alexsmobs:gust"
+                | "alexsmobs:hemolymph"
+                | "alexsmobs:ice_shard"
+                | "alexsmobs:mosquito_spit"
+                | "alexsmobs:mud_ball"
+                | "alexsmobs:pollen_ball"
+                | "alexsmobs:sand_shot"
+                | "alexsmobs:shark_tooth_arrow"
+                | "alexsmobs:squid_grapple"
+                | "alexsmobs:straddleboard"
+                | "alexsmobs:tendon_segment"
+                | "alexsmobs:tossed_item"
+                | "alexsmobs:vine_lasso"
+                | "alexsmobs:void_portal"
+                | "alexsmobs:void_worm_shot"
+                | "alexsmobs:bone_serpent"
+                | "alexsmobs:bone_serpent_part"
+                | "alexsmobs:centipede_head"
+                | "alexsmobs:centipede_body"
+                | "alexsmobs:centipede_tail"
+                | "alexsmobs:crimson_mosquito"
+                | "alexsmobs:dropbear"
+                | "alexsmobs:enderiophage"
+                | "alexsmobs:farseer"
+                | "alexsmobs:guster"
+                | "alexsmobs:mimicube"
+                | "alexsmobs:murmur"
+                | "alexsmobs:murmur_head"
+                | "alexsmobs:rocky_roller"
+                | "alexsmobs:skelewag"
+                | "alexsmobs:soul_vulture"
+                | "alexsmobs:straddler"
+                | "alexsmobs:void_worm"
+                | "alexsmobs:void_worm_part"
+                | "alexsmobs:warped_mosco"
+        );
+    }
+    if let Some(rest) = id.strip_prefix("iceandfire:") {
+        return matches!(
+            rest,
+            "fire_dragon"
+                | "ice_dragon"
+                | "lightning_dragon"
+                | "hippogryph"
+                | "amphithere"
+                | "hippocampus"
+                | "cockatrice"
+                | "deathworm"
+                | "myrmex_worker"
+                | "myrmex_soldier"
+                | "myrmex_sentinel"
+                | "myrmex_royal"
+                | "myrmex_queen"
+        );
+    }
     can_be_a_baby(species)
 }
 

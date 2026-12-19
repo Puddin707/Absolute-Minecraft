@@ -1229,6 +1229,11 @@ fn shaking(m: &Mob) -> bool {
     if m.is_fully_frozen() && m.species() != Species::Skeleton {
         return true;
     }
+    // Artifacts `MimicEntity` does not shake; its zombie template's conversion
+    // counter (`counter2`) must not make the chest wobble.
+    if m.kind.id == "artifacts:mimic" {
+        return false;
+    }
     match m.species() {
         Species::Strider => super::strider::suffocating(m),
         Species::ZombieVillager => super::zombie_villager::is_converting(m),

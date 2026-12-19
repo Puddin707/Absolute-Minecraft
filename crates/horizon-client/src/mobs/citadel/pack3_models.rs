@@ -9391,7 +9391,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
         p,
         s.y_rot,
         s.x_rot,
-        1.0,
+        2.0,
         &["head", "head_pivot", "neck", "neck2"],
     );
 

@@ -5,15 +5,15 @@
     "minecraft:max_damage": 220,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.helmet",
         "type": "minecraft:armor",
-        "id": "iceandfire:mountain_troll_leather_helmet_armor",
         "amount": 3.0,
         "operation": "add_value",
         "slot": "head"
       },
       {
+        "id": "minecraft:armor.helmet",
         "type": "minecraft:armor_toughness",
-        "id": "iceandfire:mountain_troll_leather_helmet_toughness",
         "amount": 1.0,
         "operation": "add_value",
         "slot": "head"

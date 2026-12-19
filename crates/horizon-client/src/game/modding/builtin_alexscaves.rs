@@ -141,6 +141,8 @@ pub(crate) struct AlexsCavesState {
     pub gingerbread_speed_mod: f64,
     /// `CommonEvents.livingHeal`: HP ceiling while `alexscaves:irradiated` blocks natural regen.
     pub irradiated_hp_cap: Option<f32>,
+    /// Incubation stage (`0..=2`) for single-egg `DinosaurEggBlock`s whose blockstate template has no `hatch` property.
+    pub egg_incubation: std::collections::HashMap<[i32; 3], u8>,
 }
 
 pub(crate) fn is_alexscaves_entity(id: &str) -> bool {
@@ -247,7 +249,156 @@ impl Game<'_> {
             }
         }
         systems::tick_alexscaves_player_and_world(self);
+        self.tick_alexscaves_eggs();
         self.tick_alexscaves_entities();
+    }
+
+    /// Exact Java `DinosaurEggBlock.m_213898_` / `MultipleDinosaurEggsBlock`: periodic incubation
+    /// on proper solid habitat (excluding `#alexscaves:stops_dinosaur_eggs`), advancing `hatch` `0 -> 1 -> 2`
+    /// and hatching baby dinosaurs (`age = -24000`). `alexscaves:tremorzilla_egg` is excluded here and
+    /// hatches ONLY via `NuclearExplosionEntity`.
+    fn tick_alexscaves_eggs(&mut self) {
+        if self.remote.is_some() || self.world.game_time % 200 != 0 {
+            return;
+        }
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let px = ppos.x.floor() as i32;
+        let py = ppos.y.floor() as i32;
+        let pz = ppos.z.floor() as i32;
+
+        let mut crack_blocks: Vec<([i32; 3], BlockStateId)> = Vec::new();
+        let mut hatch_eggs: Vec<([i32; 3], &'static str, u8)> = Vec::new();
+
+        for dx in -10..=10 {
+            for dy in -4..=4 {
+                for dz in -10..=10 {
+                    let bpos = [px + dx, py + dy, pz + dz];
+                    let st = self.world.block(bpos[0], bpos[1], bpos[2]);
+                    let bname = self.res.facts().get(st).name.clone();
+                    let dino_id = match &*bname {
+                        "alexscaves:subterranodon_egg" => "alexscaves:subterranodon",
+                        "alexscaves:vallumraptor_egg" => "alexscaves:vallumraptor",
+                        "alexscaves:grottoceratops_egg" => "alexscaves:grottoceratops",
+                        "alexscaves:tremorsaurus_egg" => "alexscaves:tremorsaurus",
+                        "alexscaves:relicheirus_egg" => "alexscaves:relicheirus",
+                        "alexscaves:atlatitan_egg" => "alexscaves:atlatitan",
+                        // `TremorzillaEggBlock`: NEVER hatches on random tick (nuclear blast only).
+                        _ => continue,
+                    };
+                    let below = self.res.facts().get(self.world.block(bpos[0], bpos[1] - 1, bpos[2]));
+                    let stops_egg = matches!(
+                        &*below.name,
+                        "alexscaves:fern_thatch"
+                            | "alexscaves:amber"
+                            | "alexscaves:amber_monolith"
+                            | "alexscaves:block_of_frostmint"
+                            | "minecraft:ice"
+                            | "minecraft:packed_ice"
+                            | "minecraft:blue_ice"
+                    );
+                    if !below.legacy_solid || stops_egg {
+                        continue;
+                    }
+                    if self.world.random.next_int_bound(4).unwrap_or(1) != 0 {
+                        continue;
+                    }
+                    let bs_opt = self.pack.assets.registry.state(st).cloned();
+                    if let Some(mut bs) = bs_opt
+                        && bs.properties.contains_key("hatch")
+                    {
+                        let cur_hatch = bs
+                            .properties
+                            .get("hatch")
+                            .and_then(|v| v.parse::<u8>().ok())
+                            .unwrap_or(0);
+                        let count = bs
+                            .properties
+                            .get("eggs")
+                            .and_then(|v| v.parse::<u8>().ok())
+                            .unwrap_or(1)
+                            .clamp(1, 4);
+                        if cur_hatch < 2 {
+                            bs.properties
+                                .insert("hatch".into(), (cur_hatch + 1).to_string());
+                            if let Ok(next_id) = self.pack.assets.registry.resolve(&bs) {
+                                crack_blocks.push((bpos, next_id));
+                            }
+                        } else {
+                            hatch_eggs.push((bpos, dino_id, count));
+                        }
+                    } else {
+                        let stage = self.alexscaves.egg_incubation.entry(bpos).or_insert(0);
+                        if *stage < 2 {
+                            *stage += 1;
+                            let at = [
+                                bpos[0] as f64 + 0.5,
+                                bpos[1] as f64 + 0.3,
+                                bpos[2] as f64 + 0.5,
+                            ];
+                            self.emit_sound("minecraft:entity.turtle.egg_crack", at, 0.7, 0.9);
+                        } else {
+                            self.alexscaves.egg_incubation.remove(&bpos);
+                            hatch_eggs.push((bpos, dino_id, 1));
+                        }
+                    }
+                }
+            }
+        }
+        for (bpos, next_id) in crack_blocks {
+            self.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    horizon_core::position::BlockPos::new(bpos[0], bpos[1], bpos[2]),
+                    next_id,
+                    3,
+                );
+            });
+            let at = [
+                bpos[0] as f64 + 0.5,
+                bpos[1] as f64 + 0.3,
+                bpos[2] as f64 + 0.5,
+            ];
+            self.emit_sound("minecraft:entity.turtle.egg_crack", at, 0.7, 0.9);
+        }
+        if !hatch_eggs.is_empty()
+            && let Some(air) = self.pack.assets.registry.default_state("minecraft:air")
+        {
+            for (bpos, dino_id, count) in hatch_eggs {
+                self.with_level(|b, level, ticks| {
+                    b.set_block(
+                        level,
+                        ticks,
+                        horizon_core::position::BlockPos::new(bpos[0], bpos[1], bpos[2]),
+                        air,
+                        3,
+                    );
+                });
+                let at = [
+                    bpos[0] as f64 + 0.5,
+                    bpos[1] as f64 + 0.2,
+                    bpos[2] as f64 + 0.5,
+                ];
+                for _ in 0..count {
+                    let ox = -0.2 + f64::from(self.world.random.next_float()) * 0.4;
+                    let oz = -0.2 + f64::from(self.world.random.next_float()) * 0.4;
+                    let _ = self.spawn_alexs_mob_at(
+                        dino_id,
+                        Vec3::new(at[0] + ox, at[1], at[2] + oz),
+                        true,
+                    );
+                }
+                self.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::Heart,
+                    at,
+                    0.45,
+                    8,
+                );
+                self.emit_sound("minecraft:entity.turtle.egg_hatch", at, 0.85, 1.0);
+            }
+        }
     }
 
     /// Right-click interaction with Alex's Caves blocks (Nuclear Bomb, Volcanic Core,
@@ -358,11 +509,16 @@ impl Game<'_> {
                     }
                 }
                 for bp in hatched_eggs {
-                    let _ = self.spawn_alexs_mob_at(
+                    if self.spawn_alexs_mob_at(
                         "alexscaves:tremorzilla",
                         Vec3::new(bp.x as f64 + 0.5, bp.y as f64 + 0.2, bp.z as f64 + 0.5),
                         true,
-                    );
+                    ) && let Some(baby) = self.mobs.last_mut()
+                    {
+                        baby.extra.tame = true;
+                        baby.extra.owner = self.level.player_uuid;
+                    }
+                    self.trigger_mod_advancement("alexscaves:hatch_tremorzilla_egg");
                 }
                 if !self.creative
                     && let Some(p) = self.player.as_ref()
@@ -1310,48 +1466,45 @@ impl Game<'_> {
                 self.swing_arm();
                 true
             }
-            // Exact 1:1 `DinosaurEggBlock` & `MultipleDinosaurEggsBlock`: hatches Primordial Caves baby dinos
-            "alexscaves:subterranodon_egg"
-            | "alexscaves:vallumraptor_egg"
-            | "alexscaves:grottoceratops_egg"
-            | "alexscaves:tremorsaurus_egg"
-            | "alexscaves:relicheirus_egg"
-            | "alexscaves:atlatitan_egg"
-            | "alexscaves:tremorzilla_egg" => {
-                let dino_id = match &*bname {
-                    "alexscaves:subterranodon_egg" => "alexscaves:subterranodon",
-                    "alexscaves:vallumraptor_egg" => "alexscaves:vallumraptor",
-                    "alexscaves:grottoceratops_egg" => "alexscaves:grottoceratops",
-                    "alexscaves:tremorsaurus_egg" => "alexscaves:tremorsaurus",
-                    "alexscaves:relicheirus_egg" => "alexscaves:relicheirus",
-                    "alexscaves:atlatitan_egg" => "alexscaves:atlatitan",
-                    _ => "alexscaves:tremorzilla",
-                };
-                let below_solid = self
-                    .res
-                    .facts()
-                    .get(self.world.block(pos[0], pos[1] - 1, pos[2]))
-                    .legacy_solid;
-                if below_solid {
-                    if dino_id == "alexscaves:tremorzilla" {
-                        self.trigger_mod_advancement("alexscaves:hatch_tremorzilla_egg");
-                    }
-                    if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
+            // Exact 1:1 `MultipleDinosaurEggsBlock`: right-clicking `subterranodon_egg` or
+            // `vallumraptor_egg` with the matching egg item adds 1 egg to the cluster (`eggs=1..=4`).
+            // Per Java `DinosaurEggBlock` / `TremorzillaEggBlock` bytecode, dinosaur eggs NEVER
+            // hatch on right-click — they incubate gradually via `randomTick` (`tick_alexscaves_eggs`),
+            // and `tremorzilla_egg` hatches ONLY when hit by a `NuclearExplosionEntity`.
+            "alexscaves:subterranodon_egg" | "alexscaves:vallumraptor_egg"
+                if item_id == &*bname =>
+            {
+                let cur_eggs = self
+                    .pack
+                    .assets
+                    .registry
+                    .state(state)
+                    .and_then(|s| s.properties.get("eggs"))
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .unwrap_or(1);
+                if cur_eggs < 4
+                    && let Some(mut next_bs) = self.pack.assets.registry.state(state).cloned()
+                {
+                    next_bs
+                        .properties
+                        .insert("eggs".into(), (cur_eggs + 1).to_string());
+                    if let Ok(next_id) = self.pack.assets.registry.resolve(&next_bs) {
+                        if !self.creative {
+                            self.consume_held();
+                        }
                         self.with_level(|b, level, ticks| {
                             b.set_block(
                                 level,
                                 ticks,
                                 horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
-                                air,
+                                next_id,
                                 3,
                             );
                         });
+                        self.emit_sound("minecraft:block.metal.place", at, 0.7, 1.1);
+                        self.swing_arm();
+                        return true;
                     }
-                    let _ = self.spawn_alexs_mob_at(dino_id, Vec3::new(at[0], at[1], at[2]), true);
-                    self.spawn_mob_particles(ParticleType::Heart, at, 0.45, 10);
-                    self.emit_sound("minecraft:entity.turtle.egg_break", at, 0.85, 1.0);
-                    self.swing_arm();
-                    return true;
                 }
                 false
             }

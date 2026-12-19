@@ -54,6 +54,10 @@ fn default_hooks() -> Vec<HookEntry> {
             id: "dawnera:prehistoric_nests".to_owned(),
             hook: Arc::new(|game, key| game.generate_dawnera_nest_in_chunk(key)),
         },
+        HookEntry {
+            id: "iceandfire:worldgen".to_owned(),
+            hook: Arc::new(|game, key| game.generate_iceandfire_in_chunk(key)),
+        },
     ]
 }
 
@@ -236,6 +240,10 @@ mod tests {
                 "ec_ad:amber_ore".to_owned(),
                 "waystones:wild_waystone".to_owned(),
                 "artifacts:campsite".to_owned(),
+                "alexscaves:cave_biomes".to_owned(),
+                "alexsmobs:leafcutter_anthill".to_owned(),
+                "dawnera:prehistoric_nests".to_owned(),
+                "iceandfire:worldgen".to_owned(),
             ]
         );
     }
@@ -251,6 +259,10 @@ mod tests {
                     "ec_ad:amber_ore".to_owned(),
                     "waystones:wild_waystone".to_owned(),
                     "artifacts:campsite".to_owned(),
+                    "alexscaves:cave_biomes".to_owned(),
+                    "alexsmobs:leafcutter_anthill".to_owned(),
+                    "dawnera:prehistoric_nests".to_owned(),
+                    "iceandfire:worldgen".to_owned(),
                     "test:custom_feature".to_owned(),
                 ]
             );
@@ -261,6 +273,10 @@ mod tests {
                 vec![
                     "ec_ad:amber_ore".to_owned(),
                     "waystones:wild_waystone".to_owned(),
+                    "alexscaves:cave_biomes".to_owned(),
+                    "alexsmobs:leafcutter_anthill".to_owned(),
+                    "dawnera:prehistoric_nests".to_owned(),
+                    "iceandfire:worldgen".to_owned(),
                     "test:custom_feature".to_owned(),
                 ]
             );
@@ -271,6 +287,10 @@ mod tests {
                 "ec_ad:amber_ore".to_owned(),
                 "waystones:wild_waystone".to_owned(),
                 "artifacts:campsite".to_owned(),
+                "alexscaves:cave_biomes".to_owned(),
+                "alexsmobs:leafcutter_anthill".to_owned(),
+                "dawnera:prehistoric_nests".to_owned(),
+                "iceandfire:worldgen".to_owned(),
             ]
         );
     }

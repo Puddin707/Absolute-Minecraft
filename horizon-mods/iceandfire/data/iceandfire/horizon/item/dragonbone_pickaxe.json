@@ -6,15 +6,15 @@
     "minecraft:max_damage": 1660,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:base_attack_damage",
         "type": "minecraft:attack_damage",
-        "id": "iceandfire:dragonbone_pickaxe_damage",
         "amount": 5.0,
         "operation": "add_value",
         "slot": "mainhand"
       },
       {
+        "id": "minecraft:base_attack_speed",
         "type": "minecraft:attack_speed",
-        "id": "iceandfire:dragonbone_pickaxe_speed",
         "amount": -2.8,
         "operation": "add_value",
         "slot": "mainhand"

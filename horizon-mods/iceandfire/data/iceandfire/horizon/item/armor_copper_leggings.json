@@ -5,15 +5,15 @@
     "minecraft:max_damage": 540,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.leggings",
         "type": "minecraft:armor",
-        "id": "iceandfire:armor_copper_leggings_armor",
         "amount": 7.0,
         "operation": "add_value",
         "slot": "legs"
       },
       {
+        "id": "minecraft:armor.leggings",
         "type": "minecraft:armor_toughness",
-        "id": "iceandfire:armor_copper_leggings_toughness",
         "amount": 2.0,
         "operation": "add_value",
         "slot": "legs"

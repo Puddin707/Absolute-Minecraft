@@ -5975,6 +5975,7 @@ impl Game<'_> {
         }
         self.emit_grassier_grass_geometry(camera, &mut out);
         self.emit_vista_geometry(camera, &mut out);
+        self.emit_iaf_geometry(camera, &mut out);
         laps.lap("eg_cracks");
         self.finish_async_occlusion_culling();
         laps.lap("eg_culling_finish");

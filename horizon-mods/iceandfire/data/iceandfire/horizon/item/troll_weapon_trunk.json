@@ -6,15 +6,15 @@
     "minecraft:max_damage": 300,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:base_attack_damage",
         "type": "minecraft:attack_damage",
-        "id": "iceandfire:troll_weapon_trunk_damage",
-        "amount": 14.0,
+        "amount": 16.0,
         "operation": "add_value",
         "slot": "mainhand"
       },
       {
+        "id": "minecraft:base_attack_speed",
         "type": "minecraft:attack_speed",
-        "id": "iceandfire:troll_weapon_trunk_speed",
         "amount": -3.5,
         "operation": "add_value",
         "slot": "mainhand"

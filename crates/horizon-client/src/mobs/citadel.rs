@@ -148,6 +148,8 @@ pub struct AnimProgress {
     pub sick: bool,
     pub from_fly: bool,
     pub buried: bool,
+    pub prev_swim: f32,
+    pub swim: f32,
 }
 
 impl AnimProgress {
@@ -158,6 +160,7 @@ impl AnimProgress {
         self.prev_sit = self.sit;
         self.prev_stand = self.stand;
         self.prev_fly = self.fly;
+        self.prev_swim = self.swim;
         self.prev_attack = self.attack;
         self.prev_curl = self.curl;
         self.prev_beg = self.beg;
@@ -4256,11 +4259,16 @@ pub fn chain_flap(
     }
 }
 
-/// `AdvancedEntityModel.faceTarget`: distributes look yaw/pitch evenly across `parts`.
+/// `AdvancedEntityModel.faceTarget`: distributes look yaw/pitch evenly across `parts`
+/// (`actualRotationDivisor = rotationDivisor * boxes.length`, exactly like Java).
 #[inline]
 pub fn face_target(p: &mut Poses, yaw: f32, pitch: f32, divisor: f32, parts: &[&str]) {
-    let f = rad(yaw) / divisor;
-    let f1 = rad(pitch) / divisor;
+    let actual = divisor * parts.len() as f32;
+    if actual == 0.0 {
+        return;
+    }
+    let f = rad(yaw) / actual;
+    let f1 = rad(pitch) / actual;
     for part in parts {
         let pose = p.get(part);
         pose[4] += f;
@@ -4308,6 +4316,60 @@ pub fn progress_position_prev(
     pose[0] += ratio * x;
     pose[1] += ratio * y;
     pose[2] += ratio * z;
+}
+
+/// Interpolated Citadel `flyProgress` (`prevFlyProgress -> flyProgress` at `partialTick`),
+/// normalized to `0.0..=1.0` (`5.0` is fully airborne in Citadel).
+pub(super) fn smooth_fly_progress(m: &Mob, s: &State) -> f32 {
+    let st = anim_progress(m);
+    (lerp(st.prev_fly, st.fly, s.partial) / 5.0).clamp(0.0, 1.0)
+}
+
+/// Interpolated Citadel `sitProgress`, normalized to `0.0..=1.0`.
+pub(super) fn smooth_sit_progress(m: &Mob, s: &State) -> f32 {
+    let st = anim_progress(m);
+    (lerp(st.prev_sit, st.sit, s.partial) / 5.0).clamp(0.0, 1.0)
+}
+
+/// Interpolated Citadel `swimProgress`, normalized to `0.0..=1.0`.
+pub(super) fn smooth_swim_progress(m: &Mob, s: &State) -> f32 {
+    let st = anim_progress(m);
+    (lerp(st.prev_swim, st.swim, s.partial) / 5.0).clamp(0.0, 1.0)
+}
+
+/// `groundProgress = 5.0 - flyProgress` (how Alex's Mobs models derive it), normalized.
+pub(super) fn smooth_ground_progress(m: &Mob, s: &State) -> f32 {
+    1.0 - smooth_fly_progress(m, s)
+}
+
+#[inline]
+fn step_progress(value: f32, up: bool) -> f32 {
+    if up {
+        (value + 1.0).min(5.0)
+    } else {
+        (value - 1.0).max(0.0)
+    }
+}
+
+/// Steps the shared Citadel `flyProgress` / `sitProgress` / `swimProgress` counters by at most
+/// one unit per gameplay tick (`0.0..=5.0`), mirroring `EntityAnimatable.tick()` in Citadel.
+/// `alexsmobs:` mobs tick their own progress in `builtin_alexs_mobs`, so they are left alone.
+pub fn tick_smooth_citadel_progress(m: &mut Mob, is_flyer: bool) {
+    if m.kind.id.starts_with("alexsmobs:") {
+        return;
+    }
+    let mut st = anim_progress(m);
+    st.prev_fly = st.fly;
+    st.prev_sit = st.sit;
+    st.prev_swim = st.swim;
+    // A knockback hop (`hurt_time > 0` with a short fall) is not flight: Java keeps the
+    // ground progress there, so the wings must not snap up when the mob is hit.
+    let knocked_up = m.hurt_time > 0 && m.fall_distance < 0.75;
+    let flying = is_flyer && !m.on_ground && !m.fluids.in_water && !knocked_up;
+    st.fly = step_progress(st.fly, flying);
+    st.sit = step_progress(st.sit, m.extra.sitting);
+    st.swim = step_progress(st.swim, m.fluids.in_water);
+    set_anim_progress(m.id, st);
 }
 
 /// Exact port of Citadel's `ModelAnimator` (`com.github.alexthe666.citadel.client.model.ModelAnimator`),
@@ -5030,8 +5092,8 @@ fn anim_roadrunner(m: &Mob, s: &State, p: &mut Poses) {
         let wobble_y = 1.0 + (1.0 + (s.age * 0.6 - 2.0).sin()) * 0.6;
         p.get("right_spin")[6..9].copy_from_slice(&[1.0, wobble_y, wobble_xz]);
         p.get("left_spin")[6..9].copy_from_slice(&[1.0, wobble_y, wobble_xz]);
-        p.get("right_spin")[3] += limb_amount * s.age * 2.0;
-        p.get("left_spin")[3] += limb_amount * s.age * 2.0;
+        p.get("right_spin")[3] += limb_swing * 2.0;
+        p.get("left_spin")[3] += limb_swing * 2.0;
         bob(
             p,
             "body",
@@ -5502,17 +5564,13 @@ pub fn register_goals(m: &mut Mob) {
         NearestTarget, Panic, RandomLookAround, Stroll, Tempt, TryFindWater,
     };
     if m.kind.id == "artifacts:mimic" {
-        // Faithful Java `MimicEntity.registerGoals()`:
-        // 1: FloatGoal, 2: AttackGoal, 3: PanicGoal, 4: FaceRandomGoal, 5: HopGoal,
-        // target 1: NearestPlayerTargetGoal (+ HurtByTarget on provocation).
+        // Faithful Java `MimicEntity.registerGoals()`: only `FloatGoal` is a regular
+        // goal; the mimic's own Attack/Panic/FaceRandom/Hop goals are driven by
+        // `ai_step` (hop movement), never by the vanilla walk/melee goals.
         let g = &mut m.ai.goals;
         let t = &mut m.ai.targets;
         m.ai.nav.can_float = true;
         g.add(1, Float);
-        g.add(2, MeleeAttack::new(1.3, true));
-        g.add(3, Panic::new(1.25));
-        g.add(4, RandomLookAround::default());
-        g.add(5, Stroll::avoiding_water(1.0));
         t.add(1, HurtByTarget::new().alert());
         t.add(2, NearestTarget::player(true).interval(1));
         return;
@@ -6035,6 +6093,17 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
         } else if m.ai.target.is_some() && m.extra.ints[1] > 10 {
             m.extra.ints[1] = 10;
         }
+        // `MimicEntity.playerTouch`: 5.0 melee damage on contact, 20-tick cooldown.
+        if m.extra.ints[3] > 0 {
+            m.extra.ints[3] -= 1;
+        }
+        if m.extra.ints[3] <= 0
+            && let Some(p) = w.nearest_player
+            && m.distance_sqr(p) <= 4.0
+        {
+            m.extra.ints[3] = 20;
+            events.push(super::MobEvent::AttackPlayer(5.0, pos));
+        }
         return;
     }
     if m.kind.id.starts_with("iceandfire:") {
@@ -6071,6 +6140,7 @@ pub fn ai_step(m: &mut Mob, w: &super::MobWorld, events: &mut Vec<super::MobEven
                 | "alexsmobs:tarantula_hawk"
                 | "alexsmobs:cosmaw"
         );
+        tick_smooth_citadel_progress(m, is_flyer);
         if is_flyer && !m.on_ground && m.velocity.y < 0.0 {
             m.velocity.y *= 0.65;
         }
@@ -6421,6 +6491,41 @@ mod tests {
         // Scaled width/height: 2.0 * 1.5 = 3.0.
         assert!((b0.max_position().y - b0.min_position().y - 3.0).abs() < 1e-5);
         assert!((b0.max_position().x - b0.min_position().x - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn smooth_progress_normalizes_interpolated_citadel_counters() {
+        let mut m = test_mob(
+            "alexscaves:subterranodon",
+            Species::Coralosaur,
+            [0.0, 64.0, 0.0],
+            0.0,
+        );
+        m.id = 9201;
+        remove_anim_progress(m.id);
+        set_anim_progress(
+            m.id,
+            AnimProgress {
+                prev_fly: 0.0,
+                fly: 5.0,
+                ..Default::default()
+            },
+        );
+        let s = State {
+            pos: 0.0,
+            speed: 0.0,
+            age: 0.0,
+            y_rot: 0.0,
+            x_rot: 0.0,
+            swing: 0.0,
+            baby: false,
+            partial: 0.5,
+        };
+        // prevFlyProgress 0 -> flyProgress 5 at half a tick = half of the 0..1 range.
+        assert!((smooth_fly_progress(&m, &s) - 0.5).abs() < 1e-6);
+        // groundProgress = 5 - flyProgress.
+        assert!((smooth_ground_progress(&m, &s) - 0.5).abs() < 1e-6);
+        remove_anim_progress(m.id);
     }
 
     #[test]

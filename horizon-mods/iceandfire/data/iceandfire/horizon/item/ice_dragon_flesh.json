@@ -4,8 +4,23 @@
   "components": {
     "minecraft:food": {
       "nutrition": 8,
-      "saturation": 0.8,
+      "saturation": 12.8,
       "can_always_eat": false
+    },
+    "minecraft:consumable": {
+      "consume_seconds": 1.6,
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "minecraft:slowness",
+              "duration": 100,
+              "amplifier": 2
+            }
+          ]
+        }
+      ]
     }
   }
 }

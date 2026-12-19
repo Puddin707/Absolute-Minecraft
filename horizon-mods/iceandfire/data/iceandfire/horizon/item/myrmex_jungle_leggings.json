@@ -5,8 +5,8 @@
     "minecraft:max_damage": 300,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.leggings",
         "type": "minecraft:armor",
-        "id": "iceandfire:myrmex_jungle_leggings_armor",
         "amount": 5.0,
         "operation": "add_value",
         "slot": "legs"

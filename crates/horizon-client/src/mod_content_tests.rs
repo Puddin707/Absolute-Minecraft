@@ -8023,24 +8023,67 @@ fn diagnose_all_mods_runtime() {
         }
     }
 
-    // 5. World-entry datapack loaders (Items, HealthResources, LootData, Advancements, Worldgen)
-    eprintln!("\n=== [DIAG 5] WORLD-ENTRY DATAPACK LOADERS ===");
+    // 5. World-entry datapack loaders (Items, HealthResources, LootData, Advancements, Biomes, Recipes, Worldgen & Real Chunk Gen)
+    eprintln!("\n=== [DIAG 5] WORLD-ENTRY DATAPACK LOADERS & REAL CHUNK GEN ===");
     let overlay = horizon_world::loot::PackOverlay::NONE;
     let items_res = Items::load(&scratch_root, &assets.registry, &facts, &overlay, item_data.defaults());
     eprintln!("  Items::load: {:?}", items_res.as_ref().map(|i| i.items.len()));
+    let items_loaded = items_res.unwrap_or_else(|e| panic!("Items::load failed: {e}"));
     let health_res = crate::health::HealthResources::load(&scratch_root);
     eprintln!("  HealthResources::load: {:?}", health_res.as_ref().map(|_| "ok"));
+    assert!(health_res.is_ok(), "HealthResources::load failed: {:?}", health_res.err());
     let loot_res = horizon_world::loot::LootData::load(&scratch_root, &overlay, item_data.defaults());
     eprintln!("  LootData::load: {:?}", loot_res.as_ref().map(|l| l.tables().len()));
+    assert!(loot_res.is_ok(), "LootData::load failed: {:?}", loot_res.err());
     let adv_tree = crate::advancements::Tree::load_with(&scratch_root.join("data"), &overlay);
     eprintln!("  Advancements::load_with: {} loaded", adv_tree.list.len());
+    let biomes_res = crate::biome::Biomes::load(&resolved);
+    eprintln!("  Biomes::load: {:?}", biomes_res.as_ref().map(|b| b.list.len()));
+    let biomes = biomes_res.unwrap_or_else(|e| panic!("Biomes::load failed: {e}"));
+    let mod_id_list: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
+    let load_inputs = horizon_world::native_load_context::LoadInputs::new(
+        BTreeMap::new(),
+        scratch_root.join("settings"),
+    );
+    let load_ctx = horizon_world::native_load_context::LoadContext::new(
+        horizon_world::native_load_context::DataLoadOrigin::ServerDataLoad,
+        std::sync::Arc::new(load_inputs),
+        mod_id_list,
+    );
+    let recipes_res = crate::crafting::Recipes::load(&scratch_root, &items_loaded, &overlay, &load_ctx);
+    eprintln!("  Recipes::load: {:?}", recipes_res.as_ref().map(|_| "ok"));
+    assert!(recipes_res.is_ok(), "Recipes::load failed: {:?}", recipes_res.err());
     let wg_res = crate::vanillagen::shared_data_from(
         &scratch_root.join("worldgen"),
         &Default::default(),
         assets.registry,
-        resolved.source(),
+        resolved.data(),
     );
     eprintln!("  vanillagen::shared_data_from: {:?}", wg_res.as_ref().map(|_| "ok"));
+    assert!(wg_res.is_ok(), "vanillagen::shared_data_from failed: {:?}", wg_res.err());
+    let item_data_arc = std::sync::Arc::new(item_data);
+    for dim in ["minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"] {
+        let terrain = crate::vanillagen::VanillaTerrain::for_dimension(
+            crate::vanillagen::TerrainResources {
+                data: Some(resolved.data()),
+                dir: &scratch_root.join("worldgen"),
+                registry: assets.registry,
+                biomes: &biomes,
+                item_data: &item_data_arc,
+            },
+            12345,
+            dim,
+        )
+        .unwrap_or_else(|e| panic!("VanillaTerrain::for_dimension({dim}) failed: {e}"));
+        if dim == "minecraft:overworld" {
+            use crate::streaming::ChunkGenerator;
+            let mut worker = terrain.worker();
+            let _proto = terrain.proto(&mut worker, 0, 0);
+            eprintln!("  VanillaTerrain::proto(overworld, 0, 0): Ok");
+        } else {
+            eprintln!("  VanillaTerrain::for_dimension({dim}): Ok");
+        }
+    }
 
     let _ = fs::remove_dir_all(&tmp);
 }

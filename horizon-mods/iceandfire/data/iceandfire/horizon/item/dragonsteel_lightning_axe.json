@@ -6,15 +6,15 @@
     "minecraft:max_damage": 8000,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:base_attack_damage",
         "type": "minecraft:attack_damage",
-        "id": "iceandfire:dragonsteel_lightning_axe_damage",
-        "amount": 26.0,
+        "amount": 29.0,
         "operation": "add_value",
         "slot": "mainhand"
       },
       {
+        "id": "minecraft:base_attack_speed",
         "type": "minecraft:attack_speed",
-        "id": "iceandfire:dragonsteel_lightning_axe_speed",
         "amount": -3.0,
         "operation": "add_value",
         "slot": "mainhand"

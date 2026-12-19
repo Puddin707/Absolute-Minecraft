@@ -657,7 +657,7 @@ pub(crate) fn tick_alexscaves_player_and_world(game: &mut Game<'_>) {
                         );
                     });
                     let cp = [cpos[0] as f64 + 0.5, cpos[1] as f64 + 0.5, cpos[2] as f64 + 0.5];
-                    game.emit_sound("alexscaves:acid_corrode", cp, 0.85, 1.0);
+                    game.emit_sound("alexscaves:acid_corrosion", cp, 0.85, 1.0);
                     game.spawn_mob_particles(
                         horizon_client::particles::ParticleType::HappyVillager,
                         cp,

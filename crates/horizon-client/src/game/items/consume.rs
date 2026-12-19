@@ -88,6 +88,7 @@ impl Game<'_> {
             self.on_artifacts_food_consumed(nutrition as i32, &stack.item);
             self.on_field_guide_item_consumed(&stack.item);
             self.on_alexscaves_item_consumed(nutrition as i32, &stack.item);
+            self.on_iaf_item_consumed(&stack.item);
             // 1:1 Alex's Mobs `ServerEvents.onItemUseLast` (L163-168): eating Chorus Fruit has a
             // 1/3 chance (`RAND.nextInt(3) == 0`) to cure `alexsmobs:ender_flu`.
             if &*stack.item == "minecraft:chorus_fruit"

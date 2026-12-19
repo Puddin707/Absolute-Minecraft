@@ -1,13 +1,16 @@
 {
   "template": "minecraft:wolf",
   "attributes": {
-    "minecraft:max_health": 20.0,
-    "minecraft:attack_damage": 1.0,
+    "minecraft:max_health": 260.0,
     "minecraft:movement_speed": 0.3,
-    "minecraft:armor": 4.0,
-    "minecraft:follow_range": 64.0
+    "minecraft:attack_damage": 10.0,
+    "minecraft:follow_range": 64.0,
+    "minecraft:armor": 12.0
   },
   "sounds": {
-    "step": "none"
+    "step": "none",
+    "ambient": "iceandfire:lightningdragon_adult_idle",
+    "hurt": "iceandfire:lightningdragon_adult_hurt",
+    "death": "iceandfire:lightningdragon_adult_death"
   }
 }

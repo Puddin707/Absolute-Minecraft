@@ -7226,6 +7226,22 @@ def scan_mod_paths(
                                 detail="; ".join(ms73_iss[:10]),
                                 suggestion="Sửa `horizon-mod.toml`, `horizon/menu/*.json`, `blockstates/*.json`, và thêm mod vào `level_mods.rs::BUILTIN_MOD_IDS` + `mods_screen.rs`.",
                             ))
+                    if hasattr(_ari2, "audit_all_rust_sound_ids"):
+                        sn74 = _ari2.audit_all_rust_sound_ids(ns)
+                        sn74_iss = sn74.get("issues") or []
+                        if sn74.get("checked", 0) > 0:
+                            checks.append(CheckItem(
+                                id=f"runtime:rust_sound_ids:{ns}",
+                                category="sounds",
+                                status="fail" if sn74_iss else "pass",
+                                title=(f"[Rust Sound IDs] Toàn bộ {sn74.get('checked', 0)} âm thanh trong `mobs/citadel/*_ai.rs` & `game/modding/` khớp `sounds.json`"
+                                       if not sn74_iss else
+                                       f"[Rust Sound IDs] Phát hiện {len(sn74_iss)} âm thanh sai tên trong Rust AI/gameplay!"),
+                                java_val=f"Khớp 100% `sounds.json` của `{ns}`",
+                                rust_val="0 lỗi" if not sn74_iss else f"Lỗi {len(sn74_iss)} âm thanh",
+                                detail="; ".join(sn74_iss[:10]),
+                                suggestion="Sửa tên sound ID trong `mobs/citadel/*_ai.rs` và `game/modding/**/*.rs` cho khớp `sounds.json`.",
+                            ))
 
         # 22y. [Anti-Shallow] Interactive Custom Screen / Menu GUI Wiring Audit
         bp_menus = ((blueprint.get("pillars") or {}).get("menus") or []) if blueprint else []
@@ -9491,6 +9507,15 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "ok": bool(len(hmods_dirs) >= 20 and not ms_real_bad and vprops_ok and not syn_res["ok"] and len(syn_res["issues"]) >= 5),
             "expected": "All >=20 horizon-mods clean, model-states.json >=500 vanilla blocks parsed, synthetic defects >=5 caught",
             "detail": f"mods={len(hmods_dirs)} bad={ms_real_bad[:2]} vprops={len(vprops87)} syn_caught={len(syn_res['issues'])}",
+        })
+
+        # Case 88: Wave 74 Global Rust Sound-ID Integrity across ALL `mobs/citadel/*_ai.rs` & `game/modding/**/*.rs`
+        snd88 = _ari55.audit_all_rust_sound_ids(None)
+        cases.append({
+            "name": "88. [Wave 74] Global Rust Sound-ID Integrity (mobs/citadel/*_ai.rs & game/modding/**/*.rs vs sounds.json)",
+            "ok": bool(snd88["ok"] and snd88["checked"] >= 80),
+            "expected": "0 invalid sound IDs across all AI & builtin mod Rust files (>=80 verified calls)",
+            "detail": f"checked={snd88['checked']} issues={snd88['issues'][:3]}",
         })
 
     passed = sum(1 for c in cases if c["ok"])

@@ -6,15 +6,15 @@
     "minecraft:max_damage": 2400,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.leggings",
         "type": "minecraft:armor",
-        "id": "iceandfire:dragonsteel_lightning_leggings_armor",
         "amount": 9.0,
         "operation": "add_value",
         "slot": "legs"
       },
       {
+        "id": "minecraft:armor.leggings",
         "type": "minecraft:armor_toughness",
-        "id": "iceandfire:dragonsteel_lightning_leggings_toughness",
         "amount": 6.0,
         "operation": "add_value",
         "slot": "legs"

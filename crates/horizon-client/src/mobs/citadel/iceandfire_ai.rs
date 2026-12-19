@@ -475,15 +475,37 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     match m.kind.id.as_str() {
         "iceandfire:fire_dragon" | "iceandfire:ice_dragon" | "iceandfire:lightning_dragon" => {
             if m.extra.ints[0] == 0 {
-                m.extra.ints[0] = 3;
+                m.extra.ints[0] = if (1..=5).contains(&m.extra.size) {
+                    m.extra.size
+                } else {
+                    3
+                };
                 m.extra.ints[1] = (m.id & 1) as i32;
             }
+            // Exact Java `EntityDragonBase.updateAttributes()` Stage 1..5 scaling (20..500 HP, 2..17 dmg)
+            let stage = m.extra.ints[0].clamp(1, 5);
+            m.extra.size = stage;
+            let (target_hp, target_dmg) = match stage {
+                1 => (20.0_f32, 2.0_f32),
+                2 => (100.0_f32, 6.0_f32),
+                3 => (260.0_f32, 10.0_f32),
+                4 => (380.0_f32, 14.0_f32),
+                _ => (500.0_f32, 17.0_f32),
+            };
+            if (m.attrs.max_health - target_hp).abs() > 0.5 {
+                let ratio = (m.health / m.attrs.max_health.max(1.0)).clamp(0.1, 1.0);
+                m.attrs.max_health = target_hp;
+                m.health = (target_hp * ratio).min(target_hp);
+            }
+            m.attrs.attack_damage = target_dmg;
+            let cur_max_hp = m.attrs.max_health.max(20.0);
+
             if m.extra.sitting {
                 m.velocity.x *= 0.25;
                 m.velocity.z *= 0.25;
                 if m.extra.flag {
-                    if m.age % 80 == 0 && m.health < max_hp {
-                        m.health = (m.health + 1.0).min(max_hp);
+                    if m.age % 80 == 0 && m.health < cur_max_hp {
+                        m.health = (m.health + 1.0).min(cur_max_hp);
                     }
                     return;
                 }
@@ -493,10 +515,16 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
                     m.velocity.y = -0.06;
                 }
                 if m.age % 70 == 0 {
-                    let roar = match m.kind.id.as_str() {
-                        "iceandfire:ice_dragon" => "iceandfire:icedragon_roar",
-                        "iceandfire:lightning_dragon" => "iceandfire:lightningdragon_roar",
-                        _ => "iceandfire:firedragon_roar",
+                    let roar = match (m.kind.id.as_str(), stage) {
+                        ("iceandfire:ice_dragon", 1 | 2) => "iceandfire:icedragon_child_roar",
+                        ("iceandfire:ice_dragon", 3) => "iceandfire:icedragon_teen_roar",
+                        ("iceandfire:ice_dragon", _) => "iceandfire:icedragon_adult_roar",
+                        ("iceandfire:lightning_dragon", 1 | 2) => "iceandfire:lightningdragon_child_roar",
+                        ("iceandfire:lightning_dragon", 3) => "iceandfire:lightningdragon_teen_roar",
+                        ("iceandfire:lightning_dragon", _) => "iceandfire:lightningdragon_adult_roar",
+                        (_, 1 | 2) => "iceandfire:firedragon_child_roar",
+                        (_, 3) => "iceandfire:firedragon_teen_roar",
+                        _ => "iceandfire:firedragon_adult_roar",
                     };
                     events.push(MobEvent::Sound(roar, pos, 1.4, 0.95));
                 } else if m.age % 45 == 20 {
@@ -508,10 +536,16 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
                     events.push(MobEvent::Sound(breath, pos, 1.2, 1.0));
                 }
             } else if m.age % 180 == 0 {
-                let idle = match m.kind.id.as_str() {
-                    "iceandfire:ice_dragon" => "iceandfire:icedragon_idle",
-                    "iceandfire:lightning_dragon" => "iceandfire:lightningdragon_idle",
-                    _ => "iceandfire:firedragon_idle",
+                let idle = match (m.kind.id.as_str(), stage) {
+                    ("iceandfire:ice_dragon", 1 | 2) => "iceandfire:icedragon_child_idle",
+                    ("iceandfire:ice_dragon", 3) => "iceandfire:icedragon_teen_idle",
+                    ("iceandfire:ice_dragon", _) => "iceandfire:icedragon_adult_idle",
+                    ("iceandfire:lightning_dragon", 1 | 2) => "iceandfire:lightningdragon_child_idle",
+                    ("iceandfire:lightning_dragon", 3) => "iceandfire:lightningdragon_teen_idle",
+                    ("iceandfire:lightning_dragon", _) => "iceandfire:lightningdragon_adult_idle",
+                    (_, 1 | 2) => "iceandfire:firedragon_child_idle",
+                    (_, 3) => "iceandfire:firedragon_teen_idle",
+                    _ => "iceandfire:firedragon_adult_idle",
                 };
                 events.push(MobEvent::Sound(idle, pos, 1.0, 1.0));
             }
@@ -540,11 +574,11 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         "iceandfire:sea_serpent" => {
             if m.fluids.in_water && m.ai.target.is_some() && m.age % 60 == 0 {
                 m.velocity.y = 0.55;
-                events.push(MobEvent::Sound("iceandfire:seaserpent_roar", pos, 1.2, 0.9));
+                events.push(MobEvent::Sound("iceandfire:sea_serpent_roar", pos, 1.2, 0.9));
             } else if m.ai.target.is_some() && m.age % 40 == 15 {
-                events.push(MobEvent::Sound("iceandfire:seaserpent_breath", pos, 1.0, 1.0));
+                events.push(MobEvent::Sound("iceandfire:sea_serpent_breath", pos, 1.0, 1.0));
             } else if m.age % 160 == 0 {
-                events.push(MobEvent::Sound("iceandfire:seaserpent_idle", pos, 0.9, 1.0));
+                events.push(MobEvent::Sound("iceandfire:sea_serpent_idle", pos, 0.9, 1.0));
             }
         }
         "iceandfire:gorgon" => {

@@ -622,7 +622,7 @@ impl Mob {
     /// `AgeableMob` at all is an adult whatever `Age` says, so its box, voice,
     /// breeding, growth, drops and goals stay an adult's.
     pub fn is_baby(&self) -> bool {
-        self.extra.age < 0 && super::species::can_be_a_baby(self.kind.species)
+        self.extra.age < 0 && super::species::can_be_a_baby_id(&self.kind.id, self.kind.species)
     }
     pub fn fluid_jump_threshold(&self) -> f64 {
         // Breeze.getFluidJumpThreshold: its eye height.
@@ -642,6 +642,10 @@ impl Mob {
     /// nautiluses keep their own course.
     fn pushed_by_fluid(&self) -> bool {
         use super::Species as S;
+        // `MimicEntity.isPushedByFluid`: a dormant mimic is not pushed by water.
+        if self.kind.id == "artifacts:mimic" && self.extra.flag {
+            return false;
+        }
         // Drowned.isPushedByFluid: a drowned swimming after its target is not
         // pushed by the current, one walking the bottom is (`extra.flag` holds
         // the `isSwimming` that `Drowned.updateSwimming` sets).

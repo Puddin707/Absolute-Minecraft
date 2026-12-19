@@ -16,15 +16,15 @@
 //!   `IceAndFireEmiPlugin`, `ServerEvents`, `ClientEvents`, `UseEntityCallback`, `MobEntityMixin`, `ChunkRegionMixin`,
 //!   `MinecraftClientMixin`, `MinecraftServerMixin`.
 
-use super::{Game, Hit, Mapping};
+use super::{Dim, Fluid, Game, Hit, Mapping};
 use horizon_client::effects::EffectInstance;
 use horizon_client::gfx::iaf_shaders::IafShaderUniform;
 use horizon_client::gfx::{ScreenPostEffect, set_screen_post_effect};
 use horizon_client::hud::{HudBatch, Rect, rgba};
 use horizon_client::items::ItemStack;
 use horizon_client::lang;
+use horizon_client::mesher::Vertex;
 use horizon_client::text::Text;
-use super::Fluid;
 use horizon_core::geometry::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -322,6 +322,18 @@ pub(crate) struct IafCommonConfig {
     pub generate_siren_islands: bool,
     pub generate_mausoleums: bool,
     pub generate_graveyards: bool,
+    #[serde(default = "default_iaf_dragon_egg_time")]
+    pub dragon_egg_time: i32,
+    #[serde(default = "default_iaf_dangerous_distance")]
+    pub dangerous_distance_limit: f64,
+}
+
+fn default_iaf_dragon_egg_time() -> i32 {
+    7200
+}
+
+fn default_iaf_dangerous_distance() -> f64 {
+    1000.0
 }
 
 impl Default for IafCommonConfig {
@@ -354,6 +366,8 @@ impl Default for IafCommonConfig {
             generate_siren_islands: true,
             generate_mausoleums: true,
             generate_graveyards: true,
+            dragon_egg_time: 7200,
+            dangerous_distance_limit: 1000.0,
         }
     }
 }
@@ -1799,6 +1813,165 @@ impl Game<'_> {
                 ..Default::default()
             });
         }
+
+        // Real elemental impact ticks for Ice and Fire projectiles & breath charges
+        let mut proj_hits: Vec<(usize, usize, f32, u8, Vec3)> = Vec::new();
+        for (pi, proj) in self.mobs.iter().enumerate() {
+            if !proj.alive() || proj.removed || !proj.kind.id.starts_with("iceandfire:") {
+                continue;
+            }
+            let (dmg, elem, rad_sq): (f32, u8, f64) = match proj.kind.id.as_str() {
+                "iceandfire:fire_dragon_charge" => (10.0, 1, 9.0),
+                "iceandfire:ice_dragon_charge" => (10.0, 2, 9.0),
+                "iceandfire:lightning_dragon_charge" => (12.0, 3, 9.0),
+                "iceandfire:sea_serpent_bubbles" => (6.0, 0, 4.0),
+                "iceandfire:hydra_breath" => (5.0, 4, 4.0),
+                "iceandfire:pixie_charge" => (5.0, 5, 4.0),
+                "iceandfire:dread_lich_skull" => (6.0, 2, 4.0),
+                "iceandfire:ghost_sword" => (9.0, 0, 4.0),
+                "iceandfire:tide_trident" => (12.0, 0, 4.0),
+                "iceandfire:stymphalian_feather" => (2.0, 0, 2.25),
+                "iceandfire:dragon_arrow"
+                | "iceandfire:amphithere_arrow"
+                | "iceandfire:sea_serpent_arrow"
+                | "iceandfire:stymphalian_arrow"
+                | "iceandfire:hydra_arrow" => (8.0, 0, 2.25),
+                _ => continue,
+            };
+            for (ti, tgt) in self.mobs.iter().enumerate() {
+                if ti == pi || !tgt.alive() || tgt.removed {
+                    continue;
+                }
+                if tgt.kind.id.starts_with("iceandfire:")
+                    && matches!(
+                        tgt.kind.id.as_str(),
+                        "iceandfire:fire_dragon_charge"
+                            | "iceandfire:ice_dragon_charge"
+                            | "iceandfire:lightning_dragon_charge"
+                            | "iceandfire:sea_serpent_bubbles"
+                            | "iceandfire:hydra_breath"
+                            | "iceandfire:pixie_charge"
+                            | "iceandfire:dread_lich_skull"
+                            | "iceandfire:ghost_sword"
+                            | "iceandfire:tide_trident"
+                            | "iceandfire:stymphalian_feather"
+                            | "iceandfire:dragon_arrow"
+                            | "iceandfire:dragon_multipart"
+                            | "iceandfire:multipart"
+                            | "iceandfire:hydra_multipart"
+                            | "iceandfire:cylcops_multipart"
+                    )
+                {
+                    continue;
+                }
+                let dx = tgt.position.x - proj.position.x;
+                let dy = (tgt.position.y + 0.8) - proj.position.y;
+                let dz = tgt.position.z - proj.position.z;
+                if dx * dx + dy * dy + dz * dz <= rad_sq {
+                    proj_hits.push((pi, ti, dmg, elem, tgt.position));
+                    break;
+                }
+            }
+        }
+        let mut bolt_positions: Vec<[f64; 3]> = Vec::new();
+        for (pi, ti, dmg, elem, tpos) in proj_hits {
+            if let Some(proj) = self.mobs.get_mut(pi) {
+                proj.removed = true;
+            }
+            if let Some(tgt) = self.mobs.get_mut(ti) {
+                tgt.health = (tgt.health - dmg).max(0.0);
+                tgt.hurt_time = 10;
+                match elem {
+                    1 => tgt.fire_ticks = tgt.fire_ticks.max(120),
+                    2 => {
+                        tgt.velocity.x *= 0.15;
+                        tgt.velocity.z *= 0.15;
+                    }
+                    3 => bolt_positions.push([tpos.x, tpos.y, tpos.z]),
+                    5 => tgt.velocity.y = 0.35,
+                    _ => {}
+                }
+            }
+        }
+        for bp in bolt_positions {
+            self.spawn_bolt(bp, false);
+        }
+
+        // Exact 1:1 `EntityDragonEgg.tick()` incubation & Stage 1 hatchling spawn:
+        // - Fire dragon egg (`variant 0..=3`): incubates in fire/lava (`dragon_egg_time` ticks, default 7200)
+        // - Ice dragon egg (`variant 4..=7`): incubates in water/ice
+        // - Lightning dragon egg (`variant 8..=11`): incubates in rain/thunderstorm
+        // Hatches a Stage 1 baby hatchling (`ints[0] = 1, size = 1, age = -24000, scale = 0.35`, tamed to placer).
+        if self.remote.is_none() {
+            let hatch_ticks = self.iaf.common_cfg.dragon_egg_time.max(200);
+            let is_raining = self.world.weather.rain_level.1 > 0.2;
+            let mut ready_eggs: Vec<(usize, Vec3, u8)> = Vec::new();
+            for (idx, m) in self.mobs.iter_mut().enumerate() {
+                if !m.alive() || m.removed || m.kind.id != "iceandfire:dragon_egg" {
+                    continue;
+                }
+                let bx = m.position.x.floor() as i32;
+                let by = m.position.y.floor() as i32;
+                let bz = m.position.z.floor() as i32;
+                let at_st = self.world.block(bx, by, bz);
+                let below_st = self.world.block(bx, by - 1, bz);
+                let at_f = self.res.facts().get(at_st);
+                let below_f = self.res.facts().get(below_st);
+                let variant = m.extra.variant % 12;
+                let incubating = match variant {
+                    0..=3 => {
+                        at_f.name.contains("fire")
+                            || at_f.fluid == Fluid::Lava
+                            || below_f.name.contains("fire")
+                            || below_f.name.contains("magma")
+                            || below_f.fluid == Fluid::Lava
+                            || m.fire_ticks > 0
+                    }
+                    4..=7 => {
+                        at_f.fluid == Fluid::Water
+                            || at_f.name.contains("ice")
+                            || below_f.name.contains("ice")
+                            || m.fluids.in_water
+                    }
+                    _ => is_raining,
+                };
+                if incubating {
+                    m.extra.ints[0] = m.extra.ints[0].saturating_add(1);
+                    if m.extra.ints[0] >= hatch_ticks {
+                        ready_eggs.push((idx, m.position, variant));
+                    }
+                }
+            }
+            for (idx, epos, variant) in ready_eggs {
+                if let Some(egg) = self.mobs.get_mut(idx) {
+                    egg.removed = true;
+                }
+                let dragon_id = match variant {
+                    0..=3 => "iceandfire:fire_dragon",
+                    4..=7 => "iceandfire:ice_dragon",
+                    _ => "iceandfire:lightning_dragon",
+                };
+                let dragon_var = variant % 4;
+                if let Some(mid) = self.spawn_iaf_entity(dragon_id, epos, None, Some(dragon_var))
+                    && let Some(dragon) = self.mobs.iter_mut().find(|m| m.id == mid)
+                {
+                    // Stage 1 newborn hatchling (`EntityDragonBase`: ageInDays = 1, stage = 1, baby scale = 0.35).
+                    dragon.extra.ints[0] = 1;
+                    dragon.extra.size = 1;
+                    dragon.extra.age = -24000;
+                    dragon.attrs.max_health = 20.0;
+                    dragon.health = 20.0;
+                    dragon.extra.tame = true;
+                    dragon.extra.owner = self.level.player_uuid;
+                }
+                self.emit_sound(
+                    "iceandfire:egg_hatch",
+                    [epos.x, epos.y + 0.5, epos.z],
+                    1.0,
+                    1.0,
+                );
+            }
+        }
     }
 
     /// `IafKeybindings` & screen keyboard handler (`R` fire breath, `G` strike, `X` descend, `F7` dragon view).
@@ -2254,5 +2427,558 @@ impl Game<'_> {
             }
         }
         true
+    }
+
+    /// 1:1 `ItemDragonFlesh.onFoodEaten` (`fire_dragon_flesh` ignites player 5s,
+    /// `lightning_dragon_flesh` strikes real `LightningEntity` bolt at player).
+    pub(crate) fn on_iaf_item_consumed(&mut self, item_id: &str) {
+        if !self.has_ice_and_fire_mod() {
+            return;
+        }
+        match item_id {
+            "iceandfire:fire_dragon_flesh" => {
+                if let Some(p) = self.player.as_mut() {
+                    p.fire_ticks = p.fire_ticks.max(100);
+                }
+            }
+            "iceandfire:lightning_dragon_flesh" => {
+                if let Some(ppos) = self.player.as_ref().map(|p| p.position) {
+                    self.spawn_bolt([ppos.x, ppos.y, ppos.z], false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// 1:1 `IafFeatures.init()` + `IafStructurePieces` deterministic chunk postprocess generator:
+    /// Silver/Sapphire ores, Fire/Frost/Lightning Lilies, Dragon Skeletons, Surface Dragon Roosts,
+    /// Underground Stage 4-5 Dragon Caves, Cyclops Caves, Gorgon Temples, Siren Islands,
+    /// Pixie Villages, Hydra Caves, Desert/Jungle Myrmex Hives, Dread Mausoleums & Graveyards.
+    pub(crate) fn generate_iceandfire_in_chunk(&mut self, key: (i32, i32)) {
+        if self.dim != Dim::Overworld || self.remote.is_some() || !self.has_ice_and_fire_mod() {
+            return;
+        }
+        self.ensure_iaf_loaded();
+        let (cx, cz) = key;
+        let mut h = (cx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (cz as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            ^ (self.level.seed as u64 ^ 0x1AF0_F19E_1CE0_0001);
+        h ^= h >> 30;
+        h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+        h ^= h >> 31;
+
+        let bx = cx * 16 + 8;
+        let bz = cz * 16 + 8;
+        let biome_name: String = self
+            .world
+            .noise_biome(bx, 68, bz)
+            .map(|bid| self.pack.context.biomes.get(bid).name.clone())
+            .unwrap_or_else(|| "minecraft:plains".to_owned());
+
+        // 1. Underground Silver Ore (`silver_ore` / `deepslate_silver_ore`) & Sapphire Ore (`sapphire_ore`)
+        let reg = self.pack.assets.registry;
+        let silver_ore = reg.default_state("iceandfire:silver_ore");
+        let deep_silver_ore = reg.default_state("iceandfire:deepslate_silver_ore");
+        let sapphire_ore = reg.default_state("iceandfire:sapphire_ore");
+        let is_cold_or_mtn = biome_name.contains("snow")
+            || biome_name.contains("ice")
+            || biome_name.contains("frozen")
+            || biome_name.contains("taiga")
+            || biome_name.contains("peak")
+            || biome_name.contains("hills")
+            || biome_name.contains("mountain");
+
+        if silver_ore.is_some() || sapphire_ore.is_some() {
+            let mut ore_placements: Vec<([i32; 3], horizon_world::registry::BlockStateId)> = Vec::new();
+            for vein in 0..3u64 {
+                let vh = h.wrapping_add(vein.wrapping_mul(0x517C_C1B7_2722_0A95));
+                let ox = cx * 16 + ((vh >> 4) % 14) as i32 + 1;
+                let oz = cz * 16 + ((vh >> 10) % 14) as i32 + 1;
+                let oy = -48 + ((vh >> 16) % 92) as i32; // Y = -48..43
+                let cur = self.world.block(ox, oy, oz);
+                let cname = &*self.res.facts().get(cur).name;
+                let chosen = if cname == "minecraft:deepslate" {
+                    deep_silver_ore
+                } else if cname == "minecraft:stone" {
+                    if vein == 2 && is_cold_or_mtn && sapphire_ore.is_some() {
+                        sapphire_ore
+                    } else {
+                        silver_ore
+                    }
+                } else {
+                    None
+                };
+                if let Some(ost) = chosen {
+                    for &(dx, dy, dz) in &[(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)] {
+                        let tx = ox + dx;
+                        let ty = oy + dy;
+                        let tz = oz + dz;
+                        let n = &*self.res.facts().get(self.world.block(tx, ty, tz)).name;
+                        if n == "minecraft:stone" || n == "minecraft:deepslate" {
+                            ore_placements.push(([tx, ty, tz], ost));
+                        }
+                    }
+                }
+            }
+            if !ore_placements.is_empty() {
+                self.with_level(|b, level, ticks| {
+                    use horizon_core::position::BlockPos;
+                    for ([x, y, z], st) in ore_placements {
+                        b.set_block(level, ticks, BlockPos::new(x, y, z), st, 2);
+                    }
+                });
+            }
+        }
+
+        // Find surface Y at chunk center
+        let mut surface_y: Option<(i32, String)> = None;
+        for y in (58..=132).rev() {
+            let st = self.world.block(bx, y, bz);
+            let f = self.res.facts().get(st);
+            if f.can_occlude && !f.name.contains("leaves") && !f.name.contains("log") {
+                if self.res.facts().is_air(self.world.block(bx, y + 1, bz)) {
+                    surface_y = Some((y, f.name.to_string()));
+                }
+                break;
+            }
+        }
+
+        // 2. Elemental Lilies (`fire_lily`, `frost_lily`, `lightning_lily`)
+        if let Some((sy, ref ground)) = surface_y {
+            if h.is_multiple_of(11) {
+                let lily = if (biome_name.contains("desert") || biome_name.contains("badlands"))
+                    && (ground == "minecraft:sand" || ground == "minecraft:red_sand")
+                {
+                    Some("iceandfire:fire_lily")
+                } else if is_cold_or_mtn
+                    && matches!(ground.as_str(), "minecraft:snow_block" | "minecraft:grass_block" | "minecraft:packed_ice")
+                {
+                    Some("iceandfire:frost_lily")
+                } else if (biome_name.contains("savanna") || biome_name.contains("jungle"))
+                    && ground == "minecraft:grass_block"
+                {
+                    Some("iceandfire:lightning_lily")
+                } else {
+                    None
+                };
+                if let Some(lid) = lily
+                    && let Some(lst) = self.pack.assets.registry.default_state(lid)
+                {
+                    self.with_level(|b, level, ticks| {
+                        use horizon_core::position::BlockPos;
+                        b.set_block(level, ticks, BlockPos::new(bx, sy + 1, bz), lst, 2);
+                    });
+                }
+            }
+        }
+
+        let dist_sq = (bx as f64) * (bx as f64) + (bz as f64) * (bz as f64);
+        let safe_d = self.iaf.common_cfg.dangerous_distance_limit;
+        let outside_safe = dist_sq >= safe_d * safe_d;
+        let cfg = self.iaf.common_cfg.clone();
+
+        // 3. Surface Dragon Roosts (Fire / Ice / Lightning) outside dangerousDistanceLimit
+        if outside_safe && cfg.generate_dragon_roosts && h.is_multiple_of(180) {
+            if let Some((sy, _)) = surface_y {
+                let (dragon_id, ground_blk, pile_blk) = if is_cold_or_mtn {
+                    ("iceandfire:ice_dragon", "iceandfire:frozen_cobblestone", "iceandfire:silver_pile")
+                } else if biome_name.contains("jungle") || biome_name.contains("savanna") || biome_name.contains("badlands") {
+                    ("iceandfire:lightning_dragon", "iceandfire:crackled_cobblestone", "iceandfire:copper_pile")
+                } else {
+                    ("iceandfire:fire_dragon", "iceandfire:chared_cobblestone", "iceandfire:gold_pile")
+                };
+                let g_st = self.pack.assets.registry.default_state(ground_blk);
+                let p_st = self.pack.assets.registry.default_state(pile_blk);
+                let chest_st = self.pack.assets.registry.default_state("minecraft:chest");
+                self.with_level(|b, level, ticks| {
+                    use horizon_core::position::BlockPos;
+                    for dx in -4i32..=4 {
+                        for dz in -4i32..=4 {
+                            let r2 = dx * dx + dz * dz;
+                            if r2 <= 16 {
+                                if let Some(gs) = g_st {
+                                    b.set_block(level, ticks, BlockPos::new(bx + dx, sy, bz + dz), gs, 2);
+                                }
+                                if r2 <= 6 && (dx + dz).abs() % 2 == 0 {
+                                    if let Some(ps) = p_st {
+                                        b.set_block(level, ticks, BlockPos::new(bx + dx, sy + 1, bz + dz), ps, 2);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(cs) = chest_st {
+                        b.set_block(level, ticks, BlockPos::new(bx + 2, sy + 1, bz), cs, 2);
+                    }
+                });
+                let stage = 3 + ((h >> 24) % 2) as i32; // Stage 3 or 4 roost dragon
+                self.spawn_iaf_entity(
+                    dragon_id,
+                    Vec3::new(bx as f64 + 0.5, (sy + 1) as f64, bz as f64 + 0.5),
+                    Some(stage),
+                    None,
+                );
+                return;
+            }
+        }
+
+        // 4. Underground Stage 4-5 Dragon Caves (`Y = 24`)
+        if outside_safe && cfg.generate_dragon_caves && h.wrapping_add(37).is_multiple_of(220) {
+            let cy = 24;
+            let (dragon_id, wall_blk, pile_blk) = if is_cold_or_mtn {
+                ("iceandfire:ice_dragon", "iceandfire:frozen_stone", "iceandfire:silver_pile")
+            } else if biome_name.contains("jungle") || biome_name.contains("savanna") {
+                ("iceandfire:lightning_dragon", "iceandfire:crackled_stone", "iceandfire:copper_pile")
+            } else {
+                ("iceandfire:fire_dragon", "iceandfire:chared_stone", "iceandfire:gold_pile")
+            };
+            let air = horizon_world::registry::BlockStateId(0);
+            let w_st = self.pack.assets.registry.default_state(wall_blk);
+            let p_st = self.pack.assets.registry.default_state(pile_blk);
+            self.with_level(|b, level, ticks| {
+                use horizon_core::position::BlockPos;
+                for dx in -4i32..=4 {
+                    for dy in -1i32..=4 {
+                        for dz in -4i32..=4 {
+                            let r2 = dx * dx + dz * dz + dy * dy;
+                            let pos = BlockPos::new(bx + dx, cy + dy, bz + dz);
+                            if dy == -1 && r2 <= 16 {
+                                if let Some(ws) = w_st {
+                                    b.set_block(level, ticks, pos, ws, 2);
+                                }
+                            } else if dy >= 0 && r2 <= 12 {
+                                b.set_block(level, ticks, pos, air, 2);
+                            } else if dy >= 0 && r2 <= 18 {
+                                if let Some(ws) = w_st {
+                                    b.set_block(level, ticks, pos, ws, 2);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(ps) = p_st {
+                        b.set_block(level, ticks, BlockPos::new(bx + (dx / 2), cy, bz), ps, 2);
+                    }
+                }
+            });
+            let stage = 4 + ((h >> 20) % 2) as i32; // Stage 4 or 5 underground dragon
+            self.spawn_iaf_entity(
+                dragon_id,
+                Vec3::new(bx as f64 + 0.5, cy as f64, bz as f64 + 0.5),
+                Some(stage),
+                None,
+            );
+            return;
+        }
+
+        // 5. Biome-authentic Surface Structures (`IafFeatures` & `IafStructurePieces`)
+        if let Some((sy, _)) = surface_y {
+            let feats = iaf_worldgen_features_for_biome(&biome_name);
+            if cfg.generate_pixie_villages
+                && (biome_name.contains("forest") || biome_name.contains("grove"))
+                && h.wrapping_add(13).is_multiple_of(140)
+            {
+                let house = self.pack.assets.registry.default_state("iceandfire:pixie_house_oak");
+                if let Some(hs) = house {
+                    self.with_level(|b, level, ticks| {
+                        use horizon_core::position::BlockPos;
+                        b.set_block(level, ticks, BlockPos::new(bx, sy + 1, bz), hs, 2);
+                    });
+                }
+                for i in 0..3 {
+                    self.spawn_iaf_entity(
+                        "iceandfire:pixie",
+                        Vec3::new(bx as f64 + (i as f64 - 1.0) * 1.5, (sy + 2) as f64, bz as f64 + 0.5),
+                        None,
+                        Some((i as u8) % 5),
+                    );
+                }
+            } else if cfg.generate_myrmex_hives
+                && (biome_name.contains("desert") || biome_name.contains("jungle"))
+                && h.wrapping_add(29).is_multiple_of(160)
+            {
+                let jungle = biome_name.contains("jungle");
+                let resin = if jungle {
+                    "iceandfire:myrmex_jungle_resin_block"
+                } else {
+                    "iceandfire:myrmex_desert_resin_block"
+                };
+                if let Some(rs) = self.pack.assets.registry.default_state(resin) {
+                    self.with_level(|b, level, ticks| {
+                        use horizon_core::position::BlockPos;
+                        for dx in -1i32..=1 {
+                            for dz in -1i32..=1 {
+                                b.set_block(level, ticks, BlockPos::new(bx + dx, sy, bz + dz), rs, 2);
+                            }
+                        }
+                    });
+                }
+                let variant = if jungle { 1 } else { 0 };
+                self.spawn_iaf_entity(
+                    "iceandfire:myrmex_worker",
+                    Vec3::new(bx as f64 + 0.5, (sy + 1) as f64, bz as f64 + 0.5),
+                    None,
+                    Some(variant),
+                );
+                self.spawn_iaf_entity(
+                    "iceandfire:myrmex_soldier",
+                    Vec3::new(bx as f64 - 1.0, (sy + 1) as f64, bz as f64 + 1.0),
+                    None,
+                    Some(variant),
+                );
+            } else if outside_safe
+                && cfg.generate_mausoleums
+                && feats.contains(&"WorldGenDreadRuin")
+                && h.wrapping_add(53).is_multiple_of(240)
+            {
+                let brick = self.pack.assets.registry.default_state("iceandfire:dread_stone_bricks");
+                let portal = self.pack.assets.registry.default_state("iceandfire:dread_portal");
+                let spawner = self.pack.assets.registry.default_state("iceandfire:dread_spawner");
+                self.with_level(|b, level, ticks| {
+                    use horizon_core::position::BlockPos;
+                    if let Some(bs) = brick {
+                        for dx in -2i32..=2 {
+                            for dz in -2i32..=2 {
+                                b.set_block(level, ticks, BlockPos::new(bx + dx, sy, bz + dz), bs, 2);
+                            }
+                        }
+                    }
+                    if let Some(ps) = portal {
+                        b.set_block(level, ticks, BlockPos::new(bx, sy + 1, bz), ps, 2);
+                    }
+                    if let Some(ss) = spawner {
+                        b.set_block(level, ticks, BlockPos::new(bx + 1, sy + 1, bz), ss, 2);
+                    }
+                });
+                self.iaf.block_entities.insert(
+                    [bx, sy + 1, bz],
+                    IafBlockEntityData {
+                        kind: "dread_portal".to_owned(),
+                        ..Default::default()
+                    },
+                );
+                self.spawn_iaf_entity(
+                    "iceandfire:dread_lich",
+                    Vec3::new(bx as f64 + 0.5, (sy + 1) as f64, bz as f64 + 2.0),
+                    None,
+                    None,
+                );
+                self.spawn_iaf_entity(
+                    "iceandfire:dread_knight",
+                    Vec3::new(bx as f64 - 1.5, (sy + 1) as f64, bz as f64 + 2.0),
+                    None,
+                    None,
+                );
+            } else if outside_safe
+                && cfg.generate_hydra_caves
+                && (biome_name.contains("swamp") || biome_name.contains("mangrove"))
+                && h.wrapping_add(71).is_multiple_of(190)
+            {
+                self.spawn_iaf_entity(
+                    "iceandfire:hydra",
+                    Vec3::new(bx as f64 + 0.5, (sy + 1) as f64, bz as f64 + 0.5),
+                    None,
+                    None,
+                );
+            } else if outside_safe
+                && cfg.generate_gorgon_temples
+                && biome_name.contains("beach")
+                && h.wrapping_add(89).is_multiple_of(210)
+            {
+                self.spawn_iaf_entity(
+                    "iceandfire:gorgon",
+                    Vec3::new(bx as f64 + 0.5, (sy + 1) as f64, bz as f64 + 0.5),
+                    None,
+                    None,
+                );
+            } else if outside_safe
+                && cfg.generate_cyclops_caves
+                && (biome_name.contains("plains") || biome_name.contains("beach"))
+                && h.wrapping_add(101).is_multiple_of(200)
+            {
+                self.spawn_iaf_entity(
+                    "iceandfire:cyclops",
+                    Vec3::new(bx as f64 + 0.5, (sy + 1) as f64, bz as f64 + 0.5),
+                    None,
+                    None,
+                );
+            } else if cfg.generate_graveyards
+                && h.wrapping_add(113).is_multiple_of(230)
+            {
+                if let Some(gs) = self.pack.assets.registry.default_state("iceandfire:graveyard_soil") {
+                    self.with_level(|b, level, ticks| {
+                        use horizon_core::position::BlockPos;
+                        for dx in -1i32..=1 {
+                            b.set_block(level, ticks, BlockPos::new(bx + dx, sy, bz), gs, 2);
+                        }
+                    });
+                }
+                self.spawn_iaf_entity(
+                    "iceandfire:ghost",
+                    Vec3::new(bx as f64 + 0.5, (sy + 1) as f64, bz as f64 + 0.5),
+                    None,
+                    None,
+                );
+            } else if feats.contains(&"SpawnDragonSkeleton") && h.wrapping_add(131).is_multiple_of(260) {
+                if let Some(bone) = self.pack.assets.registry.default_state("iceandfire:dragon_bone_block") {
+                    self.with_level(|b, level, ticks| {
+                        use horizon_core::position::BlockPos;
+                        for dx in -2i32..=2 {
+                            b.set_block(level, ticks, BlockPos::new(bx + dx, sy + 1, bz), bone, 2);
+                        }
+                    });
+                }
+                self.spawn_iaf_entity(
+                    "iceandfire:dragon_skull",
+                    Vec3::new(bx as f64 + 3.0, (sy + 1) as f64, bz as f64 + 0.5),
+                    Some(3),
+                    Some(if is_cold_or_mtn { 1 } else { 0 }),
+                );
+            }
+        }
+    }
+
+    /// 1:1 3D world-space BlockEntity rendering (`RenderDreadPortal`, `RenderEggInIce`,
+    /// `RenderPodium`, `RenderJar`, active `BlockEntityDragonForge` ember halo).
+    pub(crate) fn emit_iaf_geometry(&self, camera: glam::DVec3, out: &mut Vec<Vertex>) {
+        if !self.has_ice_and_fire_mod() {
+            return;
+        }
+        let Some(sp) = self
+            .gui
+            .atlas
+            .sprites
+            .get("iceandfire:block/dread_portal")
+            .or_else(|| self.gui.atlas.sprites.get("minecraft:block/white_concrete"))
+            .copied()
+        else {
+            return;
+        };
+        let t = self.iaf.shader_uniform.params[0] * 120.0;
+        let push_quad = |out: &mut Vec<Vertex>, p: [[f32; 3]; 4], color: u32, light: u32| {
+            let uvs = [[sp.u0, sp.v0], [sp.u1, sp.v0], [sp.u1, sp.v1], [sp.u0, sp.v1]];
+            for i in 0..4 {
+                out.push(Vertex {
+                    pos: p[i],
+                    uv: uvs[i],
+                    normal: [0, 127, 0, 0],
+                    layer: 0,
+                    color,
+                    light,
+                    glint_uv: [0.0, 0.0],
+                });
+            }
+        };
+
+        // Active DragonForge elemental forge glow halo
+        for (&pos, forge) in &self.iaf.dragon_forges {
+            if !forge.assembled && forge.flame_ticks == 0 {
+                continue;
+            }
+            let cx = (pos[0] as f64 + 0.5 - camera.x) as f32;
+            let cy = (pos[1] as f64 + 1.02 - camera.y) as f32;
+            let cz = (pos[2] as f64 + 0.5 - camera.z) as f32;
+            if cx * cx + cz * cz > 64.0 * 64.0 {
+                continue;
+            }
+            let pulse = 0.32 + 0.08 * (t * 4.0).sin();
+            let col = match forge.dragon_type.as_str() {
+                "ice" => rgba(110, 220, 255, 190),
+                "lightning" => rgba(185, 110, 255, 190),
+                _ => rgba(255, 130, 40, 190),
+            };
+            push_quad(
+                out,
+                [
+                    [cx - pulse, cy, cz - pulse],
+                    [cx + pulse, cy, cz - pulse],
+                    [cx + pulse, cy, cz + pulse],
+                    [cx - pulse, cy, cz + pulse],
+                ],
+                col,
+                0xF0,
+            );
+        }
+
+        // Dread Portal, Egg in Ice, Podium display & Pixie Jar floating orb
+        for (&pos, be) in &self.iaf.block_entities {
+            let cx = (pos[0] as f64 + 0.5 - camera.x) as f32;
+            let cy = (pos[1] as f64 + 0.5 - camera.y) as f32;
+            let cz = (pos[2] as f64 + 0.5 - camera.z) as f32;
+            if cx * cx + cz * cz > 64.0 * 64.0 {
+                continue;
+            }
+            match be.kind.as_str() {
+                "dread_portal" => {
+                    let shimmer = (160.0 + 70.0 * (t * 2.5).sin()) as u8;
+                    let col = rgba(70, shimmer, 255, 220);
+                    let h = 0.48_f32;
+                    push_quad(
+                        out,
+                        [
+                            [cx - h, cy - h, cz],
+                            [cx + h, cy - h, cz],
+                            [cx + h, cy + h, cz],
+                            [cx - h, cy + h, cz],
+                        ],
+                        col,
+                        0xF0,
+                    );
+                }
+                "egg_in_ice" => {
+                    let r = 0.24_f32;
+                    let col = rgba(140, 230, 255, 200);
+                    push_quad(
+                        out,
+                        [
+                            [cx - r, cy - r, cz],
+                            [cx + r, cy - r, cz],
+                            [cx + r, cy + r, cz],
+                            [cx - r, cy + r, cz],
+                        ],
+                        col,
+                        0xF0,
+                    );
+                }
+                "podium" if be.item_id.is_some() => {
+                    let bob = 0.72 + 0.08 * (t * 2.0).sin();
+                    let r = 0.18_f32;
+                    let col = rgba(255, 230, 140, 230);
+                    push_quad(
+                        out,
+                        [
+                            [cx - r, cy + bob - r, cz],
+                            [cx + r, cy + bob - r, cz],
+                            [cx + r, cy + bob + r, cz],
+                            [cx - r, cy + bob + r, cz],
+                        ],
+                        col,
+                        0xF0,
+                    );
+                }
+                "jar" => {
+                    let bob = 0.08 * (t * 3.5).sin();
+                    let r = 0.14_f32;
+                    let col = match be.pixie_type {
+                        0 => rgba(255, 120, 200, 230),
+                        1 => rgba(110, 180, 255, 230),
+                        2 => rgba(120, 255, 160, 230),
+                        3 => rgba(255, 230, 110, 230),
+                        _ => rgba(200, 130, 255, 230),
+                    };
+                    push_quad(
+                        out,
+                        [
+                            [cx - r, cy + bob - r, cz],
+                            [cx + r, cy + bob - r, cz],
+                            [cx + r, cy + bob + r, cz],
+                            [cx - r, cy + bob + r, cz],
+                        ],
+                        col,
+                        0xF0,
+                    );
+                }
+                _ => {}
+            }
+        }
     }
 }

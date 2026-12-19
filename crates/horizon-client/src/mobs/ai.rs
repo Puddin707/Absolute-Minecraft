@@ -2048,6 +2048,9 @@ fn can_breathe_under_water(m: &Mob) -> bool {
 /// never refills either, though the tag does not list its type.
 fn keeps_its_air(m: &Mob) -> bool {
     m.species() == Species::IronGolem
+        // `MimicEntity.decreaseAirSupply`: a dormant mimic hands back the air it
+        // is given, so it never drowns while dormant.
+        || (m.kind.id == "artifacts:mimic" && m.extra.flag)
 }
 
 /// Entity.baseTick + LivingEntity.baseTick + Mob.baseTick.

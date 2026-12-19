@@ -3090,9 +3090,19 @@ pub fn layers(m: &Mob) -> Vec<crate::mobs::render::Layer> {
 #[inline]
 fn iaf_atk(m: &Mob, s: &State) -> f32 {
     if m.anim.attack_anim > 0.0 || s.swing > 0.0 {
-        (s.age * 0.45).sin().abs().max(m.anim.attack_anim)
+        (s.swing * std::f32::consts::PI).sin().abs().max(m.anim.attack_anim)
     } else {
         0.0
+    }
+}
+
+/// Hides the tack bones baked into a model until the mob is actually saddled
+/// (`LivingEntity.saddled()`), so an untacked hippocampus/hippogryph has no
+/// floating saddle, stirrups or reins.
+fn hide_untacked(m: &Mob, p: &mut Poses, bones: &[&str]) {
+    let show = m.extra.saddled();
+    for bone in bones {
+        p.visible(bone, show);
     }
 }
 
@@ -3103,30 +3113,30 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
     let age = s.age;
     let a = iaf_atk(m, s);
 
-    face_target(p, s.y_rot, s.x_rot, 1.0, &["head", "Head", "Neck1", "Neck2", "Neck", "neck"]);
+    face_target(p, s.y_rot, s.x_rot, 2.0, &["head", "Head", "Neck1", "Neck2", "Neck", "neck"]);
 
     match m.kind.id.as_str() {
         "iceandfire:fire_dragon" | "iceandfire:ice_dragon" | "iceandfire:lightning_dragon" => {
-            let flying = !m.on_ground && !m.extra.sitting;
+            let flying = super::smooth_fly_progress(m, s) > 0.5 && !m.extra.sitting;
             let sleeping = m.extra.sitting && m.extra.flag;
             if sleeping {
                 p.get("BodyUpper")[1] += 8.0;
                 p.get("Head")[3] += rad(24.0);
-                p.get("WingL")[5] -= rad(38.0);
-                p.get("WingR")[5] += rad(38.0);
+                p.get("armL1")[5] -= rad(38.0);
+                p.get("armR1")[5] += rad(38.0);
             } else if flying {
-                flap(p, "WingL", 0.35, 0.82, false, 0.0, 0.0, age, 1.0);
-                flap(p, "WingR", 0.35, 0.82, true, 0.0, 0.0, age, 1.0);
-                flap(p, "WingL2", 0.35, 0.45, false, -0.6, 0.0, age, 1.0);
-                flap(p, "WingR2", 0.35, 0.45, true, -0.6, 0.0, age, 1.0);
+                flap(p, "armL1", 0.35, 0.82, false, 0.0, 0.0, age, 1.0);
+                flap(p, "armR1", 0.35, 0.82, true, 0.0, 0.0, age, 1.0);
+                flap(p, "armL2", 0.35, 0.45, false, -0.6, 0.0, age, 1.0);
+                flap(p, "armR2", 0.35, 0.45, true, -0.6, 0.0, age, 1.0);
                 bob(p, "BodyUpper", 0.35, 1.2, false, age, 1.0);
             } else {
-                for (l, r) in [("LegL", "LegR"), ("ArmL", "ArmR"), ("BackLegL", "BackLegR"), ("FrontLegL", "FrontLegR")] {
+                for (l, r) in [("ThighL", "ThighR"), ("LegL", "LegR"), ("armL1", "armR1"), ("armL2", "armR2")] {
                     walk(p, l, 0.45, 0.55, false, 0.0, 0.0, walk_pos, walk_sp);
                     walk(p, r, 0.45, 0.55, true, 0.0, 0.0, walk_pos, walk_sp);
                 }
-                flap(p, "WingL", 0.08, 0.08, false, 0.0, 0.0, age, 1.0);
-                flap(p, "WingR", 0.08, 0.08, true, 0.0, 0.0, age, 1.0);
+                flap(p, "armL1", 0.08, 0.08, false, 0.0, 0.0, age, 1.0);
+                flap(p, "armR1", 0.08, 0.08, true, 0.0, 0.0, age, 1.0);
             }
             for (i, t) in ["Tail1", "Tail2", "Tail3", "Tail4"].iter().enumerate() {
                 swing(p, t, 0.16, 0.18 + 0.04 * i as f32, false, -(i as f32) * 0.7, 0.0, age, 0.5 + walk_sp);
@@ -3142,7 +3152,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "iceandfire:sea_serpent" => {
             // ANIMATION_BITE=15t, ANIMATION_ROAR=40t, ANIMATION_SPEAK=15t
             let swim = 0.65 + walk_sp;
-            for (i, seg) in ["BodyUpper", "BodyMid", "BodyLower", "Tail1", "Tail2", "Tail3", "Tail4"].iter().enumerate() {
+            for (i, seg) in ["BodyUpper", "BodyLower", "Tail1", "Tail2", "Tail3", "Tail4"].iter().enumerate() {
                 swing(p, seg, 0.32, 0.22, false, -(i as f32) * 0.8, 0.0, age, swim);
             }
             if a > 0.0 {
@@ -3152,7 +3162,8 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         }
         "iceandfire:amphithere" => {
             // ANIMATION_BITE=15t, ANIMATION_BITE_RIDER=15t, ANIMATION_SPEAK=10t, ANIMATION_TAIL_WHIP=30t, ANIMATION_WING_BLAST=30t
-            let fl_amp = if !m.on_ground { 0.85 } else { 0.15 + walk_sp * 0.4 };
+            let fly_p = super::smooth_fly_progress(m, s);
+            let fl_amp = (0.15 + walk_sp * 0.4) * (1.0 - fly_p) + 0.85 * fly_p;
             flap(p, "WingL", 0.45, fl_amp, false, 0.0, 0.0, age, 1.0);
             flap(p, "WingR", 0.45, fl_amp, true, 0.0, 0.0, age, 1.0);
             flap(p, "WingL2", 0.45, fl_amp * 0.6, false, -0.5, 0.0, age, 1.0);
@@ -3170,7 +3181,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             walk(p, "leftThigh", 0.5, 0.7, false, 0.0, 0.0, walk_pos, walk_sp);
             walk(p, "rightThigh", 0.5, 0.7, true, 0.0, 0.0, walk_pos, walk_sp);
             swing(p, "tail1", 0.25, 0.18, false, 0.0, 0.0, age, 0.5 + walk_sp);
-            swing(p, "wattle", 0.6, 0.3, false, 0.0, 0.0, age, 0.4 + a);
+            swing(p, "Wattle", 0.6, 0.3, false, 0.0, 0.0, age, 0.4 + a);
             if a > 0.0 {
                 p.get("lowerJaw")[3] += rad(a * 38.0);
                 p.get("neck")[3] += rad(a * 22.0);
@@ -3240,9 +3251,9 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
                 walk(p, r, 0.6, 0.5, true, 0.0, 0.0, walk_pos, walk_sp);
             }
             if a > 0.0 {
-                p.get("TailStinger")[3] += rad(a * 48.0);
-                p.get("JawL")[4] -= rad(a * 32.0);
-                p.get("JawR")[4] += rad(a * 32.0);
+                p.get("Stinger")[3] += rad(a * 48.0);
+                p.get("MandibleL")[4] -= rad(a * 32.0);
+                p.get("MandibleR")[4] += rad(a * 32.0);
             }
         }
         "iceandfire:myrmex_royal" => {
@@ -3250,7 +3261,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             flap(p, "wingL", 0.85, 0.55, false, 0.0, 0.0, age, 0.4 + walk_sp);
             flap(p, "wingR", 0.85, 0.55, true, 0.0, 0.0, age, 0.4 + walk_sp);
             if a > 0.0 {
-                p.get("TailStinger")[3] += rad(a * 42.0);
+                p.get("Stinger")[3] += rad(a * 42.0);
             }
         }
         "iceandfire:myrmex_sentinel" => {
@@ -3258,9 +3269,9 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             walk(p, "legTopR2", 0.6, 0.55, false, 0.0, 0.0, walk_pos, walk_sp);
             walk(p, "legTopR2_1", 0.6, 0.55, true, 0.0, 0.0, walk_pos, walk_sp);
             if a > 0.0 {
-                p.get("armL1")[3] -= rad(a * 75.0);
-                p.get("armR1")[3] -= rad(a * 75.0);
-                p.get("TailStinger")[3] += rad(a * 45.0);
+                p.get("MandibleL")[3] -= rad(a * 75.0);
+                p.get("MandibleR")[3] -= rad(a * 75.0);
+                p.get("Stinger")[3] += rad(a * 45.0);
             }
         }
         "iceandfire:myrmex_soldier" | "iceandfire:myrmex_worker" | "iceandfire:myrmex_swarmer" => {
@@ -3268,9 +3279,9 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             walk(p, "legTopR2", 0.65, 0.55, false, 0.0, 0.0, walk_pos, walk_sp);
             walk(p, "legTopR2_1", 0.65, 0.55, true, 0.0, 0.0, walk_pos, walk_sp);
             if a > 0.0 {
-                p.get("JawL")[4] -= rad(a * 36.0);
-                p.get("JawR")[4] += rad(a * 36.0);
-                p.get("TailStinger")[3] += rad(a * 38.0);
+                p.get("MandibleL")[4] -= rad(a * 36.0);
+                p.get("MandibleR")[4] += rad(a * 36.0);
+                p.get("Stinger")[3] += rad(a * 38.0);
             }
         }
         "iceandfire:siren" => {
@@ -3286,7 +3297,8 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         }
         "iceandfire:stymphalian_bird" => {
             // ANIMATION_PECK=20t, ANIMATION_SHOOT_ARROWS=30t, ANIMATION_SPEAK=10t
-            let fly_a = if !m.on_ground { 0.9 } else { 0.15 };
+            let fly_p = super::smooth_fly_progress(m, s);
+            let fly_a = 0.15 + (0.9 - 0.15) * fly_p;
             flap(p, "WingL", 0.55, fly_a, false, 0.0, 0.0, age, 1.0);
             flap(p, "WingR", 0.55, fly_a, true, 0.0, 0.0, age, 1.0);
             walk(p, "LegL", 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
@@ -3298,23 +3310,25 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         }
         "iceandfire:troll" => {
             // ANIMATION_ROAR=25t, ANIMATION_SPEAK=10t, ANIMATION_STRIKE_HORIZONTAL=20t, ANIMATION_STRIKE_VERTICAL=20t
-            walk(p, "upperLegL", 0.4, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "upperLegR", 0.4, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "upperArmL", 0.4, 0.55, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "upperArmR", 0.4, 0.55, false, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "leftleg", 0.4, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "rightleg", 0.4, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "leftarm", 0.4, 0.55, true, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "rightarm", 0.4, 0.55, false, 0.0, 0.0, walk_pos, walk_sp);
             if a > 0.0 {
-                p.get("upperArmR")[3] -= rad(a * 115.0);
+                p.get("rightarm")[3] -= rad(a * 115.0);
                 p.get("jaw")[3] += rad(a * 38.0);
             }
         }
         "iceandfire:hippogryph" => {
-            let fly_a = if !m.on_ground { 0.85 } else { 0.12 };
+            hide_untacked(m, p, &["Saddle", "SaddleFront", "Saddleback", "ChestL", "ChestR", "ReinL", "ReinR", "StirrupL", "StirrupR", "StirrupIronL", "StirrupIronR", "NoseBand"]);
+            let fly_p = super::smooth_fly_progress(m, s);
+            let fly_a = 0.12 + (0.85 - 0.12) * fly_p;
             flap(p, "WingL", 0.42, fly_a, false, 0.0, 0.0, age, 1.0);
             flap(p, "WingR", 0.42, fly_a, true, 0.0, 0.0, age, 1.0);
-            walk(p, "FrontThighL", 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "FrontThighR", 0.5, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "BackThighL", 0.5, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "BackThighR", 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "HindThighL", 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "HindThighR", 0.5, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "BackLegR1", 0.5, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "BackLegR1_1", 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
         }
         "iceandfire:pixie" => {
             flap(p, "Left_Wing", 1.1, 0.8, false, 0.0, 0.0, age, 1.0);
@@ -3351,6 +3365,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             }
         }
         "iceandfire:hippocampus" => {
+            hide_untacked(m, p, &["Saddle", "SaddleFront", "Saddleback", "ChestL", "ChestR", "ReinL", "ReinR", "StirrupL", "StirrupR", "StirrupIronL", "StirrupIronR", "NoseBand"]);
             swing(p, "Tail_1", 0.35, 0.25, false, 0.0, 0.0, age, 0.7 + walk_sp);
             swing(p, "Tail_2", 0.35, 0.3, false, -0.7, 0.0, age, 0.7 + walk_sp);
             walk(p, "FrontThighL", 0.5, 0.6, false, 0.0, 0.0, walk_pos, walk_sp);

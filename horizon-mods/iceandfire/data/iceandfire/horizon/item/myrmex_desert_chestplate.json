@@ -5,8 +5,8 @@
     "minecraft:max_damage": 320,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.chestplate",
         "type": "minecraft:armor",
-        "id": "iceandfire:myrmex_desert_chestplate_armor",
         "amount": 8.0,
         "operation": "add_value",
         "slot": "chest"

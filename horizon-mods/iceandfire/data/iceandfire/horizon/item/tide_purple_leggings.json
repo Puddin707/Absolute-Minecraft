@@ -5,15 +5,15 @@
     "minecraft:max_damage": 450,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.leggings",
         "type": "minecraft:armor",
-        "id": "iceandfire:tide_purple_leggings_armor",
         "amount": 8.0,
         "operation": "add_value",
         "slot": "legs"
       },
       {
+        "id": "minecraft:armor.leggings",
         "type": "minecraft:armor_toughness",
-        "id": "iceandfire:tide_purple_leggings_toughness",
         "amount": 2.5,
         "operation": "add_value",
         "slot": "legs"

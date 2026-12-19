@@ -6,15 +6,15 @@
     "minecraft:max_damage": 3000,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:base_attack_damage",
         "type": "minecraft:attack_damage",
-        "id": "iceandfire:ghost_sword_damage",
-        "amount": 8.0,
+        "amount": 10.0,
         "operation": "add_value",
         "slot": "mainhand"
       },
       {
+        "id": "minecraft:base_attack_speed",
         "type": "minecraft:attack_speed",
-        "id": "iceandfire:ghost_sword_speed",
         "amount": -1.0,
         "operation": "add_value",
         "slot": "mainhand"

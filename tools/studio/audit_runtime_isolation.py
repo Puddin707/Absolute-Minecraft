@@ -2343,7 +2343,7 @@ def audit_alexscaves_blocks_and_hazards_parity(ns: str) -> dict:
              and '"alexscaves:rusty_barrel"' in ac_sys
              and '"alexscaves:rusty_rebar"' in ac_sys
              and '"minecraft:oxidized_cut_copper_stairs"' in ac_sys
-             and '"alexscaves:acid_corrode"' in ac_sys),
+             and '"alexscaves:acid_corrosion"' in ac_sys),
             ("AcidBlock.entityInside 1:1 (5% non-hazmat armor durability, 0.01x armored dmg, enter_acid_with_armor on non-hazmat, #resists_acid/#weak_to_acid)",
              'fn mob_resists_acid(' in ac_sys
              and 'has_non_hazmat_armor { 0.01 } else { 1.0 }' in ac_sys
@@ -2744,6 +2744,39 @@ def audit_alexscaves_mob_combat_and_bosses_parity(ns: str) -> dict[str, Any]:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+# Formulas that make a model's animation phase run backwards or jitter when the mob
+# slows down or is knocked back. They were the root cause of the "chạy ngược / quay
+# vèo vèo / giật mạnh khi bị đánh" reports and must not come back.
+PHASE_REGRESSION_PATTERNS = (
+    (
+        re.compile(r"limb_amount\s*\*\s*s\.age|s\.age\s*\*\s*limb_amount"),
+        "limb_amount * s.age: phase runs backwards when speed drops (use limb_swing / s.pos)",
+    ),
+    (
+        re.compile(r"f32::max\(\s*\(\s*-s\.age\s*\)|f32::max\(\s*-s\.age"),
+        "max(-s.age, 0): use max(hurt_time - partial, 0) for the hurt shake",
+    ),
+)
+
+
+def audit_animation_phase_regressions() -> dict[str, Any]:
+    """Scans the mob animation runtime for non-monotonic phase formulas."""
+    root = ROOT / "crates/horizon-client/src/mobs"
+    issues: list[str] = []
+    files = sorted(root.rglob("*.rs"))
+    for path in files:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if line.lstrip().startswith("//"):
+                continue
+            for pattern, label in PHASE_REGRESSION_PATTERNS:
+                if pattern.search(line):
+                    issues.append(
+                        f"{path.relative_to(ROOT).as_posix()}:{lineno}: {label}"
+                    )
+    return {"ok": not issues, "checked": len(files), "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2856,6 +2889,8 @@ def main() -> None:
         print(f"creative_tabs_books[{ns}]: ok={ct63['ok']} checked={ct63['checked']} issues={ct63['issues'][:3]}")
     gg66 = audit_grassier_grass_1to1("grassiergrass")
     print(f"grassier_grass_1to1[grassiergrass]: ok={gg66['ok']} checked={gg66['checked']} issues={gg66['issues'][:3]}")
+    pp75 = audit_animation_phase_regressions()
+    print(f"animation_phase_regressions: ok={pp75['ok']} checked={pp75['checked']} issues={pp75['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
@@ -4001,11 +4036,41 @@ def audit_ice_and_fire_1to1(ns: str) -> dict[str, Any]:
         ("creatures/mod.rs", "crates/horizon-client/src/game/mobs/creatures/mod.rs", "self.try_interact_ice_and_fire_mob("),
         ("shared.rs", "crates/horizon-client/src/game/native_hooks/shared.rs", "self.try_run_ice_and_fire_command("),
         ("pointer_capture.rs", "crates/horizon-client/src/game/interface/pointer_capture.rs", "self.iaf_ui_open()"),
+        ("natural_spawning.rs", "crates/horizon-client/src/game/mobs/natural_spawning.rs", "iceandfire_placement_check("),
+        ("postprocess.rs", "crates/horizon-client/src/game/world/postprocess.rs", "generate_iceandfire_in_chunk("),
+        ("consume.rs", "crates/horizon-client/src/game/items/consume.rs", "self.on_iaf_item_consumed("),
+        ("game.rs (emit_iaf_geometry)", "crates/horizon-client/src/game.rs", "self.emit_iaf_geometry("),
     ):
         checked += 1
         p = ROOT / rel_p
         if not p.is_file() or needle not in p.read_text("utf-8", errors="ignore"):
             issues.append(f"{label} missing hook `{needle}`")
+
+    # Wave 74: 1:1 Java entity sounds/attributes + exact MC 26.3 foods (Ambrosia, PixieDust, Cannoli, DragonFlesh)
+    amb_p = mod_root / "data/iceandfire/horizon/item/ambrosia.json"
+    pd_p = mod_root / "data/iceandfire/horizon/item/pixie_dust.json"
+    fd_p = mod_root / "data/iceandfire/horizon/entity_type/fire_dragon.json"
+    cyc_p = mod_root / "data/iceandfire/horizon/entity_type/cyclops.json"
+    for lbl, ok in (
+        ("ambrosia 1:1 food(5, 6.0) + bowl remainder",
+         amb_p.is_file()
+         and json.loads(amb_p.read_text("utf-8")).get("components", {}).get("minecraft:food", {}).get("nutrition") == 5
+         and json.loads(amb_p.read_text("utf-8")).get("components", {}).get("minecraft:food", {}).get("saturation") == 6.0
+         and json.loads(amb_p.read_text("utf-8")).get("components", {}).get("minecraft:use_remainder", {}).get("id") == "minecraft:bowl"),
+        ("pixie_dust 1:1 food(1, 0.6) + levitation/glowing",
+         pd_p.is_file()
+         and json.loads(pd_p.read_text("utf-8")).get("components", {}).get("minecraft:food", {}).get("saturation") == 0.6),
+        ("fire_dragon 1:1 sounds + attributes",
+         fd_p.is_file()
+         and json.loads(fd_p.read_text("utf-8")).get("sounds", {}).get("ambient") == "iceandfire:firedragon_adult_idle"),
+        ("cyclops 1:1 150 HP + 15 dmg + 20 armor + sounds",
+         cyc_p.is_file()
+         and json.loads(cyc_p.read_text("utf-8")).get("attributes", {}).get("minecraft:max_health") == 150.0
+         and json.loads(cyc_p.read_text("utf-8")).get("sounds", {}).get("ambient") == "iceandfire:cyclops_idle"),
+    ):
+        checked += 1
+        if not ok:
+            issues.append(f"IAF 1:1 stat mismatch: {lbl}")
 
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
@@ -4139,6 +4204,62 @@ def audit_manifest_and_horizon_schemas(hmod_dir: Path, check_builtin_sync: bool 
             issues.append(f"`{mod_id}` missing from `mods_screen.rs` built-in list")
 
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+
+
+def audit_all_rust_sound_ids(target_ns: str | None = None) -> dict:
+    """Wave 74: Global Rust sound-ID integrity audit across ALL `mobs/citadel/*_ai.rs` and
+    `game/modding/**/*.rs` against vanilla + all 20 mods' `sounds.json`.
+    Catches sound typos in AI files (e.g. `seaserpent_roar`, `firedragon_idle`, `acid_corrode`)!
+    """
+    valid: set[str] = set()
+    vs = ROOT / ".local/horizon-client/26.3/assets/minecraft/sounds.json"
+    if vs.is_file():
+        try:
+            for k in json.loads(vs.read_text("utf-8")).keys():
+                valid.add(f"minecraft:{k}")
+        except Exception:
+            pass
+    for sj in sorted((ROOT / "horizon-mods").glob("*/assets/*/sounds.json")):
+        ns = sj.parent.name
+        try:
+            for k in json.loads(sj.read_text("utf-8")).keys():
+                valid.add(f"{ns}:{k}")
+        except Exception:
+            pass
+
+    issues: list[str] = []
+    checked = 0
+    call_pat = re.compile(r'(?:MobEvent::Sound|audio\.play|emit_sound|play_sound)\s*\(\s*"([a-z0-9_]+:[a-z0-9_./]+)"')
+    scan_dirs = [
+        ROOT / "crates/horizon-client/src/mobs/citadel",
+        ROOT / "crates/horizon-client/src/game/modding",
+    ]
+    for sdir in scan_dirs:
+        if not sdir.is_dir():
+            continue
+        for rs in sorted(sdir.rglob("*.rs")):
+            txt = rs.read_text("utf-8", errors="ignore")
+            rel = rs.relative_to(ROOT).as_posix()
+            for m in call_pat.finditer(txt):
+                sid = m.group(1)
+                sns = sid.split(":", 1)[0]
+                if target_ns and sns != target_ns:
+                    continue
+                if sns == "minecraft" and not vs.is_file():
+                    continue
+                checked += 1
+                if sid not in valid:
+                    issues.append(f"{rel}: invalid sound `{sid}`")
+            # Also validate indirect string vars in `iceandfire_ai.rs` (`roar`/`idle`/`breath` arms)
+            if rs.name == "iceandfire_ai.rs" and (target_ns is None or target_ns == "iceandfire"):
+                for m in re.finditer(r'"(iceandfire:[a-z0-9_]+(?:_idle|_roar|_breath|_hurt|_death|_die|_bite|_attack|_taunt|_song|_cry|_spit|_sting|_summon|_hatch|_petrify))"', txt):
+                    sid = m.group(1)
+                    if sid in ("iceandfire:hydra_breath",):  # entity ID in match arm
+                        continue
+                    checked += 1
+                    if sid not in valid:
+                        issues.append(f"{rel}: invalid sound literal `{sid}`")
+    return {"ok": len(issues) == 0, "checked": checked, "issues": sorted(set(issues))}
 
 
 if __name__ == "__main__":

@@ -3,8 +3,9 @@
   "attributes": {
     "minecraft:max_health": 120.0,
     "minecraft:movement_speed": 0.2,
-    "minecraft:armor": 15.0,
-    "minecraft:follow_range": 128.0
+    "minecraft:attack_damage": 10.5,
+    "minecraft:follow_range": 128.0,
+    "minecraft:armor": 15.0
   },
   "sounds": {
     "step": "none",

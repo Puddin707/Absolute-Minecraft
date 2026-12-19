@@ -1411,7 +1411,6 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
     };
 
     let moving = s.speed > 0.04;
-    let running = s.speed > 0.55 || m.ai.target.is_some();
     let in_water = m.fluids.in_water;
 
     // 1. Base locomotion / idle clip from the creature's real Bedrock animation file.
@@ -1431,7 +1430,7 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
         ]) {
             apply_astemir_anim(a, age_sec, 1.0, &ctx, p);
         }
-    } else if raw_mob == "dimorphodon" && !m.on_ground {
+    } else if raw_mob == "dimorphodon" && !m.on_ground && m.hurt_time == 0 {
         if let Some(a) = pick(&[
             "animation.model.plans",
             "animation.model.run",
@@ -1452,22 +1451,28 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
             apply_astemir_anim(idle, age_sec, 1.0 - move_w * 0.75, &ctx, p);
         }
         if moving {
-            let loco = if running {
-                pick(&[
+            // Monotonic walk phase (distance walked) instead of `age * speed`: the old phase
+            // ran backwards whenever the mob slowed down or its knockback ended.
+            let walk_pos = if m.is_baby() { s.pos / 3.0 } else { s.pos };
+            // Smooth walk <-> run crossfade over the speed band; it never snaps when hit.
+            let run_w = ((s.speed - 0.25) / 0.4).clamp(0.0, 1.0);
+            if run_w < 1.0
+                && let Some(a) = pick(&[
+                    "animation.model.walk",
+                    "animation.model.run",
+                    "animation.model.swim",
+                ])
+            {
+                apply_astemir_anim(a, walk_pos, move_w * (1.0 - run_w), &ctx, p);
+            }
+            if run_w > 0.0
+                && let Some(a) = pick(&[
                     "animation.model.run",
                     "animation.model.walk",
                     "animation.model.swim",
                 ])
-            } else {
-                pick(&[
-                    "animation.model.walk",
-                    "animation.model.run",
-                    "animation.model.swim",
-                ])
-            };
-            if let Some(a) = loco {
-                let loco_t = age_sec * (0.85 + s.speed * 0.9);
-                apply_astemir_anim(a, loco_t, move_w, &ctx, p);
+            {
+                apply_astemir_anim(a, walk_pos, move_w * run_w, &ctx, p);
             }
         }
     }
@@ -1502,6 +1507,38 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
     let neck2 = p.get("neck2");
     neck2[3] += hx * 0.15;
     neck2[4] += hy * 0.15;
+
+    // Baked tack/armor bones stay hidden until the creature is actually equipped,
+    // so a wild ceratosaurus/triceratops doesn't wear a floating saddle and helmet.
+    let armor_on = m.extra.flag2;
+    let saddle_on = m.extra.saddled();
+    for bone in [
+        "armor1",
+        "armor2",
+        "armor3",
+        "armor4",
+        "armor5",
+        "armor6",
+        "armor_b",
+        "armor_n",
+        "armor_k1",
+        "armor_k2",
+        "armor_leg1",
+        "armor_leg2",
+        "armor_nose",
+        "armor_t",
+        "crest_armor",
+        "side_armor",
+        "helmet",
+    ] {
+        p.visible(bone, armor_on);
+    }
+    for bone in [
+        "saddle", "harness", "harness1", "harness2", "reins", "reins1", "reins2",
+    ] {
+        p.visible(bone, saddle_on);
+    }
+    p.visible("collar", m.extra.tame);
 }
 
 fn load_compiled_model_from_source_opt(
@@ -1798,7 +1835,12 @@ fn build_part_tree(
     }
 }
 
-fn sample_keyframes(kfs: &[AstemirKeyframe], t: f32, ctx: &MolangContext) -> [f32; 3] {
+fn sample_keyframes(
+    kfs: &[AstemirKeyframe],
+    t: f32,
+    ctx: &MolangContext,
+    wrap: Option<f32>,
+) -> [f32; 3] {
     if kfs.is_empty() {
         return [0.0; 3];
     }
@@ -1835,8 +1877,24 @@ fn sample_keyframes(kfs: &[AstemirKeyframe], t: f32, ctx: &MolangContext) -> [f3
     if prev.interpolation == InterpolationKind::CatmullRom
         || next.interpolation == InterpolationKind::CatmullRom
     {
-        let p0 = kfs[idx.saturating_sub(1)].post_vec(ctx);
-        let p3 = kfs[(idx + 2).min(last)].pre_vec(ctx);
+        let p0 = if idx == 0 {
+            match wrap {
+                // Loop seam: the neighbour before the first keyframe is the last one a
+                // period earlier, so its value gives the seam tangent.
+                Some(_) => kfs[last].post_vec(ctx),
+                None => kfs[0].post_vec(ctx),
+            }
+        } else {
+            kfs[idx - 1].post_vec(ctx)
+        };
+        let p3 = if idx + 2 > last {
+            match wrap {
+                Some(_) => kfs[0].pre_vec(ctx),
+                None => kfs[last].pre_vec(ctx),
+            }
+        } else {
+            kfs[idx + 2].pre_vec(ctx)
+        };
         let a2 = a * a;
         let a3 = a2 * a;
         return std::array::from_fn(|c| {
@@ -1905,6 +1963,11 @@ fn apply_player_astemir_anim(
     let t = anim_eval_time(anim, age_sec);
     let mut local_ctx = *ctx;
     local_ctx.anim_time = t;
+    let wrap = if anim.is_loop() && anim.length > 0.01 {
+        Some(anim.length)
+    } else {
+        None
+    };
     let mx = if mirror { -1.0 } else { 1.0 };
     for (bone, ba) in &anim.bones {
         if exclude_legs && (bone == "leftLeg" || bone == "rightLeg") {
@@ -1914,14 +1977,14 @@ fn apply_player_astemir_anim(
             continue;
         };
         if !ba.rotation.is_empty() {
-            let r = sample_keyframes(&ba.rotation, t, &local_ctx);
+            let r = sample_keyframes(&ba.rotation, t, &local_ctx, wrap);
             let pose = p.get(target);
             pose[3] -= r[0].to_radians() * weight;
             pose[4] -= r[1].to_radians() * weight * mx;
             pose[5] += r[2].to_radians() * weight * mx;
         }
         if !ba.position.is_empty() {
-            let pos = sample_keyframes(&ba.position, t, &local_ctx);
+            let pos = sample_keyframes(&ba.position, t, &local_ctx, wrap);
             let pose = p.get(target);
             pose[0] -= pos[0] * weight * mx;
             pose[1] -= pos[1] * weight;
@@ -1943,27 +2006,45 @@ fn apply_astemir_anim(
     let t = anim_eval_time(anim, age_sec);
     let mut local_ctx = *ctx;
     local_ctx.anim_time = t;
+    let wrap = if anim.is_loop() && anim.length > 0.01 {
+        Some(anim.length)
+    } else {
+        None
+    };
     for (bone, ba) in &anim.bones {
         if let Some(vis) = sample_showing(&ba.showing, t, &local_ctx) {
             p.visible(bone, vis);
         }
         if !ba.rotation.is_empty() {
-            let r = sample_keyframes(&ba.rotation, t, &local_ctx);
+            let r = sample_keyframes(&ba.rotation, t, &local_ctx, wrap);
             let pose = p.get(bone);
             let rot_sign_xy = if anim.bedrock_rot { 1.0 } else { -1.0 };
-            pose[3] += rot_sign_xy * r[0].to_radians() * weight;
-            pose[4] += rot_sign_xy * r[1].to_radians() * weight;
-            pose[5] += r[2].to_radians() * weight;
+            if ba.rotation_global {
+                // `rotation_global` keyframes are authored in model space: they pull the
+                // bone toward the authored rotation instead of adding on top of its parent.
+                let target = [
+                    rot_sign_xy * r[0].to_radians(),
+                    rot_sign_xy * r[1].to_radians(),
+                    r[2].to_radians(),
+                ];
+                for c in 0..3 {
+                    pose[3 + c] = pose[3 + c] * (1.0 - weight) + target[c] * weight;
+                }
+            } else {
+                pose[3] += rot_sign_xy * r[0].to_radians() * weight;
+                pose[4] += rot_sign_xy * r[1].to_radians() * weight;
+                pose[5] += r[2].to_radians() * weight;
+            }
         }
         if !ba.position.is_empty() {
-            let pos = sample_keyframes(&ba.position, t, &local_ctx);
+            let pos = sample_keyframes(&ba.position, t, &local_ctx, wrap);
             let pose = p.get(bone);
             pose[0] -= pos[0] * weight;
             pose[1] -= pos[1] * weight;
             pose[2] += pos[2] * weight;
         }
         if !ba.scale.is_empty() {
-            let sc = sample_keyframes(&ba.scale, t, &local_ctx);
+            let sc = sample_keyframes(&ba.scale, t, &local_ctx, wrap);
             let pose = p.get(bone);
             pose[6] *= 1.0 + (sc[0] - 1.0) * weight;
             pose[7] *= 1.0 + (sc[1] - 1.0) * weight;
@@ -3481,20 +3562,34 @@ fn apply_locomotion_weighted(
         apply_astemir_anim(anim, age_sec, idle_w, ctx, p);
     }
     if move_w > 0.01 {
-        let move_name = if let Some(rn) = run_name
-            && (force_run || s.speed > run_threshold)
-            && compiled.anims.contains_key(rn)
-        {
-            rn
-        } else {
-            walk_name
+        // Babies' walk position is already tripled by `anim::walk_position` (vanilla
+        // `WalkAnimationState.position`), so divide it back out before sampling clips.
+        let walk_pos = (if s.baby { s.pos / 3.0 } else { s.pos }) * 0.12;
+        // Smooth walk <-> run crossfade instead of a hard cut at `run_threshold`:
+        // a hurt knockback changes `s.speed` abruptly and used to snap the clip.
+        let run_w = match run_name {
+            Some(rn) if compiled.anims.contains_key(rn) => {
+                if force_run {
+                    1.0
+                } else {
+                    ((s.speed - run_threshold) / 0.4 + 0.5).clamp(0.0, 1.0)
+                }
+            }
+            _ => 0.0,
         };
-        if let Some(anim) = compiled
-            .anims
-            .get(move_name)
-            .or_else(|| compiled.anims.get(idle_name))
+        if run_w < 1.0
+            && let Some(anim) = compiled
+                .anims
+                .get(walk_name)
+                .or_else(|| compiled.anims.get(idle_name))
         {
-            apply_astemir_anim(anim, s.pos * 0.12, move_w, ctx, p);
+            apply_astemir_anim(anim, walk_pos, move_w * (1.0 - run_w), ctx, p);
+        }
+        if run_w > 0.0
+            && let Some(rn) = run_name
+            && let Some(anim) = compiled.anims.get(rn)
+        {
+            apply_astemir_anim(anim, walk_pos, move_w * run_w, ctx, p);
         }
     }
 }
@@ -3521,7 +3616,7 @@ fn apply_look_at(p: &mut Poses, s: &State, parts: &[&str]) {
     }
     let yaw = s.y_rot.clamp(-60.0, 60.0);
     let pitch = s.x_rot.clamp(-45.0, 45.0);
-    super::face_target(p, yaw, pitch, parts.len() as f32, parts);
+    super::face_target(p, yaw, pitch, 1.0, parts);
 }
 
 fn lushsaur_compiled(baby: bool) -> Arc<CompiledAstemir> {
@@ -3807,7 +3902,7 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             {
                 apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
             }
-        } else if !m.on_ground && m.velocity.y > 0.05 {
+        } else if !m.on_ground && m.velocity.y > 0.05 && m.hurt_time == 0 {
             if let Some(anim) = compiled
                 .anims
                 .get("jump")
@@ -3815,7 +3910,9 @@ pub fn anim_therimoss(m: &Mob, s: &State, p: &mut Poses) {
             {
                 apply_astemir_anim(anim, age_sec, base_w, &ctx, p);
             }
-        } else if (!m.on_ground && m.velocity.y < -0.12) || state == ec_ad_anim::THERI_FALLING {
+        } else if ((!m.on_ground && m.velocity.y < -0.12) || state == ec_ad_anim::THERI_FALLING)
+            && m.hurt_time == 0
+        {
             if let Some(anim) = compiled
                 .anims
                 .get("fall_idle")
@@ -4930,15 +5027,21 @@ mod tests {
             r#"[{"time":0,"value":[0,360,0],"interpolation":"step"},{"time":1,"value":[0,0,0]}]"#,
         )
         .unwrap();
-        assert_eq!(sample_keyframes(&step_kfs, 0.5, &ctx), [0.0, 360.0, 0.0]);
-        assert_eq!(sample_keyframes(&step_kfs, 1.0, &ctx), [0.0, 0.0, 0.0]);
+        assert_eq!(
+            sample_keyframes(&step_kfs, 0.5, &ctx, None),
+            [0.0, 360.0, 0.0]
+        );
+        assert_eq!(
+            sample_keyframes(&step_kfs, 1.0, &ctx, None),
+            [0.0, 0.0, 0.0]
+        );
 
         // Catmull-Rom smooth interpolation differs from linear midpoint.
         let cat_kfs: Vec<AstemirKeyframe> = serde_json::from_str(
             r#"[{"time":0,"value":[0,0,0]},{"time":1,"value":[10,0,0],"interpolation":"catmullrom"},{"time":2,"value":[10,0,0],"interpolation":"catmullrom"},{"time":3,"value":[0,0,0]}]"#,
         )
         .unwrap();
-        let mid = sample_keyframes(&cat_kfs, 1.5, &ctx)[0];
+        let mid = sample_keyframes(&cat_kfs, 1.5, &ctx, None)[0];
         assert!(
             mid > 10.5,
             "Catmull-Rom midpoint should overshoot flat plateau, got {mid}"
@@ -4958,7 +5061,7 @@ mod tests {
             r#"[{"time":0,"pre":[0,0,0],"post":[10,0,0]},{"time":1,"pre":[20,0,0],"post":[100,0,0]}]"#,
         )
         .unwrap();
-        assert!((sample_keyframes(&pre_post_kfs, 0.5, &ctx)[0] - 15.0).abs() < 1e-5);
+        assert!((sample_keyframes(&pre_post_kfs, 0.5, &ctx, None)[0] - 15.0).abs() < 1e-5);
 
         // Molang expressions (degree trig, clamp, min/max, variables).
         let expr = |s: &str| AstemirExpr::from_json(&serde_json::Value::String(s.to_owned()));
@@ -5234,13 +5337,13 @@ mod tests {
         )
         .unwrap();
         // Midpoint of incoming segment [0.5, 1.0] must be linear (-33.75), NOT spring-oscillating above -35!
-        let incoming_mid = sample_keyframes(&kfs, 0.75, &ctx)[0];
+        let incoming_mid = sample_keyframes(&kfs, 0.75, &ctx, None)[0];
         assert!(
             (incoming_mid - (-33.75)).abs() < 1e-4,
             "Spring easing must not bleed into incoming segment: got {incoming_mid}"
         );
         // Outgoing segment [1.0, 2.0] uses Spring easing (overshoots +22.5 early in segment).
-        let outgoing_early = sample_keyframes(&kfs, 1.15, &ctx)[0];
+        let outgoing_early = sample_keyframes(&kfs, 1.15, &ctx, None)[0];
         assert!(
             outgoing_early > 22.5,
             "Expected Spring overshoot on outgoing segment, got {outgoing_early}"

@@ -5,15 +5,15 @@
     "minecraft:max_damage": 260,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.boots",
         "type": "minecraft:armor",
-        "id": "iceandfire:forest_troll_leather_boots_armor",
         "amount": 2.0,
         "operation": "add_value",
         "slot": "feet"
       },
       {
+        "id": "minecraft:armor.boots",
         "type": "minecraft:armor_toughness",
-        "id": "iceandfire:forest_troll_leather_boots_toughness",
         "amount": 1.0,
         "operation": "add_value",
         "slot": "feet"

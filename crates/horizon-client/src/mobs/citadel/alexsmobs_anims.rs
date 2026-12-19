@@ -18,14 +18,10 @@ use crate::mobs::anim::{Poses, State};
 )]
 pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
     let in_water = m.fluids.in_water;
-    let swim_p: f32 = if in_water { 1.0 } else { 0.0 };
-    let fly_p: f32 = if !m.on_ground && !m.fluids.in_water {
-        1.0
-    } else {
-        0.0
-    };
-    let sit_p: f32 = if m.extra.sitting { 1.0 } else { 0.0 };
-    let ground_p: f32 = if m.on_ground { 1.0 } else { 0.0 };
+    let swim_p: f32 = super::smooth_swim_progress(m, s);
+    let fly_p: f32 = super::smooth_fly_progress(m, s);
+    let sit_p: f32 = super::smooth_sit_progress(m, s);
+    let ground_p: f32 = super::smooth_ground_progress(m, s);
     match m.kind.id.as_str() {
         "alexsmobs:alligator_snapping_turtle" => {
             swing(p, "tail", 0.05, 0.2875, false, 3.0, 0.0, s.age, 1.0);
@@ -833,7 +829,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 1.0,
             );
             bob(p, "body", 0.25, 0.8, false, s.age, 1.0);
-            if fly_p != 5.0 {
+            if fly_p != 1.0 {
                 walk(
                     p,
                     "sheath",

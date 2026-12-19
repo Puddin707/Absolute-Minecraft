@@ -2,13 +2,15 @@
   "template": "minecraft:zombie",
   "attributes": {
     "minecraft:max_health": 40.0,
-    "minecraft:attack_damage": 7.0,
     "minecraft:movement_speed": 0.34,
-    "minecraft:armor": 10.0,
-    "minecraft:follow_range": 12.0
+    "minecraft:attack_damage": 7.0,
+    "minecraft:follow_range": 12.0,
+    "minecraft:armor": 10.0
   },
   "sounds": {
     "step": "none",
-    "ambient": "iceandfire:dread_ghoul_idle"
+    "ambient": "minecraft:entity.spider.ambient",
+    "hurt": "minecraft:entity.spider.hurt",
+    "death": "minecraft:entity.spider.death"
   }
 }

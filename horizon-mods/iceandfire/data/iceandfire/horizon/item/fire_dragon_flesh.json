@@ -4,7 +4,7 @@
   "components": {
     "minecraft:food": {
       "nutrition": 8,
-      "saturation": 0.8,
+      "saturation": 12.8,
       "can_always_eat": false
     }
   }

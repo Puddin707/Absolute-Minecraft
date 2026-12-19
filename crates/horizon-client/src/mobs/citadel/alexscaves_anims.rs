@@ -16,13 +16,9 @@ use crate::mobs::anim::{Poses, State};
     clippy::collapsible_else_if
 )]
 pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
-    let fly_p: f32 = if !m.on_ground && !m.fluids.in_water {
-        1.0
-    } else {
-        0.0
-    };
-    let sit_p: f32 = if m.extra.sitting { 1.0 } else { 0.0 };
-    let ground_p: f32 = if m.on_ground { 1.0 } else { 0.0 };
+    let fly_p: f32 = super::smooth_fly_progress(m, s);
+    let sit_p: f32 = super::smooth_sit_progress(m, s);
+    let ground_p: f32 = super::smooth_ground_progress(m, s);
     match m.kind.id.as_str() {
         "alexscaves:atlatitan" => {
             walk(p, "neck", 0.05, 0.03, true, 0.0, 0.0, s.age, 1.0);
@@ -2951,9 +2947,9 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
         }
         "alexscaves:quarry_smasher" => {
             p.get("body")[3] +=
-                ((f32::sin(((s.age * 0.7) + 1.0)) * (f32::max((-s.age), 0.0) / 10.0)) * 0.05);
+                ((f32::sin(((s.age * 0.7) + 1.0)) * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0)) * 0.05);
             p.get("body")[5] +=
-                ((f32::sin((s.age * 0.7)) * (f32::max((-s.age), 0.0) / 10.0)) * 0.1);
+                ((f32::sin((s.age * 0.7)) * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0)) * 0.1);
             true
         }
         "alexscaves:radgill" => {
@@ -3060,9 +3056,9 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
         }
         "alexscaves:submarine" => {
             p.get("hull")[3] +=
-                ((f32::sin(((s.age * 0.7) + 1.0)) * (f32::max((-s.age), 0.0) / 10.0)) * 0.05);
+                ((f32::sin(((s.age * 0.7) + 1.0)) * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0)) * 0.05);
             p.get("hull")[5] +=
-                ((f32::sin((s.age * 0.7)) * (f32::max((-s.age), 0.0) / 10.0)) * 0.1);
+                ((f32::sin((s.age * 0.7)) * (f32::max(m.hurt_time as f32 - s.partial, 0.0) / 10.0)) * 0.1);
             true
         }
         "alexscaves:subterranodon" => {

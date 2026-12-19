@@ -1,14 +1,14 @@
 {
   "template": "minecraft:wolf",
   "attributes": {
-    "minecraft:attack_damage": 6.0,
+    "minecraft:max_health": 50.0,
     "minecraft:movement_speed": 0.25,
-    "minecraft:max_health": 50.0
+    "minecraft:attack_damage": 6.0
   },
   "sounds": {
     "step": "none",
-    "ambient": "iceandfire:mermaid_idle",
-    "hurt": "iceandfire:mermaid_hurt",
-    "death": "iceandfire:mermaid_die"
+    "ambient": "iceandfire:naga_idle",
+    "hurt": "iceandfire:naga_hurt",
+    "death": "iceandfire:naga_die"
   }
 }

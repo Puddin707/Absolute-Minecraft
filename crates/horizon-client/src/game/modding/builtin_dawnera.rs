@@ -182,6 +182,8 @@ pub(crate) struct DawnEraState {
     pub dino_inv_mob_id: Option<u32>,
     /// Exact Java `KeyInputMob` stamina pool (`0.0..=100.0`) consumed by mounted dino actions.
     pub mount_energy: f32,
+    /// Incubation stage (`0..=2`) for Dawn Era roe / seagrass egg blocks without a `hatch` blockstate property.
+    pub egg_incubation: std::collections::HashMap<[i32; 3], u8>,
 }
 
 pub(crate) fn is_dawnera_entity(id: &str) -> bool {
@@ -497,6 +499,7 @@ impl Game<'_> {
         if self.dawnera.whistle_cooldown > 0 {
             self.dawnera.whistle_cooldown -= 1;
         }
+        self.tick_dawnera_eggs();
         let max_mount_energy = self
             .riding
             .and_then(|mid| {
@@ -2204,21 +2207,232 @@ impl Game<'_> {
             }
         }
 
-        // 2. Exact Java `BlockSeaGrassEggs` / `BlockTallSeaGrassEggs`: hatches `1..=3` baby
-        //    `dawnera:pond_snail` (`±0.25` XZ offset) and reverts block to vanilla seagrass / tall_seagrass,
-        //    playing `minecraft:block.frogspawn.hatch` (vol `0.7`, pitch `0.9..1.1`).
-        if matches!(&*bname, "dawnera:seagrass_eggs" | "dawnera:tall_seagrass_eggs") {
-            let revert_name = if &*bname == "dawnera:tall_seagrass_eggs" {
-                "minecraft:tall_seagrass"
-            } else {
-                "minecraft:seagrass"
-            };
+        // 2. Exact Java `TDEBlockEgg` multi-egg cluster stacking: right-clicking an egg block
+        //    with the SAME egg item adds 1 egg to the cluster (`eggs=1..=4`, like vanilla turtle eggs).
+        //    NOTE: Per Java `TDEBlockEgg` / `TDEBlockRoe` / `BlockSeaGrassEggs` bytecode, eggs NEVER
+        //    hatch on right-click — they incubate gradually via `randomTick` (`tick_dawnera_eggs`).
+        let max_cluster = match &*bname {
+            "dawnera:deinonychus_egg"
+            | "dawnera:dimorphodon_egg"
+            | "dawnera:dodo_egg"
+            | "dawnera:psittacosaurus_egg"
+            | "dawnera:struthiomimus_egg"
+            | "dawnera:diabloceratops_egg"
+            | "dawnera:ceratosaurus_egg"
+            | "dawnera:triceratops_egg"
+            | "dawnera:tyrannosaurus_egg"
+            | "dawnera:torvosaurus_egg"
+            | "dawnera:dunkleosteus_egg" => 4u8,
+            _ => 0u8,
+        };
+        if max_cluster > 1 && held_item == *bname {
+            let cur_eggs = self
+                .pack
+                .assets
+                .registry
+                .state(state)
+                .and_then(|s| s.properties.get("eggs"))
+                .and_then(|v| v.parse::<u8>().ok())
+                .unwrap_or(1);
+            if cur_eggs < max_cluster
+                && let Some(mut next_bs) = self.pack.assets.registry.state(state).cloned()
+            {
+                next_bs
+                    .properties
+                    .insert("eggs".into(), (cur_eggs + 1).to_string());
+                if let Ok(next_id) = self.pack.assets.registry.resolve(&next_bs) {
+                    if !self.creative {
+                        self.consume_held();
+                    }
+                    self.with_level(|b, level, ticks| {
+                        b.set_block(
+                            level,
+                            ticks,
+                            horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                            next_id,
+                            3,
+                        );
+                    });
+                    let at = [
+                        pos[0] as f64 + 0.5,
+                        pos[1] as f64 + 0.25,
+                        pos[2] as f64 + 0.5,
+                    ];
+                    self.emit_sound("minecraft:block.metal.place", at, 0.7, 1.1);
+                    self.swing_arm();
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Exact Java `TDEBlockEgg.m_213898_` / `TDEBlockFishEgg` / `TDEBlockRoe` / `BlockSeaGrassEggs`
+    /// periodic incubation (`randomTick`): advances `hatch` stage `0 -> 1 -> 2` with `dawnera:block.egg.hit`,
+    /// then breaks the egg block and spawns `eggCount` **babies** (`age = -24000`, `dawnera:block.egg.break`).
+    fn tick_dawnera_eggs(&mut self) {
+        if self.remote.is_some() || self.world.game_time % 200 != 0 {
+            return;
+        }
+        let Some(ppos) = self.player.as_ref().map(|p| p.position) else {
+            return;
+        };
+        let px = ppos.x.floor() as i32;
+        let py = ppos.y.floor() as i32;
+        let pz = ppos.z.floor() as i32;
+
+        let mut crack_blocks: Vec<([i32; 3], BlockStateId)> = Vec::new();
+        let mut hatch_eggs: Vec<([i32; 3], &'static str, u8, &'static str)> = Vec::new();
+        let mut hatch_seagrass: Vec<([i32; 3], &'static str)> = Vec::new();
+
+        for dx in -8..=8 {
+            for dy in -3..=3 {
+                for dz in -8..=8 {
+                    let bpos = [px + dx, py + dy, pz + dz];
+                    let st = self.world.block(bpos[0], bpos[1], bpos[2]);
+                    let bname = self.res.facts().get(st).name.clone();
+                    if matches!(&*bname, "dawnera:seagrass_eggs" | "dawnera:tall_seagrass_eggs") {
+                        // `BlockSeaGrassEggs`: requires water (`Fluid::Water` at or beside) and randomTick 1/4.
+                        if self.world.random.next_int_bound(4).unwrap_or(1) == 0 {
+                            let stage = self.dawnera.egg_incubation.entry(bpos).or_insert(0);
+                            if *stage < 2 {
+                                *stage += 1;
+                            } else {
+                                self.dawnera.egg_incubation.remove(&bpos);
+                                let revert = if &*bname == "dawnera:tall_seagrass_eggs" {
+                                    "minecraft:tall_seagrass"
+                                } else {
+                                    "minecraft:seagrass"
+                                };
+                                hatch_seagrass.push((bpos, revert));
+                            }
+                        }
+                        continue;
+                    }
+                    let (mob_id, needs_water, sound_hatch): (&'static str, bool, &'static str) =
+                        match &*bname {
+                            "dawnera:tyrannosaurus_egg" => {
+                                ("dawnera:tyrannosaurus", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:triceratops_egg" => {
+                                ("dawnera:triceratops", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:ceratosaurus_egg" => {
+                                ("dawnera:ceratosaurus", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:deinonychus_egg" => {
+                                ("dawnera:deinonychus", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:diabloceratops_egg" => {
+                                ("dawnera:diabloceratops", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:dimorphodon_egg" => {
+                                ("dawnera:dimorphodon", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:dodo_egg" => ("dawnera:dodo", false, "dawnera:block.egg.break"),
+                            "dawnera:psittacosaurus_egg" => {
+                                ("dawnera:psittacosaurus", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:struthiomimus_egg" => {
+                                ("dawnera:struthiomimus", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:torvosaurus_egg" => {
+                                ("dawnera:torvosaurus", false, "dawnera:block.egg.break")
+                            }
+                            "dawnera:dunkleosteus_egg" => {
+                                ("dawnera:dunkleosteus", true, "dawnera:block.egg.break")
+                            }
+                            "dawnera:sturgeon_roe" => {
+                                ("dawnera:sturgeon", true, "minecraft:block.frogspawn.hatch")
+                            }
+                            "dawnera:sabertooth_salmon_roe" => (
+                                "dawnera:sabertooth_salmon",
+                                true,
+                                "minecraft:block.frogspawn.hatch",
+                            ),
+                            "dawnera:alligator_gar_roe" => {
+                                ("dawnera:alligator_gar", true, "minecraft:block.frogspawn.hatch")
+                            }
+                            "dawnera:diplocaulus_roe" => {
+                                ("dawnera:diplocaulus", true, "minecraft:block.frogspawn.hatch")
+                            }
+                            _ => continue,
+                        };
+                    if needs_water {
+                        let in_water = self.res.facts().get(st).fluid == Fluid::Water
+                            || self.res.facts().get(self.world.block(bpos[0], bpos[1] + 1, bpos[2])).fluid
+                                == Fluid::Water
+                            || self.res.facts().get(self.world.block(bpos[0], bpos[1] - 1, bpos[2])).fluid
+                                == Fluid::Water;
+                        if !in_water {
+                            continue;
+                        }
+                    }
+                    // Exact `TDEBlockEgg.m_213898_`: 25% chance per random tick to advance hatch 0->1->2->hatch.
+                    if self.world.random.next_int_bound(4).unwrap_or(1) != 0 {
+                        continue;
+                    }
+                    let bs_opt = self.pack.assets.registry.state(st).cloned();
+                    if let Some(mut bs) = bs_opt
+                        && bs.properties.contains_key("hatch")
+                    {
+                        let cur_hatch = bs
+                            .properties
+                            .get("hatch")
+                            .and_then(|v| v.parse::<u8>().ok())
+                            .unwrap_or(0);
+                        let count = bs
+                            .properties
+                            .get("eggs")
+                            .and_then(|v| v.parse::<u8>().ok())
+                            .unwrap_or(1)
+                            .clamp(1, 4);
+                        if cur_hatch < 2 {
+                            bs.properties
+                                .insert("hatch".into(), (cur_hatch + 1).to_string());
+                            if let Ok(next_id) = self.pack.assets.registry.resolve(&bs) {
+                                crack_blocks.push((bpos, next_id));
+                            }
+                        } else {
+                            hatch_eggs.push((bpos, mob_id, count, sound_hatch));
+                        }
+                    } else {
+                        let stage = self.dawnera.egg_incubation.entry(bpos).or_insert(0);
+                        if *stage < 2 {
+                            *stage += 1;
+                        } else {
+                            self.dawnera.egg_incubation.remove(&bpos);
+                            hatch_eggs.push((bpos, mob_id, 1, sound_hatch));
+                        }
+                    }
+                }
+            }
+        }
+
+        for (bpos, next_id) in crack_blocks {
+            self.with_level(|b, level, ticks| {
+                b.set_block(
+                    level,
+                    ticks,
+                    horizon_core::position::BlockPos::new(bpos[0], bpos[1], bpos[2]),
+                    next_id,
+                    3,
+                );
+            });
+            let at = [
+                bpos[0] as f64 + 0.5,
+                bpos[1] as f64 + 0.25,
+                bpos[2] as f64 + 0.5,
+            ];
+            self.emit_sound("dawnera:block.egg.hit", at, 0.7, 0.9);
+        }
+        for (bpos, revert_name) in hatch_seagrass {
             if let Some(revert_st) = self.pack.assets.registry.default_state(revert_name) {
                 self.with_level(|b, level, ticks| {
                     b.set_block(
                         level,
                         ticks,
-                        horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                        horizon_core::position::BlockPos::new(bpos[0], bpos[1], bpos[2]),
                         revert_st,
                         3,
                     );
@@ -2229,63 +2443,56 @@ impl Game<'_> {
                 let ox = -0.25 + f64::from(self.world.random.next_float()) * 0.5;
                 let oz = -0.25 + f64::from(self.world.random.next_float()) * 0.5;
                 let sp = Vec3::new(
-                    f64::from(pos[0]) + 0.5 + ox,
-                    f64::from(pos[1]),
-                    f64::from(pos[2]) + 0.5 + oz,
+                    f64::from(bpos[0]) + 0.5 + ox,
+                    f64::from(bpos[1]),
+                    f64::from(bpos[2]) + 0.5 + oz,
                 );
                 let _ = self.spawn_alexs_mob_at("dawnera:pond_snail", sp, true);
             }
             let at = [
-                pos[0] as f64 + 0.5,
-                pos[1] as f64 + 0.2,
-                pos[2] as f64 + 0.5,
+                bpos[0] as f64 + 0.5,
+                bpos[1] as f64 + 0.2,
+                bpos[2] as f64 + 0.5,
             ];
             let pitch = 0.9 + self.world.random.next_float() * 0.2;
             self.emit_sound("minecraft:block.frogspawn.hatch", at, 0.7, pitch);
-            self.swing_arm();
-            return true;
         }
-
-        // 3. Exact `TDEBlockEgg` & `TDEBlockRoe` hatch species mapping.
-        let mob_id = match &*bname {
-            "dawnera:tyrannosaurus_egg" => "dawnera:tyrannosaurus",
-            "dawnera:triceratops_egg" => "dawnera:triceratops",
-            "dawnera:ceratosaurus_egg" => "dawnera:ceratosaurus",
-            "dawnera:deinonychus_egg" => "dawnera:deinonychus",
-            "dawnera:diabloceratops_egg" => "dawnera:diabloceratops",
-            "dawnera:dimorphodon_egg" => "dawnera:dimorphodon",
-            "dawnera:dodo_egg" => "dawnera:dodo",
-            "dawnera:psittacosaurus_egg" => "dawnera:psittacosaurus",
-            "dawnera:struthiomimus_egg" => "dawnera:struthiomimus",
-            "dawnera:torvosaurus_egg" => "dawnera:torvosaurus",
-            "dawnera:dunkleosteus_egg" => "dawnera:dunkleosteus",
-            "dawnera:sturgeon_roe" => "dawnera:sturgeon",
-            "dawnera:sabertooth_salmon_roe" => "dawnera:sabertooth_salmon",
-            "dawnera:alligator_gar_roe" => "dawnera:alligator_gar",
-            "dawnera:diplocaulus_roe" => "dawnera:diplocaulus",
-            _ => return false,
-        };
-        if let Some(air) = self.pack.assets.registry.default_state("minecraft:air") {
-            self.with_level(|b, level, ticks| {
-                b.set_block(
-                    level,
-                    ticks,
-                    horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
-                    air,
-                    3,
+        if !hatch_eggs.is_empty()
+            && let Some(air) = self.pack.assets.registry.default_state("minecraft:air")
+        {
+            for (bpos, mob_id, count, sound_hatch) in hatch_eggs {
+                self.with_level(|b, level, ticks| {
+                    b.set_block(
+                        level,
+                        ticks,
+                        horizon_core::position::BlockPos::new(bpos[0], bpos[1], bpos[2]),
+                        air,
+                        3,
+                    );
+                });
+                let at = [
+                    bpos[0] as f64 + 0.5,
+                    bpos[1] as f64 + 0.2,
+                    bpos[2] as f64 + 0.5,
+                ];
+                for _ in 0..count {
+                    let ox = -0.2 + f64::from(self.world.random.next_float()) * 0.4;
+                    let oz = -0.2 + f64::from(self.world.random.next_float()) * 0.4;
+                    let _ = self.spawn_alexs_mob_at(
+                        mob_id,
+                        Vec3::new(at[0] + ox, at[1], at[2] + oz),
+                        true,
+                    );
+                }
+                self.spawn_mob_particles(
+                    horizon_client::particles::ParticleType::Heart,
+                    at,
+                    0.45,
+                    8,
                 );
-            });
+                self.emit_sound(sound_hatch, at, 1.0, 1.0);
+            }
         }
-        let at = [
-            pos[0] as f64 + 0.5,
-            pos[1] as f64 + 0.2,
-            pos[2] as f64 + 0.5,
-        ];
-        let _ = self.spawn_alexs_mob_at(mob_id, Vec3::new(at[0], at[1], at[2]), true);
-        self.spawn_mob_particles(horizon_client::particles::ParticleType::Heart, at, 0.45, 10);
-        self.emit_sound("dawnera:block.egg.break", at, 1.0, 1.0);
-        self.swing_arm();
-        true
     }
 
     /// Returns true when the player is riding a Dawn Era dinosaur (`tyrannosaurus`, `triceratops`,

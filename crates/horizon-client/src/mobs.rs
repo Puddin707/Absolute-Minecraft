@@ -3987,6 +3987,35 @@ impl Mob {
         armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
         passed_invulnerability: &mut bool,
     ) -> bool {
+        // Artifacts `MimicEntity.hurtServer`: it targets its attacker, a projectile
+        // bounces off its closed lid (`ticksInAir <= 0`, unless it bypasses armor),
+        // and a grounded hit may randomly re-aim its next hop.
+        if self.kind.id == "artifacts:mimic" {
+            if source.attacker == Some(Who::Player) {
+                self.extra.flag = false;
+                self.ai.target = Some(Who::Player);
+            }
+            if self.extra.ints[0] <= 0
+                && source.is_projectile()
+                && !source.bypasses_armor()
+            {
+                let at = [self.position.x, self.position.y, self.position.z];
+                self.outbox.push(MobEvent::Sound(
+                    "artifacts:entity.mimic.hurt",
+                    at,
+                    1.0,
+                    1.0,
+                ));
+                return false;
+            }
+            if self.on_ground && level.random().next_boolean() {
+                let dir = (level.random().next_int_bound(4).unwrap_or(0) as f32) * 90.0;
+                self.yaw = dir;
+                self.body_yaw = dir;
+                self.head_yaw = dir;
+                self.extra.ints[1] = 10;
+            }
+        }
         axolotl::before_damage(self, amount, &source);
         raider::note_hurt(self);
         // SulfurCube.hurtServer: the priming and a block's immune knockback

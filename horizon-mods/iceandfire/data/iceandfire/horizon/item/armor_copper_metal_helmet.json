@@ -5,8 +5,8 @@
     "minecraft:max_damage": 110,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.helmet",
         "type": "minecraft:armor",
-        "id": "iceandfire:armor_copper_metal_helmet_armor",
         "amount": 2.0,
         "operation": "add_value",
         "slot": "head"

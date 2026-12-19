@@ -6,15 +6,15 @@
     "minecraft:max_damage": 2000,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:base_attack_damage",
         "type": "minecraft:attack_damage",
-        "id": "iceandfire:dragonbone_sword_lightning_damage",
         "amount": 8.5,
         "operation": "add_value",
         "slot": "mainhand"
       },
       {
+        "id": "minecraft:base_attack_speed",
         "type": "minecraft:attack_speed",
-        "id": "iceandfire:dragonbone_sword_lightning_speed",
         "amount": -2.4,
         "operation": "add_value",
         "slot": "mainhand"

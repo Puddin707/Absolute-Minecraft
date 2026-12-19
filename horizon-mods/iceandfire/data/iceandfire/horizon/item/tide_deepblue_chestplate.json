@@ -5,15 +5,15 @@
     "minecraft:max_damage": 480,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.chestplate",
         "type": "minecraft:armor",
-        "id": "iceandfire:tide_deepblue_chestplate_armor",
         "amount": 7.0,
         "operation": "add_value",
         "slot": "chest"
       },
       {
+        "id": "minecraft:armor.chestplate",
         "type": "minecraft:armor_toughness",
-        "id": "iceandfire:tide_deepblue_chestplate_toughness",
         "amount": 2.5,
         "operation": "add_value",
         "slot": "chest"

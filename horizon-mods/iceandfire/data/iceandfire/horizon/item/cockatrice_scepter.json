@@ -3,6 +3,6 @@
   "max_stack_size": 1,
   "rarity": "rare",
   "components": {
-    "minecraft:max_damage": 100
+    "minecraft:max_damage": 700
   }
 }

@@ -5,15 +5,15 @@
     "minecraft:max_damage": 396,
     "minecraft:attribute_modifiers": [
       {
+        "id": "minecraft:armor.helmet",
         "type": "minecraft:armor",
-        "id": "iceandfire:armor_black_helmet_armor",
         "amount": 5.0,
         "operation": "add_value",
         "slot": "head"
       },
       {
+        "id": "minecraft:armor.helmet",
         "type": "minecraft:armor_toughness",
-        "id": "iceandfire:armor_black_helmet_toughness",
         "amount": 2.0,
         "operation": "add_value",
         "slot": "head"

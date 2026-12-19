@@ -17847,7 +17847,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         p,
         s.y_rot,
         s.x_rot,
-        1.0,
+        2.0,
         &["head", "headPivot", "neck", "neckSlope"],
     );
 
@@ -17898,7 +17898,8 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
         "leftpropeller",
         "rightpropeller",
     ] {
-        p.get(spin_bone)[5] += age * 0.45 * (0.4 + walk_sp * 1.6);
+        // Monotonic phase (`age` + `walk_pos`): never `age * variable_speed`, which reverses when decelerating.
+        p.get(spin_bone)[5] += age * 0.18 + walk_pos * 0.72;
     }
 
     match m.kind.id.as_str() {
@@ -18348,12 +18349,12 @@ fn anim_relicheirus(m: &Mob, s: &State, p: &mut Poses) {
 fn anim_submarine(m: &Mob, s: &State, p: &mut Poses) {
     // `SubmarineModel`: cockpit pilot right-arm lever only shown when piloted
     p.visible("rarm", m.rider.is_some());
-    p.get("propeller")[5] += s.age * (if m.rider.is_some() { 0.7 } else { 0.12 });
+    p.get("propeller")[5] += s.age * 0.14 + s.pos * 0.9;
 }
 
 fn anim_teletor(m: &Mob, s: &State, p: &mut Poses) {
     // `TeletorModel.areLegsCrossed`: mutually exclusive hovering crossed legs vs standing legs
-    let crossed = !m.on_ground || s.speed < 0.05;
+    let crossed = (!m.on_ground || s.speed < 0.05) && m.hurt_time == 0;
     p.visible("lleg", !crossed);
     p.visible("rleg", !crossed);
     p.visible("llegcrossed", crossed);
