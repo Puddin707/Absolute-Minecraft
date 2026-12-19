@@ -559,7 +559,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             true
         }
         "alexsmobs:comb_jelly" => {
-            bob(p, "body", 0.1, 1.0, false, s.age, (1.0 - (ground_p * 0.2)));
+            bob(p, "body", 0.1, 1.0, false, s.age, (1.0 - ground_p));
             true
         }
         "alexsmobs:cosmaw" => {
@@ -839,7 +839,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     1.0,
                     0.05,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 swing(
                     p,
@@ -850,7 +850,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     0.0,
                     -0.3,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 swing(
                     p,
@@ -861,7 +861,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     0.0,
                     0.3,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 flap(
                     p,
@@ -872,7 +872,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     0.0,
                     -0.2,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 flap(
                     p,
@@ -883,7 +883,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     0.0,
                     0.2,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 walk(
                     p,
@@ -894,7 +894,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     0.0,
                     0.3,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 walk(
                     p,
@@ -905,7 +905,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     0.0,
                     -0.3,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 swing(
                     p,
@@ -916,7 +916,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -2.5,
                     0.2,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 swing(
                     p,
@@ -927,7 +927,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -2.5,
                     -0.2,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 flap(
                     p,
@@ -938,7 +938,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -2.5,
                     0.5,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 flap(
                     p,
@@ -949,7 +949,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -2.5,
                     -0.5,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 walk(
                     p,
@@ -960,7 +960,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -2.5,
                     0.3,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 walk(
                     p,
@@ -971,7 +971,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -2.5,
                     -0.3,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 swing(
                     p,
@@ -982,7 +982,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -5.0,
                     -0.2,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 swing(
                     p,
@@ -993,7 +993,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -5.0,
                     0.2,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 flap(
                     p,
@@ -1004,7 +1004,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -5.0,
                     0.5,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 flap(
                     p,
@@ -1015,7 +1015,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -5.0,
                     -0.5,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 walk(
                     p,
@@ -1026,7 +1026,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -5.0,
                     0.3,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 walk(
                     p,
@@ -1037,7 +1037,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     -5.0,
                     -0.3,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 bob(
                     p,
@@ -1046,12 +1046,12 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                     3.6,
                     false,
                     s.pos,
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                 );
                 progress_rotation_prev(
                     p,
                     "body",
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                     -0.2618,
                     0.0,
                     0.0,
@@ -1060,7 +1060,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 progress_rotation_prev(
                     p,
                     "sheath",
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                     -0.2618,
                     0.0,
                     0.0,
@@ -1069,7 +1069,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 progress_rotation_prev(
                     p,
                     "tailfront_left",
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                     0.2618,
                     0.0,
                     0.0,
@@ -1078,7 +1078,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 progress_rotation_prev(
                     p,
                     "tailfront_right",
-                    (s.speed * (1.0 - (fly_p * 0.2))),
+                    (s.speed * (1.0 - fly_p)),
                     0.2618,
                     0.0,
                     0.0,
@@ -2497,205 +2497,101 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             true
         }
         "alexsmobs:laviathan" => {
-            progress_rotation_prev(
-                p,
-                "rightLeg",
-                f32::max(0.0, (5.0 - swim_p)),
-                0.0,
-                0.0,
-                -0.2618,
-                5.0,
-            );
-            progress_rotation_prev(
-                p,
-                "leftLeg",
-                f32::max(0.0, (5.0 - swim_p)),
-                0.0,
-                0.0,
-                0.2618,
-                5.0,
-            );
-            progress_rotation_prev(
-                p,
-                "rightArm",
-                f32::max(0.0, (5.0 - swim_p)),
-                0.0,
-                0.0,
-                -0.34907,
-                5.0,
-            );
-            progress_rotation_prev(
-                p,
-                "leftArm",
-                f32::max(0.0, (5.0 - swim_p)),
-                0.0,
-                0.0,
-                0.34907,
-                5.0,
-            );
-            chain_wave(
-                p,
-                &["neck", "neck2", "head"],
-                0.04,
-                0.06,
-                f64::from(9.0),
-                s.age,
-                1.0,
-            );
+            // Exact `ModelLaviathan.setRotationAngles` with the Citadel progress fields
+            // normalized to 0..1 (`swim_p = swimProgress / 5`).
+            let on_land_p = f32::max(0.0, 5.0 * (1.0 - swim_p));
+            let bite_p = (s.swing * 5.0).clamp(0.0, 5.0);
+            let walk_speed = if swim_p >= 1.0 { 0.3 } else { 0.9 };
+            let walk_degree = 0.5 + swim_p * 0.25;
+            progress_rotation_prev(p, "rightLeg", on_land_p, 0.0, 0.0, -0.2618, 5.0);
+            progress_rotation_prev(p, "leftLeg", on_land_p, 0.0, 0.0, 0.2618, 5.0);
+            progress_rotation_prev(p, "rightArm", on_land_p, 0.0, 0.0, -0.34907, 5.0);
+            progress_rotation_prev(p, "leftArm", on_land_p, 0.0, 0.0, 0.34907, 5.0);
+            progress_rotation_prev(p, "head", bite_p, -0.17453, 0.0, 0.0, 5.0);
+            progress_rotation_prev(p, "top_jaw", bite_p, -0.34907, 0.0, 0.0, 5.0);
+            progress_rotation_prev(p, "bottom_jaw", bite_p, 0.69813, 0.0, 0.0, 5.0);
+            progress_rotation_prev(p, "neck", bite_p, 0.17453, 0.0, 0.0, 5.0);
+            progress_position_prev(p, "bottom_jaw", bite_p, 0.0, 2.0, -1.0, 5.0);
+            progress_position_prev(p, "neck", bite_p, 0.0, 0.0, 2.0, 5.0);
+            chain_wave(p, &["neck", "neck2", "head"], 0.04, 0.06, 9.0, s.age, 1.0);
             walk(p, "tail", 0.04, 0.12, false, 1.3, -0.2, s.age, 1.0);
             walk(p, "bottom_jaw", 0.08, 0.12, false, 1.0, 0.1, s.age, 1.0);
-            swing(
-                p,
-                "leftLeg",
-                0.9,
-                (0.5 + (swim_p * 0.05)),
-                true,
-                2.0,
-                0.2,
-                s.pos,
-                ((s.speed * f32::max(0.0, (5.0 - swim_p))) * 0.2),
-            );
-            swing(
-                p,
-                "rightLeg",
-                0.9,
-                (0.5 + (swim_p * 0.05)),
-                false,
-                2.0,
-                0.2,
-                s.pos,
-                ((s.speed * f32::max(0.0, (5.0 - swim_p))) * 0.2),
-            );
-            swing(
-                p,
-                "leftArm",
-                0.9,
-                (0.5 + (swim_p * 0.05)),
-                false,
-                2.0,
-                -0.25,
-                s.pos,
-                ((s.speed * f32::max(0.0, (5.0 - swim_p))) * 0.2),
-            );
-            swing(
-                p,
-                "rightArm",
-                0.9,
-                (0.5 + (swim_p * 0.05)),
-                true,
-                2.0,
-                -0.25,
-                s.pos,
-                ((s.speed * f32::max(0.0, (5.0 - swim_p))) * 0.2),
-            );
+            for (part, invert, off) in [
+                ("leftLeg", true, 0.2),
+                ("rightLeg", false, 0.2),
+                ("leftArm", false, -0.25),
+                ("rightArm", true, -0.25),
+            ] {
+                swing(
+                    p,
+                    part,
+                    walk_speed,
+                    walk_degree,
+                    invert,
+                    2.0,
+                    off,
+                    s.pos,
+                    s.speed * (1.0 - swim_p),
+                );
+            }
             bob(
                 p,
                 "body",
-                -0.45,
-                ((0.5 + (swim_p * 0.05)) * 3.0),
+                -walk_speed * 0.5,
+                walk_degree * 3.0,
                 true,
                 s.pos,
                 s.speed,
             );
+            // `headStillProgress` needs the neck head-height delta, which `State` does
+            // not carry, so the factor stays at its neutral 1.0.
+            chain_swing(
+                p,
+                &["neck", "neck2", "head"],
+                walk_speed,
+                walk_degree * 0.3,
+                -21.0,
+                s.pos,
+                s.speed * swim_p,
+            );
             swing(
                 p,
                 "tail",
-                0.9,
-                ((0.5 + (swim_p * 0.05)) * 0.5),
+                walk_speed,
+                walk_degree * 0.5,
                 false,
                 -3.0,
                 0.0,
                 s.pos,
-                ((s.speed * swim_p) * 0.2),
+                s.speed * swim_p,
             );
-            flap(
-                p,
-                "leftLeg",
-                0.9,
-                (0.5 + (swim_p * 0.05)),
-                true,
-                2.0,
-                0.2,
-                s.pos,
-                ((s.speed * swim_p) * 0.2),
-            );
-            flap(
-                p,
-                "rightLeg",
-                0.9,
-                (0.5 + (swim_p * 0.05)),
-                false,
-                2.0,
-                0.2,
-                s.pos,
-                ((s.speed * swim_p) * 0.2),
-            );
-            flap(
-                p,
-                "leftArm",
-                0.9,
-                (0.5 + (swim_p * 0.05)),
-                false,
-                2.0,
-                -0.25,
-                s.pos,
-                ((s.speed * swim_p) * 0.2),
-            );
-            flap(
-                p,
-                "rightArm",
-                0.9,
-                (0.5 + (swim_p * 0.05)),
-                true,
-                2.0,
-                -0.25,
-                s.pos,
-                ((s.speed * swim_p) * 0.2),
-            );
-            flap(
-                p,
-                "leftLeg",
-                0.04,
-                0.3,
-                false,
-                1.0,
-                0.2,
-                s.age,
-                (swim_p * 0.2),
-            );
-            flap(
-                p,
-                "rightLeg",
-                0.04,
-                0.3,
-                true,
-                1.0,
-                0.2,
-                s.age,
-                (swim_p * 0.2),
-            );
-            flap(
-                p,
-                "leftArm",
-                0.04,
-                0.3,
-                false,
-                1.0,
-                0.2,
-                s.age,
-                (swim_p * 0.2),
-            );
-            flap(
-                p,
-                "rightArm",
-                0.04,
-                0.3,
-                true,
-                1.0,
-                0.2,
-                s.age,
-                (swim_p * 0.2),
-            );
+            for (part, invert, off) in [
+                ("leftLeg", true, 0.2),
+                ("rightLeg", false, 0.2),
+                ("leftArm", false, -0.25),
+                ("rightArm", true, -0.25),
+            ] {
+                flap(
+                    p,
+                    part,
+                    walk_speed,
+                    walk_degree,
+                    invert,
+                    2.0,
+                    off,
+                    s.pos,
+                    s.speed * swim_p,
+                );
+            }
+            for (part, invert) in [
+                ("leftLeg", false),
+                ("rightLeg", true),
+                ("leftArm", false),
+                ("rightArm", true),
+            ] {
+                flap(p, part, 0.04, 0.3, invert, 1.0, 0.2, s.age, swim_p);
+            }
+            p.get("tail")[2] -= s.speed * swim_p;
             true
         }
         "alexsmobs:leafcutter_ant" => {
