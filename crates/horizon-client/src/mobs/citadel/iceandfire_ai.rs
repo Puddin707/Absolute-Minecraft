@@ -674,6 +674,10 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
             }
         }
         "iceandfire:hydra" => {
+            if m.extra.ints[6] == 0 {
+                // `EntityHydra` starts with three heads (the `HEAD_COUNT` tracker's default).
+                m.extra.ints[6] = 3;
+            }
             if m.health < max_hp && m.fire_ticks <= 0 && m.age % 40 == 0 {
                 m.health = (m.health + 2.0).min(max_hp);
             }

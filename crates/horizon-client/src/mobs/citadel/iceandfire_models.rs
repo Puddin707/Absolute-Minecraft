@@ -2,7 +2,7 @@
 //! 17 RenderLayers & Timed Citadel Animations for **Ice and Fire** (`iceandfire`).
 //! Generated directly from `.local/ice-and-fire-java/src_repo/IceAndFire-Fabric-master`.
 
-use super::{Poses, State, add_box, bob, face_target, flap, rad, swing, walk};
+use super::{Poses, State, add_box, bob, chain_flap, chain_swing, chain_wave, face_target, flap, rad, swing, walk};
 use crate::mobs::{Mob, Part};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -36,6 +36,43 @@ fn build_iaf_part(spec: &IafPartSpec, tex_size: [f32; 2]) -> Part {
         polygons: polys,
         children,
     }
+}
+
+/// Prepends `prefix` to every part name of a subtree so cloned heads keep
+/// distinct `Poses` entries (`h1_Neck1`, `h2_Neck1`, ...).
+fn prefix_part_names(part: &mut Part, prefix: &str) {
+    part.name = format!("{prefix}{}", part.name);
+    for child in &mut part.children {
+        prefix_part_names(child, prefix);
+    }
+}
+
+/// Attaches `child` under the first part named `parent`.
+fn attach_part(root: &mut Part, parent: &str, child: &Part) -> bool {
+    if root.name == parent {
+        root.children.push(child.clone());
+        return true;
+    }
+    for c in &mut root.children {
+        if attach_part(c, parent, child) {
+            return true;
+        }
+    }
+    false
+}
+
+/// `ModelHydraBody` + the nine `ModelHydraHead` instances of `LayerHydraHead`:
+/// the heads are children of `BodyUpper`, renamed per head, and positioned /
+/// rotated at render time from the Java `TRANSLATE` / `ROTATE` tables.
+fn build_hydra_model(tex_size: [f32; 2]) -> Part {
+    let mut root = build_iaf_root(HYDRA_SPEC, tex_size);
+    let head = build_iaf_part(&HYDRA_MULTIPART_SPEC[0], tex_size);
+    for i in 1..=9 {
+        let mut h = head.clone();
+        prefix_part_names(&mut h, &format!("h{i}_"));
+        attach_part(&mut root, "BodyUpper", &h);
+    }
+    root
 }
 
 fn build_iaf_root(roots: &[IafPartSpec], tex_size: [f32; 2]) -> Part {
@@ -1425,6 +1462,30 @@ static HYDRA_SPEC: &[IafPartSpec] = &[
 ];
 const HYDRA_TEX: [f32; 2] = [256.0, 128.0];
 
+/// `LayerHydraHead.TRANSLATE` / `ROTATE`, indexed `[headCount - 1][head - 1]`.
+const HYDRA_HEAD_TRANSLATE: [[f32; 9]; 9] = [
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [-0.15, 0.15, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [-0.3, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [-0.4, -0.1, 0.1, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [-0.5, -0.2, 0.0, 0.2, 0.5, 0.0, 0.0, 0.0, 0.0],
+    [-0.7, -0.4, -0.2, 0.2, 0.4, 0.7, 0.0, 0.0, 0.0],
+    [-0.7, -0.4, -0.2, 0.0, 0.2, 0.4, 0.7, 0.0, 0.0],
+    [-0.6, -0.4, -0.2, -0.1, 0.1, 0.2, 0.4, 0.6, 0.0],
+    [-0.6, -0.4, -0.2, -0.1, 0.0, 0.1, 0.2, 0.4, 0.6],
+];
+const HYDRA_HEAD_ROTATE: [[f32; 9]; 9] = [
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [10.0, -10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [10.0, 0.0, -10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [25.0, 10.0, -10.0, -25.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [30.0, 15.0, 0.0, -15.0, -30.0, 0.0, 0.0, 0.0, 0.0],
+    [40.0, 25.0, 5.0, -5.0, -25.0, -40.0, 0.0, 0.0, 0.0],
+    [40.0, 30.0, 15.0, 0.0, -15.0, -30.0, -40.0, 0.0, 0.0],
+    [45.0, 30.0, 20.0, 5.0, -5.0, -20.0, -30.0, -45.0, 0.0],
+    [50.0, 37.0, 25.0, 15.0, 0.0, -15.0, -25.0, -37.0, -50.0],
+];
+
 static HYDRA_MULTIPART_SPEC: &[IafPartSpec] = &[
     IafPartSpec { name: "Neck1", pivot: [0.0, 1.5, -0.2], rot: [-0.3491, 0.0, 0.0], boxes: &[IafBox { u: 56.0, v: 80.0, pos: [-2.5, -3.0, -7.0], size: [5.0, 6.0, 9.0], inflate: 0.0, mirror: false }], children: &[
         IafPartSpec { name: "Neck2", pivot: [0.0, 0.2, -6.8], rot: [-0.5236, 0.0, 0.0], boxes: &[IafBox { u: 85.0, v: 72.0, pos: [-2.0, -2.8, -7.0], size: [4.0, 5.0, 8.0], inflate: 0.0, mirror: false }], children: &[
@@ -2466,7 +2527,7 @@ fn model_cache() -> &'static HashMap<&'static str, Arc<Part>> {
         map.insert("iceandfire:gorgon", Arc::new(build_iaf_root(GORGON_SPEC, GORGON_TEX)));
         map.insert("iceandfire:hippocampus", Arc::new(build_iaf_root(HIPPOCAMPUS_SPEC, HIPPOCAMPUS_TEX)));
         map.insert("iceandfire:hippogryph", Arc::new(build_iaf_root(HIPPOGRYPH_SPEC, HIPPOGRYPH_TEX)));
-        map.insert("iceandfire:hydra", Arc::new(build_iaf_root(HYDRA_SPEC, HYDRA_TEX)));
+        map.insert("iceandfire:hydra", Arc::new(build_hydra_model(HYDRA_TEX)));
         map.insert("iceandfire:hydra_multipart", Arc::new(build_iaf_root(HYDRA_MULTIPART_SPEC, HYDRA_MULTIPART_TEX)));
         map.insert("iceandfire:ice_dragon", Arc::new(build_iaf_root(ICE_DRAGON_SPEC, ICE_DRAGON_TEX)));
         map.insert("iceandfire:lightning_dragon", Arc::new(build_iaf_root(LIGHTNING_DRAGON_SPEC, LIGHTNING_DRAGON_TEX)));
@@ -3371,7 +3432,76 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             walk(p, "FrontThighL", 0.5, 0.6, false, 0.0, 0.0, walk_pos, walk_sp);
             walk(p, "FrontThighR", 0.5, 0.6, true, 0.0, 0.0, walk_pos, walk_sp);
         }
-        "iceandfire:hydra" | "iceandfire:hydra_multipart" => {
+        "iceandfire:hydra" => {
+            swing(p, "Tail1", 0.22, 0.2, false, 0.0, 0.0, age, 0.6 + walk_sp);
+            swing(p, "Tail2", 0.22, 0.26, false, -0.6, 0.0, age, 0.6 + walk_sp);
+            // `LayerHydraHead`: up to nine `ModelHydraHead`s drawn from BodyUpper,
+            // placed by the Java TRANSLATE/ROTATE tables of the current head count.
+            let heads = match m.extra.ints[6] {
+                0 => 3,
+                n => n.clamp(1, 9),
+            } as usize;
+            let speed_walk = 0.6;
+            let speed_idle = 0.05;
+            let degree_walk = 0.2;
+            let degree_idle = 0.5;
+            for i in 0..9 {
+                let prefix = format!("h{}_", i + 1);
+                let neck1 = format!("{prefix}Neck1");
+                p.visible(&neck1, i < heads);
+                if i >= heads {
+                    continue;
+                }
+                p.get(&neck1)[0] += HYDRA_HEAD_TRANSLATE[heads - 1][i] * 8.0;
+                p.get(&neck1)[4] += HYDRA_HEAD_ROTATE[heads - 1][i].to_radians();
+                let names = [
+                    format!("{prefix}Neck1"),
+                    format!("{prefix}Neck2"),
+                    format!("{prefix}Neck3"),
+                    format!("{prefix}Neck4"),
+                ];
+                let chain: Vec<&str> = names.iter().map(String::as_str).collect();
+                chain_flap(
+                    p,
+                    &chain,
+                    speed_idle,
+                    degree_idle * 0.15,
+                    f64::from(-3.0 + (i % 4) as f32),
+                    age,
+                    1.0,
+                );
+                chain_swing(
+                    p,
+                    &chain,
+                    speed_idle,
+                    degree_idle * 0.05,
+                    f64::from(-3.0 + (i % 3) as f32),
+                    age,
+                    1.0,
+                );
+                chain_wave(
+                    p,
+                    &chain,
+                    speed_idle * 1.5,
+                    degree_idle * 0.05,
+                    f64::from(-2.0 + (i % 3) as f32),
+                    age,
+                    1.0,
+                );
+                let head1 = format!("{prefix}Head1");
+                face_target(p, s.y_rot, s.x_rot, 1.0, &[&head1]);
+                let spike1 = format!("{prefix}neckSpike1");
+                let spike2 = format!("{prefix}neckSpike2");
+                walk(p, &spike1, speed_idle * 1.5, degree_idle * 0.4, false, 2.0, -0.1, age, 1.0);
+                walk(p, &spike2, speed_idle * 1.5, degree_idle * 0.4, false, 3.0, -0.1, age, 1.0);
+                chain_swing(p, &chain, speed_walk, degree_walk * 0.75, -3.0, walk_pos, walk_sp);
+                if a > 0.0 {
+                    let jaw = format!("{prefix}LowerJaw1");
+                    p.get(&jaw)[3] += rad(a * 42.0);
+                }
+            }
+        }
+        "iceandfire:hydra_multipart" => {
             swing(p, "Tail1", 0.22, 0.2, false, 0.0, 0.0, age, 0.6 + walk_sp);
             swing(p, "Tail2", 0.22, 0.26, false, -0.6, 0.0, age, 0.6 + walk_sp);
             swing(p, "Neck1", 0.18, 0.18, false, 0.0, 0.0, age, 0.7 + a);

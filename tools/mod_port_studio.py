@@ -9518,6 +9518,20 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"checked={snd88['checked']} issues={snd88['issues'][:3]}",
         })
 
+        # Case 89: Wave 75 Animation phase regressions (`limb_amount * age`, `max(-age)`)
+        ph_dir = Path(td) / "phase_scan"
+        ph_dir.mkdir(parents=True, exist_ok=True)
+        (ph_dir / "bad_anim.rs").write_text("let t = limb_amount * s.age * 2.0;\n", encoding="utf-8")
+        (ph_dir / "bad_shake.rs").write_text("x += f32::max((-s.age), 0.0);\n", encoding="utf-8")
+        ph_bad = _ari55.audit_animation_phase_regressions(ph_dir)
+        ph89 = _ari55.audit_animation_phase_regressions()
+        cases.append({
+            "name": "89. [Wave 75] Animation Phase Regressions (limb_amount * age / max(-age) in mob anims)",
+            "ok": bool(ph89["ok"] and ph89["checked"] >= 100 and not ph_bad["ok"] and len(ph_bad["issues"]) == 2),
+            "expected": "Real mob anim runtime clean (>=100 files) and both synthetic phase regressions caught",
+            "detail": f"checked={ph89['checked']} issues={ph89['issues'][:3]} caught={len(ph_bad['issues'])}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),

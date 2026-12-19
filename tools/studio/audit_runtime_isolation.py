@@ -2759,11 +2759,11 @@ PHASE_REGRESSION_PATTERNS = (
 )
 
 
-def audit_animation_phase_regressions() -> dict[str, Any]:
+def audit_animation_phase_regressions(root: Path | None = None) -> dict[str, Any]:
     """Scans the mob animation runtime for non-monotonic phase formulas."""
-    root = ROOT / "crates/horizon-client/src/mobs"
+    scan_root = root or (ROOT / "crates/horizon-client/src/mobs")
     issues: list[str] = []
-    files = sorted(root.rglob("*.rs"))
+    files = sorted(scan_root.rglob("*.rs"))
     for path in files:
         text = path.read_text(encoding="utf-8", errors="replace")
         for lineno, line in enumerate(text.splitlines(), 1):
@@ -2771,9 +2771,11 @@ def audit_animation_phase_regressions() -> dict[str, Any]:
                 continue
             for pattern, label in PHASE_REGRESSION_PATTERNS:
                 if pattern.search(line):
-                    issues.append(
-                        f"{path.relative_to(ROOT).as_posix()}:{lineno}: {label}"
-                    )
+                    try:
+                        shown = path.relative_to(ROOT).as_posix()
+                    except ValueError:
+                        shown = path.as_posix()
+                    issues.append(f"{shown}:{lineno}: {label}")
     return {"ok": not issues, "checked": len(files), "issues": issues}
 
 
