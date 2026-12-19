@@ -18138,7 +18138,7 @@ fn anim_brainiac(m: &Mob, s: &State, p: &mut Poses) {
     if a > 0.0 {
         match mode {
             0 => {
-                p.get("jaw")[3] += rad(a * 42.0);
+                p.get("head")[3] += rad(a * 42.0);
                 p.get("head")[3] -= rad(a * 16.0);
             } // ANIMATION_BITE
             1 => {
@@ -18149,11 +18149,11 @@ fn anim_brainiac(m: &Mob, s: &State, p: &mut Poses) {
             2 => {
                 p.get("larm")[3] -= rad(a * 85.0);
                 p.get("rarm")[3] -= rad(a * 85.0);
-                p.get("body")[3] += rad(a * 22.0);
+                p.get("torso")[3] += rad(a * 22.0);
             } // ANIMATION_SMASH
             _ => {
                 p.get("rarm")[3] -= rad(a * 110.0);
-                p.get("body")[4] += rad(a * 24.0);
+                p.get("torso")[4] += rad(a * 24.0);
             } // ANIMATION_THROW_BARREL
         }
     }
@@ -18219,8 +18219,6 @@ fn anim_deep_one_mage(m: &Mob, s: &State, p: &mut Poses) {
     if a > 0.0 {
         // ANIMATION_ATTACK / ANIMATION_DISAPPEAR / ANIMATION_SPIN / ANIMATION_TRADE
         p.get("body")[4] += rad(a * 60.0);
-        p.get("larm")[3] -= rad(a * 75.0);
-        p.get("rarm")[3] -= rad(a * 75.0);
     }
 }
 
@@ -18234,7 +18232,7 @@ fn anim_forsaken(m: &Mob, s: &State, p: &mut Poses) {
         p.get("neck")[3] -= rad(a * 22.0);
         p.get("lupperArm")[3] -= rad(a * 80.0);
         p.get("rupperArm")[3] -= rad(a * 80.0);
-        p.get("body")[3] += rad(a * 16.0);
+        p.get("root")[3] += rad(a * 16.0);
     }
 }
 
@@ -18281,7 +18279,7 @@ fn anim_gum_worm_segment(m: &Mob, s: &State, p: &mut Poses) {
     // `GumWormSegmentModel.setGumVisible`: front/back chewing-gum caps toggle by segment flags
     p.visible("gum_front", !m.extra.flag);
     p.visible("gum_back", m.extra.flag2 || !m.extra.flag);
-    p.get("body")[5] += rad((s.age * 0.14).sin() * 14.0);
+    p.get("segment")[5] += rad((s.age * 0.14).sin() * 14.0);
 }
 
 fn anim_gummy_bear(m: &Mob, s: &State, p: &mut Poses) {
@@ -18349,7 +18347,10 @@ fn anim_relicheirus(m: &Mob, s: &State, p: &mut Poses) {
 fn anim_submarine(m: &Mob, s: &State, p: &mut Poses) {
     // `SubmarineModel`: cockpit pilot right-arm lever only shown when piloted
     p.visible("rarm", m.rider.is_some());
-    p.get("propeller")[5] += s.age * 0.14 + s.pos * 0.9;
+    let spin = s.age * 0.14 + s.pos * 0.9;
+    for part in ["leftpropeller", "rightpropeller", "backpropeller"] {
+        p.get(part)[5] += spin;
+    }
 }
 
 fn anim_teletor(m: &Mob, s: &State, p: &mut Poses) {
@@ -18404,11 +18405,11 @@ fn anim_tremorzilla(m: &Mob, s: &State, p: &mut Poses) {
             }
             1 => {
                 p.get("tail4")[4] += rad(a * 48.0);
-                p.get("body")[4] -= rad(a * 16.0);
+                p.get("torso")[4] -= rad(a * 16.0);
             }
             2 => {
                 p.get("tail4")[4] -= rad(a * 48.0);
-                p.get("body")[4] += rad(a * 16.0);
+                p.get("torso")[4] += rad(a * 16.0);
             }
             _ => {
                 p.get("leftArm")[3] -= rad(a * 65.0);

@@ -9698,6 +9698,39 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"checked={p1b94['checked']} issues={p1b94['issues'][:3]} caught={p1_bad['issues'][:2]}",
         })
 
+        # Case 95: Wave 75 Alex's Caves anim bone names exist in their AcPartSpec tree
+        ac_dir = Path(td) / "ac_bone_scan"
+        ac_dir.mkdir(parents=True, exist_ok=True)
+        (ac_dir / "alexscaves_models.rs").write_text(
+            "static MODEL_DEMOMODEL: &[AcPartSpec] = &[AcPartSpec {\n"
+            '    name: "body",\n'
+            "    pivot: [0.0, 0.0, 0.0],\n"
+            "}];\n"
+            "fn build() {\n"
+            "    let mut m = HashMap::new();\n"
+            '    m.insert("alexscaves:demo", Arc::new(build_ac_root(MODEL_DEMOMODEL, MODEL_DEMOMODEL_TEX)));\n'
+            "}\n"
+            "fn anim_demo(m: &Mob, s: &State, p: &mut Poses) {\n"
+            '    p.get("body")[3] += 1.0;\n'
+            '    p.get("missing_fin")[3] += 1.0;\n'
+            "}\n"
+            "pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {\n"
+            "    match m.kind.id.as_str() {\n"
+            '        "alexscaves:demo" => anim_demo(m, s, p),\n'
+            "        _ => {}\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        ac_bad = _ari55.audit_alexscaves_bone_names(ac_dir / "alexscaves_models.rs")
+        acb95 = _ari55.audit_alexscaves_bone_names()
+        cases.append({
+            "name": "95. [Wave 75] Alex's Caves anim Bone Names Exist In Their AcPartSpec Tree",
+            "ok": bool(acb95["ok"] and acb95["checked"] >= 80 and not ac_bad["ok"] and any("missing_fin" in i for i in ac_bad["issues"])),
+            "expected": "Real Alex's Caves anim refs all resolve (>=80) and a wrong bone name is caught",
+            "detail": f"checked={acb95['checked']} issues={acb95['issues'][:3]} caught={ac_bad['issues'][:2]}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),

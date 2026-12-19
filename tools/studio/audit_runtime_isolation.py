@@ -3081,6 +3081,42 @@ def audit_pack1_bone_names(models_rs: Path | None = None) -> dict[str, Any]:
     return {"ok": not issues, "checked": checked, "issues": issues}
 
 
+def audit_alexscaves_bone_names(models_rs: Path | None = None) -> dict[str, Any]:
+    """Checks every bone named by an Alex's Caves per-mob `anim_*` function exists in
+    the `AcPartSpec` tree its `model(id)` entry builds."""
+    path = models_rs or (
+        ROOT / "crates/horizon-client/src/mobs/citadel/alexscaves_models.rs"
+    )
+    src = path.read_text(encoding="utf-8", errors="replace")
+    specs: dict[str, set[str]] = {}
+    for name, body in re.findall(
+        r"static (MODEL_\w+): &\[AcPartSpec\] = &\[(.*?)\];", src, re.S
+    ):
+        specs[name] = set(re.findall(r'name: "([^"]+)"', body))
+    model_map: dict[str, set[str]] = {}
+    for mob, spec in re.findall(
+        r'm\.insert\(\s*"([^"]+)",\s*Arc::new\(build_ac_root\(\s*(MODEL_\w+),', src, re.S
+    ):
+        model_map[mob] = specs.get(spec, set())
+    anim_map: dict[str, str] = {}
+    for mob, anim in re.findall(r'"([^"]+)"\s*=>\s*anim_(\w+)\(m, s, p\)', src):
+        anim_map[mob] = f"anim_{anim}"
+    issues: list[str] = []
+    checked = 0
+    for mob, allowed in sorted(model_map.items()):
+        anim = anim_map.get(mob)
+        if not anim or not allowed:
+            continue
+        abody = _rust_fn_body(src, anim)
+        if abody is None:
+            continue
+        for bone in sorted(_bone_refs_in(abody)):
+            checked += 1
+            if bone not in allowed:
+                issues.append(f"{mob}: bone {bone!r} is not in its model spec ({anim})")
+    return {"ok": not issues, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -3203,6 +3239,8 @@ def main() -> None:
     print(f"artifacts_mimic_1to1: ok={mm75['ok']} checked={mm75['checked']} issues={mm75['issues'][:3]}")
     p1b = audit_pack1_bone_names()
     print(f"pack1_bone_names: ok={p1b['ok']} checked={p1b['checked']} issues={p1b['issues'][:3]}")
+    acb = audit_alexscaves_bone_names()
+    print(f"alexscaves_bone_names: ok={acb['ok']} checked={acb['checked']} issues={acb['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
