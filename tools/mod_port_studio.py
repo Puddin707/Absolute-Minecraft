@@ -9660,6 +9660,44 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
                 "detail": f"count={af93['count']} fixes={af93.get('fixes')} audit_ok={audit93['ok']}",
             })
 
+        # Case 94: Wave 75 pack1 anim bone names exist in their build_*_model tree
+        p1_dir = Path(td) / "pack1_scan"
+        p1_dir.mkdir(parents=True, exist_ok=True)
+        (p1_dir / "pack1_models.rs").write_text(
+            "fn build_demo_model() -> Part {\n"
+            "    let b = BoxBuilder::new(64.0, 64.0);\n"
+            '    let head = b.part("head", [0.0; 3], [0.0; 3], &[], vec![]);\n'
+            '    b.part("body", [0.0; 3], [0.0; 3], &[], vec![head])\n'
+            "}\n"
+            "pub fn model(id: &str) -> Option<Arc<Part>> {\n"
+            "    static DEMO: OnceLock<Arc<Part>> = OnceLock::new();\n"
+            "    match id {\n"
+            '        "alexsmobs:demo" => Some(DEMO.get_or_init(|| build_demo_model().into()).clone()),\n'
+            "        _ => None,\n"
+            "    }\n"
+            "}\n"
+            "fn anim_demo(m: &Mob, s: &State, p: &mut Poses) {\n"
+            '    p.get("body")[3] += 1.0;\n'
+            '    p.get("missing_wing")[3] += 1.0;\n'
+            "}\n"
+            "pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {\n"
+            "    match m.kind.id.as_str() {\n"
+            '        "alexsmobs:demo" => anim_demo(m, s, p),\n'
+            "        _ => return false,\n"
+            "    }\n"
+            "    true\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        p1_bad = _ari55.audit_pack1_bone_names(p1_dir / "pack1_models.rs")
+        p1b94 = _ari55.audit_pack1_bone_names()
+        cases.append({
+            "name": "94. [Wave 75] Pack1 anim Bone Names Exist In Their build_*_model Tree",
+            "ok": bool(p1b94["ok"] and p1b94["checked"] >= 50 and not p1_bad["ok"] and any("missing_wing" in i for i in p1_bad["issues"])),
+            "expected": "Real pack1 anim refs all resolve (>=50) and a wrong bone name is caught",
+            "detail": f"checked={p1b94['checked']} issues={p1b94['issues'][:3]} caught={p1_bad['issues'][:2]}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),

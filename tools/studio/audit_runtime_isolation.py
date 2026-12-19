@@ -3024,6 +3024,63 @@ def apply_phase_regression_fixes(root: Path | None = None) -> dict[str, Any]:
     return {"ok": True, "count": len(changed), "fixes": fixes, "files": changed}
 
 
+def _rust_fn_body(src: str, fn_name: str) -> str | None:
+    m = re.search(rf"(?:^|\n)fn {re.escape(fn_name)}\(", src)
+    if not m:
+        return None
+    start = m.start()
+    nxt = re.search(r"\n(?:pub )?fn ", src[start + 1:])
+    end = start + 1 + nxt.start() if nxt else len(src)
+    return src[start:end]
+
+
+def _bone_refs_in(arm: str) -> set[str]:
+    refs: set[str] = set()
+    for pattern in _BONE_REF_PATTERNS:
+        refs.update(pattern.findall(arm))
+    for pattern in _BONE_LIST_PATTERNS:
+        for listed in pattern.findall(arm):
+            refs.update(re.findall(r'"([^"]+)"', listed))
+    return refs
+
+
+def audit_pack1_bone_names(models_rs: Path | None = None) -> dict[str, Any]:
+    """Checks every bone named by a pack1 `anim_*` function exists in the `Part`
+    tree its `build_*_model` builds (the Ice and Fire bone-name audit, for Alex's
+    Mobs pack 1)."""
+    path = models_rs or (ROOT / "crates/horizon-client/src/mobs/citadel/pack1_models.rs")
+    src = path.read_text(encoding="utf-8", errors="replace")
+    model_map: dict[str, str] = {}
+    for mob, builder in re.findall(
+        r'"([^"]+)"\s*=>\s*Some\(\s*\w+\s*\.get_or_init\(\s*\|\|\s*build_(\w+?)_model',
+        src,
+        re.S,
+    ):
+        model_map[mob] = f"build_{builder}_model"
+    anim_map: dict[str, str] = {}
+    for mob, anim in re.findall(r'"([^"]+)"\s*=>\s*anim_(\w+)\(m, s, p\)', src):
+        anim_map[mob] = f"anim_{anim}"
+    issues: list[str] = []
+    checked = 0
+    for mob, builder in sorted(model_map.items()):
+        anim = anim_map.get(mob)
+        if not anim:
+            continue
+        bbody = _rust_fn_body(src, builder)
+        abody = _rust_fn_body(src, anim)
+        if bbody is None or abody is None:
+            continue
+        allowed = set(re.findall(r'\.part\(\s*"([^"]+)"', bbody))
+        allowed.update(re.findall(r'name: "([^"]+)"', bbody))
+        if not allowed:
+            continue
+        for bone in sorted(_bone_refs_in(abody)):
+            checked += 1
+            if bone not in allowed:
+                issues.append(f"{mob}: bone {bone!r} is not in {builder}")
+    return {"ok": not issues, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -3144,6 +3201,8 @@ def main() -> None:
     print(f"egg_hatching_baby_ids: ok={eg75['ok']} checked={eg75['checked']} issues={eg75['issues'][:3]}")
     mm75 = audit_artifacts_mimic_1to1()
     print(f"artifacts_mimic_1to1: ok={mm75['ok']} checked={mm75['checked']} issues={mm75['issues'][:3]}")
+    p1b = audit_pack1_bone_names()
+    print(f"pack1_bone_names: ok={p1b['ok']} checked={p1b['checked']} issues={p1b['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
