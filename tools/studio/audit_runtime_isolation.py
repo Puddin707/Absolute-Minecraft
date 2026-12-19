@@ -3288,6 +3288,11 @@ def main() -> None:
     print(f"alexscaves_bone_names: ok={acb['ok']} checked={acb['checked']} issues={acb['issues'][:3]}")
     p3b = audit_pack3_cross_bone_names()
     print(f"pack3_cross_bone_names: ok={p3b['ok']} checked={p3b['checked']} issues={p3b['issues'][:3]}")
+    p2b = audit_pack3_cross_bone_names(
+        ROOT / "crates/horizon-client/src/mobs/citadel/pack2_geo.rs",
+        ROOT / "crates/horizon-client/src/mobs/citadel/alexsmobs_anims.rs",
+    )
+    print(f"pack2_cross_bone_names: ok={p2b['ok']} checked={p2b['checked']} issues={p2b['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
