@@ -9622,6 +9622,44 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"checked={mc92['checked']} issues={mc92['issues'][:3]} caught={mc_bad['issues'][:3]}",
         })
 
+        # Case 93: Wave 75 Auto-Fix phase-scale regressions
+        with tempfile.TemporaryDirectory(prefix="horizon_mps_phase_") as td93:
+            root93 = Path(td93)
+            mobs93 = root93 / "crates/horizon-client/src/mobs/citadel"
+            mobs93.mkdir(parents=True)
+            (root93 / "demo_mod").mkdir()
+            bad93 = mobs93 / "bad_anim.rs"
+            bad93.write_text(
+                "let b = f32::max((-s.age), 0.0);\n"
+                "let c = fly_p * 0.2;\n"
+                "let d = (5.0 - swim_p);\n"
+                "let e = 0.2 * sit_p;\n",
+                encoding="utf-8",
+            )
+            af93 = studio_workbench.run_autofix(
+                {"id": "demo", "horizon_mod_dir": "demo_mod", "namespaces": ["demo"]},
+                root93,
+                None,
+                "fix_anim_phase_scales",
+                dry_run=False,
+            )
+            after93 = bad93.read_text(encoding="utf-8")
+            audit93 = _ari55.audit_animation_phase_regressions(mobs93)
+            cases.append({
+                "name": "93. [Wave 75 Auto-Fix] Chuẩn hóa công thức pha/thang animation & quét lại sạch",
+                "ok": bool(
+                    af93["ok"]
+                    and af93["count"] >= 1
+                    and "f32::max(m.hurt_time as f32 - s.partial, 0.0)" in after93
+                    and "fly_p * 0.2" not in after93
+                    and "(5.0 - swim_p)" not in after93
+                    and "0.2 * sit_p" not in after93
+                    and audit93["ok"]
+                ),
+                "expected": "Auto-Fix sửa file, các mẫu lệch thang biến mất và audit quét lại 0 issue",
+                "detail": f"count={af93['count']} fixes={af93.get('fixes')} audit_ok={audit93['ok']}",
+            })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),

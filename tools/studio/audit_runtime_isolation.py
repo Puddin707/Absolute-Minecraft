@@ -2985,6 +2985,45 @@ def audit_artifacts_mimic_1to1(
     return {"ok": not issues, "checked": checked, "issues": issues}
 
 
+_PHASE_FIXES = (
+    (
+        re.compile(r"f32::max\(\(\s*-s\.age\s*\), 0\.0\)"),
+        "f32::max(m.hurt_time as f32 - s.partial, 0.0)",
+    ),
+    (re.compile(r"(?<![\w.])fly_p \* 0\.2(?![\d])"), "fly_p"),
+    (re.compile(r"(?<![\w.])ground_p \* 0\.2(?![\d])"), "ground_p"),
+    (re.compile(r"(?<![\w.])sit_p \* 0\.2(?![\d])"), "sit_p"),
+    (re.compile(r"(?<![\w.])swim_p \* 0\.2(?![\d])"), "swim_p"),
+    (re.compile(r"0\.2 \* (fly|ground|sit|swim)_p(?![\d])"), r"\1_p"),
+    (
+        re.compile(r"\((5|10)\.0 - (fly|ground|sit|swim)_p\)"),
+        r"(\1.0 * (1.0 - \2_p))",
+    ),
+)
+
+
+def apply_phase_regression_fixes(root: Path | None = None) -> dict[str, Any]:
+    """Auto-fixes the phase-scale regressions `audit_animation_phase_regressions` finds:
+    hurt shakes keyed on `-age` become `hurt_time - partial`, and progress values that
+    were already normalized lose the raw-0..5 `* 0.2` / `5.0 - progress` scaling."""
+    scan_root = root or (ROOT / "crates/horizon-client/src/mobs")
+    changed: list[str] = []
+    fixes = 0
+    for path in sorted(scan_root.rglob("*.rs")):
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        new = text
+        for pattern, repl in _PHASE_FIXES:
+            new, n = pattern.subn(repl, new)
+            fixes += n
+        if new != text:
+            path.write_bytes(new.encode("utf-8"))
+            changed.append(path.as_posix())
+    return {"ok": True, "count": len(changed), "fixes": fixes, "files": changed}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")

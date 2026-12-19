@@ -18115,7 +18115,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
 #[inline]
 fn ac_atk_phase(m: &Mob, s: &State) -> f32 {
     if m.anim.attack_anim > 0.0 || s.swing > 0.0 {
-        (s.age * 0.45).sin().abs().max(m.anim.attack_anim)
+        (s.swing * PI).sin().abs().max(m.anim.attack_anim)
     } else {
         0.0
     }

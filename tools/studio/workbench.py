@@ -148,6 +148,10 @@ AUTOFIX_ACTIONS: dict[str, dict[str, str]] = {
         "title": "Đồng bộ bản dịch tiếng Việt `vi_vn.json` sẵn có từ mod Java",
         "desc": "Copy các key tiếng Việt sẵn có từ `assets/<ns>/lang/vi_vn.json` bản Java sang Horizon (không ghi đè bản dịch hiện có).",
     },
+    "fix_anim_phase_scales": {
+        "title": "Sửa công thức animation lệch pha/thang (chạy ngược, giật khi bị đánh)",
+        "desc": "Chuẩn hóa `crates/horizon-client/src/mobs/**/*.rs`: bỏ hệ số 0.2 thừa trên progress đã chuẩn hóa, `5.0 - progress` → `5.0 * (1.0 - progress)` và `max(-s.age, 0)` → hurt shake.",
+    },
 }
 
 
@@ -537,6 +541,14 @@ def run_autofix(
                     "file": vi_path.relative_to(repo_root).as_posix(),
                     "change": f"Đồng bộ +{len(added)} key tiếng Việt từ Java vi_vn.json ({', '.join(added[:4])}{'...' if len(added) > 4 else ''})",
                 })
+
+    # --- 10. fix_anim_phase_scales ---
+    elif action == "fix_anim_phase_scales":
+        from .audit_runtime_isolation import apply_phase_regression_fixes
+
+        res = apply_phase_regression_fixes(repo_root / "crates/horizon-client/src/mobs")
+        for f in res["files"]:
+            changes.append({"file": f, "change": "Chuẩn hóa công thức pha/thang animation"})
 
     return {
         "ok": True,
