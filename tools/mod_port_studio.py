@@ -9731,6 +9731,42 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"checked={acb95['checked']} issues={acb95['issues'][:3]} caught={ac_bad['issues'][:2]}",
         })
 
+        # Case 96: Wave 75 cross-file pack3 anim bone names vs AmPartSpec trees
+        p3_dir = Path(td) / "p3_scan"
+        p3_dir.mkdir(parents=True, exist_ok=True)
+        (p3_dir / "pack3_models.rs").write_text(
+            "static MODEL_DEMOMODEL: &[AmPartSpec] = &[AmPartSpec {\n"
+            '    name: "body",\n'
+            "}];\n"
+            "fn build() {\n"
+            "    let mut m = HashMap::new();\n"
+            '    m.insert("alexsmobs:demo", Arc::new(build_am_root(MODEL_DEMOMODEL, MODEL_DEMOMODEL_TEX)));\n'
+            "}\n",
+            encoding="utf-8",
+        )
+        (p3_dir / "alexsmobs_anims.rs").write_text(
+            "pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {\n"
+            "    match m.kind.id.as_str() {\n"
+            '        "alexsmobs:demo" => {\n'
+            '            p.get("body")[3] += 1.0;\n'
+            '            p.get("ghost_wing")[3] += 1.0;\n'
+            "        }\n"
+            "        _ => false,\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        p3_bad = _ari55.audit_pack3_cross_bone_names(
+            p3_dir / "pack3_models.rs", p3_dir / "alexsmobs_anims.rs"
+        )
+        p3b96 = _ari55.audit_pack3_cross_bone_names()
+        cases.append({
+            "name": "96. [Wave 75] Pack3 Cross-File anim Bone Names vs AmPartSpec Trees",
+            "ok": bool(p3b96["ok"] and p3b96["checked"] >= 200 and not p3_bad["ok"] and any("ghost_wing" in i for i in p3_bad["issues"])),
+            "expected": "Real pack3 anim refs all resolve (>=200) and a wrong bone name is caught",
+            "detail": f"checked={p3b96['checked']} issues={p3b96['issues'][:3]} caught={p3_bad['issues'][:2]}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),

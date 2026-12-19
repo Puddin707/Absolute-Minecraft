@@ -2831,9 +2831,9 @@ def _iaf_model_spec_map(src: str) -> dict[str, set[str]]:
     return out
 
 
-def _setup_anim_arms(src: str) -> list[tuple[list[str], str]]:
-    """Splits the `setup_anim` match into `(matched entity ids, arm source)` pairs."""
-    start = src.find("pub fn setup_anim(")
+def _match_arms(src: str, marker: str, prefix: str) -> list[tuple[list[str], str]]:
+    """Splits a `match` in the function at `marker` into `(matched ids, arm source)` pairs."""
+    start = src.find(marker)
     if start < 0:
         return []
     arms: list[tuple[list[str], str]] = []
@@ -2842,7 +2842,7 @@ def _setup_anim_arms(src: str) -> list[tuple[list[str], str]]:
     for line in src[start:].splitlines():
         stripped = line.strip()
         if line.startswith("        ") and not line.startswith("         "):
-            ids = re.findall(r'"(iceandfire:[^"]+)"', line)
+            ids = re.findall(rf'"({prefix}:[^"]+)"', line)
             if ids and stripped.endswith("=> {"):
                 if cur_ids is not None:
                     arms.append((cur_ids, "\n".join(cur)))
@@ -2865,6 +2865,11 @@ def _setup_anim_arms(src: str) -> list[tuple[list[str], str]]:
     if cur_ids is not None:
         arms.append((cur_ids, "\n".join(cur)))
     return arms
+
+
+def _setup_anim_arms(src: str) -> list[tuple[list[str], str]]:
+    """Splits the `setup_anim` match into `(matched entity ids, arm source)` pairs."""
+    return _match_arms(src, "pub fn setup_anim(", "iceandfire")
 
 
 def audit_bone_names_setup_anim(models_rs: Path | None = None) -> dict[str, Any]:
@@ -3117,6 +3122,46 @@ def audit_alexscaves_bone_names(models_rs: Path | None = None) -> dict[str, Any]
     return {"ok": not issues, "checked": checked, "issues": issues}
 
 
+def audit_pack3_cross_bone_names(
+    models_rs: Path | None = None, anims_rs: Path | None = None
+) -> dict[str, Any]:
+    """Cross-file check: bones an `alexsmobs_anims` arm rotates for a pack3 mob must
+    exist in the `AmPartSpec` tree `pack3_models::model(id)` builds."""
+    mpath = models_rs or (
+        ROOT / "crates/horizon-client/src/mobs/citadel/pack3_models.rs"
+    )
+    apath = anims_rs or (
+        ROOT / "crates/horizon-client/src/mobs/citadel/alexsmobs_anims.rs"
+    )
+    msrc = mpath.read_text(encoding="utf-8", errors="replace")
+    asrc = apath.read_text(encoding="utf-8", errors="replace")
+    specs: dict[str, set[str]] = {}
+    for name, body in re.findall(
+        r"static (MODEL_\w+): &\[AmPartSpec\] = &\[(.*?)\];", msrc, re.S
+    ):
+        specs[name] = set(re.findall(r'name: "([^"]+)"', body))
+    model_map: dict[str, set[str]] = {}
+    for mob, spec in re.findall(
+        r'm\.insert\(\s*"([^"]+)",\s*Arc::new\(build_am_root\(\s*(MODEL_\w+),',
+        msrc,
+        re.S,
+    ):
+        model_map[mob] = specs.get(spec, set())
+    issues: list[str] = []
+    checked = 0
+    for ids, arm in _match_arms(asrc, "pub fn apply_java_anim(", "alexsmobs"):
+        allowed: set[str] = set()
+        for entity in ids:
+            allowed |= model_map.get(entity, set())
+        if not allowed:
+            continue
+        for bone in sorted(_bone_refs_in(arm)):
+            checked += 1
+            if bone not in allowed:
+                issues.append(f"{ids[0]}: bone {bone!r} is not in its pack3 model spec")
+    return {"ok": not issues, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -3241,6 +3286,8 @@ def main() -> None:
     print(f"pack1_bone_names: ok={p1b['ok']} checked={p1b['checked']} issues={p1b['issues'][:3]}")
     acb = audit_alexscaves_bone_names()
     print(f"alexscaves_bone_names: ok={acb['ok']} checked={acb['checked']} issues={acb['issues'][:3]}")
+    p3b = audit_pack3_cross_bone_names()
+    print(f"pack3_cross_bone_names: ok={p3b['ok']} checked={p3b['checked']} issues={p3b['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None
