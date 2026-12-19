@@ -88,6 +88,46 @@ fn queried_id_nested_and_unnamed_roots() {
 }
 
 #[test]
+fn global_loot_modifier_pass_runs_once_at_the_root_on_its_final_drops() {
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = seen.clone();
+    let pass: query::LootModifierPass = Rc::new(move |id: &str, drops: &mut Vec<LootStack>| {
+        record.borrow_mut().push((
+            id.to_owned(),
+            drops.iter().map(|s| s.item.to_string()).collect::<Vec<_>>(),
+        ));
+        drops.push(LootStack::new("test:injected"));
+    });
+    let data = data(vec![
+        (
+            "test:root",
+            json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:loot_table","value":"test:nested"}]}]}),
+        ),
+        (
+            "test:nested",
+            json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]}),
+        ),
+    ]);
+    let query = Rc::new(query::LootQuery::with_modifiers(None, None, Some(pass)));
+    let drops = query::with_query(query.clone(), || {
+        data.roll("test:root", &mut LegacyRandom::new(9), 0.0, None, None)
+    });
+    // Once for the root, named by the root id, seeing the nested table's final drop.
+    assert_eq!(
+        *seen.borrow(),
+        [("test:root".to_owned(), vec!["minecraft:diamond".to_owned()])]
+    );
+    // A second completion of the same shared query runs no second pass.
+    query.finish(Some("test:root"), &mut Vec::new());
+    assert_eq!(seen.borrow().len(), 1);
+    // What the pass changed is what the roll returns.
+    assert_eq!(
+        drops.iter().map(|s| s.item.to_string()).collect::<Vec<_>>(),
+        ["minecraft:diamond", "test:injected"]
+    );
+}
+
+#[test]
 fn queried_context_and_ability_reach_native_adapter() {
     crate::native_load_hooks::testing::install();
     let stack = || {

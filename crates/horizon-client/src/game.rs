@@ -5821,6 +5821,40 @@ impl Game<'_> {
                 alpha as f32,
                 &mut out,
             );
+            // Waystones are tracked in the mod's own state, not as block entities
+            // of the world: draw their renderers (runes, floating warp stone,
+            // memorial owner names) for this dimension's positions.
+            let waystone_blocks: Vec<([i32; 3], u32)> = self
+                .waystone_state
+                .waystones
+                .iter()
+                .filter(|entry| {
+                    entry.dimension == self.dim.id()
+                        && matches!(
+                            builtin_waystones::WaystoneKind::from_entry(entry),
+                            builtin_waystones::WaystoneKind::Waystone { .. }
+                                | builtin_waystones::WaystoneKind::Sharestone { .. }
+                                | builtin_waystones::WaystoneKind::Portstone { .. }
+                                | builtin_waystones::WaystoneKind::FleetingMemorial
+                        )
+                })
+                .map(|entry| {
+                    (
+                        entry.pos,
+                        self.world
+                            .block(entry.pos[0], entry.pos[1], entry.pos[2])
+                            .0,
+                    )
+                })
+                .filter(|(_, state)| {
+                    &*self.res.facts().get(BlockStateId(*state)).name != "minecraft:air"
+                })
+                .collect();
+            if !waystone_blocks.is_empty() {
+                self.res
+                    .block_entity_render()
+                    .render_mod_blocks(&scene, waystone_blocks.iter(), &mut out);
+            }
             self.lit_block_entity(block_entities..out.len());
             self.mark_stage(out.len(), "DESTROY");
             for &(pos, stage) in &cracks {

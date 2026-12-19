@@ -1842,6 +1842,82 @@ impl<'s, 'a, 'b> ModBerContext<'s, 'a, 'b> {
         emitted
     }
 
+    /// Draws a vanilla block-model JSON through [`Self::emit_texel_box`]: each
+    /// element's `from`/`to` (texel units), per-face `uv` and `#texture` refs
+    /// resolved against the model's own `textures` map, over its
+    /// `texture_size` (16×16 when absent). Elements with a non-zero
+    /// `rotation` angle are skipped (the waystone rune models are unrotated).
+    /// Returns whether any face was emitted.
+    pub fn emit_block_model(
+        &mut self,
+        json: &str,
+        tint: u32,
+        full_bright: bool,
+        hdr_tier: u8,
+        cull_back: bool,
+    ) -> bool {
+        let Ok(model) = serde_json::from_str::<Value>(json) else {
+            return false;
+        };
+        let textures = model["textures"].as_object();
+        let size = model["texture_size"].as_array();
+        let texel = |i: usize| {
+            size.and_then(|a| a.get(i))
+                .and_then(Value::as_f64)
+                .unwrap_or(16.0) as f32
+        };
+        let tex_size = [texel(0), texel(1)];
+        let point = |el: &Value, key: &str| {
+            let a = el[key].as_array()?;
+            Some([0, 1, 2].map(|i| a.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32))
+        };
+        let mut emitted = false;
+        for el in model["elements"].as_array().into_iter().flatten() {
+            let (Some(from), Some(to)) = (point(el, "from"), point(el, "to")) else {
+                continue;
+            };
+            if el["rotation"]["angle"].as_f64().is_some_and(|a| a != 0.0) {
+                continue;
+            }
+            let mut faces: [Option<ModCubeFace<'_>>; 6] = [None; 6];
+            for (i, name) in ["down", "up", "north", "south", "west", "east"]
+                .into_iter()
+                .enumerate()
+            {
+                let Some(face) = el["faces"].get(name) else {
+                    continue;
+                };
+                let Some(sprite) = face["texture"]
+                    .as_str()
+                    .and_then(|t| t.strip_prefix('#'))
+                    .and_then(|t| textures?.get(t))
+                    .and_then(Value::as_str)
+                else {
+                    continue;
+                };
+                let uv = face["uv"].as_array().map_or_else(
+                    || default_face_uv(name, from, to),
+                    |a| {
+                        let v = |i: usize| a.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                        [v(0), v(1), v(2), v(3)]
+                    },
+                );
+                faces[i] = Some(ModCubeFace { sprite, uv });
+            }
+            emitted |= self.emit_texel_box(
+                from,
+                to,
+                tex_size,
+                faces,
+                tint,
+                full_bright,
+                hdr_tier,
+                cull_back,
+            );
+        }
+        emitted
+    }
+
     /// Renders an embedded or floating/bobbing/spinning item under the current pose.
     /// Uses `item_submitter` if registered and `opts.stack.is_some()`, else renders a
     /// double-sided item quad from `scene.sprites[opts.sprite]` with optional `glint_uv`
@@ -2190,6 +2266,21 @@ impl<'s, 'a, 'b> ModBerContext<'s, 'a, 'b> {
             );
         }
         emitted
+    }
+}
+
+/// Vanilla's UV of a face that has none (`FaceBakery`), in texel units.
+fn default_face_uv(face: &str, from: [f32; 3], to: [f32; 3]) -> [f32; 4] {
+    let [x0, y0, z0] = from;
+    let [x1, y1, z1] = to;
+    match face {
+        "down" => [x0, 16.0 - z1, x1, 16.0 - z0],
+        "up" => [x0, z0, x1, z1],
+        "north" => [16.0 - x1, 16.0 - y1, 16.0 - x0, 16.0 - y0],
+        "south" => [x0, 16.0 - y1, x1, 16.0 - y0],
+        "west" => [z0, 16.0 - y1, z1, 16.0 - y0],
+        "east" => [16.0 - z1, 16.0 - y1, 16.0 - z0, 16.0 - y0],
+        _ => [0.0; 4],
     }
 }
 
@@ -6997,6 +7088,61 @@ mod tests {
         assert_eq!(dim_out.len(), 4);
         assert!(dim_out.iter().all(|v| v.light == vertex_light(0x42)));
         assert!(dim_out.iter().all(|v| v.layer == 0));
+    }
+
+    #[test]
+    fn mod_ber_emits_block_model_json_through_texel_boxes() {
+        let world = World::new(BlockStateId(0), 1);
+        let sprites = HashMap::from([(
+            "waystones:block/waystone_runes".to_owned(),
+            Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 128,
+                h: 32,
+            },
+        )]);
+        let scene = sign_scene!(&world, &sprites, &test_glyph);
+        let renderer = BlockEntityRenderer::default();
+        let mut out = Vec::new();
+        let mut emit = |json: &str, out: &mut Vec<Vertex>| {
+            let mut ctx = renderer.make_mod_context(
+                &scene,
+                [0, 64, 0],
+                0,
+                "waystones:andesite_waystone",
+                &[],
+                Mat4::IDENTITY,
+                0x42,
+                diffuse_lights(false),
+                false,
+                out,
+            );
+            ctx.emit_block_model(json, 0xFFFFFF, true, 0, true)
+        };
+        let json = r##"{
+            "texture_size": [128, 32],
+            "textures": {"runes": "waystones:block/waystone_runes"},
+            "elements": [{
+                "from": [2.75, 12, 2.75], "to": [13.25, 21.5, 13.25],
+                "faces": {"north": {"uv": [2.5, 3.5, 5, 13], "texture": "#runes"}}
+            }]
+        }"##;
+        assert!(emit(json, &mut out));
+        assert_eq!(out.len(), 4);
+        assert!((out[0].uv[0] - 2.5 / 128.0).abs() < 1e-6);
+        assert!((out[0].uv[1] - 3.5 / 32.0).abs() < 1e-6);
+        // An element turned by a rotation is not drawn flat.
+        out.clear();
+        let rotated = json.replace(
+            "\"from\"",
+            "\"rotation\": {\"angle\": 45, \"axis\": \"y\"}, \"from\"",
+        );
+        assert!(!emit(&rotated, &mut out));
+        // A face naming a texture the model does not define is skipped.
+        assert!(!emit(&json.replace("#runes", "#missing"), &mut out));
     }
 
     #[test]

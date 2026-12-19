@@ -1166,8 +1166,163 @@ fn t2_a3_03_missing_ogg_and_sprite_guard(_ctx: &mut E2eContext) -> Result<(), St
     Ok(())
 }
 
-fn t2_a3_04_waystone_disable_text_glow(_ctx: &mut E2eContext) -> Result<(), String> {
-    Err("Waystone/FleetingMemorial BER + client.disableTextGlow not yet implemented in block_entity_render".to_owned())
+fn t2_a3_04_waystone_disable_text_glow(ctx: &mut E2eContext) -> Result<(), String> {
+    use crate::game::builtin_waystones::{
+        WaystonesClientConfig, waystone_ber_renderers, waystone_ber_state,
+    };
+    use horizon_client_render::block_entity_render::{
+        BlockAnim, BlockEntityRenderer, Scene, vertex_light,
+    };
+    use horizon_client_render::font::Glyph;
+    use horizon_client_render::hud::Rect;
+    use horizon_client_render::world::World;
+
+    // `disableTextGlow` is Java's client option: off by default, read from JSON.
+    if WaystonesClientConfig::default().disable_text_glow {
+        return Err("disableTextGlow must default to false".to_owned());
+    }
+    let parsed: WaystonesClientConfig =
+        serde_json::from_str(r#"{"disable_text_glow":true}"#).map_err(|e| e.to_string())?;
+    if !parsed.disable_text_glow {
+        return Err("disableTextGlow was not read from the client config".to_owned());
+    }
+    let without: WaystonesClientConfig =
+        serde_json::from_str("{}").map_err(|e| e.to_string())?;
+    if without.disable_text_glow {
+        return Err("a client config without the option must default it to false".to_owned());
+    }
+
+    ctx.with_modded_game(ExecutionRole::Client, |game| {
+        let registry = game.pack.assets.registry;
+        let rune_state = registry
+            .default_state("waystones:andesite_waystone")
+            .ok_or("missing waystones:andesite_waystone")?;
+        let memorial_state = registry
+            .default_state("waystones:fleeting_memorial")
+            .ok_or("missing waystones:fleeting_memorial")?;
+
+        let state = waystone_ber_state();
+        {
+            let mut s = state
+                .write()
+                .map_err(|_| "waystone BER state poisoned".to_owned())?;
+            s.activated.insert([0, 64, 0]);
+            s.memorial_names
+                .insert([4, 64, 4], "Sir Reginald Longname".to_owned());
+            s.disable_text_glow = false;
+        }
+
+        let mut renderer = BlockEntityRenderer::default();
+        for (matcher, ber) in waystone_ber_renderers() {
+            renderer.register_mod_renderer(matcher, ber, Some(registry));
+        }
+
+        let world = World::new(BlockStateId(0), 1);
+        let sprites = HashMap::from([
+            (
+                "waystones:block/waystone_runes".to_owned(),
+                Rect {
+                    u0: 0.0,
+                    v0: 0.0,
+                    u1: 1.0,
+                    v1: 1.0,
+                    w: 128,
+                    h: 32,
+                },
+            ),
+            (
+                "minecraft:font/default".to_owned(),
+                Rect {
+                    u0: 0.0,
+                    v0: 0.0,
+                    u1: 0.5,
+                    v1: 0.5,
+                    w: 8,
+                    h: 8,
+                },
+            ),
+        ]);
+        let emissive = horizon_optifine::emissive::Emissive::default();
+        let translucent = std::collections::HashSet::new();
+        let anim = |_: [i32; 3]| BlockAnim::default();
+        let lid = |_: [i32; 3]| 0.0f32;
+        let sign = |_: [i32; 3]| None;
+        let banner = |_: [i32; 3]| Vec::new();
+        let skull = |_: [i32; 3]| None;
+        let glyph = |_: char| Glyph {
+            rect: Some(Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 0.5,
+                v1: 0.5,
+                w: 8,
+                h: 8,
+            }),
+            advance: 6.0,
+            offset: 1.0,
+            ..Default::default()
+        };
+        let scene = Scene {
+            // Inside the renderers' 64-block view distance of both blocks.
+            camera: glam::DVec3::new(0.5, 64.5, 0.5),
+            spyglass_outline: false,
+            orientation: glam::Quat::IDENTITY,
+            anim: &anim,
+            texts: None,
+            partial: 0.0,
+            game_time: 0,
+            max_y: 320,
+            world: &world,
+            sprites: &sprites,
+            emissive: &emissive,
+            translucent_sprites: &translucent,
+            atlas_revision: 1,
+            nether: false,
+            lid: &lid,
+            sign: &sign,
+            banner: &banner,
+            skull: &skull,
+            glyph: &glyph,
+            glyphs: 0,
+            font: None,
+            dynamic_visible: None,
+        };
+        const FULL_BRIGHT: u32 = 240 | (240 << 8);
+
+        // An activated waystone's runes glow at full brightness...
+        let mut out = Vec::new();
+        renderer.render_mod_blocks(&scene, [([0, 64, 0], rune_state.0)].iter(), &mut out);
+        if out.is_empty() {
+            return Err("activated waystone emitted no rune geometry".to_owned());
+        }
+        if !out.iter().all(|v| v.light == FULL_BRIGHT) {
+            return Err("activated runes did not render full-bright".to_owned());
+        }
+        // ...unless `disableTextGlow` is on: then they keep the world's light.
+        state
+            .write()
+            .map_err(|_| "waystone BER state poisoned".to_owned())?
+            .disable_text_glow = true;
+        let mut dim = Vec::new();
+        renderer.render_mod_blocks(&scene, [([0, 64, 0], rune_state.0)].iter(), &mut dim);
+        let packed = world.light(0, 64, 0);
+        if dim.is_empty() || !dim.iter().all(|v| v.light == vertex_light(packed)) {
+            return Err(
+                "disableTextGlow did not drop the runes to the world's light".to_owned(),
+            );
+        }
+
+        // The fleeting memorial draws its owner name, always full-bright.
+        let mut text = Vec::new();
+        renderer.render_mod_blocks(&scene, [([4, 64, 4], memorial_state.0)].iter(), &mut text);
+        if text.is_empty() {
+            return Err("fleeting memorial emitted no owner-name text".to_owned());
+        }
+        if !text.iter().all(|v| v.light == FULL_BRIGHT) {
+            return Err("memorial owner-name text was not full-bright".to_owned());
+        }
+        Ok(())
+    })?
 }
 
 fn t2_a3_05_fov_reset_on_cancel(ctx: &mut E2eContext) -> Result<(), String> {
@@ -1267,7 +1422,69 @@ fn t1_a4_04_glm_and_advancement_triggers(ctx: &mut E2eContext) -> Result<(), Str
     if tables.get("minecraft:entities/cow").is_none() {
         return Err("missing minecraft:entities/cow loot table".to_owned());
     }
-    Err("GlobalLootModifier pass in LootQuery::finish (#1270) not yet implemented".to_owned())
+    ctx.with_modded_game(ExecutionRole::IntegratedServer, |game| {
+        // The GLM pass runs once, from LootQuery::finish, with the completed
+        // root's id and its final drops, which it may change.
+        let ran = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, usize)>::new()));
+        let seen = ran.clone();
+        let pass: horizon_world::loot::query::LootModifierPass =
+            std::rc::Rc::new(move |id: &str, drops: &mut Vec<horizon_world::loot::LootStack>| {
+                seen.borrow_mut().push((id.to_owned(), drops.len()));
+                if let Some(first) = drops.first_mut() {
+                    first.count += 1000;
+                }
+            });
+        let query = LootQuery::with_modifiers(None, None, Some(pass));
+        let mut rng = horizon_core::random::LegacyRandom::new(11);
+        let drops = horizon_world::loot::query::with_query(std::rc::Rc::new(query), || {
+            game.res
+                .items()
+                .loot_table("minecraft:entities/cow", false, None, &mut rng)
+        });
+        let ran = ran.borrow();
+        if ran.len() != 1 || ran[0].0 != "minecraft:entities/cow" || ran[0].1 == 0 {
+            return Err(format!(
+                "GLM pass must run once on the root with its final drops, ran on {ran:?}"
+            ));
+        }
+        if !drops.iter().any(|s| s.count > 1000) {
+            return Err("the GLM pass's change was not kept in the root's drops".to_owned());
+        }
+        // The registered GlobalLootModifier (Alex's Mobs) runs on a root's drops.
+        let mut extra = Vec::new();
+        let mut rng = horizon_core::random::LegacyRandom::new(7);
+        crate::game::mod_contracts::run_loot_modifiers(
+            game,
+            "minecraft:chests/jungle_temple",
+            &mut extra,
+            &mut rng,
+        );
+        if !extra.iter().any(|s| &*s.item == "alexsmobs:ancient_dart") {
+            return Err(
+                "Alex's Mobs GLM did not add its jungle temple ancient dart".to_owned(),
+            );
+        }
+        // A native advancement trigger id reaches its registered matcher.
+        crate::game::mod_contracts::register_advancement_trigger(
+            "e2e:probe_trigger",
+            |_, condition| condition["ok"].as_bool() == Some(true),
+        );
+        if !crate::game::mod_contracts::evaluate_advancement_trigger(
+            game,
+            "e2e:probe_trigger",
+            &serde_json::json!({"ok": true}),
+        ) {
+            return Err("registered advancement trigger was not matched".to_owned());
+        }
+        if crate::game::mod_contracts::evaluate_advancement_trigger(
+            game,
+            "e2e:unregistered",
+            &serde_json::json!({}),
+        ) {
+            return Err("unregistered advancement trigger must not match".to_owned());
+        }
+        Ok(())
+    })?
 }
 
 fn t1_a4_05_custom_recipe_and_processor(ctx: &mut E2eContext) -> Result<(), String> {
@@ -1411,7 +1628,7 @@ fn t2_a4_04_nonexistent_glm_target_noop(ctx: &mut E2eContext) -> Result<(), Stri
         return Err("nonexistent loot table unexpectedly present".to_owned());
     }
     let query = LootQuery::new(None, None);
-    query.finish(Some("e2e:nonexistent_table"));
+    query.finish(Some("e2e:nonexistent_table"), &mut Vec::new());
     if query.table_id() != "e2e:nonexistent_table" {
         return Err(format!("unexpected LootQuery id: {}", query.table_id()));
     }

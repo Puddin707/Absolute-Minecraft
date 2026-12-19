@@ -24,14 +24,10 @@ impl<R: RandomSource> LootContext<'_, R> {
         random: &mut R,
         id: &str,
     ) -> Vec<ItemStack> {
-        let items = self.evaluate(table, random);
-        self.query.finish(Some(id));
-        items
+        finish_root(&self.query, Some(id), self.evaluate(table, random))
     }
     pub(super) fn evaluate_root(&self, table: &Value, random: &mut R) -> Vec<ItemStack> {
-        let items = self.evaluate(table, random);
-        self.query.finish(None);
-        items
+        finish_root(&self.query, None, self.evaluate(table, random))
     }
     /// The context a mod's own loot kind sees in this engine: the block and
     /// the tool it has, and a seed from the roll's random. The entity, the
@@ -62,6 +58,24 @@ impl<R: RandomSource> LootContext<'_, R> {
             place: horizon_world::loot::current_native_loot_place(),
         }
     }
+}
+
+/// Completes a root roll of the items engine: records the table id and runs
+/// the query's global loot modifier pass over the final drops
+/// (arismoko/horizon#1270), converting between the engines' stack types only
+/// when a pass is installed.
+pub(super) fn finish_root(
+    query: &horizon_world::loot::query::LootQuery,
+    id: Option<&str>,
+    stacks: Vec<ItemStack>,
+) -> Vec<ItemStack> {
+    if !query.has_modifiers() {
+        query.finish(id, &mut Vec::new());
+        return stacks;
+    }
+    let mut drops: Vec<horizon_world::loot::LootStack> = stacks.iter().map(loot_of).collect();
+    query.finish(id, &mut drops);
+    drops.iter().map(ItemStack::from_loot).collect()
 }
 
 impl ItemStack {
@@ -98,7 +112,8 @@ impl Items {
         let Some(table) = self.loot.get(&id) else {
             return vec![];
         };
-        horizon_world::loot::query::root(&id, || {
+        let query = horizon_world::loot::query::current_query();
+        let stacks = horizon_world::loot::query::with_query(query.clone(), || {
             // LootTable.getRandomItems draws from the table's random sequence.
             if let (Some(seq), Some(sequences)) = (
                 table.get("random_sequence").and_then(Value::as_str),
@@ -108,7 +123,8 @@ impl Items {
                 return self.roll_block_table(table, &block.name, &block.properties, roll, random);
             }
             self.roll_block_table(table, &block.name, &block.properties, roll, random)
-        })
+        });
+        finish_root(&query, Some(&id), stacks)
     }
     /// `Block.dropFromBlockInteractLootTable`: the `block_interact` table `id`
     /// for a right click on `state` (its `match_block` conditions see the
@@ -125,7 +141,8 @@ impl Items {
         let (Some(table), Some(block)) = (self.loot.get(id), registry.state(state)) else {
             return vec![];
         };
-        horizon_world::loot::query::root(id, || {
+        let query = horizon_world::loot::query::current_query();
+        let stacks = horizon_world::loot::query::with_query(query.clone(), || {
             match table.get("random_sequence").and_then(Value::as_str) {
                 Some(sequence) => {
                     let random = sequences.get(sequence, seed);
@@ -133,7 +150,8 @@ impl Items {
                 }
                 None => self.interact_roll(table, &block.name, &block.properties, random),
             }
-        })
+        });
+        finish_root(&query, Some(id), stacks)
     }
 }
 

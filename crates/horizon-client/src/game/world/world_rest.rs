@@ -77,6 +77,8 @@ pub(super) fn load_world_rest(
         if !draws {
             return Ok(Default::default());
         }
+        // Before the renderer binds the global mod renderers to block states.
+        crate::game::builtin_waystones::ensure_waystone_renderers();
         let mut renderer = BlockEntityRenderer::load_with_visibility(
             resource_root,
             registry,

@@ -1721,7 +1721,7 @@ impl Items {
         // LootTable.getRandomItemsRaw visits the table itself first.
         NESTED_ROLLS.with(|v| v.borrow_mut().push(id.to_owned()));
         let out = ctx.evaluate(table, random);
-        ctx.query.finish(Some(id));
+        let out = loot_query::finish_root(&ctx.query, Some(id), out);
         NESTED_ROLLS.with(|v| v.borrow_mut().pop());
         Some(out)
     }
@@ -2640,7 +2640,7 @@ fn apply_components(stack: &mut ItemStack, patch: &Value) {
 /// The items engine's stack as the loot engine's (`LootStack`), for a mod's
 /// function hook: the parts of it the hook can change and the engine takes
 /// back. Saved components retain their exact NBT types.
-fn loot_of(stack: &ItemStack) -> horizon_world::loot::LootStack {
+pub(crate) fn loot_of(stack: &ItemStack) -> horizon_world::loot::LootStack {
     let mut components: Vec<(String, Option<horizon_core::nbt::Tag>)> = Vec::new();
     if let Some(data) = stack.data() {
         for (id, value) in &data.other {

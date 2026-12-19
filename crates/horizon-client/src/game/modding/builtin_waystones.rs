@@ -14,8 +14,10 @@ use horizon_core::{
     position::BlockPos,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Once, RwLock};
 use winit::event::{ElementState, KeyEvent, MouseButton};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -120,6 +122,9 @@ pub struct ActiveWarpPortal {
 pub struct WaystoneEntry {
     pub id: u64,
     pub name: String,
+    /// Owner of a fleeting memorial (Java `FleetingMemorialBlockEntity.getOwnerName`).
+    #[serde(default)]
+    pub owner: Option<String>,
     pub pos: [i32; 3],
     pub dimension: String,
     #[serde(default = "default_waystone_kind")]
@@ -153,6 +158,9 @@ pub struct WaystoneState {
     pub portal_cooldown: u32,
     pub feather_cooldown: u32,
     pub round_robin_cursor: usize,
+    /// Java `WaystonesConfig.Client` values the block-entity renderers read.
+    pub client_config: WaystonesClientConfig,
+    pub client_config_loaded: bool,
 }
 
 /// Palette of authentic Waystone group label colors (`GroupColor.java`).
@@ -805,6 +813,7 @@ impl Game<'_> {
         self.waystone_state.waystones.push(WaystoneEntry {
             id,
             name,
+            owner: None,
             pos,
             dimension: self.dim.id().to_string(),
             kind: kind.serialize_tag(),
@@ -937,6 +946,7 @@ impl Game<'_> {
                 let entry = WaystoneEntry {
                     id,
                     name: generated_name.clone(),
+                    owner: None,
                     pos,
                     dimension: self.dim.id().to_string(),
                     kind: kind.serialize_tag(),
@@ -1799,6 +1809,7 @@ impl Game<'_> {
                 let synthetic = WaystoneEntry {
                     id: 0,
                     name: target_name.clone(),
+                    owner: None,
                     pos: dest_pos,
                     dimension: dest_dim,
                     kind: WaystoneKind::WarpPlate.serialize_tag(),
@@ -2038,6 +2049,7 @@ impl Game<'_> {
         self.waystone_state.waystones.push(WaystoneEntry {
             id,
             name,
+            owner: Some(self.options.player_name()),
             pos,
             dimension: self.dim.id().to_owned(),
             kind: WaystoneKind::FleetingMemorial.serialize_tag(),
@@ -4211,6 +4223,12 @@ impl Game<'_> {
 
     /// Ticks cooldowns, Warp Portals, Warp Plate attunement, and Warp Plate player teleportation.
     pub fn tick_waystones(&mut self) {
+        self.ensure_waystone_client_config();
+        let is_window = self.is_waystone_window();
+        if is_window {
+            ensure_waystone_renderers();
+            self.sync_waystone_ber_state();
+        }
         self.waystone_state.warp_stone_cooldown =
             self.waystone_state.warp_stone_cooldown.saturating_sub(1);
         self.waystone_state.warp_plate_cooldown =
@@ -4219,7 +4237,6 @@ impl Game<'_> {
         self.waystone_state.feather_cooldown =
             self.waystone_state.feather_cooldown.saturating_sub(1);
 
-        let is_window = self.is_waystone_window();
         let is_server_authoritative = !is_window || self.remote.is_none();
 
         if self.waystone_state.loaded {
@@ -5023,6 +5040,418 @@ impl Game<'_> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Block-entity renderers (`WaystoneRenderer`, `SharestoneRenderer`,
+// `PortstoneRenderer`, `FleetingMemorialRenderer`) and the client config
+// ---------------------------------------------------------------------------
+
+/// Java `WaystonesConfig.Client`, persisted to `<game_dir>/config/waystones-client.json`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WaystonesClientConfig {
+    /// `disableTextGlow` (default false): the runes stop rendering full-bright.
+    pub disable_text_glow: bool,
+}
+
+impl WaystonesClientConfig {
+    /// The file under the game folder's `config/`.
+    pub fn config_path() -> PathBuf {
+        Game::game_dir().join("config").join("waystones-client.json")
+    }
+    /// The saved config, or Java's defaults when there is none.
+    pub fn load() -> Self {
+        std::fs::read_to_string(Self::config_path())
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+}
+
+/// What the Waystones block-entity renderers read of the client state, refreshed each tick.
+#[derive(Clone, Debug, Default)]
+pub struct WaystoneBerState {
+    /// Activated waystones, sharestones and portstones of the rendered dimension.
+    pub activated: HashSet<[i32; 3]>,
+    /// Fleeting memorial owner names by position.
+    pub memorial_names: HashMap<[i32; 3], String>,
+    /// Java `client.disableTextGlow`.
+    pub disable_text_glow: bool,
+}
+
+/// The one snapshot the registered renderers and the game share.
+pub fn waystone_ber_state() -> &'static Arc<RwLock<WaystoneBerState>> {
+    static STATE: LazyLock<Arc<RwLock<WaystoneBerState>>> = LazyLock::new(Default::default);
+    &STATE
+}
+
+/// `waystones:block/waystone_runes`, the base model every waystone rune model
+/// parents to (the variants only pick a color from their `waystone_runes/*.json`).
+const WAYSTONE_RUNES_MODEL: &str = include_str!(
+    "../../../../../horizon-mods/waystones/assets/waystones/models/block/waystone_runes.json"
+);
+const SHARESTONE_RUNES_MODEL: &str = include_str!(
+    "../../../../../horizon-mods/waystones/assets/waystones/models/block/sharestone_runes.json"
+);
+const PORTSTONE_RUNES_MODEL: &str = include_str!(
+    "../../../../../horizon-mods/waystones/assets/waystones/models/block/portstone_runes.json"
+);
+
+/// `WaystoneTypes` colors (`waystone_runes/<variant>.json`); inactive is `#444444`.
+fn waystone_rune_color(block_id: &str) -> u32 {
+    let path = block_id.strip_prefix("waystones:").unwrap_or(block_id);
+    let path = path.strip_suffix("_active").unwrap_or(path);
+    let path = path.strip_suffix("_top").unwrap_or(path);
+    let colored = path
+        .strip_suffix("_sharestone")
+        .or_else(|| path.strip_suffix("_portstone"));
+    if let Some(color) = colored {
+        return match color {
+            "amethyst" => 0x8932B8,
+            "copper" => 0xF9801D,
+            "diamond" => 0x169C9C,
+            "emerald" => 0x5E7C16,
+            "gold" => 0xFED83D,
+            "lapis" => 0x3C44AA,
+            "prismarine" => 0x3AB3DA,
+            "redstone" => 0xB02E26,
+            "ruined" => 0x1D1D21,
+            "unscoped" => 0xF9FFFE,
+            _ => 0xFFFFFF,
+        };
+    }
+    match path {
+        "blackstone_waystone" => 0x993333,
+        "end_stone_waystone" => 0x7200FF,
+        _ => 0xFFFFFF,
+    }
+}
+
+/// The base rune geometry of a waystone family, if `block_id` has runes.
+fn waystone_rune_model(block_id: &str) -> Option<&'static str> {
+    let path = block_id.strip_prefix("waystones:").unwrap_or(block_id);
+    // The memorial's path has no runes even though the namespace contains "waystone".
+    if path == "fleeting_memorial" || path == "warp_plate" || path == "warp_portal" {
+        None
+    } else if path.contains("sharestone") {
+        Some(SHARESTONE_RUNES_MODEL)
+    } else if path.contains("portstone") {
+        Some(PORTSTONE_RUNES_MODEL)
+    } else if path.contains("waystone") {
+        Some(WAYSTONE_RUNES_MODEL)
+    } else {
+        None
+    }
+}
+
+/// `Direction.toYRot`: south 0, west 90, north 180, east 270.
+fn facing_y_rot(facing: &str) -> f32 {
+    match facing {
+        "south" => 0.0,
+        "west" => 90.0,
+        "north" => 180.0,
+        "east" => 270.0,
+        _ => 0.0,
+    }
+}
+
+/// `BlockPos.asLong`: x (26 bits) | z (26) | y (12).
+fn block_pos_long(pos: [i32; 3]) -> i64 {
+    let [x, y, z] = pos;
+    ((x as i64 as u64 & 0x3FF_FFFF) << 38)
+        as i64
+        | ((z as i64 as u64 & 0x3FF_FFFF) << 12) as i64
+        | (y as i64 as u64 & 0xFFF) as i64
+}
+
+struct WaystoneRunesBer {
+    state: Arc<RwLock<WaystoneBerState>>,
+}
+
+impl horizon_client_render::block_entity_render::ModBlockEntityRenderer for WaystoneRunesBer {
+    fn render(
+        &self,
+        ctx: &mut horizon_client_render::block_entity_render::ModBerContext<'_, '_, '_>,
+    ) {
+        // WaystoneRenderer.extractRenderState: only the lower half draws.
+        if ctx.property("half").is_some_and(|half| half != "lower") {
+            return;
+        }
+        let Some(model) = waystone_rune_model(ctx.block_id) else {
+            return;
+        };
+        let (activated, disable_text_glow) = {
+            let Ok(state) = self.state.read() else {
+                return;
+            };
+            (
+                state.activated.contains(&ctx.pos),
+                state.disable_text_glow,
+            )
+        };
+        // PlayerWaystoneManager.isWaystoneActivated || blockState.getValue(SEEN).
+        let seen = ctx.property("seen") == Some("true");
+        if !activated && !seen {
+            return;
+        }
+        let color = if activated {
+            waystone_rune_color(ctx.block_id)
+        } else {
+            0x444444
+        };
+        let glow = activated && !disable_text_glow;
+        ctx.push();
+        ctx.translate(glam::Vec3::new(0.5, 0.0, 0.5));
+        ctx.rotate_y_deg(facing_y_rot(ctx.property("facing").unwrap_or("north")));
+        ctx.translate(glam::Vec3::new(-0.5, 0.0, -0.5));
+        ctx.emit_block_model(model, color, glow, 0, true);
+        ctx.pop();
+        // SharestoneRenderer / PortstoneRenderer: the enchanted warp stone
+        // floating above, spinning half a degree a tick and bobbing.
+        if model != WAYSTONE_RUNES_MODEL {
+            let t = ctx.scene.game_time as f64 + f64::from(ctx.scene.partial);
+            let bob = ((t / 8.0).sin() * 0.025) as f32;
+            ctx.emit_item(
+                &horizon_client_render::block_entity_render::ModItemOptions {
+                    sprite: "waystones:item/warp_stone",
+                    stack: None,
+                    offset: glam::Vec3::new(0.5, 1.0 + bob, 0.5),
+                    rotation_deg: glam::Vec3::ZERO,
+                    bob_amplitude: 0.0,
+                    bob_speed: 0.0,
+                    spin_deg_per_tick: 0.5,
+                    scale: glam::Vec3::splat(0.5),
+                    tint: 0xFFFF_FFFF,
+                    full_bright: false,
+                    glint: Some(horizon_client_render::block_entity_render::ModGlintOptions {
+                        millis: t as f32 * 50.0,
+                        ..Default::default()
+                    }),
+                },
+            );
+        }
+    }
+}
+
+/// `FleetingMemorialRenderer` constants.
+const MEMORIAL_TEXT_SCALE: f32 = 0.01;
+const MEMORIAL_MAX_TEXT_WIDTH: f32 = 52.0;
+const MEMORIAL_LINE_HEIGHT: f32 = 9.0;
+const MEMORIAL_TEXT_COLOR: u32 = 0xFF81_3C9E;
+const MEMORIAL_BOB_AMPLITUDE: f32 = 1.0 / 32.0;
+const MEMORIAL_BOB_SPEED: f32 = 0.16;
+
+/// `FleetingMemorialRenderer.splitOwnerName`: the owner name broken into
+/// lines that fit `max_width`, each trimmed.
+fn split_owner_name(text: &str, width: &dyn Fn(&str) -> f32) -> Vec<String> {
+    let text = text.trim();
+    let mut lines = Vec::new();
+    let mut start = 0;
+    while start < text.len() {
+        let end = find_line_end(text, start, width);
+        lines.push(text[start..end].trim().to_owned());
+        start = skip_spaces(text, end);
+    }
+    lines
+}
+
+fn find_line_end(text: &str, start: usize, width: &dyn Fn(&str) -> f32) -> usize {
+    let mut fallback_end = start;
+    let mut best_space_end = None;
+    let mut best_upper_case_end = None;
+    for (offset, ch) in text[start..].char_indices() {
+        let i = start + offset;
+        let next = i + ch.len_utf8();
+        if width(&text[start..next]) > MEMORIAL_MAX_TEXT_WIDTH {
+            if let Some(end) = best_space_end {
+                return end;
+            } else if let Some(end) = best_upper_case_end {
+                return end;
+            } else if fallback_end > start {
+                return fallback_end;
+            }
+            return next;
+        }
+        fallback_end = next;
+        if ch.is_whitespace() {
+            best_space_end = Some(i);
+        } else if i > start && is_upper_case_break(text, i) {
+            best_upper_case_end = Some(i);
+        }
+    }
+    text.len()
+}
+
+/// A capital starting a new word: `Character.isUpperCase(c)` with a letter or
+/// digit before it.
+fn is_upper_case_break(text: &str, index: usize) -> bool {
+    let Some(c) = text[index..].chars().next() else {
+        return false;
+    };
+    if !c.is_uppercase() {
+        return false;
+    }
+    text[..index]
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
+}
+
+fn skip_spaces(text: &str, index: usize) -> usize {
+    index
+        + text[index..]
+            .char_indices()
+            .find(|(_, c)| !c.is_whitespace())
+            .map_or(text.len() - index, |(i, _)| i)
+}
+
+struct FleetingMemorialBer {
+    state: Arc<RwLock<WaystoneBerState>>,
+}
+
+impl horizon_client_render::block_entity_render::ModBlockEntityRenderer for FleetingMemorialBer {
+    fn render(
+        &self,
+        ctx: &mut horizon_client_render::block_entity_render::ModBerContext<'_, '_, '_>,
+    ) {
+        let name = {
+            let Ok(state) = self.state.read() else {
+                return;
+            };
+            match state.memorial_names.get(&ctx.pos) {
+                Some(name) if !name.trim().is_empty() => name.clone(),
+                _ => return,
+            }
+        };
+        let game_time = ctx.scene.game_time as f64 + f64::from(ctx.scene.partial);
+        let phase = (block_pos_long(ctx.pos) & 0xffff) as f64 * 0.01;
+        let bob = ((game_time * f64::from(MEMORIAL_BOB_SPEED) + phase).sin() as f32)
+            * MEMORIAL_BOB_AMPLITUDE;
+        let lines = {
+            let advance = |c: char| match ctx.scene.font {
+                Some(font) => font
+                    .glyph_styled(c, &horizon_client::text::Style::default())
+                    .advance,
+                None => (ctx.scene.glyph)(c).advance,
+            };
+            let width = |s: &str| s.chars().map(advance).sum::<f32>();
+            split_owner_name(&name, &width)
+        };
+        let facing_rot = facing_y_rot(ctx.property("facing").unwrap_or("north"));
+        let lines_count = lines.len() as f32;
+        for (i, line) in lines.iter().enumerate() {
+            // Java: y = -lines * lineHeight / 2, then y + i * lineHeight; the
+            // text helper centers a single line at floor(lineHeight / 2).
+            let y = (i as f32 * MEMORIAL_LINE_HEIGHT - lines_count * MEMORIAL_LINE_HEIGHT / 2.0
+                + (MEMORIAL_LINE_HEIGHT * 0.5).floor())
+                * MEMORIAL_TEXT_SCALE;
+            ctx.emit_world_text(
+                &Text::literal(line.as_str()),
+                &horizon_client_render::block_entity_render::ModTextOptions {
+                    offset: glam::Vec3::new(0.5, 0.55 + bob + y, 0.5),
+                    orientation:
+                        horizon_client_render::block_entity_render::ModTextOrientation::FixedYaw(
+                            facing_rot,
+                        ),
+                    forward_offset: 1.0 / 16.0,
+                    scale: MEMORIAL_TEXT_SCALE,
+                    max_width: 0.0,
+                    line_height: MEMORIAL_LINE_HEIGHT,
+                    color: MEMORIAL_TEXT_COLOR,
+                    outline: 0,
+                    full_bright: true,
+                    tier: 0,
+                    background: None,
+                },
+            );
+        }
+    }
+}
+
+/// The Waystones block-entity renderers and what each draws, for the global
+/// registration and for tests.
+pub(in crate::game) fn waystone_ber_renderers() -> Vec<(
+    horizon_client_render::block_entity_render::ModBerMatcher,
+    Arc<dyn horizon_client_render::block_entity_render::ModBlockEntityRenderer>,
+)> {
+    use horizon_client_render::block_entity_render::ModBerMatcher;
+    let state = waystone_ber_state().clone();
+    let mut out: Vec<(
+        ModBerMatcher,
+        Arc<dyn horizon_client_render::block_entity_render::ModBlockEntityRenderer>,
+    )> = Vec::new();
+    for matcher in [
+        ModBerMatcher::BlockSuffix("_waystone".to_owned()),
+        ModBerMatcher::BlockSuffix("_sharestone".to_owned()),
+        ModBerMatcher::BlockSuffix("_portstone".to_owned()),
+    ] {
+        out.push((
+            matcher,
+            Arc::new(WaystoneRunesBer {
+                state: state.clone(),
+            }),
+        ));
+    }
+    out.push((
+        ModBerMatcher::BlockId("waystones:fleeting_memorial".to_owned()),
+        Arc::new(FleetingMemorialBer { state }),
+    ));
+    out
+}
+
+/// Registers the Waystones block-entity renderers once, before the block
+/// entity renderer binds the global mod renderers to block states
+/// (`world_rest`); a later call keeps the first registration.
+pub(in crate::game) fn ensure_waystone_renderers() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        for (matcher, renderer) in waystone_ber_renderers() {
+            horizon_client_render::block_entity_render::register_global_mod_renderer(
+                matcher, renderer,
+            );
+        }
+    });
+}
+
+impl Game<'_> {
+    /// Reads `config/waystones-client.json` once (Java's client config).
+    fn ensure_waystone_client_config(&mut self) {
+        if self.waystone_state.client_config_loaded {
+            return;
+        }
+        self.waystone_state.client_config_loaded = true;
+        self.waystone_state.client_config = WaystonesClientConfig::load();
+    }
+
+    /// Publishes the rendered dimension's activated waystones and memorial
+    /// names to the block-entity renderers, which run without the game.
+    fn sync_waystone_ber_state(&self) {
+        let Ok(mut state) = waystone_ber_state().write() else {
+            return;
+        };
+        state.disable_text_glow = self.waystone_state.client_config.disable_text_glow;
+        state.activated.clear();
+        state.memorial_names.clear();
+        let dim = self.dim.id();
+        for entry in &self.waystone_state.waystones {
+            if entry.dimension != dim {
+                continue;
+            }
+            match WaystoneKind::from_entry(entry) {
+                WaystoneKind::FleetingMemorial => {
+                    let name = entry.owner.clone().unwrap_or_else(|| entry.name.clone());
+                    state.memorial_names.insert(entry.pos, name);
+                }
+                WaystoneKind::WarpPlate | WaystoneKind::WarpPortal => {}
+                WaystoneKind::Waystone { .. }
+                | WaystoneKind::Sharestone { .. }
+                | WaystoneKind::Portstone { .. } => {
+                    state.activated.insert(entry.pos);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5313,6 +5742,51 @@ mod tests {
             }
         });
         assert!(missed.is_empty(), "missed keys: {missed:?}");
+    }
+
+    #[test]
+    fn memorial_owner_name_splits_like_java() {
+        // Six pixels a glyph, as the default font's average advance.
+        let width = |s: &str| s.chars().count() as f32 * 6.0;
+        // Over 52px with no better break: the longest fitting prefix.
+        assert_eq!(split_owner_name("abcdefghij", &width), ["abcdefgh", "ij"]);
+        // A space is preferred...
+        assert_eq!(split_owner_name("Hello World", &width), ["Hello", "World"]);
+        // ...then a CamelCase boundary.
+        assert_eq!(
+            split_owner_name("SirReginaldLongname", &width),
+            ["Sir", "Reginald", "Longname"]
+        );
+        // Fitting names stay one trimmed line.
+        assert_eq!(split_owner_name("  Short  ", &width), ["Short"]);
+    }
+
+    #[test]
+    fn waystone_rune_families_use_the_variant_color_and_base_model() {
+        assert_eq!(waystone_rune_color("waystones:diamond_sharestone"), 0x169C9C);
+        assert_eq!(waystone_rune_color("waystones:ruined_sharestone"), 0x1D1D21);
+        assert_eq!(waystone_rune_color("waystones:end_stone_waystone"), 0x7200FF);
+        assert_eq!(waystone_rune_color("waystones:blackstone_waystone"), 0x993333);
+        assert_eq!(waystone_rune_color("waystones:andesite_waystone"), 0xFFFFFF);
+        assert_eq!(
+            waystone_rune_color("waystones:andesite_waystone_top_active"),
+            0xFFFFFF
+        );
+        assert_eq!(
+            waystone_rune_model("waystones:diamond_sharestone"),
+            Some(SHARESTONE_RUNES_MODEL)
+        );
+        assert_eq!(
+            waystone_rune_model("waystones:copper_portstone"),
+            Some(PORTSTONE_RUNES_MODEL)
+        );
+        assert_eq!(
+            waystone_rune_model("waystones:andesite_waystone"),
+            Some(WAYSTONE_RUNES_MODEL)
+        );
+        assert_eq!(waystone_rune_model("waystones:fleeting_memorial"), None);
+        assert_eq!(facing_y_rot("north"), 180.0);
+        assert_eq!(facing_y_rot("east"), 270.0);
     }
 }
 
