@@ -2757,7 +2757,9 @@ PHASE_REGRESSION_PATTERNS = (
         "max(-s.age, 0): use max(hurt_time - partial, 0) for the hurt shake",
     ),
     (
-        re.compile(r"(?:fly|sit|swim|ground)_p\s*\*\s*0\.2\b"),
+        re.compile(
+            r"(?:fly|sit|swim|ground)_p\)?\s*\*\s*0\.2\b|0\.2\s*\*\s*(?:fly|sit|swim|ground)_p"
+        ),
         "progress * 0.2 mixes the normalized 0..1 progress with Java's raw 0..5 scale",
     ),
     (

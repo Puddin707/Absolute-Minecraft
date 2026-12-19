@@ -1088,7 +1088,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             progress_position_prev(
                 p,
                 "body",
-                (((5.0 - (s.speed * 10.0)) * fly_p) * 0.2),
+                ((5.0 - (s.speed * 10.0)) * fly_p),
                 0.0,
                 -6.0,
                 0.0,
@@ -1097,7 +1097,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             progress_rotation_prev(
                 p,
                 "tailfront_left",
-                (((5.0 - (s.speed * 10.0)) * fly_p) * 0.2),
+                ((5.0 - (s.speed * 10.0)) * fly_p),
                 0.0,
                 0.0,
                 -0.7854,
@@ -1106,7 +1106,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             progress_rotation_prev(
                 p,
                 "tailmid_left",
-                (((5.0 - (s.speed * 10.0)) * fly_p) * 0.2),
+                ((5.0 - (s.speed * 10.0)) * fly_p),
                 0.0,
                 0.0,
                 -0.7854,
@@ -1115,7 +1115,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             progress_rotation_prev(
                 p,
                 "tailback_left",
-                (((5.0 - (s.speed * 10.0)) * fly_p) * 0.2),
+                ((5.0 - (s.speed * 10.0)) * fly_p),
                 0.0,
                 0.0,
                 -0.7854,
@@ -1124,7 +1124,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             progress_rotation_prev(
                 p,
                 "tailfront_right",
-                (((5.0 - (s.speed * 10.0)) * fly_p) * 0.2),
+                ((5.0 - (s.speed * 10.0)) * fly_p),
                 0.0,
                 0.0,
                 0.7854,
@@ -1133,7 +1133,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             progress_rotation_prev(
                 p,
                 "tailmid_right",
-                (((5.0 - (s.speed * 10.0)) * fly_p) * 0.2),
+                ((5.0 - (s.speed * 10.0)) * fly_p),
                 0.0,
                 0.0,
                 0.7854,
@@ -1142,7 +1142,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
             progress_rotation_prev(
                 p,
                 "tailback_right",
-                (((5.0 - (s.speed * 10.0)) * fly_p) * 0.2),
+                ((5.0 - (s.speed * 10.0)) * fly_p),
                 0.0,
                 0.0,
                 0.7854,
@@ -2926,7 +2926,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 1.0,
                 0.04,
                 s.pos,
-                (s.speed * (1.0 - (0.2 * swim_p))),
+                (s.speed * (1.0 - swim_p)),
             );
             walk(
                 p,
@@ -2937,7 +2937,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 2.0,
                 -0.04,
                 s.pos,
-                (s.speed * (1.0 - (0.2 * swim_p))),
+                (s.speed * (1.0 - swim_p)),
             );
             walk(
                 p,
@@ -2948,7 +2948,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 0.0,
                 0.04,
                 s.pos,
-                (s.speed * (1.0 - (0.2 * swim_p))),
+                (s.speed * (1.0 - swim_p)),
             );
             flap(
                 p,
@@ -2959,7 +2959,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 3.0,
                 -0.3,
                 s.pos,
-                (s.speed * (1.0 - (0.2 * swim_p))),
+                (s.speed * (1.0 - swim_p)),
             );
             flap(
                 p,
@@ -2970,7 +2970,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 3.0,
                 -0.3,
                 s.pos,
-                (s.speed * (1.0 - (0.2 * swim_p))),
+                (s.speed * (1.0 - swim_p)),
             );
             swing(
                 p,
@@ -2981,7 +2981,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 2.0,
                 -0.3,
                 s.pos,
-                (s.speed * (1.0 - (0.2 * swim_p))),
+                (s.speed * (1.0 - swim_p)),
             );
             swing(
                 p,
@@ -2992,7 +2992,7 @@ pub fn apply_java_anim(m: &Mob, s: &State, p: &mut Poses) -> bool {
                 2.0,
                 -0.3,
                 s.pos,
-                (s.speed * (1.0 - (0.2 * swim_p))),
+                (s.speed * (1.0 - swim_p)),
             );
             true
         }
