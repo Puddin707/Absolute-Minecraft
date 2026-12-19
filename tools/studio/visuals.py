@@ -416,7 +416,8 @@ def render_spawn_egg_svg(primary: str = "#64748b", secondary: str = "#cbd5e1") -
 _DEFAULT_HIDDEN_EQUIP_RE = re.compile(
     r"^(?:vfx|bone3|saddle(?:_.*)?|harness(?:_.*)?|storages?|storage\d+|gold_spear\d+|"
     r"bandage(?:_.*)?|snaffle(?:_.*)?|bridle(?:_.*)?|reins?(?:_.*)?|halter(?:_.*)?|"
-    r"chest_(?:left|right)|hood(?:_tie)?|maracas?(?:_.*)?|fedora|sombrero|"
+    r"chest_(?:left|right)|chest[lr]|stirrup[a-z0-9_]*|noseband|helmet|"
+    r"[a-z0-9_]*armor[a-z0-9_]*|hood(?:_tie)?|maracas?(?:_.*)?|fedora|sombrero|"
     r"frontier_cap|collar(?:_.*)?|leash(?:_.*)?|rope(?:_.*)?)$",
     re.I,
 )
