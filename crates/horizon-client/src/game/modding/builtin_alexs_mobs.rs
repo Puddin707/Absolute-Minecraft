@@ -543,13 +543,20 @@ impl Game<'_> {
             spawn_pos[2] as f64 + 0.5,
         );
         if self.spawn_alexs_mob_at(entity_id, pos, false) {
+            // The placed mob's own ambient sound; a type without one stays silent.
             let idle = match entity_id {
                 "alexsmobs:grizzly_bear" => "alexsmobs:grizzly_bear_idle",
                 "alexsmobs:roadrunner" => "alexsmobs:roadrunner_idle",
                 "alexsmobs:crow" => "alexsmobs:crow_idle",
-                other => pack1::pack1_ambient_sound(other),
+                other => self
+                    .res
+                    .mob_types()
+                    .get(other)
+                    .map_or("", |kind| kind.sounds[0]),
             };
-            self.emit_sound(idle, [pos.x, pos.y, pos.z], 0.9, 1.0);
+            if !idle.is_empty() {
+                self.emit_sound(idle, [pos.x, pos.y, pos.z], 0.9, 1.0);
+            }
             self.consume_held();
             self.swing_arm();
         }

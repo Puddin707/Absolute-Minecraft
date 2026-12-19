@@ -1529,7 +1529,20 @@ def _parse_java_source_facts(java_files: list[Path], bp: dict[str, Any], work_ro
             mob_id = re.sub(r"^Model|Model$", "", cls)
             mob_id = re.sub(r"(?<!^)(?=[A-Z])", "_", mob_id).lower().strip("_")
             if mob_id:
-                show_bones = sorted(set(re.findall(r"\b(?:this\.)?([a-zA-Z][a-zA-Z0-9_]*)\.showModel\s*=", code)))
+                # `renderStatue` draws the separate statue entity, not the living
+                # mob: its showModel assignments are not a state of the model.
+                def _without_method(text: str, name: str) -> str:
+                    while m_rm := re.search(rf"\b{name}\s*\([^)]*\)\s*\{{", text):
+                        depth, i = 1, m_rm.end()
+                        while i < len(text) and depth:
+                            depth += {"{": 1, "}": -1}.get(text[i], 0)
+                            i += 1
+                        text = text[: m_rm.start()] + text[i:]
+                    return text
+
+                normal_code = _without_method(code, "renderStatue")
+                # `showModel = true` is not a state: only a dynamic or false assignment is.
+                show_bones = sorted(set(re.findall(r"\b(?:this\.)?([a-zA-Z][a-zA-Z0-9_]*)\.showModel\s*=(?!\s*true\b)", normal_code)))
                 if show_bones:
                     prev = bp["client_render_rules"].setdefault(
                         mob_id,
@@ -3757,6 +3770,14 @@ def scan_mod_paths(
                             re.search(rf"(?:visible|set_visible|set_hidden)\s*\(\s*\"{re.escape(bn)}\"", search_area)
                             for bn in b_names
                         ) or (bool(hide_fn_body) and any(f'"{bn}"' in hide_fn_body for bn in b_names))
+                        if not found_vis:
+                            # `hide_untacked(m, p, &[...])` toggles every listed bone's visibility.
+                            toggled = {
+                                bone
+                                for group in re.findall(r"hide_untacked\([^;]*?&\[([^\]]*)\]", search_area)
+                                for bone in re.findall(r'"([^"]+)"', group)
+                            }
+                            found_vis = any(bn in toggled for bn in b_names)
                     if not found_vis:
                         missing_bones.append(b)
                 hook_label = {"astemirlib": "Modifier.visibility", "citadel": "showModel", "geckolib": "GeoBone.setHidden"}.get(engine, engine)

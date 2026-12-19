@@ -3407,6 +3407,9 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             }
         }
         "iceandfire:gorgon" => {
+            // `ModelGorgon.setAngles`: the neck is withdrawn once the death
+            // animation starts (`deathProg = min(40, deathTime) / 2 > 0`).
+            p.visible("Neck", m.death_time == 0);
             swing(p, "Tail_1", 0.3, 0.22, false, 0.0, 0.0, age, 0.6 + walk_sp);
             swing(p, "Tail_2", 0.3, 0.28, false, -0.7, 0.0, age, 0.6 + walk_sp);
             swing(p, "Tail_3", 0.3, 0.32, false, -1.4, 0.0, age, 0.6 + walk_sp);

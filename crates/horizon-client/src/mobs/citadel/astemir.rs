@@ -1452,8 +1452,10 @@ pub fn anim_dawnera(m: &Mob, s: &State, p: &mut Poses) {
         }
         if moving {
             // Monotonic walk phase (distance walked) instead of `age * speed`: the old phase
-            // ran backwards whenever the mob slowed down or its knockback ended.
-            let walk_pos = if m.is_baby() { s.pos / 3.0 } else { s.pos };
+            // ran backwards whenever the mob slowed down or its knockback ended. `limbSwing` is
+            // in vanilla stride units; 0.12 puts a Bedrock walk clip at about one stride a second
+            // (the same conversion the other Bedrock animation path uses).
+            let walk_pos = (if m.is_baby() { s.pos / 3.0 } else { s.pos }) * 0.12;
             // Smooth walk <-> run crossfade over the speed band; it never snaps when hit.
             let run_w = ((s.speed - 0.25) / 0.4).clamp(0.0, 1.0);
             if run_w < 1.0

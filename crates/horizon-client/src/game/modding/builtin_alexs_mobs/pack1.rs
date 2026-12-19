@@ -138,20 +138,6 @@ pub(crate) fn pack1_spawn_egg_entity(item: &str) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn pack1_ambient_sound(entity_id: &str) -> &'static str {
-    match entity_id {
-        "alexsmobs:rattlesnake" => "alexsmobs:rattlesnake_loop",
-        "alexsmobs:fly" => "alexsmobs:fly_idle",
-        "alexsmobs:raccoon" => "alexsmobs:raccoon_idle",
-        "alexsmobs:bald_eagle" => "alexsmobs:bald_eagle_idle",
-        "alexsmobs:jerboa" => "alexsmobs:jerboa_idle",
-        "alexsmobs:cockroach" => "alexsmobs:cockroach_hurt",
-        "alexsmobs:blue_jay" => "alexsmobs:blue_jay_idle",
-        "alexsmobs:blobfish" => "minecraft:entity.cod.flop",
-        _ => "alexsmobs:mosquito_loop",
-    }
-}
-
 impl Game<'_> {
     /// Initializes Pack 1 spawn defaults (`Blobfish` random scale, `BlueJay` 1/30 shiny, timers).
     pub(super) fn init_pack1_mob_spawn(&mut self, entity_id: &str, m: &mut Mob) {
