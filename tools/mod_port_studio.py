@@ -9532,6 +9532,92 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"checked={ph89['checked']} issues={ph89['issues'][:3]} caught={len(ph_bad['issues'])}",
         })
 
+        # Case 90: Wave 75 setup_anim bone names must exist in the mob's *_SPEC
+        bn_dir = Path(td) / "bone_scan"
+        bn_dir.mkdir(parents=True, exist_ok=True)
+        (bn_dir / "demo_models.rs").write_text(
+            'static DEMO_SPEC: &[IafPartSpec] = &[\n'
+            '    IafPartSpec { name: "body", pivot: [0.0, 0.0, 0.0], rot: [0.0, 0.0, 0.0], boxes: &[], children: &[] },\n'
+            '    IafPartSpec { name: "head", pivot: [0.0, 0.0, 0.0], rot: [0.0, 0.0, 0.0], boxes: &[], children: &[] },\n'
+            '];\n'
+            'fn build() {\n'
+            '    let mut map = HashMap::new();\n'
+            '    map.insert("iceandfire:demo", Arc::new(build_iaf_root(DEMO_SPEC, DEMO_TEX)));\n'
+            '}\n'
+            'pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {\n'
+            '    match m.kind.id.as_str() {\n'
+            '        "iceandfire:demo" => {\n'
+            '            p.get("body")[3] += 1.0;\n'
+            '            p.get("missing_tail")[3] += 1.0;\n'
+            '        }\n'
+            '        _ => {}\n'
+            '    }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        bn_bad = _ari55.audit_bone_names_setup_anim(bn_dir / "demo_models.rs")
+        bn90 = _ari55.audit_bone_names_setup_anim()
+        cases.append({
+            "name": "90. [Wave 75] setup_anim Bone Names Exist In The Mob's *_SPEC (Ice and Fire)",
+            "ok": bool(bn90["ok"] and bn90["checked"] >= 100 and not bn_bad["ok"] and any("missing_tail" in i for i in bn_bad["issues"])),
+            "expected": "Real setup_anim refs all resolve to spec bones (>=100) and a wrong bone name is caught",
+            "detail": f"checked={bn90['checked']} issues={bn90['issues'][:3]} caught={bn_bad['issues'][:2]}",
+        })
+
+        # Case 91: Wave 75 no one-click egg hatching & is_baby uses can_be_a_baby_id
+        eg_dir = Path(td) / "egg_scan"
+        eg_dir.mkdir(parents=True, exist_ok=True)
+        (eg_dir / "builtin_bad.rs").write_text(
+            'impl Game<"_"> {\n'
+            '    pub(crate) fn try_interact_bad_block(&mut self, hit: &Hit, item_id: &str) -> bool {\n'
+            '        match bname {\n'
+            '            "badmod:demo_egg" => {\n'
+            '                self.spawn_mob("badmod:dino");\n'
+            '                true\n'
+            '            }\n'
+            '            _ => false,\n'
+            '        }\n'
+            '    }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        (eg_dir / "living.rs").write_text(
+            "impl Mob {\n"
+            "    pub fn is_baby(&self) -> bool {\n"
+            "        self.extra.age < 0\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        eg_bad = _ari55.audit_egg_hatching_and_baby_ids(eg_dir, eg_dir / "living.rs")
+        eg91 = _ari55.audit_egg_hatching_and_baby_ids()
+        cases.append({
+            "name": "91. [Wave 75] Egg Arms Never Spawn On One Click & is_baby Uses can_be_a_baby_id",
+            "ok": bool(eg91["ok"] and not eg_bad["ok"] and len(eg_bad["issues"]) == 2),
+            "expected": "Real egg arms clean and a one-click hatch + a template-blind is_baby are both caught",
+            "detail": f"checked={eg91['checked']} issues={eg91['issues'][:3]} caught={eg_bad['issues'][:3]}",
+        })
+
+        # Case 92: Wave 75 Artifacts Mimic 1:1 (no vanilla goals, playerTouch + projectile guard)
+        mc_dir = Path(td) / "mimic_scan"
+        mc_dir.mkdir(parents=True, exist_ok=True)
+        (mc_dir / "citadel.rs").write_text(
+            '    if m.kind.id == "artifacts:mimic" {\n'
+            "        g.add(2, MeleeAttack::new(1.3, true));\n"
+            "        return;\n"
+            "    }\n",
+            encoding="utf-8",
+        )
+        (mc_dir / "mobs.rs").write_text("fn hurt() {}\n", encoding="utf-8")
+        mc_bad = _ari55.audit_artifacts_mimic_1to1(mc_dir / "citadel.rs", mc_dir / "mobs.rs")
+        mc92 = _ari55.audit_artifacts_mimic_1to1()
+        cases.append({
+            "name": "92. [Wave 75] Artifacts Mimic 1:1 (No Vanilla Goals, playerTouch 5.0 & Projectile Guard)",
+            "ok": bool(mc92["ok"] and not mc_bad["ok"] and len(mc_bad["issues"]) >= 3),
+            "expected": "Real Mimic wiring clean and a stray MeleeAttack + missing touch/projectile guard all caught",
+            "detail": f"checked={mc92['checked']} issues={mc92['issues'][:3]} caught={mc_bad['issues'][:3]}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),

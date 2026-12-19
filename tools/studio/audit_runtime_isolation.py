@@ -2779,6 +2779,202 @@ def audit_animation_phase_regressions(root: Path | None = None) -> dict[str, Any
     return {"ok": not issues, "checked": len(files), "issues": issues}
 
 
+IAF_MODELS_RS = ROOT / "crates/horizon-client/src/mobs/citadel/iceandfire_models.rs"
+
+_BONE_REF_PATTERNS = (
+    re.compile(r'p\.get\("([^"]+)"\)'),
+    re.compile(r'p\.visible\("([^"]+)"'),
+    re.compile(r'(?:walk|swing|flap|bob)\(\s*p,\s*"([^"]+)"'),
+    re.compile(
+        r'progress_(?:rotation|position)(?:_interp)?_prev\(\s*p,\s*"([^"]+)"'
+    ),
+)
+_BONE_LIST_PATTERNS = (
+    re.compile(r"face_target\(.*?&\[([^\]]*)\]", re.S),
+    re.compile(r"hide_untacked\(m, p, &\[([^\]]*)\]"),
+    re.compile(r"chain_(?:flap|swing|wave)\(\s*p,\s*&\[([^\]]*)\]", re.S),
+)
+
+
+def _iaf_spec_names(src: str) -> dict[str, set[str]]:
+    specs: dict[str, set[str]] = {}
+    for name, body in re.findall(
+        r"static (\w+_SPEC): &\[IafPartSpec\] = &\[(.*?)\n\];", src, re.S
+    ):
+        specs[name] = set(re.findall(r'name: "([^"]+)"', body))
+    return specs
+
+
+def _iaf_model_spec_map(src: str) -> dict[str, set[str]]:
+    specs = _iaf_spec_names(src)
+    out: dict[str, set[str]] = {}
+    for mob, spec in re.findall(
+        r'map\.insert\("([^"]+)", Arc::new\(build_iaf_root\((\w+),', src
+    ):
+        out[mob] = set(specs.get(spec, set()))
+    for mob in re.findall(
+        r'map\.insert\("([^"]+)", Arc::new\(build_hydra_model\(', src
+    ):
+        out[mob] = specs.get("HYDRA_SPEC", set()) | specs.get(
+            "HYDRA_MULTIPART_SPEC", set()
+        )
+    return out
+
+
+def _setup_anim_arms(src: str) -> list[tuple[list[str], str]]:
+    """Splits the `setup_anim` match into `(matched entity ids, arm source)` pairs."""
+    start = src.find("pub fn setup_anim(")
+    if start < 0:
+        return []
+    arms: list[tuple[list[str], str]] = []
+    cur_ids: list[str] | None = None
+    cur: list[str] = []
+    for line in src[start:].splitlines():
+        stripped = line.strip()
+        if line.startswith("        ") and not line.startswith("         "):
+            ids = re.findall(r'"(iceandfire:[^"]+)"', line)
+            if ids and stripped.endswith("=> {"):
+                if cur_ids is not None:
+                    arms.append((cur_ids, "\n".join(cur)))
+                cur_ids = ids
+                cur = [line]
+                continue
+            if stripped.startswith("_ =>"):
+                if cur_ids is not None:
+                    arms.append((cur_ids, "\n".join(cur)))
+                cur_ids = None
+                cur = []
+                continue
+        if cur_ids is not None:
+            if line.startswith("    }") and not line.startswith("        "):
+                arms.append((cur_ids, "\n".join(cur)))
+                cur_ids = None
+                cur = []
+            else:
+                cur.append(line)
+    if cur_ids is not None:
+        arms.append((cur_ids, "\n".join(cur)))
+    return arms
+
+
+def audit_bone_names_setup_anim(models_rs: Path | None = None) -> dict[str, Any]:
+    """Checks every bone named in an Ice and Fire `setup_anim` arm exists in that
+    mob's baked `*_SPEC` model tree (catches `WingL` on a dragon that has `armL1`)."""
+    path = models_rs or IAF_MODELS_RS
+    src = path.read_text(encoding="utf-8", errors="replace")
+    model_specs = _iaf_model_spec_map(src)
+    issues: list[str] = []
+    checked = 0
+    for ids, arm in _setup_anim_arms(src):
+        allowed: set[str] = set()
+        for entity in ids:
+            allowed |= model_specs.get(entity, set())
+        if not allowed:
+            continue
+        refs: set[str] = set()
+        for pattern in _BONE_REF_PATTERNS:
+            refs.update(pattern.findall(arm))
+        for pattern in _BONE_LIST_PATTERNS:
+            for listed in pattern.findall(arm):
+                refs.update(re.findall(r'"([^"]+)"', listed))
+        for bone in sorted(refs):
+            checked += 1
+            if bone not in allowed:
+                issues.append(f"{ids[0]}: bone {bone!r} is not in its model spec")
+    return {"ok": not issues, "checked": checked, "issues": issues}
+
+
+def audit_egg_hatching_and_baby_ids(
+    builtin_dir: Path | None = None, living_rs: Path | None = None
+) -> dict[str, Any]:
+    """1) No `try_interact_*_block` egg arm may spawn a mob on a single right-click
+    (eggs stack and incubate over ticks instead);
+    2) `Mob::is_baby` must ask `can_be_a_baby_id`, so a template species (parrot,
+    wolf, ...) with a negative age is still a baby."""
+    issues: list[str] = []
+    checked = 0
+    base = builtin_dir or (ROOT / "crates/horizon-client/src/game/modding")
+    for path in sorted(base.glob("builtin_*.rs")):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        in_block_fn = False
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            if re.match(r"^ {4}(?:pub\(crate\) )?fn try_interact_\w+_block\(", line):
+                in_block_fn = True
+            elif in_block_fn and line == "    }":
+                in_block_fn = False
+            elif in_block_fn and line.lstrip().startswith('"') and re.search(
+                r'"[a-z0-9_]+:[a-z0-9_/]*egg[a-z0-9_/]*"', line
+            ):
+                indent = len(line) - len(line.lstrip())
+                j = i + 1
+                body = [line]
+                while j < len(lines):
+                    nxt = lines[j]
+                    stripped = nxt.lstrip()
+                    cur_indent = len(nxt) - len(stripped)
+                    if cur_indent < indent or (
+                        cur_indent == indent
+                        and (stripped.startswith('"') or stripped.startswith("_ =>"))
+                    ):
+                        break
+                    body.append(nxt)
+                    j += 1
+                arm = "\n".join(body)
+                checked += 1
+                if re.search(r"spawn_(?:mob|iaf_entity)\(", arm):
+                    issues.append(
+                        f"{path.name}:{i + 1}: egg arm spawns a mob on one right-click"
+                    )
+                i = j
+                continue
+            i += 1
+    living = (living_rs or (ROOT / "crates/horizon-client/src/mobs/living.rs")).read_text(
+        encoding="utf-8", errors="replace"
+    )
+    checked += 1
+    body = re.search(r"pub fn is_baby\(&self\) -> bool \{(.*?)\n    \}", living, re.S)
+    if not body or "can_be_a_baby_id" not in body.group(1):
+        issues.append("living.rs: Mob::is_baby does not use can_be_a_baby_id")
+    return {"ok": not issues, "checked": checked, "issues": issues}
+
+
+def audit_artifacts_mimic_1to1(
+    citadel_rs: Path | None = None, mobs_rs: Path | None = None
+) -> dict[str, Any]:
+    """Artifacts `MimicEntity`: its movement is the slime-style hop controller, so no
+    vanilla melee/stroll/panic/look goals, and it needs playerTouch damage plus the
+    closed-lid projectile guard."""
+    cit = (citadel_rs or (ROOT / "crates/horizon-client/src/mobs/citadel.rs")).read_text(
+        encoding="utf-8", errors="replace"
+    )
+    mob = (mobs_rs or (ROOT / "crates/horizon-client/src/mobs.rs")).read_text(
+        encoding="utf-8", errors="replace"
+    )
+    issues: list[str] = []
+    checked = 0
+    blocks = re.findall(
+        r'if m\.kind\.id == "artifacts:mimic" \{(.*?)\n    \}', cit, re.S
+    )
+    if not blocks:
+        issues.append("citadel.rs: no artifacts:mimic block found")
+    for block in blocks:
+        checked += 1
+        for banned in ("MeleeAttack", "Stroll", "RandomLookAround", "Panic::new"):
+            if banned in block:
+                issues.append(f"citadel.rs: mimic block still uses vanilla {banned}")
+        # The mimic's own goals (Attack/Panic/FaceRandom/Hop) are hand-driven in ai_step;
+        # the vanilla FloatGoal is the only regular goal Java keeps.
+    checked += 1
+    if "MobEvent::AttackPlayer(5.0" not in cit:
+        issues.append("citadel.rs: mimic playerTouch 5.0 contact damage is missing")
+    checked += 1
+    if "is_projectile()" not in mob or "bypasses_armor()" not in mob:
+        issues.append("mobs.rs: mimic closed-lid projectile guard is missing")
+    return {"ok": not issues, "checked": checked, "issues": issues}
+
+
 def main() -> None:
     ti = audit_template_isolation()
     print(f"template_isolation: ok={ti['ok']} checked={ti['checked']} issues={ti['issues']}")
@@ -2893,6 +3089,12 @@ def main() -> None:
     print(f"grassier_grass_1to1[grassiergrass]: ok={gg66['ok']} checked={gg66['checked']} issues={gg66['issues'][:3]}")
     pp75 = audit_animation_phase_regressions()
     print(f"animation_phase_regressions: ok={pp75['ok']} checked={pp75['checked']} issues={pp75['issues'][:3]}")
+    bn75 = audit_bone_names_setup_anim()
+    print(f"bone_names_setup_anim: ok={bn75['ok']} checked={bn75['checked']} issues={bn75['issues'][:3]}")
+    eg75 = audit_egg_hatching_and_baby_ids()
+    print(f"egg_hatching_baby_ids: ok={eg75['ok']} checked={eg75['checked']} issues={eg75['issues'][:3]}")
+    mm75 = audit_artifacts_mimic_1to1()
+    print(f"artifacts_mimic_1to1: ok={mm75['ok']} checked={mm75['checked']} issues={mm75['issues'][:3]}")
 
 
 _VANILLA_CAN_OCCLUDE_CACHE: dict[str, bool] | None = None

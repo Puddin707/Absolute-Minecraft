@@ -3296,7 +3296,7 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
                 walk(p, &format!("LegR{i}"), 0.65, 0.6, !inv, 0.0, 0.0, walk_pos, walk_sp);
             }
             if a > 0.0 {
-                p.get("Head")[3] += rad(a * 28.0);
+                p.get("HeadBase")[3] += rad(a * 28.0);
             }
         }
         "iceandfire:dread_horse" => {
@@ -3362,8 +3362,8 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             let fly_a = 0.15 + (0.9 - 0.15) * fly_p;
             flap(p, "WingL", 0.55, fly_a, false, 0.0, 0.0, age, 1.0);
             flap(p, "WingR", 0.55, fly_a, true, 0.0, 0.0, age, 1.0);
-            walk(p, "LegL", 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
-            walk(p, "LegR", 0.5, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "BackLegL1", 0.5, 0.65, false, 0.0, 0.0, walk_pos, walk_sp);
+            walk(p, "BackLegR1", 0.5, 0.65, true, 0.0, 0.0, walk_pos, walk_sp);
             if a > 0.0 {
                 p.get("Neck1")[3] += rad(a * 36.0);
                 p.get("Jaw")[3] += rad(a * 30.0);
@@ -3502,8 +3502,6 @@ pub fn setup_anim(m: &Mob, s: &State, p: &mut Poses) {
             }
         }
         "iceandfire:hydra_multipart" => {
-            swing(p, "Tail1", 0.22, 0.2, false, 0.0, 0.0, age, 0.6 + walk_sp);
-            swing(p, "Tail2", 0.22, 0.26, false, -0.6, 0.0, age, 0.6 + walk_sp);
             swing(p, "Neck1", 0.18, 0.18, false, 0.0, 0.0, age, 0.7 + a);
             if a > 0.0 {
                 p.get("LowerJaw1")[3] += rad(a * 42.0);
