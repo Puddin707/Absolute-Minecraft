@@ -4826,7 +4826,18 @@ def scan_mod_paths(
                         mf = hmod_dir / "assets" / ns / "models" / "item" / f"{hf.stem}.json"
                         if mf.is_file():
                             md, _ = _read_json_safe(mf)
-                            if isinstance(md, dict) and md.get("elements"):
+                            # A 3D egg is right when the Java mod's own item model is 3D
+                            # (e.g. Artifacts' mimic spawn egg is a chest model). Multi-project
+                            # repos keep assets below subfolders, so match the path suffix.
+                            java_3d = False
+                            if java_path:
+                                tail = f"assets/{ns}/models/item/{hf.stem}.json"
+                                for cand in java_path.rglob(f"{hf.stem}.json"):
+                                    if cand.as_posix().endswith(tail):
+                                        jd, _ = _read_json_safe(cand)
+                                        java_3d = isinstance(jd, dict) and bool(jd.get("elements"))
+                                        break
+                            if isinstance(md, dict) and md.get("elements") and not java_3d:
                                 bad_egg_models.append(f"{ns}:{hf.stem} (model 3D thay vì trứng 2D)")
         if bad_egg_models:
             checks.append(CheckItem(
