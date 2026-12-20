@@ -1669,3 +1669,81 @@ pub(in crate::game) fn handle_field_guide_ability_packet(
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::game::{
+        Audio, Game, Options, Progress, Screen, Settings, execution_role, load_resources,
+    };
+    use horizon_client::items::ItemStack;
+    use horizon_client::mobs::Mob;
+    use horizon_client::motion::PlayerMotion;
+    use horizon_core::geometry::Vec3;
+
+    fn game() -> Game<'static> {
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES")
+                .expect("set HORIZON_TEST_RESOURCES to prepared resources"),
+        );
+        let settings = Settings::default();
+        let loaded = load_resources(
+            horizon_assets::resource_source::ResourceRoot::directory(root.clone()),
+            Vec::new(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            execution_role::ExecutionRole::IntegratedServer,
+            &Progress::new(),
+            &mut |_, _| unreachable!(),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        options.execution_role = execution_role::ExecutionRole::IntegratedServer;
+        let res: &'static _ = Box::leak(Box::new(loaded.resources));
+        let mut game = Game::new(
+            res,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&horizon_assets::resource_source::ResourceSource::directory(
+                root.to_path_buf(),
+            )),
+            None,
+        )
+        .unwrap();
+        game.build_registries();
+        game.screen = Screen::Playing;
+        game.selected = 0;
+        game
+    }
+
+    /// Held lens, a mob in the crosshair: 20 ticks of scanning unlock its entry
+    /// (Java `FieldGuideScanner` with `lensScanDistance = 6.0` / discovery 24).
+    #[test]
+    #[ignore = "daily"]
+    fn a_held_lens_scans_the_mob_in_the_crosshair() {
+        let mut game = game();
+        game.player = Some(
+            PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5))
+                .expect("player motion"),
+        );
+        game.inventory[0] = Some(ItemStack::new("fieldguide:lens", 1));
+        let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+        game.mobs.push(Mob::new(7, kind, Vec3::new(0.5, 64.0, 3.5), 0.0));
+        game.field_guide.unlocked_entries.clear();
+        for _ in 0..25 {
+            game.tick_field_guide();
+        }
+        assert!(
+            game.field_guide.unlocked_entries.contains("minecraft:cow"),
+            "unlocked={:?} target={:?} ticks={}",
+            game.field_guide.unlocked_entries,
+            game.field_guide.scanning_target,
+            game.field_guide.scan_ticks
+        );
+    }
+}
