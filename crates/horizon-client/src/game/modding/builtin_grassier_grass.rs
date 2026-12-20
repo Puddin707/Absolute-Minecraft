@@ -142,6 +142,12 @@ pub(crate) const DEFAULT_PLANT_BLACKLIST: &[&str] = &[
     "minecraft:sea_pickle",
 ];
 
+/// The sprites the renderer samples, packed by `assets/grassiergrass/atlases/blocks.json`
+/// (the Java mod ships only `textures/block/`).
+const GRASS_TAPERED_SPRITE: &str = "grassiergrass:block/grass_tapered";
+const GRASS_SEGMENTED_SPRITE: &str = "grassiergrass:block/grass_bands";
+const GRASS_WIND_SPRITE: &str = "grassiergrass:block/wind_blade";
+
 pub(crate) const HIDDEN_GRASS_BLOCKS: &[&str] = &[
     "minecraft:short_grass",
     "minecraft:fern",
@@ -794,7 +800,7 @@ impl Game<'_> {
         self.gui
             .atlas
             .sprites
-            .contains_key("grassiergrass:entity/grass_tapered")
+            .contains_key(GRASS_TAPERED_SPRITE)
             || self
                 .mods
                 .selected
@@ -995,8 +1001,8 @@ impl Game<'_> {
             return;
         }
         let sprite_key = match cfg.grass_style {
-            GrassStyle::Segmented => "grassiergrass:entity/grass_bands",
-            GrassStyle::Tapered => "grassiergrass:entity/grass_tapered",
+            GrassStyle::Segmented => GRASS_SEGMENTED_SPRITE,
+            GrassStyle::Tapered => GRASS_TAPERED_SPRITE,
         };
         let Some(sprite) = self.gui.atlas.sprites.get(sprite_key).copied() else {
             return;
@@ -1469,14 +1475,8 @@ impl Game<'_> {
             }
         }
 
-        // Emit drifting `GrassBladeParticle` billboard quads (`grassiergrass:entity/wind_blade`)
-        if let Some(p_spr) = self
-            .gui
-            .atlas
-            .sprites
-            .get("grassiergrass:entity/wind_blade")
-            .copied()
-        {
+        // Emit drifting `GrassBladeParticle` billboard quads.
+        if let Some(p_spr) = self.gui.atlas.sprites.get(GRASS_WIND_SPRITE).copied() {
             for p in &self.grassier_grass.particles {
                 let c = (glam::DVec3::new(p.x, p.y, p.z) - camera).as_vec3();
                 let life = p.age as f32 / p.max_age.max(1) as f32;
@@ -1531,7 +1531,7 @@ impl Game<'_> {
         let sub = parts.next().unwrap_or("config");
         match sub {
             "config" => {
-                self.grassier_grass.config_ui = Some(GrassConfigUi::default());
+                self.open_grassier_grass_config_ui();
                 true
             }
             "wind" => {
@@ -1668,9 +1668,21 @@ impl Game<'_> {
                 true
             }
             _ => {
-                self.grassier_grass.config_ui = Some(GrassConfigUi::default());
+                self.open_grassier_grass_config_ui();
                 true
             }
+        }
+    }
+
+    /// Opens the 3-tab config screen over the inventory, where it is drawn and
+    /// its clicks are routed (`/grassiergrass config`).
+    fn open_grassier_grass_config_ui(&mut self) {
+        self.grassier_grass.config_ui = Some(GrassConfigUi::default());
+        if !matches!(
+            self.screen,
+            crate::game::Screen::Inventory | crate::game::Screen::Creative
+        ) {
+            self.set_screen(crate::game::Screen::Inventory);
         }
     }
 
@@ -1871,5 +1883,30 @@ impl Game<'_> {
             return true;
         }
         cx >= px && cx <= px + pw && cy >= py && cy <= py + ph
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every sprite the renderer samples is packed by the mod's own atlas, so the
+    /// blades are not silently skipped when a lookup misses.
+    #[test]
+    fn sampled_sprites_are_in_the_mod_atlas() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../horizon-mods/grassiergrass");
+        let atlas: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(dir.join("assets/grassiergrass/atlases/blocks.json")).unwrap(),
+        )
+        .unwrap();
+        let packed: Vec<&str> = atlas["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["resource"].as_str())
+            .collect();
+        for sprite in [GRASS_TAPERED_SPRITE, GRASS_SEGMENTED_SPRITE, GRASS_WIND_SPRITE] {
+            assert!(packed.contains(&sprite), "atlas does not pack {sprite}");
+        }
     }
 }

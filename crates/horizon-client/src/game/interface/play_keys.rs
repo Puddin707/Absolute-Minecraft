@@ -59,6 +59,8 @@ impl Game<'_> {
                     self.pad_clear_focus();
                     self.mod_browser_closed();
                     self.carried = None;
+                    // The 3-tab mod config screens draw over the inventory.
+                    self.grassier_grass.config_ui = None;
                     self.set_screen(Screen::Playing);
                     self.capture(true);
                 }

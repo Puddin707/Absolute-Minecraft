@@ -5289,6 +5289,8 @@ impl Game<'_> {
         self.close_station();
         self.mount_closed();
         self.recipe_ui.reset_screen();
+        // The 3-tab mod config screens draw over the inventory.
+        self.grassier_grass.config_ui = None;
         if self.remote.is_some() {
             return self.remote_close_container();
         }

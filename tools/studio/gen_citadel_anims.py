@@ -1214,6 +1214,9 @@ def generate_cached(ns: str) -> tuple[str | None, int, int]:
 
 
 if __name__ == "__main__":
+    # `alexsmobs_anims.rs` carries hand-written 1:1 blocks (the laviathan model,
+    # the hurt-shake lines) that this generator does not reproduce: diff before
+    # writing over it.
     for ns in sys.argv[1:] or ["alexscaves", "alexsmobs"]:
         text, n_mobs, n_calls = generate(ns)
         if text is None:

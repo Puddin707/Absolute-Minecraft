@@ -7730,6 +7730,9 @@ fn diagnose_all_mods_runtime() {
         "iceandfire:gui/sprites/iaf/bestiary",
         "iceandfire:gui/sprites/iaf/dragonforge_fire",
         "iceandfire:gui/sprites/iaf/lectern",
+        "grassiergrass:block/grass_tapered",
+        "grassiergrass:block/grass_bands",
+        "grassiergrass:block/wind_blade",
     ] {
         eprintln!("  atlas.sprites.contains({key:?}) = {}", atlas.sprites.contains_key(key));
     }
