@@ -2507,7 +2507,11 @@ impl Game<'_> {
             worn_boots::leather_boots(&self.armor) || self.artifacts_can_walk_on_powder_snow();
         let freeze_immune = self.wears_freeze_immune();
         let burn_immune = self.wears_burn_from_stepping_immunity()
-            || (self.artifacts.config.items.strider_shoes_cancel_hot_floor_damage
+            || (self
+                .artifacts
+                .config
+                .items
+                .strider_shoes_cancel_hot_floor_damage
                 && self.has_curio("artifacts:strider_shoes"));
         let nudge = self.closest_space_nudge();
         let fast_lava = self.dimension_type().fast_lava;
@@ -5843,9 +5847,7 @@ impl Game<'_> {
                 .map(|entry| {
                     (
                         entry.pos,
-                        self.world
-                            .block(entry.pos[0], entry.pos[1], entry.pos[2])
-                            .0,
+                        self.world.block(entry.pos[0], entry.pos[1], entry.pos[2]).0,
                     )
                 })
                 .filter(|(_, state)| {
@@ -5853,9 +5855,11 @@ impl Game<'_> {
                 })
                 .collect();
             if !waystone_blocks.is_empty() {
-                self.res
-                    .block_entity_render()
-                    .render_mod_blocks(&scene, waystone_blocks.iter(), &mut out);
+                self.res.block_entity_render().render_mod_blocks(
+                    &scene,
+                    waystone_blocks.iter(),
+                    &mut out,
+                );
             }
             self.lit_block_entity(block_entities..out.len());
             self.mark_stage(out.len(), "DESTROY");
@@ -6009,7 +6013,7 @@ impl Game<'_> {
                 }
             }
         }
-        self.emit_grassier_grass_geometry(camera, &mut out);
+        self.emit_grassier_grass_geometry(camera, alpha, &mut out);
         self.emit_vista_geometry(camera, &mut out);
         self.emit_iaf_geometry(camera, &mut out);
         laps.lap("eg_cracks");
@@ -8069,6 +8073,9 @@ impl Game<'_> {
     /// Render the frame, then its two moments after that: `render_frame_post` whatever
     /// became of it, `flip_frame` once it was presented.
     fn render_and_flip(&mut self, elapsed: Duration) -> Result<bool> {
+        // `GrassShaderUniforms.write` advances its animation from the frame's elapsed
+        // time, before the frame's grass geometry reads it.
+        self.advance_grassier_grass_render_animation(elapsed.as_secs_f32() * 20.0);
         let rendered = match self.render() {
             // The callback can fire during this frame; rebuild on
             // the next redraw rather than exiting on its error.
@@ -8309,6 +8316,9 @@ impl Game<'_> {
             ),
         };
         pr.lap("pr_camera");
+        // `GrassRenderPass.prepare`: the trail and wind particles update with the frame's
+        // interpolated entities, after the camera and before the grass geometry.
+        self.prepare_grassier_grass_frame(camera, alpha as f32);
         self.audio
             .set_listener([camera.x, camera.y, camera.z], view_yaw, view_pitch);
         pr.lap("pr_listener");

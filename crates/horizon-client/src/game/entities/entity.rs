@@ -94,6 +94,14 @@ pub(super) trait Entity: EntityRules {
     /// (clamped to -90..90), then `setOldRot`.
     fn set_rotation(&mut self, rotation: [f32; 2]);
     fn bounds(&self) -> Aabb;
+    /// `Entity.getBbWidth`: the width of the entity's dimensions, which for a
+    /// turned box (a painting facing east) is not its box's x size.
+    fn bb_width(&self) -> f32 {
+        let bounds = self.bounds();
+        let min = bounds.min_position();
+        let max = bounds.max_position();
+        ((max.x - min.x).max(max.z - min.z)) as f32
+    }
     /// What a selector finds this entity as (`@e`), or `None` for one it cannot
     /// name yet. Required, so a new kind states which.
     fn selector_target(&self) -> Option<Target>;

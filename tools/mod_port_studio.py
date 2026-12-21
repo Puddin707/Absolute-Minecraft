@@ -701,6 +701,8 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
             "mixins": [],
             "class_count": 0,
             "class_groups": {},
+            "java_class_names": [],
+            "unported_java": [],
             "mob_effects": {},
             "blocks": {},
             "items": {},
@@ -992,6 +994,8 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
             extra_behaviors: dict[str, dict[str, Any]] = {}
             for cf in mod_classes:
                 name = cf.stem
+                if "$" not in name:
+                    blueprint["java_class_names"].append(name)
                 grp = _classify_java_path(cf)
                 groups[grp] = groups.get(grp, 0) + 1
                 if "$" not in name:
@@ -1041,6 +1045,9 @@ def extract_java_blueprint(java_root: Path, namespaces: list[str], javap_bin: st
                 blueprint["source_mode"] = "source"
                 blueprint["class_count"] = len(java_files)
                 for jf in java_files:
+                    match = re.search(r"\b(?:class|interface|enum|record)\s+([A-Za-z0-9_$]+)", jf.read_text("utf-8", errors="replace"))
+                    if match:
+                        blueprint["java_class_names"].append(match.group(1))
                     grp = _classify_java_path(jf)
                     groups[grp] = groups.get(grp, 0) + 1
                 blueprint["class_groups"] = groups
@@ -2948,6 +2955,21 @@ def scan_mod_paths(
             all_rust_text += "\n" + rp.read_text("utf-8", errors="replace")
         all_rust_lower_5 = all_rust_text.lower()
 
+        java_classes = sorted(set(blueprint.get("java_class_names") or [])) if blueprint else []
+        if java_classes:
+            class_mentions = [name for name in java_classes if name.lower() in all_rust_lower_5]
+            unmapped_classes = [name for name in java_classes if name not in class_mentions]
+            checks.append(CheckItem(
+                id="java:class_surface",
+                category="unported",
+                status="info",
+                title=f"Java class surface: {len(class_mentions)}/{len(java_classes)} tên lớp có dấu vết Rust",
+                java_val=f"{len(java_classes)} lớp Java top-level",
+                rust_val=f"{len(class_mentions)} có tên class được nối; {len(unmapped_classes)} cần đối chiếu",
+                detail="Chưa nối theo tên (có thể đã port bằng tên Rust khác): " + ", ".join(unmapped_classes[:30]),
+                suggestion="Tạo contract trong `tools/studio/runtime_port_contracts.json` cho mỗi class runtime quan trọng; contract mới sẽ làm scan báo WARN khi marker Rust bị thiếu.",
+            ))
+
         j_reg_ents = sorted(e for e in (blueprint.get("registered_entities") or []) if not e.endswith("_part"))
         if j_reg_ents:
             non_mob_suffixes = ("_projectile", "_spit", "_arrow", "_orb", "_star", "_spark", "_glaive", "_beam", "_shot", "_minion", "_bolt", "_egg", "_hook", "_web", "_lava", "_ball")
@@ -2991,6 +3013,31 @@ def scan_mod_paths(
                 title=f"Mixin `{short}` ({mx['side']})",
                 java_val=f"{mx['package']}.{mname}",
                 rust_val="✅ Đã có chú thích/code trong Rust" if mentioned else "⬜ Chưa thấy tên Mixin trong comment Rust (cần đối chiếu thủ công nếu có logic riêng)",
+            ))
+
+        # 5f2. Unported Java class/method ledger: every non-anonymous class and public
+        # method in the Java reference should have a Rust/asset counterpart; report gaps
+        # as WARN checks so a scan can surface partial ports instead of showing 100%.
+        unported = blueprint.get("unported_java") or []
+        for u in unported:
+            checks.append(CheckItem(
+                id=f"unported:{u['kind']}:{u['name']}",
+                category="unported",
+                status="warn",
+                title=f"Chưa port Java {u['kind']} `{u['name']}`",
+                java_val=u.get("java_ref", ""),
+                rust_val="⬜ Chưa thấy đối chiếu trong Rust",
+                suggestion=u.get("suggestion", ""),
+            ))
+        if unported:
+            checks.append(CheckItem(
+                id="unported:summary",
+                category="unported",
+                status="warn",
+                title=f"Còn {len(unported)} thành phần Java chưa port",
+                java_val=f"{blueprint.get('class_count', 0)} lớp Java",
+                rust_val="; ".join(f"{x['name']}" for x in unported[:12]),
+                detail="Dùng brief `unported_java` để port tiếp.",
             ))
 
     # ------------------------------------------------------------------
@@ -6588,6 +6635,7 @@ def scan_mod_paths(
                 "jei_structures",
                 "jei_biome",
                 "uei",
+                "grassiergrass",
             ):
                 try:
                     import audit_runtime_isolation as _ari2
@@ -7202,14 +7250,36 @@ def scan_mod_paths(
                                 id="parity:grassier_grass_1to1",
                                 category="logic",
                                 status="fail" if gg66_iss else "pass",
-                                title=(f"[1:1 Java] Grassier Grass WGSL shaders, Bézier blades, TrailField, WindParticles, Config & vi_vn ({gg66.get('checked', 0)}/{gg66.get('checked', 0)}) chuẩn Java"
+                                title=(f"[Parity scope] Grassier Grass: {gg66.get('checked', 0)} mapped checks passed; {len(gg66.get('known_gaps', []))} declared Java gaps are reported separately"
                                        if not gg66_iss else
                                        f"[1:1 Java] Grassier Grass lệch {len(gg66_iss)} mục so với Java 1.4.5+mc26.3!"),
-                                java_val="Khớp 1:1 grass_blades/grass_plant WGSL (giữ HDR), GrassConfig defaults, GrassTrailField, GrassWindParticles, FlowerDensity, /grassiergrass",
-                                rust_val="Khớp 100%" if not gg66_iss else f"Lỗi {len(gg66_iss)} mục",
+                                java_val="Mapped contracts: geometry, config, flower density, trail and particle behavior; known gaps are separate WARNs",
+                                rust_val=("Mapped checks pass; not a claim of full mod parity" if not gg66_iss else f"Lỗi {len(gg66_iss)} mục"),
                                 detail="; ".join(gg66_iss[:10]),
                                 suggestion="Đối chiếu `.local/grassier-grass-java/extracted` (shaders/core & bytecode).",
                             ))
+                            for gap in gg66.get("known_gaps", []):
+                                gap_id, _, gap_description = gap.partition(": ")
+                                checks.append(CheckItem(
+                                    id=f"parity:grassier_grass_gap:{gap_id}",
+                                    category="unported",
+                                    status="warn",
+                                    title=f"Grassier Grass known gap: {gap_id}",
+                                    java_val="Java runtime feature not yet ported",
+                                    rust_val=gap_description,
+                                    suggestion="Port or close this gap with an equivalent live Horizon path; keep it WARN until independently verified.",
+                                ))
+                            if gg66.get("unmapped_runtime_classes"):
+                                checks.append(CheckItem(
+                                    id="parity:grassier_grass_unmapped_java_classes",
+                                    category="unported",
+                                    status="warn",
+                                    title=f"{len(gg66['unmapped_runtime_classes'])} lớp runtime Java chưa được audit contract",
+                                    java_val="Lớp trong package render/Sodium/Iris/mixin của Java mod",
+                                    rust_val=", ".join(Path(x).stem for x in gg66["unmapped_runtime_classes"][:20]),
+                                    detail="Tên lớp không tự chứng minh thiếu port; thêm contract để Mod Port Studio kiểm tra hành vi tương ứng.",
+                                    suggestion="Thêm mapping class và các marker `all`/`none` vào `tools/studio/runtime_port_contracts.json`.",
+                                ))
                     if hasattr(_ari2, "audit_vista_and_advanced_player_1to1"):
                         vp67 = _ari2.audit_vista_and_advanced_player_1to1(ns)
                         vp67_iss = vp67.get("issues") or []
@@ -7403,23 +7473,40 @@ def scan_mod_paths(
     else:
         coverage_pct = 100.0
 
-    # 2. Quality % of already-ported parts (excludes aggregate *_coverage rows so missing volume isn't double-counted)
+    # 2. Quality % of already-ported parts: a WARN is not a FAIL, but an unported
+    # feature/known gap is also not a PASS. Exclude aggregate *_coverage rows and
+    # pillar summaries, then count WARN parity/unported checks as half credit so a
+    # 100%-covered mod with known gaps cannot be presented as 100% complete.
     quality_checks = [
         c for c in checks
-        if c.status in ("pass", "fail")
+        if c.status in ("pass", "fail", "warn")
         and not c.id.endswith("_coverage")
         and not c.id.endswith(":coverage")
         and not c.id.startswith("pillar:")
     ]
     q_pass = sum(1 for c in quality_checks if c.status == "pass")
     q_fail = sum(1 for c in quality_checks if c.status == "fail")
-    if q_pass + q_fail > 0:
-        quality_pct = round(100.0 * q_pass / (q_pass + q_fail), 1)
+    q_warn = sum(
+        1 for c in quality_checks
+        if c.status == "warn"
+        and (
+            c.id.startswith("parity:")
+            or c.category == "unported"
+            or c.id.startswith("unported:")
+        )
+    )
+    q_total = q_pass + q_fail + q_warn
+    if q_total > 0:
+        quality_pct = round(100.0 * (q_pass + 0.5 * q_warn) / q_total, 1)
     else:
         quality_pct = 100.0 if coverage_pct > 0.0 else 0.0
 
     # 3. Overall Completion % = Coverage % × Quality % (prevents 10%-ported mods from showing 94%!)
     score_pct = round((coverage_pct * quality_pct) / 100.0, 1) if coverage_pillars else quality_pct
+    has_known_gaps = any(
+        c.id.startswith("parity:") and c.status == "warn"
+        for c in checks
+    ) or any(c.category == "unported" and c.status == "warn" for c in checks)
 
     # Vietnamese localization coverage (informational)
     vi_have, vi_total = 0, 0
@@ -7434,6 +7521,20 @@ def scan_mod_paths(
                 if isinstance(vi_d, dict):
                     vi_have += sum(1 for k in en_d if k in vi_d)
     bp_pil = (blueprint.get("pillars") or {}) if blueprint else {}
+    class_surface = sorted(set(blueprint.get("java_class_names") or [])) if blueprint else []
+    rust_surface = "\n".join(p.read_text("utf-8", errors="replace") for p in rust_paths if p.is_file())
+    class_surface_matched = [name for name in class_surface if name.lower() in rust_surface.lower()]
+    known_gap_count = 0
+    try:
+        contract_registry = json.loads((REPO_ROOT / "tools/studio/runtime_port_contracts.json").read_text("utf-8"))
+        for ns in namespaces:
+            contract_mod = (contract_registry.get("mods") or {}).get(ns, {})
+            known_gap_count += sum(
+                1 for contract in contract_mod.get("contracts", [])
+                if contract.get("audit_mode") == "known_gap"
+            )
+    except (OSError, json.JSONDecodeError, AttributeError):
+        known_gap_count = 0
 
     return {
         "mod": mod,
@@ -7446,6 +7547,8 @@ def scan_mod_paths(
         "score_pct": score_pct,
         "coverage_pct": coverage_pct,
         "quality_pct": quality_pct,
+        "parity_complete": not has_known_gaps and counts["fail"] == 0 and counts["warn"] == 0,
+        "known_gap_count": known_gap_count,
         "coverage_breakdown": coverage_pillars,
         "pillars": pillar_rows,
         "mob_profiles": bp_pil.get("mob_profiles") or {},
@@ -7458,6 +7561,12 @@ def scan_mod_paths(
         "vi_vn": {"have": vi_have, "total": vi_total, "pct": round(100.0 * vi_have / vi_total, 1) if vi_total else 0.0},
         "class_count": blueprint["class_count"] if blueprint else 0,
         "class_groups": blueprint["class_groups"] if blueprint else {},
+        "java_class_surface": {
+            "total": len(class_surface),
+            "name_matched": len(class_surface_matched),
+            "review": [name for name in class_surface if name not in class_surface_matched],
+            "note": "A class name match is heuristic only; add runtime_port_contracts.json mappings for behavior parity.",
+        },
         "mixin_count": len(blueprint["mixins"]) if blueprint else 0,
         "behavior_total": behavior_total,
         "behavior_matched": behavior_matched,
@@ -9799,6 +9908,101 @@ public class EntitySuperRex extends TamableAnimal implements Saddleable {
             "detail": f"checked={p3b96['checked']} issues={p3b96['issues'][:3]} caught={p3_bad['issues'][:2]}",
         })
 
+        # Case 97: Wave 76 unported Java class/method ledger + runtime contract scanner
+        with tempfile.TemporaryDirectory(prefix="horizon_mps_contracts_") as td97:
+            root97 = Path(td97)
+            studio97 = root97 / "tools/studio"
+            studio97.mkdir(parents=True)
+            (studio97 / "runtime_port_contracts.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "mods": {
+                        "demo": {
+                            "java_root": "java_ref",
+                            "runtime_packages": ["demo/runtime"],
+                            "contracts": [
+                                {
+                                    "id": "model_hide",
+                                    "java_classes": ["demo/runtime/Hidden.class"],
+                                    "rust_files": ["rust/demo.rs"],
+                                    "all": ["fn hides_block", "refresh_visibility()"],
+                                },
+                                {
+                                    "id": "live_setting",
+                                    "java_classes": ["demo/runtime/IrisHooks.class"],
+                                    "rust_files": ["rust/demo.rs"],
+                                    "all": ["shadow_mode"],
+                                    "live_function": {"name": "emit_geometry", "marker": "shadow_mode"},
+                                },
+                                {
+                                    "id": "known_gap",
+                                    "java_classes": ["demo/runtime/IrisHooks.class"],
+                                    "rust_files": ["rust/demo.rs"],
+                                    "all": ["never_marker"],
+                                    "audit_mode": "known_gap",
+                                },
+                            ],
+                        }
+                    },
+                }),
+                encoding="utf-8",
+            )
+            (root97 / "java_ref/demo/runtime").mkdir(parents=True)
+            (root97 / "java_ref/demo/runtime/Hidden.class").write_bytes(b"")
+            (root97 / "java_ref/demo/runtime/IrisHooks.class").write_bytes(b"")
+            (root97 / "java_ref/demo/runtime/NewRenderPass.class").write_bytes(b"")
+            (root97 / "rust").mkdir()
+            (root97 / "rust/demo.rs").write_text(
+                "fn hides_block() {}\nfn refresh_visibility() {}\nconst shadow_mode: bool = true;\nfn emit_geometry() { let _ = shadow_mode; }\n",
+                encoding="utf-8",
+            )
+            old_root97 = _ari55.ROOT
+            try:
+                _ari55.ROOT = root97
+                c97_ok = _ari55.audit_runtime_port_contracts("demo")
+                (root97 / "rust/demo.rs").write_text(
+                    "fn hides_block() {}\nfn refresh_visibility() {}\nconst shadow_mode: bool = true;\nfn emit_geometry() {}\n",
+                    encoding="utf-8",
+                )
+                c97_bad = _ari55.audit_runtime_port_contracts("demo")
+            finally:
+                _ari55.ROOT = old_root97
+            c97_real = _ari55.audit_runtime_port_contracts("grassiergrass")
+            cases.append({
+                "name": "97. [Wave 76] Unported Java Class/Method Ledger & Runtime Parity Contracts",
+                "ok": bool(
+                    c97_ok["ok"]
+                    and not c97_bad["ok"]
+                    and any("shadow_mode" in i for i in c97_bad["issues"])
+                    and c97_ok["known_gaps"]
+                    and c97_real["ok"]
+                    and c97_real.get("known_gaps")
+                    and not c97_real.get("unmapped")
+                ),
+                "expected": "Contract passes when marker is live, catches UI-only setting, tracks known gaps, and leaves every real runtime class mapped",
+                "detail": f"real_contracts={c97_real['checked']} known_gaps={len(c97_real.get('known_gaps', []))} unmapped={len(c97_real.get('unmapped', []))} caught={c97_bad['issues'][:2]}",
+            })
+
+        # Case 98: quality must not report 100% when parity/unported warnings remain.
+        q98_checks = [
+            CheckItem(id="files:ok", category="files", status="pass", title="ok"),
+            CheckItem(id="files:ok2", category="files", status="pass", title="ok"),
+            CheckItem(id="parity:known_gap", category="logic", status="warn", title="known gap"),
+        ]
+        q98_pass = sum(1 for c in q98_checks if c.status == "pass" and not c.id.endswith("_coverage") and not c.id.startswith("pillar:"))
+        q98_warn = sum(
+            1 for c in q98_checks
+            if c.status == "warn" and (c.id.startswith("parity:") or c.category == "unported" or c.id.startswith("unported:"))
+        )
+        q98_quality = round(100.0 * (q98_pass + 0.5 * q98_warn) / (q98_pass + q98_warn), 1)
+        q98_complete = not any(c.id.startswith("parity:") and c.status == "warn" for c in q98_checks)
+        cases.append({
+            "name": "98. [Wave 77] Honest Completion Metric (known gaps cap Quality below 100%)",
+            "ok": bool(q98_quality == 83.3 and not q98_complete),
+            "expected": "2 pass + 1 parity warn -> quality 83.3%, parity_complete=false",
+            "detail": f"quality={q98_quality} parity_complete={q98_complete}",
+        })
+
     passed = sum(1 for c in cases if c["ok"])
     return {
         "ok": passed == len(cases),
@@ -9839,8 +10043,14 @@ def run_rust_preset(preset_id: str) -> dict[str, Any]:
 def build_ai_prompt(report: dict[str, Any]) -> str:
     fails = [c for c in report["checks"] if c["status"] == "fail"]
     warns = [c for c in report["checks"] if c["status"] == "warn"]
+    completion = (
+        "Parity đã audit sạch"
+        if report.get("parity_complete", False)
+        else f"CHƯA hoàn tất parity ({report.get('known_gap_count', len(warns))} gap/warn)"
+    )
     lines = [
-        f"Mod `{report['mod']['id']}` — Kết quả quét Mod Port Studio ({report['score_pct']}% pass, {len(fails)} lỗi Đỏ, {len(warns)} cảnh báo Vàng):",
+        f"Mod `{report['mod']['id']}` — Mod Port Studio: {report['score_pct']}% điểm tổng, {completion}, {len(fails)} lỗi Đỏ, {len(warns)} cảnh báo Vàng.",
+        "Lưu ý: coverage assets/feature 100% không tự chứng minh Java parity 100%.",
         "",
     ]
     if fails:
@@ -10141,9 +10351,10 @@ function renderSummary() {
   const covPct = (r.coverage_pct ?? 100);
   const qualPct = (r.quality_pct ?? r.score_pct);
   document.getElementById('kpiScore').textContent = r.score_pct + '%';
-  document.getElementById('kpiScore').style.color = (c.fail === 0 && r.score_pct >= 90) ? 'var(--pass)' : (r.score_pct >= 50 ? 'var(--warn)' : 'var(--fail)');
+  document.getElementById('kpiScore').style.color = (!r.parity_complete) ? 'var(--warn)' : (c.fail === 0 && r.score_pct >= 90 ? 'var(--pass)' : (r.score_pct >= 50 ? 'var(--warn)' : 'var(--fail)'));
   const engStr = (r.anim_engines && r.anim_engines.length) ? r.anim_engines.join('+') : 'standard';
-  document.getElementById('kpiTime').textContent = `Phủ ${covPct}% × Chuẩn ${qualPct}% • ${r.elapsed_sec}s • ${r.source_mode || 'none'} • ${engStr}`;
+  const parityLabel = r.parity_complete ? 'Parity audited' : `Parity incomplete · ${r.known_gap_count || c.warn} gap/warn`;
+  document.getElementById('kpiTime').textContent = `Phủ ${covPct}% × Chuẩn ${qualPct}% • ${parityLabel} • ${r.elapsed_sec}s • ${r.source_mode || 'none'} • ${engStr}`;
   document.getElementById('kpiFail').textContent = c.fail;
   document.getElementById('kpiWarn').textContent = c.warn;
   document.getElementById('kpiPass').textContent = c.pass;
@@ -10155,9 +10366,9 @@ function renderSummary() {
   const grpText = Object.entries(r.class_groups || {}).slice(0, 5).map(([k,v]) => `${k}:${v}`).join(' · ');
   document.getElementById('kpiGroups').textContent = grpText || 'Chỉ kiểm tra nội bộ Rust/JSON';
 
-  document.getElementById('barTitle').textContent = `${r.mod.display_name} (${r.mod.namespaces.join(', ')}) — ${c.fail === 0 ? '✅ SẠCH LỖI ĐỎ!' : '⚠️ Hoàn thiện ' + r.score_pct + '% · Còn ' + c.fail + ' lỗi Đỏ'}`;
+  document.getElementById('barTitle').textContent = `${r.mod.display_name} (${r.mod.namespaces.join(', ')}) — ${r.parity_complete ? '✅ PARITY AUDITED!' : '⚠️ Chưa hoàn tất parity · ' + (r.known_gap_count || c.warn) + ' gap/warn · còn ' + c.fail + ' lỗi Đỏ'}`;
   document.getElementById('barPct').textContent = `Phủ ${covPct}% · Chuẩn ${qualPct}% · ${c.pass} Pass · ${c.warn} Warn · ${c.fail} Fail`;
-  const fillColor = (c.fail === 0 && r.score_pct >= 90) ? 'var(--pass)' : (r.score_pct >= 50 ? 'var(--warn)' : 'var(--fail)');
+  const fillColor = (r.parity_complete && c.fail === 0 && r.score_pct >= 90) ? 'var(--pass)' : (r.score_pct >= 50 ? 'var(--warn)' : 'var(--fail)');
   const barPassEl = document.getElementById('barPass');
   barPassEl.style.background = fillColor;
   barPassEl.style.width = Math.max(0, Math.min(100, r.score_pct)) + '%';

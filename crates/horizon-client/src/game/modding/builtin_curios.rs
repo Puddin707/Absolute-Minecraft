@@ -812,6 +812,29 @@ impl Game<'_> {
         }
     }
 
+    fn grassier_grass_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
+        if !self.curios_screen_open() || !self.has_grassier_grass_mod() {
+            return None;
+        }
+        let img = self.container_image(batch);
+        if self.screen == Screen::Creative {
+            if self.creative_inventory_open() {
+                // Relics and Field Guide occupy +89 and +105 in the creative header.
+                Some([img.left as f32 + 127.0, img.top as f32 + 4.0, 14.0, 14.0])
+            } else {
+                let edge = if self.curios.open {
+                    (img.left as f32 - DRAWER_W + 2.0).max(2.0)
+                } else {
+                    img.left as f32
+                };
+                Some([(edge - 18.0).max(2.0), img.top as f32 + 40.0, 14.0, 14.0])
+            }
+        } else {
+            // The Relics button is at +108; this leaves its hit box clear.
+            Some([img.left as f32 + 88.0, img.top as f32 + 63.0, 14.0, 14.0])
+        }
+    }
+
     fn curios_drawer_layout(&self, batch: &HudBatch) -> Option<DrawerLayout> {
         if !self.curios.open || !self.curios_screen_open() {
             return None;
@@ -1050,6 +1073,41 @@ impl Game<'_> {
 
         // Always render Relics Research and Field Guide buttons in the inventory bar
         // even when the Curios drawer itself is closed!
+        if let Some(gbtn) = self.grassier_grass_button_rect(batch) {
+            let hovered = point_in_rect(self.cursor.0, self.cursor.1, gbtn);
+            let active = self.grassier_grass.config_ui.is_some();
+            let border = if active || hovered {
+                rgba(132, 206, 98, 255)
+            } else {
+                rgba(76, 126, 62, 255)
+            };
+            let bg = if active {
+                rgba(32, 70, 28, 245)
+            } else if hovered {
+                rgba(46, 78, 40, 235)
+            } else {
+                rgba(30, 44, 28, 220)
+            };
+            batch.fill(&self.gui.atlas, gbtn[0], gbtn[1], gbtn[2], gbtn[3], border);
+            batch.fill(
+                &self.gui.atlas,
+                gbtn[0] + 1.0,
+                gbtn[1] + 1.0,
+                gbtn[2] - 2.0,
+                gbtn[3] - 2.0,
+                bg,
+            );
+            batch.text(&self.gui.atlas, "G", gbtn[0] + 4.0, gbtn[1] + 3.0, u32::MAX, true);
+            if hovered {
+                let label = horizon_client::lang::get("grassiergrass.configuration.category.grassBlades");
+                self.draw_tooltip_lines(
+                    batch,
+                    &[(Text::literal(label), 0xFFAA_EE88)],
+                    self.cursor.0,
+                    self.cursor.1,
+                );
+            }
+        }
         if let Some(rbtn) = self.relic_research_button_rect(batch) {
             let hov_r = point_in_rect(self.cursor.0, self.cursor.1, rbtn);
             draw_mini_button(batch, &self.gui.atlas, rbtn, self.relics.ui.open_item.is_some(), hov_r);
@@ -1551,6 +1609,17 @@ impl Game<'_> {
             batch.width,
             batch.height,
         ) {
+            return true;
+        }
+        if let Some(gbtn) = self.grassier_grass_button_rect(batch)
+            && point_in_rect(self.cursor.0, self.cursor.1, gbtn)
+        {
+            if self.grassier_grass.config_ui.is_some() {
+                self.grassier_grass.config_ui = None;
+            } else {
+                self.open_grassier_grass_config_ui();
+            }
+            self.emit_sound("minecraft:ui.button.click", [0.0, 0.0, 0.0], 0.5, 1.0);
             return true;
         }
         if self.try_click_alexscaves_spelunkery_ui(batch) {

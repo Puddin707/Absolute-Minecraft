@@ -4020,6 +4020,96 @@ def audit_creative_tabs_and_books_1to1(ns: str) -> dict:
     return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
 
 
+def audit_runtime_port_contracts(ns: str) -> dict[str, Any]:
+    """Audit explicitly mapped Java runtime features against Rust code.
+
+    Contracts are data in `tools/studio/runtime_port_contracts.json`, so a new mod can add
+    Java class -> Rust-marker requirements without adding another scanner implementation.
+    Unmapped runtime classes are returned separately as review items (not silently counted
+    as passed and not treated as bugs until they have a contract).
+    """
+    path = ROOT / "tools/studio/runtime_port_contracts.json"
+    try:
+        registry = json.loads(path.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"ok": False, "checked": 1, "issues": [f"invalid runtime contract registry: {exc}"], "unmapped": []}
+    mod = (registry.get("mods") or {}).get(ns)
+    if not isinstance(mod, dict):
+        return {"ok": True, "checked": 0, "issues": [], "unmapped": []}
+    java_root = ROOT / str(mod.get("java_root", ""))
+    class_files = sorted(java_root.rglob("*.class")) if java_root.is_dir() else []
+    class_rel = {p.relative_to(java_root).as_posix() for p in class_files}
+    rust_text: dict[str, str] = {}
+    for rel in {f for c in mod.get("contracts", []) for f in c.get("rust_files", [])}:
+        p = ROOT / rel
+        rust_text[rel] = p.read_text("utf-8", errors="replace") if p.is_file() else ""
+    issues: list[str] = []
+    checked = 0
+    mapped_classes: set[str] = set()
+    known_gaps: list[str] = []
+    for contract in mod.get("contracts", []):
+        java_classes = contract.get("java_classes", [])
+        def _has_java(needle: str) -> bool:
+            return needle in class_rel or any(c.endswith(needle) for c in class_rel)
+        if not any(_has_java(c) for c in java_classes):
+            continue
+        mapped_classes.update(c for c in class_rel if any(c.endswith(j) or c == j for j in java_classes))
+        if contract.get("audit_mode") == "known_gap":
+            checked += 1
+            known_gaps.append(f"{contract.get('id')}: {contract.get('description', '')}")
+            continue
+        combined = "\n".join(rust_text.get(f, "") for f in contract.get("rust_files", []))
+        for needle in contract.get("all", []):
+            checked += 1
+            if needle not in combined:
+                issues.append(f"{contract.get('id')}: missing Rust marker `{needle}` ({contract.get('description', '')})")
+        for live in contract.get("live_all", []) + contract.get("live_function_list", []):
+            checked += 1
+            live_text = "\n".join(rust_text.get(f, "") for f in contract.get("rust_files", []))
+            if live not in live_text:
+                issues.append(f"{contract.get('id')}: live marker `{live}` missing")
+        live_fn = contract.get("live_function")
+        if isinstance(live_fn, dict):
+            checked += 1
+            fn_name = str(live_fn.get("name", ""))
+            marker = str(live_fn.get("marker", ""))
+            live_ok = False
+            for rel in contract.get("rust_files", []):
+                text = rust_text.get(rel, "")
+                start = text.find(f"fn {fn_name}")
+                if start < 0:
+                    continue
+                brace = text.find("{", start)
+                if brace < 0:
+                    continue
+                depth = 0
+                end = len(text)
+                for i in range(brace, len(text)):
+                    if text[i] == "{":
+                        depth += 1
+                    elif text[i] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            end = i + 1
+                            break
+                if marker in text[brace:end]:
+                    live_ok = True
+                    break
+            if not live_ok:
+                issues.append(f"{contract.get('id')}: `{marker}` is stored/rendered in UI but not consumed inside `{fn_name}`")
+        for needle in contract.get("none", []):
+            checked += 1
+            if needle in combined:
+                issues.append(f"{contract.get('id')}: stale/wrong Rust marker `{needle}` is still present")
+    runtime_classes = {
+        p for p in class_rel
+        if any(p.startswith(prefix.rstrip("/") + "/") for prefix in mod.get("runtime_packages", []))
+        and "$" not in p
+    }
+    unmapped = sorted(runtime_classes - mapped_classes)
+    return {"ok": not issues, "checked": checked, "issues": issues, "unmapped": unmapped, "known_gaps": known_gaps}
+
+
 def audit_grassier_grass_1to1(ns: str) -> dict[str, Any]:
     """Wave 66: Strict 1:1 parity audit for Grassier Grass (assets, HDR WGSL shaders,
     all 23 GrassConfig fields, Voronoi clump/hue/trail fields, wind particles, /grassiergrass
@@ -4110,6 +4200,11 @@ def audit_grassier_grass_1to1(ns: str) -> dict[str, Any]:
             "DEFAULT_HEIGHT_VARIATION: f32 = 1.35",
             "DEFAULT_BLADE_GRADIENT_CURVE: f32 = 1.9",
             "TRAIL_TEXTURE_SIZE: usize = 128",
+            "next_int_bound(33)",
+            "fn grass_column_offsets",
+            "fn grassier_trail_near_surface",
+            "fn grassier_grass_resources_reloaded",
+            "fn dynamic_wind_phase_sin",
         ):
             checked += 1
             if sym not in rt:
@@ -4126,7 +4221,16 @@ def audit_grassier_grass_1to1(ns: str) -> dict[str, Any]:
         if needle not in txt:
             issues.append(f"{label} missing hook `{needle}`")
 
-    return {"ok": len(issues) == 0, "checked": checked, "issues": issues}
+    contracts = audit_runtime_port_contracts(ns)
+    checked += contracts["checked"]
+    issues.extend(contracts["issues"])
+    return {
+        "ok": len(issues) == 0,
+        "checked": checked,
+        "issues": issues,
+        "unmapped_runtime_classes": contracts.get("unmapped", []),
+        "known_gaps": contracts.get("known_gaps", []),
+    }
 
 
 def audit_vista_and_advanced_player_1to1(ns: str) -> dict[str, Any]:

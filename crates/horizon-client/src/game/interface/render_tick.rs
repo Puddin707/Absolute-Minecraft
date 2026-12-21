@@ -224,7 +224,11 @@ impl Game<'_> {
             && let Some(pd) = self.potions.effects.get("alexsmobs:power_down")
         {
             fog.color = [0.0, 0.0, 0.0, fog.color[3]];
-            let fade = if pd.duration < 0 { 1.0 } else { (pd.duration as f32 / 20.0).clamp(0.0, 1.0) };
+            let fade = if pd.duration < 0 {
+                1.0
+            } else {
+                (pd.duration as f32 / 20.0).clamp(0.0, 1.0)
+            };
             let far = 8.0 + (1.0 - fade) * (fog.environmental_end - 8.0).max(0.0);
             fog.environmental_start = -8.0;
             fog.environmental_end = far;
@@ -315,7 +319,12 @@ impl Game<'_> {
         {
             fx.sugar_rush = 0.72;
         }
-        if self.potions.effects.get("alexscaves:darkness_incarnate").is_some() {
+        if self
+            .potions
+            .effects
+            .get("alexscaves:darkness_incarnate")
+            .is_some()
+        {
             fx.darkness_incarnate = 0.85;
         } else if let Some(p) = self.player.as_ref() {
             // Watcher / Forsaken proximity screen dread blur (`WatcherRenderer` / `ForsakenEntity`)
@@ -357,7 +366,10 @@ impl Game<'_> {
         if self.alexscaves.possessed_mob_id.is_some() {
             fx.darkness_incarnate = fx.darkness_incarnate.max(0.35);
         }
-        if matches!(self.book, Some(crate::game::books::BookScreen::AnimalDictionary(_))) {
+        if matches!(
+            self.book,
+            Some(crate::game::books::BookScreen::AnimalDictionary(_))
+        ) {
             fx.sepia = 0.42;
         }
         if self.field_guide.scan_ticks > 0 {
@@ -997,6 +1009,7 @@ impl Game<'_> {
     pub(super) fn tick_remote_particle_engine(&mut self) {
         if self.clock.runs_normally() {
             self.tick_particle_engine();
+            self.tick_grassier_blade_particles();
         }
     }
 

@@ -549,6 +549,7 @@ impl Game<'_> {
     /// Selection/F3+T and server-pack reloads share this point; initial startup does not
     /// (`client_setup` is the once-only moment after the initial load).
     pub(in crate::game) fn native_client_resources_reloaded(&mut self) {
+        self.grassier_grass_resources_reloaded();
         let phase = self.mod_phase.clone();
         let _reload = phase
             .reloading()

@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "mods": {
+    "grassiergrass": {
+      "java_root": ".local/grassier-grass-java/extracted",
+      "runtime_packages": ["com/leonardoinc22/shortgrass/client/render", "com/leonardoinc22/shortgrass/client/sodium", "com/leonardoinc22/shortgrass/mixin"],
+      "contracts": [
+        {
+          "id": "grass_conversion_scope",
+          "java_classes": ["client/render/HiddenGrass.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["CONVERTIBLE_GRASS_BLOCKS", "minecraft:short_grass", "minecraft:tall_grass"],
+          "none": ["HIDDEN_GRASS_BLOCKS"],
+          "description": "Java converts only short_grass and tall_grass to blades; ferns are plant models, not blade geometry."
+        },
+        {
+          "id": "flower_density_parity",
+          "java_classes": ["client/render/FlowerDensity.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["LegacyRandom::new", "flower_offset_is_clear", "flower_companion_petal_rgb", "FLOWER_MIN_SPACING * FLOWER_MIN_SPACING", "0.8 * dx.max(dz)"],
+          "none": ["(FLOWER_MIN_SPACING * 0.5).powi(2)"],
+          "description": "FlowerDensity must seed from packed BlockPos.asLong and apply Java min distance plus diagonal ratio checks."
+        },
+        {
+          "id": "grass_geometry_lod_and_width",
+          "java_classes": ["client/render/GrassGeometry.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["fn block_blade_count", "fn block_segment_count", "fn grass_column_offsets", "fn converted_grass_height_class", "fn blade_width_at"],
+          "description": "GrassGeometry block LOD density, segment count and width must be backed by the Rust geometry helpers."
+        },
+        {
+          "id": "grass_section_builder_emission",
+          "java_classes": ["client/render/GrassSectionBuilder.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["fn emit_grassier_grass_geometry", "let fx = 0.08 + blade_random.next_float()", "shade_snow_blend", "shaded_blade_rgb", "color_wave", "segmented_band_u", "block_entity_render::vertex_light"],
+          "description": "GrassSectionBuilder deterministic blade draws, snow blend, colour-wave shaping, segmented band lookup and packed vertex light must remain in the live emitter."
+        },
+        {
+          "id": "grass_clump_field",
+          "java_classes": ["client/render/GrassClumpField.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["fn blade_sparsity_random", "fn keep_blade", "fn clump_to_center_dir"],
+          "description": "GrassClumpField sparsity, height and clump direction helpers are covered by Rust runtime functions."
+        },
+        {
+          "id": "grass_hue_noise",
+          "java_classes": ["client/render/GrassHueNoise.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["fn shift_hue_rgb", "let hue_turns =", "HUE_TILE_BLOCKS"],
+          "description": "GrassHueNoise tile sampling and hue-turn formula are mapped to the active Rust blade emitter."
+        },
+        {
+          "id": "grass_trail_surface_and_blend",
+          "java_classes": ["client/render/GrassTrailField.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["fn grassier_trail_near_surface", "fn stamp", "fn trail_stamp_params", "fn prepare_grassier_grass_frame", "TRAIL_STAMP_STRENGTH", "if next < 0.004"],
+          "description": "Trail surface filtering, stamp blending and decay must stay connected to the entity interaction field, updated once per frame over interpolated alive entities as GrassTrailField.update does."
+        },
+        {
+          "id": "grass_wind_particles",
+          "java_classes": ["client/render/GrassWindParticles.class", "client/render/GrassBladeParticle.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["next_int_bound(33)", "WIND_PARTICLE_SPAWN_SPEED_DENOMINATOR", "wind_particle_glide_speed", "WIND_PARTICLE_GLIDE_VARIATION_MIN", "grassier_grass_block_tint", "fn blade_particle_quad_size", "WIND_PARTICLE_COLOR_MULTIPLIER", "fn tick_grassier_blade_particles"],
+          "description": "Wind spawn attempts, candidate coordinates, particle lifetime envelope and color multiplier map to Rust; spawned particles age in the client's particle tick and draw with the frame partial tick."
+        },
+        {
+          "id": "grass_shader_uniform_contract",
+          "java_classes": ["client/render/GrassShaderUniforms.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client-render/src/gfx/grass_blades.rs"],
+          "all": ["fn to_uniform", "fn advance_grassier_grass_render_animation", "wind_params2", "gradient_params", "entity_pushers[0]"],
+          "description": "GrassInfo uniform layout and values map to Rust even though Horizon's CPU emitter is the live path; wind scroll, flutter and plant wave advance from frame time as GrassShaderUniforms.write does."
+        },
+        {
+          "id": "plant_model_visibility_and_sway",
+          "java_classes": ["client/render/GrassComputeAnimator.class", "client/render/GrassSectionBuilder.class", "client/render/HiddenGrass.class", "client/render/HiddenModelScope.class", "fabric/HiddenBakedModelFabric.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client/src/game/native_hooks/block_render_visibility.rs", "crates/horizon-client-render/src/gfx/grass_blades.wgsl"],
+          "audit_mode": "known_gap",
+          "description": "Java suppresses selected source models and emits/animates converted, whitelisted and swaying plant models. Horizon keeps the source model visible and only CPU-emits a subset of grass/flower replacement geometry; no per-state replacement coverage exists."
+        },
+        {
+          "id": "section_mesh_cache_and_radius",
+          "java_classes": ["client/render/GrassSectionCache.class", "client/render/GrassRenderPass.class", "client/render/GrassSectionBuilder.class", "client/render/GrassSectionMesh.class", "client/render/GrassDrawDispatcher.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "audit_mode": "known_gap",
+          "description": "Java caches per-section meshes keyed by SectionPos: radiusSections=(renderRadius+15)/16, verticalSectionRadius=min(4, radiusSections), horizontal range dx^2+dz^2<=radiusSections^2, BUILD_BUDGET_PER_FRAME=4, REFRESH_TICKS=20 (100 for empty sections), REFRESH_MOVE_THRESHOLD_SQR=16, RANGE_SLOP_SECTIONS=2, nearest-first sort and eviction that closes meshes out of range. Horizon rebuilds CPU geometry per frame with an 18-block cap and blade budget instead."
+        },
+        {
+          "id": "grass_gpu_submission_and_render_types",
+          "java_classes": ["client/render/GrassDrawDispatcher.class", "client/render/GrassRenderType.class", "client/render/GlBufferAccess.class"],
+          "rust_files": ["crates/horizon-client-render/src/gfx/grass_blades.rs", "crates/horizon-client-render/src/gfx/grass_blades.wgsl", "crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "audit_mode": "known_gap",
+          "description": "Java submits baked grass and plant buffers through custom render types and optional compute animation. Horizon now has the pipeline core in horizon-client-render (validated WGSL, Java's 32-byte GRASS_FORMAT vertex layout, GrassInfo std140 uniform, translucent no-cull pipeline, indexed quad draw), but it is not yet fed by a section geometry builder nor drawn in the world pass; the running path still emits CPU vertices into the generic entity stream."
+        },
+        {
+          "id": "grass_config_screen_controls",
+          "java_classes": ["fabric/GrassierGrassConfigScreen.class", "fabric/GrassierGrassConfigScreen$IntSlider.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "all": ["render_radius_after_slider_step", "grassiergrass.configuration.value.blocks", "grassiergrass.configuration.value.degrees", "options.on", "bladeGradientCurve"],
+          "description": "The Horizon inventory config controls mirror Java slider steps/bounds, localized block/degrees values and toggles; optional Iris shadow setting remains a separate known gap."
+        },
+        {
+          "id": "grass_resource_reload",
+          "java_classes": ["client/render/GrassResourceReloadListener.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client/src/game/native_hooks/base.rs"],
+          "all": ["fn grassier_grass_resources_reloaded", "self.grassier_grass_resources_reloaded()", "self.grassier_grass.noise_tex = None", "self.grassier_grass.grainy_tex = None"],
+          "description": "GrassResourceReloadListener invalidates and reloads the height/hue texture snapshots after a successful client resource reload."
+        },
+        {
+          "id": "grass_chunk_lifecycle_mixins",
+          "java_classes": ["mixin/ClientChunkCacheMixin.class", "mixin/ClientLevelMixin.class", "mixin/LevelExtractorMixin.class", "mixin/LevelRendererMixin.class", "mixin/RenderPassValidationMixin.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client/src/game/modding/native_render_visibility.rs", "crates/horizon-client/src/game/native_hooks/block_render_visibility.rs"],
+          "audit_mode": "known_gap",
+          "description": "Horizon has a generic per-section geometry API with automatic mesh rebuild and unload lifetime, but Grassier is not registered through it; its active CPU entity-stream path has no equivalent section lifecycle, invalidation or pass integration. Java's mixins mark a section and the one below dirty on block changes, the section and y-1 on light/render-section changes, and validate the Grassier render pass."
+        },
+        {
+          "id": "sodium_config_integration",
+          "java_classes": ["client/sodium/GrassConfigEntryPoint.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "audit_mode": "known_gap",
+          "description": "The Sodium Config API entrypoint is not ported; Horizon exposes its own inventory config screen instead."
+        },
+        {
+          "id": "iris_shadow_integration",
+          "java_classes": ["client/render/IrisShaderHooks.class", "mixin/IrisTerrainFadeMixin.class", "mixin/IrisFullscreenPassMixin.class"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client-render/src/gfx/grass_blades.rs", "crates/horizon-client-render/src/gfx/grass_blades.wgsl"],
+          "audit_mode": "known_gap",
+          "description": "Iris shadow-pass shader assignment/fade/depth mixins are not ported; Horizon has a different shader pipeline and no Iris hook. The setting is hidden from the Horizon config UI."
+        }
+      ]
+    }
+  }
+}

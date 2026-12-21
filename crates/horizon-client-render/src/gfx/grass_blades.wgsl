@@ -24,6 +24,8 @@ struct GrassInfo {
 @group(0) @binding(3) var noise_tex: texture_2d<f32>;
 @group(0) @binding(4) var trail_tex: texture_2d<f32>;
 @group(0) @binding(5) var linear_sampler: sampler;
+@group(0) @binding(6) var lightmap_tex: texture_2d<f32>;
+@group(0) @binding(7) var lightmap_sampler: sampler;
 
 const PI2: f32 = 6.2831853;
 const MAX_WIND_INTENSITY: f32 = 5.0;
@@ -113,12 +115,15 @@ const PLANT_WIND_FIELD_SCALE: f32 = 0.5;
 const NOISE_TILE: f32 = 32.0;
 const PLANT_TRAIL_PUSH: f32 = 1.2;
 
+// Matches Java's 32-byte `GrassRenderType.GRASS_FORMAT`:
+// Position RGB32_FLOAT, Color RGBA8_UNORM, UV0 RG32_FLOAT, UV2 RG16_SINT,
+// Normal RGBA8_SNORM.
 struct BladeVertexIn {
     @location(0) position: vec3<f32>,
     @location(1) color: vec4<f32>,
     @location(2) uv0: vec2<f32>,
-    @location(3) uv2: vec2<f32>,
-    @location(4) normal: vec3<f32>,
+    @location(3) uv2: vec2<i32>,
+    @location(4) normal: vec4<f32>,
 };
 
 struct BladeVertexOut {
@@ -130,6 +135,17 @@ struct BladeVertexOut {
     @location(4) @interpolate(flat) segment_count: f32,
     @location(5) @interpolate(flat) color_wave: f32,
 };
+
+/// `minecraft:sample_lightmap.glsl`: the 16x16 lightmap sampled at `uv / 256`, kept
+/// half a texel inside its edge.
+fn sample_lightmap(uv: vec2<f32>) -> vec4<f32> {
+    let coord = clamp(
+        uv / 256.0 + vec2<f32>(0.5 / 16.0),
+        vec2<f32>(0.5 / 16.0),
+        vec2<f32>(15.5 / 16.0),
+    );
+    return textureSampleLevel(lightmap_tex, lightmap_sampler, coord, 0.0);
+}
 
 fn mod_f(x: f32, y: f32) -> f32 {
     return x - y * floor(x / y);
@@ -251,7 +267,7 @@ fn blade_gradient(h: f32, bottom_mult: f32) -> f32 {
 
 @vertex
 fn grass_blades_vs(v: BladeVertexIn) -> BladeVertexOut {
-    let sky_resp = clamp(v.uv2.y / MAX_LIGHTMAP_SKY, 0.0, 1.0);
+    let sky_resp = clamp(f32(v.uv2.y) / MAX_LIGHTMAP_SKY, 0.0, 1.0);
     let wind_intensity = max(grass_info.style_params.y, 0.0) * sky_resp;
     let wind_amount = clamp(wind_intensity, 0.0, 1.0);
     let noise_bias = clamp(wind_intensity / MAX_WIND_INTENSITY, 0.0, 1.0);
@@ -392,7 +408,7 @@ fn grass_blades_vs(v: BladeVertexIn) -> BladeVertexOut {
 
     var out: BladeVertexOut;
     out.clip_pos = grass_info.proj_view * vec4<f32>(blade_center, 1.0);
-    out.vertex_color = vec4<f32>(v.color.rgb, 1.0);
+    out.vertex_color = vec4<f32>(v.color.rgb, 1.0) * sample_lightmap(vec2<f32>(v.uv2));
     out.tex_coord0 = v.uv0;
     out.noise_coord = noise_coord;
     out.blade_height = geo_height;
@@ -482,7 +498,7 @@ fn grass_plant_vs(v: BladeVertexIn) -> BladeVertexOut {
 
     var out: BladeVertexOut;
     out.clip_pos = grass_info.proj_view * vec4<f32>(pos, 1.0);
-    out.vertex_color = vec4<f32>(v.color.rgb, 1.0);
+    out.vertex_color = vec4<f32>(v.color.rgb, 1.0) * sample_lightmap(vec2<f32>(v.uv2));
     out.tex_coord0 = v.uv0;
     out.noise_coord = noise_coord;
     out.blade_height = h;

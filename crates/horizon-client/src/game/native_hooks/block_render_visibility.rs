@@ -10,5 +10,15 @@ impl Game<'_> {
         hidden: &mut bool,
     ) {
         self.fire_block_render_visibility(state, hidden);
+        if self.has_grassier_grass_mod()
+            && self
+                .pack
+                .assets
+                .registry
+                .state(state)
+                .is_some_and(|block| self.grassier_grass.config.hides_block(&block.name))
+        {
+            *hidden = true;
+        }
     }
 }

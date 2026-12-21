@@ -235,6 +235,7 @@ mod crumbling_tests;
 mod entity_batch;
 mod entity_outline;
 pub mod grass_blades;
+pub mod grass_sections;
 pub mod iaf_shaders;
 pub mod vista_screen;
 mod vfx_post;
