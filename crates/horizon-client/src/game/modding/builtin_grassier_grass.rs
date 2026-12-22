@@ -1885,16 +1885,29 @@ impl Game<'_> {
                         origin[2] * 16 + lz,
                     ];
                     let name = source.block_name(wp);
-                    let above = source.block_name([wp[0], wp[1] + 1, wp[2]]);
-                    // The anchored cases sit on the block's top face; converted plants use
-                    // their own block y. Snowy anchors are skipped without snow-through.
+                    let above_pos = [wp[0], wp[1] + 1, wp[2]];
+                    let above = source.block_name(above_pos);
+                    // `GrassSectionBuilder.emitSection`: grass blocks render through a snow
+                    // layer only when enabled, and consume convertible short grass as height
+                    // class 1 while remaining field-height.
+                    let converted_short_above =
+                        above == "minecraft:short_grass" && cfg.is_blade_grass_plant(above);
+                    let through_snow = cfg.grass_through_snow && above == "minecraft:snow";
                     let (base_y, len_mult, height_class, light_pos, model_pos) = if name
                         == "minecraft:grass_block"
                     {
-                        if above != "minecraft:air" || source.snowy(wp) {
+                        if (source.snowy(wp) && !through_snow)
+                            || (above != "minecraft:air" && !through_snow && !converted_short_above)
+                        {
                             continue;
                         }
-                        (wp[1] as f32 + 1.0, 1.0, 0u8, [wp[0], wp[1] + 1, wp[2]], wp)
+                        (
+                            wp[1] as f32 + 1.0,
+                            1.0,
+                            if converted_short_above { 1 } else { 0 },
+                            above_pos,
+                            wp,
+                        )
                     } else if name == "minecraft:short_grass" && cfg.is_blade_grass_plant(name) {
                         let below = source.block_name([wp[0], wp[1] - 1, wp[2]]);
                         if below == "minecraft:grass_block" || below == "terrain_slabs:grass_slab" {
@@ -2201,7 +2214,12 @@ impl Game<'_> {
                                     s_idx as f32 / segs as f32,
                                 )
                             };
-                            for (h, at, right) in [(h0, prev_c, false), (h1, next_c, true)] {
+                            for (h, at, right) in [
+                                (h0, prev_c, false),
+                                (h0, prev_c, true),
+                                (h1, next_c, true),
+                                (h1, next_c, false),
+                            ] {
                                 let snow_amt = shade_snow_blend(
                                     snow_covered,
                                     blade_len / base_len.max(0.001),
@@ -3592,6 +3610,100 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn section_builder_emits_blades_only_for_converted_grass() {
+        // Full `Game` setup needs the prepared 26.3 resource tree. CI supplies it;
+        // ordinary local unit runs may not, in which case this integration slice is
+        // exercised by the pure block/packing tests below instead.
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        struct Blocks(std::collections::HashMap<[i32; 3], &'static str>);
+        impl GrassSectionSource for Blocks {
+            fn block_name(&self, pos: [i32; 3]) -> &str {
+                self.0.get(&pos).copied().unwrap_or("minecraft:air")
+            }
+            fn light(&self, _pos: [i32; 3]) -> u8 {
+                0xF0 // sky 15, block 0
+            }
+            fn grass_tint(&self, _pos: [i32; 3]) -> u32 {
+                0x0080_FF20
+            }
+            fn snowy(&self, _pos: [i32; 3]) -> bool {
+                false
+            }
+            fn half_upper(&self, _pos: [i32; 3]) -> bool {
+                false
+            }
+            fn snow_covered(&self, _pos: [i32; 3]) -> bool {
+                false
+            }
+        }
+        let mut blocks = std::collections::HashMap::new();
+        // Origin [0, 4, 0] is section y 64..79.
+        blocks.insert([1, 64, 1], "minecraft:grass_block");
+        blocks.insert([2, 64, 2], "minecraft:grass_block");
+        blocks.insert([2, 65, 2], "minecraft:short_grass");
+        blocks.insert([3, 64, 3], "minecraft:short_grass");
+        blocks.insert([3, 63, 3], "minecraft:dirt");
+        blocks.insert([5, 64, 5], "minecraft:tall_grass");
+        blocks.insert([7, 64, 7], "minecraft:short_grass");
+        blocks.insert([7, 63, 7], "minecraft:grass_block");
+        blocks.insert([9, 64, 9], "minecraft:grass_block");
+        blocks.insert([9, 65, 9], "minecraft:stone");
+        let source = Blocks(blocks);
+
+        let mut game = None;
+        // The builder needs the live Grassier state and sprite; a game's state
+        // defaults are enough to exercise the pure builder against this source.
+        crate::game::native_entity_refs::tests::with_client_game(|g| {
+            let mut config = GrassConfig::default();
+            config.blades_per_block = 4;
+            config.grass_sparsity = 0.0;
+            g.grassier_grass.config = config;
+            let sprite = horizon_client::hud::Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 16,
+                h: 16,
+            };
+            let mut out = Vec::new();
+            g.build_grassier_section_from([0, 4, 0], &source, sprite, &mut out);
+            // Four positions emit blades: bare grass block, grass block consuming
+            // short grass above, short grass on dirt, and tall grass's lower half.
+            // Grass under stone and short grass on grass are skipped.
+            assert!(!out.is_empty());
+            assert_eq!(out.len() % 4, 0);
+            // Every vertex stays inside the section and keeps the packed identity.
+            for v in &out {
+                assert!(v.position.iter().all(|c| *c >= 0.0 && *c < 16.0), "{v:?}");
+                assert_eq!(v.uv2, [0, 240], "sky 15, block 0");
+                let alpha = f32::from(v.color[3]) / 255.0;
+                let (_, class, _) =
+                    horizon_client::gfx::grass_blades::GrassBladeVertex::unpack_alpha(alpha);
+                assert!(class <= 2);
+            }
+            // Grass blocks are height class 0, short grass on dirt is class 0,
+            // converted short grass above a grass block is class 1, and tall grass is
+            // class 2. Every quad has four vertices and both sides encoded.
+            let mut sides = [0u32; 2];
+            let mut classes = [0u32; 3];
+            for v in &out {
+                let alpha = f32::from(v.color[3]) / 255.0;
+                let (right, class, _) =
+                    horizon_client::gfx::grass_blades::GrassBladeVertex::unpack_alpha(alpha);
+                sides[usize::from(right)] += 1;
+                classes[usize::from(class)] += 1;
+            }
+            assert!(sides[0] > 0 && sides[1] > 0);
+            assert!(classes[0] > 0 && classes[1] > 0 && classes[2] > 0);
+            game = Some(out.len());
+        });
+        assert!(game.unwrap() > 0);
+    }
 
     #[test]
     fn flower_companion_blocks_match_java_flower_block_scope() {

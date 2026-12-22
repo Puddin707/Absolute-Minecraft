@@ -236,8 +236,11 @@ impl GrassBladesPipeline {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                // Horizon's world depth is reversed (`GreaterEqual`, far plane 0, near 1).
+                // Translucent blades test against it but do not write it, like the vanilla
+                // translucent terrain pass; otherwise early blade fragments hide later ones.
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
