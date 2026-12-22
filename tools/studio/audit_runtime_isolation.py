@@ -371,7 +371,16 @@ def audit_field_guide_runtime(ns: str) -> dict:
         ("fieldguide_inventory_button 20x18 sprite", "fieldguide:gui/sprites/widget/fieldguide_inventory_button" in cur_rs),
         ("curios_touch_target_is_slot blocks taps when Field Guide open", "self.field_guide.book_ui.is_some()" in cur_rs.split("fn curios_touch_target_is_slot")[1][:260] if "fn curios_touch_target_is_slot" in cur_rs else False),
         ("KeyCode::KeyB opens Field Guide & KeyX triggers scan", "open_field_guide_keybind" in pk_rs and "trigger_field_guide_scan_key" in pk_rs),
-        ("Curios wears_lens + 20t ServerConfig scan speed", "wears_lens" in fg_rs and "FIELD_GUIDE_SCAN_TICKS: u32 = 20" in fg_rs),
+        ("Curios lens tag + configurable scan speed ticks", 'item_tags.get("fieldguide:lenses")' in fg_rs and "fn field_guide_scan_ticks(" in fg_rs),
+        ("ServerConfig distance gates (spyglass scoped, lens/guide right-click, naked eye) & disable scanning",
+         "fn field_guide_scan_distance(" in fg_rs and "config.enable_spyglass_scanning" in fg_rs
+         and "self.field_guide.server_config.disable_scanning" in fg_rs),
+        ("Scanning state fade/out-of-range/blocking & client scan config",
+         "scan_fading_target" in fg_rs and "scan_out_of_range" in fg_rs and "FieldGuideClientConfig" in fg_rs),
+        ("Datapack category catalog + auto_populate strategies",
+         "fieldguide/categories" in fg_rs and "populate_field_guide_strategy_into" in fg_rs),
+        ("Page copy restores full entry record and obeys page-copy config",
+         "record_json" in fg_rs and "enable_copying_pages" in fg_rs and "uncopyable_entries" in fg_rs),
         ("Journal page_prev / page_next pagination", "fieldguide:gui/sprites/widget/page_prev" in fg_rs and "fieldguide:gui/sprites/widget/page_next" in fg_rs),
         ("CopyPage binds entry_id custom_data & unlocks specific entry on use", '"entry_id"' in fg_rs and "set_custom_data" in fg_rs),
         ("EntityAttributesRenderer live mob HP/ATK/ARM stats in entry view", "fieldguide:gui/attributes/health" in fg_rs and "mt.max_health" in fg_rs),
@@ -2657,10 +2666,12 @@ def audit_utility_mods_1to1_parity(ns: str) -> dict[str, Any]:
         fg_p = ROOT / "crates/horizon-client/src/game/modding/builtin_field_guide.rs"
         fg = fg_p.read_text(encoding="utf-8", errors="ignore") if fg_p.exists() else ""
         checks = [
-            ("Field Guide classify_field_guide_entry uses java_is_monster + full vanilla monster & boss lists and ServerConfig exact distances (64/24/10/4)",
+            ("Field Guide scanner/config: java_is_monster + vanilla monster list, ServerConfig distance gates (spyglass/lens/guide/naked eye) and scan speed",
              "java_entity_facts::java_is_monster(entry_id)" in fg
              and '"minecraft:enderman"' in fg
-             and 'else if main_item == "fieldguide:field_guide" || off_item == "fieldguide:field_guide" {\n            4.0' in fg),
+             and "fn field_guide_scan_distance(" in fg
+             and "fn field_guide_scan_ticks(" in fg
+             and '"fieldguide:lenses"' in fg),
         ]
     else:
         ed_p = ROOT / "crates/horizon-client/src/game/modding/builtin_ench_desc.rs"

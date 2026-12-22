@@ -82,7 +82,7 @@
           "java_classes": ["client/render/GrassSectionCache.class", "client/render/GrassRenderPass.class", "client/render/GrassSectionBuilder.class", "client/render/GrassSectionMesh.class", "client/render/GrassDrawDispatcher.class"],
           "rust_files": ["crates/horizon-client-render/src/gfx/grass_sections.rs", "crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
           "audit_mode": "known_gap",
-          "description": "The configured section range now reaches renderRadius=160 with Java's range, vertical band, LOD rings, nearest-first shared build/refresh budget and CPU section payload cache. Horizon still aggregates cached section vertices into one dynamic GPU buffer each frame rather than keeping a GPU mesh buffer per SectionPos."
+          "description": "The configured section range now reaches renderRadius=160 with Java's range, vertical band, LOD rings, nearest-first shared build/refresh budget and CPU section payload cache. Each section now keeps its own GPU vertex buffer, reused while its rebuild generation is unchanged and released when it leaves the payload. Still open until verified in a live run: the per-section buffer lifecycle has no runtime evidence yet, and the section range and LOD budget are checked only in unit tests."
         },
         {
           "id": "grass_gpu_submission_and_render_types",
@@ -125,6 +125,54 @@
           "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client-render/src/gfx/grass_blades.rs", "crates/horizon-client-render/src/gfx/grass_blades.wgsl"],
           "audit_mode": "known_gap",
           "description": "Iris shadow-pass shader assignment/fade/depth mixins are not ported; Horizon has a different shader pipeline and no Iris hook. The setting is hidden from the Horizon config UI."
+        }
+      ]
+    },
+    "fieldguide": {
+      "java_root": ".local/field-guide-java",
+      "runtime_packages": ["com/evandev/fieldguide/client/scan", "com/evandev/fieldguide/client/render", "com/evandev/fieldguide/network", "com/evandev/fieldguide/item"],
+      "contracts": [
+        {
+          "id": "fieldguide_scan_modes_and_state",
+          "java_classes": ["client/scan/manager/FieldGuideScanManager.java", "client/scan/manager/FieldGuideScanState.java"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_field_guide.rs"],
+          "all": ["fn field_guide_scan_distance", "fn field_guide_scan_ticks", "enable_spyglass_scanning", "lens_scan_distance", "scan_out_of_range", "scan_fading_target", "scan_speed"],
+          "description": "The scanner reads Java camelCase server config, requires scoping for spyglass, right-click for a held lens/guide, passive scanning for worn lenses, tracks progress/fade/out-of-range, and raycasts block-vs-entity nearest-hit ordering."
+        },
+        {
+          "id": "fieldguide_datapack_catalog_and_alexsmobs_compat",
+          "java_classes": ["server/FieldGuideDatapackLoader.java", "entry/EntryResolver.java", "api/AutoPopulateRegistry.java"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_field_guide.rs"],
+          "all": ["fieldguide/categories", "populate_field_guide_strategy_into", "category_entries", "entry_redirects", "entry_variants", "alexsmobs:void_worm_part"],
+          "description": "Catalog categories and auto-populate entries are read from selected resource/data packs, and Alex's Mobs redirects/variants are resolved before catalogue lookup."
+        },
+        {
+          "id": "fieldguide_config_and_page_copy",
+          "java_classes": ["config/ServerConfig.java", "config/ClientConfig.java", "network/CopyPagePacket.java", "item/PageItem.java"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_field_guide.rs", "crates/horizon-client/src/game/modding/builtin_curios.rs"],
+          "all": ["rename_all = \"camelCase\"", "fieldguide-server.json", "fieldguide-client.json", "record_json", "enable_copying_pages", "uncopyable_entries", "inventory_button_x_offset", "show_pause_menu_button", "field_guide_pause_button_rect"],
+          "description": "Client/server config keys deserialize in Java's camelCase format; page copies carry the saved entry record, obey server copy restrictions, and the inventory button uses configured visibility and offsets."
+        },
+        {
+          "id": "fieldguide_server_authoritative_progress",
+          "java_classes": ["network/ScanUnlockPacket.java", "server/scan/ScanVerifier.java", "server/progress/PlayerFieldGuideProgress.java"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_field_guide.rs"],
+          "audit_mode": "known_gap",
+          "description": "Horizon still applies scan unlocks in local client state and stores a world-local journal; it does not validate scan packets or synchronize per-player progress with a multiplayer/LAN server."
+        },
+        {
+          "id": "fieldguide_discovery_and_3d_scan_overlays",
+          "java_classes": ["client/render/DiscoveryOverlayRenderer.java", "client/render/ScanOverlayRenderer.java", "client/FieldGuideClient.java"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_field_guide.rs", "crates/horizon-client-render/src/gfx/vfx_post.wgsl"],
+          "audit_mode": "known_gap",
+          "description": "Horizon has a HUD scan icon/progress bar and a screen pulse, but does not yet render Java's nearby discovery outlines, full depth-aware entity/block scan silhouettes, fade, or screen-configured out-of-range overlay."
+        },
+        {
+          "id": "fieldguide_composites_nbt_and_variant_scans",
+          "java_classes": ["client/scan/manager/FieldGuideRaytracer.java", "client/scan/manager/FieldGuideScanManager.java", "client/manager/ClientCategoryManager.java"],
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_field_guide.rs"],
+          "audit_mode": "known_gap",
+          "description": "Horizon loads category contents, redirects, and variant ids, but scan selection does not resolve composite/NBT entries contextually or determine/unlock the entity's actual visual variant."
         }
       ]
     }

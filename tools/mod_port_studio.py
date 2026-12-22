@@ -7525,16 +7525,69 @@ def scan_mod_paths(
     rust_surface = "\n".join(p.read_text("utf-8", errors="replace") for p in rust_paths if p.is_file())
     class_surface_matched = [name for name in class_surface if name.lower() in rust_surface.lower()]
     known_gap_count = 0
+    contract_known_gaps: list[str] = []
     try:
         contract_registry = json.loads((REPO_ROOT / "tools/studio/runtime_port_contracts.json").read_text("utf-8"))
         for ns in namespaces:
             contract_mod = (contract_registry.get("mods") or {}).get(ns, {})
-            known_gap_count += sum(
-                1 for contract in contract_mod.get("contracts", [])
-                if contract.get("audit_mode") == "known_gap"
-            )
+            for contract in contract_mod.get("contracts", []):
+                if contract.get("audit_mode") == "known_gap":
+                    known_gap_count += 1
+                    contract_known_gaps.append(
+                        f"{contract.get('id')}: {contract.get('description', '')}"
+                    )
     except (OSError, json.JSONDecodeError, AttributeError):
         known_gap_count = 0
+
+    # Contract-level known gaps are WARNs reported separately from the mod's own
+    # exhaustive 1:1 audits; they must still cap quality and completion honestly.
+    if contract_known_gaps:
+        existing_gap_ids = {
+            c.id.split("_gap:", 1)[1]
+            for c in checks
+            if "_gap:" in c.id
+        }
+        for gap in contract_known_gaps:
+            gap_id, _, gap_description = gap.partition(": ")
+            if gap_id in existing_gap_ids:
+                continue
+            checks.append(CheckItem(
+                id=f"parity:{mod['id']}_gap:{gap_id}",
+                category="unported",
+                status="warn",
+                title=f"{mod.get('display_name') or mod['id']} known gap: {gap_id}",
+                java_val="Java runtime feature not yet ported",
+                rust_val=gap_description,
+                suggestion="Port or close this gap with an equivalent live Horizon path; keep it WARN until independently verified.",
+            ))
+        counts = {
+            "pass": sum(1 for c in checks if c.status == "pass"),
+            "fail": sum(1 for c in checks if c.status == "fail"),
+            "warn": sum(1 for c in checks if c.status == "warn"),
+            "info": sum(1 for c in checks if c.status == "info"),
+        }
+        quality_checks = [
+            c for c in checks
+            if c.status in ("pass", "fail", "warn")
+            and not c.id.endswith("_coverage")
+            and not c.id.endswith(":coverage")
+            and not c.id.startswith("pillar:")
+        ]
+        q_pass = sum(1 for c in quality_checks if c.status == "pass")
+        q_fail = sum(1 for c in quality_checks if c.status == "fail")
+        q_warn = sum(
+            1 for c in quality_checks
+            if c.status == "warn"
+            and (
+                c.id.startswith("parity:")
+                or c.category == "unported"
+                or c.id.startswith("unported:")
+            )
+        )
+        q_total = q_pass + q_fail + q_warn
+        quality_pct = round(100.0 * (q_pass + 0.5 * q_warn) / q_total, 1) if q_total > 0 else quality_pct
+        score_pct = round((coverage_pct * quality_pct) / 100.0, 1) if coverage_pillars else quality_pct
+        has_known_gaps = True
 
     return {
         "mod": mod,

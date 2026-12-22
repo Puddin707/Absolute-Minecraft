@@ -795,13 +795,20 @@ impl Game<'_> {
     }
 
     fn field_guide_button_rect(&self, batch: &HudBatch) -> Option<[f32; 4]> {
-        if !self.curios_screen_open() {
+        if !self.field_guide.client_config.show_inventory_button || !self.curios_screen_open() {
             return None;
         }
         let img = self.container_image(batch);
+        let dx = self.field_guide.client_config.inventory_button_x_offset as f32 - 126.0;
+        let dy = self.field_guide.client_config.inventory_button_y_offset as f32 - 61.0;
         if self.screen == Screen::Creative {
             if self.creative_inventory_open() {
-                Some([img.left as f32 + 105.0, img.top as f32 + 4.0, 20.0, 18.0])
+                Some([
+                    img.left as f32 + 105.0 + dx,
+                    img.top as f32 + 4.0 + dy,
+                    20.0,
+                    18.0,
+                ])
             } else {
                 let edge = if self.curios.open {
                     (img.left as f32 - DRAWER_W + 2.0).max(2.0)
@@ -811,8 +818,14 @@ impl Game<'_> {
                 Some([(edge - 22.0).max(2.0), img.top as f32 + 22.0, 20.0, 18.0])
             }
         } else {
-            // Exact Java `InventoryScreenMixin` + `ClientConfig`: 20×18 button at (+126, +61).
-            Some([img.left as f32 + 126.0, img.top as f32 + 61.0, 20.0, 18.0])
+            // Exact Java `InventoryScreenMixin` + `ClientConfig`: 20×18 button at offsets
+            // defaulting to (+126, +61); configured offsets shift it by their delta.
+            Some([
+                img.left as f32 + self.field_guide.client_config.inventory_button_x_offset as f32,
+                img.top as f32 + self.field_guide.client_config.inventory_button_y_offset as f32,
+                20.0,
+                18.0,
+            ])
         }
     }
 
@@ -1740,9 +1753,7 @@ impl Game<'_> {
             } else {
                 self.relics.ui.open_item = None;
                 self.relics.ui.research = None;
-                self.ensure_field_guide_loaded();
-                self.field_guide.book_ui =
-                    Some(super::builtin_field_guide::FieldGuideBookUi::default());
+                self.open_field_guide_keybind();
             }
             self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 1.0);
             return true;

@@ -427,7 +427,34 @@ impl Game<'_> {
             icons: pause_icons(w, h, inputs.links, inputs.additions, &inputs.rows),
         }
     }
+    fn field_guide_pause_button_rect(
+        &self,
+        w: f32,
+        h: f32,
+        buttons: &[(f32, f32, f32, &'static str, u8, bool)],
+    ) -> Option<[f32; 4]> {
+        let cfg = &self.field_guide.client_config;
+        if !cfg.show_pause_menu_button {
+            return None;
+        }
+        // Java `PauseScreenMixin`: next to the left column's lowest widget.
+        let column_x = (w * 0.5).floor() - 102.0;
+        let target_y = buttons
+            .iter()
+            .filter(|button| (button.0 - column_x).abs() < 0.01)
+            .map(|button| button.1)
+            .max_by(f32::total_cmp)
+            .filter(|y| *y > 0.0)
+            .unwrap_or_else(|| (h * 0.25).floor() + 120.0 + 24.0);
+        Some([
+            column_x - 24.0 + cfg.pause_button_x_offset as f32,
+            target_y + cfg.pause_button_y_offset as f32,
+            20.0,
+            20.0,
+        ])
+    }
     pub(super) fn draw_pause_menu(&mut self, batch: &mut HudBatch) {
+        self.ensure_field_guide_loaded();
         let friends = self.friends_shown();
         let reporting = self.player_reporting_active();
         let atlas = &self.gui.atlas;
@@ -479,6 +506,32 @@ impl Game<'_> {
             // PauseScreen's customAdditions button: CUSTOM_OPTIONS_TOOLTIP.
             if (id == 11 || id == 14) && hover {
                 tooltip = Some(Text::translate("menu.custom_options.tooltip", &[]));
+            }
+        }
+        if let Some(rect) = self.field_guide_pause_button_rect(w, h, &layout.buttons) {
+            let hovered = ui::hovered(self.cursor, rect[0], rect[1], rect[2], rect[3]);
+            let title = Text::translate("gui.fieldguide.open", &[]);
+            ui::button(
+                batch,
+                atlas,
+                rect[0],
+                rect[1],
+                rect[2],
+                rect[3],
+                &Text::empty(),
+                true,
+                hovered,
+            );
+            if let Some(sprite) = atlas.sprites.get(if hovered {
+                "fieldguide:gui/sprites/widget/fieldguide_button_highlighted"
+            } else {
+                "fieldguide:gui/sprites/widget/fieldguide_button"
+            }) {
+                batch.rect_uv(rect[0], rect[1], rect[2], rect[3], *sprite, u32::MAX);
+            }
+            horizon_client::widgets::record(title.plain().as_str(), rect, true);
+            if hovered {
+                tooltip = Some(title);
             }
         }
         for (i, &(x, y, sprite)) in layout.icons.iter().enumerate() {
@@ -638,9 +691,17 @@ impl Game<'_> {
         };
         let reporting = self.player_reporting_active();
         let friends_shown = self.friends_shown();
+        let guide_buttons = layout.buttons.clone();
         let icons = layout.icons;
-        let hit = layout
-            .buttons
+        self.ensure_field_guide_loaded();
+        if let Some(rect) = self.field_guide_pause_button_rect(w, h, &guide_buttons)
+            && ui::hovered(self.cursor, rect[0], rect[1], rect[2], rect[3])
+        {
+            self.audio.play_button_click();
+            self.open_field_guide_keybind();
+            return Ok(());
+        }
+        let hit = guide_buttons
             .iter()
             .copied()
             .find(|b| b.5 && ui::hovered(self.cursor, b.0, b.1, b.2, 20.0))
