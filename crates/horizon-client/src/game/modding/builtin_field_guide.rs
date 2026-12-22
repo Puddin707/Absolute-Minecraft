@@ -99,6 +99,33 @@ fn now_millis() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+fn field_guide_ray_aabb_distance(
+    origin: [f64; 3],
+    direction: [f64; 3],
+    min: [f64; 3],
+    max: [f64; 3],
+    max_distance: f64,
+) -> Option<f64> {
+    let mut near = 0.0_f64;
+    let mut far = max_distance;
+    for axis in 0..3 {
+        if direction[axis].abs() < 1.0e-12 {
+            if origin[axis] < min[axis] || origin[axis] > max[axis] {
+                return None;
+            }
+            continue;
+        }
+        let a = (min[axis] - origin[axis]) / direction[axis];
+        let b = (max[axis] - origin[axis]) / direction[axis];
+        near = near.max(a.min(b));
+        far = far.min(a.max(b));
+        if near > far {
+            return None;
+        }
+    }
+    (far >= 0.0 && near <= max_distance).then_some(near.max(0.0))
+}
+
 fn field_guide_category_xp(category: &str, config: &FieldGuideServerConfig) -> i32 {
     config
         .category_xp_amounts
@@ -287,6 +314,7 @@ pub(crate) struct FieldGuideState {
     pub category_icons: HashMap<String, String>,
     pub entry_redirects: HashMap<String, String>,
     pub entry_variants: HashMap<String, Vec<String>>,
+    pub composite_entries: HashMap<String, String>,
     pub catalog_loaded: bool,
     pub last_unlock_time_ms: u64,
     pub last_unlocked_entry: Option<String>,
@@ -605,6 +633,59 @@ impl Game<'_> {
             }
         }
         let data = self.pack.data_source.clone();
+        let mut composite_files: Vec<(String, Vec<u8>)> = Vec::new();
+        for pack in self.pack.additional_data.iter() {
+            for path in pack.list_folder("fieldguide/composites") {
+                if let Some(bytes) = pack.read(&path) {
+                    composite_files.push((path, bytes));
+                }
+            }
+        }
+        for path in data.list("data/") {
+            if path.contains("/fieldguide/composites/")
+                && path.ends_with(".json")
+                && let Ok(bytes) = data.read(&path)
+            {
+                composite_files.push((path, bytes));
+            }
+        }
+        composite_files.sort_by(|a, b| a.0.cmp(&b.0));
+        for (_path, raw) in composite_files {
+            let Ok(json) = serde_json::from_slice::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            for composite in json
+                .get("values")
+                .and_then(|value| value.as_array())
+                .into_iter()
+                .flatten()
+            {
+                let Some(id) = composite.get("id").and_then(|value| value.as_str()) else {
+                    continue;
+                };
+                let composite_id = format!("block:{id}");
+                for component in composite
+                    .get("components")
+                    .and_then(|value| value.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| value.as_str())
+                {
+                    // CompositeDefinition components point at member blocks; remember
+                    // the composite entry whose display should answer that block.
+                    self.field_guide
+                        .composite_entries
+                        .entry(component.to_owned())
+                        .or_insert_with(|| composite_id.clone());
+                }
+                if let Some(display) = composite.get("display").and_then(|value| value.as_str()) {
+                    self.field_guide
+                        .composite_entries
+                        .entry(display.to_owned())
+                        .or_insert(composite_id);
+                }
+            }
+        }
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
         for pack in self.pack.additional_data.iter() {
             for path in pack.list_folder("fieldguide/categories") {
@@ -706,6 +787,35 @@ impl Game<'_> {
                 }
             }
         }
+        // CompositeDefinition members and display targets resolve to the composite's
+        // own Field Guide entry, not to the raw log/leaf/huge-mushroom member.
+        let category_ids: Vec<String> = self.field_guide.category_entries.keys().cloned().collect();
+        for category in category_ids {
+            let existing = self
+                .field_guide
+                .category_entries
+                .get(&category)
+                .cloned()
+                .unwrap_or_default();
+            let mut composites = Vec::new();
+            for entry in &existing {
+                let raw = entry
+                    .strip_prefix("block:")
+                    .or_else(|| entry.strip_prefix("item:"))
+                    .or_else(|| entry.strip_prefix("entity:"))
+                    .unwrap_or(entry);
+                if let Some(composite) = self.field_guide.composite_entries.get(raw) {
+                    composites.push(composite.clone());
+                }
+            }
+            if let Some(entries) = self.field_guide.category_entries.get_mut(&category) {
+                for composite in composites {
+                    if !entries.contains(&composite) {
+                        entries.push(composite);
+                    }
+                }
+            }
+        }
         // Keep the deterministic built-in order for the vanilla categories when data
         // packs are absent (tests and minimal packs): intro, animals, monsters, plants, bosses.
         let order = [
@@ -723,6 +833,92 @@ impl Game<'_> {
         }
     }
 
+    fn field_guide_datapack_tag_members(&self, registry: &str, tag_id: &str) -> Vec<String> {
+        let (namespace, tag_path) = tag_id.split_once(':').unwrap_or(("minecraft", tag_id));
+        let mut members = Vec::new();
+        match registry {
+            "block" => {
+                members.extend(
+                    self.res
+                        .items()
+                        .block_tags
+                        .get(tag_id)
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                );
+            }
+            "item" => {
+                members.extend(
+                    self.res
+                        .items()
+                        .item_tags
+                        .get(tag_id)
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                );
+            }
+            "entity_type" => {
+                members.extend(
+                    self.res
+                        .mob_data()
+                        .entity_tags
+                        .get(tag_id)
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                );
+            }
+            _ => return members,
+        }
+        let expected_suffix = format!("/tags/{registry}/{tag_path}.json");
+        for pack in self.pack.additional_data.iter() {
+            for path in pack.list_folder(&format!("tags/{registry}")) {
+                let Some(ns) = path.split('/').nth(1) else {
+                    continue;
+                };
+                if ns != namespace || !path.ends_with(&expected_suffix) {
+                    continue;
+                }
+                let Some(raw) = pack.read(&path) else {
+                    continue;
+                };
+                let Ok(json) = serde_json::from_slice::<serde_json::Value>(&raw) else {
+                    continue;
+                };
+                if json["replace"].as_bool().unwrap_or(false) {
+                    members.clear();
+                }
+                let Some(values) = json["values"].as_array() else {
+                    continue;
+                };
+                for value in values {
+                    let value = value
+                        .as_str()
+                        .or_else(|| value.get("id").and_then(|id| id.as_str()))
+                        .unwrap_or("");
+                    if let Some(nested) = value.strip_prefix('#') {
+                        let nested_members = match registry {
+                            "block" => self.res.items().block_tags.get(nested),
+                            "item" => self.res.items().item_tags.get(nested),
+                            "entity_type" => self.res.mob_data().entity_tags.get(nested),
+                            _ => None,
+                        };
+                        if let Some(nested_members) = nested_members {
+                            members.extend(nested_members.iter().cloned());
+                        }
+                    } else if !value.is_empty() {
+                        members.push(value.to_owned());
+                    }
+                }
+            }
+        }
+        members.sort();
+        members.dedup();
+        members
+    }
+
     fn populate_field_guide_strategy_into(&self, entries: &mut Vec<String>, strategy: &str) {
         let push = |entries: &mut Vec<String>, id: String| {
             if !entries.contains(&id) {
@@ -735,25 +931,19 @@ impl Game<'_> {
             } else {
                 format!("fieldguide:{tag}")
             };
-            if let Some(members) = self.res.items().block_tags.get(&tag) {
-                let mut ids: Vec<String> = members.iter().cloned().collect();
-                ids.sort();
-                for id in ids {
-                    push(entries, format!("block:{id}"));
-                }
+            for id in self.field_guide_datapack_tag_members("block", &tag) {
+                push(entries, format!("block:{id}"));
             }
-            if let Some(members) = self.res.mob_data().entity_tags.get(&tag) {
-                let mut ids: Vec<String> = members.iter().cloned().collect();
-                ids.sort();
-                for id in ids {
-                    push(entries, id);
-                }
+            for id in self.field_guide_datapack_tag_members("item", &tag) {
+                push(entries, format!("item:{id}"));
+            }
+            for id in self.field_guide_datapack_tag_members("entity_type", &tag) {
+                push(entries, id);
             }
             return;
         }
         match strategy {
             "plants" | "mod_plants" => {
-                let plants = self.res.items().block_tags.get("fieldguide:plants");
                 let mut names: Vec<String> = self
                     .res
                     .items()
@@ -777,9 +967,9 @@ impl Game<'_> {
                             .into_iter()
                             .flatten(),
                     )
-                    .chain(plants.into_iter().flatten())
                     .cloned()
                     .collect();
+                names.extend(self.field_guide_datapack_tag_members("block", "fieldguide:plants"));
                 names.sort();
                 names.dedup();
                 for name in names {
@@ -1048,21 +1238,29 @@ impl Game<'_> {
             if !m.alive() || m.removed {
                 continue;
             }
-            let cx = m.position.x - eye[0];
-            let cy = (m.position.y + m.kind.height * 0.5) - eye[1];
-            let cz = m.position.z - eye[2];
-            let proj = cx * dir[0] + cy * dir[1] + cz * dir[2];
-            if proj < 0.5 || proj > best_target_distance {
-                continue;
-            }
-            let px = cx - dir[0] * proj;
-            let py = cy - dir[1] * proj;
-            let pz = cz - dir[2] * proj;
-            // `ServerConfig.minScanHitboxSize = 1.0`
-            let r = (m.kind.width.max(m.kind.height) * 0.65).max(1.0);
-            if px * px + py * py + pz * pz <= r * r {
-                best_target_distance = proj;
-                aimed = Some((m.kind.id.clone(), proj));
+            let width = m.kind.width.max(0.0);
+            let height = m.kind.height.max(0.0);
+            let min_hitbox = self.field_guide.server_config.min_scan_hitbox_size.max(0.0);
+            let pad_x = (min_hitbox - width).max(0.0) * 0.5;
+            let pad_y = (min_hitbox - height).max(0.0) * 0.5;
+            let distance = field_guide_ray_aabb_distance(
+                eye,
+                dir,
+                [
+                    m.position.x - width * 0.5 - pad_x,
+                    m.position.y - pad_y,
+                    m.position.z - width * 0.5 - pad_x,
+                ],
+                [
+                    m.position.x + width * 0.5 + pad_x,
+                    m.position.y + height + pad_y,
+                    m.position.z + width * 0.5 + pad_x,
+                ],
+                best_target_distance,
+            );
+            if let Some(distance) = distance {
+                best_target_distance = distance;
+                aimed = Some((m.kind.id.clone(), distance));
             }
         }
         // Java raytraces the nearest entity and block together, so a block in front
@@ -1103,7 +1301,8 @@ impl Game<'_> {
             }
             return;
         };
-        let target = self.field_guide_resolve_redirect(&raw_target);
+        let target =
+            self.field_guide_resolve_composite(&self.field_guide_resolve_redirect(&raw_target));
         if self.field_guide.scanning_target.as_deref() != Some(target.as_str()) {
             self.field_guide.scan_prev_ticks = self.field_guide.scan_ticks;
             self.field_guide.scan_ticks = self.field_guide.scan_ticks.saturating_sub(2);
@@ -1813,6 +2012,29 @@ impl Game<'_> {
         raw.to_owned()
     }
 
+    fn field_guide_resolve_composite(&self, raw: &str) -> String {
+        if raw.starts_with("fieldguide:") {
+            return raw.to_owned();
+        }
+        let block = raw
+            .strip_prefix("block:")
+            .or_else(|| raw.strip_prefix("entity:"))
+            .or_else(|| raw.strip_prefix("item:"))
+            .unwrap_or(raw);
+        if let Some(composite) = self
+            .field_guide
+            .composite_entries
+            .get(raw)
+            .or_else(|| self.field_guide.composite_entries.get(block))
+        {
+            if composite.starts_with("fieldguide:") {
+                return composite.clone();
+            }
+            return format!("block:{composite}");
+        }
+        raw.to_owned()
+    }
+
     fn field_guide_resolve_redirect(&self, entry_id: &str) -> String {
         // Field Guide ships an Alex's Mobs compatibility redirect/variant pack. Resolve
         // its multipart sub-entities before catalogue lookup and journal persistence.
@@ -1931,6 +2153,16 @@ impl Game<'_> {
     }
 
     fn field_guide_entry_icon_item(&self, entry_id: &str) -> String {
+        let trimmed = entry_id.strip_prefix("block:").unwrap_or(entry_id);
+        if let Some(raw) = trimmed.strip_prefix("fieldguide:") {
+            if self.res.items().get(&format!("fieldguide:{raw}")).is_some() {
+                return format!("fieldguide:{raw}");
+            }
+            let composite = format!("fieldguide:{raw}");
+            if self.res.items().get(&composite).is_some() {
+                return composite;
+            }
+        }
         if let Some(bid) = entry_id.strip_prefix("block:") {
             if self.res.items().get(bid).is_some() {
                 return bid.to_owned();
@@ -3334,6 +3566,38 @@ mod tests {
     }
 
     #[test]
+    fn scan_ray_hits_padded_entity_box_and_ignores_misses() {
+        let hit = field_guide_ray_aabb_distance(
+            [0.5, 65.0, 0.5],
+            [0.0, 0.0, 1.0],
+            [0.0, 64.0, 3.0],
+            [1.0, 66.0, 4.0],
+            64.0,
+        );
+        assert_eq!(hit, Some(2.5));
+        assert_eq!(
+            field_guide_ray_aabb_distance(
+                [2.0, 65.0, 0.5],
+                [0.0, 0.0, 1.0],
+                [0.0, 64.0, 3.0],
+                [1.0, 66.0, 4.0],
+                64.0,
+            ),
+            None,
+        );
+        assert_eq!(
+            field_guide_ray_aabb_distance(
+                [0.5, 65.0, 0.5],
+                [0.0, 0.0, 1.0],
+                [0.0, 64.0, 3.0],
+                [1.0, 66.0, 4.0],
+                2.0,
+            ),
+            None,
+        );
+    }
+
+    #[test]
     fn field_guide_scan_distance_requires_scope_and_right_click() {
         let mut cfg = FieldGuideServerConfig::default();
         // Spyglass only scans while scoped (Java `isUsingSpyglass`), at 64 blocks.
@@ -3421,6 +3685,12 @@ mod tests {
                 .entry_variants
                 .get("alexsmobs:lobster")
                 .is_some_and(|variants| variants.iter().any(|id| id == "blue"))
+        );
+        assert_eq!(
+            game.field_guide
+                .composite_entries
+                .get("minecraft:red_mushroom_block"),
+            Some(&"block:fieldguide:huge_red_mushroom".to_owned()),
         );
     }
 

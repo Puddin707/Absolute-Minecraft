@@ -172,7 +172,7 @@
           "java_classes": ["client/scan/manager/FieldGuideRaytracer.java", "client/scan/manager/FieldGuideScanManager.java", "client/manager/ClientCategoryManager.java"],
           "rust_files": ["crates/horizon-client/src/game/modding/builtin_field_guide.rs"],
           "audit_mode": "known_gap",
-          "description": "Horizon loads category contents, redirects, and variant ids, but scan selection does not resolve composite/NBT entries contextually or determine/unlock the entity's actual visual variant."
+          "description": "Horizon loads composite ids, display targets and component aliases, but cannot resolve ambiguous composites from nearby context, evaluate nbt_entry predicates, or determine/unlock the actual mob's current visual variant during a scan."
         }
       ]
     }
