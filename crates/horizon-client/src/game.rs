@@ -8875,6 +8875,51 @@ impl Game<'_> {
         let glowing = std::mem::take(self.glowing_vertices.get_mut());
         let shadow_only = std::mem::take(self.shadow_only_vertices.get_mut());
         let skin = std::mem::take(self.skin_frame.get_mut());
+        let grass_blade_vertices = if title {
+            Vec::new()
+        } else {
+            self.prepare_grassier_gpu_sections(camera)
+        };
+        let grass_noise_fallback = [128_u8, 128, 128, 255];
+        let (grass_noise_rgba, grass_noise_size) = self
+            .grassier_grass
+            .noise_texture()
+            .unwrap_or((&grass_noise_fallback, [1, 1]));
+        let grass_trail_rgba = if grass_blade_vertices.is_empty() {
+            Vec::new()
+        } else {
+            self.grassier_grass.trail.rgba()
+        };
+        let mut grass_uniform = self.grassier_grass.to_uniform(camera.x, camera.z);
+        use crate::game::builtin_grassier_grass::GrassStyle;
+        let grass_shape_uv = self
+            .gui
+            .atlas
+            .sprites
+            .get(match self.grassier_grass.config.grass_style {
+                GrassStyle::Segmented => "grassiergrass:block/grass_bands",
+                GrassStyle::Tapered => "grassiergrass:block/grass_tapered",
+            })
+            .map(|rect| [rect.u0, rect.v0, rect.u1, rect.v1])
+            .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        grass_uniform.shape_uv = grass_shape_uv;
+        grass_uniform.fog_color = fog.color;
+        grass_uniform.fog_distances = [
+            fog.environmental_start,
+            fog.environmental_end,
+            fog.render_distance_start,
+            fog.render_distance_end,
+        ];
+        let grass_blades = (!grass_blade_vertices.is_empty()).then_some(
+            horizon_client::gfx::grass_blades::GrassBladeFrameInput {
+                vertices: &grass_blade_vertices,
+                uniform: grass_uniform,
+                noise_rgba: grass_noise_rgba,
+                noise_size: grass_noise_size,
+                trail_rgba: &grass_trail_rgba,
+                shape_uv: grass_shape_uv,
+            },
+        );
         let frame = Frame {
             weather: &weather,
             weather_time: horizon_client::weather::Time::new(self.world.game_time, alpha as f32),
@@ -8952,6 +8997,7 @@ impl Game<'_> {
                 fast: self.settings.clouds == "fast",
                 color: sky.cloud_color,
             }),
+            grass_blades,
             entities: &entities,
             static_block_entities: &static_block_entities,
             visible_static_block_entity_sections: &visible_static_block_entity_sections,

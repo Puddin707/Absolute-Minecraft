@@ -171,7 +171,7 @@ pub enum GrassSectionPlan {
 
 /// The bookkeeping `GrassSectionCache` keeps: cached meshes, the dirty set, and the
 /// nearest-first plan of what to build or refresh, at most four sections a frame.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub struct GrassSectionCachePlan {
     meshes: std::collections::HashMap<[i32; 3], GrassSectionMesh>,
     dirty: std::collections::HashSet<[i32; 3]>,
@@ -306,7 +306,7 @@ mod tests {
             range.in_range([
                 range.camera_section[0] + dx,
                 range.camera_section[1] + dy,
-                0 + dz,
+                dz,
             ])
         };
         assert!(at(0, 0, 0));

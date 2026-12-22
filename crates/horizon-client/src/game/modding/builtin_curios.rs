@@ -620,7 +620,11 @@ impl Game<'_> {
                 flawless: false,
                 active: true,
                 variant: 0,
-                color: stack.extra.as_ref().and_then(|e| e.dyed_color).map(|d| d as u32),
+                color: stack
+                    .extra
+                    .as_ref()
+                    .and_then(|e| e.dyed_color)
+                    .map(|d| d as u32),
             });
         }
         horizon_client::mobs::render::set_equipped_curios(0, wearables);
@@ -1025,6 +1029,15 @@ impl Game<'_> {
     pub(crate) fn draw_curios_ui(&mut self, batch: &mut HudBatch) {
         self.ensure_curios_loaded();
         let Some(btn) = self.curios_button_rect(batch) else {
+            // The Grassier config can be opened from its command even on a screen
+            // where Curios' own button is unavailable. Its overlay is independent.
+            self.draw_grassier_grass_config_ui(
+                batch,
+                batch.width,
+                batch.height,
+                self.cursor.0,
+                self.cursor.1,
+            );
             return;
         };
 
@@ -1097,9 +1110,17 @@ impl Game<'_> {
                 gbtn[3] - 2.0,
                 bg,
             );
-            batch.text(&self.gui.atlas, "G", gbtn[0] + 4.0, gbtn[1] + 3.0, u32::MAX, true);
+            batch.text(
+                &self.gui.atlas,
+                "G",
+                gbtn[0] + 4.0,
+                gbtn[1] + 3.0,
+                u32::MAX,
+                true,
+            );
             if hovered {
-                let label = horizon_client::lang::get("grassiergrass.configuration.category.grassBlades");
+                let label =
+                    horizon_client::lang::get("grassiergrass.configuration.category.grassBlades");
                 self.draw_tooltip_lines(
                     batch,
                     &[(Text::literal(label), 0xFFAA_EE88)],
@@ -1110,7 +1131,13 @@ impl Game<'_> {
         }
         if let Some(rbtn) = self.relic_research_button_rect(batch) {
             let hov_r = point_in_rect(self.cursor.0, self.cursor.1, rbtn);
-            draw_mini_button(batch, &self.gui.atlas, rbtn, self.relics.ui.open_item.is_some(), hov_r);
+            draw_mini_button(
+                batch,
+                &self.gui.atlas,
+                rbtn,
+                self.relics.ui.open_item.is_some(),
+                hov_r,
+            );
             if let Some(r) = self
                 .gui
                 .atlas
@@ -1118,9 +1145,23 @@ impl Game<'_> {
                 .get("relics:gui/description/ability/icons/research")
                 .copied()
             {
-                batch.rect_uv(rbtn[0] + 1.0, rbtn[1] + 1.0, rbtn[2] - 2.0, rbtn[3] - 2.0, r, u32::MAX);
+                batch.rect_uv(
+                    rbtn[0] + 1.0,
+                    rbtn[1] + 1.0,
+                    rbtn[2] - 2.0,
+                    rbtn[3] - 2.0,
+                    r,
+                    u32::MAX,
+                );
             } else {
-                batch.text(&self.gui.atlas, "*", rbtn[0] + 4.0, rbtn[1] + 3.0, rgba(220, 150, 24, 255), false);
+                batch.text(
+                    &self.gui.atlas,
+                    "*",
+                    rbtn[0] + 4.0,
+                    rbtn[1] + 3.0,
+                    rgba(220, 150, 24, 255),
+                    false,
+                );
             }
             if hov_r && self.relics.ui.open_item.is_none() && self.field_guide.book_ui.is_none() {
                 let label = horizon_client::lang::get("tooltip.relics.research.title");
@@ -1129,7 +1170,12 @@ impl Game<'_> {
                 } else {
                     label
                 };
-                self.draw_tooltip_lines(batch, &[(Text::literal(text), 0xFFFF_D455)], self.cursor.0, self.cursor.1);
+                self.draw_tooltip_lines(
+                    batch,
+                    &[(Text::literal(text), 0xFFFF_D455)],
+                    self.cursor.0,
+                    self.cursor.1,
+                );
             }
         }
         if let Some(fbtn) = self.field_guide_button_rect(batch) {
@@ -1160,7 +1206,12 @@ impl Game<'_> {
             }
             if hov_f && self.relics.ui.open_item.is_none() && self.field_guide.book_ui.is_none() {
                 let label = horizon_client::lang::get("item.fieldguide.field_guide");
-                self.draw_tooltip_lines(batch, &[(Text::literal(label), 0xFF90_EE90)], self.cursor.0, self.cursor.1);
+                self.draw_tooltip_lines(
+                    batch,
+                    &[(Text::literal(label), 0xFF90_EE90)],
+                    self.cursor.0,
+                    self.cursor.1,
+                );
             }
         }
 
@@ -1184,6 +1235,15 @@ impl Game<'_> {
             self.draw_dawnera_dino_inventory(batch);
             self.draw_alexsmobs_transmutation_ui(batch);
             self.draw_alexscaves_spelunkery_ui(batch);
+            // The Grassier config is an inventory overlay, not part of the optional
+            // Curios drawer. Keep it drawable after the drawer-closed early path.
+            self.draw_grassier_grass_config_ui(
+                batch,
+                batch.width,
+                batch.height,
+                self.cursor.0,
+                self.cursor.1,
+            );
             return;
         };
 
@@ -1681,7 +1741,8 @@ impl Game<'_> {
                 self.relics.ui.open_item = None;
                 self.relics.ui.research = None;
                 self.ensure_field_guide_loaded();
-                self.field_guide.book_ui = Some(super::builtin_field_guide::FieldGuideBookUi::default());
+                self.field_guide.book_ui =
+                    Some(super::builtin_field_guide::FieldGuideBookUi::default());
             }
             self.emit_sound("minecraft:item.book.page_turn", [0.0, 0.0, 0.0], 0.6, 1.0);
             return true;
@@ -2093,19 +2154,56 @@ pub(crate) enum CuriosNetworkPacket {
     CPacketDestroy,
     CPacketOpenCurios,
     CPacketOpenVanilla,
-    CPacketPage { page: i32, next: bool },
-    CPacketToggleCosmetics { slot: String, index: i32 },
-    CPacketToggleRender { slot: String, index: i32 },
-    SPacketBreak { entity_id: i32, slot: String, index: i32 },
+    CPacketPage {
+        page: i32,
+        next: bool,
+    },
+    CPacketToggleCosmetics {
+        slot: String,
+        index: i32,
+    },
+    CPacketToggleRender {
+        slot: String,
+        index: i32,
+    },
+    SPacketBreak {
+        entity_id: i32,
+        slot: String,
+        index: i32,
+    },
     SPacketGrabbedItem,
-    SPacketPage { window_id: i32, page: i32 },
-    SPacketQuickMove { window_id: i32, slot_index: i32 },
-    SPacketSyncActiveState { entity_id: i32, slot: String, index: i32, active: bool },
-    SPacketSyncCurios { entity_id: i32 },
+    SPacketPage {
+        window_id: i32,
+        page: i32,
+    },
+    SPacketQuickMove {
+        window_id: i32,
+        slot_index: i32,
+    },
+    SPacketSyncActiveState {
+        entity_id: i32,
+        slot: String,
+        index: i32,
+        active: bool,
+    },
+    SPacketSyncCurios {
+        entity_id: i32,
+    },
     SPacketSyncData,
-    SPacketSyncModifiers { entity_id: i32 },
-    SPacketSyncRender { entity_id: i32, slot: String, index: i32, value: bool },
-    SPacketSyncStack { entity_id: i32, slot: String, index: i32 },
+    SPacketSyncModifiers {
+        entity_id: i32,
+    },
+    SPacketSyncRender {
+        entity_id: i32,
+        slot: String,
+        index: i32,
+        value: bool,
+    },
+    SPacketSyncStack {
+        entity_id: i32,
+        slot: String,
+        index: i32,
+    },
 }
 
 #[allow(dead_code)]
@@ -2194,11 +2292,8 @@ impl CuriosCommonMod {
 
 #[allow(dead_code)]
 impl CuriosClientEvents {
-    pub(crate) const CLIENT_EVENTS: &'static [&'static str] = &[
-        "AddAttributeTooltipsEvent",
-        "ItemTooltipEvent",
-        "Post",
-    ];
+    pub(crate) const CLIENT_EVENTS: &'static [&'static str] =
+        &["AddAttributeTooltipsEvent", "ItemTooltipEvent", "Post"];
 }
 
 #[allow(dead_code)]
@@ -2225,6 +2320,74 @@ impl CuriosJeiPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clicking_the_grassier_button_opens_its_config_overlay() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        crate::game::native_entity_refs::tests::with_client_game(|game| {
+            game.screen = Screen::Inventory;
+            game.container = None;
+            game.station = None;
+            game.craft_size = 2;
+            game.grassier_grass.config_ui = None;
+            game.gui.atlas.sprites.insert(
+                "grassiergrass:block/grass_tapered".into(),
+                horizon_client::hud::Rect {
+                    u0: 0.0,
+                    v0: 0.0,
+                    u1: 1.0,
+                    v1: 1.0,
+                    w: 16,
+                    h: 16,
+                },
+            );
+            let size = game
+                .renderer
+                .as_ref()
+                .map(|renderer| [renderer.config.width, renderer.config.height])
+                .unwrap_or([854, 480]);
+            let batch = game.interface_batch(size);
+            let button = game
+                .grassier_grass_button_rect(&batch)
+                .expect("Grassier button is visible in inventory");
+            game.cursor = (button[0] + button[2] / 2.0, button[1] + button[3] / 2.0);
+            assert!(game.try_click_curios(&batch, false));
+            assert!(game.grassier_grass.config_ui.is_some());
+            assert_eq!(game.screen, Screen::Inventory);
+        });
+    }
+
+    #[test]
+    fn grass_config_overlay_is_drawn_with_curios_drawer_closed() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        crate::game::native_entity_refs::tests::with_client_game(|game| {
+            game.screen = Screen::Inventory;
+            game.curios.open = false;
+            game.grassier_grass.config_ui = None;
+            let size = game
+                .renderer
+                .as_ref()
+                .map(|r| [r.config.width, r.config.height])
+                .unwrap_or([854, 480]);
+            let mut closed = game.interface_batch(size);
+            game.draw_curios_ui(&mut closed);
+            let closed_vertices = closed.vertices.len();
+
+            game.grassier_grass.config_ui =
+                Some(super::super::builtin_grassier_grass::GrassConfigUi::default());
+            let mut open = game.interface_batch(size);
+            game.draw_curios_ui(&mut open);
+            assert!(
+                open.vertices.len() > closed_vertices,
+                "config panel must draw even when the optional Curios drawer is closed"
+            );
+            assert!(game.grassier_grass.config_ui.is_some());
+        });
+    }
 
     #[test]
     fn typed_slots_match_artifacts_and_relics_with_curio_overflow() {
@@ -2259,12 +2422,30 @@ mod tests {
         );
 
         // Exact Java slot tags: Artifacts `data/artifacts/tags/item/slot/*.json` + RAMCompat `data/curios/tags/item/*.json`
-        assert_eq!(item_curio_kinds("artifacts:withered_bracelet"), &[CurioSlotKind::Hands]);
-        assert_eq!(item_curio_kinds("artifacts:charm_of_shrinking"), &[CurioSlotKind::Necklace]);
-        assert_eq!(item_curio_kinds("artifacts:whoopee_cushion"), &[CurioSlotKind::Curio]);
-        assert_eq!(item_curio_kinds("ramcompat:frost_robe"), &[CurioSlotKind::Back]);
-        assert_eq!(item_curio_kinds("ramcompat:stink_gland"), &[CurioSlotKind::Charm]);
-        assert_eq!(item_curio_kinds("ramcompat:tendon_lump"), &[CurioSlotKind::Charm]);
+        assert_eq!(
+            item_curio_kinds("artifacts:withered_bracelet"),
+            &[CurioSlotKind::Hands]
+        );
+        assert_eq!(
+            item_curio_kinds("artifacts:charm_of_shrinking"),
+            &[CurioSlotKind::Necklace]
+        );
+        assert_eq!(
+            item_curio_kinds("artifacts:whoopee_cushion"),
+            &[CurioSlotKind::Curio]
+        );
+        assert_eq!(
+            item_curio_kinds("ramcompat:frost_robe"),
+            &[CurioSlotKind::Back]
+        );
+        assert_eq!(
+            item_curio_kinds("ramcompat:stink_gland"),
+            &[CurioSlotKind::Charm]
+        );
+        assert_eq!(
+            item_curio_kinds("ramcompat:tendon_lump"),
+            &[CurioSlotKind::Charm]
+        );
         assert!(curio_slot_accepts(10, "artifacts:withered_bracelet")); // Hands slot
         assert!(curio_slot_accepts(2, "artifacts:charm_of_shrinking")); // Necklace slot
         assert!(curio_slot_accepts(4, "ramcompat:frost_robe")); // Back slot

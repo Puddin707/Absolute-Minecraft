@@ -237,8 +237,8 @@ mod entity_outline;
 pub mod grass_blades;
 pub mod grass_sections;
 pub mod iaf_shaders;
-pub mod vista_screen;
 mod vfx_post;
+pub mod vista_screen;
 pub use vfx_post::{ScreenPostEffect, Shockwave, set_screen_post_effect};
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -1249,6 +1249,8 @@ pub struct Frame<'a> {
     pub glint_ticks: f32,
     /// CardinalLighting.Type.NETHER, otherwise DEFAULT.
     pub nether_lighting: bool,
+    /// Grassier Grass's GPU blade input when its section cache has geometry.
+    pub grass_blades: Option<grass_blades::GrassBladeFrameInput<'a>>,
     /// Camera-relative entity geometry textured from the shared atlas.
     pub entities: &'a [Vertex],
     /// Per-section cacheable block-entity models. Positions are section-local.
@@ -1451,6 +1453,141 @@ impl LightmapKey {
             boss_darken: boss_darken.to_bits(),
             fullbright: false,
         }
+    }
+}
+
+/// GPU-owned storage for the Grassier section payload: its shape/colour atlas is the
+/// renderer's current HUD atlas, while noise and trail are dynamic RGBA textures updated
+/// from the game's per-frame snapshots. Pipelines and large vertex/index buffers persist.
+struct GrassBladeGpuState {
+    format: wgpu::TextureFormat,
+    frame: grass_blades::GrassBladesFrame,
+    noise: wgpu::Texture,
+    noise_view: wgpu::TextureView,
+    noise_size: [u32; 2],
+    trail: wgpu::Texture,
+    trail_view: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+}
+
+impl GrassBladeGpuState {
+    fn rgba_texture(device: &wgpu::Device, label: &'static str, size: [u32; 2]) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: size[0].max(1),
+                height: size[1].max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        })
+    }
+
+    fn write_rgba(queue: &wgpu::Queue, texture: &wgpu::Texture, size: [u32; 2], rgba: &[u8]) {
+        let width = size[0].max(1);
+        let height = size[1].max(1);
+        let needed = width as usize * height as usize * 4;
+        if rgba.len() < needed {
+            return;
+        }
+        queue.write_texture(
+            texture.as_image_copy(),
+            &rgba[..needed],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        input: grass_blades::GrassBladeFrameInput<'_>,
+        shape: &wgpu::TextureView,
+        lightmap: &wgpu::TextureView,
+    ) -> Self {
+        let noise = Self::rgba_texture(device, "Grass blades noise", input.noise_size);
+        let noise_view = noise.create_view(&Default::default());
+        Self::write_rgba(queue, &noise, input.noise_size, input.noise_rgba);
+        let trail_size = [128, 128];
+        let trail = Self::rgba_texture(device, "Grass blades trail", trail_size);
+        let trail_view = trail.create_view(&Default::default());
+        Self::write_rgba(queue, &trail, trail_size, input.trail_rgba);
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Grass blades linear sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+        let frame = grass_blades::GrassBladesFrame::new(
+            device,
+            format,
+            &grass_blades::GrassBladeTextures {
+                shape,
+                noise: &noise_view,
+                trail: &trail_view,
+                lightmap,
+                sampler: &sampler,
+            },
+        );
+        Self {
+            format,
+            frame,
+            noise,
+            noise_view,
+            noise_size: input.noise_size,
+            trail,
+            trail_view,
+            sampler,
+        }
+    }
+
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        input: grass_blades::GrassBladeFrameInput<'_>,
+        shape: &wgpu::TextureView,
+        lightmap: &wgpu::TextureView,
+        view_proj: Mat4,
+    ) {
+        if self.noise_size != input.noise_size {
+            self.noise = Self::rgba_texture(device, "Grass blades noise", input.noise_size);
+            self.noise_view = self.noise.create_view(&Default::default());
+            self.noise_size = input.noise_size;
+        }
+        Self::write_rgba(queue, &self.noise, input.noise_size, input.noise_rgba);
+        Self::write_rgba(queue, &self.trail, [128, 128], input.trail_rgba);
+        self.frame.rebind_textures(
+            device,
+            &grass_blades::GrassBladeTextures {
+                shape,
+                noise: &self.noise_view,
+                trail: &self.trail_view,
+                lightmap,
+                sampler: &self.sampler,
+            },
+        );
+        let mut uniform = input.uniform;
+        uniform.proj_view = view_proj.to_cols_array_2d();
+        uniform.shape_uv = input.shape_uv;
+        self.frame.upload(queue, &uniform, input.vertices);
     }
 }
 
@@ -1793,6 +1930,8 @@ pub struct Renderer {
     max_anisotropy: u16,
     lightmap_view: wgpu::TextureView,
     lightmap_sampler: wgpu::Sampler,
+    /// Grassier's section-backed GPU blades; created lazily when a frame supplies them.
+    grass_blades: Option<GrassBladeGpuState>,
     animations: animate::SpriteAnimator,
     material_animations: material_animate::MaterialAnimations,
     active_animated_layers: Vec<u64>,
@@ -4846,6 +4985,7 @@ impl Renderer {
             max_anisotropy: 1,
             lightmap_view,
             lightmap_sampler,
+            grass_blades: None,
             animations,
             material_animations,
             active_animated_layers: vec![0; active_layer_words],
@@ -7747,6 +7887,75 @@ impl Renderer {
         }
     }
     #[horizon_mod_api_macros::replaceable]
+    /// Draws Grassier's section payload after terrain and before the native world-drawn
+    /// hooks. On render paths where world depth was upscaled to another size, skip the pass
+    /// rather than attaching mismatched color/depth targets.
+    fn draw_grass_blades(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        size: [u32; 2],
+        depth_size: [u32; 2],
+        view_proj: Mat4,
+        input: grass_blades::GrassBladeFrameInput<'_>,
+    ) {
+        if input.vertices.is_empty() || depth_size != size {
+            return;
+        }
+        let Some(atlas) = self.hud.atlas_texture.as_ref() else {
+            return;
+        };
+        let shape = atlas.create_view(&Default::default());
+        let noise_size = [input.noise_size[0].max(1), input.noise_size[1].max(1)];
+        if self
+            .grass_blades
+            .as_ref()
+            .is_none_or(|state| state.format != format || state.noise_size != noise_size)
+        {
+            self.grass_blades = Some(GrassBladeGpuState::new(
+                &self.device,
+                &self.queue,
+                format,
+                input,
+                &shape,
+                &self.lightmap_view,
+            ));
+        }
+        let state = self.grass_blades.as_mut().expect("created above");
+        state.upload(
+            &self.device,
+            &self.queue,
+            input,
+            &shape,
+            &self.lightmap_view,
+            view_proj,
+        );
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Grassier Grass blades"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        state.frame.draw(&mut pass);
+    }
+
     pub fn render(&mut self, frame: &Frame) -> Result<bool> {
         // A lost device cannot accept uploads either. Leave recovery to the
         // owner instead of submitting atlas patches to the invalid device.
@@ -10310,8 +10519,8 @@ impl Renderer {
         // Post effects (a resource pack's chains, `use_depth_buffer`) read the world's depth
         // after the world pass, as `GameRenderer.render` hands them the main target's.
         let post_reads_depth = !frame.title && !frame.post_effects.effects.is_empty();
-        let vfx_reads_depth = !frame.title
-            && (!frame.shockwaves.is_empty() || self.vfx_post.needs_world_depth());
+        let vfx_reads_depth =
+            !frame.title && (!frame.shockwaves.is_empty() || self.vfx_post.needs_world_depth());
         let keep_depth = pack_reads_world
             || post_reads_depth
             || vfx_reads_depth
@@ -12192,11 +12401,23 @@ impl Renderer {
         }
         if !frame.title {
             self.draw_world_views(&mut encoder, frame, globals, flat_frame, entity_quads);
+            let (depth, depth_size) = match &scaled {
+                Some((_, depth)) => (depth.clone(), self.world_post.size().unwrap_or(size)),
+                None => (self.depth.as_ref().expect(WINDOW_DEPTH).clone(), size),
+            };
+            if let Some(grass_blades) = frame.grass_blades {
+                self.draw_grass_blades(
+                    &mut encoder,
+                    &view_target,
+                    self.output.frame.overlay_format,
+                    &depth,
+                    size,
+                    depth_size,
+                    view_proj,
+                    grass_blades,
+                );
+            }
             if native_render::world_drawn_hooked() {
-                let (depth, depth_size) = match &scaled {
-                    Some((_, depth)) => (depth, self.world_post.size().unwrap_or(size)),
-                    None => (self.depth.as_ref().expect(WINDOW_DEPTH), size),
-                };
                 native_render::world_drawn(&mut native_render::WorldDrawn {
                     device: &self.device,
                     queue: &self.queue,
@@ -12205,7 +12426,7 @@ impl Renderer {
                     color_view: &view_target,
                     color_format: self.output.frame.overlay_format,
                     size,
-                    depth,
+                    depth: &depth,
                     depth_size,
                     view_proj,
                     jittered,

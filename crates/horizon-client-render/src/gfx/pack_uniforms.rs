@@ -2716,6 +2716,7 @@ pub(super) mod initial_history_tests {
 
     pub(in crate::gfx) fn frame(hud: &HudBatch) -> Frame<'_> {
         Frame {
+            grass_blades: None,
             eye: glam::DVec3::ZERO,
             eye_rotation: [0.0; 2],
             first_person: true,
@@ -2796,7 +2797,7 @@ pub(super) mod initial_history_tests {
             menu_blur_cache: false,
             chunk_fade: 0.0,
             post_effects: crate::post_chain::Request::none(),
-        shockwaves: &[],
+            shockwaves: &[],
         }
     }
 }

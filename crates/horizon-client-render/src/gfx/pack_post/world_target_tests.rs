@@ -383,6 +383,7 @@ fn render(
 
 fn frame(hud: &HudBatch) -> Frame<'_> {
     Frame {
+        grass_blades: None,
         eye: glam::DVec3::ZERO,
         eye_rotation: [0.0; 2],
         first_person: true,

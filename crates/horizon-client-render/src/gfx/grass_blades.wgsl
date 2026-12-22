@@ -16,6 +16,9 @@ struct GrassInfo {
     model_offset: vec4<f32>,
     color_modulator: vec4<f32>,
     proj_view: mat4x4<f32>,
+    shape_uv: vec4<f32>, // u0, v0, u1, v1 in the shared atlas
+    fog_color: vec4<f32>, // FogColor
+    fog_distances: vec4<f32>, // environmental start/end, render start/end
 };
 
 @group(0) @binding(0) var<uniform> grass_info: GrassInfo;
@@ -134,10 +137,35 @@ struct BladeVertexOut {
     @location(3) blade_height: f32,
     @location(4) @interpolate(flat) segment_count: f32,
     @location(5) @interpolate(flat) color_wave: f32,
+    @location(6) spherical_distance: f32,
+    @location(7) cylindrical_distance: f32,
 };
 
 /// `minecraft:sample_lightmap.glsl`: the 16x16 lightmap sampled at `uv / 256`, kept
 /// half a texel inside its edge.
+/// `minecraft:fog.glsl`: both the spherical and cylindrical distances are
+/// camera-relative (`pos` already has the camera offset applied).
+fn linear_fog(vertex_distance: f32, start: f32, end: f32) -> f32 {
+    if (vertex_distance <= start) {
+        return 0.0;
+    }
+    if (vertex_distance >= end) {
+        return 1.0;
+    }
+    return (vertex_distance - start) / (end - start);
+}
+
+fn apply_fog(color: vec4<f32>, spherical: f32, cylindrical: f32) -> vec4<f32> {
+    let value = max(
+        linear_fog(spherical, grass_info.fog_distances.x, grass_info.fog_distances.y),
+        linear_fog(cylindrical, grass_info.fog_distances.z, grass_info.fog_distances.w),
+    );
+    return vec4<f32>(
+        mix(color.rgb, grass_info.fog_color.rgb, value * grass_info.fog_color.a),
+        color.a,
+    );
+}
+
 fn sample_lightmap(uv: vec2<f32>) -> vec4<f32> {
     let coord = clamp(
         uv / 256.0 + vec2<f32>(0.5 / 16.0),
@@ -414,6 +442,8 @@ fn grass_blades_vs(v: BladeVertexIn) -> BladeVertexOut {
     out.blade_height = geo_height;
     out.segment_count = seg_count;
     out.color_wave = color_wave;
+    out.spherical_distance = length(blade_center);
+    out.cylindrical_distance = max(length(blade_center.xz), abs(blade_center.y));
     return out;
 }
 
@@ -430,10 +460,18 @@ fn grass_blades_fs(in: BladeVertexOut) -> @location(0) vec4<f32> {
         let band_v = min(h * in.segment_count / SEGMENT_MAX_COUNT, 0.999);
         let variant = fract(sin(dot(in.noise_coord, vec2<f32>(12.9898, 78.233))) * 43758.5453);
         let band_u = (floor(variant * SEGMENT_BAND_VARIANTS) + 0.5) / SEGMENT_BAND_VARIANTS;
-        shape = textureSample(shape_tex, shape_sampler, vec2<f32>(band_u, band_v));
+        let shape_uv = vec2<f32>(
+            mix(grass_info.shape_uv.x, grass_info.shape_uv.z, band_u),
+            mix(grass_info.shape_uv.y, grass_info.shape_uv.w, band_v),
+        );
+        shape = textureSample(shape_tex, shape_sampler, shape_uv);
         grad_base = 1.0;
     } else {
-        shape = textureSample(shape_tex, shape_sampler, vec2<f32>(in.tex_coord0.x, 1.0 - h));
+        let shape_uv = vec2<f32>(
+            mix(grass_info.shape_uv.x, grass_info.shape_uv.z, in.tex_coord0.x),
+            mix(grass_info.shape_uv.w, grass_info.shape_uv.y, h),
+        );
+        shape = textureSample(shape_tex, shape_sampler, shape_uv);
         grad_base = TAPERED_GRADIENT_BASE_SCALE;
     }
 
@@ -447,7 +485,7 @@ fn grass_blades_fs(in: BladeVertexOut) -> @location(0) vec4<f32> {
     let deco = shape.rgb * grad * wave_mult;
     // Preserve HDR headroom (docs/hdr-passes.md): never clamp RGB to 1.0.
     color = vec4<f32>(max(color.rgb * mix(deco, vec3<f32>(1.0), snow_amt) * grass_info.style_params.w, vec3<f32>(0.0)), color.a);
-    return color;
+    return apply_fog(color, in.spherical_distance, in.cylindrical_distance);
 }
 
 @vertex
@@ -504,6 +542,8 @@ fn grass_plant_vs(v: BladeVertexIn) -> BladeVertexOut {
     out.blade_height = h;
     out.segment_count = 1.0;
     out.color_wave = 1.0;
+    out.spherical_distance = length(pos);
+    out.cylindrical_distance = max(length(pos.xz), abs(pos.y));
     return out;
 }
 
@@ -514,5 +554,5 @@ fn grass_plant_fs(in: BladeVertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     color = vec4<f32>(max(color.rgb * grass_info.style_params.w, vec3<f32>(0.0)), color.a);
-    return color;
+    return apply_fog(color, in.spherical_distance, in.cylindrical_distance);
 }

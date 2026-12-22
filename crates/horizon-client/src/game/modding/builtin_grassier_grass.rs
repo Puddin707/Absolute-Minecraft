@@ -5,9 +5,11 @@
 //! particles, `/grassiergrass` commands, and 3-tab configuration screen. Wind scroll, trail and
 //! particle spawning follow `GrassRenderPass.prepare` per rendered frame; particle motion follows
 //! the client's `ParticleEngine` tick. It is not full Java
-//! parity yet: section caching/render radius, original-plant sway/visibility, GPU render types,
-//! Sodium Config API and Iris integration are recorded as known gaps in
-//! `tools/studio/runtime_port_contracts.json`. The live geometry path currently CPU-emits blades; the embedded WGSL is not wired to a dedicated grass pipeline.
+//! parity yet: per-section GPU-buffer retention/precise lifecycle, original-plant
+//! visibility/sway, Sodium Config API and Iris integration are recorded as known gaps in
+//! `tools/studio/runtime_port_contracts.json`. The live path draws GPU-baked blade sections
+//! outside the 18-block CPU fallback ring; the GPU cache currently aggregates them into one
+//! dynamic buffer and re-uploads it each frame.
 //! - `GrassConfig` & `FabricConfig` (`<game_dir>/config/grassier-grass.json`)
 //! - `GrassHueNoise` (`assets/grassiergrass/textures/effect/grainy.png`)
 //! - `GrassClumpField` (`assets/grassiergrass/textures/effect/noise.png`)
@@ -122,9 +124,7 @@ const SEGMENT_MIN_BAND_HEIGHT: f32 = 0.14;
 const SEGMENT_BAND_VARIANTS: f32 = 8.0;
 
 const BAKED_BASE_WIDTH: f32 = 0.040;
-#[cfg(test)]
 const BAKED_MIDDLE_WIDTH: f32 = 0.050;
-#[cfg(test)]
 const BAKED_TIP_WIDTH: f32 = 0.013;
 const BAKED_SEGMENTED_WIDTH: f32 = 0.050;
 const TAPERED_WIDTH_SCALE: f32 = 0.8947368;
@@ -189,7 +189,7 @@ pub(crate) enum GrassStyle {
     Segmented,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct GrassConfig {
     #[serde(alias = "blades_per_block")]
@@ -415,6 +415,13 @@ struct NoiseTexture {
 }
 
 impl NoiseTexture {
+    fn size(&self) -> [u32; 2] {
+        [self.width as u32, self.height as u32]
+    }
+    fn rgba(&self) -> &[u8] {
+        &self.rgba
+    }
+
     fn from_png_bytes(bytes: &[u8]) -> Option<Self> {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         decoder.set_transformations(
@@ -771,6 +778,18 @@ pub(crate) struct GrassierGrassState {
     pub particle_random: LegacyRandom,
     pub last_uniform: GrassInfoUniform,
     pub config_ui: Option<GrassConfigUi>,
+    /// CPU section meshes waiting for the Grassier GPU pass to consume them. The pass
+    /// cache policy lives in horizon-client-render; payloads stay alongside the game
+    /// world so block/tint/config reloads can invalidate them.
+    pub section_cache: horizon_client::gfx::grass_sections::GrassSectionCachePlan,
+    pub section_meshes: std::collections::HashMap<
+        [i32; 3],
+        horizon_client::gfx::grass_sections::GrassSectionMeshData,
+    >,
+    pub section_cache_config: Option<GrassConfig>,
+    pub section_cache_world_revision: u64,
+    pub section_cache_membership_revision: u64,
+    pub section_cache_camera_xz: Option<[f64; 2]>,
 }
 
 impl Default for GrassierGrassState {
@@ -793,11 +812,23 @@ impl Default for GrassierGrassState {
             particle_random: horizon_client::random_source::create(),
             last_uniform: GrassInfoUniform::default(),
             config_ui: None,
+            section_cache: Default::default(),
+            section_meshes: Default::default(),
+            section_cache_config: None,
+            section_cache_world_revision: 0,
+            section_cache_membership_revision: 0,
+            section_cache_camera_xz: None,
         }
     }
 }
 
 impl GrassierGrassState {
+    pub(crate) fn noise_texture(&self) -> Option<(&[u8], [u32; 2])> {
+        self.noise_tex
+            .as_ref()
+            .map(|texture| (texture.rgba(), texture.size()))
+    }
+
     pub(crate) fn to_uniform(&self, cam_x: f64, cam_z: f64) -> GrassInfoUniform {
         let mut u = GrassInfoUniform::default();
         u.wind_params = [
@@ -853,6 +884,8 @@ pub(crate) trait GrassSectionSource {
     /// The block's tint source colour (ARGB), blended over the biome blend radius.
     fn grass_tint(&self, pos: [i32; 3]) -> u32;
     fn snowy(&self, pos: [i32; 3]) -> bool;
+    /// A grass slab's `type=bottom` state (all other types have a full-block top face).
+    fn grass_slab_bottom(&self, pos: [i32; 3]) -> bool;
     /// A double plant's upper half.
     fn half_upper(&self, pos: [i32; 3]) -> bool;
     /// The biome's precipitation here is snow.
@@ -889,6 +922,16 @@ impl GrassSectionSource for WorldGrassSource<'_, '_> {
             .state(state)
             .and_then(|state| state.properties.get("snowy"))
             .is_some_and(|value| value == "true")
+    }
+    fn grass_slab_bottom(&self, pos: [i32; 3]) -> bool {
+        let state = self.game.world.block(pos[0], pos[1], pos[2]);
+        self.game
+            .pack
+            .assets
+            .registry
+            .state(state)
+            .and_then(|state| state.properties.get("type"))
+            .is_some_and(|kind| kind == "bottom")
     }
     fn half_upper(&self, pos: [i32; 3]) -> bool {
         let state = self.game.world.block(pos[0], pos[1], pos[2]);
@@ -1082,7 +1125,6 @@ fn block_segment_count(distance_sqr: f32, lod: bool) -> usize {
 /// `GrassGeometry.bladeWidthAt`: the half-width of the CPU-baked quad, which
 /// `grass_blades.vsh` uses only to recover the centerline before drawing its constant
 /// strip. Kept as the documented, tested reference of the baked profile.
-#[cfg(test)]
 #[inline]
 fn blade_width_at(height: f32, style: GrassStyle, multiplier: f32) -> f32 {
     if style == GrassStyle::Segmented {
@@ -1486,6 +1528,9 @@ impl Game<'_> {
         self.grassier_grass.noise_tex = None;
         self.grassier_grass.grainy_tex = None;
         self.grassier_grass.textures_loaded = false;
+        self.grassier_grass.section_cache = Default::default();
+        self.grassier_grass.section_meshes.clear();
+        self.grassier_grass.section_cache_config = None;
         self.ensure_grassier_grass_loaded();
     }
 
@@ -1831,22 +1876,307 @@ impl Game<'_> {
     pub(crate) fn build_grassier_section_vertices(
         &self,
         origin: [i32; 3],
+        camera: glam::DVec3,
         out: &mut Vec<horizon_client::gfx::grass_blades::GrassBladeVertex>,
     ) {
-        let Some(sprite) = self
+        if !self
             .gui
             .atlas
             .sprites
-            .get(match self.grassier_grass.config.grass_style {
+            .contains_key(match self.grassier_grass.config.grass_style {
                 GrassStyle::Segmented => GRASS_SEGMENTED_SPRITE,
                 GrassStyle::Tapered => GRASS_TAPERED_SPRITE,
             })
-            .copied()
-        else {
+        {
             return;
-        };
+        }
         let source = WorldGrassSource { game: self };
-        self.build_grassier_section_from(origin, &source, sprite, out);
+        self.build_grassier_baked_section(origin, camera, 18.0, &source, out);
+    }
+
+    /// Java `GrassSectionBuilder.emitBlock` geometry before the blade vertex shader: straight
+    /// stacked quads, with the baked centreline, per-vertex colour/light, noise coordinates,
+    /// and packed blade identity that `grass_blades.vsh` reconstructs and animates.
+    fn build_grassier_baked_section<S: GrassSectionSource>(
+        &self,
+        origin: [i32; 3],
+        camera: glam::DVec3,
+        exclude_inner_radius: f32,
+        source: &S,
+        out: &mut Vec<horizon_client::gfx::grass_blades::GrassBladeVertex>,
+    ) {
+        use horizon_client::gfx::grass_blades::GrassBladeVertex;
+        let cfg = &self.grassier_grass.config;
+        let base = [origin[0] * 16, origin[1] * 16, origin[2] * 16];
+        for lx in 0..16 {
+            for ly in 0..16 {
+                for lz in 0..16 {
+                    let wp = [base[0] + lx, base[1] + ly, base[2] + lz];
+                    if exclude_inner_radius > 0.0 {
+                        let dx = (wp[0] as f64 + 0.5 - camera.x) as f32;
+                        let dz = (wp[2] as f64 + 0.5 - camera.z) as f32;
+                        if dx * dx + dz * dz <= exclude_inner_radius * exclude_inner_radius {
+                            continue;
+                        }
+                    }
+                    let name = source.block_name(wp);
+                    if cfg.is_plant_blacklisted(name) {
+                        continue;
+                    }
+                    let above_pos = [wp[0], wp[1] + 1, wp[2]];
+                    let above = source.block_name(above_pos);
+                    let converted_short =
+                        above == "minecraft:short_grass" && cfg.is_blade_grass_plant(above);
+                    let through_snow = cfg.grass_through_snow && above == "minecraft:snow";
+                    let (base_y_local, height_class, len_mult, light_pos, tint_pos, snow_covered) =
+                        if name == "minecraft:grass_block" {
+                            if (source.snowy(wp) && !through_snow)
+                                || (above != "minecraft:air" && !through_snow && !converted_short)
+                            {
+                                continue;
+                            }
+                            (
+                                ly as f32 + 1.0,
+                                if converted_short { 1 } else { 0 },
+                                1.0,
+                                above_pos,
+                                wp,
+                                source.snow_covered(wp),
+                            )
+                        } else if name == "terrain_slabs:grass_slab" {
+                            if (source.snowy(wp) && !through_snow)
+                                || (above != "minecraft:air" && !through_snow && !converted_short)
+                            {
+                                continue;
+                            }
+                            (
+                                ly as f32
+                                    + if source.grass_slab_bottom(wp) {
+                                        0.5
+                                    } else {
+                                        1.0
+                                    },
+                                if converted_short { 1 } else { 0 },
+                                1.0,
+                                above_pos,
+                                wp,
+                                source.snow_covered(wp),
+                            )
+                        } else if name == "minecraft:short_grass" && cfg.is_blade_grass_plant(name)
+                        {
+                            let below = source.block_name([wp[0], wp[1] - 1, wp[2]]);
+                            if below == "minecraft:grass_block"
+                                || below == "terrain_slabs:grass_slab"
+                            {
+                                continue;
+                            }
+                            let below_slab = [wp[0], wp[1] - 1, wp[2]];
+                            let slab_shift = if source.block_name(below_slab)
+                                == "terrain_slabs:grass_slab"
+                                && source.grass_slab_bottom(below_slab)
+                            {
+                                -0.5
+                            } else {
+                                0.0
+                            };
+                            (
+                                ly as f32 + slab_shift,
+                                1,
+                                1.0,
+                                wp,
+                                wp,
+                                source.snow_covered(wp),
+                            )
+                        } else if name == "minecraft:tall_grass"
+                            && !source.half_upper(wp)
+                            && cfg.is_blade_grass_plant(name)
+                        {
+                            let support = [wp[0], wp[1] - 1, wp[2]];
+                            let slab_offset = if source.block_name(support)
+                                == "terrain_slabs:grass_slab"
+                                && source.grass_slab_bottom(support)
+                            {
+                                -0.5
+                            } else {
+                                0.0
+                            };
+                            (
+                                ly as f32 + slab_offset,
+                                2,
+                                3.0,
+                                wp,
+                                wp,
+                                source.snow_covered(wp),
+                            )
+                        } else {
+                            continue;
+                        };
+                    let light_byte = source.light(light_pos);
+                    let rgb = source.grass_tint(tint_pos);
+                    let block_dx = (wp[0] as f64 + 0.5 - camera.x) as f32;
+                    let block_dz = (wp[2] as f64 + 0.5 - camera.z) as f32;
+                    let distance_sqr = block_dx * block_dx + block_dz * block_dz;
+                    let blades =
+                        block_blade_count(cfg.blades_per_block, distance_sqr, cfg.render_lod);
+                    let segments = block_segment_count(distance_sqr, cfg.render_lod);
+                    let mut random = LegacyRandom::new(block_pos_as_long(wp[0], wp[1], wp[2]));
+                    for blade in 0..blades {
+                        let fx = 0.08 + random.next_float();
+                        let fz = 0.08 + random.next_float();
+                        let angle = quantized_blade_angle(random.next_float() * TAU);
+                        let world_x = wp[0] as f32 + fx;
+                        let world_z = wp[2] as f32 + fz;
+                        let nu = (world_x / NOISE_WORLD_TILE_BLOCKS).rem_euclid(1.0);
+                        let nv = (world_z / NOISE_WORLD_TILE_BLOCKS).rem_euclid(1.0);
+                        let raw_height = self
+                            .grassier_grass
+                            .noise_tex
+                            .as_ref()
+                            .map(|noise| noise.sample_smooth_r(nu, nv))
+                            .unwrap_or(0.5 + 0.35 * ((nu * TAU).sin() * (nv * TAU).cos()));
+                        let height_noise = smoothstep(
+                            0.0,
+                            1.0,
+                            ((raw_height - HEIGHT_NOISE_BIAS) * HEIGHT_NOISE_CONTRAST
+                                + HEIGHT_NOISE_BIAS)
+                                .clamp(0.0, 1.0),
+                        );
+                        if cfg.grass_sparsity > 0.0
+                            && !keep_blade(
+                                height_noise,
+                                blade_sparsity_random(wp[0], wp[1], wp[2], blade as i32),
+                                cfg.grass_sparsity,
+                            )
+                        {
+                            continue;
+                        }
+                        let height_mult = HEIGHT_NOISE_SHORT_MULTIPLIER
+                            + (HEIGHT_NOISE_TALL_MULTIPLIER - HEIGHT_NOISE_SHORT_MULTIPLIER)
+                                * height_noise;
+                        let angle_bucket = (angle / TAU * 31.0).floor().clamp(0.0, 31.0);
+                        let blade_random = smoothstep(
+                            0.0,
+                            1.0,
+                            hash2d(
+                                nu + angle_bucket * 0.071,
+                                nv + f32::from(height_class) * 13.37,
+                            ),
+                        );
+                        let per_height = PER_BLADE_HEIGHT_MIN
+                            + (PER_BLADE_HEIGHT_MAX - PER_BLADE_HEIGHT_MIN) * blade_random;
+                        let base_length = cfg.visual_blade_height() * len_mult;
+                        let blade_length = (base_length
+                            + (base_length * (height_mult - 1.0) * REGIONAL_LENGTH_FRACTION
+                                + base_length * (per_height - 1.0))
+                                * cfg.height_variation)
+                            .max(MIN_BLADE_LENGTH);
+                        let hue_noise = self
+                            .grassier_grass
+                            .grainy_tex
+                            .as_ref()
+                            .map(|grainy| {
+                                grainy.sample_nearest_r(
+                                    (world_x / HUE_TILE_BLOCKS).rem_euclid(1.0),
+                                    (world_z / HUE_TILE_BLOCKS).rem_euclid(1.0),
+                                )
+                            })
+                            .unwrap_or(0.5);
+                        let hue_turns = (hue_noise - 0.5) * HUE_VARIATION_RANGE
+                            + (angle / TAU - 0.5) * cfg.blade_hue_jitter_degrees / 180.0;
+                        let base_rgb = shift_hue_rgb(rgb, hue_turns * 360.0);
+                        let snow_coverage = self
+                            .grassier_grass
+                            .noise_tex
+                            .as_ref()
+                            .map(|noise| noise.sample_smooth_r(nu, nv))
+                            .unwrap_or(0.5);
+                        let side_angle = angle_bucket / 31.0 * TAU;
+                        let side = [side_angle.cos(), side_angle.sin()];
+                        for seg in 0..segments {
+                            let h0 = seg as f32 / segments as f32;
+                            let h1 = (seg + 1) as f32 / segments as f32;
+                            let p0 = [
+                                lx as f32 + fx,
+                                base_y_local + cfg.visual_blade_height() * len_mult * h0,
+                                lz as f32 + fz,
+                            ];
+                            let p1 = [
+                                lx as f32 + fx,
+                                base_y_local + cfg.visual_blade_height() * len_mult * h1,
+                                lz as f32 + fz,
+                            ];
+                            let width0 = blade_width_at(h0, cfg.grass_style, 1.0);
+                            let width1 = blade_width_at(h1, cfg.grass_style, 1.0);
+                            let quad = [
+                                (
+                                    [p0[0] - side[0] * width0, p0[1], p0[2] - side[1] * width0],
+                                    false,
+                                    h0,
+                                    0.0,
+                                ),
+                                (
+                                    [p0[0] + side[0] * width0, p0[1], p0[2] + side[1] * width0],
+                                    true,
+                                    h0,
+                                    1.0,
+                                ),
+                                (
+                                    [p1[0] + side[0] * width1, p1[1], p1[2] + side[1] * width1],
+                                    true,
+                                    h1,
+                                    1.0,
+                                ),
+                                (
+                                    [p1[0] - side[0] * width1, p1[1], p1[2] - side[1] * width1],
+                                    false,
+                                    h1,
+                                    0.0,
+                                ),
+                            ];
+                            for (position, right, h, u) in quad {
+                                let snow = shade_snow_blend(
+                                    snow_covered,
+                                    blade_length / base_length.max(0.001),
+                                    snow_coverage,
+                                    h,
+                                );
+                                let tint = [0, 1, 2].map(|channel| {
+                                    lerp_to_white(
+                                        (base_rgb[channel].clamp(0.0, 1.0) * 255.0).round() as u32,
+                                        snow,
+                                    ) as u8
+                                });
+                                let noise = GrassBladeVertex::noise_coord_bytes([nu, nv]);
+                                out.push(GrassBladeVertex {
+                                    position,
+                                    color: [
+                                        tint[0],
+                                        tint[1],
+                                        tint[2],
+                                        GrassBladeVertex::pack_alpha(
+                                            right,
+                                            height_class,
+                                            angle_bucket as u8,
+                                        ),
+                                    ],
+                                    uv0: [u, snow],
+                                    uv2: GrassBladeVertex::light_uv(
+                                        light_byte & 15,
+                                        light_byte >> 4,
+                                    ),
+                                    normal: [
+                                        noise[0],
+                                        noise[1],
+                                        GrassBladeVertex::snorm8(h * 2.0 - 1.0),
+                                        0,
+                                    ],
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// [`Self::build_grassier_section_vertices`] against any source of blocks, so the
@@ -1855,16 +2185,13 @@ impl Game<'_> {
     pub(crate) fn build_grassier_section_from<S: GrassSectionSource>(
         &self,
         origin: [i32; 3],
+        camera: glam::DVec3,
         source: &S,
         sprite: horizon_client::hud::Rect,
         out: &mut Vec<horizon_client::gfx::grass_blades::GrassBladeVertex>,
     ) {
         use horizon_client::gfx::grass_blades::GrassBladeVertex;
         let cfg = &self.grassier_grass.config;
-        let camera = self
-            .eye_position()
-            .map(|eye| glam::DVec3::new(eye[0], eye[1] - 1.62, eye[2]))
-            .unwrap_or(glam::DVec3::ZERO);
         let wind_dir = self.grassier_grass.current_wind_dir;
         let wind_intensity_base = (self.grassier_grass.current_wind_speed / 100.0).max(0.0);
         let scroll = self.grassier_grass.wind_noise_scroll;
@@ -2280,6 +2607,206 @@ impl Game<'_> {
         }
     }
 
+    /// Plans/builds a bounded number of GPU section meshes and returns the cached
+    /// vertices camera-relative for a frame. The renderer pass consumes this buffer;
+    /// section rebuilds stay on the main thread until the source snapshot is worker-safe.
+    #[allow(dead_code)] // the world-pass bridge consumes this payload next
+    pub(crate) fn prepare_grassier_gpu_sections(
+        &mut self,
+        camera: glam::DVec3,
+    ) -> Vec<horizon_client::gfx::grass_blades::GrassBladeVertex> {
+        if self.title.is_some() {
+            return Vec::new();
+        }
+        if !self.has_grassier_grass_mod() {
+            self.grassier_grass.section_cache = Default::default();
+            self.grassier_grass.section_meshes.clear();
+            self.grassier_grass.section_cache_config = None;
+            self.grassier_grass.section_cache_camera_xz = None;
+            return Vec::new();
+        }
+        self.ensure_grassier_grass_loaded();
+        let range = horizon_client::gfx::grass_sections::GrassSectionRange::new(
+            camera.to_array(),
+            self.grassier_grass.config.render_radius as i32,
+        );
+        let config = self.grassier_grass.config.clone();
+        let revision = self.world.revision;
+        let membership_revision = self.world.chunks.membership_revision();
+        let config_changed = self.grassier_grass.section_cache_config.as_ref() != Some(&config);
+        let world_changed = self.grassier_grass.section_cache_world_revision != revision
+            || self.grassier_grass.section_cache_membership_revision != membership_revision;
+        if config_changed || world_changed {
+            let cached: Vec<_> = self.grassier_grass.section_meshes.keys().copied().collect();
+            for section in cached {
+                self.grassier_grass.section_cache.mark_dirty(section);
+            }
+            self.grassier_grass.section_cache_config = Some(config.clone());
+            self.grassier_grass.section_cache_world_revision = revision;
+            self.grassier_grass.section_cache_membership_revision = membership_revision;
+        }
+        self.grassier_grass.section_cache.evict_out_of_range(&range);
+        self.grassier_grass
+            .section_meshes
+            .retain(|section, _| range.in_range(*section));
+        let previous_camera = self.grassier_grass.section_cache_camera_xz;
+        let moved = previous_camera.is_none_or(|previous| {
+            (camera.x - previous[0]).powi(2) + (camera.z - previous[1]).powi(2)
+                >= horizon_client::gfx::grass_sections::GrassSectionRange::REFRESH_MOVE_THRESHOLD_SQR
+        });
+        if moved {
+            // The CPU fallback and GPU section path meet at an 18-block ring. When that
+            // ring moves, rebuild cached sections that intersect either the old or new
+            // boundary; collected quads are also filtered against the current ring below.
+            let crosses_fallback_ring = |section: [i32; 3], at: [f64; 2]| {
+                let x0 = f64::from(section[0] * 16);
+                let x1 = x0 + 16.0;
+                let z0 = f64::from(section[2] * 16);
+                let z1 = z0 + 16.0;
+                let near_dx = if at[0] < x0 {
+                    x0 - at[0]
+                } else if at[0] > x1 {
+                    at[0] - x1
+                } else {
+                    0.0
+                };
+                let near_dz = if at[1] < z0 {
+                    z0 - at[1]
+                } else if at[1] > z1 {
+                    at[1] - z1
+                } else {
+                    0.0
+                };
+                let far_dx = (x0 - at[0]).abs().max((x1 - at[0]).abs());
+                let far_dz = (z0 - at[1]).abs().max((z1 - at[1]).abs());
+                near_dx * near_dx + near_dz * near_dz <= 18.0 * 18.0
+                    && far_dx * far_dx + far_dz * far_dz >= 18.0 * 18.0
+            };
+            if let Some(previous) = previous_camera {
+                let boundary: Vec<_> = self
+                    .grassier_grass
+                    .section_meshes
+                    .keys()
+                    .copied()
+                    .filter(|section| {
+                        crosses_fallback_ring(*section, previous)
+                            || crosses_fallback_ring(*section, [camera.x, camera.z])
+                    })
+                    .collect();
+                for section in boundary {
+                    self.grassier_grass.section_cache.mark_dirty(section);
+                }
+            }
+            self.grassier_grass.section_cache_camera_xz = Some([camera.x, camera.z]);
+        }
+        // The legacy CPU entity-stream fallback still covers the nearest 18 blocks.
+        // Sections intersecting the outer edge are still built; their builder filters
+        // individual anchors inside the fallback radius, avoiding both duplicates and a
+        // one-section-wide coverage hole.
+        let section_has_gpu_area = |section: [i32; 3]| {
+            let min_x = f64::from(section[0] * 16);
+            let max_x = min_x + 16.0;
+            let min_z = f64::from(section[2] * 16);
+            let max_z = min_z + 16.0;
+            let dx = (min_x - camera.x).abs().max((max_x - camera.x).abs());
+            let dz = (min_z - camera.z).abs().max((max_z - camera.z).abs());
+            dx * dx + dz * dz > 18.0 * 18.0
+        };
+        let section_visible = |section: [i32; 3]| {
+            let min = glam::Vec3::new(
+                (section[0] * 16) as f32,
+                (section[1] * 16) as f32,
+                (section[2] * 16) as f32,
+            );
+            let max = min + glam::Vec3::splat(16.0);
+            section_has_gpu_area(section)
+                && self
+                    .view_frustum
+                    .is_none_or(|frusta| frusta.intersects(min, max))
+        };
+        let plan = self.grassier_grass.section_cache.plan(
+            &range,
+            config.render_lod,
+            camera.to_array(),
+            self.world.game_time,
+            moved,
+            |section| section_visible(section),
+        );
+        for step in plan {
+            let section = match step {
+                horizon_client::gfx::grass_sections::GrassSectionPlan::Build(section)
+                | horizon_client::gfx::grass_sections::GrassSectionPlan::Refresh(section) => {
+                    section
+                }
+            };
+            let mut vertices = Vec::new();
+            self.build_grassier_section_vertices(section, camera, &mut vertices);
+            let mesh = horizon_client::gfx::grass_sections::GrassSectionMeshData {
+                vertices,
+                lod: range.lod(section, config.render_lod),
+                built_at_tick: self.world.game_time,
+            };
+            self.grassier_grass
+                .section_cache
+                .insert_mesh(section, mesh.meta());
+            self.grassier_grass.section_meshes.insert(section, mesh);
+        }
+        let mut frame = Vec::new();
+        let mut visible: Vec<[i32; 3]> = range
+            .sections()
+            .into_iter()
+            .filter(|section| section_visible(*section))
+            .collect();
+        visible.sort_by(|a, b| {
+            let distance = |s: [i32; 3]| {
+                let dx = (f64::from(s[0]) * 16.0 + 8.0) - camera.x;
+                let dy = (f64::from(s[1]) * 16.0 + 8.0) - camera.y;
+                let dz = (f64::from(s[2]) * 16.0 + 8.0) - camera.z;
+                dx * dx + dy * dy + dz * dz
+            };
+            distance(*a).total_cmp(&distance(*b))
+        });
+        const MAX_GPU_VERTICES: usize =
+            horizon_client::gfx::grass_blades::GrassBladesFrame::MAX_QUADS as usize * 4;
+        for section in visible {
+            let Some(mesh) = self.grassier_grass.section_meshes.get(&section) else {
+                continue;
+            };
+            let origin = [
+                (section[0] * 16) as f32 - camera.x as f32,
+                (section[1] * 16) as f32 - camera.y as f32,
+                (section[2] * 16) as f32 - camera.z as f32,
+            ];
+            let remaining = MAX_GPU_VERTICES.saturating_sub(frame.len());
+            let mut taken = 0usize;
+            for quad in mesh.vertices.chunks_exact(4) {
+                if remaining.saturating_sub(taken) < 4 {
+                    break;
+                }
+                let center_x = quad.iter().map(|v| v.position[0]).sum::<f32>() * 0.25 + origin[0];
+                let center_z = quad.iter().map(|v| v.position[2]).sum::<f32>() * 0.25 + origin[2];
+                let dx = center_x as f64 - camera.x;
+                let dz = center_z as f64 - camera.z;
+                // A cached section may have been built before the moving fallback ring
+                // crossed it. Filter per blade until the bounded refresh reaches it.
+                if dx * dx + dz * dz <= 18.0 * 18.0 {
+                    continue;
+                }
+                frame.extend(quad.iter().copied().map(|mut vertex| {
+                    for axis in 0..3 {
+                        vertex.position[axis] += origin[axis];
+                    }
+                    vertex
+                }));
+                taken += 4;
+            }
+            if frame.len() >= MAX_GPU_VERTICES {
+                break;
+            }
+        }
+        frame
+    }
+
     /// `GrassSectionBuilder.emitSwayingPlant`'s dense-flower companion pass, run when the
     /// FlowerBlock itself is processed (independent of its support block).
     #[allow(clippy::too_many_arguments)]
@@ -2489,9 +3016,6 @@ impl Game<'_> {
         }
         self.emit_grassier_wind_particles(camera, alpha as f32, out);
         let cfg = &self.grassier_grass.config;
-        if cfg.grass_sparsity >= 1.0 || cfg.blades_per_block == 0 {
-            return;
-        }
         let sprite_key = match cfg.grass_style {
             GrassStyle::Segmented => GRASS_SEGMENTED_SPRITE,
             GrassStyle::Tapered => GRASS_TAPERED_SPRITE,
@@ -2577,6 +3101,11 @@ impl Game<'_> {
                         wind_intensity_base,
                         out,
                     );
+                    continue;
+                }
+                // Wind particles are emitted before this scan; a zero-density setting
+                // suppresses blades but not dense-flower companions above.
+                if cfg.grass_sparsity >= 1.0 || cfg.blades_per_block == 0 {
                     continue;
                 }
                 let grass_block = below_name == "minecraft:grass_block";
@@ -3633,6 +4162,9 @@ mod tests {
             fn snowy(&self, _pos: [i32; 3]) -> bool {
                 false
             }
+            fn grass_slab_bottom(&self, _pos: [i32; 3]) -> bool {
+                false
+            }
             fn half_upper(&self, _pos: [i32; 3]) -> bool {
                 false
             }
@@ -3655,23 +4187,21 @@ mod tests {
         let source = Blocks(blocks);
 
         let mut game = None;
-        // The builder needs the live Grassier state and sprite; a game's state
-        // defaults are enough to exercise the pure builder against this source.
+        // The builder needs the live Grassier state; a game's state defaults are
+        // enough to exercise the pure builder against this source.
         crate::game::native_entity_refs::tests::with_client_game(|g| {
             let mut config = GrassConfig::default();
             config.blades_per_block = 4;
             config.grass_sparsity = 0.0;
             g.grassier_grass.config = config;
-            let sprite = horizon_client::hud::Rect {
-                u0: 0.0,
-                v0: 0.0,
-                u1: 1.0,
-                v1: 1.0,
-                w: 16,
-                h: 16,
-            };
             let mut out = Vec::new();
-            g.build_grassier_section_from([0, 4, 0], &source, sprite, &mut out);
+            g.build_grassier_baked_section(
+                [0, 4, 0],
+                glam::DVec3::new(0.5, 64.0, 0.5),
+                0.0,
+                &source,
+                &mut out,
+            );
             // Four positions emit blades: bare grass block, grass block consuming
             // short grass above, short grass on dirt, and tall grass's lower half.
             // Grass under stone and short grass on grass are skipped.

@@ -31,9 +31,9 @@
         {
           "id": "grass_section_builder_emission",
           "java_classes": ["client/render/GrassSectionBuilder.class"],
-          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
-          "all": ["fn emit_grassier_grass_geometry", "let fx = 0.08 + blade_random.next_float()", "shade_snow_blend", "shaded_blade_rgb", "color_wave", "segmented_band_u", "block_entity_render::vertex_light"],
-          "description": "GrassSectionBuilder deterministic blade draws, snow blend, colour-wave shaping, segmented band lookup and packed vertex light must remain in the live emitter."
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client/src/game.rs", "crates/horizon-client-render/src/gfx/grass_blades.rs"],
+          "all": ["fn emit_grassier_grass_geometry", "fn build_grassier_baked_section", "prepare_grassier_gpu_sections", "GrassBladeFrameInput", "let fx = 0.08 + random.next_float()", "shade_snow_blend", "shaded_blade_rgb", "color_wave", "segmented_band_u", "block_entity_render::vertex_light"],
+          "description": "The CPU fallback and the live GPU section builder both keep GrassSectionBuilder's deterministic blade draws, snow blend, colour-wave shaping, segmented band lookup and packed vertex light."
         },
         {
           "id": "grass_clump_field",
@@ -66,37 +66,37 @@
         {
           "id": "grass_shader_uniform_contract",
           "java_classes": ["client/render/GrassShaderUniforms.class"],
-          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client-render/src/gfx/grass_blades.rs"],
-          "all": ["fn to_uniform", "fn advance_grassier_grass_render_animation", "wind_params2", "gradient_params", "entity_pushers[0]"],
-          "description": "GrassInfo uniform layout and values map to Rust even though Horizon's CPU emitter is the live path; wind scroll, flutter and plant wave advance from frame time as GrassShaderUniforms.write does."
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client-render/src/gfx/grass_blades.rs", "crates/horizon-client-render/src/gfx/grass_blades.wgsl"],
+          "all": ["fn to_uniform", "fn advance_grassier_grass_render_animation", "wind_params2", "gradient_params", "entity_pushers[0]", "shape_uv", "fog_distances", "apply_fog"],
+          "description": "GrassInfo uniform values feed the live GPU blade pass; wind scroll, flutter and plant wave advance from frame time as GrassShaderUniforms.write does. Atlas shape bounds map Java's standalone sprite onto Horizon's packed HUD atlas, and the pass uses Minecraft's spherical/cylindrical apply_fog distances."
         },
         {
           "id": "plant_model_visibility_and_sway",
           "java_classes": ["client/render/GrassComputeAnimator.class", "client/render/GrassSectionBuilder.class", "client/render/HiddenGrass.class", "client/render/HiddenModelScope.class", "fabric/HiddenBakedModelFabric.class"],
           "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client/src/game/native_hooks/block_render_visibility.rs", "crates/horizon-client-render/src/gfx/grass_blades.wgsl"],
           "audit_mode": "known_gap",
-          "description": "Java suppresses selected source models and emits/animates converted, whitelisted and swaying plant models. Horizon keeps the source model visible and only CPU-emits a subset of grass/flower replacement geometry; no per-state replacement coverage exists."
+          "description": "Java suppresses selected source models and emits/animates converted, whitelisted and swaying plant models. Horizon now emits converted grass blades through the GPU section path outside the CPU fallback ring, but keeps vanilla source models visible, has no whitelisted-plant replacement geometry, and does not emit the original plant models through the sway shader."
         },
         {
           "id": "section_mesh_cache_and_radius",
           "java_classes": ["client/render/GrassSectionCache.class", "client/render/GrassRenderPass.class", "client/render/GrassSectionBuilder.class", "client/render/GrassSectionMesh.class", "client/render/GrassDrawDispatcher.class"],
-          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
+          "rust_files": ["crates/horizon-client-render/src/gfx/grass_sections.rs", "crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
           "audit_mode": "known_gap",
-          "description": "Java caches per-section meshes keyed by SectionPos: radiusSections=(renderRadius+15)/16, verticalSectionRadius=min(4, radiusSections), horizontal range dx^2+dz^2<=radiusSections^2, BUILD_BUDGET_PER_FRAME=4, REFRESH_TICKS=20 (100 for empty sections), REFRESH_MOVE_THRESHOLD_SQR=16, RANGE_SLOP_SECTIONS=2, nearest-first sort and eviction that closes meshes out of range. Horizon rebuilds CPU geometry per frame with an 18-block cap and blade budget instead."
+          "description": "The configured section range now reaches renderRadius=160 with Java's range, vertical band, LOD rings, nearest-first shared build/refresh budget and CPU section payload cache. Horizon still aggregates cached section vertices into one dynamic GPU buffer each frame rather than keeping a GPU mesh buffer per SectionPos."
         },
         {
           "id": "grass_gpu_submission_and_render_types",
           "java_classes": ["client/render/GrassDrawDispatcher.class", "client/render/GrassRenderType.class", "client/render/GlBufferAccess.class"],
-          "rust_files": ["crates/horizon-client-render/src/gfx/grass_blades.rs", "crates/horizon-client-render/src/gfx/grass_blades.wgsl", "crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
-          "audit_mode": "known_gap",
-          "description": "Java submits baked grass and plant buffers through custom render types and optional compute animation. Horizon now has the pipeline core in horizon-client-render (validated WGSL, Java's 32-byte GRASS_FORMAT vertex layout, GrassInfo std140 uniform, translucent no-cull pipeline, indexed quad draw), but it is not yet fed by a section geometry builder nor drawn in the world pass; the running path still emits CPU vertices into the generic entity stream."
+          "rust_files": ["crates/horizon-client-render/src/gfx/grass_blades.rs", "crates/horizon-client-render/src/gfx/grass_blades.wgsl", "crates/horizon-client-render/src/gfx.rs", "crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client/src/game.rs"],
+          "all": ["pub struct GrassBladesPipeline", "pub struct GrassBladesFrame", "pub struct GrassBladeVertex", "fn grass_blades_vs", "fn grass_blades_fs", "frame.grass_blades", "self.draw_grass_blades(", "GreaterEqual", "shape_uv", "apply_fog"],
+          "description": "Java's custom blade render type is now a live Horizon GPU pass: its 32-byte GRASS_FORMAT vertex and WGSL blade shader, shape/noise/trail/lightmap bindings, blend/depth state, fog and the world pass all have runtime implementations. Java-style per-section GPU buffer retention is tracked separately under section_mesh_cache_and_radius; plant geometry/visibility is tracked under plant_model_visibility_and_sway."
         },
         {
           "id": "grass_config_screen_controls",
           "java_classes": ["fabric/GrassierGrassConfigScreen.class", "fabric/GrassierGrassConfigScreen$IntSlider.class"],
-          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs"],
-          "all": ["render_radius_after_slider_step", "grassiergrass.configuration.value.blocks", "grassiergrass.configuration.value.degrees", "options.on", "bladeGradientCurve"],
-          "description": "The Horizon inventory config controls mirror Java slider steps/bounds, localized block/degrees values and toggles; optional Iris shadow setting remains a separate known gap."
+          "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client/src/game/modding/builtin_curios.rs"],
+          "all": ["render_radius_after_slider_step", "grassiergrass.configuration.value.blocks", "grassiergrass.configuration.value.degrees", "options.on", "bladeGradientCurve", "self.draw_grassier_grass_config_ui("],
+          "description": "The Horizon inventory config controls mirror Java slider steps/bounds, localized block/degrees values and toggles; its overlay is drawn even while the optional Curios drawer is closed. Optional Iris shadow setting remains a separate known gap."
         },
         {
           "id": "grass_resource_reload",
@@ -110,7 +110,7 @@
           "java_classes": ["mixin/ClientChunkCacheMixin.class", "mixin/ClientLevelMixin.class", "mixin/LevelExtractorMixin.class", "mixin/LevelRendererMixin.class", "mixin/RenderPassValidationMixin.class"],
           "rust_files": ["crates/horizon-client/src/game/modding/builtin_grassier_grass.rs", "crates/horizon-client/src/game/modding/native_render_visibility.rs", "crates/horizon-client/src/game/native_hooks/block_render_visibility.rs"],
           "audit_mode": "known_gap",
-          "description": "Horizon has a generic per-section geometry API with automatic mesh rebuild and unload lifetime, but Grassier is not registered through it; its active CPU entity-stream path has no equivalent section lifecycle, invalidation or pass integration. Java's mixins mark a section and the one below dirty on block changes, the section and y-1 on light/render-section changes, and validate the Grassier render pass."
+          "description": "Grassier now owns a section payload cache and draws through the world pass. Horizon notices block-world and chunk-membership revisions globally, but it does not yet receive Java's precise section lifecycle callbacks: mark the changed section and y-1 dirty for block edits, section and y-1 for light/render-section edits, unload cache entries with the client chunk, and validate the pass at render time."
         },
         {
           "id": "sodium_config_integration",

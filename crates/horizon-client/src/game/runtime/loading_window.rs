@@ -436,6 +436,7 @@ pub(super) fn loading_frame(hud: &HudBatch) -> Frame<'_> {
         glint_alpha: 0.75,
         glint_ticks: 0.0,
         nether_lighting: false,
+        grass_blades: None,
         entities: &[],
         static_block_entities: &[],
         visible_static_block_entity_sections: &[],

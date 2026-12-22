@@ -540,6 +540,7 @@ impl Scene {
             glint_alpha: f.glint_alpha,
             glint_ticks: f.glint_ticks,
             nether_lighting: f.nether_lighting,
+            grass_blades: None,
             entities: &[],
             static_block_entities: &[],
             visible_static_block_entity_sections: &[],
@@ -587,7 +588,7 @@ impl Scene {
             boss_darken: f.boss_darken,
             chunk_fade: 0.0,
             post_effects: crate::post_chain::Request::none(),
-        shockwaves: &[],
+            shockwaves: &[],
             menu_blur: None,
             menu_blur_cache: false,
         }

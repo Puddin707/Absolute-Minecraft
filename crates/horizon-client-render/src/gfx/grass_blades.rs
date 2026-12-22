@@ -1,4 +1,4 @@
-//! Grassier Grass 1:1 WGSL shader contract (`grass_blades.vsh`/`.fsh` & `grass_plant.vsh`/`.fsh`).
+﻿//! Grassier Grass 1:1 WGSL shader contract (`grass_blades.vsh`/`.fsh` & `grass_plant.vsh`/`.fsh`).
 //!
 //! Mirrors `GrassShaderUniforms.write()` std140 uniform block layout (`GrassInfo`) and exports
 //! the WGSL shader source for wgpu render passes while keeping HDR light above paper white.
@@ -131,6 +131,20 @@ impl GrassBladeVertex {
 
 /// The Grassier Grass pipeline: Java's `GRASS_PIPELINE`, which culls nothing, blends
 /// translucently and depth-tests against the world.
+/// Game-to-renderer Grassier data for this frame. Blade vertices are already section-local
+/// positions shifted camera-relative; the shader's `model_offset` is zero. UVs sample the
+/// packed HUD/block sprite atlas. The two RGBA textures are the height/clump noise and
+/// world-locked trail field.
+#[derive(Clone, Copy)]
+pub struct GrassBladeFrameInput<'a> {
+    pub vertices: &'a [GrassBladeVertex],
+    pub uniform: GrassInfoUniform,
+    pub noise_rgba: &'a [u8],
+    pub noise_size: [u32; 2],
+    pub trail_rgba: &'a [u8],
+    pub shape_uv: [f32; 4],
+}
+
 pub struct GrassBladesPipeline {
     pub pipeline: wgpu::RenderPipeline,
     pub bind_group_layout: wgpu::BindGroupLayout,
@@ -290,8 +304,8 @@ pub struct GrassBladesFrame {
 }
 
 impl GrassBladesFrame {
-    /// Room for 16384 blade quads (65536 vertices, 98304 indices).
-    pub const MAX_QUADS: u32 = 16384;
+    /// Room for 65536 blade quads (262144 vertices, 393216 indices, about 8 MiB).
+    pub const MAX_QUADS: u32 = 65536;
 
     pub fn new(
         device: &wgpu::Device,
@@ -385,6 +399,48 @@ impl GrassBladesFrame {
         self.index_count / 6
     }
 
+    /// Rebinds frame-varying texture views while keeping the pipeline and large GPU buffers.
+    pub fn rebind_textures(&mut self, device: &wgpu::Device, textures: &GrassBladeTextures<'_>) {
+        self.bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Grass blades resources"),
+            layout: &self.pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(textures.shape),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(textures.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(textures.noise),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(textures.trail),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(textures.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(textures.lightmap),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(textures.sampler),
+                },
+            ],
+        });
+    }
+
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.index_count == 0 {
             return;
@@ -397,7 +453,9 @@ impl GrassBladesFrame {
     }
 }
 
-/// Exact `std140` uniform block matching Java `GrassShaderUniforms.write()` (`GrassInfo`).
+/// WGSL uniform block: the first five vec4s and eight pusher vec4s mirror Java's
+/// `GrassInfo`; the remaining fields carry Minecraft's standard transforms/modulator and
+/// Horizon's packed-atlas sprite crop for the same shader.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct GrassInfoUniform {
@@ -416,6 +474,46 @@ pub struct GrassInfoUniform {
     pub model_offset: [f32; 4],
     pub color_modulator: [f32; 4],
     pub proj_view: [[f32; 4]; 4],
+    /// Shape sprite bounds `(u0, v0, u1, v1)` in the shared atlas. Grassier's
+    /// Java pipeline binds the extracted sprite as a standalone texture; this field
+    /// maps the same local shape UVs into Horizon's atlas.
+    pub shape_uv: [f32; 4],
+    /// `FogColor` (`x = rgb, w = alpha`) and the four fog distances
+    /// (`FogEnvironmentalStart/End`, `FogRenderDistanceStart/End`).
+    pub fog_color: [f32; 4],
+    pub fog_distances: [f32; 4],
+}
+
+impl Default for GrassInfoUniform {
+    fn default() -> Self {
+        Self {
+            wind_params: [1.0, 0.0, 0.0, 0.0],
+            wind_params2: [0.0, 0.0, 0.8, 0.95],
+            style_params: [0.0, 0.8, 0.3, 1.0],
+            gradient_params: [0.8, 1.0, 1.9, 1.35],
+            trail_params2: [0.0; 4],
+            // `GrassShaderUniforms.write`: pusher 0 is the trail field, the rest are
+            // parked far away so no other pusher samples it.
+            entity_pushers: {
+                let mut pushers = [[0.0; 4]; 8];
+                for pusher in &mut pushers[1..] {
+                    *pusher = [0.0, -4096.0, 0.0, 0.0];
+                }
+                pushers
+            },
+            model_offset: [0.0; 4],
+            color_modulator: [1.0; 4],
+            proj_view: [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            shape_uv: [0.0, 0.0, 1.0, 1.0],
+            fog_color: [0.0, 0.0, 0.0, 1.0],
+            fog_distances: [0.0, 0.0, 0.0, 0.0],
+        }
+    }
 }
 
 #[cfg(test)]
@@ -433,14 +531,14 @@ mod tests {
         validator.validate(&module).expect("WGSL validates");
     }
 
-    /// The uniform is uploaded as `GrassInfo`'s std140 block: five vec4s, eight pusher vec4s,
-    /// then model offset, color modulator and the projection-view matrix.
+    /// Uniform layout: five Java `GrassInfo` vec4s, eight pushers, standard transform
+    /// vec4s/matrix, atlas crop and fog parameters (all 16-byte slots).
     #[test]
     fn grass_info_uniform_is_std140_sized() {
         use std::mem::size_of;
         assert_eq!(
             size_of::<GrassInfoUniform>(),
-            5 * 16 + 8 * 16 + 16 + 16 + 64
+            5 * 16 + 8 * 16 + 16 + 16 + 64 + 16 + 16 + 16
         );
         assert_eq!(std::mem::align_of::<GrassInfoUniform>(), 4);
         // Pusher 0 is the trail field; the others are parked, as Java writes them.
@@ -692,34 +790,5 @@ mod tests {
             pollster::block_on(errors.pop()).is_none(),
             "the grass draw is valid"
         );
-    }
-}
-
-impl Default for GrassInfoUniform {
-    fn default() -> Self {
-        Self {
-            wind_params: [1.0, 0.0, 0.0, 0.0],
-            wind_params2: [0.0, 0.0, 0.8, 0.95],
-            style_params: [0.0, 0.8, 0.3, 1.0],
-            gradient_params: [0.8, 1.0, 1.9, 1.35],
-            trail_params2: [0.0; 4],
-            // `GrassShaderUniforms.write`: pusher 0 is the trail field, the rest are
-            // parked far away so no other pusher samples it.
-            entity_pushers: {
-                let mut pushers = [[0.0; 4]; 8];
-                for pusher in &mut pushers[1..] {
-                    *pusher = [0.0, -4096.0, 0.0, 0.0];
-                }
-                pushers
-            },
-            model_offset: [0.0; 4],
-            color_modulator: [1.0; 4],
-            proj_view: [
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, 0.0],
-                [0.0, 0.0, 0.0, 1.0],
-            ],
-        }
     }
 }
